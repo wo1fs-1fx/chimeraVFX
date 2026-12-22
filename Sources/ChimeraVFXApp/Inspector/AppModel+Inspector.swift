@@ -84,6 +84,13 @@ extension AppModel {
 
     // MARK: Expressions
 
+    /// Opens the expression of a setting in the inspector, to write or change it.
+    func showExpression(_ r: PropRef) {
+        if clip?.id != r.clip { select([r.clip]) }
+        panels.showInspector = true
+        panels.expression = r
+    }
+
     /// Keyframes in place of an expression, which do the same and can be changed by hand.
     func bake(_ r: PropRef) {
         guard let k = comp.clip(r.clip), let s = k.spec(r), let p = project else { return }

@@ -153,7 +153,8 @@ struct CurveList: View {
             Button(action: action) {
                 HStack(spacing: 3) {
                     Text(name).font(Theme.font(10, 650).ui).foregroundStyle(color.ui)
-                    if !narrow { Text(value).font(Theme.digits(10).ui).foregroundStyle((off ? Theme.text3 : Theme.text2).ui).lineLimit(1).minimumScaleFactor(0.8) }
+                    // The unit gives way to the number.
+                    if !narrow { ViewThatFits(in: .horizontal) { Text(value); Text(value.prefix { !$0.isWhitespace }) }.font(Theme.digits(10).ui).foregroundStyle((off ? Theme.text3 : Theme.text2).ui).lineLimit(1).minimumScaleFactor(0.8) }
                 }
                 .padding(.horizontal, 5).frame(maxWidth: .infinity, alignment: narrow ? .center : .leading).frame(height: 16)
                 .background(RoundedRectangle(cornerRadius: 4).fill((over ? Theme.hover : Theme.well.faded(0.7)).ui))

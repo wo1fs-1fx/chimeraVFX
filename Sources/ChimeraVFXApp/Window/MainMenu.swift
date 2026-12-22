@@ -280,7 +280,7 @@ enum MainMenu {
             ActionItem("Rename…", "\r", [], if: some) { m.timeline.renaming = m.lead },
         ])
         menu("Animate", [
-            ActionItem("Show Keyframes", "u", [], if: some, on: { m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
+            ActionItem("Show Keyframes", "u", [], if: some, on: { m.timeline.shown == nil && m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
             ActionItem("Curve Editor", "g", [], if: open, on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
             ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
@@ -392,8 +392,9 @@ enum MainMenu {
 
     /// U, as in After Effects: the animated properties of the selected clips, or away with them.
     static func toggleRows(_ m: AppModel) {
-        let ids = m.selection
+        // (After P, S, R or T, which show one row, it shows all that move.)
+        let ids = m.selection, some = m.timeline.shown != nil
         m.timeline.shown = nil
-        if ids.isSubset(of: m.timeline.opened) { m.timeline.opened.subtract(ids) } else { m.timeline.opened.formUnion(ids) }
+        if !some, ids.isSubset(of: m.timeline.opened) { m.timeline.opened.subtract(ids) } else { m.timeline.opened.formUnion(ids) }
     }
 }

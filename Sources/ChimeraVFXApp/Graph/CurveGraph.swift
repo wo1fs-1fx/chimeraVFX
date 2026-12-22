@@ -385,7 +385,7 @@ final class CurveGraph: NSView {
     }
 
     /// A handle of a selected keyframe.
-    struct Knob { let line: CurveID, key: Int, into: Bool; let from: CGPoint, at: CGPoint; let quiet: Bool }
+    struct Knob { let line: CurveID, key: Int, into: Bool; let from: CGPoint, at: CGPoint; let quiet: Bool, still: Bool }
 
     var knobs: [Knob] {
         guard !chosen.isEmpty else { return [] }
@@ -398,19 +398,23 @@ final class CurveGraph: NSView {
                     guard s >= 0, s < keys.count - 1 else { continue }
                     guard let c = speed ? l.track.piece(s).speed[d] : l.track.piece(s).value[d], !c.hold, c.function == nil else { continue }
                     let h = into ? c.h1 : c.h0, v = into ? c.v1 : c.v0, t = into ? c.t1 : c.t0
-                    let side = into ? keys[i].into : keys[i].out
+                    let side = into ? keys[i].into : keys[i].out, still = rests(l, s)
                     if speed {
                         let s = (h.v - v) / (h.t - t)
-                        out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, s), at: point(l, h.t, s), quiet: side != .bezier))
+                        out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, s), at: point(l, h.t, s), quiet: side != .bezier, still: still))
                     } else {
-                        out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, l.track.value(i, l.dim)), at: point(l, h.t, h.v), quiet: side != .bezier))
+                        out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, l.track.value(i, l.dim)), at: point(l, h.t, h.v), quiet: side != .bezier, still: still))
                     }
                 }
             }
             if out.count > 160 { return [] }
         }
-        return out
+        // What moves lies on top.
+        return out.filter(\.still) + out.filter { !$0.still }
     }
+    /// Whether a line stays where it is from one keyframe to the next: Y, while X slides. Where both have something in the same place, the one that
+    /// moves is meant.
+    func rests(_ l: Line, _ s: Int) -> Bool { l.track.piece(s).value[l.dim].map { $0.v0 == $0.v1 } ?? false }
 
     /// The box around several selected keyframes.
     var box: NSRect? {

@@ -201,6 +201,24 @@ import VFXCore
         #expect(d.m.done.isEmpty)
     }
 
+    /// X slides and Y stays: at the end their handles lie in the same place. It is the one of what moves that is held, in both graphs.
+    @Test(arguments: [false, true]) func handlesInOnePlace(_ speed: Bool) throws {
+        let d = try Desk([Keyframe(0, .point(Vec2(-1300, 0))), Keyframe(2, .point(.zero))], for: "position", eases: ["easyEase"], split: true)
+        defer { d.close() }
+        d.m.panels.curvesSpeed = speed
+        d.graph.refresh()
+        // The keyframe itself, and then the handle while both are selected.
+        try d.click(d.spot(1))
+        #expect(d.graph.knobs.map(\.line.dim) == [0])
+        d.m.keys = [KeyRef(d.ref, 2)]
+        d.state.parts = [:]
+        d.graph.refresh()
+        let all = d.graph.knobs
+        #expect(all.map(\.line.dim) == [1, 0] && all[0].at == all[1].at)
+        try d.drag(all[0].at, by: -20, -30)
+        #expect(d.prop.keys[1].intoEase[0].speed != 0 && d.prop.keys[1].intoEase[1] == Ease.easy)
+    }
+
     @Test func selectingAndAdding() throws {
         let d = try Desk(CurveTests.hill, eases: ["easyEase", "smooth"])
         defer { d.close() }
