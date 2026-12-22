@@ -85,7 +85,7 @@ extension PrintEffects {
     static let crackedPaint = EffectDef(
         "crackedPaint", "Cracked Paint", .print,
         about: "An old painting or a painted wall that dried out: a web of cracks, plates with curled edges, flakes that fell off and yellowed varnish.",
-        tags: ["craquelure", "oil painting", "museum", "antique", "dry", "flaking", "mural", "old", "peeling", "chipped", "cracks", "crackle", "wall", "flaking paint", "decay"],
+        tags: ["craquelure", "old painting", "museum", "antique", "dry", "flaking", "mural", "old", "peeling", "chipped", "cracks", "crackle", "wall", "flaking paint", "decay"],
         params: [
             .percent("cracks", "Cracks", 60, 0...100, "How many cracks there are and how far they gape"),
             .px("size", "Plate size", 95, 15...800, "From one crack to the next", slider: 30...300),

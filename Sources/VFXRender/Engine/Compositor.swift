@@ -301,7 +301,8 @@ extension FrameContext {
         /// Pixels for a picture of this size, and how many of them there are per composition pixel.
         func pixels(_ s: Vec2, native: Double = .infinity) -> (Int, Int, Double) {
             var d = min(need, max(native, scale))
-            d = min(d, 8192 / max(s.x, s.y, 1))
+            // As large as textures get, with room left for effects. What only gets that large by growing is never seen whole.
+            d = min(d, (hasEffects || grow > 1 ? 8192 : 16384) / max(s.x, s.y, 1), (45e6 / max(s.x * s.y, 1)).squareRoot())
             return (max(1, Int((s.x * d).rounded())), max(1, Int((s.y * d).rounded())), d)
         }
         var h = Hasher()
@@ -339,7 +340,10 @@ extension FrameContext {
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
             let (w, h2, d) = pixels(s)
             let crop = cropValues(clip, e, t)
-            let time = inner.rate.time(ofFrame: inner.rate.frame(at: e.pictureTime(clip, at: t).clamped(0, max(0, inner.duration - inner.frame))))
+            let now = e.pictureTime(clip, at: t), last = max(0, inner.duration - inner.frame), own = inner.rate.frame(at: now.clamped(0, last))
+            // It shows its own frames. Slowed down it is drawn in between them: each of them several times would stutter.
+            let slow = abs((clip.hasTimeCurve ? e.pictureTime(clip, at: t + comp.frame) - now : clip.speed * comp.frame)) < comp.frame * 0.999
+            let time = slow && abs(inner.rate.time(ofFrame: own) - now) > .sameTime ? now.clamped(0, last) : inner.rate.time(ofFrame: own)
             h.combine(time); h.combine(crop); h.combine(fingerprint)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
                 let outside = self.depth
@@ -366,6 +370,10 @@ extension FrameContext {
             var v = e.values(clip, at: t)
             // Where it is doesn't change what it looks like.
             for p in ClipProps.transform { v.values[p.id] = nil }
+            if clip.kind == .text {
+                if !v.text("cursor").isEmpty, !TextDrawing.showsCursor(clip, e, at: t) { v.values["cursorOff"] = .bool(true) }
+                if let m = TextDrawing.problem(v) { problems[clip.id] = m; h.combine(m) }
+            }
             let s = clip.kind == .text ? TextDrawing.size(v) : ShapeDrawing.size(v)
             guard s.x > 0.01, s.y > 0.01 else { return nil }
             let (w, h2, d) = pixels(s)
@@ -551,7 +559,7 @@ extension FrameContext {
 
     private func withMips(_ p: Picture) -> Picture {
         var q = p
-        q.tex = pool.take(p.tex.width, p.tex.height, .rgba16Float, mips: true)
+        q.tex = pool.take(p.tex.width, p.tex.height, p.tex.mtl.pixelFormat, mips: true)
         guard q.tex.width == p.tex.width, q.tex.height == p.tex.height, let b = commands.makeBlitCommandEncoder() else { return p }
         b.copy(from: p.tex.mtl, sourceSlice: 0, sourceLevel: 0, to: q.tex.mtl, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
         b.generateMipmaps(for: q.tex.mtl)
@@ -561,7 +569,8 @@ extension FrameContext {
 
     /// The picture of a clip's matte, and how shaders read it: 1 alpha, 2 alpha inverted, 3 brightness, 4 brightness inverted.
     private func matte(of clip: Clip, _ comp: Comp, at time: Double, scale: Double) throws -> (picture: Picture, kind: Float)? {
-        guard let m = clip.matte, let c = comp.clip(m.clip), c.id != clip.id else { return nil }
+        // (A matte can have one of its own. Clips that are each other's have none.)
+        guard let m = clip.matte, let c = comp.clip(m.clip), c.id != clip.id, !matting.contains("\(comp.id)/\(c.id)") else { return nil }
         // In a transition a clip is drawn past its ends. A matte that is there at that end goes on with it.
         let own = clip.contains(time) ? time : (time < clip.start ? clip.start : clip.end - comp.frame / 2)
         let shows = c.enabled && c.contains(own), kind = Float((m.kind == .alpha ? 1 : 3) + (m.inverted ? 1 : 0))
@@ -570,8 +579,11 @@ extension FrameContext {
         // It comes and goes with its own transitions, but without the clips beside it.
         let changes = c.enabled ? running(comp, at: time).filter { $0.from == c.id || $0.to == c.id }.map { ($0, $0.from == c.id ? c : nil, $0.to == c.id ? c : nil) as Change } : []
         let p: Picture
-        if !changes.isEmpty { p = try run(changes, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale, matte: false) } }
-        else if shows { p = try flatten(c, comp, at: time, scale: scale, matte: false) }
+        let before = matting
+        matting.formUnion(["\(comp.id)/\(c.id)", "\(comp.id)/\(clip.id)"])
+        defer { matting = before }
+        if !changes.isEmpty { p = try run(changes, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale) } }
+        else if shows { p = try flatten(c, comp, at: time, scale: scale) }
         else { p = Picture(tex: Tex(engine.clear), width: 1, height: 1, margin: 0, scale: scale) }
         mattes[key] = p
         return (p, kind)

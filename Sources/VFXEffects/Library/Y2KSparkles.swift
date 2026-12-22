@@ -28,7 +28,7 @@ extension Y2KEffects {
     static let bling = EffectDef(
         "bling", "Bling Sparkles", .y2k,
         about: "Sharp little stars flash on jewelry, chrome, water, eyes and every other bright spot, like in music videos and glossy ads of the early 2000s.",
-        tags: ["sparkle", "twinkle", "glint", "star", "shine", "diamond", "jewelry", "flare", "y2k", "2000s", "rhinestones", "diamonds", "sparkles", "ice", "iced out", "mcbling", "gems", "glitter", "shining"],
+        tags: ["sparkle", "twinkle", "glint", "star", "shine", "diamond", "jewelry", "flare", "y2k", "2000s", "rhinestones", "diamonds", "sparkles", "ice", "iced out", "mcbling", "blingee", "gems", "glitter", "shining"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How many sparkles flash at once"),
             .px("size", "Size", 170, 10...800, "The largest sparkles, from tip to tip", slider: 30...400),
