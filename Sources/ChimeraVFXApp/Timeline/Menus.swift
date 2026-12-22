@@ -83,7 +83,7 @@ struct TimelineMenus {
         list += [ActionItem("Select Clips", if: { !clips.isEmpty && !now.locked }) { pane.selectLane(l, adding: false) }]
         let ids = Set(clips.map(\.id).filter { !(pane.scene.blocks[$0]?.keys.isEmpty ?? true) }), open = !ids.isEmpty && ids.isSubset(of: m.timeline.opened)
         list.append(ActionItem("Show Keyframes", if: { !ids.isEmpty }, on: { open }) { m.showRows(ids, !open) })
-        if l != 0 || !m.comp.magnetic { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Main Lane")) }
+        if l != 0 || !m.comp.magnetic { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Lane")) }
         return menu(list)
     }
 
@@ -169,7 +169,7 @@ struct TimelineMenus {
 
     private var clearing: [NSMenuItem] {
         let beats = m.comp.markers.filter { $0.kind == .beat }.count, others = m.comp.markers.count - beats
-        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Remove All Beats")] : [])
+        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Fit Cuts to Beats"), bar("Mark/Remove All Beats")] : [])
     }
 }
 

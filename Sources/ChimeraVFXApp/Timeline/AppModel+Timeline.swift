@@ -147,6 +147,12 @@ extension AppModel {
 
     func rangeAroundClips() { if let a = clips.map(\.start).min(), let b = clips.map(\.end).max() { setRange(start: .some(a), end: .some(b)) } }
 
+    /// Every cut of the main lane goes to the nearest beat, or those of several selected clips.
+    func fitCuts() {
+        let n = edit("Fit Cuts to Beats") { Timeline.fitCuts(selection, comp: compID, in: &$0) } ?? 0
+        say(n == 0 ? "The cuts are on the beats already." : "\(n) cut\(n == 1 ? "" : "s") moved to the nearest beat.")
+    }
+
     func clearMarkers(beats: Bool) { editComp(beats ? "Remove Beats" : "Remove Markers") { $0.markers.removeAll { ($0.kind == .beat) == beats } } }
 }
 

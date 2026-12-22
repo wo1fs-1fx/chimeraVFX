@@ -100,6 +100,7 @@ enum CommandWords {
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
         Find Beats: detect detection music rhythm tempo bpm sync
+        Fit Cuts to Beats: sync align snap edit music rhythm automatic auto beat
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area
@@ -115,7 +116,7 @@ enum CommandWords {
         Zoom to Fit: whole timeline
         Snapping: magnet
         Skimming: hover scrub
-        Magnetic Main Lane: storyline ripple position
+        Magnetic Lane: storyline ripple position
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar
         Agent Activity: log ai
