@@ -35,11 +35,11 @@ extension ViewerView {
             menu.addItem(.separator())
         }
         if let k = lead, k.kind == .text { menu.addItem(ActionItem("Edit Text", if: can) { [weak self] in self?.typing.write(in: k.id, at: nil) }); menu.addItem(.separator()) }
-        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open") { m.enter(c) }); menu.addItem(.separator()) }
+        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open Nested Clip", "]") { m.enter(c) }); menu.addItem(.separator()) }
         if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem(k.isBlankShape ? "Draw with the Pen" : "Edit Points", if: can) { [weak self] in self?.openPoints(k) }); menu.addItem(.separator()) }
         // (The same as in the menu bar, with its shortcuts.)
         func bar(_ name: String, _ title: String? = nil) -> NSMenuItem { MainMenu.item("Clip/Transform/\(name)", title) }
-        for i in [bar("Fit to Frame"), bar("Fill Frame"),
+        for i in [bar("Fit to Frame"), bar("Fill Frame"), bar("Picture in Picture"), bar("Split Screen"),
                   sub("Center", [bar("Center in Frame", "Both Ways"), bar("Center Horizontally", "Horizontally"), bar("Center Vertically", "Vertically")]),
                   sub("Flip", [bar("Flip Horizontally", "Horizontally"), bar("Flip Vertically", "Vertically")]),
                   sub("Rotate", [bar("Rotate 90° Right", "90° Right"), bar("Rotate 90° Left", "90° Left"), bar("Rotate 180°", "180°")]),
@@ -159,6 +159,16 @@ extension Rig {
             r = n
         }
         return r
+    }
+
+    /// Small, in the corner at the bottom right. It takes the same share of the frame whatever its shape: a wide picture in an upright frame
+    /// is more than a third as wide.
+    func inCorner(_ size: Vec2) -> Rig? {
+        guard var r = centered(), let b = r.frameBox, b.size.x > 1e-6, b.size.y > 1e-6 else { return nil }
+        r.scale = r.scale * (0.34 * (size.x * size.y / (b.size.x * b.size.y)).squareRoot())
+        let gap = min(size.x, size.y) * 0.045
+        guard let small = r.frameBox, let a = r.picture.seen(r.anchor) else { return nil }
+        return r.moved(r.anchor, to: a + size * 0.5 - Vec2(gap, gap) - small.high)
     }
 
     /// Turned around its middle.

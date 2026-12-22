@@ -20,7 +20,7 @@ final class StageScene {
         self.model = model; self.map = map
         let c = model.comp, e = model.evaluator, t = StageScene.shown(model)
         comp = c; self.e = e; time = t
-        rigs = model.clips.filter { $0.contains(t) }.compactMap { Rig($0, e, time: t) }
+        rigs = model.clips.filter { $0.contains(t) && !Timeline.isGap($0) }.compactMap { Rig($0, e, time: t) }
         lead = rigs.first { $0.id == model.lead }
     }
 

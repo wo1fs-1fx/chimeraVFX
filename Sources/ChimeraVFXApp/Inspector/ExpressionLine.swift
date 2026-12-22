@@ -20,7 +20,7 @@ struct ExpressionLine: View {
         let result = (try? outcome?.get()).map { "= " + spec.brief($0) }, beside = result.map { fits(code, $0) } ?? true
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: 0) {
-                TextBox(text: code, prompt: "wiggle(2, 30)", code: true, inset: NSSize(width: 7, height: 4), handle: handle, focus: { typing = $0 }) { s, done in
+                TextBox(text: code, prompt: spec.sampleCode, code: true, inset: NSSize(width: 7, height: 4), handle: handle, focus: { typing = $0 }) { s, done in
                     draft = done ? nil : s
                     guard done else { return }
                     // Left empty, it goes away. Not under a click on its own button, though.
@@ -62,6 +62,17 @@ struct ExpressionLine: View {
 }
 
 extension ParamSpec {
+    /// By how much a movement that is noticed, and not wild, changes it.
+    var stir: Int { let wide = (slider ?? range).map { $0.upperBound - $0.lowerBound } ?? 100; return [1, 2, 5, 10, 20, 30, 50].last { Double($0) <= max(1, wide / 6) } ?? 1 }
+    /// What an expression for it can look like.
+    var sampleCode: String {
+        switch kind {
+        case .number, .angle, .point: return "wiggle(2, \(stir))"
+        case .text: return "Math.round(time * 10)"
+        default: return "value"
+        }
+    }
+
     /// A value in few letters, for beside an expression.
     func brief(_ v: Value) -> String {
         func n(_ d: Double) -> String { Calc.text(d, digits: digits) }
@@ -93,8 +104,7 @@ extension Desk {
     /// Expressions people use most, ready to choose. Each one starts from the value that is there.
     func recipes(_ r: PropRef, _ s: ParamSpec) -> [Menus.Item] {
         guard let k = clip else { return [] }
-        let keys = k.prop(r).keys.count, wide = (s.slider ?? s.range).map { $0.upperBound - $0.lowerBound } ?? 100
-        let size = [1, 2, 5, 10, 20, 30, 50].last { Double($0) <= max(1, wide / 6) } ?? 1
+        let keys = k.prop(r).keys.count, size = s.stir
         let pair = s.kind == .point, number = s.kind == .number || s.kind == .angle
         func use(_ title: String, _ code: String, enabled: Bool = true) -> Menus.Item { .act(title, enabled: enabled) { [model] in self.expressions.insert(r); model.setExpression(r, code) } }
         guard pair || number else { return s.kind == .text ? counters(k.prop(r).value.text, use) : [use("Keep the Value", "value")] }
@@ -105,6 +115,7 @@ extension Desk {
         func up(_ x: String) -> String { place ? "value - [0, \(x)]" : "value + \(x)" }
         let chance = "random(-\(size), \(size))"
         var out: [Menus.Item] = r == PropRef(k.id, "reveal") ? [.act("One Word on Every Beat", enabled: AppModel.words(k) > 1) { [model] in model.wordsOnBeats(k.id) }, .line] : []
+        if r == PropRef(k.id, "rotation") { out += [.act("Turn Along Its Path", enabled: k.props["position"]?.isAnimated ?? false) { [model] in self.expressions.insert(r); model.setExpression(r, AppModel.alongPath) }, .line] }
         out.append(.title("Moving by Itself"))
         out.append(use("Wiggle", "wiggle(2, \(size))"))
         out.append(use("Swing", across("Math.sin(time * 4) * \(size)")))
@@ -149,9 +160,9 @@ extension Desk {
 }
 
 extension Desk.Trouble {
-    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
+    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "beats", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
-                                "degreesToRadians", "radiansToDegrees", "mix", "Math"]
+                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "velocity", "speed"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 
     /// The word that was probably meant.
@@ -200,7 +211,8 @@ struct MenuItems: View {
         let items = items()
         ForEach(items.indices, id: \.self) { i in
             let it = items[i]
-            if it.line { Divider() } else if it.label { Section(it.title) {} } else if let inside = it.inside { Menu(it.title) { MenuItems { inside } }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
+            // (Not a Section: next to another one it has two lines.)
+            if it.line { Divider() } else if it.label { if i > 0, !items[i - 1].line { Divider() }; Text(it.title) } else if let inside = it.inside { Menu(it.title) { MenuItems { inside } }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
         }
     }
 }
@@ -220,8 +232,8 @@ extension Desk {
                 // As in After Effects: x and y each with an ease of their own, instead of one along the path.
                 if s.isPosition, let k = clip, others.isEmpty { let split = k.prop(ref).split; out.append(.act(split ? "Join X and Y" : "Separate X and Y") { self.model.separate(ref, !split) }) }
             }
-            out += [.line, .act(r.code == nil ? "Add Expression" : (expressions.contains(ref) ? "Hide Expression" : "Edit Expression")) { self.toggleExpression(ref) }]
-            if r.code != nil {
+            if r.code == nil { out += [.line, .more("Expression", [.act("Write One") { self.toggleExpression(ref) }] + recipes(ref, s))] } else {
+                out += [.line, .act(expressions.contains(ref) ? "Hide Expression" : "Edit Expression") { self.toggleExpression(ref) }]
                 out += [.act("Turn into Keyframes", enabled: r.problem == nil) { self.expressions.remove(ref); self.model.bake(ref) }, .act("Remove Expression") { self.expressions.remove(ref); self.model.setExpression(ref, nil) }]
             }
         }
@@ -276,6 +288,6 @@ extension Desk {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(t, forType: .string)
-        model.say("Copied. Paste it to an agent and say what to change")
+        model.say("Copied. Paste it to an agent and say what to change.")
     }
 }

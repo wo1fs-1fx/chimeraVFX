@@ -75,7 +75,7 @@ struct ShellTests {
         #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
         #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
         // The name of a submenu leads to what is in it.
-        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Picture in Picture"])
         // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
         m.clearSelection()
         p.open()
@@ -85,6 +85,13 @@ struct ShellTests {
         p.open()
         // It does nothing without a look, and those are there by their own names.
         #expect(!found("chimerafx").contains("ChimeraFX Look"))
+
+        // The library offers a command where that is meant, and only there.
+        let menus = p.menus()
+        for (typed, place) in ["slow motion": "Clip ▸ Speed", "reverse": "Clip ▸ Speed", "freeze": "Clip ▸ Speed", "subtitles": "Clip ▸ Sound", "9:16": "File", "crop": "On the Picture", "mirror": "Clip ▸ Transform"] {
+            #expect(CommandList.called(typed, in: menus).first?.detail == place, "\(typed)")
+        }
+        for typed in ["glow", "vhs", "title", "overlay", "photo", "arrow"] { #expect(CommandList.called(typed, in: menus).isEmpty, "\(typed)") }
 
         // In the list of other words stand only names that exist.
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }

@@ -6,7 +6,10 @@ import VFXCore
 protocol KeyTaker: AnyObject {
     /// True when the key was used.
     func take(_ e: NSEvent) -> Bool
+    /// What Select All means while it has the keys. False when that is the clips, as everywhere else.
+    func selectEverything() -> Bool
 }
+extension KeyTaker { func selectEverything() -> Bool { false } }
 
 /// Single keys: tools, playing, the properties of a clip. They work wherever the focus is, except while typing.
 /// (Shortcuts with ⌘ and the ones shown in menus are the menus' own.)

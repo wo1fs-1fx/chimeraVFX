@@ -224,8 +224,10 @@ enum Library {
     }
 
     static func stacks(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.stacks, "stack", group: { _ in [] }, name: \.name, words: { SearchText($0) },
-                 line: { "\($0.name) (\($0.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))): \($0.about)" })
+        try pick(call, PresetRegistry.shared.stacks, "stack", group: { CustomStacks.isMine($0.id) ? ["mine", "saved"] : [] }, name: \.name, words: { SearchText($0) }, line: { s in
+            let parts = s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + ")
+            return CustomStacks.isMine(s.id) ? "\(s.name) (\(parts)), saved by the user" : "\(s.name) (\(parts)): \(s.about)"
+        })
     }
 
     static func looks(_ call: Call) throws -> CommandResult {

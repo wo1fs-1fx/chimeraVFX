@@ -161,6 +161,17 @@ extension AppModel {
 
     func rangeAroundClips() { if let a = clips.map(\.start).min(), let b = clips.map(\.end).max() { setRange(start: .some(a), end: .some(b)) } }
 
+    /// Every cut of the main lane goes to the nearest beat, or those of several selected clips. Beats that aren't marked yet are found first.
+    func fitCuts() {
+        guard !comp.lane(0).locked else { say("The main lane is locked."); return }
+        guard hasBeats else { findBeats(selected: false) { [weak self] in self?.fitCuts() }; return }
+        guard let (n, off) = edit("Fit Cuts to Beats", { Timeline.fitCuts(selection, comp: compID, in: &$0) }) else { return }
+        if n == 0 { say(off == 0 ? "The cuts are on the beats already." : "No beat is near enough to these cuts."); return }
+        say("\(n) cut\(n == 1 ? "" : "s") moved to the nearest beat.\(off == 0 ? "" : " \(off) \(off == 1 ? "has" : "have") none nearby.")", [undoing])
+    }
+    var canFitCuts: Bool { (hasBeats || music != nil) && comp.clips.filter { $0.lane == 0 }.count > 1 }
+    private var hasBeats: Bool { comp.markers.contains { $0.kind == .beat } }
+
     func clearMarkers(beats: Bool) { editComp(beats ? "Remove Beats" : "Remove Markers") { $0.markers.removeAll { ($0.kind == .beat) == beats } } }
 }
 

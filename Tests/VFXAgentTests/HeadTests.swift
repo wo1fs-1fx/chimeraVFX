@@ -84,7 +84,7 @@ import VFXRender
         let read = here["sandbox"]?["read"]?.strings ?? []
         #expect(read.contains(home.path + "/Movies") && !read.contains { $0.hasSuffix("nowhere") || $0 == home.path } && Set(read).count == read.count)
         let gone = try probe("/nowhere/chimeravfx")
-        #expect(gone["have"]?.bool == false && gone["missing"]?.strings.joined().contains("Applications") == true)
+        #expect(gone["have"]?.bool == false && gone["missing"]?.strings?.joined().contains("Applications") == true)
     }
 
     // MARK: Jobs
@@ -98,8 +98,8 @@ import VFXRender
         for w in ["vertical", "VHS Tape", "Slow Push In", "“SALE”"] { #expect(first.said.contains(w), "\(w) is missing in: \(first.said)") }
         #expect(!first.said.contains("Happy") && first.progress.last == 1 && first.progress == first.progress.sorted())
         // The next message is about the same video.
-        let second = try ask("now in black and white, and 1 second long")
-        #expect(second.ok && second.said.contains("Black & White") && second.said.contains("“SALE”") && abs(try probe(second.files.first).duration - 1) < 0.1, "\(second.said)")
+        let second = try ask("now in black and white, and 1 second long"), long = try probe(second.files.first).duration
+        #expect(second.ok && second.said.contains("Black & White") && second.said.contains("“SALE”") && abs(long - 1) < 0.1, "\(second.said)")
         // A look alone makes a picture.
         let third = try ask("oil painting", picture: Material.tower)
         #expect(third.ok && third.files.map(\.pathExtension) == ["png"] && third.said.contains("Oil Paint"), "\(third.said)")

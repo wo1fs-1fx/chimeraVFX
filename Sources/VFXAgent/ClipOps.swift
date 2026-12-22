@@ -27,7 +27,12 @@ extension Op {
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
             Arg("fit", .choice(["fit", "fill", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame"),
             .motion, .effect, .comp,
-        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: Adding.timed, run: Adding.media),
+        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: { given, rest in
+            Adding.placed(&given, &rest)
+            // "from": 2, "to": 6 is a part of the file.
+            if given["in"] != nil, given["at"] == nil, given["out"] == nil, given["duration"] == nil, let b = given["end"], Easing.key(b.text ?? "") != "end" { (given["out"], given["end"]) = (b, nil) }
+            if let d = Adding.several(given, rest) { throw d }
+        }, run: Adding.media),
         Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
             .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
             .at, .duration, .end,
@@ -37,7 +42,9 @@ extension Op {
             Arg("font", .text, "Font family; Archivo without it", aliases: ["font_family"]),
             .motion, .lane, .effect, .comp,
         ], aliases: ["text", "add_caption", "add_subtitle", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], reading: { given, rest in
-            Adding.timed(&given, &rest)
+            Adding.placed(&given, &rest)
+            // "anchor": "bottom": a place
+            if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
             // {"text": {"content": "Hello", "color": "gold"}}
             guard let o = given["text"].map({ Call.unpacked($0) })?.object, let k = o.keys.first(where: { ["content", "text", "value", "string"].contains(Easing.key($0)) }) else { return }
             given["text"] = o[k]
@@ -141,7 +148,7 @@ struct Spot {
 }
 
 /// Commands that make clips.
-enum Adding {
+public enum Adding {
     /// "position": 5 or "end" can only be a time: places have two numbers. "from": 1, "to": 3 is a start and an end. And "clip": "c2" is what it
     /// lies over: from the start of that clip, for as long as it lasts.
     @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
@@ -151,7 +158,7 @@ enum Adding {
         else if let k = rest.keys.first(where: { Easing.key($0) == "from" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
         else if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
         else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
-        else if let k = rest.keys.first(where: { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key($0)) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
+        else if let k = rest.keys.first(where: { Finder.isClip($0) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
             (given["at"], rest[k]) = (.string("start of \(v)"), nil)
             // (A file has a length of its own.)
             if given["duration"] == nil, given["end"] == nil, given["media"] == nil { given["end"] = .string("end of \(v)") }
@@ -162,12 +169,47 @@ enum Adding {
     @Sendable static func drawn(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         for (n, to) in [("at", "start_color"), ("end", "end_color")] { if let v = given[n], Settings.isColor(v) { (rest[to], given[n]) = (v, nil) } }
         if let v = rest.keys.first(where: { Easing.key($0) == "from" }), let c = rest[v], Settings.isColor(c) { (rest["start_color"], rest[v]) = (c, nil) }
+        // (An effect that was asked for here goes on the clip and not over it.)
+        if given["generator"]?.text.map({ Words.known($0, [.generator]) != nil }) ?? true { timed(&given, &rest) }
+    }
+
+    /// The same for clips that can move: "animation_in": "fade", "exit": "slide left" say how they arrive and leave.
+    @Sendable static func placed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         timed(&given, &rest)
+        let leaves: Set<String> = ["exit", "outro", "animationout", "outanimation", "animateout", "motionout", "exitanimation", "exitmotion", "leave", "transitionout"]
+        let arrives: Set<String> = ["entrance", "entry", "intro", "animationin", "inanimation", "animatein", "motionin", "enteranimation", "entranceanimation", "entryanimation", "appear", "transitionin"]
+        var ways: [String] = []
+        for k in rest.keys.sorted() {
+            let out = leaves.contains(Easing.key(k))
+            guard out || arrives.contains(Easing.key(k)), let s = rest[k]?.text else { continue }
+            rest[k] = nil
+            if !MotionWords.isNone(s) { ways.append(out && !Op.words(s).contains("out") ? s + " out" : s) }
+        }
+        if !ways.isEmpty { given["motion"] = .list((given["motion"].flatMap { Call.unpacked($0).strings } ?? []) + ways) }
+    }
+
+    /// "clips": [{"path": "a.mp4", "start": 0, "end": 3}, …]: a clip for each of them, one after the other.
+    static func several(_ given: [String: JSON], _ rest: [String: JSON]) -> Detour? {
+        guard let list = given["media"]?.array, list.contains(where: { $0.object != nil }), let op = Op.find("add_clip"), let batch = Op.find("batch") else { return nil }
+        let starts = list.compactMap { $0.field("start", "start_time", "begin").flatMap(Read.number)?.value }
+        // Starts that go on from clip to clip are places on the timeline; otherwise they are seconds of each file.
+        let row = starts.count == list.count && zip(starts, starts.dropFirst()).allSatisfy { $0 < $1 }
+        let steps = list.map { j -> JSON in
+            var o = given.merging(rest) { a, _ in a }
+            o["media"] = nil
+            for (k, v) in j.object ?? ["media": j] {
+                let name = op.arg(k)?.name ?? k
+                o[!row && name == "at" ? "in" : !row && name == "end" ? "out" : name] = v
+            }
+            o["op"] = "add_clip"
+            return .object(o)
+        }
+        return Detour(op: batch, args: ["ops": .array(steps)], note: "A list of clips is an add_clip for each of them.")
     }
 
     /// Lines as drawing programs write them: x1, y1, x2, y2, or a start and an end that are places.
     @Sendable static func ends(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
-        timed(&given, &rest)
+        placed(&given, &rest)
         for (to, x, y, time) in [("from", "x1", "y1", "at"), ("to", "x2", "y2", "end")] where given[to] == nil {
             if let a = rest.keys.first(where: { Easing.key($0) == x }), let b = rest.keys.first(where: { Easing.key($0) == y }), let p = rest[a], let q = rest[b] {
                 (given[to], rest[a], rest[b]) = (.array([p, q]), nil, nil)
@@ -198,7 +240,8 @@ enum Adding {
     /// “duration”, or the time until “end”. A length that isn't given is the usual one, cut short where the video ends.
     static func length(_ call: Call, _ f: Finder, usual: Double, start: Double, clip: Bool = true) throws -> Double {
         if let d = try f.length("duration") { return d }
-        if let e = try f.moment("end") {
+        // "end": "end" on an empty timeline is all of it.
+        if let e = try f.moment("end"), e > start || Easing.key(call["end"]?.text ?? "") != "end" {
             guard e > start else { throw CommandError("“end” (\(Show.time(e))) has to be after the start (\(Show.time(start))).") }
             return e - start
         }
@@ -260,6 +303,12 @@ enum Adding {
                 } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
+                if !call.has("fit"), hasBars(placed, m, f.comp), let like = filled(f.comp) {
+                    // As it was done with the others.
+                    placed.fit = .fill
+                    Edits.change(placed.id, comp, in: &p) { $0.fit = .fill }
+                    call.warn("\(ids.count == 1 ? "It fills" : "They fill") the frame like \(like) (“fit”: “fill”).")
+                }
                 bars(placed, m, f.comp, call)
                 // What is laid on top hides what is below; people mean that less often than it happens.
                 if placed.lane > 0, m.kind != .audio, !more.contains(where: { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) }),
@@ -292,7 +341,13 @@ enum Adding {
         }
         k.speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1
         k.sourceIn = try at("in") ?? 0
-        guard k.sourceIn < m.duration - 0.01 else { throw CommandError("“in” is \(Show.time(k.sourceIn)), but \(m.label) is only \(Show.time(m.duration)) long.") }
+        guard k.sourceIn < m.duration - 0.01 else {
+            // Taken for the place on the timeline: “in” 6 and “out” 11 of a file of 5 seconds.
+            let end = try at("out"), from = k.sourceIn
+            if !f.comp.clips.isEmpty, !call.has("at"), let d = call.handed(to: "add_clip", without: "in", ["at": .number(from), "out": .null].merging(end.map { ["duration": .number($0 - from)] } ?? [:]) { a, _ in a },
+                                                                         "“in” and “out” are seconds of the file, and \(m.label) is only \(Show.time(m.duration)) long. So \(Show.time(from)) was taken as its place on the timeline (“at”).") { throw d }
+            throw CommandError("“in” is \(Show.time(from)), but \(m.label) is only \(Show.time(m.duration)) long.")
+        }
         var out = try at("out") ?? m.duration
         if out > m.duration + 0.02 { call.warn("\(m.label) is only \(Show.time(m.duration)) long, so it plays to its end."); out = m.duration }
         guard out > k.sourceIn else { throw CommandError("“out” (\(Show.time(out))) has to be after “in” (\(Show.time(k.sourceIn))).") }
@@ -316,11 +371,20 @@ enum Adding {
         if let d = call.draft { d.bars.append((c.id, k.id)) } else { call.warn(s) }
     }
 
+    private static func hasBars(_ k: Clip, _ m: MediaItem, _ c: Comp) -> Bool {
+        m.width > 0 && k.fit == .fit && k.lane == 0 && abs(Double(m.width) / Double(m.height) / (c.size.x / c.size.y) - 1) > 0.03
+    }
+
+    /// A clip on the main lane that was made to fill the frame, when at least half of those with another shape were.
+    private static func filled(_ c: Comp) -> ID? {
+        let all = Timeline.lane(0, of: c).filter { [.video, .image].contains($0.kind) }, full = all.filter { $0.fit == .fill }
+        return full.count * 2 >= all.count ? full.last?.id : nil
+    }
+
     /// What there is to say about a clip that leaves bars in the frame.
     static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp) -> String? {
-        guard m.width > 0, k.fit == .fit, k.lane == 0 else { return nil }
+        guard hasBars(k, m, c) else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
-        guard abs(a / b - 1) > 0.03 else { return nil }
         return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). To fill the frame: \(Show.call("set", ["clip": .string(k.id), "set": ["fit": "fill"]])). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id)]))."
     }
 
@@ -429,7 +493,7 @@ enum Adding {
     }
 
     /// Generators that fill the whole frame; through the others the picture below shows. (A test draws them all.)
-    static let filling: Set<String> = ["aurora", "blobs", "bubblesY2K", "checkerboard", "clouds", "countdown", "dotGrid", "gradient", "gridLines", "lavaLamp", "meshGradient", "neonTunnel", "network", "ninetiesShapes", "paperTexture",
+    public static let filling: Set<String> = ["aurora", "blobs", "bubblesY2K", "checkerboard", "clouds", "countdown", "dotGrid", "gradient", "gridLines", "lavaLamp", "meshGradient", "neonTunnel", "network", "ninetiesShapes", "paperTexture",
                                        "plasma", "poolWater", "sampleCity", "silk", "smokeBackdrop", "starfield", "stripes", "synthHorizon", "tvStatic"]
 
     static func generator(_ call: Call) throws -> CommandResult {
@@ -437,7 +501,7 @@ enum Adding {
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // An effect needs a picture: without a clip it lies over all of them.
-            if !call.has("clip"), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
+            if !call.rest.keys.contains(where: { Finder.isClip($0) }), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
                let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
         }
         let def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }

@@ -322,6 +322,18 @@ import Testing
         // Nothing of the file is there at all: a frame is left to be seen and heard.
         (c, a, p) = swapped(9)
         #expect(c.duration == p.comps[0].frame && c.sourceIn < 6 && Invariants.faults(p) == [])
+        // And that one also of a clip of only two frames, at every rate and speed.
+        for fps in InvariantTests.rates {
+            for speed in [0.5, 1, 1.37, 2, 3.3] {
+                var p = project(magnetic: false)
+                p.comps[0].setRate(fps)
+                let f = p.comps[0].frame
+                for i in p.comps[0].clips.indices { p.comps[0].clips[i].speed = speed; p.comps[0].clips[i].duration = p.comps[0].rate.time(ofFrame: 2) }
+                p.media.append(MediaItem(id: "m2", name: "Other", kind: .video, path: "/b.mov", duration: 7.31, width: 1920, height: 1080, fps: 25))
+                for (id, from) in [("c1", 9), ("c2", 7.31 - f * speed), ("c3", 7.31 - f * speed * 2)] { Timeline.swap(id, to: p.media[p.media.count - 1], from: from, comp: "main", in: &p) }
+                #expect(Invariants.faults(p) == [] && abs(p.comps[0].clip("c3")!.duration - 2 * f) < 1e-6, "\(fps) \(speed)")
+            }
+        }
     }
 
     /// What is slid on the lane of the sound never tears the magnetic lane: sound that is linked to a picture there goes with that, and of the
@@ -362,6 +374,12 @@ import Testing
         p.comps[0].clips[i].start = 1; p.comps[0].clips[i].duration = 7; p.comps[0].clips[i].sourceIn = 2
         #expect(Timeline.slide(["c2"], by: -3, comp: "main", in: &p) == -1)
         #expect(starts(p)["c2"] == 3 && starts(p)["a2"] == 0 && off(p) == 0 && Invariants.faults(p) == [])
+        // The next one is linked to it, like the second part of a take: they are slid as one, and the one after that starts later.
+        p = detached(magnetic: false)
+        p.comps[0].clips[2].link = "l1"
+        p.comps[0].clips.append(Clip(id: "c4", kind: .solid, lane: 0, start: 12, duration: 4))
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1)
+        #expect(starts(p) == ["c1": 0, "c2": 5, "c3": 9, "c4": 13, "t1": 5, "a2": 5] && p.comps[0].clip("c3")!.duration == 4 && p.comps[0].clip("c3")!.sourceIn == 5 && off(p) == 0 && Invariants.faults(p) == [])
     }
 
     /// A clip that gives others their shape is never seen by itself, also not when a part of it is cut off that nothing shows through.

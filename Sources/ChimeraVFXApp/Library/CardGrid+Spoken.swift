@@ -38,6 +38,7 @@ private class SpokenPart: NSAccessibilityElement {
         setAccessibilityParent(s)
         setAccessibilityRole(role)
         setAccessibilityLabel(words)
+        setAccessibilityEnabled(true)
     }
     /// It moves when the grid scrolls.
     override func accessibilityFrame() -> NSRect { MainActor.assumeIsolated { sheet.map { NSAccessibility.screenRect(fromView: $0, rect: place) } ?? .zero } }

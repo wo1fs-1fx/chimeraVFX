@@ -56,7 +56,11 @@ final class MoveHold: Hold {
         }
         let copying = p.option, intoMain = base.magnetic && moving.contains { lane($0, dl) == 0 }
         var hit: SnapTarget?
-        if sticks(p), !intoMain, dt != 0 {
+        if sticks(p), !intoMain, dl != 0, abs(dt) <= reach {
+            // Straight up or down it keeps its time, whatever else is near.
+            dt = 0
+            hit = SnapTarget(held.start, .clipEdge, "where it was", clip: held.id)
+        } else if sticks(p), !intoMain, dt != 0 {
             // The edges of the clip in the hand, and the ends of all that move: the others would only stick by chance.
             var edges = [held.start + dt, held.end + dt]
             if moving.count > 1 { edges += [first + dt, (moving.map(\.end).max() ?? held.end) + dt] }

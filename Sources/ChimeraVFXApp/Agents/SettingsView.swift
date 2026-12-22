@@ -106,15 +106,15 @@ private struct GeneralSettings: View {
         let t = model.timeline
         VStack(alignment: .leading, spacing: 0) {
             Label10("New Clips").padding(.bottom, 3)
-            Setting("Length of pictures") { NumberField(pictures, range: 0.1...600, step: 0.05, unit: "s", digits: 2, width: 70) { v, _ in pictures = v; Saved.set("pictureLength", v) } }
-            Setting("Length of titles and shapes") { NumberField(titles, range: 0.1...600, step: 0.05, unit: "s", digits: 2, width: 70) { v, _ in titles = v; Saved.set("titleLength", v) } }
+            Setting("Length of Pictures") { NumberField(pictures, range: 0.1...600, step: 0.05, unit: "s", digits: 2, width: 70) { v, _ in pictures = v; Saved.set("pictureLength", v) } }
+            Setting("Length of Titles and Shapes") { NumberField(titles, range: 0.1...600, step: 0.05, unit: "s", digits: 2, width: 70) { v, _ in titles = v; Saved.set("titleLength", v) } }
             Label10("Timeline").padding(.top, 16).padding(.bottom, 3)
             Setting("Snapping", "Clips, keyframes and the playhead catch on edges, markers and beats. N\u{00A0}turns it on and off, holding ⌘ pauses it.") { Switch(t.snapping) { t.snapping = $0 } }
             Setting("Skimming", "The viewer shows the frame under the pointer.") { Switch(t.skimming) { t.skimming = $0 } }
             Label10("New Projects").padding(.top, 16).padding(.bottom, 3)
             Setting("Resolution") { Segments($start.lines, [(1080, "1080p"), (2160, "4K")]) }
-            Setting("Frame rate") { Segments($start.fps, start.rates) }
-            Setting("Kept in", Places.short(Places.projects)) { TextButton("Show in Finder", height: 24) { Finder.show([Places.projects]) } }
+            Setting("Frame Rate") { Segments($start.fps, start.rates) }
+            Setting("Location", Places.short(Places.projects)) { TextButton("Show in Finder", height: 24) { Finder.show([Places.projects]) } }
         }
     }
 }
@@ -130,8 +130,8 @@ private struct PlaybackSettings: View {
                 Segments($p.quality, Player.Quality.allCases.map { ($0, $0.name) })
             }
             Setting("Loop", "Starts over at the end, or plays the marked range again and again.") { Switch(p.loop) { p.loop = $0 } }
-            Setting("Sound while scrubbing", "A short piece of it is heard wherever the playhead is dragged, to find a word or a beat.") { Switch(p.hearsScrubbing) { p.hearsScrubbing = $0 } }
-            Setting("Memory for frames", "Frames of videos that were just shown, or come next, are kept ready. More makes going back and forth smoother.") {
+            Setting("Sound While Scrubbing", "A short piece of it is heard wherever the playhead is dragged, to find a word or a beat.") { Switch(p.hearsScrubbing) { p.hearsScrubbing = $0 } }
+            Setting("Memory for Frames", "Frames of videos that were just shown, or come next, are kept ready. More makes going back and forth smoother.") {
                 MenuField(FrameMemory.name(memory), width: 148) {
                     [.act(FrameMemory.name(0), on: memory == 0) { set(0) }, .line] + FrameMemory.choices.map { m in .act(FrameMemory.name(m), on: memory == m) { set(m) } }
                 }

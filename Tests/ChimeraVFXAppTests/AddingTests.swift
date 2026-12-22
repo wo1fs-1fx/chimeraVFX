@@ -4,6 +4,7 @@ import Testing
 import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
+import VFXRender
 @testable import ChimeraVFXApp
 
 /// Files, copy and paste.
@@ -51,6 +52,39 @@ struct AddingTests {
         #expect(m.toast?.text.contains("beats") == true)
     }
 
+    /// The inspector shows what a stack or a look brought. A look goes under cinema bars at the end, so that they stay black, and takes the place of another one where that is.
+    @Test func stacksAndLooksShowUp() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }, looks = LookStore.shared.all
+        m.select("a")
+        m.addEffect("crt")
+        m.use(.stack(try #require(PresetRegistry.shared.stacks.first { $0.effects.last?.type == "cinemaBars" }).id))
+        #expect(m.effect == m.clip?.effects[1].id)
+        let before = m.clip!.effects.map(\.type)
+        for l in looks.prefix(2) {
+            m.use(.look(l.id))
+            #expect(m.clip!.effects.map(\.type) == before.dropLast() + [ChimeraFX.effect, "cinemaBars"] && m.effect == m.clip!.effects.dropLast().last?.id)
+        }
+        #expect(m.clip!.ungraded.effects.map(\.type) == Array(before.dropLast()))
+    }
+
+    /// Who adds a title wants to see it, not the nothing it begins with.
+    @Test func titlesShowAtOnce() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
+        m.player.seek(1)
+        for t in PresetRegistry.shared.titles {
+            m.player.seek(1)
+            m.addTitle(t)
+            let now = m.player.time, texts = m.clips.filter { $0.kind == .text }
+            #expect(now > 1 && now < 1 + t.duration * 0.75, "\(t.id) shows at \(now)")
+            #expect(texts.contains { $0.contains(now) && m.evaluator.value($0, "opacity", at: now - $0.start).number > 60 && m.evaluator.value($0, "reveal", at: now - $0.start).number > 90 }, "\(t.id): nothing to read at \(now)")
+            m.undo()
+        }
+        // Also where it was dropped on the timeline.
+        m.player.seek(1)
+        m.addTitle(try #require(PresetRegistry.shared.title("cleanTitle")), at: .lane(2, 6, .free))
+        #expect(m.player.time > 6 && m.player.time < 9)
+    }
+
     /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
     @Test func titlesAreDraggedAsAWhole() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
@@ -85,6 +119,120 @@ struct AddingTests {
         m.editTransition(TransitionRef("b", atStart: true), "Curve") { $0.duration = whip.length; $0.ease = "bounce" }
         m.addTransition("slide", at: [TransitionRef("b", atStart: true)])
         #expect(now("b")?.duration == slide.length && now("b")?.ease == "bounce")
+    }
+
+    /// Transitions go between clips; the open ends only count where nothing meets.
+    @Test func transitionsGoBetweenClips() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8), .plain("c", 8, 12), .plain("t", 1, 3, .text, lane: 1)] }
+        func start(_ ids: ID...) -> [TransitionRef] { ids.map { TransitionRef($0, atStart: true) } }
+        #expect(m.transitionPlaces == start("b"))
+        m.player.seek(11)
+        #expect(m.transitionPlaces == start("c"))
+        m.select("a")
+        #expect(m.transitionPlaces == start("b"))
+        m.select("b")
+        #expect(m.transitionPlaces == start("b", "c"))
+        m.select(["b", "c"])
+        #expect(m.transitionPlaces == start("c"))
+        m.select(Set(m.comp.clips.map(\.id)))
+        #expect(m.transitionPlaces == start("b", "c"))
+        m.select("t")
+        #expect(m.transitionPlaces == [TransitionRef("t", atStart: true), TransitionRef("t", atStart: false)])
+        m.clearSelection()
+        m.use(.transition("crossfade", preset: nil))
+        #expect(m.transition == start("c")[0] && m.player.time == 8)
+    }
+
+    /// What was done to a clip, or added, is what the viewer shows then.
+    @Test func thePlayheadGoesToWhatChanged() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
+        m.select("b")
+        m.use(.effect("glow", preset: nil))
+        #expect(m.player.time == 5)
+        m.player.seek(7)
+        m.use(.effect("glow", preset: nil))
+        #expect(m.player.time == 7)
+        m.player.seek(1)
+        let t = PresetRegistry.shared.titles.first { $0.name == "Thin and Wide" }!
+        m.addTitle(t)
+        #expect(abs(m.player.time - 1 - t.duration / 2) < 0.04)
+    }
+
+    /// A vertical version: what filled the frame still does, what stood in a corner stands in that corner, and the title is all there. An upright
+    /// clip in a wide frame isn't cut.
+    @Test func anotherShapeOfFrame() throws {
+        func open(_ width: Int, _ height: Int, _ files: [(String, Int, Int)], _ clips: [Clip]) throws -> AppModel {
+            try ModelBench.open { p in
+                p.mainComp.width = width; p.mainComp.height = height
+                p.media = files.map { MediaItem(id: $0.0, name: $0.0, kind: .video, path: "/nowhere/\($0.0).mov", duration: 60, width: $0.1, height: $0.2) }
+                p.mainComp.clips = clips
+            }
+        }
+        let small = Clip.plain("small", 0, 6, .video, lane: 1) { $0.media = "wide"; $0.props = ["scale": Prop(.point(Vec2(30, 30))), "position": Prop(.point(Vec2(620, 340)))] }
+        let m = try open(1920, 1080, [("wide", 1920, 1080), ("square", 800, 800)], [.plain("a", 0, 6, .video) { $0.media = "wide" }, .plain("b", 6, 9, .video) { $0.media = "square" }, small])
+        m.addTitle(PresetRegistry.shared.titles.first { $0.group == .lowerThird }!)
+        func fits(_ id: ID) -> FitMode? { m.comp.clip(id)?.fit }
+        func isInside(_ id: ID) -> Bool {
+            guard let k = m.comp.clip(id), let at = Stage.placement(k, Evaluator(project: m.project!, comp: m.comp), time: k.showing), let corners = at.corners else { return false }
+            let half = m.comp.size * 0.5
+            return corners.allSatisfy { abs($0.x) <= half.x && abs($0.y) <= half.y }
+        }
+        let shown = m.comp.clips.filter { $0.kind == .text }.map(\.id) + ["small"]
+        #expect(shown.count > 1 && shown.allSatisfy(isInside))
+        m.resize(1080, 1920, scaleContents: true)
+        #expect(fits("a") == .fill && fits("b") == .fit && fits("small") == .fit)
+        #expect(m.toast?.text == "One clip was cropped to fill the new frame.")
+        #expect(shown.allSatisfy(isInside) && m.comp.clip("small")!.prop("position").value.point.x > 100)
+        m.toast?.buttons.last?.run()
+        #expect(fits("a") == .fit && m.comp.clip("a")?.effects.map(\.type) == ["fillBars"])
+        // The panel has the same choice, for clips that leave something free with nothing behind them.
+        func bars(_ id: ID) -> Bool { Desk(m).lines(m.comp.clip(id)!).contains(.extra(.bars)) }
+        #expect(bars("a") && bars("b") && !bars("small"))
+        m.seat(["a"], blurred: false, "Black Bars")
+        #expect(bars("a") && m.comp.clip("a")?.effects.isEmpty == true)
+        m.undo()
+        m.undo(); m.undo()
+        #expect(fits("a") == .fit && m.comp.width == 1920)
+
+        let up = try open(1080, 1920, [("tall", 1080, 1920)], [.plain("a", 0, 6, .video) { $0.media = "tall" }])
+        up.resize(1920, 1080, scaleContents: true)
+        #expect(up.comp.clip("a")?.fit == .fit && up.toast?.buttons.count == 2)
+    }
+
+    /// The lines of a ready-made title are typed one by one, whatever clips it is made of.
+    @Test func titlesAreTypedLineByLine() throws {
+        let m = try ModelBench.open(), desk = Desk(m)
+        func says() -> [String] { m.comp.clips.filter { $0.kind == .text }.sorted { $0.start < $1.start }.map { $0.prop("text").value.text } }
+        m.addTitle(PresetRegistry.shared.titles.first { $0.name == "Thin and Wide" }!)
+        #expect(desk.title?.preset.fields.map(\.name) == ["Title", "Subtitle"] && desk.title?.texts == says())
+        desk.type("Rome", field: 0, true); desk.type("In the summer", field: 1, true)
+        #expect(says() == ["Rome", "In the summer"] && m.done.count == 3)
+        m.addTitle(PresetRegistry.shared.titles.first { $0.name == "Word Slam" }!)
+        #expect(desk.title?.preset.name == "Word Slam")
+        desk.type("One two three four five six", field: 0, true)
+        #expect(m.clips.map { $0.prop("text").value.text }.joined(separator: " ").lowercased() == "one two three four five six")
+        // Also one whose lowest clip is a line.
+        m.addTitle(PresetRegistry.shared.titles.first { $0.name == "Clean Line" }!)
+        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"])
+        m.select(m.comp.clips[0].id)
+        #expect(desk.title == nil)
+    }
+
+    /// A length typed for a title is the length of all of it.
+    @Test func titlesHaveOneLength() throws {
+        let m = try ModelBench.open()
+        for name in ["Thin and Wide", "Clean Title", "Word Slam"] {
+            let t = PresetRegistry.shared.titles.first { $0.name == name }!
+            func whole() -> Double { m.clips.map(\.end).max()! - m.clips.map(\.start).min()! }
+            m.addTitle(t)
+            let was = m.clips.map(\.duration).max()!
+            for long in [t.duration + 2, t.duration - 1] {
+                m.setTitleLength(long, gesture: "length"); m.endGesture()
+                #expect(abs(whole() - long) < 0.04, "\(name): \(whole()) instead of \(long)")
+            }
+            #expect(m.clips.map(\.duration).max()! < was, "\(name)")
+            m.undo(); m.undo(); m.undo()
+        }
     }
 
     @Test func aCompositionDoesntPlayInItself() throws {
@@ -154,6 +302,16 @@ struct AddingTests {
         #expect(new.map(\.kind) == [.solid, .text] && new.allSatisfy { $0.start == 0 && $0.lane > 1 } && new[0].lane < new[1].lane)
     }
 
+    /// Several files stay side by side on one lane, also when something is in the way of the second one only.
+    @Test func severalFilesStayTogether() throws {
+        let m = try ModelBench.open { p in
+            p.media = (1...3).map { MediaItem(id: "m\($0)", name: "\($0)", kind: .image, path: "/\($0).png", width: 40, height: 30) } + [MediaItem(id: "s", name: "Song", kind: .audio, path: "/s.wav", duration: 9)]
+            p.mainComp.clips = [.plain("a", 0, 40), .plain("t", 5, 7, .text, lane: 1)]
+        }
+        m.insert(m.project!.media.map { m.clip(for: $0) }, at: .playhead, name: "Add")
+        #expect(m.clips.sorted { $0.start < $1.start }.map { "\($0.media!) \($0.lane) \(Int($0.start))" } == ["m1 2 0", "m2 2 4", "m3 2 8", "s -1 12"])
+    }
+
     @Test func filesGoIntoTheProjectTheyWereDroppedOn() async throws {
         let m = try ModelBench.open("A"), a = m.project!.id
         m.place(files: [try ModelBench.picture()], at: .playhead)
@@ -211,6 +369,14 @@ struct AddingTests {
         #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
         let k = try #require(m.comp.clips.first { $0.kind == .text })
         #expect(k.start == 0.5 && k.end == 2 && k.prop("text").value.text == "Hello there" && m.project?.media.count == 1)
+        // All that lies on a drone's card: its notes about the flight and small copies don't come along, and nobody hears about them.
+        let shot = try ModelBench.picture("DJI_1"), folder = shot.deletingLastPathComponent(), log = folder.appendingPathComponent("DJI_1.SRT")
+        try "1\n00:00:00,000 --> 00:00:00,033\nFrameCnt: 1 [iso: 100]\n".write(to: log, atomically: true, encoding: .utf8)
+        try Data([1]).write(to: folder.appendingPathComponent("DJI_1.LRF"))
+        m.place(files: [shot, log, folder.appendingPathComponent("DJI_1.LRF")], at: .playhead)
+        #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 3 })
+        #expect(!(m.toast?.bad ?? false) && m.project?.media.map(\.name).last == "DJI_1")
+        #expect(Intake.captions(in: [log]) == log)
     }
 
     /// Photos and Mail make their files when they are let go. Two of the same name both arrive, and what doesn't is told.

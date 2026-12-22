@@ -47,6 +47,20 @@ import VFXCore
         #expect(target() == "s")
     }
 
+    /// F9 without selected keyframes is for those at the playhead: a value was just set there.
+    @Test func easesWhatWasJustSet() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["scale"] = at(.point(Vec2(100, 100)), 0, 1, 2); $0.props["rotation"] = at(0, 0, 1.5) }, .plain("b", 0, 4, lane: 1) { $0.props["rotation"] = at(0, 1, 3) }])
+        func eased(_ id: ID, _ p: ID) -> [Bool] { m.comp.clip(id)!.prop(p).keys.map { $0.out == .bezier } }
+        m.player.seek(1)
+        m.easyEase()
+        #expect(eased("a", "scale") == [false, true, false] && eased("a", "rotation") == [false, false] && eased("b", "rotation") == [true, false])
+        m.player.seek(0.5)
+        #expect(m.easable.isEmpty)
+        m.keys = [KeyRef(PropRef("a", "rotation"), 0)]
+        m.easyEase()
+        #expect(eased("a", "rotation") == [true, false])
+    }
+
     /// Another shape gets another name: lists and expressions know clips by it.
     @Test func newShapesAreNumbered() throws {
         let m = try model([.plain("a", 0, 4)])
@@ -197,6 +211,33 @@ import VFXCore
         m.setExpression(r, "nonsense(")
         m.bake(r)
         #expect(m.comp.clip("a")?.prop("rotation").expression == "nonsense(")
+    }
+
+    /// Turning along its path is an expression on Rotation that comes and goes; one that is there already is not written over.
+    @Test func turningAlongItsPath() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(300, 300)))]) }, .plain("b", 0, 4, lane: 1)])
+        let r = PropRef("a", "rotation")
+        #expect(m.canTurnAlongPath && !m.turnsAlongPath)
+        m.turnAlongPath()
+        #expect(m.turnsAlongPath && abs(m.value(r, at: 1).number - 45) < 0.1)
+        #expect(m.comp.clip("b")?.prop("rotation").expression == nil)
+        m.turnAlongPath()
+        #expect(!m.turnsAlongPath && m.comp.clip("a")?.prop("rotation").expression == nil)
+        m.setExpression(r, "wiggle(2, 9)")
+        m.turnAlongPath()
+        #expect(m.comp.clip("a")?.prop("rotation").expression == "wiggle(2, 9)")
+        m.select(["b"])
+        #expect(!m.canTurnAlongPath)
+    }
+
+    /// Tab goes through the numbers of the selected keyframes: only those that are there.
+    @Test func tabbingThroughKeyframes() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["rotation"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(1, 90), Keyframe(2, 0)]) }]), r = PropRef("a", "rotation")
+        #expect(KeySummary(m).places.isEmpty)
+        m.keys = [KeyRef(r, 1)]
+        #expect(KeySummary(m).places == ["key in", "key in speed", "key out", "key out speed", "key time", "key value"])
+        m.keys = [KeyRef(r, 0)]
+        #expect(KeySummary(m).places == ["key out", "key out speed", "key time", "key value"])
     }
 
     /// "Count Up" starts from the number that stands in the text and leaves the words around it.

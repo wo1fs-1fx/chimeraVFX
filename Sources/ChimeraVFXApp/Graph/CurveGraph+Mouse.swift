@@ -752,10 +752,8 @@ extension CurveGraph {
     }
 
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
-        // Select All means the keyframes that show, while the graph is being worked in.
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: e) }
         let f = e.modifierFlags.intersection([.command, .shift, .option, .control])
-        if f == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
         // F9 without selected keyframes is for the move under the playhead, like the panel with the eases, and it leaves x alone where only y is
         // selected. (The rest the menu does.)
         if e.keyCode == 101, model.keys.isEmpty ? !state.moves.isEmpty : state.inPart, [[], .shift, [.command, .shift]].contains(f) { state.ease(into: f != [.command, .shift], out: f != .shift); return true }
@@ -767,6 +765,8 @@ extension CurveGraph {
         for l in lines where !l.locked { for k in l.track.prop.keys { list[KeyRef(l.ref, k.t), default: []].formUnion(l.own(speed)) } }
         state.pick(list)
     }
+    /// The keyframes that show.
+    func selectEverything() -> Bool { chooseAll(); return true }
 }
 
 extension CurveGraph: KeyTaker {

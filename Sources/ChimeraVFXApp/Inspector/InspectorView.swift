@@ -44,10 +44,11 @@ final class PanelBox: NSView {
         desk.window.window = window
         if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
         guard window != nil else { return }
-        // A click in the panel ends typing in a field elsewhere, such as a clip's name on the timeline.
         clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
-            if let self, let w = self.window, e.window === w, self.bounds.contains(self.convert(e.locationInWindow, from: nil)),
-               let t = w.firstResponder as? NSTextView, t.isFieldEditor, !t.isDescendant(of: self) { w.makeFirstResponder(nil) }
+            guard let self, let w = self.window, e.window === w, self.bounds.contains(self.convert(e.locationInWindow, from: nil)) else { return e }
+            self.desk.hurry()
+            // A click in the panel ends typing in a field elsewhere, such as a clip's name on the timeline.
+            if let t = w.firstResponder as? NSTextView, t.isFieldEditor, !t.isDescendant(of: self) { w.makeFirstResponder(nil) }
             return e
         }
     }
@@ -102,8 +103,10 @@ struct ClipPanel: View {
             Header(desk: desk, columns: columns, clip: clip.bare, others: desk.others.map(\.bare), comp: desk.comp.bare, locked: desk.isLocked(clip)).equatable()
             Line()
             if desk.shows, !desk.model.keys.isEmpty { KeysPart(desk: desk, columns: columns); Line() }
-            LineList(desk: desk, columns: columns, kind: clip.kind, rows: desk.place(desk.lines(clip), of: clip), locked: desk.isLocked(clip)).equatable()
-                .overlay { LandingGlow(desk: desk) }
+            Later(desk: desk, height: 0, rows: 1) {
+                LineList(desk: desk, columns: columns, kind: clip.kind, rows: desk.place(desk.lines(clip), of: clip), locked: desk.isLocked(clip)).equatable()
+                    .overlay { LandingGlow(desk: desk) }
+            }
         }
     }
 }
@@ -121,10 +124,12 @@ struct LineList: View, Equatable {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LineRows(desk: desk, columns: columns, clip: desk.placed.clip, rows: rows)
-                    .padding(.bottom, 28)
-                    .background(QuietScroller { [weak desk] in desk?.scroller = $0 })
-                    .disabled(locked)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    // (Each line is one view for certain: otherwise SwiftUI looks into all of them to count what they hold.)
+                    ForEach(rows) { r in Pile(width: columns.width) { LineView(desk: desk, columns: columns, line: r.line, locked: locked) } }
+                }
+                .padding(.bottom, 28)
+                .background(QuietScroller { [weak desk] in desk?.scroller = $0 })
             }
             .id(desk.sheet(for: kind))
             // What was added or chosen elsewhere comes into view; what was clicked here is in view already.
@@ -148,46 +153,6 @@ struct LineList: View, Equatable {
     /// (A row's number has to be a plain one: SwiftUI doesn't find an optional one, and says nothing.)
     private func go(_ l: PanelLine, _ scroll: ScrollViewProxy, _ anchor: UnitPoint? = nil, _ how: Animation? = nil) {
         if let r = desk.row(of: l) { withAnimation(how) { scroll.scrollTo(r, anchor: anchor) } }
-    }
-}
-
-/// The rows, one below the other. Making a whole panel of them at once would hold up everything else, and what was clicked would light up late:
-/// where another clip needs rows that aren't there yet, they come in over the next few frames, from the top.
-private struct LineRows: View {
-    let desk: Desk
-    let columns: Columns
-    let clip: ID?
-    let rows: [PlacedLine]
-    /// The clip whose rows are all there, and the rows that are there while they come in.
-    @State private var whole: ID?
-    @State private var there: Set<Int> = []
-    private static let step = 6
-
-    /// How many rows show now. All of them when one further down has to come into view, or the list was scrolled there.
-    private var count: Int {
-        guard whole != clip, desk.model.effect == nil, desk.model.mask == nil, (desk.scroller?.contentView.bounds.minY ?? 0) < 0.5 else { return rows.count }
-        var new = 0
-        return rows.firstIndex { r in
-            if !there.contains(r.id) { new += 1 }
-            return new > LineRows.step
-        } ?? rows.count
-    }
-
-    var body: some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            // (Each line is one view for certain: otherwise SwiftUI looks into all of them to count what they hold.)
-            ForEach(rows.prefix(count)) { r in Pile(width: columns.width) { LineView(desk: desk, columns: columns, line: r.line) } }
-        }
-        .task(id: clip) {
-            // (More than fit on a tall display need not come one after the other: only what can be seen is made.)
-            while count < min(rows.count, 60) {
-                there.formUnion(rows.prefix(count).map(\.id))
-                try? await Task.sleep(for: .milliseconds(4))
-                if Task.isCancelled { return }
-            }
-            whole = clip
-            there = Set(rows.map(\.id))
-        }
     }
 }
 
@@ -223,18 +188,22 @@ struct LineView: View {
     let desk: Desk
     let columns: Columns
     let line: PanelLine
+    let locked: Bool
 
     var body: some View {
         let e = line.card
-        content.opacity(e != nil && desk.lifted == e ? 0.4 : 1).simultaneousGesture(TapGesture().onEnded { desk.touched(line) })
+        Later(desk: desk, height: line.height, rows: line.rows, locked: locked) { content.simultaneousGesture(TapGesture().onEnded { desk.touched(line) }) }
+            .background(alignment: .top) { surface }
+            .opacity(e != nil && desk.lifted == e ? 0.4 : 1)
     }
 
     @ViewBuilder private var content: some View {
         switch line {
         case .title(let p): TitleRow(desk: desk, columns: columns, part: p)
         case .end(let p): PartEnd(open: desk.clip.map { desk.isOpen(p, $0) } ?? false)
-        case .heading(let o, let t): heading(o, t)
-        case .setting(let o, let id): SettingRow(desk: desk, columns: columns, owner: o, id: id).background(alignment: .top) { surface(o) }
+        case .heading(_, let t): heading(t)
+        case .setting(let o, let id): SettingRow(desk: desk, columns: columns, owner: o, id: id)
+        case .words(let n): TitleWordsRow(desk: desk, columns: columns, field: n)
         case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
         case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
         case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)
@@ -246,22 +215,22 @@ struct LineView: View {
         }
     }
 
-    @ViewBuilder private func surface(_ o: PropRef.Owner) -> some View {
-        switch o {
-        case .effect(let e): CardPiece(place: .middle, on: desk.model.effect == e)
-        case .mask: CardPiece(place: .middle, on: true)
+    /// The card of an effect or a mask that a setting is on.
+    @ViewBuilder private var surface: some View {
+        switch line {
+        case .setting(.effect(let e), _), .heading(.effect(let e), _): CardPiece(place: .middle, on: desk.model.effect == e)
+        case .setting(.mask, _), .heading(.mask, _): CardPiece(place: .middle, on: true)
         default: EmptyView()
         }
     }
 
-    @ViewBuilder private func heading(_ o: PropRef.Owner, _ t: String) -> some View {
+    private func heading(_ t: String) -> some View {
         HStack(spacing: 8) {
             if !t.isEmpty { Text(t).font(Theme.font(11, 600).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize() }
             Rectangle().fill(Theme.edge.faded(0.7).ui).frame(height: 1)
         }
         .padding(.leading, Columns.start).padding(.trailing, Columns.edge)
-        .frame(width: columns.width, height: t.isEmpty ? 11 : 26)
-        .background { surface(o) }
+        .frame(width: columns.width, height: t.isEmpty ? 11 : 26).contentShape(Rectangle())
     }
 }
 
@@ -364,6 +333,7 @@ struct TitleBody: View, Equatable {
         if part == .effects, !k.effects.isEmpty {
             out += [.act("Turn All Off", on: false) { desk.model.editClips("Turn Effects Off") { for i in $0.effects.indices { $0.effects[i].enabled = false } } },
                     .act("Turn All On") { desk.model.editClips("Turn Effects On") { for i in $0.effects.indices { $0.effects[i].enabled = true } } },
+                    .act("Save as Stack…", enabled: desk.model.stackable != nil) { desk.model.saveStack() },
                     .act("Remove All Effects") { desk.model.editClips("Remove Effects") { $0.effects = [] } }, .line]
         }
         return out + [.act(open ? "Fold" : "Open") { desk.fold(part.rawValue, !open) }, .act("Open All") { for p in Part.of(k.kind) { desk.fold(p.rawValue, true) } }, .act("Fold All") { for p in Part.of(k.kind) { desk.fold(p.rawValue, false) } }]

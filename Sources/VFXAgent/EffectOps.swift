@@ -623,7 +623,7 @@ enum Effects {
                 if json != nil { e.params["strength"] = nil }
                 if let strength { e.params["strength"] = strength >= 100 ? nil : Prop(.number(strength.clamped(0, 100))) }
                 fx.append(e.id)
-                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.effects.append(e) } }
+                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.add(look: e) } }
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
             let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)

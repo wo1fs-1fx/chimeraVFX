@@ -64,6 +64,24 @@ enum Show {
     /// A command to copy: trim {"clip": "c2", "duration": 3}. It works as a line, too.
     static func call(_ op: String, _ args: JSON) -> String { "\(op) \(spaced(args))" }
 
+    /// How to go on while nothing is on the timeline: calls that only have to be filled in.
+    /// - Parameter idle: also when some files of the project aren't on it.
+    static func next(_ p: Project, idle: Bool = false) -> String? {
+        let id = JSON.string(p.id), seen = p.media.filter { $0.kind != .audio }
+        guard p.mainComp.clips.isEmpty else {
+            let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), rest = p.media.filter { !used.contains($0.id) }
+            guard idle, !rest.isEmpty else { return nil }
+            return "Not on the timeline yet: \(rest.prefix(8).map(\.label).joined(separator: ", "))\(rest.count > 8 ? "…" : ""). Next: \(call("add_clip", ["project": id, "media": .string(rest.prefix(12).map(\.id).joined(separator: ", "))]))."
+        }
+        if seen.isEmpty {
+            return "Next, with files: \(call("add_clip", ["project": id, "media": "/full/path/of/a/video.mp4"])). Without files: \(call("add_generator", ["project": id, "generator": "aurora", "duration": 5])) makes a moving background (gradient, starfield, synthHorizon, neonTunnel…), \(call("add_text", ["project": id, "text": "Hello", "duration": 3])) writes on it."
+        }
+        let song = p.media.first { $0.kind == .audio }
+        var montage: [String: JSON] = ["project": id]
+        if let s = song { montage["music"] = .string(s.id) }
+        return "Next: \(call("add_clip", ["project": id, "media": .string(seen.prefix(12).map(\.id).joined(separator: ", "))])) puts \(seen.count == 1 ? "it on the timeline" : "them on the timeline, one after the other")\(seen.count > 1 || song != nil ? "; \(call("cut_to_beat", .object(montage))) makes a whole montage\(song == nil ? "" : " to the music")" : "")."
+    }
+
     /// JSON with the spaces people put in.
     private static func spaced(_ j: JSON) -> String {
         switch j {
@@ -172,15 +190,15 @@ struct Summary {
         let c = p.comp(only) ?? p.mainComp
         out.append("\(p.name) (project \(p.id)): \(Show.frame(c)), \(Show.time(c.duration)) long, \(Read.count(c.clips.count, "clip"))\(p.comps.count > 1 ? ", \(p.comps.count) compositions" : "")")
         if let n = p.notes, !n.isEmpty { out.append("notes: \(n.prefix(full ? 2000 : 200))") }
-        if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, p)] + body(c) }
-        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, p)); out += body(x) } }
+        let users = Dictionary(grouping: p.comps.flatMap(\.clips).filter { $0.comp != nil }) { $0.comp ?? "" }
+        if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, users[c.id])] + body(c) }
+        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, users[x.id])); out += body(x) } }
         if files, !p.media.isEmpty { out.append("media:"); out += media(p) }
         return out.joined(separator: "\n")
     }
 
-    private func title(_ c: Comp, _ p: Project) -> String {
-        let users = p.comps.flatMap { k in k.clips.filter { $0.comp == c.id }.map(\.id) }
-        return "composition \(c.id) “\(c.name)” (\(Show.frame(c)), \(Show.time(c.duration))\(users.isEmpty ? "" : ", played by \(users.joined(separator: ", "))")):"
+    private func title(_ c: Comp, _ users: [Clip]?) -> String {
+        "composition \(c.id) “\(c.name)” (\(Show.frame(c)), \(Show.time(c.duration))\(users.map { ", played by \($0.map(\.id).joined(separator: ", "))" } ?? "")):"
     }
 
     private func body(_ c: Comp) -> [String] {

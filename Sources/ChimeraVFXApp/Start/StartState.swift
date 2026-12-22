@@ -57,13 +57,17 @@ final class StartState {
         return order == .edited ? found : found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    @ObservationIgnored private var readings = 0
     /// Reads the list again, away from the main thread.
     func reload() {
         guard let store = model?.store else { return }
+        readings += 1
+        let mine = readings
         DispatchQueue.global(qos: .userInitiated).async {
             let found = store.scan(), list = found.infos.sorted { $0.modified > $1.modified }, bad = found.problems.sorted { $0.modified > $1.modified }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+                // (One that began earlier can end later, and knows less.)
+                guard let self, mine == self.readings else { return }
                 if self.all != list { self.all = list }
                 if self.broken != bad { self.broken = bad }
                 if let p = self.picked, !list.contains(where: { $0.id == p }) { self.picked = nil }
@@ -169,12 +173,19 @@ final class StartState {
         work({ s in try s.remove(id) }) { [weak self] in self?.removed($0) }
     }
 
+    /// What the person threw away here, for ⌘Z.
+    private(set) var thrown: [ProjectStore.Removed] = []
+
     /// A project is in the Trash now, by an agent's hand or the person's own.
     func removed(_ r: ProjectStore.Removed, by who: String? = nil) {
         posters.forget(r.id)
-        model?.say(who.map { "\($0) moved “\(r.name)” to the Trash." } ?? "“\(r.name)” is in the Trash.", [.init(title: "Undo") { [weak self] in
-            self?.work({ s in try s.bringBack(r) }) { self?.picked = $0 }
-        }])
+        if who == nil { thrown.append(r) }
+        model?.say(who.map { "\($0) moved “\(r.name)” to the Trash." } ?? "“\(r.name)” is in the Trash.", [.init(title: "Undo") { [weak self] in self?.bringBack(r) }])
+    }
+    func bringBack(_ r: ProjectStore.Removed) {
+        thrown.removeAll { $0.id == r.id }
+        model?.endToast()
+        work({ s in try s.bringBack(r) }) { [weak self] in self?.picked = $0 }
     }
 
     /// Says why a project can't be opened, and what can be done about it.
@@ -269,7 +280,7 @@ final class StartState {
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
-                    if let c = urls.first(where: Intake.isCaptions) { m.writeCaptions(from: c) }
+                    if let c = Intake.captions(in: urls) { m.writeCaptions(from: c) }
                 }
                 m.tell(looked)
                 // What has to be converted joins the others later. Alone, it makes the project when it is ready.

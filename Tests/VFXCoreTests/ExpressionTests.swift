@@ -31,7 +31,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
     @Test func runsOnThroughACut() throws {
         let keys = [Keyframe(0, 0), Keyframe(1.5, 90), Keyframe(3, 20)]
         for code in ["time * 90", "value + time / 8 * 360", "wiggle(2, 30)", "random(100)", "noise(time * 3) * 50", "loopOut('cycle')", "loopOut('offset', 1)", "valueAtTime(time - 0.5)", "velocityAtTime(time)",
-                     "key(2).time * 10 + key(2).value", "timeToFrames()", "thisComp.time * 10", "thisProperty.valueAtTime(time)", "thisLayer.startTime + time"] {
+                     "key(2).time * 10 + key(2).value", "timeToFrames()", "nearestKey(time).time", "posterizeTime(5); value + time", "speedAtTime(time)", "thisComp.time * 10", "thisProperty.valueAtTime(time)", "thisLayer.startTime + time"] {
             let c = solid("c1", ["rotation": Prop(0, keys: code.contains("value +") ? [] : keys, expression: code)], start: 3)
             let (a, b) = try #require(Timeline.split(c, at: 5, id: "c2")), later = Timeline.trimmed(c, start: 4, end: 7), again = try #require(Timeline.split(b, at: 6, id: "c3")).1
             let e = scene(c), after = scene(a, b), third = scene(again)
@@ -218,6 +218,71 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         #expect(e.value(c, "position", at: 0) == .point(Vec2(100, 200)))
         #expect(e.value(c, "color", at: 0) == .color(RGBA(1, 0, 0.5)))
         #expect(e.errors.isEmpty)
+    }
+
+    // MARK: Words from After Effects
+
+    /// What people know by heart or paste from the web.
+    @Test func knownByHeart() throws {
+        let ramp = Prop(0, keys: [Keyframe(0, 0), Keyframe(1, 100)])
+        // The overshoot that everybody uses, as it is usually written.
+        let bounce = """
+        n = 0;
+        if (numKeys > 0){ n = nearestKey(time).index; if (key(n).time > time) { n--; } }
+        if (n == 0) { t = 0; } else { t = time - key(n).time; }
+        if (n > 0 && t < 1) {
+          v = velocityAtTime(key(n).time - thisComp.frameDuration/10);
+          amp = .05; freq = 4.0; decay = 2.0;
+          value + v*amp*Math.sin(freq*t*2*Math.PI)/Math.exp(decay*t);
+        } else { value; }
+        """
+        for t in [0.5, 1, 1.06, 1.2, 1.9, 2.5] {
+            let (v, error) = turn(bounce, at: t, ramp), u = t - 1
+            #expect(error == nil && near(v, t < 1 ? t * 100 : (u < 1 ? 100 + 5 * sin(8 * .pi * u) / exp(2 * u) : 100), 0.01), "at \(t): \(v) \(error ?? "")")
+        }
+        #expect(near(turn("posterizeTime(4); value", at: 0.7, ramp).value, 50) && near(turn("posterizeTime(4); time * 100", at: 0.7).value, 50))
+        #expect(turn("posterizeTime(2); wiggle(5, 50)", at: 0.1).value == turn("posterizeTime(2); wiggle(5, 50)", at: 0.4).value)
+        #expect(near(turn("speed + velocity", at: 0.5, ramp).value, 200) && near(turn("thisProperty.nearestKey(0.9).value", at: 0, ramp).value, 100))
+        #expect(turn("nearestKey(0)").error == "there are no keyframes")
+
+        // Other settings and other clips, also at other times. The leader starts a second later: its times count from there.
+        var leader = solid("a", ["rotation": ramp, "position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(200, 100)))])], start: 1)
+        leader.name = "Leader"
+        for (code, t, want) in [("thisComp.layer('Leader').rotation.valueAtTime(time - 0.5)", 2, 50.0), ("thisComp.layer(1).transform.position.valueAtTime(time)[0]", 2, 100), ("thisComp.layer(1).position.velocity[1]", 2, 50),
+                                ("thisComp.layer(1).rotation.speed", 1.5, 100), ("thisComp.layer(1).rotation.key(2).time", 0, 2), ("thisComp.layer(1).position.numKeys", 0, 2), ("thisComp.layer(1).rotation.nearestKey(1.9).index", 0, 2),
+                                // Which of two it was, when both are lists or have different values.
+                                ("var p = thisComp.layer(1).position, q = transform.position; q.valueAtTime(0)[0] + p.valueAtTime(3)[0]", 0, 207), ("position[0] + opacity", 0, 57), ("length(position - scale)", 0, hypot(93, 92)),
+                                // The words can be used for something else, once.
+                                ("speed = 4; position = 5; speed * position", 0, 20), ("speed", 0, 0), ("position[1]", 0, 8)] {
+            let c = solid("b", ["position": Prop(.point(Vec2(7, 8))), "opacity": 50, "rotation": Prop(0, expression: code)]), e = scene(leader, c), v = e.value(c, "rotation", at: t).number
+            #expect(near(v, want, 0.01) && e.errors.isEmpty, "\(code) gave \(v) \(e.errors)")
+        }
+    }
+
+    /// A clip can turn the way it goes: along the path between keyframes, also where it rests, and by what an expression makes of it.
+    @Test func theWayItGoes() {
+        func way(_ p: Prop, _ t: Double) -> Double {
+            let c = solid("c1", ["position": p, "rotation": Prop(10, expression: "value + pathAngle()")]), e = scene(c), v = e.value(c, "rotation", at: t).number
+            #expect(e.errors.isEmpty, "\(e.errors)")
+            return v - 10
+        }
+        func at(_ t: Double, _ x: Double, _ y: Double, into: Vec2? = nil, out: Vec2? = nil, hold: Bool = false) -> Keyframe {
+            var k = Keyframe(t, .point(Vec2(x, y)), pathIn: into, pathOut: out)
+            if hold { k.out = .hold }
+            return k
+        }
+        // To the right, down, a rest, and back.
+        let p = Prop(.point(.zero), keys: [at(1, 0, 0), at(2, 100, 0), at(3, 100, 100), at(4, 100, 100), at(5, 0, 100, hold: true), at(6, -50, 50)])
+        for (t, want) in [(0.0, 0.0), (1, 0), (1.5, 0), (2, 90), (2.9, 90), (3.5, 90), (4, 180), (4.5, 180), (5.5, -135), (9, -135)] { #expect(near(way(p, t), want), "at \(t): \(way(p, t))") }
+        // A bend: it leaves upwards and arrives from above. An ease that goes too far and comes back doesn't turn it around.
+        var bend = Prop(.point(.zero), keys: [at(0, 0, 0, out: Vec2(0, -100)), at(1, 200, 0, into: Vec2(0, -100))])
+        #expect(near(way(bend, 0), -90, 1) && near(way(bend, 0.5), 0, 1) && near(way(bend, 1), 90, 1))
+        bend.keys[0].curve = "backOut"
+        for t in stride(from: 0.8, to: 1, by: 0.02) { #expect(way(bend, t) > 30, "at \(t): \(way(bend, t))") }
+        // Going round in a circle by an expression; and standing still.
+        let round = Prop(.point(.zero), expression: "[Math.cos(time) * 100, Math.sin(time) * 100]")
+        for t in [0.3, 1, 2.5] { #expect(near((way(round, t) - t * 180 / .pi - 90).remainder(dividingBy: 360), 0, 0.1)) }
+        #expect(way(Prop(.point(Vec2(3, 4))), 1) == 0 && way(Prop(.point(.zero), keys: [at(1, 5, 5)]), 1) == 0)
     }
 
     // MARK: Speeds of positions

@@ -189,7 +189,7 @@ extension FrameContext {
         let masks = clip.masks.filter { $0.enabled && !borrowed.contains($0.id) }.map { (mask: $0, values: e.values($0, clip: clip, at: t)) }
 
         var h = Hasher()
-        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
+        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.width); h.combine(comp.height)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
         var moves = false, hears = false
         // Effects can ask how long the clip is without moving by themselves.
@@ -206,6 +206,8 @@ extension FrameContext {
         // Effects have no room around a clip that fills the frame: nobody sees its edges.
         let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
         h.combine(colored); h.combine(covers)
+        let view = !covers && effects.contains { $0.1.margin?($0.2) == .infinity } ? Geometry.placement(clip, size: content.size, e, time: clip.start + t).view(of: comp.size) : nil
+        if let view { h.combine(view.middle); h.combine(view.size) }
         if moves { h.combine(t); h.combine(fingerprint) }
         if hears { h.combine(e.loudness?(clip.start + t)) }
         // Sound that is still being worked out looks silent at first.
@@ -233,7 +235,7 @@ extension FrameContext {
         let list = clip.effects
         var shape: Picture?, started = false
         for (fx, def, v) in effects {
-            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start, view: view)
             if carrier, def.kind == .generator {
                 // What its crop and masks leave of the solid is where they show, whatever color it has.
                 if !started { shape = try content.shape?(mask) }
@@ -460,6 +462,7 @@ extension FrameContext {
             let top: Float = f.tenBit ? 1023 : 255, step: Float = f.tenBit ? 4 : 1
             u.color.z = k; u.color.w = k
             u.chroma.x = Float(-f.colorOffset.x / Double(max(1, f.width))); u.chroma.y = Float(-f.colorOffset.y / Double(max(1, f.height)))
+            u.chroma.z = f.isInterlaced ? 1 : 0
             let a: Float = f.fullRange ? 1 : top / (219 * step), b: Float = f.fullRange ? 0 : -16 * step / top * a
             let ca: Float = f.fullRange ? 1 : top / (224 * step), cb: Float = -128 * step / top * ca
             let m: (Float, Float, Float, Float)

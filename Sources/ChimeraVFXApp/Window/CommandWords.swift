@@ -23,7 +23,7 @@ enum CommandWords {
         Recent Exports: render queue
         Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
         Copy Picture: frame still snapshot screenshot image photo
-        Project Format: settings resolution aspect ratio frame rate fps canvas size properties composition sequence dimensions vertical square background length duration
+        Project Format: aspect ratio vertical 9:16 16:9 settings resolution frame rate fps canvas size properties composition sequence dimensions square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version
         Show Project in Finder: reveal folder file
@@ -33,6 +33,7 @@ enum CommandWords {
         Earlier Versions…: history backup backups restore recover revert autosave time machine
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
+        Save Effects as Stack…: preset keep own favorite look combination
         Duplicate: copy clone
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract
@@ -44,9 +45,11 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: slow fast up down slower faster retime motion timelapse
+        Speed: slow motion fast up down slower faster retime timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
+        Picture in Picture: pip small corner inset overlay facecam webcam reaction floating
+        Split Screen: side by side splitscreen collage grid duet dual two half halves both layout
         Center in Frame: align middle position
         Flip Horizontally: mirror horizontal
         Flip Vertically: mirror vertical upside
@@ -67,6 +70,7 @@ enum CommandWords {
         Solo: only
         Locked: protect unlock
         Follow a New Null: parent parenting group controller rig camera pick whip
+        Turn Along Its Path: auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio
@@ -108,7 +112,8 @@ enum CommandWords {
         Range Around Selected Clips: mark in out clip selection work area
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
-        Find Beats: detect detection music rhythm tempo bpm sync
+        Find Beats: detect detection music rhythm tempo bpm sync metronome
+        Fit Cuts to Beats: cut to the beat sync align snap edit music rhythm montage automatic auto move
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area
@@ -116,8 +121,8 @@ enum CommandWords {
         Delete Range: extract ripple cut out remove in out
         Next Marker: jump beat
         Previous Marker: jump beat
-        Next Edit: cut jump
-        Previous Edit: cut jump
+        Next Cut: jump edit
+        Previous Cut: jump edit
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
@@ -128,8 +133,7 @@ enum CommandWords {
         Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
-        Sound While Scrubbing: audio skimming hear
-        Magnetic Main Lane: storyline ripple position
+        Magnetic Lane: storyline ripple position
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar
         Agent Activity: log ai

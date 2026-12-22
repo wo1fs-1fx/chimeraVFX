@@ -181,7 +181,7 @@ final class LivePreview {
                     if case .look = item, let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) {
                         c.clips[i].effects[j].params["look"] = made[0].params["look"]
                         c.clips[i].effects[j].enabled = true
-                    } else { c.clips[i].effects += made }
+                    } else if case .look = item { c.clips[i].add(look: made[0]) } else { c.clips[i].effects += made }
                 }
             }
             run(clips)
@@ -200,8 +200,8 @@ final class LivePreview {
     /// An effect that moves is shown moving: the clip goes on from the playhead, over and over. One that the playhead isn't on shows itself, too.
     private func run(_ clips: [Clip]) {
         let c = state.model.comp, now = player.time
-        guard let k = clips.first(where: { $0.start <= now && now < $0.end }) ?? clips.first else { return }
-        let here = now.clamped(k.start, max(k.start, k.end - c.frame))
+        guard let k = clips.first(where: { $0.contains(now) }) ?? clips.first else { return }
+        let here = k.contains(now) ? now : c.snapToFrame(k.showing)
         guard case .plays = manner, k.duration > 0.5 else { if here != now { player.peek(here) }; return }
         let from = min(here, max(k.start, k.end - 2))
         roll(min(4, k.end - from) - c.frame) { $0.peek(from + min($1, k.end - from - c.frame)) }

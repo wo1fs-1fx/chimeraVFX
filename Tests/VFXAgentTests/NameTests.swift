@@ -26,9 +26,11 @@ import VFXRender
     /// An effect has to be found by its own name, whatever words others have.
     @Test func everythingIsFoundByItsOwnName() {
         _ = CommandEngine.library
-        for d in EffectRegistry.shared.all where d.id != "chimeraFX" && !CustomEffects.isMine(d.id) {
+        for d in EffectRegistry.shared.all where d.id != "chimeraFX" {
             for n in [d.id, d.name, d.name.lowercased()] {
                 let got = try? Effects.def(n, [d.kind], "effect")
+                // (Another test makes effects of its own and deletes them meanwhile.)
+                if EffectRegistry.shared[d.id] == nil { continue }
                 #expect(got.map { $0.id == d.id || Easing.key($0.name) == Easing.key(d.name) } ?? false, "“\(n)” leads to \(got?.id ?? "nothing")")
             }
         }
@@ -111,6 +113,8 @@ import VFXRender
         b.ok(["op": "add_transition", "clip": "c2", "transition": "fade to white"])
         #expect(b.k("c2").transitionIn?.params["color"]?.value == .color(RGBA(1, 1, 1, 1)))
         // A cut is what there is without one.
+        b.ok(["op": "remove_transition", "clip": "all"])
+        #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": "cut"]).message.contains("Nothing to change"))
         for n in ["cut", "jump cut", "none"] {
             b.ok(["op": "add_transition", "clip": "c3", "transition": "wipe"])
             #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": .string(n)]).warnings.contains { $0.contains("remove_transition was used") } && b.k("c3").transitionIn == nil, "\(n)")

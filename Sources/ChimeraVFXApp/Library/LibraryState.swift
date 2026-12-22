@@ -28,6 +28,11 @@ final class LibraryState {
     var tab: Tab { page.tab }
     var searching: Bool { page.searching }
     var shelves: [CardShelf] { page.shelves }
+    /// What the menus have for the words being searched: there is no effect for slow motion, but a command.
+    private(set) var commands: [CommandList.Entry] = []
+    @ObservationIgnored private var menus: CommandList.Menus?
+    /// The library has something by just that name, like "Fade In": that is meant, and no command.
+    @ObservationIgnored private var named = false
     /// How many hits each tab has while searching.
     private(set) var hits: [Tab: Int] = [:]
     /// The shelf at the top of the grid: its chip is lit.
@@ -61,7 +66,8 @@ final class LibraryState {
         model.library = self
         watchers = [
             Watcher { [weak self] in if let self, model.onlySounds != ears { ears = model.onlySounds } },
-            Watcher({ [weak self] in self?.build() }, then: { [weak self] in self?.mean() }),
+            // (What is read for the menus isn't watched: that is nearly everything there is.)
+            Watcher({ [weak self] in self?.build() }, then: { [weak self] in self?.mean(); self?.lookInMenus() }),
         ]
         let c = NotificationCenter.default
         news = [
@@ -87,6 +93,7 @@ final class LibraryState {
         let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
         let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = wanted
         if made != page { page = made }
+        named = found.values.compactMap(\.first).contains { Catalog.card($0, on: "found")?.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
         guard now != asked else { return }
@@ -97,6 +104,14 @@ final class LibraryState {
         following = w
         DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
     }
+    private func lookInMenus() {
+        menus = searching ? menus ?? model.palette.menus() : nil
+        let found = named ? [] : menus.map { CommandList.called(query, in: $0) } ?? []
+        if found.map(\.id) != commands.map(\.id) { commands = found }
+    }
+    /// As it is now: what it needs may be there meanwhile.
+    func run(_ c: CommandList.Entry) { (model.palette.menus().entries.first { $0.id == c.id } ?? c).run() }
+
     /// The search the grid shows, and the one that was typed.
     @ObservationIgnored private var asked = ""
     private var wanted: String { SearchWords(query).isEmpty ? "" : "\(model.panels.library) \(query)" }
@@ -209,11 +224,24 @@ final class LibraryState {
     @ObservationIgnored var typing = false
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
+    // Also set by the grid: the strip below it points at a moment of a file (nil when the pointer has gone), and a file plays (nil: none).
+    @ObservationIgnored var look: (ID, Double?) -> Void = { _, _ in }
+    @ObservationIgnored var play: (ID?) -> Void = { _ in }
+    /// True while a file plays.
+    var plays = false
+    /// The moment of a file that is under the pointer or playing.
+    struct Moment: Equatable { let file: ID; let time: Double }
+    var moment: Moment?
 
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 
-    func pick(_ ids: [String]) {
+    /// The card a key used while it was only pointed at. The strip below doesn't open for it, so the cards stay where they are under the pointer.
+    private(set) var passing: String?
+
+    func pick(_ ids: [String], passing: Bool = false) {
         guess = nil
+        let open = lead.map { $0.id != self.passing } ?? false
+        self.passing = passing && !open ? ids.last : nil
         guard ids != picked else { return }
         chosen[tab] = ids
         added = nil
@@ -343,6 +371,6 @@ final class LibraryState {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(AgentWords.request(query.trimmingCharacters(in: .whitespaces), transition: tab == .transitions), forType: .string)
-        model.say("Copied. Paste it to your agent: what it writes shows up here")
+        model.say("Copied. Paste it to your agent: what it writes shows up here.")
     }
 }

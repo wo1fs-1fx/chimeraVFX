@@ -42,7 +42,7 @@ private struct LibraryTab: View {
         }
         .buttonStyle(.plain)
         .onHover { over = $0 }
-        .help(tab.name)
+        .help("\(tab.name) (⌘\(tab.key))")
         .accessibilityLabel(tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -57,7 +57,7 @@ struct QueryField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle((focused ? Theme.text2 : Theme.text3).ui)
+            Image(systemName: "magnifyingglass").accessibilityHidden(true).font(.system(size: 10.5, weight: .semibold)).foregroundStyle((focused ? Theme.text2 : Theme.text3).ui)
             QueryInput(state: state, focused: $focused).frame(height: 17).offset(y: -1)
             if !state.query.isEmpty {
                 Button { state.query = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).help("Clear (Esc)").accessibilityLabel("Clear")
@@ -97,7 +97,7 @@ private struct QueryInput: NSViewRepresentable {
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):
-                if let l = state.lead { state.use(l) } else if let best = state.hits.max(by: { $0.value < $1.value }), best.value > 0 { state.model.panels.library = best.key }
+                if let l = state.lead { state.use(l) } else if let best = state.hits.max(by: { $0.value < $1.value }), best.value > 0 { state.model.panels.library = best.key } else if let c = state.commands.first { state.run(c) }
             case #selector(NSResponder.cancelOperation(_:)): if state.query.isEmpty { c.window?.makeFirstResponder(nil) } else { state.query = "" }
             default: return false
             }
@@ -150,11 +150,11 @@ struct LibraryTools: View {
     var body: some View {
         switch state.tab {
         case .media:
-            IconButton("arrow.up.arrow.down", "Sort Files", on: state.sort != .added || state.backwards) { Anchor.open(orders, under: "library.sort") }.background(Anchor("library.sort"))
-            IconButton(state.asList ? "square.grid.2x2" : "list.bullet", state.asList ? "Show as Pictures" : "Show as List") { state.asList.toggle() }
-            IconButton("plus", "Import Files or Folders (⌘I)", tint: Theme.accent) { state.model.chooseFiles() }
+            IconButton("arrow.up.arrow.down", "Sort files", on: state.sort != .added || state.backwards) { Anchor.open(orders, under: "library.sort") }.background(Anchor("library.sort"))
+            IconButton(state.asList ? "square.grid.2x2" : "list.bullet", state.asList ? "Show as pictures" : "Show as a list") { state.asList.toggle() }
+            IconButton("plus", "Import files or folders (⌘I)", tint: Theme.accent) { state.model.chooseFiles() }
         case .effects, .transitions, .motion, .looks:
-            if state.tab != .transitions { IconButton("film", state.own ? "Showing Them on Your Clip" : "Show Them on Your Clip", on: state.own) { state.own.toggle() } }
+            if state.tab != .transitions { IconButton("film", state.own ? "Showing them on your clip" : "Show them on your clip", on: state.own) { state.own.toggle() } }
             tryButton
         case .titles: tryButton
         }
@@ -164,7 +164,7 @@ struct LibraryTools: View {
         [.title("Sort By")] + LibraryState.Sort.allCases.map { s in .act(s.title, on: state.sort == s) { state.sort = s } } + [.line, .act("Other Way Around", on: state.backwards) { state.backwards.toggle() }]
     }
 
-    private var tryButton: some View { IconButton("eye", state.trying ? "Trying in the Viewer What You Point At" : "Try in the Viewer What You Point At", on: state.trying) { state.trying.toggle() } }
+    private var tryButton: some View { IconButton("eye", state.trying ? "Trying in the viewer what you point at" : "Try in the viewer what you point at", on: state.trying) { state.trying.toggle() } }
 }
 
 // MARK: - Chips
@@ -174,13 +174,22 @@ struct LibraryChips: View {
     let state: LibraryState
     /// How high they may get when all of them are shown. In a narrow library they'd leave no room for the cards.
     let most: CGFloat
+    /// There is hardly room for the cards below: one row, and the rest in a menu.
+    let low: Bool
     @State private var tall: CGFloat = 0
 
     var body: some View {
-        if state.searching { hits } else if state.allChips, !state.foldedChips, state.tab != .media { all } else { row }
+        if state.searching { hits } else if state.allChips, !state.foldedChips, !low, folds { all } else { row }
     }
 
     private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
+    /// Whether there are more of them than one row holds.
+    private var folds: Bool { state.tab == .media ? !filters.isEmpty : titled.count > 3 }
+    /// The kinds of files there are, when that is more than one.
+    private var filters: [MediaKind] {
+        let found = Set(state.model.gist.media.map(\.kind))
+        return found.count > 1 || state.kind != nil ? MediaKind.allCases.filter { found.contains($0) || $0 == state.kind } : []
+    }
 
     /// When all of them are shown, only their names: they take a row less, and the symbols stand in front of the shelves. A clock and a star say it all.
     @ViewBuilder private var shelves: some View {
@@ -195,7 +204,10 @@ struct LibraryChips: View {
             following {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        if state.tab == .media { kinds }
+                        if state.tab == .media, folds {
+                            kinds
+                            Line(vertical: true).frame(height: 13).padding(.horizontal, 3)
+                        }
                         shelves
                     }
                     .padding(.horizontal, 10)
@@ -206,7 +218,7 @@ struct LibraryChips: View {
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
                 })
             }
-            if state.tab != .media, titled.count > 3 { more }
+            if folds { more }
         }
         .padding(.bottom, 8)
     }
@@ -215,8 +227,12 @@ struct LibraryChips: View {
         ZStack(alignment: .topTrailing) {
             following {
                 ScrollView(.vertical, showsIndicators: false) {
-                    // Only the first row makes room for the button.
-                    ChipFlow(gap: 4, corner: 22) { shelves }.padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if state.tab == .media { HStack(spacing: 4) { kinds } }
+                        // Only the first row makes room for the button.
+                        ChipFlow(gap: 4, corner: state.tab == .media ? 0 : 22) { shelves }
+                    }
+                    .padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { tall = g.size.height; state.chipRoom = min(tall, most) - 21 } })
                 }
                 .scrollBounceBehavior(.basedOnSize).frame(height: min(tall, most))
@@ -235,18 +251,17 @@ struct LibraryChips: View {
     }
 
     private var more: some View {
-        let open = state.allChips && !state.foldedChips
-        return IconButton(open ? "chevron.up" : "chevron.down", open ? "One Row" : "Show All Categories", size: 21, glyph: 9) { if state.foldedChips { state.foldedChips = false } else { state.allChips.toggle() } }.padding(.trailing, 7)
+        let open = state.allChips && !state.foldedChips && !low
+        return IconButton(open ? "chevron.up" : "chevron.down", open ? "One row" : "Show all categories", size: 21, glyph: 9) {
+            if low { Anchor.open(titled.map { s in .act(s.title, on: state.current == s.id, image: Menus.symbol(s.symbol)) { state.go(to: s.id) } }, under: "library.chips") } else if state.foldedChips { state.foldedChips = false } else { state.allChips.toggle() }
+        }
+        .background(Anchor("library.chips")).padding(.trailing, 7)
     }
 
     /// Only files of one kind.
-    @ViewBuilder private var kinds: some View {
-        let found = Set(state.model.gist.media.map(\.kind))
-        if found.count > 1 || state.kind != nil {
-            ForEach(MediaKind.allCases.filter { found.contains($0) || $0 == state.kind }, id: \.self) { k in
-                Chip(MediaWords.plural(k), on: state.kind == k) { state.kind = state.kind == k ? nil : k }.help(state.kind == k ? "Show All Files" : "Show Only \(MediaWords.plural(k))")
-            }
-            Line(vertical: true).frame(height: 13).padding(.horizontal, 3)
+    private var kinds: some View {
+        ForEach(filters, id: \.self) { k in
+            Chip(MediaWords.plural(k), on: state.kind == k) { state.kind = state.kind == k ? nil : k }.help(state.kind == k ? "Show all files" : "Show only \(MediaWords.plural(k).lowercased())")
         }
     }
 

@@ -45,6 +45,13 @@ public struct ProjectProblem: Hashable, Sendable, Identifiable {
     public let modified: Date
     /// The last version that was kept: what `repair` brings back.
     public let last: Version?
+
+    /// For agents: what is wrong and what helps.
+    var text: String {
+        if isNewer { return Unreadable(name: name, isNewer: true, why: why).description }
+        return "\(id).json is damaged and can't be opened: \(why). It was left as it is. " +
+            (last.map { "undo brings back how it was \(Show.ago($0.head.at)), versions lists everything that was kept." } ?? "No earlier version of it was kept.")
+    }
 }
 
 /// Projects as files: one JSON file each in `Places.projects`, next to a folder with the files they own and one with earlier versions.
@@ -202,20 +209,10 @@ public final class ProjectStore: @unchecked Sendable {
         if losing { try? FileManager.default.copyItem(at: file(id), to: aside("\(id) before", ".json")) }
         try Files.write(data, to: file(id))
         lock.lock(); seen[id] = Stamp(file(id)); let first = !swept; swept = true; lock.unlock()
-        if first { Files.sweep(folder) }
+        if first { Files.sweep(folder); Files.sweep(Places.home) }
     }
 
-    /// A free place in the trash folder: “trip damaged 2026-12-22 08.30.00.json”.
-    private func aside(_ name: String, _ ending: String = "") -> URL {
-        let f = DateFormatter(), fm = FileManager.default
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
-        let base = "\(name) \(f.string(from: Date()))"
-        var to = trash.appendingPathComponent(base + ending), n = 2
-        while fm.fileExists(atPath: to.path) { to = trash.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
-        return to
-    }
+    private func aside(_ name: String, _ ending: String = "") -> URL { Files.aside(name, ending, in: trash) }
 
     // MARK: Earlier versions
 
@@ -464,6 +461,18 @@ public enum Files {
         } catch { close(fd); unlink(temp.path); throw error }
         close(fd)
         guard rename(temp.path, url.path) == 0 else { let e = fail(); unlink(temp.path); throw e }
+    }
+
+    /// A free place in a trash folder: “trip damaged 2026-12-22 08.30.00.json”.
+    static func aside(_ name: String, _ ending: String, in trash: URL) -> URL {
+        let f = DateFormatter(), fm = FileManager.default
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        let base = "\(name) \(f.string(from: Date()))"
+        var to = trash.appendingPathComponent(base + ending), n = 2
+        while fm.fileExists(atPath: to.path) { to = trash.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
+        return to
     }
 
     /// Clears away what `write` left of files in a folder when its program was killed in the middle. (Another Mac may be writing in a shared folder.)

@@ -400,6 +400,9 @@ import Testing
         func empty(_ more: (inout ExportSettings) -> Void = { _ in }) throws -> Double { try ExportPlan(p, settings(.h264, more)).empty }
         #expect(try empty() == 5 && empty { $0.to = 4 } == 0 && empty { $0.from = 6 } == 3)
         #expect(try ExportPlan(p, settings(.m4a)).empty == 0)
+        // It takes next to nothing, so the promised size doesn't count it.
+        func bytes(_ end: Double) throws -> Int { try ExportPlan(p, settings(.h264) { $0.to = end; $0.audio = false }).bytes }
+        #expect(try bytes(9) == bytes(4))
     }
 
     /// What a file says it needs of a player is what it needs: some believe it.
@@ -443,6 +446,27 @@ import Testing
             try FastStart.run(odd) {}
             let after = try Data(contentsOf: odd)
             #expect(after == bytes || after.count == bytes.count)
+        }
+    }
+
+    /// A player reads picture and sound of the same moment at once: they have to be close together in the file.
+    @Test func pictureAndSoundLieSideBySide() async throws {
+        let p = project([solid("a", "#B48EF7", duration: 12)], sound: true)
+        for (f, ending) in [(ExportSettings.Format.h264, "mp4"), (.hevc, "mp4")] {
+            let url = try export(p, "s-\(f).\(ending)", settings(f)).url
+            var places: [(offset: Int64, time: Double, picture: Bool)] = []
+            for t in try await AVURLAsset(url: url).load(.tracks) {
+                let c = try #require(t.makeSampleCursorAtFirstSampleInDecodeOrder())
+                repeat {
+                    places.append((c.currentChunkStorageRange.offset, c.presentationTimeStamp.seconds, t.mediaType == .video))
+                } while c.stepInDecodeOrder(byCount: 1) == 1
+            }
+            var picture = 0.0, sound = 0.0, apart = 0.0
+            for s in places.sorted(by: { ($0.offset, $0.time) < ($1.offset, $1.time) }) {
+                if s.picture { picture = max(picture, s.time) } else { sound = max(sound, s.time) }
+                apart = max(apart, abs(picture - sound))
+            }
+            #expect(places.count > 900 && apart < 2, "\(f): \(apart) s")
         }
     }
 
@@ -570,6 +594,10 @@ import Testing
         #expect(v[0].words.map(\.text) == ["Good", "evening", "all"] && v[0].words.map(\.start) == [1, 1.5, 2.25] && v[0].words.map(\.end) == [1.5, 2.25, 3], "\(v[0].words)")
 
         for t in ["", "Just a letter.\nNothing else.", "WEBVTT\n\nNOTE nothing"] { #expect(throws: CommandError.self) { try Captions(t) } }
+        // Beside a drone's videos lie its notes, one for every frame.
+        for t in ["FrameCnt: 1, DiffTime: 33ms\n2024-06-12 14:41:51.000\n[iso: 100] [shutter: 1/2000.0] [rel_alt: 1.000 abs_alt: 50.000]", "HOME(149.02,-20.25) 2017.08.05 14:11:51\nGPS(149.0251,-20.2533,16) BAROMETER:1.9"] {
+            #expect(throws: CommandError.self) { try Captions("1\n00:00:00,000 --> 00:00:00,033\n<font size=\"28\">\(t)</font>\n") }
+        }
         // Old encodings.
         #expect(try Captions(Captions.text(Data("1\n00:00:01,000 --> 00:00:02,000\nCaf\u{E9}\n".unicodeScalars.map { UInt8($0.value) }))).cues[0].text == "Café")
         #expect(Captions.text(Data([0xFF, 0xFE, 0x41, 0, 0xE9, 0])) == "Aé")

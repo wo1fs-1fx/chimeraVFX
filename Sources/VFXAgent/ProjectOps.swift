@@ -57,6 +57,15 @@ enum Format {
         return (side(w), side(h))
     }
 
+    /// "resolution": {"width": 1080, "height": 1920}, "size": [1080, 1920], "settings": {"fps": 60, …}
+    @Sendable static func boxed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        if let k = rest.keys.first(where: { ["settings", "options", "config", "format"].contains(Easing.key($0)) }), let o = rest[k].map(Call.unpacked)?.object, let op = Op.find("create_project") {
+            rest[k] = nil
+            for (n, v) in o { if let a = op.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
+        }
+        if let f = given["format"].map(Call.unpacked), f.array != nil || f.object != nil, let n = Read.numbers(f), n.count == 2 { given["format"] = .string("\(n[0].value.whole)x\(n[1].value.whole)") }
+    }
+
     /// The frame from “format”, “width” and “height”. nil when none is given.
     static func read(_ call: Call, old: (w: Int, h: Int)? = nil) throws -> (w: Int, h: Int)? {
         var out = old
@@ -114,9 +123,9 @@ extension Op {
         Op("list_projects", .projects, .none, "All projects, the newest first", [Arg("query", .text, "Only those with this in the name", aliases: ["search", "name", "filter"])], aliases: ["projects", "ls", "list"], order: ["query"]) { call in
             let q = try call.text("query").map(Easing.key), all = try call.engine.host.projects(), open = call.engine.host.open?.project
             let list = all.filter { q == nil || Easing.key($0.name).contains(q ?? "") || Easing.key($0.id).contains(q ?? "") }
-            guard !list.isEmpty else { return CommandResult(all.isEmpty ? "There are no projects yet. Make one with create_project." : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []]) }
+            let bad = call.engine.host.store.problems().map(\.text)
+            guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
             let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
-            let bad = call.engine.host.store.problems().map { Unreadable(name: $0.isNewer ? $0.name : "\($0.id).json", isNewer: $0.isNewer, why: $0.why).description }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
         },
@@ -125,7 +134,7 @@ extension Op {
             format, width, height,
             Arg("fps", .number, "Frames per second: 24, 25, 30 (default), 50 or 60", aliases: ["frame_rate", "rate"]),
             Arg("background", .value, "Color behind everything; black without it", aliases: ["background_color", "bg", "color"]),
-        ], aliases: ["new_project", "create", "new"], order: ["name"], example: ["name": "Trip to Rome", "format": "vertical"]) { call in
+        ], aliases: ["new_project", "create", "new"], order: ["name"], example: ["name": "Trip to Rome", "format": "vertical"], reading: Format.boxed) { call in
             let name = try (call.text("name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw CommandError("The project needs a “name”.") }
             let size = try Format.read(call) ?? (1920, 1080), fps = try fps(call) ?? 30
@@ -146,7 +155,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
-            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). \(next)", project: p.id, data: frame(p.id, p.mainComp))
+            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). \(Show.next(p) ?? "")", project: p.id, data: frame(p.id, p.mainComp))
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
@@ -160,7 +169,8 @@ extension Op {
             var text = o.text(p, comp: call.has("comp") ? f.comp.id : nil)
             if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
-            return CommandResult(text, project: p.id, data: ["duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+            if let n = Show.next(p) { text += "\n\(n)" }
+            return CommandResult(text, project: p.id, data: ["next": .str(Show.next(p, idle: true)), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
         Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,
@@ -245,8 +255,6 @@ extension Op {
         batch,
     ]
 
-    private static let next = "Next: import_media or add_clip with the full path of a file; without files add_text, add_title or add_generator."
-
     /// It was made in the last hours by who is asking now.
     private static func isTheirs(_ id: ID, _ call: Call) -> Bool {
         guard let p = try? call.engine.host.load(id), let first = p.log.first else { return false }
@@ -270,7 +278,7 @@ extension Op {
                 return ((), "Project settings")
             }
         }
-        return CommandResult("“\(old.name)” (project \(old.id)) was there already and is still empty, so it is used: \(Show.frame(b)). \(next)", project: old.id, data: data)
+        return CommandResult("“\(old.name)” (project \(old.id)) was there already, with an empty timeline\(old.media.isEmpty ? "" : " and \(Read.count(old.media.count, "file"))"), so it is used: \(Show.frame(b)). \(Show.next(old) ?? "")", project: old.id, data: data)
     }
 
     private static func frame(_ id: ID, _ c: Comp) -> JSON { ["project": .string(id), "width": .num(c.width), "height": .num(c.height), "fps": .number(c.fps)] }
@@ -319,6 +327,8 @@ extension Op {
         }
         guard let v = all.first(where: { $0.number == n }) else { throw CommandError("There is no version \(n). versions without “restore” lists them.") }
         let old = try store.version(v, of: id)
+        // A damaged file has to be one again before it can be changed.
+        if store.problems().contains(where: { $0.id == id }) { try store.repair(id) }
         let c = try call.edit { p in p.goBack(to: old); return (p.mainComp, "Go back to how it was \(Show.ago(v.head.at))") }
         return CommandResult("The project is as it was \(Show.ago(v.head.at)): \(Read.count(c.clips.count, "clip")), \(Show.time(c.duration)). undo takes this back.", project: id)
     }
