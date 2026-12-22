@@ -11,8 +11,8 @@ extension GlitchEffects {
             .px("block", "Block Size", 40, 8...240, "Size of the pieces that get lost", slider: 12...120),
             .choice("fill", "Lost Blocks", "gray", [("gray", "Gray"), ("green", "Green"), ("black", "Black"), ("frozen", "Old Picture")], "What shows where nothing arrives"),
             .percent("drops", "Full Dropouts", 12, 0...100, "How often the whole picture is gone for a moment"),
-            .choice("drop", "Drop To", "bars", [("bars", "Color Bars"), ("blue", "Blue Screen"), ("black", "Black"), ("snow", "Snow")], "What a full dropout shows"),
-            .text("message", "Message", "NO SIGNAL", "Written on the blue and black screens"),
+            .choice("drop", "Drop To", "bars", [("bars", "Color Bars"), ("blue", "Blue Screen"), ("black", "Black"), ("snow", "Snow")], "What a full dropout shows").when("drops", over: 0),
+            .text("message", "Message", "NO SIGNAL", "Written on the blue and black screens").when("drop", "blue", "black"),
             .seed(),
         ],
         presets: [

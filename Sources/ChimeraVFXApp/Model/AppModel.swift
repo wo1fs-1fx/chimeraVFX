@@ -424,7 +424,12 @@ final class AppModel {
         } else { effect = nil; mask = nil }
         if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
-        if !keys.isEmpty { keys = keys.filter { r in c.clip(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
+        if !keys.isEmpty {
+            var props: [PropRef: Prop] = [:]
+            for r in Set(keys.map(\.prop)) { props[r] = c.clip(r.clip)?.stored(r) }
+            let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
+            if there.count < keys.count { keys = there }
+        }
         // (Clips of the other compositions stay open for when one comes back to them.)
         if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
     }

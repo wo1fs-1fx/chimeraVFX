@@ -7,14 +7,14 @@ extension PrintEffects {
         tags: ["lines", "stripes", "barcode", "halftone", "graphic", "op art", "poster", "minimal"],
         params: [
             .px("size", "Spacing", 13, 2...200, "From one line to the next", slider: 5...50),
-            .angle("angle", "Angle", 0),
-            .percent("contrast", "Contrast", 50, 0...100),
+            .angle("angle", "Angle", 0, "0 lies flat, 90 stands upright"),
+            .percent("contrast", "Contrast", 50, 0...100, "How far thick and thin lines differ"),
             .percent("bend", "Bend", 35, 0...100, "Lines rise and sink with the light, which gives the picture depth"),
             .percent("thin", "Thinnest line", 4, 0...50, "In the brightest places; 0 lets lines end"),
             .percent("thick", "Thickest line", 88, 30...100, "In the darkest places"),
-            .choice("color", "Colors", "two", [("two", "Ink and paper"), ("picture", "Picture on paper"), ("dark", "Picture on ink")]),
-            .color("ink", "Ink", "#15161C"),
-            .color("paper", "Paper", "#F6F2E9"),
+            .choice("color", "Colors", "two", [("two", "Ink and paper"), ("picture", "Picture on paper"), ("dark", "Picture on ink")], "Lines of one ink, or in the colors of the picture"),
+            .color("ink", "Ink", "#15161C").when("color", "two", "dark"),
+            .color("paper", "Paper", "#F6F2E9").when("color", "two", "picture"),
         ],
         presets: [
             EffectPreset("Barcode", ["angle": 90, "size": 11, "bend": 0, "contrast": 75]),
@@ -54,12 +54,12 @@ extension PrintEffects {
         params: [
             .px("size", "Line spacing", 8.5, 3...60, "From one line to the next", slider: 4...24),
             .percent("follow", "Follow the shapes", 60, 0...100, "How strongly the lines bend around what is in the picture"),
-            .percent("contrast", "Contrast", 40, 0...100),
+            .percent("contrast", "Contrast", 40, 0...100, "Emptier lights and denser shadows"),
             .percent("cross", "Crossing lines", 65, 0...100, "A second and third set of lines in the shadows"),
             .percent("detail", "Detail", 60, 0...100, "Brings out edges and small things"),
-            .angle("angle", "Angle", -25),
-            .choice("color", "Colors", "ink", [("ink", "One ink"), ("picture", "From the picture")]),
-            .color("ink", "Ink", "#1B2B2A"),
+            .angle("angle", "Angle", -25, "The way the lines run where there is no shape to follow"),
+            .choice("color", "Colors", "ink", [("ink", "One ink"), ("picture", "From the picture")], "One ink, or lines in the colors of the picture"),
+            .color("ink", "Ink", "#1B2B2A").when("color", "ink"),
             .color("paper", "Paper", "#F0EAD8"),
         ],
         presets: [
@@ -69,6 +69,7 @@ extension PrintEffects {
             EffectPreset("Colored Lines", ["color": "picture", "size": 9, "follow": 80, "paper": "#FBF7EE"]),
         ],
         passes: [.blur(scale: 0.25) { _ in 120 }, .blur(scale: 0.25, input: -1) { 14 + $0["size"] * 2.5 }, .blur(scale: 0.5, input: -1) { _ in 10 }, .run("effect")],
+        showcase: ["size": 14],
         shader: PrintMetal.shapes + PrintMetal.paper + """
 
         // One set of lines: dark is how much ink it should put down here. The line gets that share of its width, tapers off and never quite fills up.

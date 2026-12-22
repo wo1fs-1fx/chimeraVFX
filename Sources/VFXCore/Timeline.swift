@@ -128,8 +128,10 @@ public enum Timeline {
             out.append(SnapTarget(k.start, .clipEdge, "start of \(k.name)", clip: k.id))
             out.append(SnapTarget(k.end, .clipEdge, "end of \(k.name)", clip: k.id))
             guard keyframes else { continue }
-            let all = Array(k.props.values) + k.effects.flatMap { Array($0.params.values) } + k.masks.flatMap { Array($0.props.values) }
-            for key in all.flatMap(\.keys) where key.t > 0 && key.t < k.duration { out.append(SnapTarget(k.start + key.t, .keyframe, "keyframe on \(k.name)", clip: k.id)) }
+            let all = Array(k.props.values) + k.effects.flatMap { Array($0.params.values) } + k.masks.flatMap { Array($0.props.values) }, name = "keyframe on \(k.name)"
+            // Several properties often have one at the same moment.
+            var once: Set<Int> = []
+            for q in all { for key in q.keys where key.t > 0 && key.t < k.duration && once.insert(Int(key.t * 1000)).inserted { out.append(SnapTarget(k.start + key.t, .keyframe, name, clip: k.id)) } }
         }
         var beat = 0
         for m in c.markers.sorted(by: { $0.t < $1.t }) {
