@@ -213,6 +213,28 @@ import Testing
         #expect(said.count == 3 && said.contains { $0.contains("“a” and “b” follow each other") } && said.contains { $0.contains("“e” follows itself") } && said.contains { $0.contains("“f” and “g” show through each other") }, "\(said)")
     }
 
+    /// From a script gone wrong, or from somebody who means no good: the file opens, and quickly.
+    @Test(.timeLimit(.minutes(1))) func nothingIsTooMuch() throws {
+        func file(_ comps: String, _ more: String = "") -> String { #"{"main":"main"\#(more),"comps":[\#(comps)]}"# }
+        func comp(_ id: String, _ clips: String) -> String { #"{"id":"\#(id)","clips":[\#(clips)]}"# }
+        // Three thousand compositions, each inside the one before.
+        let deep = (0..<3000).map { i in comp(i == 0 ? "main" : "n\(i)", #"{"id":"c\#(i)","kind":"comp","comp":"n\#(i + 1)","start":0,"duration":4}"#) }.joined(separator: ",")
+        let (p, said) = try read(Project.self, file(deep))
+        #expect(p.comps.count == 3000 && said.count(where: { $0.contains("levels deep") }) == 58, "\(said.count)")
+        // Ten thousand clips that each follow the next one, the last one the first.
+        let row = (0..<10_000).map { #"{"id":"c\#($0)","kind":"solid","start":\#($0),"duration":1,"parent":"c\#(($0 + 1) % 10_000)"}"# }.joined(separator: ",")
+        let (q, told) = try read(Project.self, file(comp("main", row)))
+        #expect(told.count(where: { $0.contains("a row of more than 200 clips") }) == 49 && told.contains { $0.contains("“c0” and “c1” follow each other") }, "\(told.count)")
+        let ahead = Dictionary(uniqueKeysWithValues: q.mainComp.clips.map { ($0.id, $0.parent) })
+        #expect(ahead.keys.allSatisfy { k in var x = ahead[k] ?? nil, n = 0; while let y = x, n < 300 { x = ahead[y] ?? nil; n += 1 }; return n <= 200 })
+        // The largest number there is as the last id, an id twice, and numbers nobody can calculate with.
+        var (r, _) = try read(Project.self, file(comp("main", #"{"id":"c1","kind":"shape","start":0,"duration":1,"props":{"position":[1e300,-1e300],"rotation":{"keys":[{"t":-1e300,"v":1e300},{"t":1e300,"v":-1e300}]}}},{"id":"c1","kind":"solid","start":1,"duration":1}"#), #","counter":9223372036854775807"#))
+        #expect(r.mainComp.clips.count == 2 && r.newID("c") != r.newID("c"))
+        let k = r.mainComp.clips[0], e = Evaluator(project: r, comp: r.mainComp)
+        for t in [0.0, 0.5, 1] { #expect(e.value(k, "rotation", at: t).number.isFinite && e.value(k, "position", at: t).point.length.isFinite) }
+        #expect(Slug.nearest(String(repeating: "long ", count: 50_000), in: ["alpha", "beta"]) == nil)
+    }
+
     @Test func whatTheAppWritesIsReadWithoutRemarks() throws {
         var p = TimelineTests().project()
         p.edit("main") { c in

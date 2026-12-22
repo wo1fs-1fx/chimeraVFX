@@ -292,6 +292,42 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         }
     }
 
+    // MARK: Strangers
+
+    /// What a project of somebody else could stop the app or fill the memory with. Each of them ends at once and says why.
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        "while (true) {}", "var s = 'x'; while (true) s += s; 1", "'x'.repeat(1 << 29).length", "'a'.padEnd(1 << 29).length", "new Array(1e9).fill(0).length", "new Array(1 << 28).join('abc').length",
+        "Array.from({ length: 1e9 }).length", "new Uint8Array(4e9).fill(1).length", "Atomics.wait(new Int32Array(new SharedArrayBuffer(8)), 0, 0, 60000)", "new WebAssembly.Memory({ initial: 65536 })",
+        "/(a+)+$/.test('a'.repeat(40) + 'b') ? 1 : 0", "/(a|a)*$/.test('a'.repeat(40) + 'b') ? 1 : 0", "/((a)b*)+$/.test('ab'.repeat(40)) ? 1 : 0", "'a'.repeat(100000).replace(/a*?b/g, '').length",
+        "var r = /(a+)+$/; Object.defineProperty(r, 'source', { value: 'a' }); r.test('a'.repeat(40) + 'b') ? 1 : 0", "Function('while (1) {}')()", "var f = function (n) { return f(n + 1); }; f(0)",
+        "__s = null; 1", "/* \(String(repeating: "long ", count: 20_000)) */ 1",
+    ]) func hostile(_ code: String) {
+        let from = Date(), r = turn(code)
+        #expect(r.error != nil && Date().timeIntervalSince(from) < 4, "\(code.prefix(60)): \(r)")
+        #expect(turn("1 + 2").value == 3)
+    }
+
+    /// Brackets without end don't end the program either, on a thread with little room.
+    @Test func deepBrackets() {
+        for n in [50, 200, 1000, 5000, 100_000] {
+            for (open, close) in [("(", ")"), ("[", "][0]"), ("-(", ")"), ("- ", "")] {
+                let code = "value + " + String(repeating: open, count: n) + "1" + String(repeating: close, count: n), done = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async { _ = turn(code); done.signal() }
+                done.wait()
+            }
+        }
+        #expect(turn("((((((1 + [2, 3][1]))))))").value == 4)
+    }
+
+    /// What people do with texts and lists still works.
+    @Test func everydayPatterns() {
+        for (code, want) in [("'a-b-c'.split('-').length", 3.0), ("'one  two three'.split(/\\s+/).length", 3), ("'12:34'.match(/(\\d+):(\\d+)/)[2] * 1", 34), ("'a1b22'.replace(/[^0-9]/g, '') * 1", 122), ("/^(ab)+$/.test('abab') ? 1 : 0", 1),
+                             ("'x'.repeat(20).length", 20), ("[3, 1, 2].sort().join('') * 1", 123), ("Array.from({ length: 4 }, function (_, i) { return i; }).reduce(function (a, b) { return a + b; })", 6), ("'5'.padStart(3, '0').length", 3)] {
+            let r = turn(code)
+            #expect(r.error == nil && near(r.value, want), "\(code): \(r)")
+        }
+    }
+
     // MARK: Threads
 
     /// Many threads ask for the same frames in different orders and get the same answers.
