@@ -570,14 +570,8 @@ enum Editing {
             if !(t >= k.start - 1e-6 && t <= k.end + 1e-6), t < k.duration { call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(Show.time(t)) was counted from its start."); t += k.start }
             guard t >= k.start - 1e-6, t <= k.end + 1e-6 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(Show.time(t)) isn't in it.") }
             let long = max(c.frame, c.snapToFrame(try f.length("duration") ?? 2)), at = c.snapToFrame(t).clamped(k.start, k.end)
-            let still = Evaluator(project: p, comp: c).still(k, at: at - k.start), right = Timeline.blade(k.id, at: at, comp: c.id, in: &p)
-            var n = Edits.fresh(still, id: p.newID("c"), in: &p)
-            n.name = k.name + " (still)"
-            n.duration = long
-            n.muted = true
-            n.transitionIn = nil; n.transitionOut = nil
-            Edits.insert(n, at: at, c.id, in: &p)
-            return ((n.id, right, c.id, p), "Freeze “\(k.name)”")
+            guard let (still, rest) = Timeline.freeze(k.id, at: at, for: long, comp: c.id, in: &p) else { throw CommandError("\(k.label) can't be held at \(Show.time(at)).") }
+            return ((still, rest, c.id, p), "Freeze “\(k.name)”")
         }
         let k = p.comp(comp)?.clip(id)
         return CommandResult("\(k?.label ?? id) holds the frame at \(k.map { Show.span($0) } ?? "").\(rest.map { " After it the video goes on as \($0)." } ?? "")", data: data([id], ["rest": .str(rest)]))
