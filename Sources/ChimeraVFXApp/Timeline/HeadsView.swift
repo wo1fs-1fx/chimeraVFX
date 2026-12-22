@@ -349,7 +349,7 @@ final class HeadsView: NSView {
         let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point
         let now = v.components.map { $0[min(n, $0.count - 1)] } ?? 0
         let q = valueRects(texts(v, s), row), end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
-        InlineField.show(in: self, CGRect(x: max(4, end - w + 5), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
+        InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
             guard let x = Calc.value(text, now: now), x != now else { return }
