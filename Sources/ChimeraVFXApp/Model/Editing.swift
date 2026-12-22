@@ -360,7 +360,8 @@ extension AppModel {
                 for s in ClipProps.audio { a.props[s.id] = k.props[s.id] }
                 a.props["timeRemap"] = k.props["timeRemap"]
                 _ = p.edit(id) { c in
-                    a.lane = Timeline.freeLane(from: -1, a.start, a.end, in: c, down: true)
+                    // (On a muted lane nobody would hear it any more.)
+                    a.lane = Timeline.freeLane(from: c.audible(-1), a.start, a.end, in: c, down: true)
                     c.clips.append(a)
                     if let i = c.index(k.id) { c.clips[i].muted = true; c.clips[i].link = link }
                 }

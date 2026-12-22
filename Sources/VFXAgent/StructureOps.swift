@@ -185,7 +185,7 @@ enum Structure {
             guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = 1
-            while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked { lane += 1 }
+            while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }
             var ids: [ID] = []
             for t in list {
                 let start = c.snapToFrame(t.start), d = max(c.frame, c.snapToFrame(t.end) - start)

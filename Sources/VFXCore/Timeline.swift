@@ -632,16 +632,25 @@ public enum Timeline {
     }
 
     /// Shows an earlier or later part of the source without moving the clip.
-    public static func slip(_ id: ID, by d: Double, comp: ID, in p: inout Project) {
-        guard let k = p.comp(comp)?.clip(id), k.kind.hasSourceTime else { return }
-        let len = sourceLength(k, in: p) ?? .infinity
+    public static func slip(_ id: ID, by d: Double, comp: ID, in p: inout Project) { slip([id], by: d, comp: comp, in: &p) }
+
+    /// The same for several clips. All of them go as far as each can, so that linked ones stay in step.
+    public static func slip(_ ids: Set<ID>, by d: Double, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp) else { return }
+        var by = d
+        for k in c.clips where ids.contains(k.id) && k.kind.hasSourceTime {
+            let len = sourceLength(k, in: p) ?? .infinity, curve = k.props["timeRemap"]?.keys.map(\.v.number) ?? []
+            let lo = curve.min() ?? k.sourceIn, hi = curve.max() ?? (k.sourceIn + k.sourceDuration)
+            by = by.clamped(min(0, -lo / k.speed), max(0, (len - hi) / k.speed))
+        }
         p.edit(comp) { c in
-            guard let i = c.index(id) else { return }
-            if let r = k.props["timeRemap"], !r.keys.isEmpty {
+            for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].kind.hasSourceTime {
+                let d = by * c.clips[i].speed
+                guard var r = c.clips[i].props["timeRemap"], !r.keys.isEmpty else { c.clips[i].sourceIn = max(0, c.clips[i].sourceIn + d); continue }
                 // Its keyframes say what plays when, so they move through the source.
-                let all = r.keys.map(\.v.number), lo = all.min() ?? 0, hi = all.max() ?? 0, by = (d * k.speed).clamped(min(0, -lo), max(0, len - hi))
-                for n in r.keys.indices { c.clips[i].props["timeRemap"]?.keys[n].v = .number(r.keys[n].v.number + by) }
-            } else { c.clips[i].sourceIn = (k.sourceIn + d * k.speed).clamped(0, max(k.sourceIn, len - k.sourceDuration)) }
+                for n in r.keys.indices { r.keys[n].v = .number(r.keys[n].v.number + d) }
+                c.clips[i].props["timeRemap"] = r
+            }
         }
     }
 
