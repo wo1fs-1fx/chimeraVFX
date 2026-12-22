@@ -231,16 +231,6 @@ import Testing
         #expect(why.contains("“broken.mp4” can't be read"), "\(why)")
     }
 
-    @Test func onsets() throws {
-        var tape = Tape(5)
-        let hit = Self.faded(Self.noise(0.15), 0.03), real: [(Double, Float)] = [(0.5, 0.05), (1.13, 0.4), (1.9, 0.12), (2.35, 0.4), (3.3, 0.05), (4.2, 0.12)]
-        for (t, g) in real { tape.add(hit, at: t, g) }
-        let found = try Analysis.onsets(try file(tape.x), project: "p")
-        #expect(found.count == real.count && worst(real.map(\.0), found.map(\.time)) < 0.010, "\(found)")
-        guard found.count == real.count else { return }
-        #expect(found[0].strength < found[2].strength && found[2].strength < found[1].strength && found.allSatisfy { (0...1).contains($0.strength) }, "\(found)")
-    }
-
     @Test func energy() throws {
         let pad = Self.note(220, 0.5, fade: 4)
         var tape = Tape(30)

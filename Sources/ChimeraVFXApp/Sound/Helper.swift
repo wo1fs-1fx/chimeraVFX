@@ -29,12 +29,10 @@ final class Helper {
         c["comp"] = .string(model.compID)
         let engine = engine, order = JSON.object(c)
         // What is done in a blink needs no words.
-        let wait = DispatchWorkItem { MainActor.assumeIsolated { model.say(words, busy: true) } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: wait)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { [weak self] in if self?.doing == name { model.say(words, busy: true) } } }
         DispatchQueue.global(qos: .userInitiated).async {
             let r = engine.run(order, who: name)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                wait.cancel()
                 self?.doing = nil
                 if model.toast?.busy ?? false { model.endToast() }
                 then(r)
