@@ -37,7 +37,7 @@ struct ColorInfo: Sendable, Equatable {
 /// An open video file: what is in it, and when each picture is shown. Doesn't change once it is read.
 final class VideoFile: @unchecked Sendable {
     let url: URL
-    let asset: AVURLAsset
+    let asset: AVAsset
     let track: AVAssetTrack
     let format: CMFormatDescription
     let table: FrameTable
@@ -81,7 +81,7 @@ final class VideoFile: @unchecked Sendable {
     init?(_ url: URL) {
         _ = VideoFile.moreCodecs
         self.url = url
-        asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        asset = .opened(url)
         let tracks: [AVAssetTrack] = asset.now("tracks") ?? []
         // Phones can add a second video track (depth, a thumbnail): the first one that is on is the picture. In podcasts, the pictures for
         // chapters are in one that is off: those are sound.
@@ -92,7 +92,7 @@ final class VideoFile: @unchecked Sendable {
         self.format = format
         let codec = CMFormatDescriptionGetMediaSubType(format)
         // AV1 calls pictures droppable that others are made from.
-        table = FrameTable(track, trustsSpare: [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, kCMVideoCodecType_MPEG2Video].contains(codec), group: VideoFile.plainFormats.contains(codec) ? 8 : 1)
+        table = FrameTable(track, trustsSpare: [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, kCMVideoCodecType_MPEG2Video].contains(codec), group: VideoFile.plainFormats.contains(codec) ? 8 : 1, size: FileMark(url)?.size ?? .max)
         guard table.count > 0 else { return nil }
 
         var t = CGAffineTransform.identity
