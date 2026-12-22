@@ -44,9 +44,9 @@ extension AppModel {
 
     /// Stretches or squeezes a group of keyframes around a moment of the timeline. They land on frames; others in their way are replaced.
     func stretchKeys(from start: Set<KeyRef>, around anchor: Double, by k: Double, gesture: String) {
-        var made: Set<KeyRef> = []
         let groups = Dictionary(grouping: start, by: \.prop), id = compID, rate = comp.rate
-        drag("Stretch Keyframes", gesture) { p in
+        let made = drag("Stretch Keyframes", gesture) { p -> Set<KeyRef> in
+            var made: Set<KeyRef> = []
             p.edit(id) { c in
                 for (r, list) in groups {
                     guard let i = c.index(r.clip) else { continue }
@@ -64,8 +64,9 @@ extension AppModel {
                     for t in times.values { made.insert(KeyRef(r, t)) }
                 }
             }
+            return made
         }
-        keys = made
+        if let made { keys = made }
     }
 
     // MARK: Markers

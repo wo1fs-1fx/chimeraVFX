@@ -209,6 +209,22 @@ import VFXCore
         }
     }
 
+    /// Another change in the middle of a drag of keyframes ends it. What is left of the drag then does nothing, and they stay selected.
+    @Test func aDragOfKeysThatWasBrokenOff() throws {
+        let r = PropRef("c", "rotation"), picked: Set = [KeyRef(r, 1), KeyRef(r, 2)]
+        for stretched in [false, true] {
+            let m = try model(.solid, ["rotation": Prop(0, keys: [0, 1, 2].map { Keyframe(Double($0), .number(Double($0))) })])
+            func drag(_ by: Double) { if stretched { m.stretchKeys(from: picked, around: 1, by: 1 + by, gesture: "keys") } else { m.moveKeys(by: by, from: picked, gesture: "keys") } }
+            m.keys = picked
+            drag(0.5)
+            let there = m.keys, after = m.clip!.prop(r)
+            #expect(there == (stretched ? [KeyRef(r, 1), KeyRef(r, 2.5)] : [KeyRef(r, 1.5), KeyRef(r, 2.5)]))
+            m.editClip("c", "Rename") { $0.name = "Other" }
+            drag(1)
+            #expect(m.keys == there && m.clip!.prop(r) == after, "stretched: \(stretched)")
+        }
+    }
+
     /// What is wrong with an expression is said in plain words.
     @Test func mistakesInPlainWords() throws {
         let m = try model(.solid, ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(1, .point(Vec2(9, 9)))])]), desk = Desk(m)

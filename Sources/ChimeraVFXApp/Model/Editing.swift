@@ -213,15 +213,14 @@ extension AppModel {
 
     /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
     func moveKeys(by dt: Double, from start: Set<KeyRef>, gesture: String) {
-        let c0 = comp, rate = c0.rate
-        var moved: Set<KeyRef> = []
-        let groups = Dictionary(grouping: start, by: \.prop)
+        let c0 = comp, rate = c0.rate, groups = Dictionary(grouping: start, by: \.prop)
         // The first one goes to a frame and the others keep their distance, also where it is less than a frame.
         let first = groups.compactMap { r, list in c0.clip(r.clip).flatMap { k in list.map { k.start + $0.t }.min() } }.min() ?? 0
         func snapped(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
         let by = snapped(first + dt) - first
         func landed(_ t: Double, _ start: Double) -> Double { let x = start + t + by, s = snapped(x); return (abs(s - x) < 0.0005 ? s : x) - start }
-        drag("Move Keyframes", gesture) { p in
+        let moved = drag("Move Keyframes", gesture) { p -> Set<KeyRef> in
+            var moved: Set<KeyRef> = []
             p.edit(c0.id) { c in
                 for (r, list) in groups {
                     guard let i = c.index(r.clip) else { continue }
@@ -231,8 +230,10 @@ extension AppModel {
                     for t in times.values { moved.insert(KeyRef(r, t)) }
                 }
             }
+            return moved
         }
-        keys = moved
+        // (None when another change came in between: then those that are selected stay it.)
+        if let moved { keys = moved }
     }
 }
 
