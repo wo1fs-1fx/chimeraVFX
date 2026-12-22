@@ -41,7 +41,8 @@ struct Workshop {
     static func removeAll() {
         let all = mine.withLockUnchecked { m -> [URL: Process?] in m.quits = true; return m.open }
         for (u, p) in all {
-            p?.terminate()
+            // Not asked to finish: that can take seconds, for a file that is thrown away.
+            if let p, p.isRunning { kill(p.processIdentifier, SIGKILL) }
             // (Whoever works in it may make a file at this very moment.)
             for _ in 0..<20 where FileManager.default.fileExists(atPath: u.path) { if (try? FileManager.default.removeItem(at: u)) == nil { usleep(5000) } }
         }
