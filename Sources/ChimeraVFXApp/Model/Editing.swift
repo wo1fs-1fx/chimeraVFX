@@ -550,6 +550,25 @@ extension AppModel {
         if let k = alone.first { say("\(alone.count == 1 ? "“\(k.name)” doesn't" : "\(alone.count) clips don't") follow or show through another clip any more: one of the two is inside now.") }
     }
 
+    /// Nested clips it is possible for, and the way back: their clips go where they were.
+    var unnestable: [Clip] { clips.filter { $0.kind == .comp && Timeline.isPlain($0) } }
+    func unnest() {
+        let list = changeable(unnestable, hint: "Select a nested clip first."), id = compID
+        guard !list.isEmpty else { return }
+        var made: [ID] = [], alone: [Clip] = [], own = false
+        edit(list.count == 1 ? "Unnest “\(list[0].name)”" : "Unnest Clips") { p in
+            for k in list {
+                guard let a = Timeline.unnest(k.id, in: id, &p) else { continue }
+                made += a.clips; alone += a.loose
+                own = own || !k.effects.isEmpty || !k.masks.isEmpty || k.blend != .normal || k.specs.contains { s in k.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }
+            }
+        }
+        select(Set(made).intersection(comp.clips.map(\.id)))
+        alone.removeAll { k in list.contains { $0.id == k.id } }
+        let ties = alone.isEmpty ? "" : " \(alone.count == 1 ? "“\(alone[0].name)” doesn't" : "\(alone.count) clips don't") follow or show through \(list.count == 1 ? "it" : "them") any more."
+        if own || !ties.isEmpty { say((own ? "Effects and settings of the nested clip itself are gone." : "") + ties) }
+    }
+
     // MARK: Transitions
 
     func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double? = nil) {

@@ -244,6 +244,7 @@ enum MainMenu {
             ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
             ActionItem("Follow a New Null", if: { m.canFollow }) { m.followNull() },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
+            ActionItem("Unnest Clips", "g", [.option, .shift], if: { !m.unnestable.isEmpty }) { m.unnest() },
             ActionItem("Open Nested Clip", "]", if: { m.clip?.kind == .comp }) { if let c = m.clip?.comp { m.enter(c) } },
             ActionItem("Leave Nested Clip", "[", if: { !m.trail.isEmpty }) { m.leave(to: m.trail.count - 1) },
             line,
