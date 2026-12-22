@@ -27,7 +27,7 @@ public struct FacePlace: Sendable, Hashable {
 /// Finds faces and stays on them. Those that are turned away or half covered are found by the eyes and the nose of the body they belong to. Where
 /// somebody isn't found, for a moment or at the edge of the picture, the frames up to 0.8 seconds before and after tell where the face is. That depends
 /// on the film alone: a frame has its faces in the same places whether it is played in either direction, jumped to or exported.
-/// Takes about 17 ms for a frame, up to half a second for the first one after a jump, and nothing for one it knows. Safe from every thread.
+/// Takes about 21 ms for a frame, half a second for the first one after a jump, and nothing for one it knows. Safe from every thread.
 final class FaceFinder: @unchecked Sendable {
     /// So many at once.
     static let most = 24
@@ -72,7 +72,9 @@ final class FaceFinder: @unchecked Sendable {
     /// When frames are asked for in a row, those that will count next are looked at meanwhile.
     private func expect(_ film: FaceTracks, after n: Int, _ before: Int?, _ picture: @escaping FilmPictures, _ look: @escaping @Sendable (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) {
         guard let before, n != before, abs(n - before) <= 6 * film.step else { return }
-        let far = film.reach + 6, next = film.numbers(from: n, n > before ? 1 : -1, far)
+        // (With more than 30 pictures in a second also those between, which don't count for others.)
+        let far = film.reach + 6, way = n > before ? 1 : -1, between = film.step > 1 ? (1...8).map { n + way * $0 }.filter { $0 >= 0 && $0 < film.count } : []
+        let next = between + film.numbers(from: n, way, far).filter { !between.contains($0) }
         lock.lock()
         let missing = next.filter { film.sights[$0] == nil && !film.busy.contains($0) }
         lock.unlock()
@@ -103,7 +105,7 @@ final class FaceFinder: @unchecked Sendable {
         if let s = film.sights[n] { lock.unlock(); return s }
         film.busy.insert(n)
         lock.unlock()
-        let s = autoreleasepool { frame().flatMap { try? look($0) }.map { FaceTracks.Sight(faces: Self.find($0.0), small: $0.1) } }
+        let s = autoreleasepool { frame().flatMap { try? look($0) }.map { FaceTracks.Sight(faces: Self.find($0.0, closer: [Self.quarters[n / film.step % 4]]), small: $0.1) } }
         lock.lock()
         film.busy.remove(n)
         film.sights[n] = s
@@ -119,7 +121,7 @@ final class FaceFinder: @unchecked Sendable {
         lock.unlock()
         if let there { return there }
         guard let pixels = try? autoreleasepool(invoking: { try look(frame).0 }) else { return [] }
-        let all = Array(autoreleasepool { Self.find(pixels) }.sorted(by: FacePlace.isBefore).prefix(Self.most))
+        let all = Array(autoreleasepool { Self.find(pixels, closer: Self.quarters) }.sorted(by: FacePlace.isBefore).prefix(Self.most))
         lock.lock()
         if photos.count > 5000 { photos = [:] }
         photos[key] = all
@@ -127,15 +129,20 @@ final class FaceFinder: @unchecked Sendable {
         return all
     }
 
-    private static func find(_ b: CVPixelBuffer) -> [FacePlace] {
-        let w = Double(CVPixelBufferGetWidth(b)), h = Double(CVPixelBufferGetHeight(b))
-        let faces = VNDetectFaceRectanglesRequest(), bodies = VNDetectHumanBodyPoseRequest(), handler = VNImageRequestHandler(cvPixelBuffer: b)
-        // (One that fails doesn't keep the other from answering.)
-        for r in [faces, bodies] as [VNRequest] { try? handler.perform([r]) }
-        // Vision's boxes reach from the forehead to below the mouth.
-        var out = (faces.results ?? []).filter { $0.confidence > 0.4 }.map { o -> FacePlace in
-            let r = o.boundingBox
-            return FacePlace(x: r.midX, y: 1 - r.midY - 0.05 * r.height, across: 0.61 * r.width, down: 0.69 * r.height, tilt: -(o.roll?.doubleValue ?? 0))
+    /// In the whole picture only faces that are higher than a sixteenth of it are found, in a part of it also those of half that height. In a film each
+    /// frame takes a closer look at another one of these: whoever is found in it is followed through the frames between.
+    private static let quarters = [(0, 0), (0.44, 0.44), (0.44, 0), (0, 0.44)].map { CGRect(x: $0.0, y: $0.1, width: 0.56, height: 0.56) }
+
+    private static func find(_ b: CVPixelBuffer, closer parts: [CGRect]) -> [FacePlace] {
+        let w = Double(CVPixelBufferGetWidth(b)), h = Double(CVPixelBufferGetHeight(b)), bodies = VNDetectHumanBodyPoseRequest(), handler = VNImageRequestHandler(cvPixelBuffer: b)
+        let faces = ([CGRect(x: 0, y: 0, width: 1, height: 1)] + parts).map { r in let f = VNDetectFaceRectanglesRequest(); f.regionOfInterest = r; return f }
+        // (One that fails doesn't keep the others from answering.)
+        for r in faces + [bodies] as [VNRequest] { try? handler.perform([r]) }
+        var out: [FacePlace] = []
+        for o in faces.flatMap({ $0.results ?? [] }) where o.confidence > 0.4 {
+            // Vision's boxes reach from the forehead to below the mouth.
+            let r = o.boundingBox, f = FacePlace(x: r.midX, y: 1 - r.midY - 0.05 * r.height, across: 0.61 * r.width, down: 0.69 * r.height, tilt: -(o.roll?.doubleValue ?? 0))
+            if !out.contains(where: { $0.distance(f, aspect: w / h) < 0.7 }) { out.append(f) }
         }
         for o in bodies.results ?? [] {
             guard let points = try? o.recognizedPoints(.all) else { continue }
