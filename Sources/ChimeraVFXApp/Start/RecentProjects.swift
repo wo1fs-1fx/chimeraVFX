@@ -12,7 +12,7 @@ struct RecentProjects: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Heading("Projects")
-                if let n = state.all?.count, n > 0 { Text("\(n)").font(Theme.digits(12).ui).foregroundStyle(Theme.text3.ui) }
+                if let n = state.all?.count, n > 0 { Text(verbatim: state.search.isEmpty ? "\(n)" : "\(state.shown.count) of \(n)").font(Theme.digits(12).ui).foregroundStyle(Theme.text3.ui) }
                 Spacer(minLength: 8)
                 if let n = state.all?.count, n > 1 {
                     // With few projects it only shows once letters are typed.
@@ -48,9 +48,14 @@ private struct ProjectGrid: View {
         GeometryReader { g in
             let n = max(2, Int((g.size.width - 72 + 20) / 226))
             ScrollViewReader { scroll in
-                ScrollView { cards(n) }
+                // (As margins, so that a card that is scrolled to keeps clear of the edge.)
+                ScrollView { cards(n) }.contentMargins(.top, 18, for: .scrollContent).contentMargins(.bottom, 36, for: .scrollContent)
                     .mask(VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Color.black })
-                    .onChange(of: state.picked) { if let p = state.picked { withAnimation(.easeOut(duration: 0.15)) { scroll.scrollTo(p) } } }
+                    // The arrow keys glide along. What is typed starts over at the top.
+                    .onChange(of: [state.search, state.picked ?? ""]) { was, now in
+                        guard let p = state.picked else { return }
+                        withAnimation(was[0] == now[0] ? .easeOut(duration: 0.15) : nil) { scroll.scrollTo(p) }
+                    }
                     .onChange(of: n, initial: true) { state.columns = n }
             }
         }
@@ -58,8 +63,10 @@ private struct ProjectGrid: View {
 
     private func cards(_ n: Int) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 20), count: n)
-        return LazyVGrid(columns: columns, spacing: 22) { ForEach(list) { p in ProjectCard(project: p, model: model, state: state).id(p.id) } }
-            .padding(.horizontal, 36).padding(.top, 18).padding(.bottom, 36)
+        return TimelineView(.everyMinute) { t in
+            LazyVGrid(columns: columns, spacing: 22) { ForEach(list) { p in ProjectCard(project: p, now: t.date, model: model, state: state).id(p.id) } }
+        }
+            .padding(.horizontal, 36)
             // A click beside the cards lets go of the picked one.
             .background(Color.clear.contentShape(Rectangle()).onTapGesture { state.picked = nil; state.renaming = nil })
     }
@@ -84,6 +91,7 @@ private struct FirstTime: View {
 
 private struct ProjectCard: View {
     let project: ProjectInfo
+    let now: Date
     let model: AppModel
     let state: StartState
     @State private var over = false
@@ -94,7 +102,7 @@ private struct ProjectCard: View {
     var body: some View {
         let picked = state.picked == project.id, renaming = state.renaming == project.id
         VStack(alignment: .leading, spacing: 0) {
-            Poster(image: state.posters.images[project.id], width: project.width, height: project.height)
+            Poster(posters: state.posters, project: project)
                 .overlay(alignment: .bottomTrailing) { if project.duration > 0 { Text(lengthText(project.duration)).font(Theme.digits(10, .medium).ui).foregroundStyle(.white).padding(.horizontal, 5).frame(height: 16).background(RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.62))).padding(7) } }
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder((picked ? Theme.accent : (over ? Theme.accent.faded(0.55) : Theme.edgeSoft)).ui, lineWidth: picked ? 2 : 1))
@@ -104,9 +112,7 @@ private struct ProjectCard: View {
                 if let who = state.posters.agents[project.id] { AgentNode(pitch: 3.4).help("\(who) worked on it last") }
             }
             .frame(height: 20).padding(.top, 8)
-            TimelineView(.periodic(from: .now, by: 30)) { t in
-                Text("\(Ago.text(project.modified, now: t.date))  ·  \(format)").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)
-            }
+            Text(verbatim: "\(Ago.text(project.modified, now: now))  ·  \(project.width) × \(project.height)").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)
         }
         .lineLimit(1)
         .contentShape(Rectangle())
@@ -135,8 +141,6 @@ private struct ProjectCard: View {
         return [project.name, length, "\(project.width) by \(project.height)", Ago.text(project.modified), state.posters.agents[project.id].map { "\($0) worked on it last" }].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private var format: String { "\(project.width) × \(project.height)" }
-
     private var field: some View {
         TextField("", text: $name).textFieldStyle(.plain).font(Theme.font(12.5, 590).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
             .padding(.horizontal, 5).frame(height: 20).well(true, radius: 5).padding(.leading, -5)
@@ -148,13 +152,12 @@ private struct ProjectCard: View {
 }
 
 /// A project's picture in a wide frame. Pictures of other proportions lie on a soft copy of themselves.
-struct Poster: View {
-    let image: NSImage?
-    var width = 16
-    var height = 9
-    private var shape: Double { Double(max(1, width)) / Double(max(1, height)) }
+private struct Poster: View {
+    let posters: Posters
+    let project: ProjectInfo
 
     var body: some View {
+        let image = posters.images[project.id], shape = Double(max(1, project.width)) / Double(max(1, project.height))
         Color.clear.aspectRatio(16 / 9, contentMode: .fit)
             .background { if let image, abs(shape - 16 / 9) > 0.05 { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).blur(radius: 16, opaque: true).overlay(Color.black.opacity(0.5)) } else { Theme.well.ui } }
             .overlay {
@@ -163,6 +166,6 @@ struct Poster: View {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.edge.ui, lineWidth: 1).aspectRatio(min(3, max(0.4, shape)), contentMode: .fit).padding(26)
                 }
             }
-        .clipped().animation(.easeOut(duration: 0.18), value: image == nil)
+            .clipped()
     }
 }

@@ -216,6 +216,10 @@ final class OverlayHost: NSHostingView<OverlayView> {
             if let self, let o = model.panels.over, !o.isModal, e.window === self.window, !self.covers(e.locationInWindow), !(Anchor.frame(o.rawValue)?.contains(self.fromTop(e.locationInWindow)) ?? false) { model.panels.over = nil }
             return e
         }
+        Task { [weak model] in
+            try? await Task.sleep(for: .seconds(2))
+            await model?.palette.prepare()
+        }
     }
     @available(*, unavailable) required init(rootView: OverlayView) { fatalError("made with a model") }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("made in code") }
