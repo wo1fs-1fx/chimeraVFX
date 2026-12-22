@@ -625,7 +625,7 @@ private extension Clip {
     }
 }
 
-private extension Comp {
+extension Comp {
     /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
     func freeName(_ n: String) -> String {
         let taken = Set(clips.map(\.name))

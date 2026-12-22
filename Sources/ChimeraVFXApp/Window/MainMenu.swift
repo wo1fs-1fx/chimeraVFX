@@ -233,6 +233,7 @@ enum MainMenu {
             ActionItem("Close Gaps", if: { !m.gappyLanes.isEmpty }) { m.closeGaps(m.gappyLanes) },
             ActionItem("Link Clips", if: { m.selection.count > 1 }) { m.setLinked(true) },
             ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
+            ActionItem("Follow a New Null", if: { m.canFollow }) { m.followNull() },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
             ActionItem("Open Nested Clip", "]", if: { m.clip?.kind == .comp }) { if let c = m.clip?.comp { m.enter(c) } },
             ActionItem("Leave Nested Clip", "[", if: { !m.trail.isEmpty }) { m.leave(to: m.trail.count - 1) },
