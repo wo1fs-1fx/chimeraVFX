@@ -12,6 +12,8 @@ struct Columns: Equatable {
     static let gap: CGFloat = 8
     static let value: CGFloat = 62
     static let row: CGFloat = 24
+    /// From the panel's edges to the cards of effects and masks.
+    static let card: CGFloat = 4
 
     let width: CGFloat
     var label: CGFloat { min(124, max(78, (width * 0.29).rounded())) }
