@@ -391,6 +391,12 @@ public enum Timeline {
         }
     }
 
+    /// Closes an empty stretch of a lane: what comes after it there moves up, and what is linked to that goes along.
+    public static func close(_ gap: ClosedRange<Double>, lane: Int, in c: inout Comp) {
+        push(c, [(lane, gap.upperBound, c.snapToFrame(gap.lowerBound) - c.snapToFrame(gap.upperBound))], in: &c)
+        untangle(&c)
+    }
+
     /// Closes the gaps of the magnetic main lane. Clips on other lanes move with the main clip they belong to.
     public static func pack(_ c: inout Comp) {
         guard c.magnetic else { return }
@@ -500,6 +506,50 @@ public enum Timeline {
             p.edit(comp) { c in if let i = c.index(later) { c.clips[i].matte?.clip = new } }
         }
         return new
+    }
+
+    /// Cuts those of several clips that run at a time, and returns the clips that are new. With all that is linked to a clip both sides of
+    /// the cut stay in step.
+    @discardableResult
+    public static func blade(_ ids: Set<ID>, at t: Double, comp: ID, in p: inout Project) -> [ID] {
+        guard let c = p.comp(comp) else { return [] }
+        for k in c.clips where ids.contains(k.id) { blade(k.id, at: t, comp: comp, in: &p) }
+        let old = Set(c.clips.map(\.id))
+        return p.comp(comp)?.clips.map(\.id).filter { !old.contains($0) } ?? []
+    }
+
+    /// Holds a picture for some time. The clip is cut there, with what is linked to it, and a still goes in between: what comes after makes
+    /// room. At its start or end nothing has to be cut. Returns the still and the clip that goes on after it.
+    @discardableResult
+    public static func freeze(_ id: ID, at time: Double, for length: Double, comp: ID, in p: inout Project) -> (still: ID, rest: ID?)? {
+        guard let c = p.comp(comp), let k = c.clip(id), k.kind == .video || k.kind == .comp else { return nil }
+        let at = c.snapToFrame(time), e = c.frame * 0.51
+        guard at > k.start - e, at < k.end + e else { return nil }
+        // The picture that starts there, at the end the last one, with its settings as they are then.
+        let first = min(at, k.end - c.frame), shown = k.pictureTime(at: first - k.start, frame: c.frame), family = linked([id], in: c)
+        var n = trimmed(k, start: first, end: k.end)
+        hold(&n)
+        // (The clip itself first: when it is the matte of another one, that is cut with it.)
+        let rest = at > k.start + e && at < k.end - e ? blade(id, at: at, comp: comp, in: &p) : nil
+        if rest != nil { blade(family, at: at, comp: comp, in: &p) }
+        n.id = p.newID("c")
+        n = renewed(n) { p.newID($0) }
+        n.name += " (still)"
+        n.start = at; n.duration = length
+        n.sourceIn = shown; n.speed = 1; n.reversed = false
+        n.props["timeRemap"] = Prop(.number(shown), keys: [Keyframe(0, .number(shown))])
+        n.muted = true; n.link = nil; n.transitionIn = nil; n.transitionOut = nil
+        p.edit(comp) { _ = place(n, .insert, in: &$0) }
+        return (n.id, rest)
+    }
+
+    /// The settings of a clip as they are at its start, without their animation. What an expression does goes on.
+    private static func hold(_ k: inout Clip) {
+        func held(_ q: Prop, _ s: ParamSpec?) -> Prop { var n = q; n.value = q.keyed(at: 0, path: q.followsPath(s)); n.keys = []; return n }
+        k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
+        for (x, q) in k.props { k.props[x] = held(q, k.spec(x)) }
+        for i in k.effects.indices { let d = EffectRegistry.shared[k.effects[i].type]; for (x, q) in k.effects[i].params { k.effects[i].params[x] = held(q, d?.param(x)) } }
+        for i in k.masks.indices { for (x, q) in k.masks[i].props { k.masks[i].props[x] = held(q, ClipProps.maskIndex[x]) } }
     }
 
     /// The range an edge can move in, in whole frames: at least one frame long, inside the source, and not over a neighbour (unless rippling).
@@ -718,17 +768,29 @@ public enum Timeline {
             n.eachProp { $1.stretchKeys(by: f) }
         }
         if k.reversed, !remapped, source.isFinite { n.sourceIn = max(0, source - n.sourceDuration) }
-        p.edit(comp) { c in
-            guard let i = c.index(id) else { return }
-            let old = c
-            c.clips[i] = n
-            if c.magnetic && k.lane == 0 {
-                layOut(&c)
-                follow(old, in: &c) { m, _, t in m.id == id && !keepLength ? t * n.duration / k.duration : t }
-                untangle(&c)
-            } else if !isFree(k.lane, n.start, n.end, in: c, except: [id]) {
-                c.clips[i].lane = freeLane(from: k.lane, n.start, n.end, in: c, down: k.lane < 0, except: [id])
-            }
+        p.edit(comp) { replace(k, by: n, in: &$0) { keepLength ? $0 : $0 * n.duration / k.duration } }
+    }
+
+    /// Gives a clip another length and leaves everything in it as it is, like a new time curve needs it. What follows it on the magnetic main
+    /// lane makes room or closes up.
+    public static func setLength(_ id: ID, _ d: Double, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp), let k = c.clip(id) else { return }
+        var n = k
+        n.duration = max(c.frame, c.snapToFrame(d))
+        p.edit(comp) { replace(k, by: n, in: &$0) { $0 } }
+    }
+
+    /// A clip whose length has changed. On the magnetic main lane the others make room, and what lies over it goes where its `moment` is now.
+    private static func replace(_ k: Clip, by n: Clip, in c: inout Comp, moment: (Double) -> Double) {
+        guard let i = c.index(k.id) else { return }
+        let old = c
+        c.clips[i] = n
+        if c.magnetic && k.lane == 0 {
+            layOut(&c)
+            follow(old, in: &c) { m, _, t in m.id == k.id ? moment(t) : t }
+            untangle(&c)
+        } else if !isFree(k.lane, n.start, n.end, in: c, except: [k.id]) {
+            c.clips[i].lane = freeLane(from: k.lane, n.start, n.end, in: c, down: k.lane < 0, except: [k.id])
         }
     }
 
