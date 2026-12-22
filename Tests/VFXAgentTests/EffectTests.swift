@@ -11,6 +11,8 @@ import VFXRender
     @Test func everydayWordsLeadToTheRightThing() {
         _ = CommandEngine.library
         for (w, id, kind) in Words.all { #expect(EffectRegistry.shared[id]?.kind == kind, "“\(w)” leads to \(id)") }
+        for (w, n) in Words.allTitles { #expect(PresetRegistry.shared.titles.contains { $0.name == n }, "“\(w)” leads to the title “\(n)”") }
+        for (w, n) in Words.allStacks { #expect(PresetRegistry.shared.stacks.contains { $0.name == n }, "“\(w)” leads to the stack “\(n)”") }
         for (w, n) in Words.allLooks { #expect(LookStore.shared.all.contains { $0.name == n }, "“\(w)” leads to the look “\(n)”") }
         let filters: [String: String] = ["blur": "gaussianBlur", "Film Grain": "filmGrain", "grain": "filmGrain", "vhs": "vhs", "VHS effect": "vhs", "glitch": "digitalGlitch", "drop-shadow": "dropShadow", "Black & White": "blackWhite", "chroma key": "greenScreen", "letterbox": "cinemaBars", "colorAdjust": "colorAdjust"]
         for (w, id) in filters { #expect(Words.find(w, kinds: [.filter])?.id == id, "\(w)") }
@@ -118,7 +120,7 @@ import VFXRender
         let b = try Bench.full()
         let r = b.ok(["op": "apply_look", "clip": "all", "look": "Golden Reel", "strength": 60])
         // Footage and groups get it; the title keeps its colors.
-        #expect(r.warnings.contains { $0.contains("c4 “Hello” kept its colors") })
+        #expect(r.message.contains("c4 “Hello” kept its colors") && r.warnings.isEmpty)
         for id in ["c1", "c2", "c3", "c5", "c7"] {
             let e = try #require(try b.clip(id).effects.last)
             #expect(e.type == ChimeraFX.effect && e.params["strength"]?.value == .number(60) && e.params["look"]?.value.text.contains("Golden Reel") == true)

@@ -158,7 +158,7 @@ public struct Op: @unchecked Sendable {
         let w = all.map(\.name.count).max() ?? 0
         for a in all {
             var h = a.help
-            if case .choice(let c) = a.kind { h += (h.isEmpty ? "" : ": ") + c.joined(separator: ", ") }
+            if case .choice(let c) = a.kind { h += (h.isEmpty ? "" : ". ") + "One of: " + c.joined(separator: ", ") }
             out.append("  \(a.name.padding(toLength: w, withPad: " ", startingAt: 0))  \(h)\(a.required ? " (needed)" : "")")
         }
         out.append("Example: \(line ? exampleLine : exampleJSON)")

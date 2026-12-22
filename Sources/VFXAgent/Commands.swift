@@ -103,7 +103,7 @@ public final class CommandEngine: @unchecked Sendable {
         _ = library
         let k = Easing.key(name), all = Op.all.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
-        let near = Slug.nearest(name, in: all)
+        let near = Words.near(name, all)
         let like = Op.all.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
         let effect = Words.elsewhere(name, except: "")
         let tips = ([near].compactMap { $0 } + like.filter { $0 != near }).prefix(4)
@@ -154,8 +154,7 @@ public final class CommandEngine: @unchecked Sendable {
         if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
         let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
-        let near = Slug.nearest(r, in: all.map(\.name) + all.map(\.id))
-        throw CommandError("There is no project “\(r)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(try listing())")
+        throw CommandError("There is no project “\(r)”.\(Words.meant(r, all.map(\.name) + all.map(\.id))) \(try listing())")
     }
 
     func listing() throws -> String {

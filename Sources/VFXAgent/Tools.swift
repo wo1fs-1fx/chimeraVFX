@@ -113,7 +113,7 @@ final class Tools: @unchecked Sendable {
     /// A file with almost the same name in the same folder.
     private static func near(_ url: URL) -> String? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path))?.filter { !$0.hasPrefix(".") } ?? []
-        return Slug.nearest(url.lastPathComponent, in: names)
+        return Words.near(url.lastPathComponent, names)
     }
 
     /// Files in what was named: folders are opened (one level deep, in the order Finder shows them), other files taken as they are.

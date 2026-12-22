@@ -180,6 +180,66 @@ enum Words {
         Carnival: vivid, vibrant, colorful, colourful, pop
         """
 
+    private static let titles = """
+        Clean Line: lower third, lower thirds, name, name tag, name plate, speaker, speaker name
+        Solid Bar: bar, name bar
+        News Banner: news, breaking news, banner, news ticker, ticker
+        Speech Bubble: bubble
+        Plain Subtitle: subtitle, subtitles, caption, captions, sub, subs, closed captions
+        Word Pop: animated captions, word by word, tiktok captions, reels captions, shorts captions, pop captions, social captions
+        Boxed Captions: caption box, boxed subtitle
+        Karaoke: lyrics, sing along, word highlight, highlighted captions
+        Word Slam: kinetic, kinetic text, kinetic typography, typography, slam, words
+        Rolling Credits: credits, end credits, credit roll, credits roll, scrolling credits
+        Credit Card: opening credits
+        Follow Button: subscribe, subscribe button, follow, like and subscribe, call to action, cta
+        Location: place, geotag
+        Quote Card: quote
+        Countdown: count down, countdown timer
+        Progress Bar: progress, loading bar
+        End Card: end, ending, the end, end title, thanks for watching
+        Clean Title: title, simple, minimal, plain, modern, default, heading, main title, opener, intro, opening, title card
+        Big Headline: headline, big, large, big title, bold
+        Thin and Wide: thin, wide, elegant, luxury, fashion, wedding
+        Line Reveal: reveal, line
+        Boxed Title: box, boxed
+        Outline Stack: outline, outlined, stacked
+        Cinematic: cinema, movie, film, movie title, film title, trailer, epic
+        Chapter: section, part, episode
+        Glitch Title: glitch, glitchy, digital, vhs
+        Chrome Y2K: chrome, y2k, metallic, 2000s
+        Arcade: 8 bit, pixel, game, gaming, video game, retro game
+        Neon Sign: neon
+        Retro Sunset: retro, synthwave, retrowave, vaporwave, 80s, outrun
+        Paper Label: paper, label, handmade, scrapbook
+        Typewriter: typing, type writer, terminal
+        """
+    private static let stacks = """
+        Basement Tape: vhs, home video, old tape, tape, video tape, camcorder, 90s, found footage, retro
+        Late Night Channel: tv, old tv, bad tv, static, bad reception, crt
+        Broken Signal: glitch, glitchy, digital glitch, corrupted, cyber
+        Mall Photo Booth 2003: y2k, photo booth, digicam, 2003, 2000s
+        After School TV: music video
+        Holographic Folder: holographic, holo, iridescent
+        Warehouse Party: rave, club, party, techno, nightclub
+        Light Show 1967: psychedelic, 60s, hippie, liquid light
+        Acid Garden: trippy, trip, acid
+        Disco Cathedral: disco, kaleidoscope
+        Dream Diary: dream, dreamy, soft, memory, memories, flashback, romantic, wedding
+        Summer Reel: super 8, 8mm, home movie, vacation, holiday, summer
+        Silent Movie: silent film, old movie, old film, 1920s
+        Matinee: cinematic, cinema, movie, film, film look, hollywood, blockbuster
+        Last Day of August: golden hour, sunset, warm
+        Neon Noir: neon, cyberpunk, noir, night city
+        Zine Page: photocopy, zine, xerox, punk
+        Street Flyer: poster, flyer, halftone
+        Sunday Comics: comic, comics, comic book, cartoon, pop art
+        Found Postcard: postcard, vintage, old photo, 70s
+        Museum Wall: oil painting, painting, painted
+        Arcade Cabinet: arcade, 8 bit, pixel, pixel art, game, gaming, video game
+        Dial-Up Video: low quality, bad quality, compressed, early internet, low res, webcam
+        """
+
     private static func read(_ s: String) -> [String: String] {
         var out: [String: String] = [:]
         for l in s.split(separator: "\n") {
@@ -246,7 +306,63 @@ enum Words {
         return nil
     }
 
+    private static let titlesByWord = read(titles), stacksByWord = read(stacks)
+
+    /// The title design that is usually meant by a word like "lower third".
+    static func title(_ word: String) -> TitlePreset? {
+        pick(word, PresetRegistry.shared.titles, titlesByWord, \.id, \.name, \.tags, ["title", "text", "caption", "captions", "design", "style", "template"]) ?? PresetRegistry.shared.title(word)
+    }
+
+    /// The same for captions: their own designs go first.
+    static func caption(_ word: String) -> TitlePreset? {
+        let own: [TitlePreset] = PresetRegistry.shared.titles.filter { $0.group == .caption }
+        return pick(word, own, titlesByWord, \.id, \.name, \.tags, ["caption", "captions", "subtitle", "subtitles", "style"]) ?? title(word)
+    }
+
+    /// The stack of effects that is usually meant by a word like "home video".
+    static func stack(_ word: String) -> EffectStack? {
+        pick(word, PresetRegistry.shared.stacks, stacksByWord, \.id, \.name, \.tags, ["stack", "look", "style", "effect", "effects", "preset", "vibe"]) ?? PresetRegistry.shared.stack(word)
+    }
+
+    /// By its real name, then by what people call it, then by its tags; all of that again without what goes without saying ("neon title").
+    private static func pick<T>(_ word: String, _ all: [T], _ words: [String: String], _ id: KeyPath<T, String>, _ name: KeyPath<T, String>, _ tags: KeyPath<T, [String]>, _ endings: [String]) -> T? {
+        let k = Easing.key(word)
+        guard !k.isEmpty else { return nil }
+        for w in [k] + endings.filter({ k.hasSuffix($0) && k.count > $0.count }).map({ String(k.dropLast($0.count)) }) {
+            if let t = all.first(where: { Easing.key($0[keyPath: id]) == w || Easing.key($0[keyPath: name]) == w }) { return t }
+            if let n = words[w], let t = all.first(where: { $0[keyPath: name] == n }) { return t }
+            if let t = all.first(where: { $0[keyPath: tags].contains { Easing.key($0) == w } }) { return t }
+        }
+        return nil
+    }
+
+    /// What these words lead to, for a test that all of it exists.
     static var allLooks: [(word: String, name: String)] { looksByWord.map { ($0.key, $0.value) } }
+    static var allTitles: [(word: String, name: String)] { titlesByWord.map { ($0.key, $0.value) } }
+    static var allStacks: [(word: String, name: String)] { stacksByWord.map { ($0.key, $0.value) } }
+
+    // MARK: Did you mean
+
+    /// " Did you mean “Glow”?", or nothing when no name comes close.
+    static func meant(_ s: String, _ names: [String]) -> String { near(s, names).map { " Did you mean “\($0)”?" } ?? "" }
+
+    /// The name that was probably meant: one with a slip or two in it, or a part of one. Short words have to be nearly right, and
+    /// another number is not a slip: who asks for c9 doesn't mean c2.
+    static func near(_ s: String, _ names: [String]) -> String? {
+        let k = Easing.key(s), numbers = k.filter(\.isNumber)
+        guard k.count > 1 else { return nil }
+        let allowed = k.count < 4 ? k.count - 2 : max(2, k.count / 3)
+        var best: (name: String, off: Int)?
+        for n in names {
+            let x = Easing.key(n)
+            if !numbers.isEmpty, x.filter(\.isNumber) != numbers, x.contains(where: \.isNumber) { continue }
+            let off = Slug.distance(x, k)
+            if off <= allowed, off < best?.off ?? .max { best = (n, off) }
+        }
+        if let best { return best.name }
+        guard k.count > 2 else { return nil }
+        return names.filter { Easing.key($0).contains(k) }.min { $0.count < $1.count } ?? names.filter { $0.count > 2 && k.contains(Easing.key($0)) }.max { $0.count < $1.count }
+    }
 
     /// Every entry these words lead to, for a test that they all exist.
     static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, $0.value, t.key) } } }
