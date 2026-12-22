@@ -145,13 +145,20 @@ enum Montage {
         }
         guard !seen.isEmpty else { return ([], m.scenes ?? []) }
         let sharp = max(1e-6, seen.map(\.a.detail).max() ?? 1), lively = max(0.004, seen.map(\.move).max() ?? 1)
-        let list = seen.map { s -> Moment in
+        var list = seen.map { s -> Moment in
             let off = (s.a.mean - 0.46) / 0.46, light = 1 - min(1, off * off * 1.3), contrast = min(1, s.a.spread / 0.2)
             var v = 0.35 * light + 0.25 * contrast + 0.4 * (s.a.detail / sharp)
             // Everything changes at once: the camera is being swung around, or it cuts there.
             if s.move > 0.16 { v -= 0.35 }
             if s.a.brightest < 0.08 { v -= 1 }
             return Moment(t: s.t, score: v, motion: min(1, s.move / lively))
+        }
+        // The best few get a closer look: a face or a good composition counts for more than fine structure.
+        let few = list.indices.sorted { list[$0].score > list[$1].score }.prefix(min(6, 2 + Int(m.duration / 6)))
+        for i in few where Date() < end {
+            guard let p = try? tools.picture(of: m, project: project, at: list[i].t, side: 640) else { continue }
+            let s = Analysis.see(p), looks = ((s.appeal ?? 0.5) - 0.5) * 0.6
+            list[i].score += looks + (s.faces > 0 ? 0.25 : s.people > 0 ? 0.15 : 0) - (s.sharpness < 0.25 ? 0.25 : 0)
         }
         var cuts = m.scenes ?? []
         // Only files that seem to be edited already are searched for their cuts, which takes longer.

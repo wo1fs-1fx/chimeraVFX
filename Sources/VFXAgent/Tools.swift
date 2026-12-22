@@ -83,6 +83,23 @@ final class Tools: @unchecked Sendable {
         return out
     }
 
+    // MARK: Speech
+
+    /// Writes down what is said in a file. Tests put in ears of their own.
+    var listen: @Sendable (MediaItem, ID, String?) throws -> Captions = { try Analysis.transcribe($0, project: $1, language: $2) }
+    private var heard: [String: (stamp: ProjectStore.Stamp, words: [Captions.Word])] = [:]
+
+    /// The words in a file with their times. It takes a while, so the same file is only listened to once.
+    func words(in m: MediaItem, project: ID, language: String?) throws -> [Captions.Word] {
+        guard let url = Places.file(m, project: project), let stamp = ProjectStore.Stamp(url) else { throw CommandError("The file of \(m.label) is gone: \(m.path). Say where it is now with relink_media.") }
+        let key = "\(url.path)|\(language ?? "")"
+        lock.lock(); let known = heard[key]; lock.unlock()
+        if let known, known.stamp == stamp { return known.words }
+        let words = try listen(m, project, language).cues.flatMap(\.words)
+        lock.lock(); heard[key] = (stamp, words); lock.unlock()
+        return words
+    }
+
     // MARK: Files
 
     /// What a file is. The same file is only looked at once. Waits a limited time, because macOS may ask for permission.

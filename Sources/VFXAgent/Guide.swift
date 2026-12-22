@@ -32,11 +32,11 @@ enum Guide {
 
     ## Way of working
     1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
-    2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters.
+    2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters: it shows the file, and says what is in every shot and where it is best.
     3. CUT: cut_to_beat makes a whole montage from music and media. Or tell it shot by shot: add_clip ("in" and "duration" pick the good part), then trim, split, move, delete_clips.
     4. ADD what it needs: titles (add_title, add_text), movement (apply_motion, animate), one look (apply_look), effects (list_effects finds them: "old tape", "glow"), transitions, music, captions.
     5. CHECK: contact_sheet shows the whole video, render_frame one moment. Look at every title and every effect you made. check finds black gaps, unreadable text and distorted sound. Repair, then look again.
-    6. EXPORT: export_video.
+    6. EXPORT: export_video. "format": "srt" writes the captions as a file.
 
     ## Many steps at once
     batch runs commands as one step: all of them, or none when one fails. "as" gives a step a name for the ones after it: "$shot.clip". This makes a whole video:
@@ -125,7 +125,7 @@ enum Guide {
     ```
 
     ## Vertical short with captions
-    Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first.
+    Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first. Without "captions" the words are written down from the voice (for that chimeraVFX has to be open, and allowed once to listen).
     ```json
     {"op": "batch", "ops": [
       {"op": "create_project", "name": "Bread", "format": "vertical"},
