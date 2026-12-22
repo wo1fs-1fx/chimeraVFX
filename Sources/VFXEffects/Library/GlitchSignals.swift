@@ -16,7 +16,7 @@ extension GlitchEffects {
             .seed(),
         ],
         presets: [
-            EffectPreset("Light Rain", ["amount": 35, "often": 75, "block": 24, "fill": "frozen", "drops": 0]),
+            EffectPreset("Light Rain", ["amount": 35, "often": 75, "block": 24, "fill": "frozen", "drops": 0, "seed": 2]),
             EffectPreset("Storm", ["amount": 90, "often": 100, "drops": 25, "fill": "green"]),
             EffectPreset("Blue Screen", ["amount": 70, "often": 80, "drops": 100, "drop": "blue"]),
             EffectPreset("Off Air", ["drops": 100, "often": 100, "drop": "bars", "amount": 100]),
