@@ -39,7 +39,7 @@ struct CurveList: View {
             row.position = t.spec?.isPosition ?? false
             row.split = t.prop.split
             row.expression = t.prop.expression?.isEmpty == false
-            row.error = row.expression ? errors.errors["\(r.clip).\(r.id)"] : nil
+            row.error = row.expression ? errors.errors[k.key(r)] : nil
             let key = "\(r.clip) \(r.owner)"
             if out.last?.id != key {
                 let clips = Set(refs.map(\.clip)).count > 1, name = [clips ? k.name : nil, k.owner(r)].compactMap { $0 }.joined(separator: " · ")

@@ -258,6 +258,69 @@ import VFXCore
         b.no(["op": "speed_ramp", "clip": "c2", "style": "wavy"], "wavy")
     }
 
+    /// A frame that is held looks like the clip at that moment, whatever moves it. A speed ramp turned round shows the same part.
+    @Test func stillsAndTurnedRamps() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        b.ok(["op": "animate", "clip": "c2", "property": "x", "from": 0, "to": 300, "ease": "easeIn"])
+        b.ok(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "wiggle(3, 40)"])
+        b.ok(["op": "add_mask", "clip": "c2", "shape": "circle"])
+        b.ok(["op": "animate", "clip": "c2", "property": "mask.feather", "from": 0, "to": 80])
+        let was = try b.clip("c2"), e = Evaluator(project: try b.project, comp: try b.comp), look = e.values(was, at: 2), soft = e.values(was.masks[0], clip: was, at: 2)
+        let k = try b.clip(b.ok(["op": "freeze_frame", "clip": "c2", "at": 2, "duration": 1]).clip), now = Evaluator(project: try b.project, comp: try b.comp)
+        for t in [0, 0.5, 0.99] {
+            let v = now.values(k, at: t)
+            // (Files keep a few decimals.)
+            #expect((v.point("position") - look.point("position")).length < 1e-4 && abs(v["rotation"] - look["rotation"]) < 1e-4 && abs(now.values(k.masks[0], clip: k, at: t)["feather"] - soft["feather"]) < 1e-4, "\(t)")
+            #expect(abs(k.sourceTime(at: t) - 2) < 1e-6)
+        }
+        #expect(k.masks[0].id != was.masks[0].id)
+
+        b.ok(["op": "undo"])
+        b.ok(["op": "speed_ramp", "clip": "c2", "points": [["time": 0, "speed": 1], ["time": 2, "speed": 2]]])
+        b.ok(["op": "split", "clip": "c2", "at": 1])
+        let part = try #require(try b.comp.clips.first { $0.start == 1 })
+        b.ok(["op": "reverse", "clip": .string(part.id)])
+        let turned = try b.clip(part.id)
+        for t in stride(from: 0.05, to: part.duration, by: 0.2) { #expect(abs(turned.sourceTime(at: t) - part.sourceTime(at: part.duration - t)) < 0.01, "\(t)") }
+    }
+
+    /// Copies of both parts of a clip that was cut go on from one to the other, like the parts themselves.
+    @Test func copiesOfPartsGoOn() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set_expression", "clip": "c6", "property": "position", "expression": "wiggle(2, 200)"])
+        b.ok(["op": "split", "clip": "c6", "at": 1])
+        let parts = try b.comp.clips.filter { $0.lane == 1 }.sorted { $0.start < $1.start }
+        #expect(parts.count == 2)
+        let new = b.ok(["op": "duplicate", "clip": .string(parts.map(\.id).joined(separator: ", ")), "to": 4]).clips, e = Evaluator(project: try b.project, comp: try b.comp)
+        let copies = try new.map { try b.clip($0) }.sorted { $0.start < $1.start }
+        #expect(copies.count == 2)
+        for (x, y) in [(parts[0], parts[1]), (copies[0], copies[1])] { #expect((e.value(x, "position", at: 1).point - e.value(y, "position", at: 0).point).length < 1e-6) }
+        #expect((e.value(parts[0], "position", at: 0.5).point - e.value(copies[0], "position", at: 0.5).point).length > 1)
+    }
+
+    /// Times that are no times are refused in words.
+    @Test func endlessTimes() throws {
+        let b = try Bench.colors(), was = try b.row() + b.row(1)
+        for t: JSON in ["infinity", "-inf", "nan", 1e300, "1e300", "1e19 s"] {
+            b.no(["op": "add_text", "text": "Hi", "duration": t], "“duration” is a time")
+            b.no(["op": "add_text", "text": "Hi", "at": t], "“at” is a time")
+            b.no(["op": "animate", "clip": "c1", "property": "opacity", "from": 0, "to": 100, "end": t])
+        }
+        #expect(try b.row() + b.row(1) == was)
+    }
+
+    /// What looks like a color or a number is still what the title says.
+    @Test func titlesThatLookLikeColors() throws {
+        let b = try Bench.colors()
+        for s in ["#ff00aa", "#FF00AA", "#12345678", "12", "true"] {
+            b.ok(["op": "set", "clip": "c6", "text": .string(s)])
+            #expect(try b.clip("c6").prop("text").value == .text(s))
+            let k = b.ok(["op": "add_text", "text": .string(s), "at": 3, "duration": 1]).clip
+            #expect(try b.clip(k).prop("text").value == .text(s))
+        }
+    }
+
     // MARK: Properties
 
     @Test func setUnderstandsManyWays() throws {

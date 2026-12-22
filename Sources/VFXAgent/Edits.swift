@@ -136,9 +136,6 @@ enum Edits {
         }
     }
 
-    /// A property that stays as it is at a moment.
-    static func frozen(_ q: Prop, _ s: ParamSpec?, at t: Double) -> Prop { q.keys.isEmpty ? q : Prop(q.keyed(at: t, path: q.followsPath(s)), expression: q.expression) }
-
     /// A media item of the project for a file: the one that is there, or a new one.
     static func media(_ m: MediaItem, in p: inout Project) -> MediaItem {
         if !m.id.isEmpty, let known = p.item(m.id) { return known }

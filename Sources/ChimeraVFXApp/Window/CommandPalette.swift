@@ -21,6 +21,8 @@ final class CommandList {
         var on = false
         /// What it takes to use it, when that isn't possible right now.
         var needs: String?
+        /// The system's own, like Close Window or Hide Others: hardly what somebody means here.
+        var system = false
         let run: @MainActor () -> Void
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
@@ -52,12 +54,14 @@ final class CommandList {
     private func commands() -> [Entry] {
         var out: [Entry] = []
         let none = model?.selection.isEmpty ?? true
+        // By the item, or else by its menu.
         let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first",
-                       "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip"]
+                       "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Paste Effects and Motion": "Copy a clip first",
+                       "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet"]
         let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
         func walk(_ m: NSMenu, _ path: [String]) {
-            for i in m.items where !i.isSeparatorItem && !i.isHidden {
+            for i in m.items where !i.isSeparatorItem && !i.isHidden && !i.isAlternate {
                 if let s = i.submenu { if !skip.contains(s.title), !(path == ["Animate"] && groups.contains(s.title)) { walk(s, path + [s.title]) }; continue }
                 guard let a = i.action else { continue }
                 var title = i.title, on = false, needs: String?
@@ -68,7 +72,7 @@ final class CommandList {
                 } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
                 guard title != "Command Palette…" else { continue }
                 let item = i
-                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs) { [weak self] in
+                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs, system: !(i is ActionItem)) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
@@ -105,7 +109,7 @@ final class CommandList {
         }
         for x in r.titles { add(.title(x.id), x.id, x.name, x.group.name, "Title", "textformat", x.tags) }
         for x in r.motions { add(.motion(x.id), x.id, x.name, x.group == .enter ? "In" : (x.group == .leave ? "Out" : x.group.name), "Motion", PanelState.Library.motion.symbol, x.tags) }
-        for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Effect", "square.stack.3d.down.right", x.tags) }
+        for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Stack", "square.stack.3d.down.right", x.tags) }
         for x in looks { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
         library = (count, out.map(\.0), out.map { Matcher.Text($0.0.title, ([$0.0.kind, $0.0.detail] + $0.1).joined(separator: " ")) })
         return (library.entries, library.texts)
@@ -151,11 +155,11 @@ final class CommandList {
             // Used before: a little ahead of its neighbors.
             if let n = used[entries[i].id] { s += 14 - Double(n) * 0.5 }
             let e = entries[i]
-            if e.kind.isEmpty { s += 3 }
+            if e.kind.isEmpty { s += e.system ? 0 : 3 }
             // What can't be done now comes after what can, unless that only fits by a word on the side.
             if e.needs != nil { s -= 40 }
             // With something selected, what changes it is likelier than what adds something new.
-            if (chosen ? ["Effect", "Motion", "Look"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
+            if (chosen ? ["Effect", "Stack", "Motion", "Look"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
             found.append((s, i))
         }
         found.sort { $0.score > $1.score || ($0.score == $1.score && entries[$0.i].title.count < entries[$1.i].title.count) }

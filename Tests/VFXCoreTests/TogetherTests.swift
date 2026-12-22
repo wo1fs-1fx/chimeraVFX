@@ -1,0 +1,291 @@
+import Foundation
+import Testing
+@testable import VFXCore
+
+/// What belongs together stays together, whatever is done to the timeline: titles and their pictures, pictures and their sound, mattes,
+/// copies, what lies in front of what. (`InvariantTests` tries the same with random edits.)
+@Suite struct TogetherTests {
+    /// Three 4-second clips from a 20-second video on the main lane, and a title over the second one.
+    func project(magnetic: Bool = true) -> Project { TimelineTests().project(magnetic: magnetic) }
+    func starts(_ p: Project) -> [String: Double] { TimelineTests().starts(p) }
+    func lanes(_ p: Project) -> [String: Int] { Dictionary(uniqueKeysWithValues: p.comps[0].clips.map { ($0.id, $0.lane) }) }
+
+    /// The same with the sound of the second clip on a lane of its own, linked to it.
+    func detached(magnetic: Bool = true) -> Project {
+        var p = project(magnetic: magnetic)
+        p.comps[0].clips[1].link = "l1"
+        var a = Clip(id: "a2", kind: .audio, lane: -1, start: 4, duration: 4)
+        a.media = "m1"; a.sourceIn = 5; a.link = "l1"
+        p.comps[0].clips.append(a)
+        return p
+    }
+    /// How far apart the second clip and its sound are in the source.
+    func off(_ p: Project) -> Double {
+        guard let v = p.comps[0].clip("c2"), let s = p.comps[0].clip("a2") else { return .infinity }
+        let t = max(v.start, s.start)
+        return abs(v.sourceTime(at: t - v.start) - s.sourceTime(at: t - s.start))
+    }
+
+    // MARK: Over the main lane
+
+    @Test func titlesFollowTheirPicture() {
+        // Moved by less than it takes to get anywhere, everything stays. Moved past two others, only what lay over it goes along.
+        var p = project()
+        Timeline.move(["c2"], by: 0.5, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c2": 4, "c3": 8, "t1": 5])
+        p.comps[0].clips.append(Clip(id: "tA", kind: .text, lane: 1, start: 1, duration: 1))
+        Timeline.move(["c1"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 4, "c2": 0, "c3": 8, "t1": 1, "tA": 5])
+        // When the start of its picture is trimmed, or its speed changes, a title stays with its moment.
+        p = project(); p.comps[0].clips[3].start = 6.5
+        Timeline.trim("c2", atStart: true, to: 6, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 4.5)
+        p = project(); p.comps[0].clips[3].start = 7
+        Timeline.setSpeed("c2", 2, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 5.5)
+    }
+
+    @Test func clipsGoToTheVeryFront() {
+        var p = project()
+        Timeline.move(["c2"], by: -4, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c2"] == 0 && starts(p)["c1"] == 4)
+        p = project()
+        Timeline.move(["c3"], by: -8, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c3"] == 0 && starts(p)["c1"] == 4 && starts(p)["c2"] == 8)
+    }
+
+    /// End titles over nothing keep their distance to the end of the film.
+    @Test func whatComesAfterTheEndStaysThere() {
+        var p = project()
+        p.comps[0].clips.append(Clip(id: "end", kind: .text, lane: 1, start: 13, duration: 2))
+        for _ in 0..<3 { Timeline.move(["c1"], by: 20, lanes: 0, comp: "main", in: &p); Timeline.move(["c1"], by: -20, lanes: 0, comp: "main", in: &p) }
+        #expect(starts(p)["end"] == 13)
+        Timeline.remove(["c1"], comp: "main", in: &p)
+        #expect(starts(p)["end"] == 9)
+        Timeline.trim("c3", atStart: false, to: 6, comp: "main", in: &p)
+        #expect(starts(p)["end"] == 7)
+    }
+
+    @Test func twoInARowStayInOrder() {
+        var p = project(), more: [Clip] = []
+        for i in 0..<2 { more.append(Clip(id: "n\(i)", kind: .solid, lane: 1, start: 12 + Double(i), duration: 1)) }
+        p.comps[0].clips += more
+        Timeline.move(["n0", "n1"], by: -5, lanes: -1, comp: "main", in: &p)
+        let row = Timeline.lane(0, of: p.comps[0]).map(\.id)
+        #expect(row == ["c1", "c2", "n0", "n1", "c3"])
+    }
+
+    /// Closing up brings clips together that weren't, also when the magnet is switched on.
+    @Test func closingUpLaysNothingOverEachOther() {
+        func apart(_ p: Project, _ x: ID, _ y: ID) -> Bool {
+            guard let a = p.comps[0].clip(x), let b = p.comps[0].clip(y) else { return false }
+            return a.lane != b.lane || a.end <= b.start + 1e-6 || b.end <= a.start + 1e-6
+        }
+        var p = project()
+        p.comps[0].clips.append(Clip(id: "t2", kind: .text, lane: 1, start: 9, duration: 1))
+        Timeline.remove(["c2"], comp: "main", in: &p)
+        #expect(apart(p, "t1", "t2"))
+        p = project()
+        p.comps[0].clips.append(Clip(id: "tA", kind: .text, lane: 1, start: 3, duration: 0.8))
+        Timeline.trim("c1", atStart: false, to: 2, comp: "main", in: &p)
+        #expect(apart(p, "t1", "tA"))
+        p = project(magnetic: false)
+        p.comps[0].clips = [Clip(id: "c1", kind: .solid, start: 0, duration: 4), Clip(id: "c2", kind: .solid, start: 6, duration: 4),
+                            Clip(id: "t1", kind: .text, lane: 1, start: 4.5, duration: 1), Clip(id: "t2", kind: .text, lane: 1, start: 6.5, duration: 1)]
+        p.comps[0].magnetic = true
+        Timeline.pack(&p.comps[0])
+        #expect(apart(p, "t1", "t2") && starts(p)["c2"] == 4)
+    }
+
+    // MARK: In front and behind
+
+    /// A plate has to go to another lane: the title in front of it goes along.
+    @Test func whatLiesInFrontStaysInFront() {
+        var p = project()
+        p.comps[0].clips += [Clip(id: "plate", kind: .solid, lane: 1, start: 9, duration: 2), Clip(id: "words", kind: .text, lane: 2, start: 9, duration: 2)]
+        for by in [-4.0, -3.5] {
+            var q = p
+            Timeline.move(["plate", "words"], by: by, lanes: 0, comp: "main", in: &q)
+            #expect(lanes(q)["plate"] == 2 && lanes(q)["words"] == 3)
+        }
+        // The same when the main lane closes up under them, and for copies of the two.
+        p.comps[0].clips[3].start = 7
+        var q = p
+        Timeline.trim("c2", atStart: false, to: 7.2, comp: "main", in: &q)
+        #expect(lanes(q)["t1"] == 1 && lanes(q)["plate"] == 2 && lanes(q)["words"] == 3)
+        q = p
+        let new = ["plate", "words"].map { id in var k = p.comps[0].clip(id)!; k.id += "2"; k.start = 8; return k }
+        for list in [new, new.reversed()] { var c = p.comps[0]; let put = Timeline.place(list, in: &c); #expect(put.map(\.id) == list.map(\.id) && c.clip("plate2")!.lane < c.clip("words2")!.lane) }
+    }
+
+    /// Clips don't vanish into a lane that is hidden or muted, and don't appear out of one.
+    @Test func hiddenLanesKeepWhatTheyHave() {
+        var p = project()
+        p.comps[0].lanes = [2: Lane(name: "Old", hidden: true)]
+        p.comps[0].clips.append(Clip(id: "s", kind: .shape, lane: 1, start: 0, duration: 1))
+        Timeline.move(["s"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(lanes(p)["s"] == 3)
+        p = project()
+        p.comps[0].lanes = [1: Lane(hidden: true)]
+        p.comps[0].clips.append(Clip(id: "t2", kind: .text, lane: 1, start: 8.5, duration: 1))
+        Timeline.trim("c2", atStart: false, to: 6, comp: "main", in: &p)
+        #expect(lanes(p)["t2"] == 2 && p.comps[0].lane(2).hidden)
+    }
+
+    // MARK: Linked clips
+
+    @Test func pictureAndSoundStayInStep() {
+        for ids in [["c2"], ["c2", "a2"]] as [Set<ID>] {
+            var p = detached()
+            Timeline.trim(ids, atStart: true, to: 5, comp: "main", in: &p)
+            #expect(off(p) < 1e-6 && starts(p)["c2"] == 4)
+            Timeline.trim(ids, atStart: true, to: 2.5, comp: "main", in: &p)
+            #expect(off(p) < 1e-6 && starts(p)["c2"] == 4)
+        }
+        for magnetic in [true, false] {
+            var p = detached(magnetic: magnetic)
+            // The sound starts a little earlier.
+            Timeline.trim("a2", atStart: true, to: 3.5, comp: "main", in: &p)
+            let both = Timeline.linked(["c2"], in: p.comps[0])
+            #expect(both == ["c2", "a2"])
+            Timeline.setSpeed(both, 2, comp: "main", in: &p)
+            // (On the main lane the picture keeps its place, elsewhere the one that starts first does.)
+            #expect(off(p) < 1e-6 && p.comps[0].clip("a2")!.speed == 2 && abs(p.comps[0].clip("a2")!.start - (magnetic ? 3.75 : 3.5)) < 0.02)
+            Timeline.setSpeed(both, 0.5, keepLength: true, comp: "main", in: &p)
+            #expect(off(p) < 1e-6)
+            Timeline.move(both, by: 9, lanes: 0, comp: "main", in: &p)
+            #expect(off(p) < 1e-6)
+        }
+        // Closing a gap on one lane takes the other half of the pair along.
+        var p = detached(magnetic: false)
+        Timeline.remove(["c1"], ripple: true, comp: "main", in: &p)
+        #expect(starts(p)["c2"] == 0 && starts(p)["a2"] == 0)
+    }
+
+    /// Moved from another lane into the main one, a picture goes to a cut. Its sound goes there with it, not just as far as it was dragged.
+    @Test func soundGoesIntoTheMainLaneWithItsPicture() {
+        var p = project()
+        var v = Clip(id: "v", kind: .video, lane: 2, start: 9.1, duration: 2), a = Clip(id: "a", kind: .audio, lane: -1, start: 9.1, duration: 2)
+        v.media = "m1"; a.media = "m1"; v.link = "l1"; a.link = "l1"
+        p.comps[0].clips += [v, a]
+        for ids in [["v"], ["v", "a"]] as [Set<ID>] {
+            var q = p
+            Timeline.move(ids, by: -1, lanes: -2, comp: "main", in: &q)
+            #expect(starts(q)["v"] == 8 && starts(q)["a"] == 8 && starts(q)["c3"] == 10)
+        }
+    }
+
+    /// The right halves belong together, and no longer to the left ones.
+    @Test func cuttingAPairMakesTwo() {
+        var p = detached()
+        let new = ["c2", "a2"].compactMap { Timeline.blade($0, at: 6, comp: "main", in: &p) }, c = p.comps[0]
+        #expect(new.count == 2 && c.clip("c2")!.link == "l1" && c.clip("a2")!.link == "l1")
+        #expect(c.clip(new[0])!.link != nil && c.clip(new[0])!.link != "l1" && c.clip(new[0])!.link == c.clip(new[1])!.link)
+        Timeline.move(["c2"], by: 9, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["a2"] == starts(p)["c2"] && starts(p)[new[1]] == starts(p)[new[0]])
+    }
+
+    // MARK: Copies
+
+    @Test func copiesLieAsTheirOriginalsDid() {
+        let x = Clip(id: "x", kind: .solid, lane: 0, start: 5, duration: 2), y = Clip(id: "y", kind: .text, lane: 1, start: 5.5, duration: 1)
+        for list in [[x, y], [y, x]] {
+            var c = project().comps[0]
+            let put = Timeline.place(list, in: &c)
+            #expect(put.map(\.id) == list.map(\.id) && c.clip("x")!.start == 4 && c.clip("y")!.start == 4.5 && c.clip("c2")!.start == 6)
+        }
+        // Two pictures with one piece of music go in at one cut, one behind the other.
+        var m = Clip(id: "m", kind: .audio, lane: -1, start: 7, duration: 8), c = project().comps[0]
+        m.media = "m2"
+        let two = [m] + (0..<2).map { Clip(id: "n\($0)", kind: .solid, lane: 0, start: 7 + Double($0) * 4, duration: 4) }
+        Timeline.place(two, in: &c)
+        #expect(c.clip("n0")!.start == 8 && c.clip("n1")!.start == 12 && c.clip("m")!.start == 8 && c.clip("c3")!.start == 16)
+    }
+
+    // MARK: Mattes, edges, time
+
+    /// Each half shows through the half that lies over it, in whatever order they are cut.
+    @Test func cuttingAMatte() {
+        for order in [["v", "t"], ["t", "v"], ["t"]] {
+            var p = Project(id: "p", name: "T"), v = Clip(id: "v", kind: .solid, lane: 1, start: 0, duration: 10)
+            v.matte = Matte(clip: "t")
+            p.comps[0].clips = [v, Clip(id: "t", kind: .text, lane: 2, start: 0, duration: 10)]
+            for id in order { Timeline.blade(id, at: 5, comp: "main", in: &p) }
+            for k in p.comps[0].clips where k.kind == .solid {
+                guard let t = p.comps[0].clip(k.matte?.clip) else { Issue.record("\(order): \(k.id) lost its matte"); continue }
+                #expect(t.start <= k.start && t.end >= k.end, "\(order): \(k.id) shows through \(t.id)")
+            }
+        }
+    }
+
+    /// Something laid over the middle of a clip leaves two that end hard there: fades and transitions belong to the old ends.
+    @Test func overwritingLeavesCleanEdges() {
+        var p = project(magnetic: false)
+        p.comps[0].clips[1].props = ["fadeIn": 0.5, "fadeOut": 0.4]
+        p.comps[0].clips[1].transitionIn = Transition(type: "dissolve", duration: 1); p.comps[0].clips[1].transitionOut = Transition(type: "fade", duration: 1)
+        p.comps[0].clips[1].effects = [Effect(id: "e1", type: "blur", mask: "k1")]; p.comps[0].clips[1].masks = [Mask(id: "k1", name: "M", shape: .ellipse)]
+        Timeline.place(Clip(id: "n", kind: .solid, start: 5, duration: 1), .overwrite, in: &p.comps[0])
+        let row = Timeline.lane(0, of: p.comps[0]), a = row[1], b = row[3]
+        #expect(row.count == 5 && a.id == "c2" && b.start == 6)
+        #expect(a.props == ["fadeIn": 0.5] && b.props == ["fadeOut": 0.4])
+        #expect(a.transitionIn != nil && a.transitionOut == nil && b.transitionIn == nil && b.transitionOut != nil)
+        #expect(Invariants.faults(p) == [] && b.effects[0].mask == b.masks[0].id)
+    }
+
+    /// Played backwards, the first frame is the last one of what it uses, not the one after that.
+    @Test func reversedClipsShowTheSameFrames() {
+        var k = Clip(id: "c", kind: .video, duration: 4)
+        k.sourceIn = 5; k.reversed = true
+        let r = FrameRate(30), f = 1.0 / 30
+        #expect(r.frame(at: k.pictureTime(at: 0, frame: f)) == 269)
+        #expect(r.frame(at: k.pictureTime(at: r.time(ofFrame: 119), frame: f)) == 150)
+        k.reversed = false
+        #expect(k.pictureTime(at: 1, frame: f) == k.sourceTime(at: 1))
+    }
+
+    @Test func edgesStopAtWholeFrames() {
+        var p = project()
+        p.media[0].duration = 10.01
+        p.comps[0].clips[0].sourceIn = 0.015
+        Timeline.trim("c1", atStart: false, to: 30, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c1")!.end == p.comps[0].rate.time(ofFrame: 299))
+        Timeline.trim("c2", atStart: true, to: -30, comp: "main", in: &p)
+        #expect(Invariants.faults(p) == [])
+        p = project(magnetic: false)
+        p.comps[0].clips[1].sourceIn = 0.51
+        Timeline.roll("c1", "c2", to: 1, comp: "main", in: &p)
+        #expect(starts(p)["c2"] == 3.5 && Invariants.faults(p) == [])
+    }
+
+    /// With a time curve a clip plays what its keyframes say, so they are what has to change.
+    @Test func timeCurvesTakePart() {
+        var p = project()
+        p.comps[0].clips[1].props["timeRemap"] = Prop(5, keys: [Keyframe(0, 5), Keyframe(4, 9)])
+        var q = p
+        Timeline.setSpeed("c2", 2, comp: "main", in: &q)
+        #expect(q.comps[0].clip("c2")!.duration == 2 && abs(q.comps[0].clip("c2")!.sourceTime(at: 1) - 7) < 1e-6)
+        q = p
+        Timeline.slip("c2", by: 2, comp: "main", in: &q)
+        #expect(abs(q.comps[0].clip("c2")!.sourceTime(at: 1) - 8) < 1e-6)
+        Timeline.slip("c2", by: 100, comp: "main", in: &q)
+        #expect(abs(q.comps[0].clip("c2")!.sourceTime(at: 4) - 20) < 1e-6)
+    }
+
+    /// A link made for two clips doesn't tie them to others that have one of that name already.
+    @Test func newLinksAreNew() {
+        var p = detached()
+        p.comps[0].clips[0].link = "l2"
+        p.counter = 1
+        let new = Timeline.blade("c2", at: 6, comp: "main", in: &p).flatMap { p.comps[0].clip($0) }
+        Timeline.blade("a2", at: 6, comp: "main", in: &p)
+        #expect(new != nil && Set(p.comps[0].clips.compactMap(\.link)).count == 3)
+        #expect(p.newID("l") != "l2" && Timeline.linked(["c1"], in: p.comps[0]) == ["c1"])
+    }
+
+    @Test func impossibleCutsChangeNothing() {
+        var p = project()
+        let before = p
+        for t in [4, 8, 20, -1] { #expect(Timeline.blade("c2", at: Double(t), comp: "main", in: &p) == nil) }
+        #expect(p == before)
+    }
+}

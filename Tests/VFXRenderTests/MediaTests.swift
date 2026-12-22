@@ -517,10 +517,10 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         try await Task.sleep(nanoseconds: 50_000_000)
         #expect(!here(1, 45))
         pool.prepare(p, comp: "main", at: 0.4)
-        #expect(try await soon { here(1, 45) && here(1, 48) } && !here(2, 45))
-        // What comes before is ready too when it goes backwards.
+        #expect(try await soon { here(1, 45) && here(1, 48) } && !here(2, 44))
+        // What comes before is ready too when it goes backwards. At 1.5 s the picture that ends there shows.
         pool.prepare(p, comp: "main", at: 1.4)
-        #expect(try await soon { here(2, 45) && here(2, 40) })
+        #expect(try await soon { here(2, 44) && here(2, 40) })
 
         // Backwards, clips are entered at their end.
         forgetPictures()

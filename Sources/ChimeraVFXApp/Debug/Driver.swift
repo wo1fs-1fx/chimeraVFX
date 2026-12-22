@@ -361,7 +361,9 @@ enum Driver {
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
 
     private static func event(_ t: NSEvent.EventType, _ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent? {
-        NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+        // Real ones of F9 or an arrow say that they are function keys. Without it menus take ⇧F9 for F9.
+        let fn = c.unicodeScalars.first.map { (0xF700...0xF8FF).contains($0.value) } ?? false
+        return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {

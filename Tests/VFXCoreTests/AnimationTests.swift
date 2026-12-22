@@ -212,6 +212,97 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         }
     }
 
+    /// Reverse shows the same part of the source the other way round, also when a cut has left keyframes beyond the ends of the clip.
+    @Test func backwardsWithATimeRemap() throws {
+        for (start, end) in [(0.0, 8.0), (1, 6), (3, 4.5)] {
+            let p = video([Keyframe(0, 0), Keyframe(2, 5, out: .hold), Keyframe(4, 5), Keyframe(8, 1)]), was = Timeline.trimmed(try #require(p.mainComp.clip("c")), start: start, end: end)
+            var c = was
+            c.reverse()
+            // (Not right on the hold's end, where it jumps.)
+            for t in stride(from: 0.03, to: c.duration, by: 0.1) { #expect(near(c.sourceTime(at: t), was.sourceTime(at: c.duration - t), 0.01), "\(start)–\(end) at \(t): \(c.sourceTime(at: t)), not \(was.sourceTime(at: c.duration - t))") }
+            c.reverse()
+            #expect(!c.reversed && near(c.sourceTime(at: 0.7), was.sourceTime(at: 0.7)))
+        }
+        // Without one it is a switch, and a loop still runs through its keyframes.
+        var d = try #require(video().mainComp.clip("c"))
+        d.reverse()
+        #expect(d.reversed && d.sourceTime(at: 0) == 8)
+        let q = video([Keyframe(0, 0), Keyframe(2, 2)], expression: "loopOut('cycle')")
+        var l = try #require(q.mainComp.clip("c"))
+        l.reverse()
+        for t in [0.5, 2.5, 6.5] { #expect(near(Evaluator(project: q, comp: q.mainComp).sourceTime(l, at: t), 1.5), "at \(t)") }
+    }
+
+    /// Backwards, a frame shows the picture that ends where it begins: the last one of its part first, its first one last, and never one
+    /// from beyond.
+    @Test func picturesBackwards() throws {
+        for fps in [24.0, 29.97, 30, 60] {
+            for (speed, first, count) in [(1.0, 30, 12), (1, 0, 7), (2, 10, 5)] {
+                var p = video()
+                p.comps[0].fps = fps
+                let r = p.comps[0].rate, e = Evaluator(project: p, comp: p.mainComp)
+                var c = p.comps[0].clips[0]
+                c.start = r.time(ofFrame: 11); c.sourceIn = r.time(ofFrame: first); c.duration = r.time(ofFrame: count); c.speed = speed
+                func shown() -> [Int] { (0..<count).map { Int((e.pictureTime(c, at: r.time(ofFrame: 11 + $0) - c.start) * r.value + 0.01).rounded(.down)) } }
+                let there = shown(), last = first + Int(Double(count) * speed) - 1
+                #expect(there == (0..<count).map { first + Int(Double($0) * speed) }, "\(fps) fps, \(speed)×")
+                c.reverse()
+                #expect(shown().first == last && shown().allSatisfy { (first...last).contains($0) } && (speed > 1 || shown() == there.reversed()), "\(fps) fps, \(speed)×, backwards: \(shown())")
+                // The same with a time remap that runs down.
+                c.reversed = false
+                c.props["timeRemap"] = Prop(0, keys: [Keyframe(0, .number(r.time(ofFrame: first + count))), Keyframe(c.duration, .number(r.time(ofFrame: first)))])
+                #expect(shown() == (0..<count).map { first + count - 1 - $0 }, "\(fps) fps, time remap: \(shown())")
+            }
+        }
+        // What stands still is no way back.
+        let p = video([Keyframe(0, 3), Keyframe(8, 3)]), e = Evaluator(project: p, comp: p.mainComp)
+        #expect(e.pictureTime(p.mainComp.clips[0], at: 2) == 3)
+    }
+
+    /// A still is the clip as it was at that moment, whatever moved it, for as long as it lasts.
+    @Test func stills() throws {
+        var p = video([Keyframe(0, 0), Keyframe(8, 4)]), c = p.comps[0].clips[0]
+        var way = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero), pathOut: Vec2(0, -300)), Keyframe(4, .point(Vec2(400, 0)), pathIn: Vec2(-50, 200))])
+        way.setCurve(0, Easing.named("snappy")!, path: true)
+        c.props["position"] = way
+        c.props["rotation"] = Prop(0, expression: "wiggle(3, 40) + time")
+        c.props["opacity"] = 70
+        c.masks = [Mask(id: "k", props: ["feather": Prop(0, keys: [Keyframe(0, 0), Keyframe(4, 100)]), "expansion": Prop(3, expression: "value + time")])]
+        p.comps[0].clips = [c]
+        let e = Evaluator(project: p, comp: p.mainComp), t = 1.7, s = e.still(c, at: t), look = e.values(c, at: t), soft = e.values(c.masks[0], clip: c, at: t)
+        #expect(s.props.values.allSatisfy { $0.expression == nil } && s.masks[0].props.values.allSatisfy { $0.keys.isEmpty && $0.expression == nil } && s.props["opacity"] == 70)
+        for x in [0, 0.5, 7.9] {
+            let now = e.values(s, at: x), n = e.values(s.masks[0], clip: s, at: x)
+            #expect(now.point("position") == look.point("position") && now["rotation"] == look["rotation"] && n["feather"] == soft["feather"] && n["expansion"] == soft["expansion"], "\(x)")
+            #expect(near(e.sourceTime(s, at: x), 0.85))
+        }
+        // At the very end of the clip its last picture is meant.
+        #expect(near(e.still(c, at: 8).sourceTime(at: 0), 4, 0.02) && e.still(c, at: 8).sourceTime(at: 0) < 4)
+    }
+
+    // MARK: Copies
+
+    /// The parts of a cut clip move by the same random numbers. So do their copies, by others than the originals.
+    @Test func copiesOfPartsGoOn() throws {
+        var c = Clip(id: "c1", kind: .solid, duration: 6)
+        c.props["rotation"] = Prop(0, expression: "wiggle(2, 90)")
+        c.masks = [Mask(id: "k1", props: ["feather": Prop(100, expression: "wiggle(1, 50)")])]
+        let (a, rest) = try #require(Timeline.split(c, at: 2, id: "c2")), (b, d) = try #require(Timeline.split(rest, at: 4, id: "c3"))
+        let e = Evaluator(project: Project(id: "p", name: "P"), comp: Project(id: "p", name: "P").mainComp)
+        func jump(_ x: Clip, _ y: Clip) -> Double {
+            max(abs(e.value(x, "rotation", at: x.duration).number - e.value(y, "rotation", at: 0).number), abs(e.values(x.masks[0], clip: x, at: x.duration)["feather"] - e.values(y.masks[0], clip: y, at: 0)["feather"]))
+        }
+        #expect(jump(a, b) < 1e-6 && jump(b, d) < 1e-6)
+        // All of them, the last two, in any order; masks have new ids as well.
+        for list in [[a, b, d], [d, b, a], [b, d], [d, b]] {
+            var seeds: [ID: ID] = [:]
+            for k in list { seeds[k.id] = "n\(k.id)" }
+            let new = list.enumerated().map { i, k in var n = k; n.id = seeds[k.id]!; n.masks[0].id = "m\(i)"; n.reseed(&seeds); return n }.sorted { $0.start < $1.start }
+            for (x, y) in zip(new, new.dropFirst()) { #expect(jump(x, y) < 1e-6, "\(list.map(\.id))") }
+            for (k, n) in zip(list.sorted { $0.start < $1.start }, new) { #expect(abs(e.value(k, "rotation", at: 0.3).number - e.value(n, "rotation", at: 0.3).number) > 0.5) }
+        }
+    }
+
     // MARK: Numbers out of this world
 
     @Test func hugeAndMissingNumbers() {

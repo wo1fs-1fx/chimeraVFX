@@ -25,7 +25,7 @@ final class SourcePool: @unchecked Sendable {
     }
 
     /// What a voice plays, or nil when its file is missing.
-    func reader(for v: Voice, pitch: Double = 1, in plan: SoundPlan, waits: Bool) -> ClipReader? {
+    func reader(for v: Voice, pitch: Double = 1, in plan: SoundPlan, _ evaluator: Evaluator, waits: Bool) -> ClipReader? {
         let c = v.clip, source: SampleSource, key: String
         if c.kind == .comp {
             guard let inner = c.comp.flatMap({ plan.inner[$0] }) else { return nil }
@@ -36,7 +36,7 @@ final class SourcePool: @unchecked Sendable {
             key = "\(s.key)|\(waits)"
             source = s
         }
-        return ClipReader(c, source, pitch: pitch) { speed in shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) } }
+        return ClipReader(c, source, pitch: pitch, evaluator) { speed in shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) } }
     }
 
     /// A whole composition at another speed with its pitch kept, for playing it.
@@ -68,17 +68,18 @@ final class SourcePool: @unchecked Sendable {
 
     func analysis(_ plan: SoundPlan) -> SoundAnalysis { shared("\(plan.key)|analysis") { SoundAnalysis(plan, self) } }
 
-    /// For expressions that move the sound itself: how loud it would be without any.
+    /// For expressions that move the sound itself: how loud it would be without them.
     func loudness(_ plan: SoundPlan, at t: Double) -> Double {
-        analysis(plan.hasExpressions ? shared("\(plan.key)|plain") { SoundPlan(plan.project, plan.comp, isPlain: true) } : plan).loudness(at: t)
+        analysis(plan.hasExpressions && !plan.isPlain ? shared("\(plan.key)|plain") { SoundPlan(plan.project, plan.comp, isPlain: true) } : plan).loudness(at: t)
     }
 
     // MARK: Other clips
 
     /// How loud a voice is, for effects of other clips.
     func envelope(_ v: Voice, in plan: SoundPlan, waits: Bool) -> Envelope? {
-        guard let r = reader(for: v, in: plan, waits: waits) else { return nil }
-        return shared("\(plan.key)|\(waits)|envelope|\(v.clip.id)") { Envelope(v, r, plan) }
+        let e = Evaluator(project: plan.project, comp: plan.comp)
+        guard let r = reader(for: v, in: plan, e, waits: waits) else { return nil }
+        return shared("\(plan.key)|\(waits)|envelope|\(v.clip.id)") { Envelope(v, r, e) }
     }
 }
 
@@ -136,7 +137,7 @@ final class MixSession {
         self.plan = plan; self.pool = pool; self.waits = waits
         position = sample.floored(by: MixSession.size) * MixSession.size
         let loudness: @Sendable (Double) -> Double = { [weak pool] t in pool?.loudness(plan, at: t) ?? 0 }
-        evaluator = Evaluator(project: plan.project, comp: plan.comp, loudness: plan.hasExpressions ? loudness : nil)
+        evaluator = Evaluator(project: plan.project, comp: plan.comp, loudness: plan.hasExpressions && !plan.isPlain ? loudness : nil)
         upcoming = plan.voices[...]
         begin()
     }
