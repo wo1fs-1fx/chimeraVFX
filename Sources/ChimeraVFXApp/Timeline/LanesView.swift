@@ -59,7 +59,7 @@ final class LanesView: NSView {
     /// Where a clip is drawn, in this view.
     func rect(_ b: Block) -> CGRect {
         let p = scene.place(b)
-        return rect(p.start, b.clip.duration, p.top, scene.layout.height(b.clip.lane))
+        return rect(p.start, b.clip.duration, p.top, p.height)
     }
     func rect(_ start: Double, _ duration: Double, _ top: CGFloat, _ height: CGFloat) -> CGRect {
         let a = Ink.snap(CGFloat(state.x(start))), b = Ink.snap(CGFloat(state.x(start + duration)))
@@ -70,13 +70,21 @@ final class LanesView: NSView {
     /// A transition's place over its cut: below the names, over the pictures.
     func rect(_ w: TransitionWindow) -> CGRect? {
         guard let b = scene.blocks[w.owner] else { return nil }
-        let p = scene.place(b), h = scene.layout.height(b.clip.lane), shift = p.start - b.clip.start
-        let r = rect(w.start + shift, w.end - w.start, p.top, h)
+        let p = scene.place(b), shift = p.start - b.clip.start
+        let r = rect(w.start + shift, w.end - w.start, p.top, p.height)
         return ClipPainter.content(r, state.rows)
     }
     func window(_ t: TransitionRef) -> TransitionWindow? { scene.transitions.first { $0.owner == t.clip && $0.atStart == t.atStart } }
 
     // MARK: Drawing
+
+    /// Draws some clips again, and the keyframe rows they have a part in.
+    func redraw(_ list: [Block]) {
+        for b in list {
+            setNeedsDisplay(rect(b).insetBy(dx: -2, dy: -2))
+            if state.opened.contains(b.clip.id), let l = scene.layout.band(b.clip.lane) { setNeedsDisplay(CGRect(x: 0, y: l.y + l.height - CGFloat(state.top), width: bounds.width, height: l.open + 2)) }
+        }
+    }
 
     static let mainBand = Theme.hex(0x1E1C26)
     private static let beyond = Theme.hex(0x0F0E13, 0.38)
@@ -210,7 +218,7 @@ final class LanesView: NSView {
             // Where the transition will lie. Far out it would hardly be seen, so it is at least 12 points wide.
             guard let i = scene.comp.index(e.clip) else { return }
             var next = scene.comp
-            let new = model.transition("", at: e, of: next.clips[i])
+            let new = Timeline.newTransition(incoming?.transition ?? "", on: next.clips[i], atStart: e.atStart, in: next)
             if e.atStart { next.clips[i].transitionIn = new } else { next.clips[i].transitionOut = new }
             guard let w = Timeline.transitions(next).first(where: { $0.owner == e.clip && $0.atStart == e.atStart }), let q = rect(w) else { return }
             r = q.width < 12 ? CGRect(x: q.midX - 6, y: q.minY, width: 12, height: q.height) : q

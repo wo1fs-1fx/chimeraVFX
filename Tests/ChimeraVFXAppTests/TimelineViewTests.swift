@@ -38,15 +38,23 @@ import VFXRender
         }
     }
 
-    /// The quick search finds what looking at every target would find.
+    /// The quick search finds what looking at every target would find, without those that lie too close together to aim at.
     @Test func sticksToTheNearest() {
         var g = Chance(3)
-        for _ in 0..<200 {
+        for _ in 0..<300 {
             let all = (0..<g.roll(60)).map { SnapTarget(Double(g.roll(300)) / 30, g.one(of: [.clipEdge, .beat, .marker, .keyframe]) ?? .beat, "t\($0)") }
-            let edges = (0...g.roll(4)).map { _ in g.roll(-1, 11) }, reach = g.roll(0.01, 0.6)
-            let a = Snapper(all).snap(edges, reach), b = Timeline.snap(edges, to: all, tolerance: reach)
+            let edges = (0...g.roll(4)).map { _ in g.roll(-1, 11) }, reach = g.roll(0.01, 0.9)
+            let usable = edges.flatMap { e in
+                let here = all.filter { abs($0.t - e) <= reach }
+                return here.filter { t in t.kind == .clipEdge || t.kind == .marker || Set(here.filter { $0.kind == t.kind }.map(\.t)).count <= 3 }
+            }
+            let a = Snapper(all).snap(edges, reach), b = Timeline.snap(edges, to: usable, tolerance: reach)
             #expect(a?.shift == b?.shift && a?.target.kind == b?.target.kind)
         }
+        // A cut 5 points away, and beats every 2 points: the cut. With beats every 20 points: the beat next to it.
+        let cut = SnapTarget(10.05, .clipEdge, "cut"), dense = (0..<1000).map { SnapTarget(Double($0) * 0.02, .beat, "") }, few = (0..<100).map { SnapTarget(Double($0) * 0.2, .beat, "") }
+        #expect(Snapper(dense + [cut]).snap([10.0], 0.08)?.target == cut)
+        #expect(Snapper(few + [cut]).snap([10.01], 0.08)?.target.kind == .beat)
     }
 
     /// Three clips on lanes of their own, with keyframes on whole frames, and some of those picked.
@@ -126,6 +134,59 @@ import VFXRender
             m.endGesture()
             #expect(all(m) == was, "seed \(seed): back at the start, but not as it was")
         }
+    }
+
+    /// Empty lanes go, and the others move in with their names and switches: nothing else changes, and nothing lies on lane 0 that didn't before.
+    @Test func removedLanes() throws {
+        for seed in 0..<60 {
+            var g = Chance(200 + seed)
+            let used = Set((0...g.roll(5)).map { _ in g.roll(15) - 6 })
+            let m = try ModelBench.open { p in
+                p.mainComp.magnetic = false
+                p.mainComp.clips = used.map { Clip.plain("c\($0)", 1, 3, lane: $0) }
+                for l in -8...10 where g.roll(2) == 0 { p.mainComp.lanes[l] = Lane(name: "\(l)", hidden: g.roll(2) == 0) }
+            }
+            let was = m.comp, empty = m.emptyLanes, out = g.roll(2) == 0 ? empty : empty.filter { _ in g.roll(2) == 0 }
+            #expect(empty == Set(min(0, used.min() ?? 0)...max(0, used.max() ?? 0)).subtracting(used).subtracting([0]))
+            // Not one with clips on it, whoever asks.
+            m.removeLanes(out.union(used).union([0]))
+            #expect(m.emptyLanes.count == empty.count - out.count, "seed \(seed)")
+            let order = was.clips.sorted { $0.lane < $1.lane }.map(\.id)
+            #expect(m.comp.clips.sorted { $0.lane < $1.lane }.map(\.id) == order && Set(m.comp.clips.map(\.lane)).count == used.count)
+            for k in was.clips {
+                let now = m.comp.clip(k.id)?.lane ?? 99
+                #expect(now.signum() == k.lane.signum() && m.comp.lane(now) == was.lane(k.lane), "seed \(seed): \(k.lane) went to \(now)")
+            }
+            if !out.isEmpty { m.undo() }
+            #expect(m.comp == was)
+        }
+    }
+
+    /// A moment comes into view: a near one by scrolling just enough, a far one in the middle, and nothing empty shows that needn't.
+    @Test func momentsComeIntoView() {
+        let t = TimelineState()
+        t.width = 1000; t.perSecond = 10; t.length = 600; t.left = 100
+        for (time, left) in [(150.0, 100.0), (202, 106), (104, 100), (400, 350), (600, 504), (900, 804), (5, t.leftmost)] {
+            t.reveal(time)
+            #expect(abs(t.left - left) < 1e-9, "\(time) should show from \(left), not \(t.left)")
+        }
+        // Everything fits.
+        t.length = 60; t.left = 500
+        t.reveal(40)
+        #expect(t.left == t.leftmost)
+    }
+
+    /// A text that is added at the playhead is written at once: its letters would be shortcuts otherwise.
+    @Test func newTextsAreWritten() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 9), .plain("t", 0, 9, .text, lane: 1)] }
+        m.select("t")
+        m.use(.element("solid"))
+        #expect(m.viewer.typing == nil)
+        m.use(.element("text"))
+        #expect(m.viewer.typing == m.clip?.id && m.clip?.kind == .text && m.clip?.id != "t")
+        m.viewer.typing = nil
+        m.use(.element("text"), at: .lane(1, 20, .free))
+        #expect(m.viewer.typing == nil && m.clip?.start == 20)
     }
 
     /// A clip lights up for exactly those things that change it when they are dropped there.

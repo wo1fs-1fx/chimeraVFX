@@ -277,6 +277,18 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(p, 2.25).near(100, 50, [64, 64, 255, 255], 5))
     }
 
+    @Test func mattesHaveMattes() throws {
+        var a = solid("a", "#FFFFFF"), b = solid("b", "#FFFFFF", lane: 1, ["cropRight": 50]), c = solid("c", "#FFFFFF", lane: 2, ["cropBottom": 50])
+        a.matte = Matte(clip: "b"); b.matte = Matte(clip: "c")
+        func corners(_ clips: [Clip]) throws -> [Bool] { let s = try shot(project(clips)); return [(20, 20), (180, 20), (20, 80), (180, 80)].map { s.at($0.0, $0.1)[0] > 128 } }
+        #expect(try corners([a, b, c]) == [true, false, false, false])
+        // In a circle there is no end: the one that is reached again has none.
+        c.matte = Matte(clip: "a")
+        #expect(try corners([a, b, c, solid("d", "#FFFFFF", lane: 3, ["scale": 10])]).count == 4)
+        a.matte = Matte(clip: "b"); b.matte = Matte(clip: "a")
+        #expect(try corners([a, b]).count == 4)
+    }
+
     @Test func mattesHaveTransitionsToo() throws {
         var a = solid("a", "#FFFFFF"), m = solid("m", "#FFFFFF", lane: 1, start: 1, duration: 2)
         a.matte = Matte(clip: "m")
@@ -379,6 +391,32 @@ final class TestReel: MediaSource, @unchecked Sendable {
             #expect(try shown(nested: nested) { $0.props["timeRemap"] = loop } == [30, 31, 32, 30, 31, 32, 30, 31, 32, 30])
             #expect(try shown(nested: nested) { $0.props["timeRemap"] = Prop(0, expression: "value + 5"); $0.sourceIn = 1 } == Array(180..<190))
         }
+    }
+
+    /// A composition shows its own frames, however many the timeline has. Slowed down it is drawn in between: twice the same one would stutter.
+    @Test func slowedCompositionsAreDrawnInBetween() throws {
+        // It gets brighter with every moment.
+        func shown(fps: Double, own: Double, _ change: (inout Clip) -> Void) throws -> [Int] {
+            var inner = Comp(id: "in", name: "In", width: 200, height: 100, fps: own), s = solid("s", "#000000", duration: 2)
+            s.props["color"] = Prop(.color(.black), keys: [Keyframe(0, .color(.black)), Keyframe(0.6, .color(.white))])
+            inner.clips = [s]
+            var k = Clip(id: "n", kind: .comp, duration: 1), p = project([])
+            k.comp = "in"
+            change(&k)
+            p.comps.append(inner)
+            p.edit("main") { $0.clips = [k]; $0.fps = fps }
+            return try (0..<12).map { try shot(p, FrameRate(fps).time(ofFrame: $0)).at(100, 50)[0] }
+        }
+        // (The same picture can be one step apart: it has a hair of noise.)
+        func different(_ a: [Int]) -> Int { zip(a, a.dropFirst()).reduce(1) { $0 + (abs($1.0 - $1.1) > 2 ? 1 : 0) } }
+        let still = try shown(fps: 30, own: 30) { _ in }
+        #expect(different(still) == 12)
+        #expect(try different(shown(fps: 60, own: 15) { _ in }) == 3)
+        #expect(try different(shown(fps: 30, own: 30) { $0.speed = 0.5 }) == 12)
+        #expect(try different(shown(fps: 30, own: 30) { $0.props["timeRemap"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(1, 0.5)]) }) == 12)
+        #expect(try different(shown(fps: 60, own: 15) { $0.speed = 2 }) == 6)
+        // Held it stands still.
+        #expect(try different(shown(fps: 30, own: 30) { $0.props["timeRemap"] = Prop(0, keys: [Keyframe(0, 0.31, out: .hold)]) }) == 1)
     }
 
     /// Recordings of the screen have other numbers for the same light. They look like a picture file with these colors.
@@ -662,6 +700,30 @@ final class TestReel: MediaSource, @unchecked Sendable {
         reel.forget()
         _ = try engine.render(p, at: 62.0 / 30)
         #expect(reel.asked.count < 10, "\(reel.asked.count)")
+    }
+
+    /// What is printed or drawn picture by picture stands still in between, and only where the effect is.
+    @Test func heldPicturesWaitForTheNext() throws {
+        let reel = TestReel(), engine = RenderEngine(media: reel)
+        reel.color = { let g = UInt8(($0 * 100).rounded()); return (g, g, g) }
+        EffectRegistry.shared.register([EffectDef("t4", "T4", .stylize, about: "", params: [.number("rate", "Rate", 4, 0...30)], passes: [.run("effect")], memory: .held { $0["rate"] }, shader: "float4 effect(FX fx, P p) { return fx.src(); }")])
+        var v = Clip(id: "v", kind: .video, duration: 2)
+        v.media = "m"
+        v.effects = [Effect(id: "e", type: "t4")]
+        func gray(_ t: Double, _ x: Int = 100) throws -> Int {
+            var p = project([v])
+            p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 2, width: 200, height: 100)]
+            return Int(Shot(try engine.render(p, at: t).texture).at(x, 50)[0])
+        }
+        #expect(try [1, 1.2, 1.25, 1.4].map { try gray($0) } == [100, 100, 125, 125])
+        v.masks = [Mask(id: "k", shape: .rectangle, props: ["size": Prop(.point(Vec2(50, 100)))])]
+        v.effects[0].mask = "k"
+        #expect(try gray(1.2) == 100 && gray(1.2, 10) == 120)
+        // Where a clip was cut, the pictures go on as before.
+        v.effects[0].mask = nil; v.effects[0].ahead = 0.1
+        #expect(try [1, 1.1, 1.15, 1.35].map { try gray($0) } == [90, 90, 115, 115])
+        v.effects[0].params["rate"] = 0
+        #expect(try gray(1.2) == 120)
     }
 
     @Test func trailsStayBehindCutouts() throws {

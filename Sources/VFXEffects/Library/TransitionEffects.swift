@@ -15,7 +15,7 @@ enum TransitionEffects {
         about: "One picture fades into the next, the quiet classic that suits everything.",
         tags: ["dissolve", "mix", "fade in", "fade out", "crossfade"],
         params: [],
-        shader: """
+        length: 1, shader: """
         float4 effect(FX fx, P p) { return mix(fx.from(fx.uv), fx.to(fx.uv), fx.progress); }
         """)
 
@@ -29,7 +29,7 @@ enum TransitionEffects {
             .percent("linger", "Lingering Light", 40, 0...100, "Parts unlike the color stay longest, so lights glow on while the rest goes dark, as on film"),
         ],
         presets: [EffectPreset("White", ["color": "#FFFFFF"]), EffectPreset("Long Black", ["hold": 45, "linger": 70]), EffectPreset("Violet", ["color": "#2A1458", "linger": 60])],
-        poster: 0.32, shader: kit + """
+        stage: .moments, poster: 0.32, length: 1, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), k = min(t, 1.0 - t) / (0.5 - 0.5 * p.hold);
           float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.46, 0.54, t));
@@ -50,7 +50,7 @@ enum TransitionEffects {
         ],
         presets: [EffectPreset("Subtle", ["glow": 0, "lead": 35]), EffectPreset("Dream", ["glow": 160, "radius": 180, "tint": "#FFD9F0"]), EffectPreset("Cold Light", ["glow": 120, "tint": "#BFE4FF"])],
         passes: [.run("lights", scale: 0.25), .blur(scale: 0.25) { $0["radius"] }, .run("effect")],
-        shader: kit + """
+        length: 1, shader: kit + """
         // Both pictures as light, each part with its own timing: the brightest leaves last and arrives first.
         static float4 overlap(FX fx, P p) {
           float t = within(fx) * (1.0 + p.lead); float4 a = fx.from(fx.uv), b = fx.to(fx.uv);
@@ -78,7 +78,7 @@ enum TransitionEffects {
         ],
         presets: [EffectPreset("Dark First", ["first": "dark", "softness": 35]), EffectPreset("Cut-out", ["softness": 2, "detail": 26]), EffectPreset("Mist", ["softness": 60, "detail": 90])],
         passes: [.run("tones", scale: 0.5), .blur(scale: 0.5) { $0["detail"] }, .run("spread", scale: 0.02), .run("effect")],
-        shader: kit + """
+        length: 1, shader: kit + """
         float4 tones(FX fx, P p) { return float4(luma(plain(fx.from(fx.uv))), luma(plain(fx.to(fx.uv))), 0.0, 1.0); }
         // The average brightness of both pictures and how far they stray from it.
         float4 spread(FX fx, P p) {
@@ -107,7 +107,7 @@ enum TransitionEffects {
         ],
         presets: [EffectPreset("Hint", ["radius": 24, "lights": 20]), EffectPreset("City Lights", ["radius": 110, "lights": 100]), EffectPreset("Quick Refocus", ["radius": 90, "overlap": 15])],
         passes: [.run("blend", scale: 0.5), .run("fill", scale: 0.5), .run("lens", scale: 0.5), .run("fill", scale: 0.5), .run("effect")],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         static float4 both(FX fx, P p) { float w = p.overlap * 0.5; return mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.5 - w, 0.5 + w, within(fx))); }
         static float reach(FX fx, P p) { return p.radius * hump(fx.progress); }
         float4 blend(FX fx, P p) { return toLight(both(fx, p)); }
@@ -140,7 +140,7 @@ enum TransitionEffects {
         params: [.angle("angle", "Direction", 0, "Which way the edge moves: 0 right, 90 down, 180 left"), softness, line(), lineColor],
         presets: [EffectPreset("Hard Diagonal", ["angle": 25, "softness": 0]), EffectPreset("White Line", ["softness": 0, "line": 10]), EffectPreset("Gradient", ["softness": 420]),
                   EffectPreset("Down", ["angle": 90, "softness": 60])],
-        shader: kit + """
+        length: 0.7, shader: kit + """
         float4 effect(FX fx, P p) {
           float2 d = float2(cos(p.angle), sin(p.angle)); float whole = dot(abs(d), fx.size);
           float soft = max(p.softness, shutter(fx, 1.0) * whole * 0.5), room = 0.5 * whole + soft + 0.5 * p.line + 1.0;
@@ -161,7 +161,7 @@ enum TransitionEffects {
             TransitionKit.center("Where the hand turns"),
         ],
         presets: [EffectPreset("Two Hands", ["hands": 2]), EffectPreset("Radar", ["softness": 55]), EffectPreset("White Hand", ["softness": 0, "line": 10]), EffectPreset("Fan", ["hands": 8, "softness": 0])],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), sector = TAU / float(p.hands); float2 q = (fx.uv - p.center) * fx.size; float r = max(length(q), 0.5);
           float a = (clockAngle(q) - p.angle) * (p.reverse ? -1.0 : 1.0); a -= floor(a / sector) * sector;
@@ -232,7 +232,7 @@ enum TransitionEffects {
         ],
         presets: [EffectPreset("Cartoon Ending", ["move": "close", "softness": 0]), EffectPreset("Spotlight", ["softness": 260]), EffectPreset("Turning Diamond", ["shape": "diamond", "turn": 90, "line": 12, "softness": 0]),
                   EffectPreset("Star", ["shape": "star", "sides": 5, "turn": 72, "softness": 0]), EffectPreset("Hexagon", ["shape": "polygon", "turn": 60, "line": 8, "softness": 0])],
-        shader: kit + shapes + """
+        length: 0.7, shader: kit + shapes + """
         float4 effect(FX fx, P p) {
           float t = within(fx), h = fx.size.y; bool open = p.move == 0; float2 q = turn(fx.centered(p.center), p.turn * (open ? t - 1.0 : t));
           float far = covering(fx, p.center, p.shape, p.sides, 0.45);
@@ -255,7 +255,7 @@ enum TransitionEffects {
             softness, line(), lineColor,
         ],
         presets: [EffectPreset("Eyelids", ["angle": 90, "move": "close", "softness": 90]), EffectPreset("Slanted", ["angle": 30, "softness": 0]), EffectPreset("White Lines", ["softness": 0, "line": 10])],
-        shader: kit + """
+        length: 0.7, shader: kit + """
         float4 effect(FX fx, P p) {
           float2 d = float2(cos(p.angle), sin(p.angle)); float t = within(fx), half_ = dot(abs(d), fx.size) * 0.5;
           float soft = max(p.softness, shutter(fx, 1.0) * half_ * 0.5), room = soft + 0.5 * p.line + 1.0;
@@ -279,7 +279,7 @@ enum TransitionEffects {
         ],
         presets: [EffectPreset("Upright Slats", ["angle": 0, "size": 160]), EffectPreset("All at Once", ["stagger": 0, "size": 180]), EffectPreset("Diagonal Strips", ["style": "wipe", "angle": 35, "stagger": 120, "size": 110]),
                   EffectPreset("Soft Strips", ["style": "wipe", "softness": 90, "size": 220, "stagger": 40])],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         // How far slat i is on its way.
         static float turned(FX fx, P p, float i, float n, float t) { return clamp(t * (1.0 + p.stagger) - p.stagger * clamp(i, 0.0, n - 1.0) / max(n - 1.0, 1.0), 0.0, 1.0); }
         static float wiped(FX fx, P p, float x, float i, float n, float wide) {
@@ -321,7 +321,7 @@ enum TransitionEffects {
             ParamSpec.px("softness", "Softness", 0, 0...500, "Width of the soft edges", slider: 0...200),
         ],
         presets: [EffectPreset("Everywhere", ["sweep": 0]), EffectPreset("Small Squares Down", ["size": 90, "angle": 90, "sweep": 150]), EffectPreset("Soft", ["softness": 90, "size": 270])],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         float4 effect(FX fx, P p) {
           float2 d = float2(cos(p.angle), sin(p.angle)), q = fx.pos - fx.size * 0.5, g = q / p.size + 0.5, id = floor(g);
           float odd = fmod(abs(id.x + id.y), 2.0), at = clamp(dot(id * p.size, d) / dot(abs(d), fx.size) + 0.5, 0.0, 1.0);
@@ -346,7 +346,7 @@ enum TransitionEffects {
             TransitionKit.motionBlur(),
         ],
         presets: [EffectPreset("Slide Away", ["move": "uncover"]), EffectPreset("Rise", ["angle": -90, "follow": 10]), EffectPreset("Flat", ["follow": 0, "dim": 0, "shadow": 0]), EffectPreset("From the Corner", ["angle": 210, "shadow": 80])],
-        shader: kit + """
+        length: 0.7, curve: "smooth", shader: kit + """
         // Whether a point of the upper picture lies behind its front edges (x, y: distance past them in pixels when not).
         static float2 beyond(FX fx, float2 q, float2 way) { return float2(way.x < 0.0 ? -q.x : (way.x > 0.0 ? q.x - 1.0 : -1.0), way.y < 0.0 ? -q.y : (way.y > 0.0 ? q.y - 1.0 : -1.0)) * fx.size; }
         float4 effect(FX fx, P p) {
@@ -382,7 +382,7 @@ enum TransitionEffects {
             .percent("depth", "Step Back", 0, 0...60, "How much both pictures shrink while they move"),
         ],
         presets: [EffectPreset("Up", ["angle": -90]), EffectPreset("Film Gap", ["gap": 60]), EffectPreset("Step Back", ["depth": 18, "gap": 40]), EffectPreset("Diagonal", ["angle": 215])],
-        shader: kit + """
+        length: 0.7, curve: "smooth", shader: kit + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx), d = float2(cos(p.angle), sin(p.angle)); if (abs(d.x) < 1e-5) d.x = 0.0; if (abs(d.y) < 1e-5) d.y = 0.0;
           float2 way = d * (dot(abs(d), fx.size) + p.gap), lead = float2(d.x > 0.0 ? fx.size.x : 0.0, d.y > 0.0 ? fx.size.y : 0.0);
@@ -414,7 +414,7 @@ enum TransitionEffects {
             TransitionKit.motionBlur(),
         ],
         presets: [EffectPreset("Up and Down", ["angle": 90]), EffectPreset("Slash", ["angle": 28, "move": "along", "zoom": 30]), EffectPreset("Slanted", ["angle": -24, "shadow": 80])],
-        shader: kit + """
+        length: 0.7, curve: "smooth", shader: kit + """
         float4 effect(FX fx, P p) {
           float2 d = float2(cos(p.angle), sin(p.angle)), along = travel(fx, p.angle + PI * 0.5), q = fx.pos - fx.size * 0.5, full = filled(fx); bool apart = p.move == 0;
           float half_ = dot(abs(d), fx.size) * 0.5, x = dot(q, d), side = x < 0.0 ? -1.0 : 1.0, open = shutter(fx, p.blur); float4 sum = 0.0;
@@ -550,7 +550,7 @@ enum TransitionEffects {
         ],
         presets: [EffectPreset("Quarter Roll", ["turn": -90, "zoom": 20]), EffectPreset("Twister", ["turn": 540, "blur": 220, "zoom": 80]), EffectPreset("From a Corner", ["turn": 90, "center": .point(Vec2(0, 100)), "zoom": 0])],
         passes: [.run("move"), .run("effect")],
-        shader: kit + """
+        length: 0.6, shader: kit + """
         static float2 seen(FX fx, P p, float v) { return fx.uncentered(turn(fx.centered(p.center), -p.turn * v) / (1.0 + p.zoom * hump(fx.progress)), p.center); }
         static float smear(FX fx, P p) { return min(shutter(fx, p.blur) * accentSpeed(fx.progress, 1.8), 0.7); }
         float4 move(FX fx, P p) {
@@ -582,7 +582,7 @@ enum TransitionEffects {
             TransitionKit.motionBlur(80),
         ],
         presets: [EffectPreset("Taffy", ["stretch": 220, "pinch": 60]), EffectPreset("Drip Down", ["angle": 90, "stretch": 160]), EffectPreset("Light", ["stretch": 45, "pinch": 0])],
-        shader: kit + """
+        length: 0.7, curve: "smooth", shader: kit + """
         float4 effect(FX fx, P p) {
           float2 d = float2(cos(p.angle), sin(p.angle)), across = float2(-d.y, d.x), q = fx.pos - fx.size * 0.5, full = filled(fx);
           float whole = dot(abs(d), fx.size), a = dot(q, d) / whole, b = dot(q, across), h = hump(fx.progress), open = shutter(fx, p.blur), pull = 1.0 + 2.2 * p.stretch * h, melt = 1e-4 + 0.3 * p.melt * h; float4 sum = 0.0;

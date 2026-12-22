@@ -60,6 +60,8 @@ extension AppModel {
             var k = element(kind)
             if case .picture(let p) = place { k.props["position"] = Prop(.point(p)) }
             insert([k], at: place, name: "Add \(k.name)")
+            // Whoever adds a text wants to write it. (One that is put on a lane may lie far from the playhead.)
+            if case .playhead = place, clip?.kind == .text { viewer.typing = clip?.id }
         }
     }
 
@@ -166,9 +168,7 @@ extension AppModel {
         default:
             let o = ClipProps.shapes.first { $0.id == kind } ?? ClipProps.shapes[0]
             var k = Clip(id: "1", kind: .shape, name: o.name, lane: 1, duration: length)
-            let flat = o.id == "line" || o.id == "arrow"
-            k.props = ["shape": Prop(.text(o.id)), "shapeSize": Prop(.point(flat ? Vec2(600 * u, 120 * u) : Vec2(400 * u, 400 * u)))]
-            if flat { k.props["strokeWidth"] = Prop(.number(16 * u)); k.props["stroke"] = Prop(.color(RGBA(hex: 0xB48EF7))) }
+            k.props = ClipProps.newShape(o.id, unit: u)
             return k
         }
     }

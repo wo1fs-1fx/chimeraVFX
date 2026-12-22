@@ -83,6 +83,8 @@ final class Finder {
 
     func clip(_ j: JSON) throws -> Clip {
         let all = try clips(j, strict: true)
+        // Of a title that is named as a whole its main line.
+        if all.count > 1, case let t = Titles.parts(all[0].id, comp), all.allSatisfy({ x in t.contains { $0.id == x.id } }), let main = Titles.main(t) { return main }
         guard all.count == 1 else { throw CommandError("This works on one clip at a time, and \(Read.quoted(j)) is \(all.count): \(Finder.some(all)). Name one of them.") }
         return all[0]
     }
@@ -121,14 +123,21 @@ final class Finder {
         case .array(let a): return try a.flatMap { try words($0) }
         case .object: return j.field("id", "clip", "clip_id", "name").flatMap(\.text).map { [$0] } ?? []
         default:
-            let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+            var s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+            // A line of an outline: "title c2–c5 0:01.00–0:04.00 on lanes 1 to 4: …".
+            if let r = s.range(of: #"^title [cC]\d+(–[cC]\d+|(, [cC]\d+)* and [cC]\d+)?(?= |:|$)"#, options: .regularExpression) { s = String(s[r].dropFirst(6)) }
             // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
             let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
             func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
             if parts.count > 1, parts.allSatisfy(isID) { return parts }
             if let r = s.range(of: #"^[cC]\d+\s*(-|–|to|\.\.+)\s*[cC]\d+$"#, options: .regularExpression), !r.isEmpty {
                 let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
-                if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]), a.lane == b.lane { return Timeline.lane(a.lane, of: comp).filter { $0.start >= min(a.start, b.start) && $0.start <= max(a.start, b.start) }.map(\.id) }
+                if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]) {
+                    if a.lane == b.lane { return Timeline.lane(a.lane, of: comp).filter { $0.start >= min(a.start, b.start) && $0.start <= max(a.start, b.start) }.map(\.id) }
+                    // On several lanes, like the clips of a title, only their numbers have an order.
+                    let n = [number(a.id), number(b.id)].sorted()
+                    return comp.clips.filter { number($0.id) >= n[0] && number($0.id) <= n[1] }.sorted { number($0.id) < number($1.id) }.map(\.id)
+                }
             }
             // A name can have a comma in it.
             if !s.contains(",") { return s.isEmpty ? [] : [s] }
@@ -178,6 +187,11 @@ final class Finder {
         for w in ["lane", "track", "layer"] where k.hasPrefix(w) {
             let n = word.lowercased().drop { !$0.isNumber && $0 != "-" }
             if let i = Int(n.trimmingCharacters(in: .whitespaces)) { return (Timeline.lane(i, of: comp), true) }
+        }
+        // One title is one thing, whatever it is made of. Captions aren't meant by the word.
+        if ["title", "titles", "thetitle", "maintitle"].contains(k) {
+            let all = clips.filter { $0.kind == .text && $0.notes != Structure.note }, made = all.filter { !Titles.parts($0.id, comp).isEmpty }, m = made.isEmpty ? all : made
+            if !m.isEmpty { return (m, k == "titles" || Titles.each(m, comp).count == 1) }
         }
         if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
         if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }
@@ -478,8 +492,10 @@ final class Finder {
     }
 
     /// What values of a clip depend on: the frame, how large the clip is shown, its length.
-    func scene(_ c: Clip, at t: Double = 0) -> Read.Scene {
-        Read.Scene(frame: comp.size, size: Sizing.shown(c, project, comp, at: t), rate: comp.rate, length: c.duration, media: { [self] w in
+    /// What values of a clip can refer to. Its size is the one in the middle of its time: at the start many titles are still tiny.
+    func scene(_ c: Clip) -> Read.Scene {
+        let t = c.duration / 2, letters = Sizing.letters(c, project, comp, at: t), all = Sizing.shown(c, project, comp, at: t)
+        return Read.Scene(frame: comp.size, size: letters.map { Vec2($0.wide, all.y) } ?? all, off: letters?.off ?? 0, rate: comp.rate, length: c.duration, media: { [self] w in
             let m = item(w)
             guard m.count == 1 else { throw CommandError(m.isEmpty ? noMedia(w) : "“\(w)” fits \(m.count) media items: \(m.prefix(8).map(\.label).joined(separator: ", ")).") }
             return m[0].id
@@ -507,6 +523,15 @@ enum Sizing {
     static func shown(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double = 0) -> Vec2 {
         let n = natural(c, p, comp, at: t), s = Evaluator(project: p, comp: comp).value(c, "scale", at: t).point
         return c.spec("scale") == nil ? n : Vec2(n.x * abs(s.x) / 100, n.y * abs(s.y) / 100)
+    }
+
+    /// How wide the letters of a text are, and where their middle is from the clip's. Only when the block they are in is a lot wider.
+    static func letters(_ c: Clip, _ p: Project, _ comp: Comp, at t: Double) -> (wide: Double, off: Double)? {
+        guard c.kind == .text else { return nil }
+        let e = Evaluator(project: p, comp: comp), v = e.values(c, at: t), all = TextDrawing.size(v).x, r = TextDrawing.layout(v).map(\.rect).filter { $0.width > 0 }
+        guard let a = r.map(\.minX).min(), let b = r.map(\.maxX).max(), b - a < all * 0.95 else { return nil }
+        let k = e.value(c, "scale", at: t).point.x / 100
+        return ((b - a) * abs(k), ((a + b) / 2 - all / 2) * k)
     }
 
     /// The box around a clip in the frame (left, top, right, bottom from the frame's middle), with parents and turns. nil when it isn't there.

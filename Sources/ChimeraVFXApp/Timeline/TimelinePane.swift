@@ -89,6 +89,9 @@ final class TimelinePane: NSView {
         let now = Seen(revision: model.revision, project: model.project?.id, comp: model.compID, opened: state.opened, shown: state.shown, rows: state.rows)
         guard now != seen else { return }
         let fresh = now.project != seen.project || now.comp != seen.comp
+        seen.revision = now.revision
+        // Lanes that show the same way as before.
+        let same = seen == now
         seen = now
         sight.opened = now.opened
         sight.shown = now.shown
@@ -97,7 +100,7 @@ final class TimelinePane: NSView {
         if fresh { center() }
         moved()
         heads.refresh()
-        redraw()
+        if same, let some = scene.altered { lanes.redraw(some) } else { redraw() }
         animate()
         lanes.lookAgain()
     }
@@ -111,10 +114,15 @@ final class TimelinePane: NSView {
         s.marker = model.marker
         s.curves = model.panels.showCurves ? state.curves : []
         guard s != sight else { return }
+        let was = sight
         sight = s
-        lanes.needsDisplay = true
-        ruler.needsDisplay = true
+        if s.transition == was.transition, s.curves == was.curves {
+            let turned = s.selection.symmetricDifference(was.selection).union([s.lead, was.lead].compactMap { $0 })
+            lanes.redraw(turned.compactMap { scene.blocks[$0] })
+        } else { lanes.needsDisplay = true }
+        if s.marker != was.marker { ruler.needsDisplay = true }
         heads.refresh()
+        navigator.read()
         if NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: lanes, notification: .selectedChildrenChanged) }
     }
 
@@ -136,7 +144,7 @@ final class TimelinePane: NSView {
     }
 
     /// Where the lanes lie now that there is more or less room for them, or that a drag is over.
-    private func arrange(soft: Bool) { go(to: scene.arrange(sight, room: lanes.bounds.height, soft: soft)) }
+    private func arrange(soft: Bool, seeing wanted: ClosedRange<Int>? = nil) { go(to: scene.arrange(sight, room: lanes.bounds.height, soft: soft, seeing: wanted)) }
 
     /// Scrolls to where the lanes have to be, so that what someone looks at doesn't move.
     private func go(to top: Double) {
@@ -455,7 +463,9 @@ final class TimelinePane: NSView {
         sync()
         scene.release()
         scene.frozen = false
-        arrange(soft: true)
+        // Lanes that are only there since this drag come into view, with what was put on them.
+        let new = model.selection.compactMap { scene.blocks[$0]?.clip.lane }.filter { scene.layout.band($0) == nil }
+        arrange(soft: true, seeing: LaneScene.span(new))
         redraw()
         animate()
     }

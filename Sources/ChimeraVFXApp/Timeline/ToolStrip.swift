@@ -19,7 +19,7 @@ struct ToolStrip: View {
             Line(vertical: true).frame(height: 16)
             HStack(spacing: 2) {
                 IconButton("arrow.right.and.line.vertical.and.arrow.left", "Snapping (N): hold ⌘ while dragging to turn it off for a moment", on: t.snapping) { t.snapping.toggle() }
-                MagnetButton(on: model.comp.magnetic) { model.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } }
+                MagnetButton(on: model.gist.magnetic) { model.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } }
                 IconButton("cursorarrow.motionlines", "Skimming (⌃S): the viewer shows what is under the pointer", on: t.skimming) { t.skimming.toggle() }
             }
             .padding(.horizontal, 6)
@@ -78,7 +78,7 @@ private struct MagnetButton: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(words).accessibilityLabel("Magnetic main lane").accessibilityValue(on ? "On" : "Off")
+        .ownButton().onHover { over = $0 }.help(words).accessibilityLabel("Magnetic main lane").accessibilityValue(on ? "On" : "Off")
     }
 }
 
@@ -116,50 +116,12 @@ private struct ZoomControl: View {
     }
 }
 
-/// The playhead's time, over the lanes' names. Click it to type another one: "5", "1:20", "0:04:12", "+10".
+/// The playhead's time, over the lanes' names. It is the same field as under the picture.
 struct TimeCorner: View {
     let model: AppModel
-    @State private var typing = false
-    @State private var text = ""
-    @State private var over = false
-    @FocusState private var focused: Bool
-
     var body: some View {
-        let c = model.comp, now = TimeText.timecode(model.player.calm, c.rate)
-        ZStack(alignment: .leading) {
-            Theme.window.ui
-            if typing {
-                TextField("", text: $text).textFieldStyle(.plain).font(Theme.digits(12.5, .medium).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui)
-                    .focused($focused)
-                    .onSubmit { go() }
-                    .onExitCommand { typing = false }
-                    .onChange(of: focused) { if !focused { typing = false } }
-                    .padding(.horizontal, 6).frame(width: 104, height: 21).well(true, radius: 5).padding(.leading, 6)
-            } else {
-                Text(now).font(Theme.digits(12.5, .medium).ui).foregroundStyle((over ? Theme.accentBright : Theme.text).ui)
-                    .padding(.horizontal, 6).frame(height: 21)
-                    .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.hover.faded(0.6) : .clear).ui))
-                    .contentShape(Rectangle())
-                    .onTapGesture { type(now) }
-                    .onHover { over = $0 }
-                    .help("The playhead's time. Click to type another one")
-                    .padding(.leading, 6)
-                    .accessibilityElement().accessibilityLabel("Time at the Playhead").accessibilityValue(now).accessibilityAddTraits(.isButton).accessibilityAction { type(now) }
-            }
-        }
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.void.ui).frame(height: 1) }
-    }
-
-    private func type(_ now: String) {
-        text = now
-        typing = true
-        DispatchQueue.main.async { focused = true; DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) } }
-    }
-
-    private func go() {
-        let c = model.comp, s = text.trimmingCharacters(in: .whitespaces)
-        // "+10" and "-10" go on from here, in frames.
-        if let f = s.first, f == "+" || f == "-", let n = Int(s.dropFirst()) { model.player.step(f == "+" ? n : -n) } else if let t = TimeText.read(.string(s), rate: c.rate, length: c.duration) { model.player.seek(c.clips.isEmpty ? t : min(t, c.duration)) }
-        typing = false
+        ClockField(model: model).padding(.leading, 5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(Theme.window.ui)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.void.ui).frame(height: 1) }
     }
 }

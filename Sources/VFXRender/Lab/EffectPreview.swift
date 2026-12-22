@@ -30,6 +30,18 @@ public final class EffectPreview: @unchecked Sendable {
     }()
     /// Where the person or main thing in `picture` is, in white. nil when there is none, or when the engine has nobody to ask (`subjects`).
     private lazy var subject: MTLTexture? = frame.flatMap { engine.subjects?.subject(of: $0, device: engine.gpu.device) }
+    /// Where the head of whoever is in `picture` is, or its middle: 0…1 from the upper left corner. Close-ups show it.
+    private lazy var head: Vec2 = {
+        guard let s = subject, s.pixelFormat == .r8Unorm, s.storageMode == .shared else { return Vec2(0.5, 0.5) }
+        let w = s.width, h = s.height
+        var p = [UInt8](repeating: 0, count: w * h)
+        s.getBytes(&p, bytesPerRow: w, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        let rows = (0..<h).filter { y in (0..<w).reduce(0) { $0 + (p[y * w + $1] > 127 ? 1 : 0) } > w / 50 }
+        guard let top = rows.first, let end = rows.last, end > top else { return Vec2(0.5, 0.5) }
+        var sum = 0, n = 0
+        for y in top...(top + (end - top) / 3) { for x in 0..<w where p[y * w + x] > 127 { sum += x; n += 1 } }
+        return Vec2(n > 0 ? Double(sum) / Double(n * w) : 0.5, (Double(top) + Double(end - top) * 0.25) / Double(h))
+    }()
     /// `picture` has clear parts, so there are edges in it already.
     private lazy var clear: Bool = {
         let w = 32, h = 18
@@ -51,35 +63,59 @@ public final class EffectPreview: @unchecked Sendable {
         switch def.stage {
         case .title: return true
         case .cutout, .dark: return clear || subject != nil
-        case .greenScreen: return subject != nil
-        case .picture: return subject != nil || !def.assets.contains { if case .subject = $0 { return true } else { return false } }
+        case .greenScreen, .face: return subject != nil
+        case .close: return true
+        // Nobody wants to see their own picture made worse, and a close-up of it needn't have an edge in it.
+        case .noisy, .flickering, .edge: return false
+        case .picture, .moments: return subject != nil || !def.assets.contains { if case .subject = $0 { return true } else { return false } }
         }
     }
 
-    /// The picture that stands for an effect in the library: with settings and at a moment that show what it does.
-    public func poster(_ def: EffectDef, width: Int, height: Int) throws -> CGImage {
-        let turn = def.kind == .transition, i = try image(def, values: def.showcase, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
-        let corrects = !def.showcase.isEmpty && [.color, .key, .blur].contains(def.category)
-        guard corrects || def.stage == .greenScreen else { return i }
-        // Tools that correct a picture: before on the left, after on the right.
-        let target = RenderEngine.target(engine.gpu.device, width, height)
+    /// The picture that stands for an effect in the library: with settings (its showcase, unless there are others) and at a moment that show what it does.
+    public func poster(_ def: EffectDef, values: [String: Value]? = nil, width: Int, height: Int) throws -> CGImage {
+        let v = values ?? def.showcase, turn = def.kind == .transition, corrects = !def.showcase.isEmpty && [.color, .key, .blur].contains(def.category)
+        if corrects || def.stage.compares { return try halves(def, values: v, width: width, height: height, at: def.poster, moments: def.stage == .flickering ? 4 : 1) }
+        // What flashes or goes dark can only be seen in a still when moments lie next to each other.
+        if def.stage == .moments {
+            return try joined(try (0..<5).map { n in try image(def, values: v, width: width, height: height, at: turn ? 1.5 : def.poster + Double(n) / 6, progress: turn ? Double(n) / 4 : nil) }, to: 1)
+        }
+        return try image(def, values: v, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
+    }
+
+    /// Before on the left (several moments of it, if wanted), after on the right.
+    public func halves(_ def: EffectDef, values over: [String: Value] = [:], width: Int, height: Int, at t: Double, moments: Int = 1) throws -> CGImage {
+        let after = try image(def, values: over, width: width, height: height, at: t), was = stage
         stage = def.stage
-        defer { stage = nil }
-        try draw(nil, into: target, at: def.poster)
-        guard let before = RenderEngine.image(target), let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return i }
-        let all = CGRect(x: 0, y: 0, width: width, height: height), line = max(1, CGFloat(height) / 120)
-        c.draw(i, in: all)
-        c.saveGState()
-        c.clip(to: CGRect(x: 0, y: 0, width: width / 2, height: height))
-        c.draw(before, in: all)
-        c.restoreGState()
-        c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
-        c.fill(CGRect(x: CGFloat(width / 2) - line / 2, y: 0, width: line, height: CGFloat(height)))
-        return c.makeImage() ?? i
+        defer { stage = was }
+        return try joined(try (0..<moments).map { n in try shot(nil, [:], width, height, t + Double(n) / 10, nil) }, to: 0.5, then: after)
+    }
+
+    /// One frame out of several: strips of some pictures up to a place in it (0…1), then a line and another picture.
+    private func joined(_ strips: [CGImage], to end: Double, then rest: CGImage? = nil) throws -> CGImage {
+        guard let w = strips.first?.width, let h = strips.first?.height,
+              let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CommandError("The preview could not be put together.") }
+        let all = CGRect(x: 0, y: 0, width: w, height: h), wide = Double(w) * end
+        if let rest { c.draw(rest, in: all) }
+        for (n, i) in strips.enumerated() {
+            let from = (wide * Double(n) / Double(strips.count)).rounded(), to = (wide * Double(n + 1) / Double(strips.count)).rounded()
+            c.saveGState()
+            c.clip(to: CGRect(x: from, y: 0, width: to - from, height: Double(h)))
+            c.draw(i, in: all)
+            c.restoreGState()
+        }
+        if rest != nil {
+            let line = max(1, Double(h) / 120)
+            c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+            c.fill(CGRect(x: wide - line / 2, y: 0, width: line, height: Double(h)))
+        }
+        guard let i = c.makeImage() else { throw CommandError("The preview could not be put together.") }
+        return i
     }
 
     /// An effect with some of its settings, at a time in seconds. Transitions run from 0 to 1 with `progress` (or by themselves over `t`).
-    public func image(_ def: EffectDef, values over: [String: Value] = [:], width: Int, height: Int, at t: Double = 1, progress: Double? = nil) throws -> CGImage {
+    public func image(_ def: EffectDef, values over: [String: Value] = [:], width: Int, height: Int, at t: Double = 1, progress: Double? = nil) throws -> CGImage { try shot(def, over, width, height, t, progress) }
+
+    private func shot(_ def: EffectDef?, _ over: [String: Value], _ width: Int, _ height: Int, _ t: Double, _ progress: Double?) throws -> CGImage {
         let target = RenderEngine.target(engine.gpu.device, width, height)
         try draw(def, values: over, into: target, at: t, progress: progress)
         guard let i = RenderEngine.image(target) else { throw CommandError("The preview could not be read back.") }
@@ -87,7 +123,9 @@ public final class EffectPreview: @unchecked Sendable {
     }
 
     public func draw(_ def: EffectDef?, values over: [String: Value] = [:], into target: MTLTexture, at t: Double, progress: Double? = nil) throws {
-        let w = target.width, h = target.height
+        // A close-up is a part of a picture that is larger.
+        let on = stage ?? def?.stage ?? .picture, near = frame == nil ? ([.close, .noisy, .edge].contains(on) ? 3 : 1) : ([.close, .face].contains(on) ? 2 : 1)
+        let w = target.width * near, h = target.height * near
         var last: MTLCommandBuffer?
         cost = 0
         try engine.draw(project, draft: draft) { ctx in
@@ -96,11 +134,14 @@ public final class EffectPreview: @unchecked Sendable {
             comp.fixedDuration = 10
             comp.markers = stride(from: 0.0, to: 20, by: 0.5).map { Marker(id: "b\($0)", t: $0, kind: .beat) }
             var clip = Clip(id: "preview", kind: .video, duration: 10)
-            // Trails, echoes and held frames need something that moves: a picture sways for them, fastest at the moment of the poster,
-            // and in the scene someone walks.
+            // Trails and echoes need something that moves: a picture sways for them, fastest at the moment of the poster,
+            // and in the scene someone walks. What is only held for a moment looks the same standing still.
             var sways: Double?
             if let def {
-                if case .none = def.memory {} else { sways = def.poster }
+                switch def.memory {
+                case .none, .held: break
+                default: sways = def.poster
+                }
                 // Effects that build on their last frame remember it by clip, so every one of them needs its own, on every picture.
                 var h = Hasher()
                 h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.frame?.identity)
@@ -118,28 +159,30 @@ public final class EffectPreview: @unchecked Sendable {
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })
                 if def.kind == .transition {
                     let p = progress ?? ((t / 1.6).truncatingRemainder(dividingBy: 1) * 1.3 - 0.15).clamped(0, 1)
-                    let m = EffectMoment(clip: clip, comp: comp, t: t, progress: p, duration: 1, zero: 0)
+                    // (As with an easy ease.)
+                    let m = EffectMoment(clip: clip, comp: comp, t: t, progress: p, shutter: 3 * p * (1 - p) / comp.fps, duration: 1, zero: 0)
                     let a = try self.base(ctx, w, h, t), b = try self.other(ctx, w, h, t)
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: a, second: b, moment: m, covers: true, source: nil, earlier: nil)
                 } else {
-                    let on = self.stage ?? def.stage, edge = self.small ? h / 5 : 0
+                    let edge = self.small ? h / 5 : 0
                     let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / 10).clamped(0, 1), duration: 10, zero: 0)
                     /// The clip, with clear room around it when it is smaller than the frame.
                     func input(_ t: Double) throws -> Picture { ctx.withMargin(try self.base(ctx, w - 2 * edge, h - 2 * edge, t, on: on, sways: sways), edge) }
                     let now = try input(t)
                     if self.measures { ctx.flush(wait: true) }
-                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: (on == .picture || on == .greenScreen) && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
+                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: ![.cutout, .edge, .dark, .title].contains(on) && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
                     result = ctx.withMargin(result, edge)
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
             } else {
-                result = try self.base(ctx, w, h, t, on: self.stage ?? .picture)
+                result = try self.base(ctx, w, h, t, on: on)
             }
             if result.margin > 0, !self.small { result = ctx.withMargin(result, 0) }
+            if near > 1 { result = self.part(ctx, of: result, target.width, target.height, around: self.frame == nil ? Vec2(0.635, 0.53) : self.head) }
             // Shadows and outlines are easiest to see on something light; where a picture is clear otherwise, squares show it.
-            let light = [.cutout, .title].contains(self.stage ?? def?.stage ?? .picture) && def?.category != .light
-            result.tex = self.squares(ctx, below: result.tex, size: Double(min(w, h)) / 24, light: light)
+            let light = [.cutout, .edge, .title].contains(on) && def?.category != .light
+            result.tex = self.squares(ctx, below: result.tex, size: Double(min(target.width, target.height)) / 24, light: light)
             ctx.output(result.tex, into: target, background: .black, frame: 0)
             last = ctx.flush(wait: true)
         }
@@ -165,14 +208,42 @@ public final class EffectPreview: @unchecked Sendable {
             let word = EffectAsset.Line("Wow!", at: Vec2(50, 50), anchor: Vec2(0.5, 0.5), size: min(560, wide * 0.3), color: RGBA(hex: 0x8F5BFF), weight: 900, tracking: -2)
             if let t = ctx.linesPicture([word], width: w, height: h, px: scale) { return Picture(tex: t, width: w, height: h, margin: 0, scale: scale) }
         }
+        if stage == .face, frame == nil {
+            var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080), u = SIMD4<Float>(Float(w) / Float(h), 0, 0, 0)
+            out.margin = 0
+            ctx.draw(engine.gpu.pipeline("fs_face"), into: out.tex.mtl) { $0.setFragmentBytes(&u, length: 16, index: 0) }
+            return out
+        }
         let all = try frame.map { try fitted(ctx, $0, w, h, t, sways) } ?? SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
+        switch stage {
+        case .picture, .moments, .face: return all
+        // The scene is drawn sharp at any size; footage that needs sharpening isn't.
+        case .close: return frame == nil ? part(ctx, of: try SampleScene.picture(ctx, width: w / 3, height: h / 3, at: t), w, h, around: nil) : all
+        case .noisy: return trouble(ctx, all, specks: 0.2, light: 0.85, t)
+        case .flickering: return trouble(ctx, all, specks: 0, light: EffectPreview.jumps[Int((t * 10).rounded()) & 15], t)
+        default: break
+        }
         // Somebody is cut out of it, unless there are edges in it already.
-        guard stage == .greenScreen || stage != .picture && !clear, let man = try matte(ctx, w, h, t, sways) else { return all }
+        guard stage == .greenScreen || !clear, let man = try matte(ctx, w, h, t, sways) else { return all }
         var out = all
         out.tex = ctx.pool.take(w, h)
         ctx.draw(engine.gpu.pipeline(stage == .greenScreen ? "fs_greenScreen" : "fs_times"), into: out.tex.mtl) { e in
             e.setFragmentTexture(all.tex.mtl, index: 0)
             e.setFragmentTexture(man.mtl, index: 1)
+        }
+        return out
+    }
+
+    /// How bright light that jumps is, for each tenth of a second.
+    private static let jumps = [1.22, 0.8, 1.3, 0.7, 1.05, 0.6, 1.25, 0.9, 1.15, 1.28, 0.66, 1.25, 0.75, 1.3, 1.0, 0.62]
+
+    /// A picture with something wrong with it.
+    private func trouble(_ ctx: FrameContext, _ p: Picture, specks: Double, light: Double, _ t: Double) -> Picture {
+        var out = p, u = SIMD4<Float>(Float(specks), Float(light), Float(Int(t * 24) & 255), Float(max(1, 2.5 * p.scale)))
+        out.tex = ctx.pool.take(p.width, p.height)
+        ctx.draw(engine.gpu.pipeline("fs_trouble"), into: out.tex.mtl) { e in
+            e.setFragmentBytes(&u, length: 16, index: 0)
+            e.setFragmentTexture(p.tex.mtl, index: 0)
         }
         return out
     }
@@ -189,14 +260,18 @@ public final class EffectPreview: @unchecked Sendable {
     private func fitted(_ ctx: FrameContext, _ f: SourceFrame, _ w: Int, _ h: Int, _ t: Double, _ sways: Double?) throws -> Picture {
         let k = max(Double(w) / Double(f.width), Double(h) / Double(f.height)) * (sways == nil ? 1 : 1.35)
         let full = try ctx.sourcePicture(f, width: Int((Double(f.width) * k).rounded(.up)), height: Int((Double(f.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil)
-        return part(ctx, of: full, w, h, sways.map { sin((t - $0) * 2.8) * 0.9 } ?? 0)
+        let room = 1 - Double(w) / Double(full.width), side = sways.map { sin((t - $0) * 2.8) * 0.9 } ?? 0
+        return part(ctx, of: full, w, h, around: Vec2(0.5 + side * room / 2, 0.5))
     }
 
-    /// The middle of a larger picture, or a part to the left (-1) or right (1) of it.
-    private func part(_ ctx: FrameContext, of full: Picture, _ w: Int, _ h: Int, _ side: Double) -> Picture {
-        var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080)
-        let ox = Float(full.width - w) / 2 / Float(full.width) * Float(1 + side), oy = Float(full.height - h) / 2 / Float(full.height)
-        var u = (SIMD4<Float>(ox, oy, Float(w) / Float(full.width), Float(h) / Float(full.height)), SIMD4<Float>(0, 0, 1, 1))
+    /// The part of a larger picture around a point (0…1), as far as there is something on all sides. Without one all of it, stretched.
+    private func part(_ ctx: FrameContext, of full: Picture, _ w: Int, _ h: Int, around p: Vec2?) -> Picture {
+        var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080), from = SIMD4<Float>(0, 0, 1, 1)
+        if let p {
+            let sx = Double(w) / Double(full.width), sy = Double(h) / Double(full.height)
+            from = SIMD4<Float>(Float((p.x - sx / 2).clamped(0, max(0, 1 - sx))), Float((p.y - sy / 2).clamped(0, max(0, 1 - sy))), Float(sx), Float(sy))
+        }
+        var u = (from, SIMD4<Float>(0, 0, 1, 1))
         ctx.draw(engine.gpu.pipeline("fs_copy"), into: out.tex.mtl) { e in
             e.setFragmentBytes(&u, length: 32, index: 0)
             e.setFragmentTexture(full.tex.mtl, index: 0)

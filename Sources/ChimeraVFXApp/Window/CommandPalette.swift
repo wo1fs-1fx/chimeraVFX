@@ -22,8 +22,12 @@ final class CommandList {
         var on = false
         /// What it takes to use it, when that isn't possible right now.
         var needs: String?
-        /// The system's own, like Close Window or Hide Others: hardly what somebody means here.
-        var system = false
+        /// The system's own, like Hide Others, or one of the values of a setting, like the blend mode Color: hardly what somebody means who types just that.
+        var aside = false
+        /// How far down it stands among its kind. In menus and in the library the usual things come first, so a shorter name says nothing there.
+        var place: Double?
+        /// What else it is called, and more words to find it by.
+        var names = "", tags = ""
         let run: @MainActor () -> Void
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
@@ -52,17 +56,17 @@ final class CommandList {
         let own = commands() + clips() + projects()
         let lib = model?.project == nil ? (entries: [], texts: []) : things()
         entries = own + lib.entries
-        texts = own.map { Matcher.Text($0.title, $0.detail) } + lib.texts
+        texts = own.map { Matcher.Text($0.title, "\($0.tags) \($0.detail)", names: $0.names) } + lib.texts
         query = ""
         search()
     }
 
     /// Reads the library and loads the symbols a little at a time while nothing else goes on, so that the first opening is as quick as the next ones.
     func prepare() async {
-        await Task.detached(priority: .userInitiated) { _ = LookStore.shared.all }.value
+        await Task.detached(priority: .userInitiated) { _ = LookStore.shared.all; _ = CommandWords.all }.value
         let made = read()
-        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map(Matcher.Text.init) }.value)
-        for s in Set(made.entries.map(\.symbol) + CommandList.symbols.values + ClipKind.allCases.map(Theme.symbol) + ["film.stack"]) {
+        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2) } }.value)
+        for s in Set(made.entries.map(\.symbol) + CommandList.symbols.values + CommandList.elements.values.map(\.symbol) + ClipKind.allCases.map(Theme.symbol) + ["film.stack"]) {
             try? await Task.sleep(for: .milliseconds(30))
             for c in [Theme.text2, Theme.accent] { _ = Ink.symbol(s, 12, c, .medium) }
         }
@@ -73,27 +77,33 @@ final class CommandList {
     /// Every menu command. (Effects, titles and the like come from the library, with their kind.)
     private func commands() -> [Entry] {
         var out: [Entry] = []
-        let none = model?.selection.isEmpty ?? true
+        let none = model?.selection.isEmpty ?? true, closed = model?.project == nil
         // By the item, or else by its menu.
         let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first",
                        "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Paste Effects and Motion": "Copy a clip first",
-                       "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet"]
+                       "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
+                       "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
+                       "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first",
+                       "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
+        let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
         let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
-        func walk(_ m: NSMenu, _ path: [String]) {
+        func walk(_ m: NSMenu, _ path: [String], but said: Set<String> = []) {
             for i in m.items where !i.isSeparatorItem && !i.isHidden && !i.isAlternate {
-                if let s = i.submenu { if !skip.contains(s.title), !(path == ["Animate"] && groups.contains(s.title)) { walk(s, path + [s.title]) }; continue }
-                guard let a = i.action else { continue }
-                var title = i.title, on = false, needs: String?
-                if let mine = i as? ActionItem {
-                    title = mine.words
-                    on = mine.isOn
-                    if !mine.ready { needs = missing[i.title] ?? missing[path[0]] ?? "Not possible right now" }
-                } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
-                guard title != "Command Palette…" else { continue }
+                // (Among all the curves are some that have a command of their own right above: Linear.)
+                if let s = i.submenu { if !skip.contains(s.title), !(path == ["Animate"] && groups.contains(s.title)) { walk(s, path + [s.title], but: s.title == "Curve" ? Set(m.items.map(\.title)) : []) }; continue }
+                // (The system lists the windows in the Window menu: there is one.)
+                guard let a = i.action, a != #selector(NSWindow.makeKeyAndOrderFront(_:)) else { continue }
+                // (The title in the menu changes: "Undo Split".)
+                let mine = i as? ActionItem, name = mine?.plain ?? i.title, element = path[0] == "Insert" ? CommandList.elements[name] : nil
+                var needs: String?
+                if let mine { if !mine.ready { needs = closed ? "Open a project first" : missing[name] ?? missing[path[path.count - 1]] ?? missing[path[0]] ?? "Not possible right now" } } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
+                // (The transition is in the library too, and that one is found by more words.)
+                guard name != "Command Palette…", name != "Cross Dissolve", !said.contains(name) else { continue }
                 let item = i
-                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs, system: !(i is ActionItem)) { [weak self] in
-                    if let needs { self?.model?.say(needs + ".") } else if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
+                out.append(Entry(id: "menu:" + (path + [name]).joined(separator: "/"), title: mine?.words ?? name, detail: path.joined(separator: " ▸ "), kind: "", symbol: element?.symbol ?? CommandList.symbols[path[0]] ?? "command",
+                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, names: CommandWords.of([name] + path), tags: (element?.tags ?? []).joined(separator: " ")) { [weak self] in
+                    if let needs { self?.model?.say(needs + ".") } else if let mine { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
         }
@@ -101,24 +111,30 @@ final class CommandList {
         return out + tools()
     }
 
-    /// The tools of the timeline and of the viewer have keys and buttons, but no menu.
+    /// The tools of the timeline and of the viewer, and the properties that show under a clip, have keys and buttons but no menu.
     private func tools() -> [Entry] {
         guard let m = model, m.project != nil else { return [] }
         func tool(_ name: String, _ place: String, _ key: String, _ symbol: String, _ on: Bool, _ run: @escaping (AppModel) -> Void) -> Entry {
-            Entry(id: "tool:\(name)", title: "\(name) Tool", detail: place, kind: "", symbol: symbol, keys: key.isEmpty ? [] : [key], on: on) { [weak m] in if let m { run(m) } }
+            Entry(id: "tool:\(name)", title: "\(name) Tool", detail: place, kind: "", symbol: symbol, keys: key.isEmpty ? [] : [key], on: on, place: 0, names: CommandWords.of(["\(name) Tool"])) { [weak m] in if let m { run(m) } }
+        }
+        let rows = [("position", "Position", "P"), ("scale", "Scale", "S"), ("rotation", "Rotation", "R"), ("opacity", "Opacity", "T"), ("anchor", "Anchor Point", ""), ("volume", "Volume", "")].map { id, name, key in
+            Entry(id: "property:\(id)", title: name, detail: "Keyframes", kind: "", symbol: "diamond", keys: key.isEmpty ? [] : [key], needs: m.clips.contains { $0.spec(id) != nil } ? nil : (id == "volume" ? "Select a clip with sound first" : "Select a clip first"), place: 0, names: CommandWords.of([name])) { [weak m] in if let m { Shortcuts.show(id, m) } }
         }
         let line: [(TimelineState.Tool, String, String)] = [(.select, "Select", "V"), (.blade, "Blade", "B"), (.slip, "Slip", "Y"), (.hand, "Pan", "H"), (.zoom, "Zoom", "Z")]
         let picture: [(ViewerState.Tool, String, String, String)] = [(.rectangle, "Rectangle", "Q", "rectangle"), (.ellipse, "Ellipse", "", "circle"), (.pen, "Pen", "W", "scribble.variable"), (.text, "Text", "", "character.cursor.ibeam"), (.crop, "Crop", "C", "crop")]
         return line.map { t, name, key in tool(name, "Timeline", key, t.symbol, m.timeline.tool == t && (t != .select || m.viewer.tool == .select)) { $0.timeline.tool = t; if t == .select { $0.viewer.tool = .select } } }
             + picture.map { t, name, key, symbol in tool(name, "On the Picture", key, symbol, m.viewer.tool == t) { $0.viewer.tool = t; $0.timeline.tool = .select } }
+            + rows
     }
+    /// By their names in the Insert menu: the library knows their symbols and what else they are called.
+    private static let elements = Dictionary(Catalog.elements.map { e in (ClipProps.shapes.first { $0.id == e.id }?.name ?? (e.id == "adjustment" ? "Adjustment Clip" : e.name), e) }, uniquingKeysWith: { a, _ in a })
     private static let symbols = ["chimeraVFX": "gearshape", "File": "doc", "Edit": "pencil", "Clip": "film", "Animate": "diamond", "Insert": "plus", "Mark": "bookmark", "View": "eye", "Window": "macwindow", "Help": "questionmark.circle"]
 
     /// Everything in the library, read anew when something in it has changed. (Looks made in other programs only show in how many there are.)
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
         if library.count != CommandList.count {
             let made = read()
-            library = (made.count, made.entries, made.words.map(Matcher.Text.init))
+            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2) })
         }
         return (library.entries, library.texts)
     }
@@ -127,23 +143,28 @@ final class CommandList {
         return EffectRegistry.shared.all.count + r.motions.count + r.titles.count + r.stacks.count + LookStore.shared.all.count
     }
 
-    private func read() -> (count: Int, entries: [Entry], words: [(String, String)]) {
-        var out: [Entry] = [], words: [(String, String)] = []
-        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = []) {
-            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol) { [weak model] in model?.use(item) })
-            words.append((title, ([kind, detail] + tags).joined(separator: " ")))
+    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String)]) {
+        var out: [Entry] = [], words: [(String, String, String)] = [], places: [String: Double] = [:]
+        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], in group: String? = nil, keys: [String] = []) {
+            let group = group ?? detail, place = places[kind + group, default: 0]
+            places[kind + group] = place + 0.25
+            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys, place: min(3, place)) { [weak model] in model?.use(item) })
+            words.append((title, ([kind, detail] + tags).joined(separator: " "), group))
         }
         let r = PresetRegistry.shared
-        for d in EffectRegistry.shared.all {
+        // (The effect behind the looks does nothing without one.)
+        for d in EffectRegistry.shared.all where d.id != ChimeraFX.effect {
             switch d.kind {
             case .filter, .audio: add(.effect(d.id, preset: nil), d.id, d.name, d.category.name, "Effect", d.category.symbol, d.tags)
-            case .transition: add(.transition(d.id, preset: nil), d.id, d.name, "", "Transition", d.category.symbol, d.tags)
-            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags)
+            case .transition:
+                let keys = d.id == "crossfade" ? Keycaps.of(MainMenu.item("Insert/Cross Dissolve")) : []
+                add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, in: d.category.name, keys: keys)
+            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags, in: d.category.name)
             }
         }
         for x in r.titles { add(.title(x.id), x.id, x.name, x.group.name, "Title", "textformat", x.tags) }
         // ("Blur In" needn't say that it is one of the ways in.)
-        for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags) }
+        for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags, in: x.group.name) }
         for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Stack", "square.stack.3d.down.right", x.tags) }
         for x in LookStore.shared.all { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
         return (out.count, out, words)
@@ -153,9 +174,10 @@ final class CommandList {
         guard let m = model, let p = m.project else { return [] }
         var out: [Entry] = []
         for c in p.comps {
-            let here = c.id == m.compID
+            // (With the project: what was used is remembered, and every project has a clip c1.)
+            let here = c.id == m.compID, at = "\(p.id)/\(c.id)"
             for k in c.clips {
-                out.append(Entry(id: "clip:\(c.id)/\(k.id)", title: k.name, detail: here ? TimeText.clock(k.start) : "\(TimeText.clock(k.start)) in “\(c.name)”", kind: "Clip", symbol: Theme.symbol(k.kind)) { [weak m] in
+                out.append(Entry(id: "clip:\(at)/\(k.id)", title: k.name, detail: here ? TimeText.clock(k.start) : "\(TimeText.clock(k.start)) in “\(c.name)”", kind: "Clip", symbol: Theme.symbol(k.kind)) { [weak m] in
                     guard let m else { return }
                     m.go(to: c.id)
                     m.select(k.id)
@@ -164,11 +186,15 @@ final class CommandList {
                 })
             }
             for x in c.markers where !x.name.isEmpty {
-                out.append(Entry(id: "marker:\(c.id)/\(x.id)", title: x.name, detail: TimeText.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
+                out.append(Entry(id: "marker:\(at)/\(x.id)", title: x.name, detail: TimeText.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
             }
-            if !here, c.id != p.main || !m.trail.isEmpty { out.append(Entry(id: "comp:\(c.id)", title: c.name, detail: "\(c.clips.count) clips", kind: "Composition", symbol: Theme.symbol(.comp)) { [weak m] in m?.go(to: c.id) }) }
+            if !here, c.id != p.main || !m.trail.isEmpty { out.append(Entry(id: "comp:\(at)", title: c.name, detail: "\(c.clips.count) clips", kind: "Composition", symbol: Theme.symbol(.comp)) { [weak m] in m?.go(to: c.id) }) }
         }
-        return out
+        // Files that aren't on the timeline. The others are found as clips.
+        let used = Set(p.comps.flatMap { $0.clips.compactMap(\.media) })
+        return out + p.media.filter { !used.contains($0.id) }.map { f in
+            Entry(id: "file:\(p.id)/\(f.id)", title: f.name, detail: "Not on the timeline", kind: "File", symbol: Theme.symbol(ClipKind(rawValue: f.kind.rawValue) ?? .video)) { [weak m] in m?.use(.media(f.id)) }
+        }
     }
 
     private func projects() -> [Entry] {
@@ -182,22 +208,34 @@ final class CommandList {
         picked = 0
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { hits = suggestions(); return }
+        var words = Matcher.words(q), found = ranked(words, Matcher.bytes(q))
+        // "add glow", "change the speed": what only says that something is to be done counts where it fits as well.
+        let thing = words.filter { !Matcher.filler.contains($0.typed) }
+        if !thing.isEmpty, thing.count < words.count {
+            let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32])))
+            if let a = fewer.first, a.score > (found.first?.score ?? 0) + 12 { words = thing; found = fewer }
+        }
+        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
+    }
+
+    private func ranked(_ words: [Matcher.Word], _ whole: [UInt8]) -> [(score: Double, i: Int)] {
         var found: [(score: Double, i: Int)] = []
-        let words = Matcher.words(q), chosen = !(model?.selection.isEmpty ?? true), used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let chosen = !(model?.selection.isEmpty ?? true), used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         for i in texts.indices {
             guard var s = Matcher.score(words, texts[i]) else { continue }
             // Used before: a little ahead of its neighbors.
             if let n = used[entries[i].id] { s += 14 - Double(n) * 0.5 }
             let e = entries[i]
-            if e.kind.isEmpty { s += e.system ? 0 : 3 }
+            if let place = e.place { s += Double(texts[i].title.count) * Matcher.length - place }
+            if e.aside { s -= 5 } else if e.kind.isEmpty { s += 6 }
+            if texts[i].isAll(whole) { s += e.aside ? 4 : (e.kind.isEmpty ? 10 : 8) }
             // What can't be done now comes after what can, unless that only fits by a word on the side.
             if e.needs != nil { s -= 40 }
-            // With something selected, what changes it is likelier than what adds something new.
-            if (chosen ? ["Effect", "Stack", "Motion", "Look"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
+            // With something selected, what changes it is likelier than what adds something new. (Not by the name of a look: "After the Rain" isn't rain.)
+            if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
             found.append((s, i))
         }
-        found.sort { $0.score > $1.score || ($0.score == $1.score && entries[$0.i].title.count < entries[$1.i].title.count) }
-        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
+        return found.sorted { $0.score > $1.score || ($0.score == $1.score && $0.i < $1.i) }
     }
 
     /// "1:20", "90f", "12.5 s": go there. In a short composition "3:15" means 3 seconds and 15 frames, as editors write it.
@@ -261,33 +299,70 @@ final class CommandList {
 enum Matcher {
     struct Text {
         let title: [UInt8]
+        /// Other names for it.
+        let names: [UInt8]
         let more: [UInt8]
+        /// The name of what it belongs to.
+        let group: [UInt8]
         /// Which letters occur at all: rules most names out at once.
         let letters: UInt64
-        init(_ t: String, _ m: String) { title = Matcher.bytes(t); more = Matcher.bytes(m); letters = Matcher.mask(title) | Matcher.mask(more) }
+        init(_ t: String, _ m: String, names n: String = "", group g: String = "") {
+            title = Matcher.bytes(t); names = n.isEmpty ? [] : Matcher.bytes(n); more = Matcher.bytes(m); group = g.isEmpty ? [] : Matcher.bytes(g)
+            letters = Matcher.mask(title) | Matcher.mask(names) | Matcher.mask(more)
+        }
+        /// It is called just that, but for the “…” of a command.
+        func isAll(_ q: [UInt8]) -> Bool { title.starts(with: q) && (title.count == q.count || title.count == q.count + 3 && title[q.count] == Matcher.sign) }
     }
 
     static func bytes(_ s: String) -> [UInt8] { Array(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).utf8) }
-    static func words(_ q: String) -> [[UInt8]] { bytes(q).split(separator: 32).map(Array.init) }
+    /// A word that was typed, and how else it may stand in a name: "transitions" finds a transition, "remapping" what is called "remap", "colour" a color.
+    struct Word {
+        let typed: String, all: [UInt8], other: [UInt8]?
+        init(_ s: String) { typed = s; all = Array(s.utf8); other = SearchWords.other(s).map { Array($0.utf8) } }
+    }
+    static func words(_ q: String) -> [Word] {
+        let all = bytes(q).split(separator: 32).map { String(decoding: $0, as: UTF8.self) }, some = all.filter { $0 != "and" }
+        // ("Black & White" is meant by "black and white".)
+        return (some.isEmpty ? all : some).map(Word.init)
+    }
+    static let filler: Set<String> = ["a", "an", "the", "my", "this", "it", "to", "of", "in", "on", "for", "with", "add", "apply", "put", "insert", "use", "make", "do", "set", "change", "adjust", "create", "new", "get", "go", "show", "open", "turn", "off", "toggle", "enable", "disable", "clip", "video", "audio", "sound"]
 
     private static func mask(_ b: [UInt8]) -> UInt64 { b.reduce(0) { $0 | bit($1) } }
     private static func bit(_ b: UInt8) -> UInt64 { b >= 97 && b <= 122 ? 1 << UInt64(b - 97) : (b >= 48 && b <= 57 ? 1 << UInt64(b - 48 + 26) : 0) }
-    private static func isWord(_ b: UInt8) -> Bool { b >= 97 && b <= 122 || b >= 48 && b <= 57 || b > 127 }
+    private static func isWord(_ b: UInt8) -> Bool { b >= 97 && b <= 122 || b >= 48 && b <= 57 || b > 127 && b != sign }
+    /// What “…”, “–” and quotation marks begin with, and no letter does.
+    private static let sign: UInt8 = 0xE2
 
-    /// How well every word fits; nil when one doesn't. Names count more than what is known besides.
-    static func score(_ q: [[UInt8]], _ t: Text) -> Double? {
+    /// How well every word fits; nil when one doesn't.
+    static func score(_ q: [Word], _ t: Text) -> Double? {
         var sum = 0.0
         for w in q {
-            let need = mask(w)
-            guard need & t.letters == need else { return nil }
-            if let s = fit(w, t.title) { sum += s } else if let s = fit(w, t.more, loose: false) { sum += s * 0.45 } else { return nil }
+            let typed = fit(w.all, t), other = w.other.flatMap { fit($0, t, loose: false) }.map { $0 - 6 }
+            guard let s = typed.map({ max($0, other ?? 0) }) ?? other else { return nil }
+            sum += s
         }
-        // Of two that fit alike, the shorter name is the better guess.
-        return sum / Double(max(1, q.count)) - Double(t.title.count) * 0.12
+        return sum / Double(max(1, q.count)) - Double(t.title.count) * length
+    }
+    /// Of two that fit alike, the shorter name is the better guess: what each letter costs.
+    static let length = 0.12
+
+    /// The name counts most, and another name as much once it is typed in full: until then nobody would know why it is found.
+    /// What is known besides counts less, but a whole word there says more than a few letters somewhere in a name.
+    private static func fit(_ q: [UInt8], _ t: Text, loose: Bool = true) -> Double? {
+        let need = mask(q)
+        guard need & t.letters == need else { return nil }
+        var best = fit(q, t.title, loose: loose, isName: true)?.score
+        // (What also belongs to a group called like that is the most typical: Film Grain is one of Retro & Film.)
+        if let best, best > 60 { return best + (fit(q, t.group, loose: false) == nil ? 0 : 3) }
+        // (The first of them is worth 109, like a name that begins with the word, and each further one 6 less.)
+        if let f = fit(q, t.names, loose: false) { best = max(best ?? 0, f.whole ? 2 * f.score - 109 : f.score * 0.45) }
+        if let f = fit(q, t.more, loose: false) { best = max(best ?? 0, (f.score + (f.whole ? 18 : 0)) * 0.45) }
+        return best
     }
 
     /// The start of a word is best, then the first letters of several words, then a part of a word, then letters in the right order.
-    private static func fit(_ q: [UInt8], _ t: [UInt8], loose: Bool = true) -> Double? {
+    /// Words further back count a little less, but the last one of a name is as good as the first: a Gaussian Blur is a blur.
+    private static func fit(_ q: [UInt8], _ t: [UInt8], loose: Bool, isName: Bool = false) -> (score: Double, whole: Bool)? {
         guard !q.isEmpty, q.count <= t.count else { return nil }
         var best: Double?, word = 0
         for i in 0...(t.count - q.count) {
@@ -297,13 +372,18 @@ enum Matcher {
             var k = 1
             while k < q.count, t[i + k] == q[k] { k += 1 }
             guard k == q.count else { continue }
-            let whole = i + k == t.count || !isWord(t[i + k])
-            if start { return 100 - Double(word) * 3 + (whole ? 12 : 0) }
+            if start {
+                let end = t[(i + k)...].firstIndex { !isWord($0) } ?? t.count
+                // (Several of them are the same thing.)
+                let whole = end == i + k || end == i + k + 1 && t[i + k] == 115
+                if isName, !t[end...].contains(where: isWord) { word = 1 }
+                return (100 - Double(word) * 3 + (whole ? 12 : 0), whole)
+            }
             best = 52
         }
         // (Of what is known besides the name only the starts of words count: "ease" isn't about creased paper.)
         guard loose else { return nil }
-        return best ?? letters(q, t)?.score
+        return (best ?? letters(q, t)?.score).map { ($0, false) }
     }
 
     /// Letters in the right order, preferably at the starts of words: "gbl" finds Gaussian Blur.
@@ -332,7 +412,7 @@ enum Matcher {
     }
 
     /// The letters of a name that were matched, for lighting them up.
-    static func marks(_ q: [[UInt8]], _ title: String) -> [Int] {
+    static func marks(_ q: [Word], _ title: String) -> [Int] {
         var t = bytes(title), letter = Array(t.indices)
         if t.count != title.count {
             // Letters of several bytes, like “…”: the letter each byte belongs to.
@@ -340,11 +420,13 @@ enum Matcher {
             t = parts.flatMap { $0 }
             letter = parts.indices.flatMap { i in parts[i].map { _ in i } }
         }
-        var out: Set<Int> = []
-        for w in q where w.count <= t.count {
-            let places = (0...(t.count - w.count)).filter { i in t[i..<(i + w.count)].elementsEqual(w) }
-            if let i = places.first(where: { $0 == 0 || !isWord(t[$0 - 1]) }) ?? places.first { out.formUnion(i..<(i + w.count)) } else if let l = letters(w, t) { out.formUnion(l.at) }
+        func place(_ w: [UInt8]) -> Range<Int>? {
+            guard !w.isEmpty, w.count <= t.count else { return nil }
+            let all = (0...(t.count - w.count)).filter { i in t[i..<(i + w.count)].elementsEqual(w) }
+            return (all.first { $0 == 0 || !isWord(t[$0 - 1]) } ?? all.first).map { $0..<($0 + w.count) }
         }
+        var out: Set<Int> = []
+        for w in q { if let r = place(w.all) { out.formUnion(r) } else if let l = letters(w.all, t) { out.formUnion(l.at) } else if let r = w.other.flatMap(place) { out.formUnion(r) } }
         return Set(out.map { letter[$0] }).sorted()
     }
 }
@@ -404,7 +486,8 @@ private struct PaletteList: View {
         static let row: CGFloat = 36, edge: CGFloat = 6
         private static let fade: CGFloat = 26
         private let palette: CommandList
-        private var round = -1, picked = -1
+        /// What it shows, kept apart from the palette: a view that reads a model while it draws is drawn twice for every change on newer systems.
+        private var hits: [CommandList.Hit] = [], round = -1, picked = -1
         /// How far it is scrolled down.
         private var offset: CGFloat = 0
         private var pressed: Int?
@@ -418,7 +501,7 @@ private struct PaletteList: View {
         override var isFlipped: Bool { true }
 
         func show() {
-            if palette.round != round { round = palette.round; offset = 0; titles = [:]; pressed = nil }
+            if palette.round != round { round = palette.round; hits = palette.hits; offset = 0; titles = [:]; pressed = nil }
             // What is picked shows with a bit of its neighbor, clear of where the list fades out.
             if palette.picked != picked {
                 picked = palette.picked
@@ -428,7 +511,7 @@ private struct PaletteList: View {
             changed()
         }
         private func changed() { offset = Ink.snap(max(0, min(most, offset))); parts = []; needsDisplay = true }
-        private var most: CGFloat { max(0, CGFloat(palette.hits.count) * Board.row + 2 * Board.edge - bounds.height) }
+        private var most: CGFloat { max(0, CGFloat(hits.count) * Board.row + 2 * Board.edge - bounds.height) }
         private func place(_ i: Int) -> CGRect { CGRect(x: Board.edge, y: Board.edge + CGFloat(i) * Board.row - offset, width: bounds.width - 2 * Board.edge, height: Board.row) }
 
         override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); changed() }
@@ -437,12 +520,12 @@ private struct PaletteList: View {
 
         override func draw(_ dirty: NSRect) {
             guard let c = NSGraphicsContext.current?.cgContext else { return }
-            for i in palette.hits.indices where place(i).intersects(bounds) { draw(palette.hits[i], i, place(i), c) }
+            for i in hits.indices where place(i).intersects(bounds) { draw(hits[i], i, place(i), c) }
             if offset < most - 1 { NSGradient(starting: Theme.panel.faded(0), ending: Theme.panel)?.draw(in: CGRect(x: 0, y: bounds.height - Board.fade, width: bounds.width, height: Board.fade), angle: 90) }
         }
 
         private func draw(_ h: CommandList.Hit, _ i: Int, _ r: CGRect, _ c: CGContext) {
-            let e = h.entry, on = i == palette.picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
+            let e = h.entry, on = i == picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
             let base = Ink.snap(r.midY + (Board.plain.ascender + Board.plain.descender) / 2)
             if on {
                 (able ? Theme.wash : Theme.hover.faded(0.5)).setFill()
@@ -500,7 +583,7 @@ private struct PaletteList: View {
 
         private func row(_ e: NSEvent) -> Int? {
             let p = convert(e.locationInWindow, from: nil), i = Int(((p.y + offset - Board.edge) / Board.row).rounded(.down))
-            return bounds.contains(p) && palette.hits.indices.contains(i) ? i : nil
+            return bounds.contains(p) && hits.indices.contains(i) ? i : nil
         }
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -519,16 +602,16 @@ private struct PaletteList: View {
             var press: () -> Void = {}
             override func accessibilityPerformPress() -> Bool { press(); return true }
         }
-        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
+        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind == e.detail ? "" : e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
 
         override func accessibilityChildren() -> [Any]? {
             if parts.isEmpty {
-                parts = palette.hits.indices.map { i in
+                parts = hits.indices.map { i in
                     let p = Part(), r = place(i)
                     p.setAccessibilityRole(.button)
-                    p.setAccessibilityLabel(Board.spoken(palette.hits[i].entry))
-                    p.setAccessibilitySelected(i == palette.picked)
-                    p.setAccessibilityEnabled(palette.hits[i].entry.needs == nil)
+                    p.setAccessibilityLabel(Board.spoken(hits[i].entry))
+                    p.setAccessibilitySelected(i == picked)
+                    p.setAccessibilityEnabled(hits[i].entry.needs == nil)
                     p.setAccessibilityParent(self)
                     // (Counted from the bottom, whatever the view does.)
                     p.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))

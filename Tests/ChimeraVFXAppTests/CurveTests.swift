@@ -40,7 +40,7 @@ import VFXCore
         /// What shows over the whole clip.
         var shown: [Double] { (0...120).map { m.value(ref, at: Double($0) / 20).components?.reduce(0) { $0 * 3 + $1 } ?? 0 } }
 
-        private func send(_ kind: NSEvent.EventType, _ p: CGPoint, _ f: NSEvent.ModifierFlags, _ clicks: Int) throws {
+        func send(_ kind: NSEvent.EventType, _ p: CGPoint, _ f: NSEvent.ModifierFlags = [], _ clicks: Int = 1) throws {
             let e = try #require(NSEvent.mouseEvent(with: kind, location: graph.convert(p, to: nil), modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
             switch kind {
             case .leftMouseDown: graph.mouseDown(with: e)
@@ -177,6 +177,36 @@ import VFXCore
         #expect(d.prop.keys.map(\.t) == [0, 2, 5] && d.m.keys.count == 3)
     }
 
+    /// An agent at work while something is dragged: what it does elsewhere slips in, and what it does to the same curve ends the drag. Both stay.
+    @Test func agentsDuringADrag() throws {
+        let d = try Desk(CurveTests.hill, eases: ["easyEase", "easyEase"])
+        defer { d.close() }
+        func add(_ id: String, _ t: Double, _ v: Double) { d.m.meanwhile(who: "Robot") { p in p.edit("main") { c in _ = c.clips[0].props[id, default: Prop(0)].setKey(t, .number(v), path: false) }; return ((), "Add Keyframe") } }
+        for handle in [false, true] {
+            let was = d.prop
+            if handle { try d.click(d.spot(1)) }
+            let a = handle ? try d.knob(1, into: false) : d.spot(1)
+            try d.drag(a, by: 20, 30, letGo: false)
+            add("rotation", 1, handle ? 20 : 10)
+            try d.send(.leftMouseDragged, CGPoint(x: a.x + 40, y: a.y + 40))
+            #expect(d.m.comp.clips[0].props["rotation"]?.keys.count == 1 && d.graph.gesture != nil)
+            let before = d.prop
+            #expect(before != was)
+            add("opacity", handle ? 4.5 : 4, 60)
+            try d.send(.leftMouseDragged, CGPoint(x: a.x + 60, y: a.y + 60))
+            try d.send(.leftMouseDragged, CGPoint(x: a.x + 80, y: a.y + 60))
+            #expect(d.prop.keys.count == before.keys.count + 1 && d.prop.keys[1] == before.keys[1] && d.graph.gesture == nil)
+            #expect(d.m.keys.allSatisfy { k in d.prop.keys.contains { $0.t == k.t } })
+            try d.send(.leftMouseUp, CGPoint(x: a.x + 80, y: a.y + 60))
+            // The next drag is a new one.
+            let now = d.spot(0)
+            try d.drag(now, by: 0, -20)
+            #expect(d.prop.keys[0].v != before.keys[0].v)
+            d.m.undo()
+            #expect(d.prop.keys[0].v == before.keys[0].v && d.prop.keys.count == before.keys.count + 1)
+        }
+    }
+
     /// Nobody changes what is locked, and it says why.
     @Test func locked() throws {
         let d = try Desk(CurveTests.hill, locked: true)
@@ -205,6 +235,26 @@ import VFXCore
         q.m.setEase(try #require(Easing.named("whip")), q.state.moves)
         let at = q.prop.keyed(at: 0.5, path: false).point
         #expect(abs(at.x - 25) < 0.01 && at.y < 5)
+    }
+
+    /// An ease is tried out in the viewer from the start of its move, over and over. The project doesn't hear of it.
+    @Test func tryingOut() throws {
+        let d = try Desk(CurveTests.hill)
+        defer { d.close() }
+        d.m.player.seek(0.5)
+        d.state.pick([KeyRef(d.ref, 2): [0], KeyRef(d.ref, 5): [0]])
+        let was = d.m.revision, p = d.m.player
+        for e in ["whip", "bounce"] {
+            d.state.tryOut(try #require(Easing.named(e)))
+            #expect(p.trying && p.peeking == 3 && d.state.trying?.id == e)
+        }
+        #expect(p.time == 0.5 && d.m.revision == was && d.m.done.isEmpty)
+        d.state.tryOut(nil)
+        #expect(!p.trying && p.peeking == nil && d.state.trying == nil)
+        // Nothing is selected, and the playhead stands before the first move: there is nothing to try it on.
+        d.m.keys = []
+        d.state.tryOut(try #require(Easing.named("whip")))
+        #expect(!p.trying && p.peeking == nil)
     }
 
     /// VoiceOver finds the curves with their keyframes, and can work with them.

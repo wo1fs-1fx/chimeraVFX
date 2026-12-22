@@ -9,7 +9,7 @@ struct TopLeft: View {
         HStack(spacing: 4) {
             // (The toolbar complains about items without a size.)
             Color.clear.frame(width: 1, height: 24)
-            if model.project != nil {
+            if model.gist.id != nil {
                 IconButton("square.grid.2x2", "All projects (⌘O)") { model.close() }
                 IconButton("sidebar.left", "Library (⌥⌘1)", on: model.panels.showLibrary) { model.panels.showLibrary.toggle() }
                 Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
@@ -95,19 +95,20 @@ struct TopTitle: View {
     let model: AppModel
 
     var body: some View {
-        if let p = model.project {
+        let g = model.gist
+        if g.id != nil {
             HStack(spacing: 0) {
                 if let why = model.saveProblem {
                     LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
                     Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityHidden(!model.unsaved)
                 }
-                ProjectName(model: model, name: p.name)
-                ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
+                ProjectName(model: model, name: g.name)
+                ForEach(Array(g.path.enumerated()), id: \.offset) { i, name in
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)
-                    Crumb(name: p.comp(id)?.name ?? id, here: i == model.trail.count - 1) { model.leave(to: i + 1) }
+                    Crumb(name: name, here: i == g.path.count - 1) { model.leave(to: i + 1) }
                 }
-                FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
+                FormatNote(text: "\(g.width) × \(g.height)  ·  \(g.rate.name) fps") { model.showFormat() }.padding(.leading, 9)
             }
             .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
         } else { Color.clear.frame(width: 1, height: 24) }
@@ -119,18 +120,12 @@ private struct ProjectName: View {
     let model: AppModel
     let name: String
     @State private var over = false
-    @State private var text = ""
-    @FocusState private var typing: Bool
 
     var body: some View {
-        let inside = !model.trail.isEmpty
+        let inside = !model.gist.path.isEmpty
         if model.panels.renaming {
-            TextField("", text: $text).textFieldStyle(.plain).font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
-                .frame(width: 230).padding(.horizontal, 7).frame(height: 24).well(true, radius: 6)
-                .onAppear { text = name; DispatchQueue.main.async { typing = true } }
-                .onSubmit { model.renameProject(text) }
-                .onExitCommand { model.panels.renaming = false }
-                .onChange(of: typing) { if !typing, model.panels.renaming { model.renameProject(text) } }
+            NameLine(name, Theme.font(13, 640)) { new in if let new { model.renameProject(new) } else { model.panels.renaming = false } }
+                .frame(width: 230).padding(.horizontal, 5).frame(height: 24).well(true, radius: 6)
         } else {
             HStack(spacing: 0) {
                 Button { if inside { model.leave(to: 0) } else { model.panels.renaming = true } } label: {
@@ -160,6 +155,18 @@ private struct ProjectName: View {
     }
 }
 
+/// A name while it is typed. Whatever ends typing, except for Escape, takes it over at once: closing the project or quitting doesn't lose it.
+struct NameLine: View {
+    private let font: NSFont
+    private let done: (String?) -> Void
+    @State private var text: String
+    init(_ name: String, _ font: NSFont, done: @escaping (String?) -> Void) { self.font = font; self.done = done; _text = State(initialValue: name) }
+
+    var body: some View {
+        TypeLine(text: $text, font: font, align: .left) { how in done(how == .escape ? nil : text) }.fixedSize(horizontal: false, vertical: true).accessibilityLabel("Name")
+    }
+}
+
 private struct Crumb: View {
     let name: String
     let here: Bool
@@ -172,14 +179,14 @@ private struct Crumb: View {
 }
 
 private struct FormatNote: View {
-    let comp: Comp
+    let text: String
     let action: () -> Void
     @State private var over = false
     var body: some View {
         Button(action: action) {
-            Text(verbatim: "\(comp.width) × \(comp.height)  ·  \(comp.rate.name) fps").font(Theme.digits(11).ui).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).fixedSize().frame(height: 24).contentShape(Rectangle())
+            Text(verbatim: text).font(Theme.digits(11).ui).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).fixedSize().frame(height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background")
+        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background (⌘J)")
     }
 }
 
@@ -191,7 +198,7 @@ struct TopRight: View {
         let panels = model.panels, dim = panels.dimmed
         HStack(spacing: 8) {
             Color.clear.frame(width: 1, height: 24)
-            if model.project != nil {
+            if model.gist.id != nil {
                 // (The tour points at it.)
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
                 IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
@@ -241,8 +248,8 @@ private struct ExportButton: View {
                 }
                 .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”").accessibilityLabel("Exporting “\(j.name)”, \(Int(j.progress * 100)) percent")
             } else {
-                TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.comp.clips.isEmpty)
-                    .help(model.comp.clips.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
+                TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.gist.isEmpty)
+                    .help(model.gist.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
             }
         }
         .frame(width: 84, height: 24).background(Anchor("exports"))
@@ -318,6 +325,7 @@ extension AppModel {
     func travel(_ steps: Int) {
         guard steps != 0 else { return }
         for _ in 0..<abs(steps) { if steps > 0 { undo() } else { redo() } }
-        say(done.last.map { "Back to “\($0.name)”" } ?? "Back to how it was opened")
+        // (What agents did is a sentence, often with names in quotes.)
+        say(done.last.map { let n = $0.name.gist.typeset; return n.contains("“") ? "Now at: \(n)" : "Now at “\(n)”" } ?? "Back to how it was opened")
     }
 }

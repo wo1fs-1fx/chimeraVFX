@@ -10,7 +10,7 @@ Everything a person can do here, an agent can do through commands (`docs/AGENTS.
 Sources/ChimeraVFXApp/
   Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
-  Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar
+  Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar, Overlay (what lies over the window), CommandPalette, ShortcutSheet, Toasts
   Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
   Debug/      Driver: works the app from a script, for tests
 ```
@@ -23,12 +23,22 @@ Sources/ChimeraVFXApp/
 - Every change is an undo step: `edit`, `editComp`, `editClip`. **A drag, a slider, a scrub is one step**: use the same `gesture`
   name for all its changes and call `endGesture()` at mouse-up. `drag(name, gesture)` always starts from the project as it was when
   the gesture began: work out the result from there, never from the last mouse move. Escape during a drag calls `cancelGesture()`.
+- What nobody's hand did (a file is ready, an agent is at work) goes through `meanwhile`: during a drag it slips in before it, as a step of
+  its own, and the drag goes on. Its closure runs twice then. Where that can't be, the drag is over and `drag` returns nil until the mouse is up.
+- What comes back later from another thread first checks that the same project is still open (`project?.id`): ids count from 1 in each,
+  so in the next one they are other things. What takes the open project away runs in `whenSaved { … }`: it asks when something can't be saved.
+- Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
+- A command belongs in `MainMenu`: from there it is in the command palette (⌘K) as well, and with a key in the shortcut sheet (⌘/). What it
+  is called in After Effects, Final Cut Pro or Premiere goes into `CommandWords`, so that people find it by the word they know.
 - A setting is named by a `PropRef(clip, id, owner)`; its `ParamSpec` (name, kind, range, slider range, unit, help, options, group,
   `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
   are `KeyRef(prop, t)`, `t` in seconds of the clip.
+- Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
+  `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `timeline.curves` holds the properties the curve editor
+  shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
 - Times are seconds (Double). Snap to frames with `comp.snapToFrame`. The playhead is `player.time`; while playing it changes with every
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a

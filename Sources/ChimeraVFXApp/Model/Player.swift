@@ -50,7 +50,11 @@ final class Player {
         screen = Screen(engine: RenderEngine(media: media, sound: mixer, subjects: subjects))
         sound = SoundPlayer(mixer: mixer)
         sound.volume = loudness
-        screen.onProblems = { [weak self] p in if self?.model?.problems != p { self?.model?.problems = p } }
+        screen.onReport = { [weak self] problems, notes in
+            guard let m = self?.model else { return }
+            if m.problems != problems { m.problems = problems }
+            if m.notes != notes { m.notes = notes }
+        }
         screen.onEnd = { [weak self] in self?.reachedEnd() }
         let gate = gate
         screen.onTick = { [weak self] t in
@@ -201,8 +205,11 @@ final class Player {
         guard change != nil || trial != nil else { return }
         trial = change
         trials += 1
+        if trying != (change != nil) { trying = change != nil }
         refresh()
     }
+    /// True while the viewer shows something that isn't in the project. Handles would stand where things are without it.
+    private(set) var trying = false
     @ObservationIgnored private var trial: ((inout Comp) -> Void)?
     @ObservationIgnored private var trials = 0
 

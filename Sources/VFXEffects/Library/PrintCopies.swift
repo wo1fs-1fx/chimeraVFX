@@ -4,15 +4,15 @@ extension PrintEffects {
     static let photocopy = EffectDef(
         "photocopy", "Photocopy", .print,
         about: "A copy of a copy of a copy: harsh black toner that breaks up into grain, hollow blacks, streaks from a dirty drum and a sheet that never lies straight.",
-        tags: ["xerox", "copier", "toner", "zine", "punk", "flyer", "black and white", "stop motion", "copy machine", "photocopier", "flyers", "gig flyer", "grunge", "high contrast"],
+        tags: ["xerox", "copier", "toner", "zine", "punk", "flyer", "black and white", "stop motion", "copy machine", "photocopier", "flyers", "gig flyer", "grunge", "high contrast", "photocopied"],
         params: [
             .integer("copies", "Generations", 3, 1...12, "How often the copy was copied again; each time it gets harsher and drifts"),
             .percent("contrast", "Contrast", 60, 0...100, "How hard gray turns into black or white"),
             .percent("grain", "Grain", 55, 0...100, "How coarsely gray breaks up"),
-            .percent("hollow", "Hollow blacks", 45, 0...100, "Large black areas come out thin and blotchy in the middle"),
+            .percent("hollow", "Hollow Blacks", 45, 0...100, "Large black areas come out thin and blotchy in the middle"),
             .percent("dirt", "Dirt", 45, 0...100, "Specks, pinholes and streaks along the page"),
             .angle("skew", "Skew", 0.7, "How crooked the sheet lay", -30...30),
-            .number("rate", "New copies", 6, 0...30, .fps, "How often a second a fresh copy is made; 0 holds one", slider: 0...15),
+            .number("rate", "New Copies", 6, 0...30, .fps, "How often a second the picture is copied anew; 0 copies every frame onto the same sheet", slider: 0...15),
             .color("ink", "Toner", "#141417"),
             .color("paper", "Paper", "#F3F1EA"),
         ],
@@ -23,10 +23,10 @@ extension PrintEffects {
             EffectPreset("Lost Generation", ["copies": 12, "contrast": 75, "hollow": 80, "dirt": 80, "rate": 3]),
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("original"), .run("copy", times: { Int($0["copies"]) }), .blur(scale: 0.25) { _ in 34 }, .run("sheet")],
-        animated: true, still: { $0["rate"] == 0 },
+        memory: .held { $0["rate"] }, animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.paper + """
 
-        static float copyNumber(FX fx, P p) { return p.rate < 0.01 ? 0.0 : floor(fx.time * p.rate + 0.001); }
+        static float copyNumber(FX fx, P p) { return p.rate < 0.01 ? 0.0 : floor(fx.time * p.rate + 0.01); }
 
         // The picture on the glass: gray, lying a little crooked. Past its edge is the lid.
         float4 original(FX fx, P p) {
@@ -97,12 +97,13 @@ extension PrintEffects {
         about: "The picture after a trip through a phone line: coarse black dots on shiny thermal paper, torn and repeated lines, and the sender's line on top.",
         tags: ["office", "thermal", "document", "1-bit", "message", "transmission", "fax machine", "paper", "1980s", "scan", "phone line", "office machine"],
         params: [
-            .percent("noise", "Line trouble", 35, 0...100, "Rows that tear, smear, repeat or drop out"),
-            .px("size", "Dot size", 2.6, 1...20, "Rows are almost twice as high as the dots are wide", slider: 1...10),
+            .percent("noise", "Line Trouble", 35, 0...100, "Rows that tear, smear, repeat or drop out"),
+            .px("size", "Dot Size", 2.6, 1...20, "Rows are almost twice as high as the dots are wide", slider: 1...10),
             .percent("contrast", "Contrast", 45, 0...100, "Harder or softer before the dots are made"),
-            .percent("fade", "Faded paper", 30, 0...100, "Thermal print pales and the paper turns brown"),
+            .percent("fade", "Faded Paper", 30, 0...100, "Thermal print pales and the paper turns brown"),
             .percent("received", "Received", 100, 0...100, "How much of the page has arrived; keyframe it to print the picture line by line"),
-            .text("header", "Top line", "FROM: 555 0134     TO: 555 0199     PAGE 01/01", "What the sending machine prints along the top; empty for none"),
+            .number("rate", "New Pages", 8, 0...30, .fps, "How often a second another page comes out; 0 sends every frame of the video", slider: 0...15),
+            .text("header", "Top Line", "FROM: 555 0134     TO: 555 0199     PAGE 01/01", "What the sending machine prints along the top; empty for none"),
             .seed(),
         ],
         presets: [
@@ -115,22 +116,25 @@ extension PrintEffects {
         // The sender's line, and a black block in the corner that tells the shader there is one.
         assets: [.blueNoise, .lines { p, _ in p.text("header").isEmpty ? [] : [
             .init(p.text("header"), at: Vec2(50, 0.8), anchor: Vec2(0.5, 0), size: 26, font: "Menlo", weight: 700),
-            .init("█", at: Vec2(0, 0), size: 40, color: .black, font: "Menlo")] }], still: { _ in true },
+            .init("█", at: Vec2(0, 0), size: 40, color: .black, font: "Menlo")] }],
+        memory: .held { $0["rate"] }, animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + PrintMetal.paper + """
 
         static Cells faxGrid(FX fx, P p) { return cellGrid(fx, p.size * float2(1.0, 1.7), 2.0); }
+        // Another one for every page.
+        static float pageSeed(FX fx, P p) { return float(p.seed) + 3.7 * fmod(floor(fx.time * p.rate + 0.01), 997.0); }
         // Three random numbers for what goes wrong in a row, and which row of the page it is.
-        static float4 trouble(P p, Cells g, int2 t, float seed) {
+        static float4 trouble(FX fx, P p, Cells g, int2 t, float seed) {
           int2 rows = exactly(t.y + g.first.y, g.size.y, p.size * 1.7); float row = float(rows.x);
-          return float4(rows.x > rows.y ? float3(1.0) : hash32(float2(row, float(p.seed) + seed)), row);
+          return float4(rows.x > rows.y ? float3(1.0) : hash32(float2(row, pageSeed(fx, p) + seed)), row);
         }
 
         // One texel for each dot: how light the picture is there.
         float4 scan(FX fx, P p) {
           Cells g = faxGrid(fx, p); int2 t = texelOf(fx, 0.5); if (!isCell(g, t)) return 0.0;
           // Trouble comes in bursts: a row is pushed along, or the one above is printed again.
-          float4 h = trouble(p, g, t, 7.0); int2 from_ = t;
-          float burst = smoothstep(0.62 - 0.35 * p.noise, 0.9 - 0.3 * p.noise, vnoise(float2(h.w * 0.045, float(p.seed) * 3.1)));
+          float4 h = trouble(fx, p, g, t, 7.0); int2 from_ = t;
+          float burst = smoothstep(0.62 - 0.35 * p.noise, 0.9 - 0.3 * p.noise, vnoise(float2(h.w * 0.045, pageSeed(fx, p) * 3.1)));
           if (h.x < p.noise * 0.55 * burst) from_.y -= int(1.0 + h.y * 5.0);
           if (h.z < p.noise * 0.35 * burst) from_.x += int((h.y - 0.5) * 90.0 * p.size / g.size.x);
           float2 uv = cellMiddle(fx, g, from_); float4 c = cellColor(fx, g, clamp(from_, 0, g.count - 1));
@@ -153,7 +157,7 @@ extension PrintEffects {
             float2 fine = max(1.0, round(g.size.x * 0.5)); dark = step(0.45, fx.aux(1, (floor(fx.pos / fine) + 0.5) * fine / fx.size).r);
           }
           // Lost rows: some stay white, some smear to the right from where the line broke.
-          float4 h = trouble(p, g, t, 91.0); float x = cellMiddle(fx, g, t).x;
+          float4 h = trouble(fx, p, g, t, 91.0); float x = cellMiddle(fx, g, t).x;
           if (h.x < p.noise * 0.30 * burst && x > h.y)
             dark = h.z < 0.5 ? 0.0 : step(0.45, hash12(float2(floor(x * fx.size.x / p.size / (3.0 + 40.0 * h.z)), h.w)));
           // The print head heats round dots that run into each other a little.
@@ -175,11 +179,12 @@ extension PrintEffects {
         tags: ["thermal", "ticket", "label", "till", "dither", "1-bit", "shop", "receipts", "cash register", "shopping", "thermal printer", "printer", "bill"],
         params: [
             .percent("heat", "Darkness", 80, 0...100, "How hot the print head is"),
-            .px("size", "Dot size", 3.5, 1...30, "Large dots look like a cheap label printer", slider: 1...12),
-            .percent("fade", "Faded band", 45, 0...100, "A stretch where the print goes pale"),
-            .percent("worn", "Worn head", 40, 0...100, "White lines where dots are dead, and uneven rows"),
+            .px("size", "Dot Size", 3.5, 1...30, "Large dots look like a cheap label printer", slider: 1...12),
+            .percent("fade", "Faded Band", 45, 0...100, "A stretch where the print goes pale"),
+            .percent("worn", "Worn Head", 40, 0...100, "White lines where dots are dead, and uneven rows"),
             .percent("creases", "Creases", 35, 0...100, "Pressed-in folds and scuffs from a pocket"),
-            .color("ink", "Print color", "#23233A"),
+            .number("rate", "New Prints", 8, 0...30, .fps, "How often a second the picture is printed anew; 0 prints every frame of the video", slider: 0...15),
+            .color("ink", "Print Color", "#23233A"),
             .color("paper", "Paper", "#F6F5F0"),
             .seed(),
         ],
@@ -190,7 +195,7 @@ extension PrintEffects {
             EffectPreset("Shipping Label", ["size": 6, "fade": 0, "worn": 70, "creases": 20, "ink": "#121214"]),
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("shrink", scale: 0.5), .run("dots", scale: 0.5, times: { _ in 64 }), .run("roll")],
-        assets: [.blueNoise],
+        assets: [.blueNoise], memory: .held { $0["rate"] }, animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + PrintMetal.paper + """
 
         float4 shrink(FX fx, P p) {
@@ -207,7 +212,7 @@ extension PrintEffects {
           float x = v + arriving(fx, t, start, true).x, i = step(0.5 + (noise - 0.5) * 0.12, x); return float4(float3(x - i), i);
         }
         float4 roll(FX fx, P p) {
-          Cells g = cellGrid(fx, p.size, 2.0); int2 t = cellAt(fx, g); float2 q = fx.pos / fx.px; float seed = float(p.seed) * 7.3;
+          Cells g = cellGrid(fx, p.size, 2.0); int2 t = cellAt(fx, g); float2 q = fx.pos / fx.px; float seed = float(p.seed) * 7.3, print = fmod(floor(fx.time * p.rate + 0.01), 997.0);
           // Heat spreads: each dot is round and touches its neighbors.
           float dark = 0.0, spread = 0.0; float2 in = fx.pos / g.size - float2(t + g.first);
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
@@ -218,9 +223,9 @@ extension PrintEffects {
           int2 cols = exactly(t.x + g.first.x, g.size.x, p.size); float dead = 0.0, row = float(exactly(t.y + g.first.y, g.size.y, p.size).x);
           for (int i = cols.x; i <= cols.y; i++) dead = max(dead, step(1.0 - p.worn * 0.05, hash12(float2(float(i), seed))));
           float head = 1.0 - 0.9 * dead - 0.35 * p.worn * smoothstep(0.55, 0.9, vnoise(float2(float(cols.x) * 0.07, seed)));
-          float feed = 1.0 - p.worn * 0.35 * smoothstep(0.5, 0.95, vnoise(float2(row * 0.33, seed + 4.0)))
-              - 0.7 * p.worn * step(0.985, hash12(float2(row, seed + 9.0)));
-          float across = fx.uv.y + 0.07 * (vnoise(float2(fx.uv.x * 4.0, seed)) - 0.5), place = 0.30 + 0.45 * hash11(seed + 2.0),
+          float feed = 1.0 - p.worn * 0.35 * smoothstep(0.5, 0.95, vnoise(float2(row * 0.33, seed + 4.0 + 5.3 * print)))
+              - 0.7 * p.worn * step(0.985, hash12(float2(row, seed + 9.0 + print)));
+          float across = fx.uv.y + 0.07 * (vnoise(float2(fx.uv.x * 4.0, seed)) - 0.5), place = 0.50 + 0.25 * sin(0.45 * print + TAU * hash11(seed + 2.0)),
               pale = p.fade * exp(-pow((across - place) / 0.17, 2.0));
           pale = max(pale, p.fade * 0.75 * smoothstep(0.62, 0.8, fbm(q * 0.006 + seed, 3)));
           // A slip that was folded into a pocket: long creases with light on one side and shade on the other,

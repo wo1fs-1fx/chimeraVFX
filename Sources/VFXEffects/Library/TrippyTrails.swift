@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let videoFeedback = EffectDef(
         "videoFeedback", "Video Feedback", .trippy,
         about: "A camera pointed at its own screen: the picture holds itself again and again in turning, color-shifting tunnels and streaming trails.",
-        tags: ["loop", "recursive", "tunnel", "screen", "camera", "trail", "droste", "hall of mirrors", "analog"],
+        tags: ["infinity mirror", "hall of mirrors", "loop", "recursive", "trippy", "tunnel", "screen", "camera", "trail", "droste", "analog"],
         params: [
             .number("length", "Length", 2.5, 0.05...4, .seconds, "How long the copies live", slider: 0.1...4),
             .choice("live", "Live Picture", "front", [("front", "In Front of a Screen"), ("screen", "Around a Screen"), ("lights", "Its Bright Parts"), ("darks", "Its Dark Parts"), ("window", "In a Window")], "How the picture is fed into the loop"),
@@ -55,7 +55,7 @@ extension TrippyEffects {
     static let rainbowTrails = EffectDef(
         "rainbowTrails", "Rainbow Trails", .trippy,
         about: "Bright or moving things pull trails of light behind them that run through all colors of the rainbow.",
-        tags: ["tracer", "light painting", "comet", "motion", "ghost", "extrude", "retro", "seventies", "70s"],
+        tags: ["tracer", "light trails", "light painting", "trippy", "comet", "motion", "ghost", "extrude", "retro", "seventies", "70s"],
         params: [
             .number("length", "Length", 1.2, 0.05...4, .seconds, "How long the trails are", slider: 0.1...3),
             .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")], "What leaves a trail behind"),
@@ -122,8 +122,11 @@ extension TrippyEffects {
           for (int i = 0; i < 6 && (p.source == 0 || fx.margin); i++) {
             float back = (float(i) + 0.5) / 6.0, f = hides(fx, p, fx.uv - v * back, false) - back / life; if (f > fresh) { fresh = f; since = back; }
           }
-          // Light that something moving leaves behind.
-          if (p.source == 1) { float3 gone = fx.before(fx.uv).rgb - now.rgb; fresh = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); since = 0.0; }
+          // Light that something moving leaves behind: from a few pixels together, or every grain would do, and a small picture has none.
+          if (p.source == 1) {
+            float3 gone = 0.0; for (int i = 0; i < 4; i++) { float2 at = fx.uv + (float2(float(i % 2), float(i / 2)) - 0.5) * 4.0 * fx.unit(); gone += (fx.before(at).rgb - fx.src(at).rgb) * 0.25; }
+            fresh = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); since = 0.0;
+          }
           // The stronger trail wins; where two are about as strong, they melt into each other.
           color = mix(color, turn(float2(1.0, 0.0), TAU * (p.cycle * fx.time + age * since)), smoothstep(-0.15, 0.15, fresh - x) * smoothstep(0.0, 0.15, fresh)); x = max(x, fresh);
           float3 r = WHITE + (1.0 - WHITE) * wheelColor(color);
@@ -152,7 +155,7 @@ extension TrippyEffects {
             EffectPreset("Falling In", ["echoes": 7, "speed": 2, "reach": -70, "color": "#FFB000", "hue": -20]), EffectPreset("Only Light", ["dark": 100, "detail": 65, "width": 4, "color": "#22E0FF", "hue": 25]),
         ],
         passes: [.run("first", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * $0["detail"] * 0.0014 }, .run("second", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * $0["detail"] * 0.0014 },
-                 .run("lines"), .blur(scale: 0.25) { $0["width"] * 5 }, .run("effect")],
+                 .run("strong", scale: 0.01), .run("lines"), .blur(scale: 0.25) { $0["width"] * 5 }, .run("effect")],
         // Every outline is a snapshot from the moment it left.
         memory: .frames { p, _, t in let v = max(0.05, p["speed"]), k = (t * v).rounded(.down); return (0..<Int(p["echoes"])).map { (k - Double($0)) / v - t } }, animated: true, margin: { max(0, $0["reach"]) * 4 + 80 },
         shader: kit + """
@@ -162,21 +165,35 @@ extension TrippyEffects {
         float4 second(FX fx, P p) { return float4(gray(fx, 4), gray(fx, 5), gray(fx, 6), gray(fx, 7)); }
         static float at(FX fx, int i, float2 uv) { return i < 4 ? fx.pass(1, uv)[i] : fx.pass(3, uv)[i - 4]; }
         static float2 slope(FX fx, int i, float2 uv, float2 e) { return float2(at(fx, i, uv + float2(e.x, 0)) - at(fx, i, uv - float2(e.x, 0)), at(fx, i, uv + float2(0, e.y)) - at(fx, i, uv - float2(0, e.y))); }
+        // How far apart to look for a slope, in pixels. Small pictures can't look as closely as they should, and find less.
+        static float close_(FX fx, P p) { return (9.6 - p.detail * p.detail * 8.4) * fx.px; }
+        static float wide(FX fx, P p) { return max(close_(fx, p), 2.2); }
+        // How steep the steeper slopes of a picture are: for the first four moments in the left half, for the others in the right one.
+        float4 strong(FX fx, P p) {
+          float2 e = wide(fx, p) / fx.size; texture2d<float> four = fx.passT[fx.uv.x < 0.5 ? 1 : 3]; float4 sum = 0.0;
+          for (int k = 0; k < 240; k++) {
+            float2 uv = (float2(k % 20, k / 20) + 0.5) / float2(20.0, 12.0); float4 x = fx.tap(four, uv + float2(e.x, 0)) - fx.tap(four, uv - float2(e.x, 0)), y = fx.tap(four, uv + float2(0, e.y)) - fx.tap(four, uv - float2(0, e.y));
+            float4 v = x * x + y * y; sum += v * v;
+          }
+          return pow(sum / 240.0, 0.25);
+        }
         float4 lines(FX fx, P p) {
-          float t = fract(fx.time * p.speed), born = floor(fx.time * p.speed), low = mix(0.14, 0.025, p.detail), near = (16.0 - p.detail * p.detail * 14.0) * 0.6 * fx.px, w = max(near, 2.2), even = pow(near / w, 0.33); float2 q = fx.centered(p.center), e = w / fx.size; float4 sum = float4(0.0);
+          float t = fract(fx.time * p.speed), born = floor(fx.time * p.speed), w = wide(fx, p), least = mix(0.14, 0.025, p.detail) * pow(close_(fx, p) / w, 0.22); float2 q = fx.centered(p.center), e = w / fx.size; float4 sum = float4(0.0);
           for (int i = 0; i < p.echoes; i++) {
             float age = (float(i) + t) / float(p.echoes), grow = max(1.0 + p.reach * age, 0.03); float2 uv = fx.uncentered(q / grow, p.center);
+            // A foggy landscape gets outlines, too, and stripes don't fill everything.
+            float low = least * clamp(fx.pass(4, float2(i < 4 ? 0.25 : 0.75, 0.5))[i % 4] / 0.068, 0.3, 1.7);
             // An outline runs where the slope is steepest: how far away that is comes from the slopes on both sides.
-            float2 g = slope(fx, i, uv, e) * even; float s = length(g); if (s < low * 0.5 || (!fx.margin && fx.inside(uv) < 0.5)) continue;
-            float2 n = g / s * e; float a = length(slope(fx, i, uv - n, e)) * even, b = length(slope(fx, i, uv + n, e)) * even, curve = min(a + b - 2.0 * s, -1e-4), off = 0.5 * (a - b) / curve;
+            float2 g = slope(fx, i, uv, e); float s = length(g); if (s < low * 0.5 || (!fx.margin && fx.inside(uv) < 0.5)) continue;
+            float2 n = g / s * e; float a = length(slope(fx, i, uv - n, e)), b = length(slope(fx, i, uv + n, e)), curve = min(a + b - 2.0 * s, -1e-4), off = 0.5 * (a - b) / curve;
             float d = abs(off) * w * grow - p.width * 0.5, line = edge(d) * smoothstep(low, low * 1.5, s - 0.25 * (a - b) * off) * smoothstep(0.0, 0.10, age) * (1.0 - age * age);
             float3 c = mix(hueShift(p.color.rgb, p.hue * (float(i) - born)), float3(1.0), 0.65 * smoothstep(-0.12, -0.4, d / p.width));
-            sum = max(sum, float4(c, 1.0) * line);
+            sum += (1.0 - sum) * float4(c, 1.0) * line;
           }
           return sum;
         }
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(), l = fx.pass(4, fx.uv), g = fx.prev() * 3.2; g /= 1.0 + 0.7 * max3(g.r, g.g, g.b);
+          float4 c = fx.src(), l = fx.pass(5, fx.uv), g = fx.prev() * 3.2; g /= 1.0 + 0.7 * max3(g.r, g.g, g.b);
           return float4(blendScreen(min(c.rgb * (1.0 - p.dark), 1.0), blendScreen(l.rgb, min(g.rgb, 1.0))), max(c.a, min(l.a + g.a, 1.0)));
         }
         """)

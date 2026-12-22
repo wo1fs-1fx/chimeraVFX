@@ -145,7 +145,7 @@ enum Catalog {
         case .effects:
             let list = all.filter { ($0.kind == .filter || $0.kind == .audio) && $0.id != ChimeraFX.effect }
             return [mine("My Effects") { $0.kind == .filter ? .effect($0.id, preset: nil) : nil },
-                    shelf("stacks", "Looks & Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
+                    shelf("stacks", "Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
@@ -194,15 +194,17 @@ enum Catalog {
     ]
 
     private struct Group { let id, name, symbol: String; let ids: [String] }
+    /// What nearly every film needs comes first, whatever it is made of.
     private static let transitions: [Group] = [
-        Group(id: "dissolves", name: "Dissolves", symbol: "circle.lefthalf.striped.horizontal", ids: ["crossfade", "dipToColor", "additiveDissolve", "lumaDissolve", "blurDissolve"]),
-        Group(id: "wipes", name: "Wipes", symbol: "rectangle.lefthalf.inset.filled.arrow.left", ids: ["wipe", "clockWipe", "iris", "barnDoors", "blinds", "checkerWipe"]),
-        Group(id: "moves", name: "Moves", symbol: "arrow.left.arrow.right", ids: ["slide", "push", "split", "zoomThrough", "crossZoom", "whipPan", "spin", "stretchPan"]),
-        Group(id: "space", name: "3D", symbol: "cube", ids: ["cube", "flip", "doors", "pageCurl", "fold", "swing", "glassShatter", "boxes", "mosaicFlip"]),
-        Group(id: "light", name: "Light", symbol: "sun.max", ids: ["flashCut", "filmBurnCut", "lightLeakCut", "lensFlareCut"]),
-        Group(id: "paper", name: "Paper & Ink", symbol: "doc.plaintext", ids: ["inkBleed", "paintSwipe", "burnThrough", "tornReveal", "halftoneCut", "ditherCut"]),
-        Group(id: "warps", name: "Warps", symbol: "tornado", ids: ["morphFlow", "ripplePool", "swirl", "kaleidoCut", "warpSpeed", "heatWave", "beatPunch"]),
-        Group(id: "screens", name: "Screens & Glitch", symbol: "tv", ids: ["pixelMelt", "glitchCut", "rgbSwipe", "tapeRoll", "tubeOff", "staticBurst", "filmRoll"]),
+        Group(id: "basics", name: "Basics", symbol: "rectangle.on.rectangle", ids: ["crossfade", "dipToColor", "slide", "push", "whipPan", "zoomThrough", "blurDissolve", "flashCut", "lightLeakCut", "glitchCut"]),
+        Group(id: "dissolves", name: "Dissolves", symbol: "circle.lefthalf.striped.horizontal", ids: ["additiveDissolve", "lumaDissolve", "ditherCut", "pixelMelt"]),
+        Group(id: "wipes", name: "Wipes", symbol: "rectangle.lefthalf.inset.filled.arrow.left", ids: ["wipe", "barnDoors", "iris", "clockWipe", "blinds", "checkerWipe", "rgbSwipe", "colorLayers"]),
+        Group(id: "moves", name: "Moves", symbol: "arrow.left.arrow.right", ids: ["beatPunch", "crossZoom", "spin", "split", "stretchPan", "stripSlide"]),
+        Group(id: "space", name: "3D", symbol: "cube", ids: ["cube", "flip", "doors", "swing", "fold", "pageCurl", "boxes", "mosaicFlip", "glassShatter"]),
+        Group(id: "light", name: "Light & Camera", symbol: "camera.aperture", ids: ["lensFlareCut", "filmBurnCut", "cameraShutter", "flickerCut", "filmRoll"]),
+        Group(id: "paper", name: "Paper & Ink", symbol: "doc.plaintext", ids: ["inkBleed", "paintSwipe", "burnThrough", "tornReveal", "halftoneCut"]),
+        Group(id: "warps", name: "Warps", symbol: "tornado", ids: ["morphFlow", "ripplePool", "swirl", "kaleidoCut", "heatWave", "warpSpeed"]),
+        Group(id: "screens", name: "Old Screens", symbol: "tv", ids: ["tapeRoll", "tubeOff", "staticBurst"]),
         Group(id: "y2k", name: EffectCategory.y2k.name, symbol: EffectCategory.y2k.symbol, ids: ["starWipe", "heartWipe", "chromeSweep", "bubblePop", "slideshowSpin", "windowOpen", "matrixDissolve"]),
     ]
 

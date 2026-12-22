@@ -20,6 +20,17 @@ public enum TextDrawing {
         return "The font “\(v.text("font"))” is not on this Mac, so \(TextFonts.bundled) stands in. Install it or choose another font."
     }
 
+    /// Whether the typing cursor is lit: always while letters come and go, otherwise it blinks from the moment they stopped.
+    static func showsCursor(_ clip: Clip, _ e: Evaluator, at t: Double) -> Bool {
+        let ids = ["reveal", "conceal"], frame = e.comp.frame
+        func state(_ t: Double) -> [Double] { ids.map { e.value(clip, $0, at: t).number } }
+        var since = 0.0
+        for id in ids { for k in clip.props[id]?.keys ?? [] where k.t <= t + Double.sameTime { since = max(since, k.t) } }
+        let now = state(t)
+        if state(max(since, t - frame)) != now || state(t + frame) != now { return true }
+        return max(0, t - since).truncatingRemainder(dividingBy: 1.06) < 0.53
+    }
+
     // MARK: Editing
 
     /// A letter and where it is: usually one character, more where they are drawn as one sign (emoji, ligatures).
@@ -93,14 +104,14 @@ public enum TextDrawing {
         // Colors and the outline.
         var look = InkColors()
         let hollow = v.bool("strokeOnly"), color = v.color("color"), edge = v.color("strokeColor")
-        if !hollow { look.fill(color, v.color("fill2"), angle: v.within("fillAngle", -36_000, 36_000, 90), across: t.extent, density: density) }
+        look.fill(color, v.color("fill2"), angle: v.within("fillAngle", -36_000, 36_000, 90), across: t.extent, density: density)
         look.ramp.w = Float(color.a.clamped(0, 1))
         look.line = InkColors.color(edge)
         look.box = InkColors.color(v.color("boxColor"))
-        var outline = edge.a > 0.001 ? v.within("strokeWidth", 0, 2000, 0) : 0
+        var outline = hollow || edge.a > 0.001 ? v.within("strokeWidth", 0, 2000, 0) : 0
         // Hollow letters without a thickness would be invisible.
         if hollow { outline = max(outline, 1, t.style.size * 0.012) }
-        look.frame.w = outline > 0 ? 1 : 0
+        look.frame.w = hollow ? 2 : outline > 0 ? 1 : 0
 
         // The letters, in one piece at rest.
         let by = v.text("animBy"), still = motion.isResting
@@ -117,8 +128,8 @@ public enum TextDrawing {
             }
             let slides = still ? [] : motion.slides(t, pieces, states)
             for (i, a) in set.atoms.enumerated() { add(i, still ? .init() : motion.motion(states[a.piece], pivot: pieces[a.piece].pivot, slide: slides[a.first], density: density)) }
-            if !t.cursor.isEmpty {
-                let home = TextDrawing.cursor(t), now = still ? home : TextDrawing.cursor(t, pieces, states, back: motion.order == "backward")
+            if !t.cursor.isEmpty, !v.bool("cursorOff") {
+                let home = TextDrawing.cursor(t), now = still ? home : TextDrawing.cursor(t, pieces, states, back: motion.order == "backward" && !motion.leaves)
                 add(set.atoms.count, .init(by: Vec2((now.x - home.x) * density.x, (now.y - home.y) * density.y)))
             }
             groups.append(g)
@@ -237,7 +248,7 @@ public enum TextDrawing {
         return Vec2(Double(c.minX) - (t.lines.last?.rtl == true ? t.cursorWidth : 0), t.lines.last?.baseline ?? 0)
     }
 
-    /// Where it stands while letters come and go: behind the newest one, or before it when the text is written backward.
+    /// Where it stands while letters come and go: behind the last one there is, or before the first when the text is written backward.
     private static func cursor(_ t: TextLayout, _ pieces: [TextMotion.Piece], _ states: [TextMotion.State], back: Bool) -> Vec2 {
         let shown = pieces.indices.filter { states[$0].show >= 0.5 }
         guard let k = back ? shown.first : shown.last else {

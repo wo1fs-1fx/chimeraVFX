@@ -104,8 +104,13 @@ final class ExportForm {
     private(set) var locked = false
     /// What one should know before.
     private(set) var hints: [Hint] = []
-    struct Hint: Hashable { let text: String; /// Something may be wrong, not just different.
-        var warns = false }
+    struct Hint: Hashable {
+        let text: String
+        /// Something may be wrong, not just different.
+        var warns = false
+        /// Where the part has to end to put it right.
+        var end: Double?
+    }
     /// The file that is already there under this name.
     private(set) var taken: String?
     private let missing: [MediaItem]
@@ -197,6 +202,11 @@ final class ExportForm {
             plan = p
             bytes = Exporter.estimate(project, comp: comp.id, s)
             hints = p.notes.map { Hint(text: $0) }
+            // (Of a project without any picture that isn't news.)
+            if p.empty > 0, p.empty < p.seconds - comp.frame / 2 {
+                let plain = max(comp.background.r, comp.background.g, comp.background.b) < 0.02 ? "black" : "the plain background"
+                hints.insert(Hint(text: "The last \(shortText(p.empty)) are \(p.audio ? "only sound over \(plain)" : plain).", warns: true, end: p.start + p.seconds - p.empty), at: 0)
+            }
             if s.format == .gif, p.seconds > 15 { hints.append(Hint(text: "GIFs of more than 15 seconds get very large, and many apps won’t play them.", warns: true)) }
             if !s.format.hasPicture, !audible { trouble = "There is nothing to hear on the timeline." }
         } catch { plan = nil; bytes = 0; trouble = error.localizedDescription }
@@ -227,6 +237,9 @@ final class ExportForm {
         var n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !ending.isEmpty, n.lowercased().hasSuffix(ending) { n = String(n.dropLast(ending.count)) }
         for bad in ["/", ":", "\\"] { n = n.replacingOccurrences(of: bad, with: "-") }
+        // What begins with a dot is hidden in the Finder, and more than 255 bytes don't fit into a name (accents are counted by themselves).
+        n = String(n.drop { $0 == "." }.prefix(240))
+        while n.decomposedStringWithCanonicalMapping.utf8.count > 240 { n.removeLast() }
         return n
     }
 
@@ -242,7 +255,7 @@ final class ExportForm {
         taken = nil
         locked = FileManager.default.fileExists(atPath: folder.path) && !FileManager.default.isWritableFile(atPath: folder.path)
         guard !clean.isEmpty else { return }
-        let f = file, free = queue.freeName(f)
+        let f = file, free = Exporter.freeName(f)
         if f != replace, f != free { taken = free.lastPathComponent }
     }
 
@@ -272,7 +285,7 @@ final class ExportForm {
     /// Hands the export to the queue.
     func start(_ m: AppModel) {
         guard canExport else { return }
-        queue.add(project, comp: comp.id, settings, to: file == replace ? file : queue.freeName(file))
+        queue.add(project, comp: comp.id, settings, to: file == replace ? file : Exporter.freeName(file))
         m.panels.showExport = false
         m.panels.over = .exports
     }

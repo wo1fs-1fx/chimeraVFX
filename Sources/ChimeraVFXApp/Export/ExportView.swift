@@ -172,7 +172,12 @@ private struct ExportStage: View {
             // What stops it comes first; there is room for two.
             let stops = [form.trouble, form.locked ? "Nothing can be saved in “\(form.folder.lastPathComponent)”. Choose another folder." : nil].compactMap { $0 }
             ForEach(stops, id: \.self) { note($0, "xmark.octagon.fill", Theme.bad) }
-            ForEach(form.hints.prefix(2 - stops.count), id: \.self) { h in note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3) }
+            ForEach(form.hints.prefix(2 - stops.count), id: \.self) { h in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3)
+                    if let e = h.end { LinkButton("End with the Picture", size: 11.5) { form.range = (form.range?.lowerBound ?? 0)...e } }
+                }
+            }
         }
     }
     private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {

@@ -1,8 +1,8 @@
 import VFXCore
 
 enum FrameEffects {
-    static let all: [EffectDef] = [dropShadow, longShadow, outline, roundCorners, border, neonFrame, vignette, cinemaBars, gridRepeat, splitMirror,
-                                    PaperEffects.instantPhoto, filmStrip, PaperEffects.tornPaper, PaperEffects.tapedPhoto, viewfinder, floorReflection, PaperEffects.page] + FrameObjects.all
+    static let all: [EffectDef] = [vignette, cinemaBars, dropShadow, outline, roundCorners, border, PaperEffects.instantPhoto, filmStrip, neonFrame, splitMirror,
+                                    PaperEffects.tapedPhoto, PaperEffects.tornPaper, gridRepeat, viewfinder, PaperEffects.page] + FrameObjects.all + [floorReflection, longShadow]
 
     /// Metal that the frames share: distances to cards and what they cover. Everything is in render pixels.
     static let frames = """
@@ -276,7 +276,7 @@ enum FrameEffects {
             .number("speed", "Speed", 0.35, -10...10, .times, "Rounds per second", slider: -2...2),
             .integer("lights", "Lights", 2, 1...12, "How many race after each other"),
             .percent("tail", "Tail", 80, 1...100, "How long each light trails; at 100 the ring is closed"),
-            .px("width", "Line Width", 7, 1...200, "How thick the glowing line is", slider: 1...40),
+            .px("width", "Line Width", 9, 1...200, "How thick the glowing line is", slider: 1...40),
             .px("inset", "Inset", 54, -1000...2000, "How far inside the picture's edge it runs; below 0 around titles and smaller clips", slider: -60...200),
             .px("radius", "Rounding", 46, 0...2000, "How round its corners are", slider: 0...300),
         ],
@@ -289,7 +289,7 @@ enum FrameEffects {
         // The lit line, then its glow near and far. A real blur, so the light also spreads past its own ends.
         passes: [.run("tube", scale: 0.5), .blur(scale: 0.25) { 14 + $0["width"] * 1.5 + $0["glow"] * 0.2 }, .blur(scale: 0.125, input: 0) { 90 + $0["glow"] * 1.6 }, .run("effect")],
         animated: true,
-        margin: { max(-$0["inset"], 0) + 100 + $0["glow"] * 1.6 },
+        margin: { max(-$0["inset"], 0) + 100 + $0["glow"] * 1.6 }, poster: 0.6,
         shader: frames + """
         // Color and strength of the light at a place on the line, and how far (in reference pixels) the line's middle is.
         static float4 light(FX fx, P p, thread float& d) {

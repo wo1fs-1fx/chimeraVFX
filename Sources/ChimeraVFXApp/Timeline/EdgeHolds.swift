@@ -47,7 +47,7 @@ final class TrimHold: Hold {
         let along = Set(ripples ? base.clips.filter { $0.start >= k.end - e }.map(\.id) : [])
         snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: along.union(others).union([id])))
         if ripples, atStart {
-            for x in base.clips where x.start >= k.start - e && x.id != id && !others.contains(x.id) { waiting[x.id] = LaneScene.Place(start: x.start, top: scene.layout.top(x.lane)) }
+            for x in base.clips where x.start >= k.start - e && x.id != id && !others.contains(x.id) { waiting[x.id] = scene.place(x.lane, x.start) }
         }
         scene.frozen = true
     }
@@ -75,7 +75,7 @@ final class TrimHold: Hold {
         let edge = atStart ? clip.start : clip.end, d = to - edge
         if ripples, atStart {
             scene.held = waiting
-            for i in all { if let x = base.clip(i) { scene.held[i] = LaneScene.Place(start: x.start + d, top: scene.layout.top(x.lane)) } }
+            for i in all { if let x = base.clip(i) { scene.held[i] = scene.place(x.lane, x.start + d) } }
         }
         pane.sync()
         pane.lanes.needsDisplay = true
@@ -137,7 +137,7 @@ final class SlipHold: Hold {
     override func begin() {
         super.begin()
         guard let k = base.clip(id) else { return }
-        all = base.clips.filter { ($0.id == id || ($0.link != nil && $0.link == k.link)) && $0.kind.hasSourceTime && ($0.props["timeRemap"]?.keys.isEmpty ?? true) }
+        all = base.clips.filter { ($0.id == id || ($0.link != nil && $0.link == k.link && !pane.lanes.isLocked($0))) && $0.kind.hasSourceTime && ($0.props["timeRemap"]?.keys.isEmpty ?? true) }
         NSCursor.closedHand.set()
         if all.isEmpty { model.say(k.kind.hasSourceTime ? "This clip's time is keyframed: move its time remap keyframes instead." : "Only video, sound and compositions can be slipped.") }
     }
@@ -234,9 +234,7 @@ final class TransitionHold: Hold {
             }
         }
         pane.sync()
-        var parts = [TagLayer.Part(text: base.clock(long)), .init(text: base.change(long - (w.end - w.start)), color: Theme.text2)]
-        if let now = pane.lanes.window(ref), scene.missing(now) > 1e-3 { parts.append(.init(text: "Not enough spare frames", color: Theme.warn, small: true)) }
-        tag(parts, p)
+        tag([TagLayer.Part(text: base.clock(long)), .init(text: base.change(long - (w.end - w.start)), color: Theme.text2)], p)
     }
 
     override func click(_ p: Pointer) { model.select(transition: ref) }

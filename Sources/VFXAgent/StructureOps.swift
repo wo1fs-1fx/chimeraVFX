@@ -25,6 +25,7 @@ extension Op {
             Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
             Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
+        matchLoudness,
         Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement", [
             Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
@@ -153,6 +154,9 @@ enum Structure {
         return Captions(words: words, line: tall ? 22 : 38, longest: tall ? 4 : 6).cues
     }
 
+    /// Where plain captions are: at the bottom, in upright videos above the buttons of the apps.
+    static func place(_ frame: Vec2) -> Vec2 { Vec2(0, (frame.y * (frame.y > frame.x ? 0.2 : 0.39)).rounded()) }
+
     static func captions(_ call: Call) throws -> CommandResult {
         // A file is read before the change; nothing slow happens inside.
         let before = try call.finder(try call.project()), words = try call.integer("words", 1...50), style = try call.text("style"), replace = try call.flag("replace") ?? false
@@ -186,13 +190,14 @@ enum Structure {
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = 1
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }
-            var ids: [ID] = []
+            var ids: [ID] = [], each: [[ID]] = []
             for t in list {
                 let start = c.snapToFrame(t.start), d = max(c.frame, c.snapToFrame(t.end) - start)
                 if let title {
                     let made = try Adding.build(title, [t.text], start: start, duration: d, color: nil, lane: lane, c.id, in: &p)
                     for id in made { Edits.change(id, c.id, in: &p) { $0.notes = note } }
                     ids += made
+                    each.append(made)
                     continue
                 }
                 var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(t.text), lane: lane, start: start, duration: d)
@@ -200,15 +205,17 @@ enum Structure {
                 k.props["text"] = Prop(.text(t.text))
                 k.props["size"] = Prop(.number((tall ? 66 : 50) * unit))
                 k.props["wrap"] = Prop(.number((c.size.x * (tall ? 0.84 : 0.72)).rounded()))
-                k.props["position"] = Prop(.point(Vec2(0, (c.size.y * (tall ? 0.2 : 0.39)).rounded())))
+                k.props["position"] = Prop(.point(place(c.size)))
                 k.props["boxColor"] = Prop(.color(RGBA(0, 0, 0, 0.7)))
                 k.props["boxPadding"] = Prop(.number((14 * unit).rounded()))
                 k.props["boxRound"] = Prop(.number((10 * unit).rounded()))
                 k.props["boxPerLine"] = Prop(.bool(true))
                 p.edit(c.id) { $0.clips.append(k) }
                 ids.append(k.id)
+                each.append([k.id])
             }
             if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
+            if !more.contains(where: { ["position", "pos", "xy", "location", "place", "x", "y"].contains(Easing.key($0.name)) }) { Titles.dodge(captions: each, c.id, call, in: &p) }
             return ((ids, c.id, p, gone), "Add \(Read.count(list.count, "caption"))")
         }
         let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0

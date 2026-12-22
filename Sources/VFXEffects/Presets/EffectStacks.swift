@@ -27,8 +27,8 @@ enum EffectStacks {
         ]),
 
         // Clubs and trips
-        EffectStack("warehouseParty", "Warehouse Party", about: "Dark, sweaty and saturated: lights leave trails and the edges fringe.", tags: ["rave", "club", "techno", "party", "trails", "night"], [
-            ("colorAdjust", ["exposure": -0.7, "contrast": 32, "blacks": -20, "saturation": 40]), ("trails", ["length": 0.8, "blend": "lighten", "hue": 40]), ("rgbSplit", ["amount": 14, "mode": "center"]), ("glow", ["amount": 60, "radius": 70, "threshold": 74]), ("filmGrain", ["amount": 30]),
+        EffectStack("warehouseParty", "Warehouse Party", about: "Acid green light, violet dark, and everything that moves leaves a trail.", tags: ["rave", "club", "techno", "party", "trails", "night", "acid", "neon"], [
+            ("colorAdjust", ["exposure": -0.5, "contrast": 34, "blacks": -18]), ("splitTone", ["amount": 80, "highlights": "#B4FF2E", "shadows": "#4A0FD0"]), ("trails", ["length": 0.9, "blend": "lighten", "hue": 60]), ("rgbSplit", ["amount": 16, "mode": "center"]), ("glow", ["amount": 80, "radius": 80, "threshold": 68]),
         ]),
         EffectStack("lightShow1967", "Light Show 1967", about: "Colored oil under a projector, on film with a warm lamp. Turn it up for the solo.", tags: ["psychedelic", "60s", "liquid", "concert", "trippy"], [
             ("liquidLight", ["amount": 70]), ("filmGrain", ["amount": 40]), ("vignette", ["amount": 60]),

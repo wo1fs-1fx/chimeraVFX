@@ -47,6 +47,8 @@ final class TimelineState {
     var top = 0.0
     /// The size of the visible part, set by the timeline.
     var width = 1000.0
+    /// How long the composition is, set by the timeline.
+    var length = 0.0
     /// Clips whose keyframe rows are showing.
     var opened: Set<ID> = []
     /// Only these properties in the rows (after pressing P, S, R, T), or all animated ones.
@@ -57,6 +59,9 @@ final class TimelineState {
     /// Set to type another name for a clip on the timeline.
     var renaming: ID?
 
+    /// From a whole day at a glance to single frames far apart.
+    static let zooms = 0.01...6000.0
+
     func x(_ t: Double) -> Double { (t - left) * perSecond }
     func time(_ x: Double) -> Double { left + x / perSecond }
     /// As far to the left as it goes: a little before the start, so that the first clip and the playhead on it are free of the edge.
@@ -65,19 +70,22 @@ final class TimelineState {
     func zoom(by k: Double, at x: Double) { zoom(to: perSecond * k, at: x) }
     func zoom(to p: Double, at x: Double) {
         let t = time(x)
-        perSecond = p.clamped(0.5, 6000)
+        perSecond = p.clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
         left = max(leftmost, t - x / perSecond)
     }
     /// Shows a span of time, with a little air around it.
     func fit(_ a: Double, _ b: Double) {
         let len = max(0.1, b - a)
-        perSecond = (max(100, width - 48) / len).clamped(0.5, 6000)
+        perSecond = (max(100, width - 48) / len).clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
         left = max(leftmost, a - 24 / perSecond)
     }
-    /// Scrolls just enough to show a time.
+    /// Shows a time: scrolls just enough for one nearby, and brings one from far away to the middle. No empty space shows after the end
+    /// while something is hidden at the left.
     func reveal(_ t: Double, margin: Double = 40) {
-        let x = x(t)
-        if x < margin { left = max(leftmost, t - margin / perSecond) } else if x > width - margin { left = max(leftmost, t - (width - margin) / perSecond) }
+        let x = x(t), far = abs(x - width / 2) > width * 1.5
+        guard x < margin || x > width - margin else { return }
+        let to = far ? width / 2 : (x < margin ? margin : width - margin), last = max(t, length) - (width - margin) / perSecond
+        left = max(leftmost, min(t - to / perSecond, last))
     }
 }
 
@@ -91,6 +99,8 @@ final class ViewerState {
     var zoom: Double?
     /// Where the middle of the frame lies, in points from the middle of the view.
     var pan = Vec2.zero
+    /// Another size, or nil to fit. What is in the middle of the view stays there.
+    func show(zoom new: Double?) { pan = new.flatMap { n in zoom.map { pan * (n / $0) } } ?? .zero; zoom = new }
     var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
     var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
@@ -168,6 +178,8 @@ struct Question {
     var title: String
     var text: String
     var button: String
+    /// What the button says that changes nothing.
+    var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
     struct Other { let button: String; let action: @MainActor () -> Void }

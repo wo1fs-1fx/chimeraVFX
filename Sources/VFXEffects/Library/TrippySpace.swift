@@ -92,13 +92,14 @@ extension TrippyEffects {
           }
           float2 uv = p.center + q / fx.size, dx = dfdx(q), dy = dfdy(q); float close_ = smoothstep(0.9, 1.9, w.turned - PI), shrink = min(max(length(dx), length(dy)), 40.0) * (1.0 + 14.0 * close_);
           // Right around the ball the picture repeats without end, finer than anyone can see: there it turns into a soft, darker shine.
-          float4 c = w.lost > 0.5 ? float4(0.0) : far(fx, uv, shrink * 0.8);
-          if (close_ > 0.0 && w.lost < 0.5) { float4 all = 0.0; for (int i = 0; i < 9; i++) all += fx.pass(3, fx.uv + 0.13 * float2(i % 3 - 1, i / 3 - 1)) / 9.0; c = mix(c, all, 0.9 * close_); c.rgb *= 1.0 - 0.4 * close_; }
+          // (Also in the pixels that only touch the ball, whose middle is inside.)
+          float4 g = fx.pass(4, fx.uv), c = w.lost > 0.5 ? float4(0.0) : far(fx, uv, shrink * 0.8); if (w.lost > 0.5) close_ = g.a > 0.0 ? 1.0 : 0.0;
+          if (close_ > 0.0) { float4 all = 0.0; for (int i = 0; i < 9; i++) all += fx.pass(3, fx.uv + 0.13 * float2(i % 3 - 1, i / 3 - 1)) / 9.0; c = mix(c, all, w.lost > 0.5 ? 1.0 : 0.9 * close_); c.rgb *= 1.0 - 0.4 * close_; }
           if (p.swallow > 0.0) {
             // What was in the middle is gone, so nothing is left to see close to the hole.
             float2 rim_ = min(uv, 1.0 - uv) / max(fwidth(uv), 1e-6); c *= mix(1.0, saturate(min(rim_.x, rim_.y) + 0.5) * smoothstep(0.0, 1.8, hit), smoothstep(0.0, 0.06, p.swallow));
           }
-          float4 g = fx.pass(4, fx.uv); float3 light = g.rgb + fx.pass(5, fx.uv).rgb * 0.55; light = 1.0 - exp(-1.35 * light);
+          float3 light = g.rgb + fx.pass(5, fx.uv).rgb * 0.55; light = 1.0 - exp(-1.35 * light);
           // The ball hides what is behind it, even where nothing else is.
           float dark = 1.0 - g.a; c = c * (1.0 - dark) + float4(0.0, 0.0, 0.0, dark); if (!fx.margin && p.swallow <= 0.0) c.a = max(c.a, fx.src().a);
           float a = max(c.a, max3(light.r, light.g, light.b)); c = float4(c.rgb * (1.0 - light) + light, a); return fx.margin ? c * rim(fx, 880.0) : c * room;

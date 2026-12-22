@@ -34,19 +34,21 @@ extension PaintEffects {
           // Dark places get more black than light ones.
           float more = 0.15 * (around(fx) - 0.45), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
           // Shadows turn black, and edges long before them.
-          float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * mix(0.4, 1.0, faint(p.weight)) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
+          float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
           // Bristles run along the shapes. They were averaged there in steps: two more looks in between, or the edges get teeth like a comb.
           float2 on = shapeAt(fx, fx.pos + off) * traced(fx) / 3.0;
           mark += p.rough * ((t.w + fx.pass(5, fx.uv + (off + on) / fx.size).w + fx.pass(5, fx.uv + (off - on) / fx.size).w - 1.5) * 0.8 + (high - 0.5) * 0.10);
           // In a small preview the finest shapes blend with the paper between them.
           float soft = max(fwidth(ink - mark) * 0.7, 0.02) + (0.04 + 0.13 * p.rough) * (1.0 - fineStreaks(fx)), k = smoothstep(mark - soft, mark + soft, ink);
+          // Lines that would be thinner than a pixel get paler instead. The solid blacks stay.
+          k = mix(min(k, smoothstep(mark - soft, mark + soft, 1.12 * dark)), k, pow(faint(p.weight), 0.8));
           // Three tones of thinned ink, each with a darker rim.
           float tone = fx.pass(3, fx.uv + (hand(q * 0.7, 9.0) * 6.0 * fx.px + off) / fx.size).w + (vnoise(q / 90.0) - 0.5) * 0.14, wash = 0.0;
           for (int i = 0; i < 3; i++) {
-            float inside = (tone - 0.24 - 0.2 * float(i)) / max(fwidth(tone), 2e-3) / fx.px;
+            float inside = (tone - 0.24 - 0.2 * float(i)) / max(fwidth(tone) * fx.px, 2e-3);
             wash += smoothstep(-1.0, 1.0, inside) * (0.15 + 0.10 * exp(-max(inside, 0.0) / 3.0)) * (0.7 + 0.6 * fbm(q / 130.0 + float(i) * 9.0, 3));
           }
-          k = max(k, wash * p.wash * (0.85 + 0.3 * (1.0 - high)));
+          k += (1.0 - k) * clamp(wash * p.wash * (0.85 + 0.3 * (1.0 - high)), 0.0, 1.0);
           return inked(p.ink.rgb, k, p.paper, p.paper.rgb * (1.0 - 0.035 * (1.0 - high)), fx.src(fx.uv + off / fx.size).a);
         }
         """)
@@ -54,7 +56,7 @@ extension PaintEffects {
     static let penHatching = EffectDef(
         "penHatching", "Pen Hatching", .paint,
         about: "Shades the picture with rows of fine pen lines, crossing in up to four directions as it gets darker, like an old engraving or a technical pen drawing.",
-        tags: ["crosshatch", "engraving", "etching", "ink", "lines", "drawing", "shading"],
+        tags: ["cross hatching", "crosshatch", "engraving", "etching", "ink", "lines", "drawing", "shading"],
         params: [
             .px("gap", "Line Spacing", 8.5, 3...40, "How far apart the lines are", slider: 4...24),
             .percent("darkness", "Darkness", 50, 0...100, "How soon the next direction joins in"),
@@ -111,8 +113,8 @@ extension PaintEffects {
             if (k > 0.0) ink = 1.0 - (1.0 - ink) * (1.0 - penLines(pos, a, p.gap * (1.0 + 0.07 * float(i)), k * (p.directions == 1 ? 1.35 : 0.75), p.hand, 3.0 + float(i) * 7.0, seen));
           }
           float2 off = hand(q, 5.0) * 4.0 * p.hand * fx.unit(); float4 t = fx.pass(5, fx.uv + off);
-          float low = mix(0.045, 0.006, p.outline), line = smoothstep(low, low + mix(0.05, 0.02, p.outline), t.y * (0.7 + 0.6 * vnoise(q / 40.0))) * smoothstep(0.0, 0.1, p.outline) * min(1.0, 1.12 * faint(p.gap * 0.38));
-          ink = max(ink, line);
+          float low = mix(0.045, 0.006, p.outline), line = smoothstep(low, low + mix(0.05, 0.02, p.outline), t.y * (0.7 + 0.6 * vnoise(q / 40.0))) * smoothstep(0.0, 0.1, p.outline) * faint(p.gap * 0.38);
+          ink += (1.0 - ink) * line;
           return inked(p.ink.rgb, ink * 0.96, p.paper, p.paper.rgb * (0.965 + 0.05 * tooth(q, fx.px)), fx.src(fx.uv).a);
         }
         """)
@@ -213,7 +215,7 @@ extension PaintEffects {
             EffectPreset("Old Banner", ["size": 8, "depth": 60, "worn": 60, "rough": 60]),
         ],
         passes: [.run("cloth"), .run("light")],
-        showcase: ["depth": 130, "size": 14],
+        showcase: ["depth": 160, "size": 34],
         shader: PaintKit.relief + """
         // The height of the threads in w.
         float4 cloth(FX fx, P p) {
@@ -226,9 +228,10 @@ extension PaintEffects {
           return float4(0, 0, 0, h);
         }
         float4 light(FX fx, P p) {
-          float2 e = max(fx.unit(), fx.texel()) * clamp(p.size / fx.px / 7.0, 0.7, 2.0);
+          // A small picture looks further than it should: what the height changes there counts for less.
+          float2 way = fx.unit() * clamp(p.size / fx.px / 7.0, 0.7, 2.0), e = max(way, fx.texel());
           float h = fx.prev().w, k = p.depth * clamp(sqrt(p.size / 7.0), 0.0, 1.0);
-          float2 slope = float2(fx.prev(fx.uv + float2(e.x, 0)).w - fx.prev(fx.uv - float2(e.x, 0)).w, fx.prev(fx.uv + float2(0, e.y)).w - fx.prev(fx.uv - float2(0, e.y)).w);
+          float2 slope = float2(fx.prev(fx.uv + float2(e.x, 0)).w - fx.prev(fx.uv - float2(e.x, 0)).w, fx.prev(fx.uv + float2(0, e.y)).w - fx.prev(fx.uv - float2(0, e.y)).w) * way / e;
           float2 g = gloss(normalize(float3(-slope * k * 1.1, 1.0)), lightFrom(p.light, 1.0), 14.0);
           float4 c = fx.src();
           // Threads too fine to be seen in a small preview give their average.
@@ -237,6 +240,8 @@ extension PaintEffects {
           float3 rgb = mix(plain(c), p.cloth.rgb, bare);
           // The holes between threads are dark, and light catches the threads.
           rgb = rgb * mix(1.0, g.x, 0.85) * (1.0 - 0.34 * k * smoothstep(0.35, 0.0, h)) + (0.10 * g.y + 0.035 * (h - 0.4)) * k;
+          // Threads too fine to be seen leave the picture as dark as they would make it together.
+          rgb *= mix(1.0 - 0.11 * k, 1.0, pow(smoothstep(2.4, 4.8, p.size), 2.7));
           return premul(clamp(rgb, 0.0, 1.0), c.a);
         }
         """)

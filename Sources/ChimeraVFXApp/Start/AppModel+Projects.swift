@@ -32,6 +32,19 @@ extension AppModel {
         }])
     }
 
+    /// The size, frame rate and background, in the inspector: that is what it shows when nothing is selected.
+    func showFormat() { clearSelection(); panels.showInspector = true }
+
+    /// ⌘S. Everything is saved by itself, but many hands do this anyway, and whoever does it for the first time may wonder.
+    func saveByHand() {
+        guard let p = project else { return }
+        if saveNow() {
+            guard !Saved.bool("knowsSaving", false) else { return }
+            Saved.set("knowsSaving", true)
+            say("Saved. This happens by itself, too, after every change.")
+        } else if let why = saveProblem { say("“\(p.name)” is not saved. \(why)", bad: true) }
+    }
+
     func revealProject() {
         guard let p = project else { return }
         saveNow()

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MediaAccessibility
 import Metal
 import VFXCore
 import VFXRender
@@ -20,16 +21,20 @@ enum CardManner {
     case compares
     /// The pointer turns its main setting up and down.
     case sweeps(ParamSpec)
-    /// Just the result, for as long as the pointer is there.
+    /// Its still, for as long as the pointer is there.
     case stands
 
-    static func of(_ item: LibraryItem) -> CardManner {
+    /// `calm`: the person has asked their Mac to dim flashing lights.
+    static func of(_ item: LibraryItem, calm: Bool = MADimFlashingLightsEnabled()) -> CardManner {
         switch item {
         case .transition, .title, .motion, .generator: return .plays
         case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.contains { EffectRegistry.shared[$0.type]?.plays ?? false } ?? false ? .plays : .compares
         case .effect(let id, _):
             guard let def = EffectRegistry.shared[id], def.kind != .audio else { return .compares }
+            if calm, def.stage == .moments { return .stands }
+            if calm, def.stage == .flickering { return .compares }
             if def.plays { return .plays }
+            if def.stage.compares { return .compares }
             // Where the picture itself is moved around, half and half would only look broken.
             if [.distort, .blur, .trippy, .frame].contains(def.category), let main = def.main { return .sweeps(main) }
             return .compares
@@ -73,7 +78,6 @@ final class CardPainter: @unchecked Sendable {
     static let width = 352, height = 198
     /// Where the scene and moving effects are when they stand still.
     private static let moment = 1.0
-    private static let ease = CubicEase(1.0 / 3, 0, 2.0 / 3, 1)
 
     /// Hands our own pictures to the engine as if they were files, and real files too.
     private final class Easel: MediaSource {
@@ -88,7 +92,7 @@ final class CardPainter: @unchecked Sendable {
     private let engine: RenderEngine
     private let scene: EffectPreview
     private lazy var sounds = SoundPicture()
-    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [Int: Bool])?
+    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [Int: Bool], plain: [UInt8]?)?
     /// Settings that show what an effect does, by its version.
     private var told: [Int: [String: Value]] = [:]
     /// The little project behind the title or motion that is playing.
@@ -108,7 +112,7 @@ final class CardPainter: @unchecked Sendable {
         if let o = own, o.key == b.key { return o.preview }
         let made = EffectPreview(engine: engine, picture: p)
         made.draft = true
-        own = (b.key, made, nil, [:])
+        own = (b.key, made, nil, [:], nil)
         return made
     }
 
@@ -119,11 +123,17 @@ final class CardPainter: @unchecked Sendable {
         guard mine !== scene else { return scene }
         if let known = own?.suits[def.version] { return known ? mine : scene }
         var good = mine.suits(def)
-        if good, def.stage != .title, def.stage != .picture || def.category == .key {
-            mine.stage = def.stage
-            let plain = tiny(nil, [:], on: mine)
-            mine.stage = nil
-            if let plain, let shown = tiny(def, def.showcase.isEmpty ? telling(def) : def.showcase, on: mine) { good = CardPainter.difference(plain, shown) >= 1 }
+        if good, def.stage != .title, def.stage != .moments, !def.needsMovement {
+            // As large as a thumbnail: what works on fine detail does nothing to a smaller one.
+            let whole = def.stage == .picture, values = def.showcase.isEmpty ? telling(def) : def.showcase
+            var plain = whole ? own?.plain : nil
+            if plain == nil {
+                mine.stage = def.stage
+                plain = pixels(nil, [:], on: mine, at: def.poster, fine: true)
+                mine.stage = nil
+                if whole { own?.plain = plain }
+            }
+            if let plain, let shown = pixels(def, values, on: mine, at: def.poster, fine: true) { good = CardPainter.difference(plain, shown) >= 1 }
         }
         own?.suits[def.version] = good
         return good ? mine : scene
@@ -135,11 +145,9 @@ final class CardPainter: @unchecked Sendable {
     func still(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
         switch item {
         case .effect, .generator, .transition, .look:
-            let (def, values) = try settings(item), turn = def.kind == .transition
+            let (def, values) = try settings(item)
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
-            // Effects know themselves how they are shown best. Only with a preset, or when they'd show nothing, it's done here.
-            if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b, for: def).poster(def, width: CardPainter.width, height: CardPainter.height) }
-            return try preview(b, for: def).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
+            return try preview(b, for: def).poster(def, values: values, width: CardPainter.width, height: CardPainter.height)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
             guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
@@ -176,10 +184,12 @@ final class CardPainter: @unchecked Sendable {
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
             var progress: Double?
             if def.kind == .transition {
-                // One picture, the change, the other picture, and again.
-                let run = 0.9, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2)
-                progress = CardPainter.ease(((u - rest * 0.6) / run).clamped(0, 1))
+                // One picture, the change as fast as it usually is, the other picture, and again.
+                let run = def.length, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2), x = ((u - rest * 0.6) / run).clamped(0, 1)
+                progress = Easing.named(def.curve)?(x) ?? x
             }
+            // Light that jumps is only seen next to light that doesn't.
+            if def.stage == .flickering { return try scene.halves(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster + t) }
             return try preview(b, for: def).image(def, values: values.merging(over) { $1 }, width: CardPainter.width, height: CardPainter.height, at: def.poster + t, progress: progress)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment + t)
         case .title(let id):
@@ -212,16 +222,18 @@ final class CardPainter: @unchecked Sendable {
     private func telling(_ def: EffectDef) -> [String: Value] {
         if let t = told[def.version] { return t }
         var out: [String: Value] = [:]
-        if def.kind == .filter, !def.presets.isEmpty, let plain = tiny(nil, [:], on: scene), let start = tiny(def, [:], on: scene), CardPainter.difference(plain, start) < 2 {
-            out = def.presets.first { p in tiny(def, p.values, on: scene).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
+        if def.kind == .filter, !def.needsMovement, !def.presets.isEmpty,
+           let plain = pixels(nil, [:], on: scene, at: def.poster), let start = pixels(def, [:], on: scene, at: def.poster), CardPainter.difference(plain, start) < 2 {
+            out = def.presets.first { p in pixels(def, p.values, on: scene, at: def.poster).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
         }
         told[def.version] = out
         return out
     }
 
-    private func tiny(_ def: EffectDef?, _ values: [String: Value], on p: EffectPreview) -> [UInt8]? {
-        let w = 64, h = 36, t = CardPainter.target(w, h)
-        guard (try? p.draw(def, values: values, into: t, at: CardPainter.moment)) != nil else { return nil }
+    /// The pixels of a tiny picture, to measure them (of one as large as a thumbnail when it's about `fine` detail).
+    private func pixels(_ def: EffectDef?, _ values: [String: Value], on p: EffectPreview, at time: Double, fine: Bool = false) -> [UInt8]? {
+        let w = fine ? CardPainter.width : 64, h = fine ? CardPainter.height : 36, t = CardPainter.target(w, h)
+        guard (try? p.draw(def, values: values, into: t, at: time)) != nil else { return nil }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return bytes

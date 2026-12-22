@@ -23,15 +23,27 @@ extension AppModel {
         editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
-    /// Changes how clips lie in time. Works from how things were when the drag began, so nothing adds up along the way.
-    private func retime(_ name: String, _ gesture: String, _ f: (Clip, Comp, inout Project) -> Void) {
-        let ids = editable.map(\.id), id = compID
-        drag(name, gesture) { p in for i in ids { if let c = p.comp(id), let k = c.clip(i) { f(k, c, &p) } } }
+    /// Changes how clips lie in time, each with those that are linked to it. First comes the one that shows, so that the others go by it.
+    /// Works from how things were when the drag began, so nothing adds up along the way.
+    private func retime(_ name: String, _ gesture: String, _ list: [Clip], _ f: (Clip, Set<ID>, Comp, inout Project) -> Void) {
+        let id = compID, first = clip?.id, ids = list.map(\.id).filter { $0 == first } + list.map(\.id).filter { $0 != first }
+        drag(name, gesture) { p in
+            var left = Set(ids)
+            for i in ids where left.contains(i) {
+                guard let c = p.comp(id), let k = c.clip(i) else { continue }
+                let family = Timeline.linked([i], in: c).intersection(left)
+                f(k, family, c, &p)
+                left.subtract(family)
+            }
+        }
     }
 
+    /// Of linked clips those that end together go on doing that, and the others stay.
     func setLength(_ s: Double, gesture: String) {
-        let id = compID
-        retime("Change Length", gesture) { k, c, p in Timeline.trim(k.id, atStart: false, to: k.start + max(c.frame, s), comp: id, in: &p) }
+        retime("Change Length", gesture, editable) { k, family, c, p in
+            let same = family.filter { i in c.clip(i).map { abs($0.end - k.end) < c.frame * 0.51 } ?? false }
+            Timeline.trim(same, atStart: false, to: k.start + max(c.frame, s), comp: c.id, in: &p)
+        }
     }
 
     /// Moves the selected clips so that the first of them starts at a time.
@@ -50,15 +62,8 @@ extension AppModel {
 
     /// Plays the same part of the source in another length. A picture and its sound get the same speed, by the one that shows.
     func stretch(to length: Double, gesture: String) {
-        let id = compID, list = editable.filter { $0.kind.hasSourceTime }.map(\.id), first = clip?.id
-        drag("Change Speed", gesture) { p in
-            var left = Set(list)
-            for i in list.sorted(by: { a, _ in a == first }) where left.contains(i) {
-                guard let c = p.comp(id), let k = c.clip(i) else { continue }
-                let family = Timeline.linked([i], in: c).intersection(left)
-                Timeline.setSpeed(family, k.duration * k.speed / max(c.frame, length), comp: id, in: &p)
-                left.subtract(family)
-            }
+        retime("Change Speed", gesture, editable.filter { $0.kind.hasSourceTime }) { k, family, c, p in
+            Timeline.setSpeed(family, k.duration * k.speed / max(c.frame, length), comp: c.id, in: &p)
         }
     }
 

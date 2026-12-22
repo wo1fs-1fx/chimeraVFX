@@ -6,7 +6,7 @@ extension RetroEffects {
     static let vhs = EffectDef(
         "vhs", "VHS Tape", .retro,
         about: "Turns the picture into a home video tape: soft smeared color, tape noise, wavering lines, tracking bands and dropouts.",
-        tags: ["tape", "video", "80s", "90s", "analog", "retro", "tracking", "vcr", "camcorder", "noise", "play", "vhs", "home video", "glitchy", "lines", "horror", "scary", "creepy", "vaporwave", "nostalgia", "old"],
+        tags: ["tape", "video", "80s", "90s", "analog", "retro", "tracking", "vcr", "camcorder", "noise", "play", "vhs", "home video", "glitchy", "lines", "horror", "scary", "creepy", "vaporwave", "nostalgia", "old", "1980s"],
         params: [
             .percent("wear", "Wear", 50, 0...100, "How worn the tape is. Scales all the damage below"),
             .percent("bleed", "Color Bleed", 55, 0...100, "How far colors smear along the lines"),
@@ -16,7 +16,7 @@ extension RetroEffects {
             .percent("tracking", "Tracking Error", 25, 0...100, "A band of noise that travels through the picture"),
             .percent("dropouts", "Dropouts", 40, 0...100, "Short white streaks where the tape has holes"),
             .percent("saturation", "Saturation", 115, 0...250, "How strong the colors are; 0 is an old black and white tape"),
-            .choice("display", "On-Screen Display", "off", [("off", "Off"), ("play", "Play"), ("record", "Record"), ("pause", "Pause")], "Letters like a video recorder draws them, with a running counter"),
+            .choice("display", "Screen Text", "off", [("off", "Off"), ("play", "Play"), ("record", "Record"), ("pause", "Pause")], "Letters like a video recorder draws them, with a running counter"),
         ],
         presets: [
             EffectPreset("Home Recording", ["wear": 35, "bleed": 45, "softness": 40, "tracking": 10, "dropouts": 20, "saturation": 120, "display": "record"]),

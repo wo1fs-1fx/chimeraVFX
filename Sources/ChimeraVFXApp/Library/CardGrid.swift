@@ -104,7 +104,7 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; self.show(self.state.page) },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.picked; self.dressAll(); NSAccessibility.post(element: self, notification: .selectedChildrenChanged) },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.favorites; self.dressAll() },
-            Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.busy; self.dressAll() },
+            Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.model.searching; self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
             Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },
@@ -341,6 +341,8 @@ final class CardSheet: NSView, KeyTaker {
     private func wasUsed() {
         live.spend()
         face(state.picked.last)?.flash()
+        // Type, Return, Space: what a search found can be played and taken back right away. The field would keep Space and ⌘Z for itself.
+        if state.typing { state.takeKeys() }
     }
 
     // MARK: Scrolling

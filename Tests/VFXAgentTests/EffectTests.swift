@@ -156,14 +156,30 @@ import VFXRender
 
     @Test func shortcutsPutEffectsOn() throws {
         let b = try Bench.colors()
-        b.ok(["op": "set", "clip": "c6", "set": ["shadow": true, "blur": 12]])
-        #expect(try b.clip("c6").effects.map(\.type).sorted() == ["dropShadow", "gaussianBlur"])
-        b.ok(["op": "set", "clip": "c6", "set": ["blur": 30]])
-        #expect(try b.clip("c6").effects.first { $0.type == "gaussianBlur" }?.params["radius"]?.value == .number(30))
-        b.ok(["op": "set", "clip": "c6", "set": ["shadow": false]])
-        #expect(try b.clip("c6").effects.map(\.type) == ["gaussianBlur"])
+        b.ok(["op": "set", "clip": "c2", "set": ["shadow": true, "blur": 12]])
+        #expect(try b.clip("c2").effects.map(\.type).sorted() == ["dropShadow", "gaussianBlur"])
+        b.ok(["op": "set", "clip": "c2", "set": ["blur": 30]])
+        #expect(try b.clip("c2").effects.first { $0.type == "gaussianBlur" }?.params["radius"]?.value == .number(30))
+        b.ok(["op": "set", "clip": "c2", "set": ["shadow": false]])
+        #expect(try b.clip("c2").effects.map(\.type) == ["gaussianBlur"])
         b.ok(["op": "set", "clip": "c1", "set": ["saturation": -40, "contrast": 20]])
         #expect(try b.clip("c1").effects.map(\.type) == ["colorAdjust"])
+    }
+
+    /// Texts have a soft shadow of their own. One with a color or a place is the effect.
+    @Test func shadowsOfTexts() throws {
+        let b = try Bench.colors()
+        func dark() throws -> Double { try b.clip("c6").prop("shadow").value.number }
+        for (say, is_) in [(true, 50), (80, 80), ("off", 0), (1, 50), ("30%", 30), (false, 0)] as [(JSON, Double)] {
+            b.ok(["op": "set", "clip": "c6", "set": ["shadow": say]])
+            #expect(try dark() == is_ && b.clip("c6").effects.isEmpty)
+        }
+        b.ok(["op": "set", "clip": "c6", "set": ["textShadow": 40]])
+        #expect(try dark() == 40)
+        b.ok(["op": "set", "clip": "c6", "set": ["shadow": ["color": "red", "distance": 12]]])
+        #expect(try b.clip("c6").effects.map(\.type) == ["dropShadow"] && dark() == 40)
+        b.ok(["op": "set", "clip": "c6", "set": ["shadow": false]])
+        #expect(try b.clip("c6").effects.isEmpty)
     }
 
     // MARK: Looks
@@ -248,6 +264,9 @@ import VFXRender
         b.ok(["op": "set_matte", "clip": "c1", "by": "none"])
         #expect(try b.clip("c1").matte == nil)
         #expect(b.ok(["op": "set_matte", "clip": "c5", "by": "c6"]).warnings.contains { $0.contains("where there is no matte") })
+        // Not in a circle, however long.
+        b.ok(["op": "set_matte", "clip": "c6", "by": "c1"])
+        b.no(["op": "set_matte", "clip": "c1", "by": "c5"], "both ways")
     }
 
     // MARK: Movement
@@ -373,7 +392,7 @@ import VFXRender
         let r = v.ok(["op": "add_transition", "clip": "all"])
         #expect(try v.comp.clips.map { $0.transitionIn?.align } == [nil, .start, .center] && r.warnings.isEmpty, "\(r.warnings)")
         let still = v.ok(["op": "add_transition", "clip": .string(try v.comp.clips[1].id), "align": "center"]).warnings
-        #expect(still.contains { $0.contains("stands still") && $0.contains("Trim the clips there by 0.2") }, "\(still)")
+        #expect(still.contains { $0.contains("slow down") && $0.contains("Trim the clips there by 0.5") }, "\(still)")
         b.no(["op": "remove_transition", "clip": "all"], "None of these 6 clips")
         try Bench.full().no(["op": "add_transition", "at": 2.5], "no cut near")
     }

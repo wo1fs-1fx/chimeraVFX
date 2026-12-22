@@ -6,11 +6,14 @@ import VFXCore
 signal(SIGPIPE, SIG_IGN)
 let tool = CommandLineTool(Array(CommandLine.arguments.dropFirst()), environment: ProcessInfo.processInfo.environment)
 
-// Ctrl-C takes away a half-written export before it goes.
-signal(SIGINT, SIG_IGN)
-let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
-interrupt.setEventHandler { tool.router.cancel(); exit(130) }
-interrupt.resume()
+// Ctrl-C, or whoever started it stops it: a half-written export is taken away first.
+let interrupts = [SIGINT, SIGTERM, SIGHUP].map { s in
+    signal(s, SIG_IGN)
+    let i = DispatchSource.makeSignalSource(signal: s, queue: .global())
+    i.setEventHandler { tool.router.cancel(); exit(128 + s) }
+    i.resume()
+    return i
+}
 
 // The main thread stays free for the parts of the system that need it.
 let worker = Thread { exit(tool.run()) }

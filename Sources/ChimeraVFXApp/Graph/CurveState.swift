@@ -18,9 +18,22 @@ final class CurveState {
                 if let self, let new, self[keyPath: place] != new { self[keyPath: place] = new }
             })
         }
-        watchers = [settle(\.rows) { $0.readRows() }, settle(\.numbers) { $0.readNumbers() }, settle(\.easing) { $0.readEase() }]
+        var open: ID?
+        watchers = [
+            settle(\.rows) { $0.readRows() }, settle(\.numbers) { $0.readNumbers() }, settle(\.easing) { $0.readEase() },
+            Watcher({ open = model.project?.id }, then: { [weak self] in self?.meet(open) }),
+        ]
     }
     @ObservationIgnored private var watchers: [Watcher] = []
+
+    /// The project all of this is about. In another one the same ids are other things.
+    @ObservationIgnored private var home: ID?
+    private func meet(_ id: ID?) {
+        guard id != home else { return }
+        home = id
+        cache.clear()
+        hidden = []; parts = [:]; active = nil
+    }
 
     // What the parts around the graph show: the list, the numbers in the strip, the ease in the pad. They only work again when it is something
     // else than before, so that dragging in the graph stays light.
@@ -198,6 +211,7 @@ extension CurveState {
         trying = e
         model.player.tryOut { c in AppModel.change(&c, list) { p, m, path in p.setCurve(m.index, e, path: path, dims: m.dims) } }
         guard !model.player.playing else { return }
+        model.player.peek(span.lowerBound)
         // A short rest at both ends, so the start and the landing can be seen.
         let began = CACurrentMediaTime(), rest = 0.25, len = max(span.upperBound - span.lowerBound, model.comp.frame)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in

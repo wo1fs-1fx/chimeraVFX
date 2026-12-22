@@ -509,11 +509,14 @@ private let library: Void = EffectLibrary.install()
 @Suite struct TitleUseTests {
     init() { _ = library }
 
+    /// The clips of a title as they come to lie on the timeline: on frames.
+    static func onFrames(_ list: [Clip], _ c: Comp) -> [Clip] { list.map { k in var k = k; k.start = max(0, c.snapToFrame(k.start)); k.duration = max(c.frame, c.snapToFrame(k.duration)); return k } }
+
     /// A project with a title in it, added the way the app and the commands do it, and read back from its file.
     static func add(_ t: TitlePreset, _ texts: [String], _ f: (Int, Int, Double) = (1920, 1080, 30), color: RGBA? = nil, duration: Double? = nil) throws -> Project {
         var p = Project(id: "p", name: "P", width: f.0, height: f.1, fps: f.2), ids: [ID: ID] = [:]
         p.comps[0].clips = [Clip(id: p.newID("c"), kind: .solid, name: "Background", duration: 60)]
-        let made = t.build(texts, .init(comp: p.comps[0], start: p.comps[0].snapToFrame(2), duration: duration ?? t.duration, color: color)), link = made.count > 1 ? p.newID("l") : nil
+        let made = onFrames(t.build(texts, .init(comp: p.comps[0], start: p.comps[0].snapToFrame(2), duration: duration ?? t.duration, color: color)), p.comps[0]), link = made.count > 1 ? p.newID("l") : nil
         for k in made { ids[k.id] = p.newID("c") }
         for m in made {
             var k = m
@@ -562,7 +565,7 @@ private let library: Void = EffectLibrary.install()
 
     /// What is different from the same title made of these words in the first place.
     static func off(_ p: Project, _ t: TitlePreset, _ texts: [String], color: RGBA? = nil, duration: Double? = nil, but skip: Set<String> = [], without: String? = nil) -> [String] {
-        let c = p.comps[0], fresh = t.build(texts, .init(comp: c, start: c.snapToFrame(2), duration: duration ?? t.duration, color: color)).filter { $0.name != without }, mine = title(p)
+        let c = p.comps[0], fresh = onFrames(t.build(texts, .init(comp: c, start: c.snapToFrame(2), duration: duration ?? t.duration, color: color)), c).filter { $0.name != without }, mine = title(p)
         func order(_ l: [Clip]) -> [Clip] { l.sorted { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane } }
         guard mine.count == fresh.count else { return ["\(order(mine).map(\.name)) instead of \(order(fresh).map(\.name))"] }
         var out: [String] = []
@@ -584,8 +587,9 @@ private let library: Void = EffectLibrary.install()
     /// The most important one: whatever is typed over a title, it ends up as if it had been made with these words.
     @Test(arguments: TitlePresets.all.map(\.id)) func followsItsWords(_ id: String) throws {
         let t = try #require(PresetRegistry.shared.title(id))
-        for f in TitlePresetTests.formats.prefix(2) {
-            for long in [false, true] {
+        // (The last one because its seconds aren't whole frames.)
+        for (f, lengths) in [(TitlePresetTests.formats[0], [false, true]), (TitlePresetTests.formats[1], [false, true]), (TitlePresetTests.formats[3], [false])] {
+            for long in lengths {
                 var p = try Self.add(t, [], f), texts = t.fields.map(\.example)
                 /// Also in between, when only some of the words are new.
                 func check() { let off = Self.off(p, t, texts); #expect(off.isEmpty, "\(id), \(f), \(texts): \(off.prefix(4))") }
@@ -644,7 +648,7 @@ private let library: Void = EffectLibrary.install()
             let k = try Self.clip(i, of: t, p), all = Self.title(p).map(\.id), was = k.prop("text").look.text
             try Self.type("", k, &p)
             texts[i] = " "
-            let bare = t.build(texts, .init(comp: p.comps[0], start: p.comps[0].snapToFrame(2), duration: t.duration)), now = Self.title(p)
+            let bare = Self.onFrames(t.build(texts, .init(comp: p.comps[0], start: p.comps[0].snapToFrame(2), duration: t.duration)), p.comps[0]), now = Self.title(p)
             #expect(now.map(\.id) == all, "\(id) without \(field.name): clips come or go")
             for c in now where c.id != k.id {
                 guard let n = bare.first(where: { $0.name == c.name }) else { #expect(!c.enabled || c.prop("text").value.text == "" && c.kind == .text, "\(id) without \(field.name): \(c.name) is still there"); continue }
@@ -782,6 +786,18 @@ private let library: Void = EffectLibrary.install()
         Timeline.remove([words[1].id], comp: "main", in: &p)
         TitleUse.follow(from: before, to: &p)
         #expect(Self.title(p).map(\.id) == [words[0].id, words[2].id, words[3].id] && Self.off(p, t, ["Less\nmore\nclay"]).isEmpty, "\(Self.off(p, t, ["Less\nmore\nclay"]).prefix(4))")
+        // Where words overlap they alternate between two lanes. They still do, and one that is locked isn't written over.
+        let rush = try #require(PresetRegistry.shared.title("scaleRush"))
+        for locked in [false, true] {
+            var p = try Self.add(rush, ["Less\ntalk\nmore\nclay"])
+            let all = Self.title(p).sorted { $0.start < $1.start }
+            if locked { p.comps[0].clips[try #require(p.comps[0].index(all[2].id))].locked = true }
+            let before = p
+            Timeline.remove([all[1].id], comp: "main", in: &p)
+            TitleUse.follow(from: before, to: &p)
+            if !locked { #expect(Self.off(p, rush, ["Less\nmore\nclay"]).isEmpty, "\(Self.off(p, rush, ["Less\nmore\nclay"]).prefix(4))") }
+            for k in Self.title(p) { #expect(Timeline.isFree(k.lane, k.start, k.end, in: p.comps[0], except: [k.id]), "\(k.name) lies over another word on lane \(k.lane)") }
+        }
         // All of it: nothing comes back.
         let full = p
         Timeline.remove(Set(Self.title(p).map(\.id)), comp: "main", in: &p)

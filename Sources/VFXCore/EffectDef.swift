@@ -2,7 +2,8 @@ import Foundation
 
 /// Where an effect is filed in the library.
 public enum EffectCategory: String, Sendable, Codable, CaseIterable {
-    case color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, generate, time, frame
+    // In this order everywhere: what people come for, then the tools every editor has, then what arranges and repairs.
+    case retro, print, paint, glitch, y2k, trippy, light, color, blur, distort, stylize, time, frame, key, generate
     case audio
     case transition
 
@@ -22,7 +23,7 @@ public enum EffectCategory: String, Sendable, Codable, CaseIterable {
         case .key: return "Key & Cutout"
         case .generate: return "Generate"
         case .time: return "Time"
-        case .frame: return "Frame & Layout"
+        case .frame: return "Framing"
         case .audio: return "Sound"
         case .transition: return "Transitions"
         }
@@ -127,6 +128,8 @@ public enum EffectAsset: Sendable {
 /// Earlier pictures an effect needs.
 public enum EffectMemory: Sendable {
     case none
+    /// Its input stands still for a while: so many pictures a second, or every one of them with 0. For what is printed or drawn picture by picture.
+    case held(@Sendable (ParamValues) -> Double)
     /// `fx.before(uv)`: its input one frame ago.
     case previousFrame
     /// `fx.echo(i, uv)`, i from 0 to count-1: its input at other times, in seconds relative to now (negative is the past). At most 8.
@@ -135,6 +138,9 @@ public enum EffectMemory: Sendable {
     /// `fx.last(uv)`: its own result one frame ago (and `fx.before`), for trails and feedback. After a jump in time the engine
     /// first runs the given number of earlier frames, so a frame always looks the same however it is reached.
     case feedback(warmup: @Sendable (ParamValues) -> Int)
+
+    /// When the picture held at `time` was taken, in seconds from now, at `rate` pictures a second. In shaders, `floor(fx.time * rate + 0.01)` is its number.
+    public static func hold(_ rate: Double, _ time: Double) -> Double { (time * rate + 0.01).rounded(.down) / rate - time }
 }
 
 /// Settings with a name: a starting point people can click and agents can ask for.
@@ -178,8 +184,13 @@ public struct EffectDef: Sendable, Identifiable {
     /// The moment (in seconds) its still picture in the library shows, for effects that only do something now and then. For
     /// transitions: how far through (below 1), where half way isn't telling.
     public let poster: Double
+    /// Transitions: the seconds they usually take, and the curve they run on, until somebody changes them.
+    public let length: Double, curve: String
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]
+    /// What it counts on with these settings, for shaders with `fx.beat`, `fx.beats` or `fx.loud`: without beat markers or sound people
+    /// would wait in vain. (What only adds a little to an effect that moves anyway isn't worth a word.)
+    public let follows: (@Sendable (ParamValues) -> Set<EffectNeed>)?
     /// Its shader listens to how loud the sound is. (Mixing it takes a moment, so nobody else asks.)
     public let hears: Bool
     /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
@@ -190,21 +201,42 @@ public struct EffectDef: Sendable, Identifiable {
     public enum Stage: Sendable {
         /// The whole sample picture.
         case picture
+        /// The same at several moments side by side, for what flashes or goes dark.
+        case moments
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
-        /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
+        /// The same up close, for tools that work on the edges themselves.
+        case edge
+        /// Someone in the dark, for effects made of light (those in the light category stand in the dark anyway).
         case dark
         /// A word, for effects that are made for titles.
         case title
         /// Someone in front of a green screen.
         case greenScreen
+        /// A close-up that is a little soft, for tools that work on fine detail: a card is too small to show it otherwise.
+        case close
+        /// A face up close, with spots and blotches. (On a picture of someone: their own.)
+        case face
+        /// A close-up full of specks, as from a camera in the dark.
+        case noisy
+        /// Light that jumps from picture to picture.
+        case flickering
+
+        /// What takes something away is best seen next to the picture as it was.
+        public var compares: Bool {
+            switch self {
+            case .edge, .greenScreen, .close, .face, .noisy, .flickering: return true
+            case .picture, .moments, .cutout, .dark, .title: return false
+            }
+        }
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
-                still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
+                still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, length: Double = 0.5, curve: String = "easyEase", showcase: [String: Value] = [:],
+                follows: (@Sendable (ParamValues) -> Set<EffectNeed>)? = nil, shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
+        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
     }
 
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
@@ -293,13 +325,7 @@ public final class EffectRegistry: @unchecked Sendable {
         let words = SearchWords(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
         if words.isEmpty { return pool.map { ($0, 0) } }
-        var ranked: [(def: EffectDef, score: Int)] = []
-        for (d, t) in zip(pool, texts(pool)) {
-            let s = t.fit(words).score
-            if s > 0 { ranked.append((d, s)) }
-        }
-        ranked.sort { a, b in a.score == b.score ? a.def.name < b.def.name : a.score > b.score }
-        return ranked
+        return SearchText.ranked(zip(pool, texts(pool)).map { ($0, $1) }, words).map { ($0.item, $0.fit.score) }
     }
 
     /// What is searched of each, made once.

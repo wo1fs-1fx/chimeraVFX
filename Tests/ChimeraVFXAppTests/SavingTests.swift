@@ -38,6 +38,26 @@ struct SavingTests {
         #expect(try ModelBench.file(id).name == "Mine")
     }
 
+    /// ⌘S writes at once, and says so only the first time. When it can't it says why, every time.
+    @Test func savingByHand() throws {
+        let m = try ModelBench.open(), id = m.project!.id
+        Saved.set("knowsSaving", nil)
+        for (name, says) in [("One", true), ("Two", false)] {
+            m.edit("Rename") { $0.name = name }
+            m.saveByHand()
+            #expect(!m.unsaved && (m.toast != nil) == says)
+            #expect(try ModelBench.file(id).name == name)
+            m.endToast()
+        }
+        try block(id, true)
+        m.edit("Rename") { $0.name = "Three" }
+        m.saveByHand()
+        #expect(m.unsaved && m.toast?.bad == true)
+        try block(id, false)
+        m.saveByHand()
+        #expect(try ModelBench.file(id).name == "Three")
+    }
+
     @Test func openingAnotherKeepsWhatCouldNotBeSaved() throws {
         let m = try ModelBench.open(), id = m.project!.id, other = try ModelBench.saved("Other")
         try changeOutside(id)
@@ -132,6 +152,30 @@ struct SavingTests {
             return (try? ModelBench.file(id))?.notes != nil
         })
         #expect(m.unsaved)
+    }
+
+    /// The app and another program change a project in turns, sometimes both at once. All that either of them made is in the file, or in
+    /// what Undo leads back to.
+    @Test(arguments: 0..<(3 * ModelFuzzTests.more)) func twoProgramsLoseNothing(_ seed: Int) async throws {
+        var d = Chance(seed), made: Set<String> = []
+        let m = try ModelBench.open(), id = try #require(m.project?.id), theirs = ProjectStore()
+        m.saveDelay = (0.005, 0.02, 0.02)
+        func add(_ n: String, _ p: inout Project) { p.edit("main") { $0.markers.append(Marker(id: n, t: 0, name: n)) } }
+        for n in 0..<40 {
+            if d.chance(0.5) {
+                made.insert("mine\(n)")
+                m.edit("Mine") { add("mine\(n)", &$0) }
+            } else if await Task.detached(operation: { () -> Bool in
+                guard var p = try? theirs.load(id) else { return false }
+                p.edit("main") { $0.markers.append(Marker(id: "theirs\(n)", t: 0, name: "theirs\(n)")) }
+                return (try? theirs.save(p)) != nil
+            }).value { made.insert("theirs\(n)") }
+            if d.chance(0.5) { try? await Task.sleep(nanoseconds: UInt64(d.roll(0, 25) * 1e6)) }
+        }
+        while !m.saveNow() { try #require(m.saveProblem == nil) }
+        let file = try ModelBench.file(id), all = [file, try #require(m.project)] + m.done.map(\.before)
+        #expect(made.subtracting(all.flatMap(\.mainComp.markers).map(\.name)) == [])
+        #expect(m.store.changedByOthers(id) || file.same(as: m.project!))
     }
 
     @Test func openingTheOpenProjectAgainKeepsTheLastChange() throws {

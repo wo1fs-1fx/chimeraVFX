@@ -69,7 +69,7 @@ extension RetroEffects {
     static let oldFilm = EffectDef(
         "oldFilm", "Old Film", .retro,
         about: "A film from the early days of cinema: tinted black and white, flicker, scratches, dust and a picture that dances in the gate.",
-        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker", "movie", "old movie", "silent movie", "slapstick", "hand-cranked", "1910s", "scratched"],
+        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker", "movie", "old movie", "silent movie", "slapstick", "hand-cranked", "1910s", "scratched", "vintage film"],
         params: [
             .percent("wear", "Wear", 60, 0...100, "How many scratches, specks and hairs the print has collected"),
             .choice("stock", "Stock", "sepia", [("bw", "Black & White"), ("sepia", "Sepia"), ("amber", "Amber Tint"), ("blue", "Night Blue"), ("faded", "Faded Color")], "The kind of film it was printed on"),
@@ -78,7 +78,7 @@ extension RetroEffects {
             .percent("grain", "Grain", 45, 0...200, "Coarse silver grain that changes with every frame"),
             .percent("contrast", "Contrast", 60, 0...100, "Glowing whites and deep blacks"),
             .percent("vignette", "Dark Edges", 55, 0...100, "Light that falls off toward the corners"),
-            .number("rate", "Frames a Second", 16, 4...60, .fps, "Old cameras took 16 to 18; more is smoother", slider: 8...30),
+            .number("rate", "Frame Rate", 16, 4...60, .fps, "Old cameras took 16 to 18; more is smoother", slider: 8...30),
         ],
         presets: [
             EffectPreset("Silent Comedy", ["wear": 45, "stock": "bw", "flicker": 60, "shake": 70, "contrast": 75]),

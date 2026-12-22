@@ -6,40 +6,40 @@ extension PrintEffects {
         about: "Draws the picture in crisp square pixels with only a few colors, mixing them in fine patterns like early computers, pocket games and photocopied zines.",
         tags: ["1-bit", "bitmap", "bayer", "error diffusion", "8-bit", "lofi", "palette", "retro", "posterize", "art", "pixel art", "dithering", "8 bit", "game", "1 bit", "old computer"],
         params: [
-            .percent("amount", "Dithering", 100, 0...100, "How much the colors are mixed; 0 leaves flat areas of the nearest color"),
+            .px("size", "Pixel Size", 4, 1...80, "How large each pixel is", slider: 1...24),
             .choice("pattern", "Pattern", "ordered4", [
-                ("ordered2", "Ordered 2×2"), ("ordered4", "Ordered 4×4"), ("ordered8", "Ordered 8×8"), ("noise", "Blue noise"), ("diffused", "Diffused"), ("crisp", "Diffused, crisp"),
-                ("dots", "Dots"), ("lines", "Lines"), ("diagonal", "Diagonal lines"), ("hatch", "Crosshatch"), ("checks", "Checks"),
+                ("ordered2", "Ordered 2×2"), ("ordered4", "Ordered 4×4"), ("ordered8", "Ordered 8×8"), ("noise", "Blue Noise"), ("diffused", "Diffused"), ("crisp", "Diffused, Crisp"),
+                ("dots", "Dots"), ("lines", "Lines"), ("diagonal", "Diagonal Lines"), ("hatch", "Crosshatch"), ("checks", "Checks"),
             ], "How the colors are mixed"),
-            .px("size", "Pixel size", 4, 1...80, "How large each pixel is", slider: 1...24),
             .choice("palette", "Colors", "bw", [
-                ("bw", "Black & white"), ("gray", "Four grays"), ("two", "Two own colors"), ("four", "Four own colors"), ("pocket", "Pocket green"), ("amber", "Amber terminal"),
-                ("green", "Green terminal"), ("computer", "Early computer, 16 colors"), ("office", "Office computer, 16 colors"), ("magentaCyan", "Magenta and cyan"),
-                ("sunset", "Sunset"), ("candy", "Candy"), ("ember", "Ember"), ("ice", "Ice"), ("picture", "The picture's own"),
-            ], "The colors it may use").in("Colors"),
-            .color("dark", "Darkest", "#1B1340").when("palette", "two", "four").in("Colors"),
-            .color("low", "Dark", "#7A3BD1").when("palette", "four").in("Colors"),
-            .color("high", "Light", "#FF7AB8").when("palette", "four").in("Colors"),
-            .color("light", "Lightest", "#FFF3D6").when("palette", "two", "four").in("Colors"),
-            .integer("levels", "Levels", 3, 2...12, "Steps from dark to light in red, green and blue").when("palette", "picture").in("Colors"),
+                ("bw", "Black & White"), ("gray", "Four Grays"), ("two", "Two Own Colors"), ("four", "Four Own Colors"), ("pocket", "Pocket Green"), ("amber", "Amber Terminal"),
+                ("green", "Green Terminal"), ("computer", "Early Computer, 16 Colors"), ("office", "Office Computer, 16 Colors"), ("magentaCyan", "Magenta and Cyan"),
+                ("sunset", "Sunset"), ("candy", "Candy"), ("ember", "Ember"), ("ice", "Ice"), ("picture", "The Picture's Own"),
+            ], "The colors it may use"),
+            .color("dark", "Darkest", "#1B1340").when("palette", "two", "four"),
+            .color("low", "Dark", "#7A3BD1").when("palette", "four"),
+            .color("high", "Light", "#FF7AB8").when("palette", "four"),
+            .color("light", "Lightest", "#FFF3D6").when("palette", "two", "four"),
+            .integer("levels", "Levels", 3, 2...12, "Steps from dark to light in red, green and blue").when("palette", "picture"),
+            .percent("amount", "Dithering", 100, 0...100, "How much the colors are mixed; 0 leaves flat areas of the nearest color"),
             .percent("brightness", "Brightness", 0, -100...100, "Lighter or darker before the colors are picked").in("Light"),
             .percent("contrast", "Contrast", 25, -100...100, "Harder or softer before the colors are picked").in("Light"),
-            .percent("even", "Even light", 45, 0...100, "Lifts dark parts and calms bright ones, so shapes show everywhere").in("Light"),
+            .percent("even", "Even Light", 45, 0...100, "Lifts dark parts and calms bright ones, so shapes show everywhere").in("Light"),
             .percent("detail", "Detail", 40, 0...200, "Brings out edges first, so small things survive").in("Light"),
             .percent("gap", "Gaps", 0, 0...50, "Thin lines between the pixels, like on an old display").in("Pixels"),
-            .number("boil", "Shuffle", 0, 0...30, .fps, "How often a second the pattern changes; 0 keeps it still", slider: 0...15).in("Pixels"),
+            .number("rate", "Frame Rate", 0, 0...30, .fps, "Old machines showed only a few; 0 shows every frame of the video. Calms diffused patterns down", slider: 0...15).in("Pixels"),
         ],
         presets: [
-            EffectPreset("1-Bit", ["pattern": "crisp", "size": 3, "palette": "bw", "contrast": 20, "even": 50]),
+            EffectPreset("1-Bit", ["pattern": "crisp", "size": 3, "palette": "bw", "contrast": 20, "even": 50, "rate": 10]),
             EffectPreset("Pocket Green", ["pattern": "ordered4", "size": 6, "palette": "pocket", "gap": 14, "even": 40, "brightness": 8]),
-            EffectPreset("Zine", ["pattern": "diffused", "size": 3, "palette": "two", "dark": "#1D1A2B", "light": "#FF9FC6", "contrast": 35, "brightness": 12, "boil": 6]),
+            EffectPreset("Zine", ["pattern": "diffused", "size": 3, "palette": "two", "dark": "#1D1A2B", "light": "#FF9FC6", "contrast": 35, "brightness": 12, "rate": 6]),
             EffectPreset("Old Terminal", ["pattern": "lines", "size": 4, "palette": "amber", "contrast": 30]),
             EffectPreset("Early Computer", ["pattern": "ordered4", "size": 6, "palette": "computer"]),
             EffectPreset("Candy", ["pattern": "ordered8", "size": 5, "palette": "candy"]),
             EffectPreset("Newspaper Dots", ["pattern": "dots", "size": 2, "palette": "two", "dark": "#231F20", "light": "#EDE6D6"]),
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("shrink"), .run("pick", times: { ["diffused", "crisp"].contains($0.text("pattern")) ? 64 : 1 }), .run("show")],
-        assets: [.blueNoise], animated: true, still: { $0["boil"] == 0 },
+        assets: [.blueNoise], memory: .held { $0["rate"] }, animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + """
 
         // Built-in palettes from dark to light, one after the other, and where each starts and how many colors it has.
@@ -88,8 +88,9 @@ extension PrintEffects {
           }
           return fx.auxTile(0, (float2(c) + 0.5) / 128.0).r;
         }
+        // Every picture that is held gets another piece of the noise. The other patterns stay where they are, as on a real screen.
         static int2 shuffled(P p, FX fx, int2 c) {
-          return c + int2(hash21(floor(fx.time * p.boil + 0.001) * step(0.01, p.boil)) * 128.0) * (p.boil > 0.01 ? 1 : 0);
+          return p.rate > 0.0 && p.pattern == 3 ? c + int2(hash21(fmod(floor(fx.time * p.rate + 0.01), 997.0)) * 128.0) : c;
         }
 
         float4 shrink(FX fx, P p) {

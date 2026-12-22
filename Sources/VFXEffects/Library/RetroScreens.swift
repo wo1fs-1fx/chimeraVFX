@@ -5,7 +5,7 @@ extension RetroEffects {
     static let pocketConsole = EffectDef(
         "pocketConsole", "Pocket Console", .retro,
         about: "The little screen of an early pocket game: big square dots in four shades of pea green or a few pale colors, with gaps, soft shadows and slow smearing motion.",
-        tags: ["handheld", "game", "8-bit", "dot matrix", "green", "four colors", "retro gaming", "lcd", "dither", "video game", "retro game", "art", "1980s", "90s", "bitmap", "screen", "pixel game"],
+        tags: ["handheld", "game", "game boy", "nintendo", "8-bit", "dot matrix", "green", "four colors", "retro gaming", "lcd", "dither", "video game", "retro game", "art", "1980s", "90s", "bitmap", "screen", "pixel game"],
         params: [
             .px("cell", "Dot Size", 7.5, 2...120, "7.5 gives 144 dots from top to bottom", slider: 3...30),
             .percent("contrast", "Contrast", 90, 0...100, "How far the four shades lie apart, like the wheel on its side"),

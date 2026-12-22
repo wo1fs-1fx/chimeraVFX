@@ -147,7 +147,7 @@ extension Desk {
         guard !folded.contains(e.id) else { return }
         guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
         let owner = PropRef.Owner.effect(e.id)
-        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || explained.contains(e.id) { out.append(.effectNote(e.id)) }
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !model.lacks(e).isEmpty || explained.contains(e.id) { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
             // A look has a strength of its own: its mix would be the same again.
@@ -170,7 +170,8 @@ extension Desk {
         func isOne(_ of: String...) -> Bool { of.contains(k.prop("shape").value.text) }
         switch id {
         case "fillAngle": return none("fill2")
-        case "strokeColor", "strokeOnly": return zero("strokeWidth")
+        case "strokeColor": return zero("strokeWidth") || k.kind == .text && k.prop("strokeOnly").value.bool
+        case "strokeOnly": return zero("strokeWidth")
         case "stroke": return zero("strokeWidth") && !isOne("line", "arrow", "arc")
         case "boxPadding", "boxRound", "boxPerLine": return none("boxColor")
         case "points": return !isOne("polygon", "star", "burst")

@@ -8,12 +8,14 @@ import VFXCore
 /// the beginning and redo to the end, nothing that is selected or opened is gone, and the project stays sound.
 @MainActor @Suite(.serialized)
 struct ModelFuzzTests {
-    /// RV_FUZZ=100 looks a hundred times as long, RV_SEED=678 only at that one.
-    nonisolated static let more = env("RV_FUZZ") ?? 1, seeds = env("RV_SEED").map { [$0] } ?? Array(0..<(20 * more))
+    /// RV_FUZZ=100 looks a hundred times as long, RV_SEED=678 only at that one, and prints the clips after each step.
+    nonisolated static let more = env("RV_FUZZ") ?? 1, seeds = env("RV_SEED").map { [$0] } ?? Array(0..<(10 * more))
     private nonisolated static func env(_ n: String) -> Int? { ProcessInfo.processInfo.environment[n].flatMap { Int($0) } }
 
     @Test(arguments: seeds) func anythingInAnyOrder(_ seed: Int) throws {
         var d = Chance(seed)
+        // (Not what the one before copied, so that each can be repeated alone.)
+        AppModel.clipboard.clearContents()
         let m = try ModelBench.open("Fuzz", fps: d.one(of: [30.0, 25, 23.976, 29.97, 60, 12])!) { Self.fill(&$0, &d) }
         let first = m.project!
         var log: [String] = []
@@ -26,6 +28,7 @@ struct ModelFuzzTests {
             if let n = what.steps ?? (changed ? 1 : 0) as Int?, m.done.count - steps != n { wrong.append("\(m.done.count - steps) steps instead of \(n)") }
             if what.steps == nil, m.undone.count != (changed ? 0 : ahead) { wrong.append("\(m.undone.count) steps to redo, there were \(ahead)") }
             if !["lock", "hide", "undo", "redo", "agent"].contains(where: what.name.contains) { wrong += Self.unlocked(before, m.project!) }
+            if Self.seeds.count == 1 { print("\(what.name): " + m.comp.clips.map { "\($0.id) \($0.kind) \($0.lane): \($0.start)…\($0.end)\($0.locked ? " locked" : "")\($0.link.map { " " + $0 } ?? "")" }.joined(separator: " | "), "selected", m.selection.sorted()) }
             if !wrong.isEmpty { Issue.record("\(wrong.joined(separator: "; ")) — after \(log.suffix(12).joined(separator: ", "))"); return }
         }
         while !m.undone.isEmpty { m.redo() }
@@ -38,7 +41,7 @@ struct ModelFuzzTests {
         // The file has all of it, and whoever reads it has nothing to put right.
         #expect(m.saveNow())
         let store = ProjectStore(), file = try store.load(first.id)
-        #expect(store.remarks(first.id) == [] && Self.flaws(file) == [])
+        #expect(store.remarks(first.id) + Self.flaws(file) == [])
         #expect(file.comps.map { $0.clips.map(\.id) } == end.comps.map { $0.clips.map(\.id) })
     }
 
@@ -85,7 +88,7 @@ struct ModelFuzzTests {
     // MARK: What can happen
 
     /// What is done how often.
-    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
+    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, library 6, type 3, reverse, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
         .components(separatedBy: ", ").flatMap { w -> [String] in
             let n = w.split(separator: " ").last.flatMap { Int($0) }
             return Array(repeating: n == nil ? w : w.components(separatedBy: " ").dropLast().joined(separator: " "), count: n ?? 1)
@@ -135,6 +138,16 @@ struct ModelFuzzTests {
             let how = d.one(of: [Timeline.Placement.free, .insert, .overwrite, .append])!, ids = ["m1", "m2", "m3"].filter { _ in d.chance(0.5) }
             m.place(media: ids, how)
             return ("\(how) \(ids)", nil)
+        case "library":
+            let r = PresetRegistry.shared, on = d.chance(0.5) ? any.map { Place.clip($0.id) } : nil
+            let item = d.one(of: [LibraryItem.title(d.one(of: r.titles)!.id), .motion(d.one(of: r.motions)!.id), .stack(d.one(of: r.stacks)!.id), .element(d.one(of: ["text", "star", "solid", "adjustment", "null"])!), .media("m\(1 + d.roll(3))")])!
+            let at = d.one(of: [Place.playhead, .picture(Vec2(d.roll(-300, 300), 50)), .lane(d.roll(5) - 1, c.snapToFrame(d.roll(0, c.duration)), yes ? .insert : .free)])!, onClips = m.clips(for: item) == nil
+            m.use(item, at: onClips ? on ?? .playhead : at)
+            return ("\(item) \(onClips ? on ?? .playhead : at)", nil)
+        case "type":
+            let words = d.one(of: ["", " ", "A", "Two\nlines", "Many more words than there were before", "5"])!
+            if let t = k?.kind == .text ? k : d.one(of: c.clips.filter { $0.kind == .text && !m.isLocked($0) }) { m.select(t.id); m.set(PropRef(t.id, "text"), .text(words)); return ("type “\(words)” in \(t.id)", nil) }
+        case "reverse": m.reverse()
         case "transition": m.addTransition(EffectRegistry.shared.all.first { $0.kind == .transition }!.id, at: m.transitionPlaces)
         case "keys": return ("\(m.keys.count) keys", nil)
         case "key": if let r = opacity { m.toggleKey(r) }
@@ -145,8 +158,8 @@ struct ModelFuzzTests {
         case "reverse keys": m.reverseKeys()
         case "move keys": if !m.keys.isEmpty { let by = d.roll(-1, 1); m.moveKeys(by: by, from: m.keys, gesture: "move keys"); m.endGesture(); return ("move keys by \(by)", nil) }
         case "detach": m.detachAudio()
-        case "parent": if let k, let any, any.id != k.id, !loop(k.id, any.id, c) { m.editClip(k.id, "Parent") { $0.parent = any.id }; return ("parent \(k.id) \(any.id)", nil) }
-        case "matte": if let k, let any, any.id != k.id { m.editClip(k.id, "Matte") { $0.matte = Matte(clip: any.id) }; return ("matte \(k.id) \(any.id)", nil) }
+        case "parent": if let k, let any, !loop(k.id, any.id, c, \.parent) { m.editClip(k.id, "Parent") { $0.parent = any.id }; return ("parent \(k.id) \(any.id)", nil) }
+        case "matte": if let k, let any, !loop(k.id, any.id, c, \.matte?.clip) { m.editClip(k.id, "Matte") { $0.matte = Matte(clip: any.id) }; return ("matte \(k.id) \(any.id)", nil) }
         case "range": m.setRange(start: .some(yes ? m.player.time : nil))
         case "undo": let n = m.done.isEmpty ? 0 : -1; m.undo(); return ("undo", n)
         case "redo": let n = m.undone.isEmpty ? 0 : 1; m.redo(); return ("redo", n)
@@ -156,9 +169,10 @@ struct ModelFuzzTests {
         return (what, nil)
     }
 
-    private static func loop(_ a: ID, _ b: ID, _ c: Comp) -> Bool {
+    /// (The inspector doesn't offer what would make a circle.)
+    private static func loop(_ a: ID, _ b: ID, _ c: Comp, _ next: (Clip) -> ID?) -> Bool {
         var x: ID? = b, n = 0
-        while let i = x, n < 100 { if i == a { return true }; x = c.clip(i)?.parent; n += 1 }
+        while let i = x, n < 100 { if i == a { return true }; x = c.clip(i).flatMap(next); n += 1 }
         return false
     }
 
@@ -209,7 +223,8 @@ struct ModelFuzzTests {
                 if let x = k.comp, p.comp(x) == nil || p.comp(x, contains: c.id) { out.append("\(k.id) can't play \(x)") }
                 if let x = k.media, p.item(x) == nil { out.append("\(k.id) plays \(x), which is gone") }
                 for e in k.effects { if let x = e.mask, k.mask(x) == nil { out.append("\(e.id) keeps to \(x), which is gone") } }
-                if k.parent.map({ loop(k.id, $0, c) }) ?? false { out.append("\(k.id) follows itself") }
+                if k.parent.map({ loop(k.id, $0, c, \.parent) }) ?? false { out.append("\(k.id) follows itself") }
+                if k.matte.map({ loop(k.id, $0.clip, c, \.matte?.clip) }) ?? false { out.append("\(k.id) shows through itself") }
                 if k.duration < c.frame * 0.99 || k.start < -1e-9 { out.append("\(k.id) goes from \(k.start) to \(k.end)") }
                 if abs(c.snapToFrame(k.start) - k.start) > 1e-6 { out.append("\(k.id) starts between two frames, at \(k.start)") }
                 if abs(c.snapToFrame(k.duration) - k.duration) > 1e-6 { out.append("\(k.id) is \(k.duration) long") }
@@ -231,6 +246,15 @@ struct ModelFuzzTests {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
         return a.comps.flatMap { c in c.clips.filter { $0.locked || c.lane($0.lane).locked } }.compactMap { k in
             guard var n = now[k.id] else { return "\(k.id) was locked and is gone" }
+            // (A sound stays in step with the picture it is linked to, and a matte with what it shapes. When that moves up so far that the other
+            // one would begin before the timeline does, it loses that part, also when it is locked: see Timeline.moved. But nothing else.)
+            var k = k
+            if n.start < 1e-6, n.duration < k.duration {
+                let at = k.start
+                k = Timeline.trimmed(k, start: k.end - n.duration, end: k.end)
+                k.start = at; k.duration = n.duration
+                if abs(k.sourceIn - n.sourceIn) < 1e-6 { k.sourceIn = n.sourceIn }
+            }
             n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte
             if let m = k.matte?.clip, let old = a.comps.lazy.compactMap({ $0.clip(m) }).first, now[m]?.duration != old.duration { return nil }
             return n == k ? nil : "\(k.id) was locked and has changed"

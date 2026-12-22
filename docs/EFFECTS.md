@@ -64,7 +64,8 @@ A choice read as `p["mode"]` is always 0.
 ## The shader
 
 Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **multiplied by its alpha**, gamma-encoded as on screen
-(HD video), usually 0…1; brighter is allowed and is clipped at the end. NaNs become clear pixels.
+(HD video), usually 0…1; brighter is allowed and is clipped at the end. What isn't a number becomes a clear pixel: around a center, `atan2(q.y, q.x)` and
+`normalize(q)` make a hole where `q` is exactly 0, so add a hair to it.
 
 | `fx.` | |
 |---|---|
@@ -140,6 +141,13 @@ pixel to pixel is very slow: pack them into one step first.
 
 Previews have stand-ins for these: a person as the subject, a second picture as media, a beat every half second as sound and as beat markers.
 
+## What it waits for
+
+An effect that follows beats stands still when none are marked, and people take it for broken. So it says what it counts on, and the app and the answers
+to agents tell what is missing. `.sound` and `.subject` among the assets are known; a shader that reads `fx.beat`, `fx.beats` or `fx.loud` adds
+`follows: { $0["pulse"] > 0 ? [.beats] : [] }`. `[.beats, .sound]` means that either will do; for a setting with the id `beat` that is `EffectNeed.whenBeat()`.
+Leave out what only adds a little by default. A test (`NeedsTests`) compares this with what the picture really follows.
+
 ## Room around the picture
 
 Shadows, outlines and glows need space on clips that don't fill the frame (titles, cutouts): `margin: { $0["radius"] * 2 }`, in reference pixels.
@@ -151,10 +159,13 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 
 ## Its picture in the library
 
-- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.cutout` (only the person, in front of something light), `.dark` (the person in the
-  dark, for effects made of light), `.title` (a word), `.greenScreen`. For effects with a memory the person walks from side to side.
+- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes or goes dark),
+  `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word). For tools that take something
+  away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps); these
+  always show before and after. For effects with a memory the person walks from side to side.
 - `poster:` the second that shows best (1 unless told otherwise). For transitions, how far through: 0.3.
-- `showcase: ["amount": 80]` settings for this picture only, when the default ones change little. Corrections (color, keying, sharpness) then show before and after.
+- `showcase: ["amount": 80]` settings for this picture only, when the default ones change little. Corrections (color, keying, sharpness) then show before
+  and after.
 
 ## Transitions
 
@@ -171,6 +182,13 @@ other clips; light has an alpha of its brightest channel. A background fills the
 The engine decides where the picture goes, the shader doesn't have to care: on a clip of its own it is the clip. On footage, photos, titles and shapes it lies over the clip,
 inside its outline (rain over a video, a gradient in letters). On an adjustment clip it lies over everything below. `fx.src()` is what is there already.
 
+## Sound effects
+
+`kind: .audio` in `SoundEffects.swift`: settings and presets as above, but no shader. The id picks a class that works on the samples, a `SoundUnit` in
+`Sources/VFXRender/Audio/SoundUnits*.swift`; the top of `SoundUnits.swift` lists them and says what a unit has to keep to. The short version: it gets 256 samples at a
+time and changes them in place, glides from the settings at the first sample to those after the last, says how long it needs to settle (`memory`) and rings on (`tail`),
+and takes anything random from the position, so that a clip sounds the same wherever playing starts. A new one needs its definition, its class and a line in `SoundUnits.make`.
+
 ## Trying things out
 
 ```
@@ -181,7 +199,7 @@ fxlab view vhs --out a.png --set tracking=60 --time 2     one effect, large
 fxlab view vhs --out b.png --crop 30,30,20,20             a detail, enlarged
 fxlab strip vhs --out c.png --from 0 --to 1 --steps 6     over time (transitions: over their progress)
 fxlab view vhs --out d.png --small --height 1920          on a clip smaller than the frame; in another format
-fxlab view glitter --out e.png --on picture               on something else than its stage: picture, cutout, dark, title, greenScreen
+fxlab view glitter --out e.png --on picture               on something else than its stage: picture, cutout, dark, title, greenScreen, close…
 fxlab sheet retro --poster --out f.png                    as the library shows them
 fxlab time retro                                          milliseconds at 1080p and 4K (--preset and --set work here too)
 ```

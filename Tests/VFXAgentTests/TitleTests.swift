@@ -1,0 +1,374 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXEffects
+
+/// A title is made of several clips and is one thing all the same, movements stay at the edges they belong to, and texts keep off each other.
+@Suite struct TitleTests {
+    /// A lower third c1 to c4 (line, window, name, role) from 1 to 4 s over a video of 12 s, c5.
+    private func bench() throws -> Bench {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3])
+        b.ok(["op": "add_solid", "color": "navy", "duration": 12])
+        return b
+    }
+
+    private func box(_ ids: [ID], _ b: Bench) throws -> Titles.Box { try #require(Titles.box(ids.compactMap { b.c.clip($0) }, b.p, b.c)) }
+    /// All designs. (They are there once an engine is.)
+    private func designs() throws -> [TitlePreset] {
+        _ = Bench()
+        let list = PresetRegistry.shared.titles
+        try #require(list.count > 30)
+        return list
+    }
+    private func near(_ a: Double, _ b: Double, _ by: Double = 1.5) -> Bool { abs(a - b) <= by }
+
+    // MARK: One thing
+
+    @Test func anyClipMovesAllOfIt() throws {
+        let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = b.c
+        #expect(Titles.parts("c3", old).map(\.id) == all && Titles.parts("c5", old).isEmpty)
+        b.ok(["op": "move", "clip": "c4", "to": 5])
+        for id in all { #expect(near(b.k(id).start, (old.clip(id)?.start ?? 0) + 4, 0.001), "\(id)") }
+        // To the front: the lanes keep their order.
+        b.ok(["op": "add_text", "text": "Over it", "at": 5, "position": "top"])
+        b.ok(["op": "move", "clip": "c1", "to": "front"])
+        #expect(all.map { b.k($0).lane } == [6, 7, 8, 9])
+        b.ok(["op": "set", "clip": "c2", "start": 2, "lane": 1])
+        #expect(all.map { b.k($0).lane } == [1, 2, 3, 4] && b.k("c1").start == 2 && near(b.k("c3").start, 2.2, 0.04))
+    }
+
+    @Test func placesAreThoseOfTheWholeTitle() throws {
+        let b = try bench(), all = ["c1", "c2", "c3", "c4"]
+        let from = try box(all, b), old = b.c
+        let r = b.ok(["op": "set", "clip": "c3", "position": "top right"])
+        let up = try box(all, b)
+        #expect(near(up.max.x, 960 - 1920 * 0.06, 3) && near(up.min.y, -540 + 1080 * 0.08, 3), "\(up)")
+        #expect(near(up.max.x - up.min.x, from.max.x - from.min.x) && near(up.max.y - up.min.y, from.max.y - from.min.y))
+        #expect(r.warnings.contains { $0.contains("c1–c4") && $0.contains("link") }, "\(r.warnings)")
+        // Every clip went the same way, with all its keyframes.
+        let by = b.k("c1").prop("position").value.point - (old.clip("c1")?.prop("position").value.point ?? .zero)
+        for (a, z) in zip(old.clip("c3")?.prop("position").keys ?? [], b.k("c3").prop("position").keys) { #expect((z.v.point - a.v.point - by).length < 0.01 && a.t == z.t) }
+        // Numbers for one of them are where that one goes; numbers for all of them are the middle of the title.
+        b.ok(["op": "set", "clip": "c1", "position": [-500, 100]])
+        #expect((b.k("c1").prop("position").value.point - Vec2(-500, 100)).length < 0.01)
+        b.ok(["op": "set", "clip": "c1–c4", "position": [0, 0]])
+        let mid = try box(all, b)
+        #expect(near(mid.min.x, -mid.max.x) && near(mid.min.y, -mid.max.y), "\(mid)")
+        b.ok(["op": "set", "clip": "c4", "y": 200])
+        let low = try box(all, b)
+        #expect(near(b.k("c4").prop("position").keys.first?.v.point.y ?? 0, 200, 0.01) && near(low.min.x, mid.min.x))
+    }
+
+    @Test func aTitleGrowsFromItsCorner() throws {
+        let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = try box(all, b)
+        b.ok(["op": "set", "clip": "c4", "scale": 150])
+        let big = try box(all, b)
+        #expect(near(big.min.x, old.min.x) && near(big.max.y, old.max.y) && near(big.max.x - big.min.x, (old.max.x - old.min.x) * 1.5, 3), "\(old) \(big)")
+        // The scale is the one it has then, not one on top of it.
+        b.ok(["op": "set", "clip": "c1", "scale": 100])
+        let again = try box(all, b)
+        #expect(near(again.max.x, old.max.x))
+        #expect(b.no(["op": "set", "clip": "c1", "scale": 0]).message.contains("delete_clips"))
+        // Colors and words belong to the clip that is named.
+        b.ok(["op": "set", "clip": "c3", "color": "gold"])
+        #expect(b.k("c3").prop("color").value.color != b.k("c4").prop("color").value.color)
+    }
+
+    @Test func partsOnTheirOwn() throws {
+        let b = try bench(), old = b.k("c1").prop("position").value.point
+        #expect(b.ok(["op": "set", "clip": "c4", "link": "none"]).message.contains("none"))
+        #expect(b.k("c4").link == nil && Titles.parts("c1", b.c).count == 3)
+        b.ok(["op": "set", "clip": "c4", "position": "center"])
+        #expect(b.k("c1").prop("position").value.point == old)
+        #expect(b.no(["op": "set", "clip": "c4", "link": "c1"]).message.contains("group"))
+        b.ok(["op": "group", "clip": "c3", "name": "Lower third"])
+        #expect(b.c.clip("c1") == nil && b.c.clip("c2") == nil && b.c.clip("c3") == nil && b.c.clip("c4") != nil)
+    }
+
+    @Test func whatGoesWithADeletedClip() throws {
+        let b = try bench()
+        // The second line can go alone.
+        let r = b.ok(["op": "delete_clips", "clip": "c4"])
+        #expect(b.c.clip("c4") == nil && b.c.clip("c3") != nil && b.c.clip("c2") != nil && r.warnings.contains { $0.contains("stays") }, "\(r)")
+        b.ok(["op": "undo"])
+        // Without its first line, its window or its line there is no title.
+        for id in ["c1", "c2", "c3"] {
+            let r = b.ok(["op": "delete_clips", "clip": .string(id)])
+            #expect(b.c.clips.map(\.id) == ["c5"] && r.message.hasPrefix("Deleted the title c1–c4 “Ada Lovelace”."), "\(id): \(r)")
+            b.ok(["op": "undo"])
+        }
+        #expect(b.ok(["op": "delete_clips", "clip": "c1-c4"]).warnings.isEmpty && b.c.clips.map(\.id) == ["c5"])
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_clips", "clip": "titles"]).ok && b.c.clips.map(\.id) == ["c5"])
+    }
+
+    /// Answers name a title once, with the time and the lanes of all of it.
+    @Test func answersNameATitleOnce() throws {
+        let b = try bench()
+        #expect(b.ok(["op": "move", "clip": "c2", "to": 3]).message.hasPrefix("Moved the title c1–c4 “Ada Lovelace” to 0:03.00–0:06.00 on lanes 1 to 4."))
+        #expect(b.ok(["op": "duplicate", "clip": "c4", "to": 7]).message == "Made 1 copy: the title c6–c9 “Ada Lovelace” 0:07.00–0:10.00 on lanes 1 to 4.")
+        let r = b.ok(["op": "split", "clip": "c3", "at": 5])
+        #expect(r.message.hasPrefix("Cut once: the title c1–c4 “Ada Lovelace” 0:03.00–0:05.00, the title c1") && r.message.hasSuffix(" “Ada Lovelace” 0:05.00–0:06.00."), "\(r.message)")
+        #expect(Titles.parts(r.data["clip"]?.text ?? "", b.c).count == 4)
+        #expect(b.ok(["op": "set", "clip": "c1", "y": 0]).message.hasPrefix("The title c1–c4 “Ada Lovelace”: position"))
+    }
+
+    @Test func copiesAreTitlesOfTheirOwn() throws {
+        let b = try bench()
+        b.ok(["op": "add_text", "text": "In the way", "at": 4, "duration": 1])
+        let ids = b.ok(["op": "duplicate", "clip": "c3"]).data["clips"]?.strings ?? [], copy = ids.compactMap { b.c.clip($0) }
+        #expect(ids.count == 4 && Titles.parts(ids[0], b.c).count == 4 && Titles.parts("c1", b.c).count == 4, "\(ids)")
+        // It shows through its own window, and its clips lie on each other as before.
+        let window = copy.first { $0.name == "Window" }?.id
+        #expect(copy.filter { $0.kind == .text }.allSatisfy { $0.matte?.clip == window && window != nil })
+        #expect(copy.map(\.name) == ["Line", "Window", "Name", "Role"] && zip(copy, copy.dropFirst()).allSatisfy { $1.lane == $0.lane + 1 }, "\(copy.map { "\($0.name) \($0.lane)" })")
+        b.ok(["op": "delete_clips", "clip": .string(ids[2])])
+        #expect(Titles.parts("c1", b.c).count == 4 && !ids.contains { b.c.clip($0) != nil })
+    }
+
+    /// Its bar is as wide as its words.
+    @Test func otherWordsMakeRoom() throws {
+        let b = try Bench.trip(width: 1920, height: 1080), ids = b.ok(["op": "add_title", "title": "solid bar", "texts": "Ada | Poet"]).data["clips"]?.strings ?? []
+        func bar() -> Double { ids.compactMap { b.c.clip($0) }.first { $0.name == "Bar" }?.prop("shapeSize").value.point.x ?? 0 }
+        let small = bar(), name = try #require(ids.first { b.k($0).prop("text").value.text == "Ada" })
+        b.ok(["op": "set", "clip": .string(name), "text": "Augusta Ada King, Countess of Lovelace"])
+        #expect(small > 0 && bar() > small * 2, "\(small) \(bar())")
+    }
+
+    // MARK: Adding
+
+    @Test func titlesGetAPlaceAtOnce() throws {
+        let b = try Bench.trip(width: 1080, height: 1920)
+        func made(_ more: JSON) throws -> (ids: [ID], box: Titles.Box, r: CommandResult) {
+            let r = b.ok(both(["op": "add_title", "title": "solid bar", "texts": ["Ada", "Poet"], "at": .number(b.c.duration)], more)), ids = r.data["clips"]?.strings ?? []
+            return (ids, try box(ids, b), r)
+        }
+        let usual = try made([:]), top = try made(["position": "top"]), free = try made(["x": 0, "y": -300]), big = try made(["scale": 150])
+        #expect(near(top.box.min.y, -960 + 192, 3) && near(top.box.min.x, -top.box.max.x, 3) && top.r.warnings.isEmpty, "\(top)")
+        #expect(near((free.box.min.y + free.box.max.y) / 2, -300, 3) && near(free.box.min.x, -free.box.max.x, 3))
+        #expect(near(big.box.min.x, usual.box.min.x) && near(big.box.max.x - big.box.min.x, (usual.box.max.x - usual.box.min.x) * 1.5, 3))
+        // It is spoken of by what it says.
+        #expect(usual.r.data["clip"]?.text == usual.ids.first { b.k($0).prop("text").value.text == "Ada" } && usual.r.message.contains("all of it"))
+        // “Place” is a line of this one.
+        let l = b.ok(["op": "add_title", "title": "location", "place": "Paris", "region": "France", "at": 20]).data["clips"]?.strings ?? []
+        #expect(Set(l.map { b.k($0) }.filter { $0.kind == .text }.map { $0.prop("text").value.text }) == ["Paris", "France"])
+    }
+
+    @Test func linesInOneText() throws {
+        let b = try Bench.trip()
+        func says(_ t: String, _ design: String) -> [String] {
+            (b.ok(["op": "add_title", "title": .string(design), "texts": .string(t), "at": .number(b.c.duration)]).data["clips"]?.strings ?? []).map { b.k($0) }.filter { $0.kind == .text }.map { $0.prop("text").value.text }.sorted()
+        }
+        #expect(says("Ada Lovelace | Mathematician", "clean line") == ["Ada Lovelace", "Mathematician"])
+        #expect(says("Ada Lovelace, Mathematician", "clean line") == ["Ada Lovelace", "Mathematician"])
+        #expect(says("Ada Lovelace\\nMathematician", "clean line") == ["Ada Lovelace", "Mathematician"])
+        // A comma in a sentence is a comma.
+        #expect(says("Well, hello", "clean title") == ["Well, hello"])
+    }
+
+    @Test func textsKeepOffEachOther() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        func text(_ t: String, _ more: JSON = [:]) -> (id: ID, r: CommandResult) { let r = b.ok(both(["op": "add_text", "text": .string(t), "at": 0], more)); return (r.data["clip"]?.text ?? "", r) }
+        let a = text("A headline"), s = text("What it is about", ["size": 40]), third = text("And more", ["size": 40])
+        let boxes = try [a, s, third].map { try box([$0.id], b) }
+        #expect(a.r.warnings.isEmpty && s.r.warnings.contains { $0.contains("below") && $0.contains("“position”") }, "\(s.r)")
+        #expect(boxes[1].min.y > boxes[0].max.y && boxes[2].min.y > boxes[1].max.y && boxes[1].min.y - boxes[0].max.y < 60, "\(boxes)")
+        // Whoever says where gets it there, with a word about it. And at another time nothing is in the way.
+        let here = text("Right here", ["position": "center"]), later = text("Later", ["at": 10])
+        #expect(b.k(here.id).prop("position").value.point == .zero && here.r.warnings.contains { $0.contains("lies over") }, "\(here.r)")
+        #expect(b.k(later.id).prop("position").value.point == .zero && later.r.warnings.isEmpty)
+        // At the bottom there is no room below.
+        let low = text("Down", ["at": 20, "position": "bottom"]), r = b.ok(["op": "add_captions", "captions": [["start": 20, "end": 21, "text": "First"], ["start": 21, "end": 22, "text": "Second"], ["start": 40, "end": 41, "text": "Third"]]])
+        let caps = (r.data["clips"]?.strings ?? []).map { b.k($0).prop("position").value.point.y }, floor = try box([low.id], b)
+        #expect(caps.count == 3 && caps[0] == caps[1] && caps[0] < caps[2] && caps[0] < floor.min.y && r.warnings.contains { $0.contains("2 captions") && $0.contains("above") }, "\(caps) \(r)")
+        let style = b.ok(["op": "add_title", "title": "karaoke", "texts": ["Sing with me"], "at": 40]), ids = style.data["clips"]?.strings ?? []
+        let button = try box(ids, b), under = try box([r.data["clips"]?.strings?.last ?? ""], b)
+        #expect(button.max.y < under.min.y + 1 && style.warnings.contains { $0.contains("above") }, "\(style)")
+        #expect(b.ok(["op": "check"]).data["problems"]?.array?.contains { "\($0)".contains("lies over") && !"\($0)".contains("Right here") } != true)
+    }
+
+    /// A picture that fills the frame hides what is under it.
+    @Test func hiddenTextIsNotInTheWay() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_text", "text": "Under it", "duration": 4])
+        b.ok(["op": "add_solid", "color": "black", "at": 0, "duration": 4, "lane": 2])
+        let r = b.ok(["op": "add_text", "text": "Over it", "at": 0, "duration": 4])
+        #expect(b.k(r.data["clip"]?.text ?? "").prop("position").value.point == .zero && r.warnings.isEmpty, "\(r)")
+        b.ok(["op": "set", "clip": "c2", "opacity": 40])
+        #expect(b.ok(["op": "add_text", "text": "Third", "at": 0, "duration": 4]).warnings.contains { $0.contains("below") })
+    }
+
+    // MARK: Time
+
+    /// Longer or shorter afterwards is the same as made so long at once, for all designs, also when they were moved and made smaller before.
+    @Test(arguments: [1.7, 9.0]) func everyDesignKeepsItsTiming(_ long: Double) throws {
+        for t in try designs() {
+            var p = Project(id: "p", name: "P", width: 1920, height: 1080, fps: 30)
+            let texts = t.fields.map(\.example), call = try Call(try #require(Op.find("trim")), ["project": "trip", "clip": "c1"], engine: Bench().engine, who: "x")
+            let ids = try Adding.build(t, texts, start: 1, duration: t.duration, color: nil, lane: nil, p.main, in: &p), n = try Adding.build(t, texts, start: 20, duration: long, color: nil, lane: nil, p.main, in: &p)
+            for list in [ids, n] {
+                Titles.grow(list.compactMap(p.mainComp.clip), 0.6, from: (Vec2(-500, -100), Vec2(500, 100)), p.mainComp, in: &p)
+                Titles.shift(list.compactMap(p.mainComp.clip), Vec2(30, -200), p.main, in: &p)
+            }
+            try Setter(call: call, comp: p.main).apply([("duration", .number(long))], to: ids, in: &p)
+            let c = p.mainComp
+            for (a, z) in zip(ids, n) {
+                guard let a = c.clip(a), let z = c.clip(z) else { Issue.record("\(t.name): a clip is gone"); continue }
+                #expect(near(a.start - 1, z.start - 20, 0.04) && near(a.duration, z.duration, 0.04), "\(t.name), \(a.name): \(a.start - 1)+\(a.duration), not \(z.start - 20)+\(z.duration)")
+                for id in Set(a.props.keys).union(z.props.keys) {
+                    let q = a.prop(id), w = z.prop(id)
+                    #expect(q.keys.count == w.keys.count, "\(t.name), \(a.name).\(id)")
+                    for (x, y) in zip(q.keys, w.keys) { #expect(near(x.t, y.t, 0.02) && zip(x.v.components ?? [], y.v.components ?? []).allSatisfy { near($0, $1, 0.05) }, "\(t.name), \(a.name).\(id): \(x.t) \(x.v), not \(y.t) \(y.v)") }
+                }
+            }
+        }
+    }
+
+    /// In a frame of another shape a title is as if it had been made there, for all designs, and a corner stays a corner.
+    @Test(arguments: [Vec2(1080, 1920), Vec2(1080, 1080), Vec2(3840, 2160)]) func everyDesignFitsAnotherFrame(_ size: Vec2) throws {
+        for t in try designs() {
+            var p = Project(id: "p", name: "P", width: 1920, height: 1080, fps: 30), fresh = Project(id: "p", name: "P", width: Int(size.x), height: Int(size.y), fps: 30)
+            let texts = t.fields.map(\.example), call = try Call(try #require(Op.find("trim")), ["project": "trip", "clip": "c1"], engine: Bench().engine, who: "x")
+            let ids = try Adding.build(t, texts, start: 1, duration: t.duration, color: nil, lane: nil, p.main, in: &p), moved = try Adding.build(t, texts, start: 20, duration: t.duration, color: nil, lane: nil, p.main, in: &p)
+            // (The lines that a text was broken into are kept, as if somebody had typed them.)
+            let lines = try #require(TitleUse.find(ids[0], in: p.mainComp), "\(t.name)").texts.map { $0 ?? "" }
+            let n = try Adding.build(t, lines, start: 1, duration: t.duration, color: nil, lane: nil, fresh.main, in: &fresh)
+            try Setter(call: call, comp: p.main).apply([("scale", 50), ("position", "top left")], to: moved, in: &p)
+            Reframe.change(p.main, Int(size.x), Int(size.y), in: &p)
+            let c = p.mainComp, here = ids.compactMap(c.clip), there = n.compactMap(fresh.mainComp.clip)
+            #expect(here.count == ids.count && here.map { "\($0.name) \($0.says)" } == there.map { "\($0.name) \($0.says)" }, "\(t.name), \(ids), \(n)")
+            for (a, z) in zip(here, there) {
+                for id in Set(a.props.keys).union(z.props.keys) where id != "text" {
+                    let q = a.prop(id), w = z.prop(id), x = q.keys.isEmpty ? [q.value] : q.keys.map(\.v), y = w.keys.isEmpty ? [w.value] : w.keys.map(\.v)
+                    #expect(x.count == y.count && zip(x, y).allSatisfy { a, b in a == b || zip(a.components ?? [.nan], b.components ?? [.nan]).allSatisfy { near($0, $1, 0.02 + abs($1) * 0.002) } }, "\(t.name), \(a.name).\(id): \(x), not \(y)")
+                }
+            }
+            guard let b = Titles.box(moved.compactMap(c.clip), p, c), let was = Titles.box(here, p, c), was.max.x - was.min.x < size.x * 0.9 else { continue }
+            #expect(near(b.min.x, size.x * -0.44, size.x * 0.012) && near(b.min.y, size.y * -0.42, size.y * 0.012), "\(t.name): \(b)")
+        }
+    }
+
+    @Test func anotherFormatKeepsCornersAndLines() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_text", "text": "In the corner", "at": 0, "position": "top right"])
+        b.ok(["op": "add_text", "text": "This is a very long line of text that has to break", "at": 5, "duration": 3, "size": 66])
+        b.ok(["op": "add_text", "text": "Really wide", "at": 10, "duration": 3, "size": 230])
+        b.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "What is said"]]])
+        b.ok(["op": "add_title", "title": "clean line", "texts": ["Ada Lovelace", "Mathematician"], "at": 5, "duration": 3])
+        b.ok(["op": "set", "clip": "titles, c1", "opacity": 90])
+        let old = b.c
+        b.ok(["op": "update_project", "format": "vertical"])
+        let corner = try box(["c1"], b), long = try box(["c2"], b), wide = try box(["c3"], b)
+        #expect(near(corner.max.x, 540 - 65, 3) && near(corner.min.y, -960 + 154, 3), "\(corner)")
+        #expect(long.max.x - long.min.x <= 1080 * 0.88 && wide.max.x - wide.min.x <= 1080 * 0.88 && long.max.y - long.min.y > 110 && wide.max.y - wide.min.y < 230, "\(long) \(wide)")
+        #expect(b.k("c4").prop("position").value.point == Structure.place(Vec2(1080, 1920)))
+        // What is in the middle stays exactly there.
+        #expect(b.k("c2").prop("position").value.point == .zero && b.k("c3").prop("position").value.point == .zero)
+        // There and back again everything is where it was. (A text that had to break keeps its lines.)
+        b.ok(["op": "update_project", "format": "landscape"])
+        for k in old.clips where k.kind == .text && !["c2", "c3"].contains(k.id) || k.kind == .shape {
+            let a = k.prop("position"), z = b.k(k.id).prop("position"), x = a.keys.first?.v.point ?? a.value.point, y = z.keys.first?.v.point ?? z.value.point
+            #expect((x - y).length < 2, "\(k.label): \(x) \(y)")
+        }
+    }
+
+    @Test func movementsStayAtTheirEdges() throws {
+        let b = try Bench.trip()
+        func times(_ id: ID, _ prop: String = "opacity") -> [Double] { b.k(id).prop(prop).keys.map { ($0.t * 100).rounded() / 100 } }
+        b.ok(["op": "add_text", "text": "Hello", "duration": 4, "motion": "fade in, fade out"])
+        let usual = times("c1")
+        #expect(usual.count == 4 && usual[0] == 0 && usual[3] == 4, "\(usual)")
+        let r = b.ok(["op": "trim", "clip": "c1", "duration": 10])
+        #expect(times("c1") == [usual[0], usual[1], usual[2] + 6, usual[3] + 6] && r.message.contains("goes along"), "\(times("c1")) \(r)")
+        // In the middle it can be read.
+        #expect(Evaluator(project: b.p, comp: b.c).value(b.k("c1"), "opacity", at: 6).number == 100)
+        b.ok(["op": "set", "clip": "c1", "duration": 4])
+        #expect(times("c1") == usual)
+        // Too short for both: they get quicker, and none passes another one.
+        b.ok(["op": "trim", "clip": "c1", "duration": 0.5])
+        #expect(times("c1").first == 0 && times("c1").last == 0.5 && times("c1") == times("c1").sorted(), "\(times("c1"))")
+        b.ok(["op": "undo"])
+        // From the start: it still fades in at its start.
+        b.ok(["op": "trim", "clip": "c1", "start": 2])
+        #expect(times("c1") == [0, usual[1], usual[2] - 2, 2], "\(times("c1"))")
+        // What happens in the middle stays at its moment, and what lasts all the time goes on to do so.
+        b.ok(["op": "add_text", "text": "Jump", "at": 10, "duration": 4])
+        b.ok(["op": "animate", "clip": "c2", "property": "rotation", "from": 0, "to": 20, "start": 1, "end": 1.5])
+        b.ok(["op": "animate", "clip": "c2", "property": "scale", "from": 100, "to": 120])
+        b.ok(["op": "set", "clip": "c2", "duration": 8])
+        #expect(times("c2", "rotation") == [1, 1.5] && times("c2", "scale") == [0, 8], "\(times("c2", "rotation")) \(times("c2", "scale"))")
+    }
+
+    /// A single fade belongs to the end it is at. What follows something in the picture stays with the picture.
+    @Test func oneMovementAtOneEnd() throws {
+        let b = try Bench.trip()
+        func times(_ id: ID, _ prop: String) -> [Double] { b.k(id).prop(prop).keys.map { ($0.t * 100).rounded() / 100 } }
+        b.ok(["op": "add_solid", "color": "navy", "duration": 10])
+        b.ok(["op": "animate", "clip": "c1", "property": "opacity", "from": 100, "to": 0, "start": 9, "end": 10])
+        b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": 0, "to": 100, "start": 0, "end": 1])
+        b.ok(["op": "animate", "clip": "c1", "property": "rotation", "from": 0, "to": 20, "start": 4, "end": 5])
+        b.ok(["op": "animate", "clip": "c1", "property": "position", "keyframes": .array((0...8).map { ["time": .number(Double($0) / 2), "value": .array([.number(Double($0) * 9), 0])] })])
+        let path = times("c1", "position")
+        #expect(b.ok(["op": "trim", "clip": "c1", "duration": 6]).message.contains("goes along"))
+        #expect(times("c1", "opacity") == [5, 6] && times("c1", "scale") == [0, 1] && times("c1", "rotation") == [4, 5] && times("c1", "position") == path)
+        b.ok(["op": "trim", "clip": "c1", "start": 2])
+        #expect(times("c1", "opacity") == [3, 4] && times("c1", "scale") == [0, 1] && times("c1", "rotation") == [2, 3] && times("c1", "position") == path.map { $0 - 2 })
+        b.ok(["op": "trim", "clip": "c1", "duration": 0.5])
+        #expect(times("c1", "opacity") == [0, 0.5] && times("c1", "scale") == [0, 0.5])
+    }
+
+    @Test func titlesThatAreTooShort() throws {
+        let b = try bench()
+        #expect(b.no(["op": "trim", "clip": "c1", "duration": 0]).message.contains("0"))
+        b.ok(["op": "trim", "clip": "c3", "duration": 0.4])
+        #expect(b.c.clips.allSatisfy { $0.duration > 0 && $0.start >= 1 || $0.id == "c5" })
+        // Longer than there is room on its lanes: all of it goes up.
+        b.ok(["op": "undo"])
+        b.ok(["op": "add_text", "text": "Next", "at": 6, "lane": 2, "position": "top"])
+        let r = b.ok(["op": "trim", "clip": "c1", "end": 8])
+        #expect(["c1", "c2", "c3", "c4"].map { b.k($0).lane } == [3, 4, 5, 6] && r.warnings.contains { $0.contains("went up") }, "\(r)")
+        // A start moves all of it, a start and an end give it both.
+        b.ok(["op": "trim", "clip": "c1", "start": 2, "end": 5])
+        #expect(b.k("c1").start == 2 && near(b.k("c1").end, 5, 0.001) && b.k("c3").start > 2)
+    }
+
+    // MARK: Reading
+
+    @Test func anOutlineShowsTitlesAsOneLine() throws {
+        let b = try bench(), text = b.ok(["op": "read_project"]).message, lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let line = try #require(lines.first { $0.hasPrefix("title c1–c4 ") }, "\(text)")
+        #expect(line.contains("c3 text “Ada Lovelace”, c4 text “Mathematician”") && line.contains("c2 shape “Window”") && line.contains("lanes 1 to 4"), "\(line)")
+        #expect(!lines.contains("lane 2:") && !lines.contains("lane 4:"), "\(text)")
+        #expect(b.ok(["op": "read_project", "detail": "full"]).message.contains("lane 4:"))
+        // And that line, or the first word of it, is a way to say which clips.
+        for w in [line, "title c1–c4", "c1–c4", "c1-c4", "c4 to c1"] {
+            b.ok(["op": "set", "clip": .string(w), "opacity": .number(Double.random(in: 1...99))])
+            #expect(b.k("c1").prop("opacity") == b.k("c4").prop("opacity") && b.k("c5").props["opacity"] == nil, "\(w)")
+        }
+    }
+
+    /// Where the words are counts, not how wide the block is that they may fill.
+    @Test func wideBlocksOfText() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_text", "text": "Short", "wrap": 1400, "align": "left"])
+        for (spot, x) in [("top left", -960 + 1920 * 0.06), ("left", -960 + 1920 * 0.06)] {
+            b.ok(["op": "set", "clip": "c1", "position": .string(spot)])
+            let r = try box(["c1"], b)
+            #expect(near(r.min.x, x, 3), "\(spot): \(r)")
+        }
+        b.ok(["op": "set", "clip": "c1", "position": "bottom right"])
+        let r = try box(["c1"], b)
+        #expect(near(r.max.x, 960 - 1920 * 0.06, 3), "\(r)")
+    }
+}
+
+extension Bench {
+    /// What isn't there shows by having nothing of what is asked for.
+    func k(_ id: ID) -> Clip { c.clip(id) ?? Clip(id: "?", kind: .null, name: "no \(id)") }
+    var p: Project { (try? project) ?? Project(id: "?", name: "?") }
+    var c: Comp { p.mainComp }
+}
+
+private func both(_ a: JSON, _ more: JSON) -> JSON { .object((a.object ?? [:]).merging(more.object ?? [:]) { _, b in b }) }

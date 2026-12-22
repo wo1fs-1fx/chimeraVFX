@@ -79,7 +79,7 @@ import VFXCore
             #expect(groups.count == (r.message.contains("Took out") ? 2 : 3) && groups.values.allSatisfy { $0.count == 2 && abs($0[0].start - $0[1].start) < 1e-6 }, "\(json): \(groups.mapValues { $0.map(\.id) })")
         }
         let b = try film(), r = b.ok(["op": "split", "at": 6])
-        #expect(r.clips.count == 2 && r.message.contains("linked to it was cut there too"))
+        #expect(r.clips.count == 2 && r.message.contains("belongs to it was cut there too"))
         // The same command gives the same ids.
         let cuts = try (0..<4).map { _ in let b = try film(); b.ok(["op": "delete_range", "from": 5, "to": 6]); return try b.comp.clips.map(\.id) }
         #expect(Set(cuts).count == 1)
@@ -118,16 +118,117 @@ import VFXCore
 
     @Test func titlesStayWhole() throws {
         let b = try film()
+        // Times are those of the whole title, whichever part is named: an outline shows only those.
         b.ok(["op": "move", "clip": "u", "to": 1.5])
-        #expect(try b.clip("t").start == 1 && b.clip("u").start == 1.5)
+        #expect(try b.clip("t").start == 1.5 && b.clip("u").start == 2)
         b.ok(["op": "set", "clip": "t", "set": ["duration": 3]])
-        #expect(try b.clip("t").end == 4 && b.clip("u").end == 4)
+        #expect(try b.clip("t").end == 4.5 && b.clip("u").end == 4.5)
         let r = b.ok(["op": "duplicate", "clip": "t", "to": 8]), c = try b.comp, copy = try #require(c.clip(r.clip)), other = try #require(c.clips.first { $0.link == copy.link && $0.id != copy.id })
-        #expect(r.clips.count == 1 && copy.start == 8 && other.start == 8.5 && copy.link != "l2" && other.kind == .shape && other.lane > copy.lane)
+        #expect(r.clips.count == 2 && copy.start == 8 && other.start == 8.5 && copy.link != "l2" && other.kind == .shape && other.lane > copy.lane)
         // A part that is locked stays, whatever happens to the rest.
         b.ok(["op": "set", "clip": "u", "set": ["locked": true]])
-        b.ok(["op": "move", "clip": "t", "to": 0])
-        #expect(try b.clip("t").start == 0 && b.clip("u").start == 1.5)
+        #expect(b.ok(["op": "move", "clip": "t", "to": 0]).warnings.contains { $0.contains("u “Clip u” is locked") })
+        #expect(try b.clip("t").start == 0 && b.clip("u").start == 2)
+    }
+
+    /// What only gives its shape to a clip is cut with it. Left behind it can be seen, so that is said.
+    @Test func mattesBelongToTheirPicture() throws {
+        let shape: (inout Project) -> Void = { p in
+            p.comps[0].clips[0].matte = Matte(clip: "m")
+            p.comps[0].clips.append(Clip(id: "m", kind: .text, name: "Clip m", lane: 3, start: 0, duration: 7))
+        }
+        var b = try film(shape)
+        let r = b.ok(["op": "split", "clip": "a", "at": 2]), m = try #require(try b.clip(r.clips[1]).matte?.clip)
+        #expect(try m != "m" && b.clip(m).start == 2 && b.clip(m).end == 7 && b.clip("m").end == 2 && r.message.contains(m))
+        // Both named: each cut is made once, also where only one of the two runs.
+        b = try film(shape)
+        let s = b.ok(["op": "split", "clip": "a, m", "at": [1, 3, 6]])
+        #expect(try s.clips.count == 7 && b.row(3) == "m 0-1, \(s.clips[4]) 1-3, \(s.clips[5]) 3-6, \(s.clips[6]) 6-7" && b.comp.clips.count == 12)
+        #expect(b.ok(["op": "delete_clips", "clip": "\(s.clips[4])"]).warnings.contains { $0.contains("showed through") })
+        #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("m “Clip m” only gave its shape") })
+    }
+
+    /// A group that plays twice can be taken apart twice. Everything has an id of its own then, and each picture its own sound.
+    @Test func groupsThatPlayTwice() throws {
+        let b = try film { p in
+            p.comps[0].clips[1].masks = [Mask(id: "k1", name: "M", shape: .ellipse)]
+            p.comps[0].clips[1].effects = [Effect(id: "e1", type: "gaussianBlur", mask: "k1")]
+        }
+        let g = b.ok(["op": "group", "clip": "b, s, t, u"]).clip, copy = b.ok(["op": "duplicate", "clip": .string(g)]).clip
+        for i in [g, copy] {
+            b.ok(["op": "ungroup", "clip": .string(i)])
+            // (While the other one still plays, too: all compositions share their ids.)
+            let all = try b.project.comps.flatMap(\.clips).map(\.id)
+            #expect(Set(all).count == all.count && b.store.remarks(b.id) == [], "\(all)")
+        }
+        let c = try b.comp, ids = c.clips.flatMap { [$0.id] + $0.effects.map(\.id) + $0.masks.map(\.id) }, families = Dictionary(grouping: c.clips.filter { $0.link != nil }) { $0.link! }
+        #expect(c.clips.count == 10 && Set(ids).count == ids.count && families.count == 4 && families.values.allSatisfy { $0.count == 2 }, "\(ids), \(families.mapValues { $0.map(\.id) })")
+        #expect(c.clips.allSatisfy { k in k.effects.allSatisfy { e in k.masks.contains { $0.id == e.mask } } } && b.store.remarks(b.id) == [])
+        try check(b, pairs: 2, "both")
+    }
+
+    /// A transition from a clip in a group to one outside is the group's, and goes back to the clip at that end when it is taken apart.
+    @Test func groupsKeepTheirCuts() throws {
+        let b = try film { p in
+            p.comps[0].clips[1].transitionIn = Transition(type: "crossfade", duration: 0.6)
+            p.comps[0].clips[1].transitionOut = Transition(type: "slide", duration: 0.5)
+        }
+        let before = try b.clip("b"), g = b.ok(["op": "group", "clip": "b, s, t, u"]).clip, k = try b.clip(g), inside = try #require(b.project.comps.last?.clip("b"))
+        #expect(k.transitionIn == before.transitionIn && k.transitionOut == before.transitionOut && inside.transitionIn == nil && inside.transitionOut == nil)
+        let r = b.ok(["op": "ungroup", "clip": .string(g)])
+        #expect(try b.clip("b") == before && r.warnings.isEmpty, "\(r.warnings)")
+        // At an end of the timeline a fade is the clip's own.
+        let all = b.ok(["op": "group", "clip": "all"]).clip
+        #expect(try b.clip(all).transitionIn == nil && b.project.comps.last?.clip("b") == before)
+    }
+
+    /// What is off, silent, follows another clip or shows through one as a group still does as single clips. What can't be kept is said.
+    @Test func nothingIsLostWithoutAWord() throws {
+        func grouped() throws -> (Bench, JSON) {
+            let b = try film { p in
+                p.comps[0].clips[4].props["fadeOut"] = Prop(.number(0.5))
+                p.comps[0].clips.append(Clip(id: "m", kind: .shape, name: "Clip m", lane: 4, start: 4, duration: 4))
+            }
+            return (b, .string(b.ok(["op": "group", "clip": "b, s, t, u"]).clip))
+        }
+        var (b, g) = try grouped()
+        b.ok(["op": "set", "clip": g, "set": ["enabled": false, "muted": true, "parent": "a", "blend": "screen"]])
+        b.ok(["op": "set_matte", "clip": g, "matte": "m"])
+        b.ok(["op": "set", "clip": "c", "parent": g])
+        var r = b.ok(["op": "ungroup", "clip": g])
+        for i in ["b", "s", "t", "u"] { #expect(try !b.clip(i).enabled && b.clip(i).parent == (i == "s" ? nil : "a") && b.clip(i).matte?.clip == (i == "s" ? nil : "m"), "\(i)") }
+        #expect(try b.clip("s").muted && r.warnings.contains { $0.contains("screen") && !$0.contains("off") } && r.warnings.contains { $0.contains("c “Clip c”") && $0.contains("alone") }, "\(r.warnings)")
+        // Trimmed, a group shows less of what is in it.
+        (b, g) = try grouped()
+        b.ok(["op": "trim", "clip": g, "end": 5.3])
+        r = b.ok(["op": "ungroup", "clip": g])
+        #expect(try abs(b.clip("t").end - 5.3) < 1e-4 && b.clip("t").props["fadeOut"] == nil && b.comp.clip("u") == nil && r.warnings.contains { $0.contains("u “Clip u”") }, "\(r.warnings)")
+    }
+
+    /// A file that is in use only goes with its clips, wherever they play, and nothing hangs on to those that are gone.
+    @Test func filesInUse() throws {
+        let b = try film { p in p.comps[0].clips[4].parent = "a"; p.comps[0].clips[5].matte = Matte(clip: "c") }
+        b.ok(["op": "group", "clip": "b, s", "name": "Inside"])
+        #expect(try b.no(["op": "remove_media", "media": "m1"]).message.contains("clips") && b.project.media.count == 1)
+        b.ok(["op": "remove_media", "media": "m1", "clips": true])
+        let p = try b.project
+        #expect(p.media.isEmpty && p.comps.allSatisfy { c in c.clips.allSatisfy { $0.media == nil } } && b.store.remarks(b.id) == [])
+        // (The group closes up to the start, and its title with it.)
+        let t = try b.clip("t"), u = try b.clip("u")
+        #expect(t.parent == nil && t.start == 1 && u.matte == nil && u.start == 1.5)
+    }
+
+    /// Taken apart in a timeline with another frame rate, the clips lie on its frames, and what was hidden or silent inside still is.
+    @Test func groupsFromElsewhere() throws {
+        let b = try film { $0.comps[0].clips.removeAll { $0.id == "a" || $0.id == "c" } }
+        let g = b.ok(["op": "group", "clip": "b, s, t, u"]), inner = try #require(b.project.comps.last).id
+        b.ok(["op": "set_project", "fps": 24])
+        b.ok(["op": "trim", "clip": .string(g.clip), "start": 0.5])
+        b.ok(["op": "set_lane", "comp": .string(inner), "lane": 1, "hidden": true])
+        b.ok(["op": "set_lane", "comp": .string(inner), "lane": -1, "muted": true])
+        b.ok(["op": "ungroup", "clip": .string(g.clip)])
+        try check(b, pairs: 1, "ungrouped")
+        #expect(try !b.clip("t").enabled && b.clip("u").enabled && b.clip("s").muted && b.clip("s").enabled && b.store.remarks(b.id) == [])
     }
 
     /// In the row of the main lane clips go where they are sent, and what lies over them stays on its lane.

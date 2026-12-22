@@ -5,7 +5,7 @@ extension RetroEffects {
     static let homeMovie = EffectDef(
         "homeMovie", "Home Movie Film", .retro,
         about: "Small-gauge family film from the sixties and seventies: rounded frame, warm faded color, big grain, light leaks and a jumpy picture.",
-        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
+        tags: ["8mm", "super 8", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
         params: [
             .percent("age", "Age", 55, 0...100, "How far the colors have faded and how much dirt there is"),
             .choice("frame", "Frame", "rounded", [("rounded", "Rounded"), ("strip", "Film Strip"), ("none", "None")], "The soft dark edge of the camera's window, or the strip of film with its holes"),
@@ -14,7 +14,7 @@ extension RetroEffects {
             .percent("warmth", "Warmth", 55, -100...100, "Right turns golden and red as old film does, left turns blue"),
             .percent("leaks", "Light Leaks", 50, 0...100, "Orange light that got into the camera, most of all where the reel begins and ends"),
             .percent("shake", "Jumpiness", 50, 0...200, "How much the picture hops in the camera"),
-            .number("rate", "Frames a Second", 18, 4...60, .fps, "Family cameras took 16 to 18", slider: 8...30),
+            .number("rate", "Frame Rate", 18, 4...60, .fps, "Family cameras took 16 to 18", slider: 8...30),
         ],
         presets: [
             EffectPreset("Summer Holiday", ["age": 45, "warmth": 75, "grain": 50, "leaks": 70]),

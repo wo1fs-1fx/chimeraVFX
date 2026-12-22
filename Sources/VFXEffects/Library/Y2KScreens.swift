@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let pixelStars = EffectDef(
         "pixelStars", "Pixel Stars", .y2k,
         about: "Tiny pixel-art stars and hearts trail behind a mouse pointer, rain down or twinkle all over the picture, like the decorations of personal web pages around 2000.",
-        tags: ["cursor", "mouse trail", "web page", "homepage", "pixel art", "8 bit", "hearts", "blog", "y2k", "2000s", "mouse", "old website", "website", "cute", "twinkle", "sparkles", "web page stars", "graphics"],
+        tags: ["cursor", "mouse trail", "web page", "homepage", "pixel art", "8 bit", "hearts", "blog", "myspace", "y2k", "2000s", "mouse", "old website", "website", "cute", "twinkle", "sparkles", "web page stars", "graphics"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How many there are"),
             .px("pixel", "Pixel Size", 7, 1...40, "Size of one pixel of the drawings", slider: 3...20),
