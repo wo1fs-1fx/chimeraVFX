@@ -242,6 +242,7 @@ enum MainMenu {
             ActionItem("Zoom Out", "-") { m.zoom(by: 1 / 1.5) },
             ActionItem("Zoom to Fit", "z", .shift) { m.timeline.fit(0, max(1, m.comp.duration)) },
             ActionItem("Snapping", "n", [], on: { m.timeline.snapping }) { m.timeline.snapping.toggle() },
+            ActionItem("Skimming", "s", .control, on: { m.timeline.skimming }) { m.timeline.skimming.toggle() },
             ActionItem("Magnetic Main Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
             ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },

@@ -1,17 +1,52 @@
+import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 import VFXCore
 import VFXRender
 
 /// Where everything comes from: the project's files, effects, transitions, titles, motion and looks. Cards that show what they do; the
 /// pointer brings them to life, a double-click puts them on the selected clip.
-struct LibraryView: View {
+struct LibraryView: NSViewRepresentable {
     let model: AppModel
-    @State private var state: LibraryState
-    @State private var dropping = false
+    func makeNSView(context: Context) -> LibraryBox { LibraryBox(LibraryState(model)) }
+    func updateNSView(_ v: LibraryBox, context: Context) {}
+}
 
-    init(model: AppModel) { self.model = model; _state = State(initialValue: LibraryState(model)) }
+/// The panel's own view: it takes files that are dropped anywhere on it.
+final class LibraryBox: NSView {
+    private let state: LibraryState
+    private let inside: NSHostingView<LibraryRoot>
 
+    init(_ s: LibraryState) {
+        state = s
+        inside = Host(rootView: LibraryRoot(state: s))
+        super.init(frame: .zero)
+        inside.sizingOptions = []
+        addSubview(inside)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    private final class Host: NSHostingView<LibraryRoot> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
+
+    override func layout() { super.layout(); inside.frame = bounds }
+
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping = !files(s).isEmpty; return draggingUpdated(s) }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping ? .copy : [] }
+    override func draggingExited(_ s: NSDraggingInfo?) { state.dropping = false }
+    override func draggingEnded(_ s: NSDraggingInfo) { state.dropping = false }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        let list = files(s)
+        state.dropping = false
+        if !list.isEmpty { state.model.bring(list, state) }
+        return !list.isEmpty
+    }
+    private func files(_ s: NSDraggingInfo) -> [URL] { s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
+}
+
+struct LibraryRoot: View {
+    let state: LibraryState
+
+    private var model: AppModel { state.model }
     private var tab: PanelState.Library { state.tab }
     private var bare: Bool { tab == .media && !state.searching && model.project?.media.isEmpty ?? true }
 
@@ -34,11 +69,8 @@ struct LibraryView: View {
             }
         }
         .background(Theme.panel.ui)
-        .overlay { if dropping { DropGlow() } }
-        .onDrop(of: [.fileURL], isTargeted: $dropping) { list in
-            LibraryDrop.urls(list) { model.bring($0, state) }
-            return true
-        }
+        .overlay { if state.dropping { DropGlow() } }
+        .tint(Theme.accent.ui)
     }
 }
 
@@ -129,21 +161,5 @@ private struct NothingHere: View {
             default: EmptyNote(symbol: state.tab.symbol, title: "Nothing here", text: "This version comes without \(state.tab.name.lowercased()).")
             }
         }
-    }
-}
-
-/// Files out of a drop, in the order they came.
-enum LibraryDrop {
-    static func urls(_ list: [NSItemProvider], _ done: @escaping @MainActor ([URL]) -> Void) {
-        let all = DispatchGroup(), lock = NSLock()
-        nonisolated(unsafe) var found: [Int: URL] = [:]
-        for (i, p) in list.enumerated() where p.canLoadObject(ofClass: URL.self) {
-            all.enter()
-            _ = p.loadObject(ofClass: URL.self) { u, _ in
-                if let u { lock.lock(); found[i] = u; lock.unlock() }
-                all.leave()
-            }
-        }
-        all.notify(queue: .main) { MainActor.assumeIsolated { let urls = found.sorted { $0.key < $1.key }.map(\.value); if !urls.isEmpty { done(urls) } } }
     }
 }

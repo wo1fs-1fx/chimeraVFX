@@ -21,6 +21,8 @@ public enum Lab {
     fxlab strip <effect> --out a.png      one effect at several moments (a transition: from 0 to 1)
         --steps 8  --from 0  --to 2
     fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160 (--preset, --set, --small and --on work here too)
+    fxlab audit [effects]                 every setting at both ends, every preset, two sizes: lists what does nothing, breaks, depends on the size or is slow
+        --all           also the effects nothing stands out about
     fxlab list                            ids, names and settings
 
     [effects] is ids, categories (color, retro…) or "all", separated by spaces.
@@ -37,7 +39,7 @@ public enum Lab {
             while i < a.count {
                 if a[i].hasPrefix("--") {
                     let k = String(a[i].dropFirst(2))
-                    if ["presets", "bare", "small", "poster"].contains(k) { flags[k] = ["1"] } else if i + 1 < a.count { flags[k, default: []].append(a[i + 1]); i += 1 }
+                    if ["presets", "bare", "small", "poster", "all"].contains(k) { flags[k] = ["1"] } else if i + 1 < a.count { flags[k, default: []].append(a[i + 1]); i += 1 }
                 } else { words.append(a[i]) }
                 i += 1
             }
@@ -89,6 +91,16 @@ public enum Lab {
                     line += String(format: "%4dp %7.2f ms   ", h, best)
                 }
                 print(line)
+            }
+            return 0
+        case "audit":
+            let audit = Audit(preview: preview)
+            for d in try effects(o.words) where d.kind != .audio && !d.custom {
+                do {
+                    let r = try audit.run(d)
+                    if r.notes.isEmpty, o["all"] == nil { continue }
+                    print(d.id.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%5.1f %%  %4.1f ms", r.strength, r.cost) + (r.notes.isEmpty ? "" : "\n    " + r.notes.joined(separator: "\n    ")))
+                } catch { print("\(d.id): \(error)") }
             }
             return 0
         case "view":

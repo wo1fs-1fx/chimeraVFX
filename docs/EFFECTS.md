@@ -179,7 +179,7 @@ fxlab view vhs --out a.png --set tracking=60 --time 2     one effect, large
 fxlab view vhs --out b.png --crop 30,30,20,20             a detail, enlarged
 fxlab strip vhs --out c.png --from 0 --to 1 --steps 6     over time (transitions: over their progress)
 fxlab view vhs --out d.png --small --height 1920          on a clip smaller than the frame; in another format
-fxlab view neonSign --out e.png --on title                on something else than its stage: picture, cutout, dark, title, greenScreen
+fxlab view glitter --out e.png --on picture               on something else than its stage: picture, cutout, dark, title, greenScreen
 fxlab sheet retro --poster --out f.png                    as the library shows them
 fxlab time retro                                          milliseconds at 1080p and 4K (--preset and --set work here too)
 ```

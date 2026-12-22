@@ -64,7 +64,8 @@ final class CurveGraph: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        layer?.masksToBounds = true
+        // (Also so that it hears of the pointer only over itself.)
+        clipsToBounds = true
         // The timeline's playhead goes on through the curves.
         playhead.backgroundColor = ClipPainter.brightest.cgColor
         head.fillColor = ClipPainter.brightest.cgColor
@@ -146,6 +147,8 @@ final class CurveGraph: NSView {
         space.bottom = bounds.height
         aim()
         sampleExpressions()
+        // What was under the pointer may have moved away from it.
+        if let p = pointer { look(p) }
         needsDisplay = true
     }
 
@@ -218,8 +221,10 @@ final class CurveGraph: NSView {
             guard let to = goals[f.key], to != f.value else { return most }
             return max(most, abs(f.value.scale / to.scale - 1), abs(f.value.shift - to.shift) / len)
         }
-        if off < 0.002 { space.lo = g.lo; space.hi = g.hi; fits = goals.filter { fits[$0.key] != nil }; stopGlide() }
+        let there = off < 0.002
+        if there { space.lo = g.lo; space.hi = g.hi; fits = goals.filter { fits[$0.key] != nil }; stopGlide() }
         refit()
+        if there, let p = pointer { look(p) }
         needsDisplay = true
     }
 
@@ -449,7 +454,7 @@ final class CurveGraph: NSView {
         for n in numbers {
             let zero = abs(n.value) < 1e-9
             (zero ? Theme.edgeHover.faded(0.9) : Theme.edge.faded(0.5)).setFill()
-            NSRect(x: n.text.map { $0.size().width + 13 } ?? 0, y: half(n.y), width: w, height: zero ? 1 : 0.5).fill(using: .sourceOver)
+            NSRect(x: n.text.map { CurveGraph.margin + $0.size().width + 6 } ?? 0, y: half(n.y), width: w, height: zero ? 1 : 0.5).fill(using: .sourceOver)
         }
         if let f = front {
             Theme.edgeHover.faded(0.7).setFill()
@@ -457,6 +462,8 @@ final class CurveGraph: NSView {
         }
     }
 
+    /// The numbers begin where the ruler's first time does, clear of a playhead at the very start.
+    private static let margin = 16.0
     private static let label: [NSAttributedString.Key: Any] = {
         // A dark rim keeps them readable where curves pass behind them.
         let rim = NSShadow()
@@ -477,7 +484,7 @@ final class CurveGraph: NSView {
     }
 
     private func drawNumbers() {
-        for n in numbers { if let s = n.text { for _ in 0..<2 { s.draw(at: NSPoint(x: 7, y: (n.y - s.size().height / 2).rounded())) } } }
+        for n in numbers { if let s = n.text { for _ in 0..<2 { s.draw(at: NSPoint(x: CurveGraph.margin, y: (n.y - s.size().height / 2).rounded())) } } }
     }
 
     private func drawRuler(_ g: CGContext) {
@@ -566,7 +573,25 @@ final class CurveGraph: NSView {
     }
 
     private func draw(_ l: Line, _ g: CGContext) {
-        let p = paths(l), tried = trial[l.ref], lit = l.front && !l.locked && tried == nil, hot: Bool
+        guard let tried = trial[l.ref] else { draw(l, g, faint: false); return }
+        // The moves an ease is tried on: the curve they have steps back for the one they would get. The others stay as they are.
+        let spans = spans(l), all = CGRect(x: 0, y: space.top, width: bounds.width, height: space.bottom - space.top)
+        g.saveGState()
+        g.addRect(all); g.addRects(spans); g.clip(using: .evenOdd)
+        draw(l, g, faint: false)
+        g.restoreGState()
+        g.saveGState()
+        g.clip(to: spans)
+        draw(l, g, faint: true)
+        g.setStrokeColor(Theme.accentBright.cgColor)
+        g.setLineWidth(1.75)
+        g.addPath(paths(l.with(tried)).moving)
+        g.strokePath()
+        g.restoreGState()
+    }
+
+    private func draw(_ l: Line, _ g: CGContext, faint: Bool) {
+        let p = paths(l), lit = l.front && !l.locked && !faint, hot: Bool
         if case .curve(let id, _, _) = under, gesture == nil { hot = id == l.id } else { hot = false }
         g.setLineJoin(.round)
         g.setLineCap(.butt)
@@ -580,12 +605,6 @@ final class CurveGraph: NSView {
         g.setLineWidth(lit || hot ? 1.75 : 1.25)
         g.addPath(p.moving)
         g.strokePath()
-        if let tried {
-            g.setStrokeColor(Theme.accentBright.cgColor)
-            g.setLineWidth(1.75)
-            g.addPath(paths(l.with(tried)).moving)
-            g.strokePath()
-        }
         // What an expression makes of it.
         if !speed, let e = expressed[l.ref], e.count > 1 {
             let q = CGMutablePath()
@@ -601,13 +620,19 @@ final class CurveGraph: NSView {
     private var marked: [CurveState.Move] = []
     private var trial: [PropRef: CurveTrack] = [:]
 
-    private func drawMarked() {
-        for m in marked {
-            guard let l = lines.first(where: { $0.ref == m.prop }), m.index + 1 < l.track.prop.keys.count else { continue }
-            let a = space.x(l.start + l.track.prop.keys[m.index].t), b = space.x(l.start + l.track.prop.keys[m.index + 1].t)
-            Theme.accent.faded(0.09).setFill()
-            NSRect(x: a, y: space.top, width: b - a, height: space.bottom - space.top).fill(using: .sourceOver)
+    /// The marked moves of a line, from top to bottom.
+    private func spans(_ l: Line) -> [CGRect] {
+        let k = l.track.prop.keys
+        return marked.filter { $0.prop == l.ref && $0.index + 1 < k.count }.map { m in
+            let a = space.x(l.start + k[m.index].t), b = space.x(l.start + k[m.index + 1].t)
+            return CGRect(x: a, y: space.top, width: b - a, height: space.bottom - space.top)
         }
+    }
+
+    private func drawMarked() {
+        guard !marked.isEmpty else { return }
+        Theme.accent.faded(0.09).setFill()
+        for r in Set(marked.map(\.prop)) { if let l = lines.first(where: { $0.ref == r }) { for s in spans(l) { s.fill(using: .sourceOver) } } }
     }
 
     private func drawKeys(_ l: Line, _ g: CGContext) {

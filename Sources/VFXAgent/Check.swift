@@ -154,7 +154,9 @@ enum Check {
 
     /// Draws frames all over the video and listens to it.
     static func senses(_ p: Project, _ c: Comp, _ tools: Tools, progress: (Double, String) -> Void) -> [Item] {
+        // Clips whose file or effect is missing have been told about already.
         var out: [Item] = [], seen: Set<String> = []
+        let told = Set(files(p).flatMap(\.clips))
         let main = c.clips.filter { $0.enabled && $0.kind.isVisual && $0.kind != .null && $0.kind != .adjustment && !c.lane($0.lane).hidden }.sorted { $0.start < $1.start }
         let step = max(1, main.count / 28), times = stride(from: 0, to: main.count, by: step).map { settled(main[$0]) }.sorted()
         for (i, t) in times.enumerated() {
@@ -163,6 +165,7 @@ enum Check {
                 let r = try tools.frame(p, c.id, at: t, side: 256)
                 for (id, e) in r.problems.sorted(by: { $0.key < $1.key }) where seen.insert(id + e).inserted {
                     let k = c.clips.first { $0.id == id || $0.effects.contains { $0.id == id } }
+                    if let k, told.contains(k.id) { continue }
                     out.append(Item(text: "\(k?.label ?? id) at \(Show.time(t)): \(e)", clips: k.map { [$0.id] } ?? [], time: t))
                 }
                 if let g = Glance(r.image), g.brightest < 0.03, c.clips.contains(where: { $0.contains(t) && [.video, .image, .comp].contains($0.kind) && $0.enabled }) {
