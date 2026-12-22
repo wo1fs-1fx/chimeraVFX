@@ -87,18 +87,18 @@ extension PrintMetal {
     // A crumpled sheet: folded again and again along parallel lines, each time in another direction and finer, then opened. Folding mirrors what
     // lies beyond a line, so creases bounce off each other as they do in real paper. x: how much light a place catches, about -1..1; y: creases, 0..1.
     static float2 crumple(float2 p, float2 light, float cell, int folds, float calm, float seed) {
-      float2 sum = 0.0, place = p / cell; float weight = 0.62;
+      float2 sum = 0.0; float weight = 0.62, piece = seed; // piece: a number for the facet we are in so far, so that mirrored ones don't look alike
       for (int i = 0; i < folds; i++) {
         float3 h = hash31(float(i) * 5.7 + seed); p = turn(p, h.x * TAU); light = turn(light, h.x * TAU);
         float x = p.x / cell + h.y * 9.0 + 40.0, w = x * 0.7 + h.z * 50.0, k = fract(w); x += 0.66 * mix(hash11(floor(w)), hash11(floor(w) + 1.0), k * k * (3.0 - 2.0 * k));
-        float line = floor(x), u = x - line, away = min(u, 1.0 - u) * cell, id = float(i) * 7.0 + seed;
-        float tilt = hash12(float2(line, id)) * 2.0 - 1.0, next = hash12(float2(line + (u < 0.5 ? -1.0 : 1.0), id)) * 2.0 - 1.0, strong = weight * (i < 3 ? 1.0 : calm * smoothstep(0.30, 0.62, vnoise(place * (2.0 + float(i) * 0.7) + h.xy * 60.0)) * 1.5);
+        float line = floor(x), u = x - line, away = min(u, 1.0 - u) * cell, strong = weight * (i < 3 ? 1.0 : calm * (0.15 + 1.7 * hash12(float2(piece, float(i)))));
+        float tilt = hash12(float2(line, piece)) * 2.0 - 1.0, next = hash12(float2(line + (u < 0.5 ? -1.0 : 1.0), piece)) * 2.0 - 1.0;
         sum.x += strong * light.x * (tilt * 0.62 + (tilt - next) * 0.55 * exp(-away / (cell * 0.10)));
         sum.y = max(sum.y, min(1.0, strong * 1.5) * (1.0 - 0.75 * float(i) / float(folds)) * smoothstep(0.35, 1.3, abs(tilt - next)) * exp(-away / 1.25));
         bool back = fmod(line, 2.0) > 0.5; p.x = (back ? 1.0 - u : u) * cell; if (back) light.x = -light.x;
-        cell *= 0.79; weight *= 0.89;
+        piece = hash12(float2(piece + 3.7, line)) * 91.0; cell *= 0.79; weight *= 0.89;
       }
-      return sum;
+      sum.x *= 1.25 / (1.0 + 0.7 * abs(sum.x)); return sum;
     }
     // What is under it all: 0 plaster, 1 paper, 2 concrete, 3 rust, 4 bare metal, 5 brick, 6 boards.
     static float3 ground(int kind, float2 q) {
