@@ -199,7 +199,9 @@ final class LibraryState {
     private func order(_ found: [Tab: [LibraryIndex.Hit]], _ open: Tab) -> [Tab] {
         func worth(_ t: Tab, _ l: [LibraryIndex.Hit]) -> (Int, Int, Int) {
             let here = t == open && (t != .media || file(l[0].item) != nil)
-            return (t == open && led == query || here && l[0].fit.sure > 1 ? 4 : l[0].fit.sure, here ? 1 : 0, l.prefix(3).reduce(0) { $0 + $1.fit.score })
+            // (With a sound selected something for the ears is meant: "karaoke" takes the voice away and is no caption.)
+            let heard = ears && t == .effects && l[0].fit.sure > 0 && l[0].item.def?.kind == .audio
+            return (t == open && led == query || here && l[0].fit.sure > 1 || heard ? 4 : l[0].fit.sure, here ? 1 : 0, l.prefix(3).reduce(0) { $0 + $1.fit.score })
         }
         let all = Tab.allCases.enumerated().compactMap { i, t in found[t].flatMap { l in l.isEmpty ? nil : (tab: t, worth: worth(t, l), best: l[0].fit, place: i) } }
         return all.sorted { a, b in a.worth != b.worth ? a.worth > b.worth : a.best < b.best || !(b.best < a.best) && a.place < b.place }.map(\.tab)
