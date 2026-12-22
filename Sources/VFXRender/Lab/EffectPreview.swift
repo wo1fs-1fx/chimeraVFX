@@ -310,16 +310,16 @@ final class SampleSound: SoundSource, @unchecked Sendable {
     }
 
     func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) {
-        let hit: Double = exp(-(t * 2).truncatingRemainder(dividingBy: 1) * 6)
-        let hat: Double = exp(-(t * 4 + 0.5).truncatingRemainder(dividingBy: 1) * 9)
+        let hit: Double = exp(-(t * 2).truncatingRemainder(dividingBy: 1) * 4)
+        let hat: Double = exp(-(t * 4 + 0.5).truncatingRemainder(dividingBy: 1) * 5)
         func hump(_ x: Double, _ center: Double, _ width: Double) -> Double { let d = (x - center) * width; return exp(-d * d) }
         var bands: [Float] = [], wave: [Float] = []
         for i in 0..<64 {
             let n = Double(i), x = n / 63
             let low: Double = hit * exp(-x * 9)
             let sway: Double = 0.7 + 0.3 * sin(n * 1.7 + t * 5)
-            let mid: Double = 0.55 * hump(x, 0.3 + 0.06 * sin(t * 1.3), 7) * sway
-            let high: Double = 0.4 * hat * hump(x, 0.78, 6)
+            let mid: Double = 0.8 * hump(x, 0.3 + 0.06 * sin(t * 1.3), 7) * sway
+            let high: Double = 0.7 * hat * hump(x, 0.78, 6)
             let floor: Double = 0.05 + 0.04 * sin(n * 5.1 + t * 9)
             bands.append(Float((low + mid + high + floor).clamped(0, 1)))
             let bass: Double = hit * 0.7 * sin(x * 19 + t * 40)
