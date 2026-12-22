@@ -7,6 +7,7 @@
 //   VFXEffects       the effect, transition and preset library: data plus Metal shader text
 //   VFXRender        decoding, Metal compositing, text, audio, analysis and export
 //   CCFX             ChimeraFX's native look renderer (C++), for grades made in ChimeraFX
+//   VFXAgent         the commands people's scripts and AI agents use, project files, the local web API
 //   ChimeraVFXApp    the native macOS app (AppKit + SwiftUI), with the local agent server
 //   VFXCLI           `chimeravfx`: the command line and MCP server agents use
 //   FXLab            `fxlab`: draws and measures effects while they are being written
@@ -33,12 +34,14 @@ let package = Package(
         .target(name: "VFXCore", swiftSettings: checks),
         .target(name: "VFXEffects", dependencies: ["VFXCore"], swiftSettings: checks),
         .target(name: "VFXRender", dependencies: ["VFXCore", "VFXEffects", "CCFX"], swiftSettings: checks),
-        .executableTarget(name: "ChimeraVFXApp", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
-        .executableTarget(name: "VFXCLI", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
+        .target(name: "VFXAgent", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
+        .executableTarget(name: "ChimeraVFXApp", dependencies: ["VFXCore", "VFXEffects", "VFXRender", "VFXAgent"], swiftSettings: checks),
+        .executableTarget(name: "VFXCLI", dependencies: ["VFXCore", "VFXEffects", "VFXRender", "VFXAgent"], swiftSettings: checks),
         // A tool for writing effects: checks their shaders, draws them side by side, measures them.
         .executableTarget(name: "FXLab", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
         .testTarget(name: "VFXCoreTests", dependencies: ["VFXCore", "VFXEffects"]),
         .testTarget(name: "VFXRenderTests", dependencies: ["VFXCore", "VFXEffects", "VFXRender"]),
+        .testTarget(name: "VFXAgentTests", dependencies: ["VFXCore", "VFXEffects", "VFXRender", "VFXAgent"]),
     ],
     cxxLanguageStandard: .cxx17
 )
