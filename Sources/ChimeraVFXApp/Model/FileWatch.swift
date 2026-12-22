@@ -25,7 +25,7 @@ final class FileWatch {
 
     func follow(_ m: AppModel) {
         model = m
-        watcher = Watcher({ _ = (m.gist.id, m.gist.media) }, then: { [weak self] in self?.look() })
+        watcher = Watcher({ [weak m] in _ = (m?.gist.id, m?.gist.media) }, then: { [weak self] in self?.look() })
         let c = NotificationCenter.default
         ears = [
             // Something may have been moved in the Finder meanwhile, or drawn again in another app.

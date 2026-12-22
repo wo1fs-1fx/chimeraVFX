@@ -339,6 +339,18 @@ struct ShellTests {
         #expect(silent == ["Word Slam", "Scale Rush", "Stacked Lines", "Follow Button", "Countdown", "Progress Bar"])
     }
 
+    /// Whatever watches a model doesn't keep it: hundreds of them, each with its graphics queues, would pile up in these tests.
+    @Test func modelsAreLetGo() async throws {
+        weak var kept: AppModel?
+        try autoreleasepool {
+            let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 2)] }
+            m.select("a")
+            m.editComp("Shorten") { $0.clips[0].duration = 1 }
+            kept = m
+        }
+        #expect(await ModelBench.until(8) { kept == nil })
+    }
+
     @Test func theHistoryLeadsBackAndForth() throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
         for (i, n) in ["Rename Clip", "Added Glow to “Lamp”. It is strongest at 0:13."].enumerated() { m.editComp(n) { $0.clips[0].name = "\(i)" } }

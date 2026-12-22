@@ -188,8 +188,12 @@ import Testing
         var (p, said) = try read(Project.self, #"{"id":"p","comps":[{"id":"main","clips":[{"id":"c1","kind":"video","media":"m2","start":0,"duration":4},{"id":"c3","kind":"video","media":"m2","start":4,"duration":4},{"id":"c4","kind":"comp","comp":"comp5","start":8,"duration":4}]}]}"#)
         #expect(said == ["the file “m2” isn't there, so c1, c3 can't show it", "the composition “comp5” isn't there, so c4 can't show it"])
         #expect(p.comps[0].clips.map { $0.media ?? $0.comp } == ["m2", "m2", "comp5"])
+        var q = p
         let new = (0..<6).flatMap { _ in [p.newID("m"), p.newID("comp")] }
         #expect(!new.contains("m2") && !new.contains("comp5"), "\(new)")
+        // Many at once are the same as one after the other.
+        var r = q
+        #expect(q.newIDs("comp", 7) == (0..<7).map { _ in r.newID("comp") } && q.newID("m") == r.newID("m") && q.newIDs("m", 0) == [])
     }
 
     @Test func compositionsCantPlayThemselves() throws {
