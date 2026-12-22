@@ -252,7 +252,8 @@ private struct ExportFooter: View {
         HStack(spacing: 10) {
             // A field sets its letters lower than Text does, until it is typed into.
             HStack(spacing: 0) {
-                TextField("", text: $form.name, prompt: Text("Name").foregroundStyle(Theme.text3.ui)).textFieldStyle(.plain).font(Theme.font(12.5, 540).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing).offset(y: typing && !form.name.isEmpty ? 0 : -1.5)
+                TextField("", text: $form.name).textFieldStyle(.plain).font(Theme.font(12.5, 540).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing).offset(y: typing ? 0 : -1.5)
+                    .prompt("Name", Theme.font(12.5, 540), shows: form.name.isEmpty)
                     .onSubmit { form.start(model) }.onExitCommand { model.panels.showExport = false }
                 if !form.ending.isEmpty { Text(form.ending).font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text3.ui) }
             }

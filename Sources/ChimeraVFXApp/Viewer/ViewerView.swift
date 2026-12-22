@@ -90,7 +90,7 @@ final class ViewerView: NSView, KeyTaker {
             Watcher { [weak self] in
                 guard let self else { return }
                 let m = self.model
-                _ = (m.viewer.typing, m.viewer.tool, m.viewer.picking, m.selection, m.revision, m.compID, m.player.playing)
+                _ = (m.viewer.typing, m.viewer.tool, m.viewer.picking, m.selection, m.revision, m.compID, m.player.playing, m.player.trying)
                 DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.follow() } }
             },
         ]
@@ -197,7 +197,8 @@ final class ViewerView: NSView, KeyTaker {
     private var showsHandles: Bool {
         guard model.project != nil, !model.player.playing, model.player.looking == nil, model.viewer.film == nil else { return false }
         if model.viewer.picking || typing.clip != nil { return true }
-        return !model.player.trying && !model.viewer.fullScreen && (model.viewer.handles || model.viewer.tool != .select)
+        // (The crop tool tries out the clip as a whole, and its frame belongs to that.)
+        return (!model.player.trying || crop.bare != nil) && !model.viewer.fullScreen && (model.viewer.handles || model.viewer.tool != .select)
     }
 
     /// The kinds of handles that count now. The first ones lie on top and are asked first.

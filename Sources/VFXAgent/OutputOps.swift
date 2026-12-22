@@ -39,7 +39,7 @@ extension Op {
                 for (k, v) in o { if let a = op.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
             }
             if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
-            else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(Int(x.value)) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
+            else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(x.value.whole) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
             // "quality": "1080p" is a size.
             if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
         }, run: Output.export),
@@ -72,15 +72,16 @@ enum Output {
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
             guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.what), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
-            // Audio bars or snow are as large as the frame and hide nothing.
-            let through = covers && k.kind == .solid && k.prop("color").value.color.a <= 0.01 && !k.effects.contains { Adding.filling.contains($0.type) }
-            let place = through ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
+            let place = covers && isClear(k) ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
             return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
         }
         let sounds = on.filter { k in !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
         let list = pictures.isEmpty ? "nothing is on screen" : pictures.joined(separator: "; ")
         return "From front to back: \(list).\(sounds.isEmpty ? "" : " Sound: \(sounds.map(\.label).joined(separator: ", ")).")"
     }
+
+    /// Audio bars or snow are as large as the frame and hide nothing.
+    static func isClear(_ k: Clip) -> Bool { k.kind == .solid && k.prop("color").value.color.a <= 0.01 && !k.effects.contains { Adding.filling.contains($0.type) } }
 
     /// "in the lower left"
     private static func spot(_ q: Vec2, _ size: Vec2) -> String {
@@ -182,7 +183,8 @@ enum Output {
 
     /// Where a file goes: a full path, or a name in the usual folder.
     private static func file(_ path: String, _ ending: String, _ call: Call) throws -> URL {
-        let s = (path as NSString).expandingTildeInPath
+        // "file:///Users/me/trip.mp4"
+        let path = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path, s = (path as NSString).expandingTildeInPath
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
         var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
         var folder: ObjCBool = false
@@ -240,11 +242,11 @@ enum Output {
         bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
         if let u = Check.unused(p), u.level == .hint { call.warn(u.line) }
-        let wait = try call.number("wait") ?? call.engine.patience, x = call.engine.exports
+        let wait = try patience(call) ?? call.engine.patience, x = call.engine.exports
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
             let id = Exports.newID()
-            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id) }
+            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id); return nil }
             return CommandResult("Export \(id) starts when the batch is saved. It will be \(url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(url.path)])
         }
         let job = x.start(p, comp: c.id, to: url, s, who: call.who), now = x.wait(job.id, wait, news: call.progress) ?? job
@@ -279,7 +281,7 @@ enum Output {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Captions(cues).write(to: url)
         }
-        if let d = call.draft { d.afterwards { try? write() } } else { try write() }
+        if let d = call.draft { d.afterwards("“\(url.lastPathComponent)” was not written", write) } else { try write() }
         return CommandResult("Wrote \(Read.count(cues.count, "caption")) to \(url.path).", project: p.id, data: ["file": .string(url.path), "captions": .num(cues.count)])
     }
 
@@ -291,7 +293,7 @@ enum Output {
     /// "4k", "1080p", "50%", "1280x720"
     static func size(_ s: String, _ c: Comp) throws -> (w: Int, h: Int) {
         let k = Easing.key(s), short = Double(min(c.width, c.height)), long = Double(max(c.width, c.height))
-        func by(_ f: Double) -> (Int, Int) { (max(2, Int((Double(c.width) * f / 2).rounded()) * 2), max(2, Int((Double(c.height) * f / 2).rounded()) * 2)) }
+        func by(_ f: Double) -> (Int, Int) { (max(2, (Double(c.width) * f / 2).whole * 2), max(2, (Double(c.height) * f / 2).whole * 2)) }
         if ["original", "full", "same", "project"].contains(k) { return by(1) }
         if ["4k", "uhd", "2160p"].contains(k) { return by(3840 / long) }
         if ["8k"].contains(k) { return by(7680 / long) }
@@ -309,8 +311,18 @@ enum Output {
         throw CommandError("“size” can be 4k, 1080p, 720p, 50% or a size like 1280x720, not “\(s)”.")
     }
 
+    /// How many seconds it may take. `true` means until it is done, not one second. (Many programs give up on a call after a minute.)
+    private static func patience(_ call: Call) throws -> Double? {
+        let most = max(50, call.engine.patience)
+        switch call["wait"] {
+        case .bool(let on)?: return on ? most : 0
+        case .string(let s)? where ["true", "yes", "done", "until done"].contains(s.lowercased()): return most
+        default: return try call.number("wait")
+        }
+    }
+
     static func status(_ call: Call) throws -> CommandResult {
-        let x = call.engine.exports, all = x.all, wait = min(120, try call.number("wait") ?? 0)
+        let x = call.engine.exports, all = x.all, wait = min(120, try patience(call) ?? 0)
         guard let id = try call.text("export") ?? all.last(where: { !$0.isOver })?.id ?? all.last?.id else { return CommandResult("Nothing has been exported since \(call.engine.host is FileHost ? "this program" : "the app") started.", data: ["exports": []]) }
         guard x[id] != nil else { throw CommandError("There is no export “\(id)”.\(all.isEmpty ? "" : " There are: \(all.suffix(8).map { "\($0.id) (\($0.state.rawValue))" }.joined(separator: ", ")).")") }
         guard let j = x.wait(id, wait, news: call.progress) else { throw CommandError("There is no export “\(id)”.") }

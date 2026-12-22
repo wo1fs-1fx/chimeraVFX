@@ -53,6 +53,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         bar.delegate = self
         bar.displayMode = .iconOnly
         bar.allowsUserCustomization = false
+        if #available(macOS 15, *) { bar.allowsDisplayModeCustomization = false }
         bar.centeredItemIdentifiers = [.init("title")]
         window.toolbar = bar
         window.toolbarStyle = .unifiedCompact

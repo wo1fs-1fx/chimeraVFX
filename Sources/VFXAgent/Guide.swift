@@ -94,7 +94,7 @@ enum Guide {
 
     ## Effects, color, transitions
     - Decide on one world (clean, film, tape, neon) and stay in it. apply_stack puts a whole one on.
-    - An effect on an adjustment clip (add_adjustment) works on everything below it, titles too. That is how old tape looks real.
+    - An effect on an adjustment clip (add_adjustment) works on everything below it, titles too. That is how old tape looks real. With “look” it is one grade over all of it.
     - The look comes last, on "all", at 50 to 80 percent. Black and white photos together with colored ones look like an accident.
     - Straight cuts are the normal case. A cross dissolve says that time has passed; whip, flash and glitch need a loud beat.
 

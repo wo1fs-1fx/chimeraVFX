@@ -201,15 +201,20 @@ struct SearchField: View {
             TextField("", text: $text)
                 .textFieldStyle(.plain).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($focused)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
-                .accessibilityLabel(prompt)
-                // (The field's own prompt comes out too dark to read.)
-                .background(alignment: .leading) { if text.isEmpty { Text(prompt).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).accessibilityHidden(true) } }
+                .prompt(prompt, Theme.font(12, 480), shows: text.isEmpty)
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.ownButton().accessibilityLabel("Clear")
             }
         }
         .padding(.horizontal, 8).frame(height: 26)
         .well(focused)
+    }
+}
+
+extension View {
+    /// What an empty field asks for. (A field's own prompt comes out too dark to read.)
+    func prompt(_ words: String, _ font: NSFont, shows: Bool) -> some View {
+        accessibilityLabel(words).background(alignment: .leading) { if shows { Text(words).font(font.ui).foregroundStyle(Theme.text3.ui).lineLimit(1).accessibilityHidden(true) } }
     }
 }
 

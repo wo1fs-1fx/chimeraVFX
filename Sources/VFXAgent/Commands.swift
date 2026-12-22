@@ -168,9 +168,9 @@ public final class CommandEngine: @unchecked Sendable {
         guard let r = ref, !r.isEmpty else {
             if op.use == .reads, let id = try draft?.new.last?.id ?? open ?? host.projects().first?.id { return id }
             if op.use == .reads { throw CommandError(try listing()) }
-            // There can be no doubt when there is only one.
+            // There can be no doubt when there is only one. (Which one to delete has to be said.)
             let all = try host.projects()
-            if all.count == 1, draft?.new.isEmpty ?? true { return all[0].id }
+            if all.count == 1, draft?.new.isEmpty ?? true, op.name != "delete_project" { return all[0].id }
             throw CommandError("\(op.name) needs “project”: which one to change\(all.first.map { ", like \"project\": \"\($0.id)\"" } ?? ""). \(try listing())")
         }
         if draft?.has(r) == true { return r }
@@ -235,10 +235,10 @@ public final class CommandEngine: @unchecked Sendable {
             // Two that keep getting in each other's way are kept apart by waits of uneven length.
             if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
             let draft = Draft()
-            let r = try steps(list, call, draft, all: all)
+            var r = try steps(list, call, draft, all: all)
             if !r.ok { return r }
             do { try draft.commit(host, who: call.who, name: name) } catch is Draft.Stale { continue }
-            draft.after.forEach { $0() }
+            r.warnings += draft.after.compactMap { $0() }
             return r
         }
         throw CommandError("The project kept being changed by someone else, so the batch could not be saved. Try again in a moment.")
@@ -258,7 +258,7 @@ public final class CommandEngine: @unchecked Sendable {
                 tag = args["as"]?.text
                 args = try refs.filled(args, op)
                 if op.use != .none, args["project"] == nil, let project { args["project"] = .string(project) }
-                r = perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") }
+                r = draft.trying { perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") } }
                 if op.name == "create_project" || project == nil, let id = r.project { project = id }
             } catch { r = CommandResult(ok: false, Show.error(error)) }
             warnings += r.warnings.map { "step \(n): \($0)" }
@@ -317,6 +317,8 @@ struct References {
     }
 
     private func fill(_ s: String) throws -> JSON {
+        // Files are called “A$AP” and “$1 party”.
+        if ["/", "~/", "file:"].contains(where: s.hasPrefix) { return .string(s) }
         var out = "", rest = Substring(s)
         while let i = rest.firstIndex(of: "$") {
             out += rest[..<i]
@@ -324,6 +326,8 @@ struct References {
             let name = String(rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" })
             guard !name.isEmpty else { out += "$"; continue }
             guard var at = made[name] else {
+                // “like $100 bills” are words. What should be a step stands at the beginning, alone or with a part of it.
+                guard out.isEmpty, rest.count == name.count || ".,".contains(rest.dropFirst(name.count).prefix(1)) else { out += "$"; continue }
                 throw CommandError("“$\(name)” doesn't stand for anything yet. Steps are $1, $2… in their order (up to $\(made.keys.compactMap(Int.init).max() ?? 0) here), or $name for a step with \"as\": \"name\".")
             }
             rest = rest.dropFirst(name.count)

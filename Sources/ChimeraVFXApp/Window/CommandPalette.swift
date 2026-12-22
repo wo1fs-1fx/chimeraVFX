@@ -205,7 +205,7 @@ final class CommandList {
             for x in c.markers where !x.name.isEmpty {
                 out.append(Entry(id: "marker:\(at)/\(x.id)", title: x.name, detail: c.clock(x.t), kind: "Marker", symbol: "bookmark.fill") { [weak m] in m?.go(to: c.id); m?.player.seek(x.t); m?.timeline.reveal(x.t) })
             }
-            if !here, c.id != p.main || !m.trail.isEmpty { out.append(Entry(id: "comp:\(at)", title: c.name, detail: "\(c.clips.count) clips", kind: "Composition", symbol: Theme.symbol(.comp)) { [weak m] in m?.go(to: c.id) }) }
+            if !here, c.id != p.main || !m.trail.isEmpty { out.append(Entry(id: "comp:\(at)", title: c.name, detail: "\(c.clips.count) clips", kind: c.id == p.main ? "Main Timeline" : "Nested Clip", symbol: Theme.symbol(.comp)) { [weak m] in m?.go(to: c.id) }) }
         }
         // Files that aren't on the timeline. The others are found as clips.
         let used = Set(p.comps.flatMap { $0.clips.compactMap(\.media) })
@@ -527,8 +527,9 @@ struct CommandPalette: View {
         VStack(spacing: 0) {
             HStack(spacing: 11) {
                 Image(systemName: "magnifyingglass").accessibilityHidden(true).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3.ui)
-                TextField("", text: $palette.query, prompt: Text("Search commands, effects, clips and projects").foregroundStyle(Theme.text3.ui))
+                TextField("", text: $palette.query)
                     .textFieldStyle(.plain).font(Theme.font(16, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
+                    .prompt("Search commands, effects, clips and projects", Theme.font(16, 480), shows: palette.query.isEmpty)
             }
             .padding(.horizontal, 17).frame(height: 52)
             Line()

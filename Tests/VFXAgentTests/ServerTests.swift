@@ -233,6 +233,22 @@ import VFXCore
         }
     }
 
+    /// Numbers and lists beyond all reason are refused. They don't take the app down, with somebody's work in it.
+    @Test func oddJSONIsNoCrash() throws {
+        let b = try Bench.colors(), deep = String(repeating: "{\"a\":", count: 400) + "1" + String(repeating: "}", count: 400)
+        try served(b.engine) { port, token in
+            func send(_ op: String, _ more: String) throws -> String { try raw(port, post("{\"op\": \"\(op)\", \"project\": \"trip\", \(more)}", token)) }
+            let nested = try send("set", "\"clip\": \"c1\", \"set\": \(deep)"), inText = try send("set", "\"clip\": \"c1\", \"set\": \(JSON.string(deep).string())")
+            #expect(nested.hasPrefix("HTTP/1.1 400") && inText.hasPrefix("HTTP/1.1"))
+            for size in ["\"width\": 1e30", "\"height\": 1e30", "\"size\": 1e30", "\"size\": \"99999999999999999999999p\""] {
+                let r = try send("export_video", "\"wait\": 20, \"file\": \"\(b.folder.path)/a.mp4\", \(size)")
+                #expect(r.contains("too large"), "\(r)")
+            }
+        }
+        // (Brackets in a text are no lists.)
+        #expect(try JSON.parse("\"" + String(repeating: "[\\\"", count: 300) + "\"").text?.count == 600)
+    }
+
     @Test func picturesComeRawOrInJSON() throws {
         let b = try Bench.colors(), body = "{\"op\": \"render_frame\", \"project\": \"trip\", \"at\": 1}"
         try served(b.engine) { port, token in

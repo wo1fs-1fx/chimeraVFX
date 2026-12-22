@@ -37,24 +37,29 @@ final class FaceFinder: @unchecked Sendable {
 
     /// The largest comes first, and stays the first while others are about as large.
     /// - Parameter look: gets the picture upright, and a few hundred points of it to tell shots apart.
-    func faces(of frame: SourceFrame, _ look: () throws -> (CVPixelBuffer, [UInt8])) -> [FacePlace] {
+    func faces(of frame: SourceFrame, _ look: () throws -> (CVPixelBuffer, [UInt8])) throws -> [FacePlace] {
         // (One frame after the other, because each helps the next.)
         lock.lock(); defer { lock.unlock() }
         let key = Key(identity: frame.identity, width: frame.width, height: frame.height)
         if let k = known[key] { return k }
-        // (Not remembered when it fails: the next time it may work.)
-        guard let (pixels, points) = try? autoreleasepool(invoking: look) else { return [] }
-        var all = autoreleasepool { Self.find(pixels) }.sorted { $0.area > $1.area }
+        let (pixels, points) = try autoreleasepool(invoking: look), (found, trouble) = autoreleasepool { Self.find(pixels) }
+        var all = found.sorted { $0.area > $1.area }
         if let p = frame.place {
             let near = tracks.filter { $0.film == p.film && $0.number != p.number && abs($0.number - p.number) <= 8 }.min { abs($0.number - p.number) < abs($1.number - p.number) }
             if let t = near, SubjectFinder.difference(t.look, points) < 25 {
-                all = Self.follow(t.faces, all, frames: abs(t.number - p.number), aspect: Double(frame.uprightWidth) / Double(max(1, frame.uprightHeight)))
+                // (While Vision fails nobody counts as gone.)
+                all = Self.follow(t.faces, all, frames: trouble == nil ? abs(t.number - p.number) : 0, aspect: Double(frame.uprightWidth) / Double(max(1, frame.uprightHeight)))
             }
             tracks.removeAll { $0.film == p.film && abs($0.number - p.number) <= 8 }
             tracks.append(Track(film: p.film, number: p.number, look: points, faces: all))
             if tracks.count > 8 { tracks.removeFirst() }
         }
         all = Array(all.prefix(Self.most))
+        if let trouble {
+            // Not remembered: the next time it may work.
+            if all.isEmpty { throw trouble }
+            return all
+        }
         known[key] = all
         order.append(key)
         if order.count > 40_000 { order.prefix(10_000).forEach { known[$0] = nil }; order.removeFirst(10_000) }
@@ -83,11 +88,12 @@ final class FaceFinder: @unchecked Sendable {
         return out
     }
 
-    private static func find(_ b: CVPixelBuffer) -> [FacePlace] {
+    private static func find(_ b: CVPixelBuffer) -> (faces: [FacePlace], trouble: Error?) {
         let w = Double(CVPixelBufferGetWidth(b)), h = Double(CVPixelBufferGetHeight(b))
         let faces = VNDetectFaceRectanglesRequest(), bodies = VNDetectHumanBodyPoseRequest(), handler = VNImageRequestHandler(cvPixelBuffer: b)
         // (One that fails doesn't keep the other from answering.)
-        for r in [faces, bodies] as [VNRequest] { try? handler.perform([r]) }
+        var trouble: Error?
+        for r in [faces, bodies] as [VNRequest] { do { try handler.perform([r]) } catch { trouble = error } }
         // Vision's boxes reach from the forehead to below the mouth.
         var out = (faces.results ?? []).filter { $0.confidence > 0.4 }.map { o -> FacePlace in
             let r = o.boundingBox
@@ -102,7 +108,7 @@ final class FaceFinder: @unchecked Sendable {
             // (Both eyes tell better how it is tilted.)
             if let tilt { out[i].tilt = tilt }
         }
-        return out
+        return (out, trouble)
     }
 
     /// Where the face of a body is, how large, and how it is tilted when both eyes tell. Nil for a head seen from behind.

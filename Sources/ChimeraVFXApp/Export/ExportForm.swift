@@ -224,7 +224,7 @@ final class ExportForm {
         } catch { plan = nil; bytes = 0; trouble = error.localizedDescription }
         if s.format.hasPicture, let f = ExportForm.samples(project, comp, range), let first = f.texts.first {
             let more = f.texts.count - 1, words = "“\(first.count > 40 ? first.prefix(38) + "…" : first)”"
-            hints.insert(Hint(text: more == 0 ? "\(words) is still the sample text of a title." : "\(words) and \(more) more \(more == 1 ? "line is" : "lines are") still sample text.", warns: true, clip: f.first), at: 0)
+            hints.insert(Hint(text: more == 0 ? "\(words) is still the sample text of a title." : "\(words) and \(more) more \(more == 1 ? "line" : "lines") are still sample text.", warns: true, clip: f.first), at: 0)
         }
         // Of files that are gone the renderer draws stripes.
         let gone = missing.filter { $0.kind != .audio || s.format.hasSound }
@@ -252,7 +252,8 @@ final class ExportForm {
         var texts: [String] = [], first: Hint.Place?, seen: Set<ID> = []
         func walk(_ c: Comp, _ part: ClosedRange<Double>?) {
             guard seen.insert(c.id).inserted else { return }
-            for k in c.clips.sorted(by: { ($0.start, $1.lane) < ($1.start, $0.lane) }) where k.enabled && part.map({ k.start < $0.upperBound && k.end > $0.lowerBound }) ?? true {
+            let solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+            for k in c.clips.sorted(by: { ($0.start, $1.lane) < ($1.start, $0.lane) }) where k.enabled && !c.lane(k.lane).hidden && (!solo || k.solo) && part.map({ k.start < $0.upperBound && k.end > $0.lowerBound }) ?? true {
                 if k.kind == .comp, let inner = p.comp(k.comp) { walk(inner, nil) }
                 guard k.kind == .text, case let says = k.prop("text").value.text, sampleTexts.contains(bare(sample: says)) else { continue }
                 texts.append(says.split(whereSeparator: \.isNewline).first.map(String.init) ?? says)

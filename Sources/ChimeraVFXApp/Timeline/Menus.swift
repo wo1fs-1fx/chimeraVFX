@@ -105,6 +105,7 @@ struct TimelineMenus {
         guard let k = m.comp.clip(r.clip) else { return NSMenu() }
         let title = k.title(r), on = { m.key(r) != nil }, inside = { k.contains(m.player.time) }
         return menu([ActionItem("Keyframe at the Playhead", if: inside, on: on) { m.toggleKey(r) }, ActionItem("Paste Keyframes", if: { m.canPasteKeys(on: r) }) { m.pasteKeys(on: r) }, line] + rows(r) + [
+            ActionItem("Expression…") { m.showExpression(r) },
             line, ActionItem("Stop Animating \(title)", if: { !(m.comp.clip(r.clip)?.stored(r)?.keys.isEmpty ?? true) }) { m.toggleAnimation(r) },
         ])
     }

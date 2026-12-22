@@ -123,7 +123,7 @@ enum Theme {
 
     static func word(_ k: ClipKind) -> String {
         switch k {
-        case .comp: return "Composition"
+        case .comp: return "Nested Clip"
         case .null: return "Null"
         default: return k.rawValue.prefix(1).uppercased() + k.rawValue.dropFirst()
         }
