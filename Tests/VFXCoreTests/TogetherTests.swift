@@ -362,6 +362,12 @@ import Testing
         p.comps[0].clips[i].start = 1; p.comps[0].clips[i].duration = 7; p.comps[0].clips[i].sourceIn = 2
         #expect(Timeline.slide(["c2"], by: -3, comp: "main", in: &p) == -1)
         #expect(starts(p)["c2"] == 3 && starts(p)["a2"] == 0 && off(p) == 0 && Invariants.faults(p) == [])
+        // The next one is linked to it, like the second part of a take: they are slid as one, and the one after that starts later.
+        p = detached(magnetic: false)
+        p.comps[0].clips[2].link = "l1"
+        p.comps[0].clips.append(Clip(id: "c4", kind: .solid, lane: 0, start: 12, duration: 4))
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1)
+        #expect(starts(p) == ["c1": 0, "c2": 5, "c3": 9, "c4": 13, "t1": 5, "a2": 5] && p.comps[0].clip("c3")!.duration == 4 && p.comps[0].clip("c3")!.sourceIn == 5 && off(p) == 0 && Invariants.faults(p) == [])
     }
 
     /// A clip that gives others their shape is never seen by itself, also not when a part of it is cut off that nothing shows through.

@@ -411,7 +411,7 @@ struct Dice {
 
     /// The same where titles show through the main clip under them.
     @Test func mattesOnTheMainLane() throws {
-        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515, 53337, 102194]) { c in
+        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515, 53337, 102194, 103800]) { c in
             for i in c.clips.indices where c.clips[i].kind == .text && c.clips[i].matte == nil {
                 let used = Set(c.clips.compactMap { $0.matte?.clip }), t = c.clips[i].start
                 c.clips[i].matte = c.clips.first { $0.lane == 0 && $0.kind != .audio && $0.matte == nil && !used.contains($0.id) && $0.contains(t) }.map { Matte(clip: $0.id) }

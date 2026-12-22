@@ -833,11 +833,13 @@ public enum Timeline {
 
     /// Moves clips that lie end to end between the two that touch them: the one before gets longer or shorter at its end, the one after at its
     /// start, and nothing else moves. What is linked to those two and has its edge there too goes along. Returns how far they went: only as far
-    /// as there is source, or room where nothing touches them. Sound that is linked to clips of the magnetic main lane goes with those.
+    /// as there is source, or room where nothing touches them. Sound that is linked to clips of the magnetic main lane goes with those, and
+    /// elsewhere clips of a lane that are linked are slid as one.
     @discardableResult
     public static func slide(_ ids: Set<ID>, by d: Double, comp: ID, in p: inout Project) -> Double {
         guard let c = p.comp(comp), let one = c.clips.first(where: { ids.contains($0.id) })?.lane else { return 0 }
-        let all = linked(ids, in: c), held = c.magnetic && one != 0 ? Set(c.clips.filter { $0.lane == 0 && all.contains($0.id) }.map(\.id)) : [], ids = held.isEmpty ? ids : held, l = held.isEmpty ? one : 0
+        let all = linked(ids, in: c), held = c.magnetic && one != 0 ? Set(c.clips.filter { $0.lane == 0 && all.contains($0.id) }.map(\.id)) : []
+        let l = held.isEmpty ? one : 0, ids = held.isEmpty ? (c.magnetic && l == 0 ? ids : all) : held
         let f = c.frame, e = f * 0.51, main = c.magnetic && l == 0, row = lane(l, of: c), some = row.filter { ids.contains($0.id) }
         guard let first = some.first, let last = some.last, zip(some, some.dropFirst()).allSatisfy({ abs($0.end - $1.start) < e }) else { return 0 }
         func touching(_ k: Clip, after: Bool) -> [Clip] {
@@ -968,7 +970,8 @@ public enum Timeline {
         let far: Double = max(shift ?? main.first.map(went) ?? 0, -first)
         func there(_ k: Clip) -> Clip {
             guard let m = taker(k) else { return moved(k, to: k.start + far, cut: false, c) }
-            let p = picture(k) ?? k, h = row.head(p)
+            // (What plays together with that one goes just as far.)
+            let p = picture(k) ?? k, h = inStep(p, m) ? p : row.head(p)
             return led(k, by: h, to: h.start + went(m), cut: row.groups.keepsStep(p, with: m), wait: !row.groups.keepsStep(h, with: m), c)
         }
         // What is taken along keeps its lanes, and `untangle` makes room. What was asked for goes where there is room.
