@@ -201,7 +201,7 @@ private struct ClockText: NSViewRepresentable {
             setAccessibilityLabel("Time")
             watcher = Watcher { [weak self] in
                 guard let self else { return }
-                let m = self.model, t = StageClock.show(m.player.peeking ?? m.player.time, m.viewer.clock, m.comp.rate)
+                let m = self.model, t = StageClock.show(m.player.peeking ?? m.player.time, m.viewer.clock, m.gist.rate)
                 if t != self.text { self.text = t; self.setAccessibilityValue(t); self.needsDisplay = true }
             }
         }
@@ -392,7 +392,7 @@ extension AppModel {
         }
     }
 
-    func pictureItems() -> [NSMenuItem] { [ActionItem("Save Picture…") { [weak self] in self?.savePicture() }, ActionItem("Copy Picture") { [weak self] in self?.copyPicture() }] }
+    func pictureItems() -> [NSMenuItem] { [MainMenu.item("File/Save Picture…"), MainMenu.item("File/Copy Picture")] }
 
     func copyPicture() {
         takePicture { [weak self] i in

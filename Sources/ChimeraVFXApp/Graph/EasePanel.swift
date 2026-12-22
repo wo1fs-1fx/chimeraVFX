@@ -225,18 +225,22 @@ private struct EaseShelf: View, Equatable {
         }
         .opacity(off ? 0.4 : 1)
         .allowsHitTesting(!off).disabled(off)
-        .onDisappear { state.tryOut(nil) }
+        .onDisappear { waiting?.cancel(); state.tryOut(nil) }
     }
 
+    /// The ease under the pointer, and what begins or ends in a moment.
+    @State private var under: String?
     @State private var waiting: DispatchWorkItem?
-    /// After a moment over an ease, the viewer shows what it would look like.
-    private func hover(_ e: EaseCurve?) {
+    /// After a moment over an ease, the viewer shows what it would look like. It goes straight on from one to the next: the picture at
+    /// the playhead doesn't flash up in between.
+    private func hover(_ e: EaseCurve, _ inside: Bool) {
+        // (The next one can hear of the pointer before the last one does.)
+        guard inside || under == e.id else { return }
+        under = inside ? e.id : nil
         waiting?.cancel()
-        waiting = nil
-        guard let e else { state.tryOut(nil); return }
-        let w = DispatchWorkItem { MainActor.assumeIsolated { state.tryOut(e) } }
+        let w = DispatchWorkItem { MainActor.assumeIsolated { state.tryOut(inside ? e : nil) } }
         waiting = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + (state.trying == nil ? 0.22 : 0.05), execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (!inside ? 0.12 : state.trying == nil ? 0.22 : 0.05), execute: w)
     }
 
     private func use(_ e: EaseCurve) { state.model.setEase(e, state.moves) }
@@ -253,7 +257,7 @@ private struct EaseTile: View {
     let name: String
     let on: Bool
     var renaming: ((String?) -> Void)?
-    let hover: (EaseCurve?) -> Void
+    let hover: (EaseCurve, Bool) -> Void
     let action: () -> Void
     @State private var over = false
     @State private var began = Date()
@@ -296,7 +300,7 @@ private struct EaseTile: View {
         .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.8) : Theme.well.faded(0.6))).ui))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder((on ? Theme.accent.faded(0.6) : (over ? Theme.edgeHover : Theme.edgeSoft)).ui, lineWidth: 1))
         .contentShape(Rectangle())
-        .onHover { h in over = h; if h { began = Date() }; hover(h ? ease : nil) }
+        .onHover { h in over = h; if h { began = Date() }; hover(ease, h) }
         .onTapGesture(perform: action)
         .accessibilityElement(children: renaming == nil ? .ignore : .contain).accessibilityLabel(name).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, action)
     }

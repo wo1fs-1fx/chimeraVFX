@@ -52,7 +52,7 @@ struct LibraryRoot: View {
 
     private var model: AppModel { state.model }
     private var tab: PanelState.Library { state.tab }
-    private var bare: Bool { tab == .media && !state.searching && model.project?.media.isEmpty ?? true }
+    private var bare: Bool { tab == .media && !state.searching && model.gist.media.isEmpty }
 
     var body: some View {
         GeometryReader { g in

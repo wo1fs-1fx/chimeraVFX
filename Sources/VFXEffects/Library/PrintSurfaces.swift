@@ -154,7 +154,7 @@ extension PrintEffects {
                     "What it hangs on; “Nothing” leaves the holes open"),
             .percent("older", "Older Posters", 60, 0...100, "How much of what was pasted before is still there under the tears"),
             .percent("inset", "Wall Around It", 3, 0...30, "How much of the wall shows at the sides"),
-            .percent("scale", "Size of the Damage", 100, 30...300, "From many small tears to a few big ones"),
+            .percent("scale", "Damage Size", 100, 30...300, "From many small tears to a few big ones"),
             .seed(),
         ],
         presets: [

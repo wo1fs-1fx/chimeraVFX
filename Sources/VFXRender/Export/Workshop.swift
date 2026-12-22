@@ -1,0 +1,73 @@
+import Foundation
+import os
+
+/// The folder an export works in, next to the place where its file will be: “Trip.mp4.4711-a3f0.unfinished”. The name says for which file it
+/// is and which program works in it, so what one leaves behind that was killed in the middle is known, and cleared away the next time.
+struct Workshop {
+    let url: URL
+    private static let ending = ".unfinished"
+    /// Those of this program.
+    private static let mine = OSAllocatedUnfairLock(initialState: Set<URL>())
+
+    /// Makes one for a file.
+    init(for file: URL) throws {
+        let mark = "\(getpid())-\(String(UInt32.random(in: 0x1000...0xFFFF), radix: 16))"
+        url = file.deletingLastPathComponent().appendingPathComponent("\(Workshop.short(file.lastPathComponent)).\(mark)\(Workshop.ending)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        _ = Workshop.mine.withLock { [url] in $0.insert(url) }
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: url)
+        _ = Workshop.mine.withLock { [url] in $0.remove(url) }
+    }
+
+    /// Clears away everything of this program, before it quits.
+    static func removeAll() { for u in mine.withLock({ $0 }) { try? FileManager.default.removeItem(at: u) } }
+
+    /// A name can have 255 bytes, and the rest needs room too.
+    private static func short(_ name: String) -> String { var n = name; while n.utf8.count > 210 { n.removeLast() }; return n }
+
+    /// The files that are being made in a folder right now, also by other programs, by the names `name` gives them.
+    static func making(in folder: URL) -> Set<String> { Set(all(in: folder).filter(\.isAlive).map(\.file)) }
+    /// (The disk doesn't tell large letters from small ones.)
+    static func name(_ file: URL) -> String { short(file.lastPathComponent).lowercased() }
+
+    /// Clears away what exports left here that were cut off: the program crashed or was killed, or the Mac lost its power.
+    static func sweep(_ folder: URL) {
+        // In a shared folder another Mac may be at work, whose programs can't be seen from here.
+        guard (try? folder.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? false else { return }
+        for w in all(in: folder) where !w.isAlive { try? FileManager.default.removeItem(at: w.url) }
+    }
+
+    private static func all(in folder: URL) -> [(url: URL, file: String, isAlive: Bool)] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap { n in
+            guard n.hasSuffix(ending) else { return nil }
+            let parts = n.dropLast(ending.count).split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count > 1, let id = parts.last?.split(separator: "-").first.flatMap({ pid_t($0) }) else { return nil }
+            return (folder.appendingPathComponent(n, isDirectory: true), parts.dropLast().joined(separator: ".").lowercased(), kill(id, 0) == 0 || errno != ESRCH)
+        }
+    }
+}
+
+extension Exporter {
+    /// Names of exports that wait for their turn or are being made: nothing is there yet.
+    private static let promised = OSAllocatedUnfairLock(initialState: [String: Int]())
+    private static func key(_ u: URL) -> String { u.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(u.lastPathComponent).path.lowercased() }
+
+    /// Keeps a name for an export that is going to be made, so that no other takes it. `release` gives it back.
+    public static func promise(_ u: URL) { promised.withLock { $0[key(u), default: 0] += 1 } }
+    public static func release(_ u: URL) { promised.withLock { l in let k = key(u), n = l[k] ?? 0; l[k] = n > 1 ? n - 1 : nil } }
+
+    /// The same place, or the next free name when something is there or is going to be: “Trip.mp4”, “Trip 2.mp4”, “Trip 3.mp4”.
+    public static func freeName(_ url: URL) -> URL {
+        let folder = url.deletingLastPathComponent(), ending = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)", base = String(url.lastPathComponent.dropLast(ending.count))
+        let coming = promised.withLock { $0 }, making = Workshop.making(in: folder)
+        var u = url, n = 2
+        while FileManager.default.fileExists(atPath: u.path) || coming[key(u)] != nil || making.contains(Workshop.name(u)) { u = folder.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
+        return u
+    }
+
+    /// Before the program quits: takes away what unfinished exports have written so far.
+    public static func clearAway() { Workshop.removeAll() }
+}

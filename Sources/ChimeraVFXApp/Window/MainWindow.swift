@@ -71,11 +71,11 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         watchers = [
             Watcher { [weak self] in
                 guard let self else { return }
-                let open = self.model.project != nil
+                let open = self.model.gist.id != nil
                 self.start.isHidden = open
                 self.editor.view.isHidden = !open
                 self.window.toolbar?.isVisible = true
-                self.window.title = self.model.project?.name ?? "chimeraVFX"
+                self.window.title = open ? self.model.gist.name : "chimeraVFX"
             },
             Watcher { [weak self] in self?.showSheet(self?.model.panels.showExport ?? false) },
             Watcher { [weak self] in if self?.model.panels.showSettings ?? false { self?.openSettings() } },

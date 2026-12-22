@@ -10,10 +10,7 @@ public struct SearchWords: Sendable {
     public init(_ query: String) {
         let words = SearchWords.telling(SearchWords.plain(query)), long = words.filter { $0.count > 1 || $0.first!.isNumber }
         // (The x of "x-ray" is in many words.)
-        parts = (long.isEmpty ? words : long).map { w in
-            let here = SearchWords.american(w)
-            return (w, SearchWords.stem(here) ?? (here == w ? nil : here))
-        }
+        parts = (long.isEmpty ? words : long).map { ($0, SearchWords.other($0)) }
         whole = SearchWords.whole(words.map(SearchWords.american))
         areSeveral = words.count > 1
     }
@@ -39,16 +36,26 @@ public struct SearchWords: Sendable {
     static func whole(_ plain: String) -> String { whole(telling(plain)) }
     private static func whole(_ words: [String]) -> String { let s = words.joined(); return s.count > 3 && s.hasSuffix("s") ? String(s.dropLast()) : s }
 
+    /// How else a word may stand there: without its ending, or the American way. nil: only as it was typed.
+    public static func other(_ w: String) -> String? {
+        let here = american(w)
+        return stem(here) ?? (here == w ? nil : here)
+    }
+
     /// The library is written the American way.
     private static func american(_ w: String) -> String {
         for (a, b) in [("colour", "color"), ("grey", "gray"), ("centre", "center"), ("favour", "favor"), ("theatre", "theater"), ("posteris", "posteriz"), ("solaris", "solariz"), ("pixelis", "pixeliz"),
-                       ("stabilis", "stabiliz"), ("equalis", "equaliz")] where w.contains(a) { return w.replacingOccurrences(of: a, with: b) }
+                       ("stabilis", "stabiliz"), ("equalis", "equaliz")] {
+            if w.contains(a) { return w.replacingOccurrences(of: a, with: b) }
+            // (While it is typed: "colou". "gre" may become "green".)
+            if w.count > 3, a.hasPrefix(w), !b.hasPrefix(w) { return b }
+        }
         return w
     }
 
     /// What a word begins like without its ending: "foggy" and "fogs" as "fog", "flickering" as "flicker", "noisy" as "nois", which "noise" begins with, too.
     /// (In "speed" and "bleed" there is no ending.)
-    public static func stem(_ w: String) -> String? {
+    private static func stem(_ w: String) -> String? {
         guard !w.hasSuffix("eed"), let end = ["ing", "ed", "y", "s"].first(where: { w.hasSuffix($0) && w.count > $0.count + 2 }) else { return nil }
         var s = w.dropLast(end.count)
         // (The y of "gray" and "x-ray" belongs to the word.)
@@ -109,6 +116,7 @@ public struct SearchText: Sendable {
             guard s > 0 else { continue }
             let like = [w.word] + (w.stem.map { [$0] } ?? [])
             found += 1; score += s
+            if like.contains(where: wholeGroups.contains) { continue }
             late += like.contains { begins(name, $0) } ? (like.contains { begins(group, $0) } ? 0 : 1) : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 2
         }
         // The more of the words the better, and best when all of them together are the name, a group or a tag.
@@ -118,9 +126,15 @@ public struct SearchText: Sendable {
         return SearchFit(found: found, score: score, late: late)
     }
 
+    private static let endings: Set<String> = ["s", "es", "e", "y", "ed", "er", "ing", "ate", "ize"]
+
     private func weight(_ w: String) -> Int {
         if name == w || id == w { return 12 }
+        // The same word in another form: "Pixelate" for "pixel", "Trails" for "trail".
+        if name.hasPrefix(w), SearchText.endings.contains(String(name.dropFirst(w.count))) { return 10 }
         if words(name, w) { return 9 }
+        // The name of a group means all that is in it.
+        if wholeGroups.contains(w) { return 9 }
         if tags.contains(w) { return 8 }
         if begins(name, w) { return 7 }
         if name.contains(w) || id.contains(w) { return 6 }

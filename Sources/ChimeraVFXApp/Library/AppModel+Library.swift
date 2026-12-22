@@ -154,9 +154,28 @@ extension AppModel {
 
     // MARK: Beats and cuts
 
+    /// The beats or the sound an effect waits for that the timeline doesn't have yet.
+    func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
+
+    /// The file on the timeline to find beats in: music rather than the sound of a video.
+    var music: ID? {
+        let heard = comp.clips.filter { $0.enabled && !$0.muted && hasSound($0) }
+        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+    }
+    private func hasSound(_ k: Clip) -> Bool { project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
+
+    /// What the menu bar looks for beats in: the sound of a selected clip, else the music.
+    var beatFile: ID? { clips.first(where: hasSound)?.media ?? music }
+    /// From the menu bar the file may not be in sight, so it is also said.
+    func search(_ id: ID?, beats: Bool) {
+        guard let id, let m = project?.item(id) else { return }
+        say("\(beats ? "Listening to" : "Looking through") “\(m.name)”…")
+        if beats { findBeats(id) } else { findScenes(id) }
+    }
+
     /// The beat of a file, kept with it and marked on the timeline wherever it plays.
-    func findBeats(_ id: ID, _ s: LibraryState) {
-        find(id, "Finding beats", s, { try Analysis.beats($0, project: $1) }) { m, b in
+    func findBeats(_ id: ID) {
+        find(id, "Finding beats", { try Analysis.beats($0, project: $1) }) { m, b in
             m.beats = b.beats
             m.bpm = b.bpm
             return (b.beats, .beat, b.beats.isEmpty ? "No clear beat in there" : "\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM")
@@ -164,21 +183,22 @@ extension AppModel {
     }
 
     /// Where a video cuts to another shot.
-    func findScenes(_ id: ID, _ s: LibraryState) {
-        find(id, "Finding cuts", s, { try Analysis.scenes($0, project: $1) }) { m, cuts in
+    func findScenes(_ id: ID) {
+        find(id, "Finding cuts", { try Analysis.scenes($0, project: $1) }) { m, cuts in
             m.scenes = cuts
             return (cuts, .marker, cuts.isEmpty ? "It is one single shot" : "\(cuts.count) cut\(cuts.count == 1 ? "" : "s") found")
         }
     }
 
-    private func find<R: Sendable>(_ id: ID, _ word: String, _ s: LibraryState, _ work: @escaping @Sendable (MediaItem, ID) throws -> R, _ keep: @escaping (inout MediaItem, R) -> ([Double], Marker.Kind, String)) {
-        guard let p = project, let m = p.item(id), s.busy[id] == nil else { return }
-        s.busy[id] = word
+    private func find<R: Sendable>(_ id: ID, _ word: String, _ work: @escaping @Sendable (MediaItem, ID) throws -> R, _ keep: @escaping (inout MediaItem, R) -> ([Double], Marker.Kind, String)) {
+        guard let p = project, let m = p.item(id), searching[id] == nil else { return }
+        searching[id] = word
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try work(m, p.id) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                s.busy[id] = nil
-                guard let self, self.project?.id == p.id else { return }
+                guard let self else { return }
+                self.searching[id] = nil
+                guard self.project?.id == p.id else { return }
                 do {
                     let found = try r.get()
                     var words = ""

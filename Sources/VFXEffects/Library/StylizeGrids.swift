@@ -21,7 +21,7 @@ extension StylizeEffects {
     static let pixelate = EffectDef(
         "pixelate", "Pixelate", .stylize,
         about: "Builds the picture from big crisp cells of one color each: squares, hexagons, triangles, diamonds or dots. For a pixel look, or to hide something.",
-        tags: ["pixel art", "mosaic", "censor", "8-bit", "blocks", "pixels", "hexagon", "low resolution", "hide", "game"],
+        tags: ["pixel", "pixel art", "mosaic", "censor", "8-bit", "blocks", "pixels", "hexagon", "low resolution", "hide", "game"],
         params: [
             .px("size", "Cell Size", 28, 2...400, "How big each cell is", slider: 4...120),
             .choice("shape", "Shape", "squares", [("squares", "Squares"), ("hexagons", "Hexagons"), ("triangles", "Triangles"), ("diamonds", "Diamonds"), ("dots", "Dots")], "The shape of the cells"),
@@ -250,7 +250,7 @@ extension StylizeEffects {
     static let toyBricks = EffectDef(
         "toyBricks", "Toy Bricks", .stylize,
         about: "Builds the picture from plastic toy bricks with round studs in a few bright colors. Plain areas get bigger bricks.",
-        tags: ["building blocks", "blocks", "studs", "plastic", "toy", "kids", "game", "plates"],
+        tags: ["building blocks", "blocks", "studs", "lego", "plastic", "toy", "kids", "game", "plates"],
         params: [
             .px("size", "Stud Spacing", 32, 8...240, "How big a brick with one stud is", slider: 14...100),
             .choice("colors", "Colors", "toy", [("toy", "Toy Colors"), ("own", "The Picture's"), ("gray", "Grays")], "A box of bright bricks, or bricks in every color"),
