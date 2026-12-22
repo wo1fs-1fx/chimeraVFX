@@ -31,6 +31,18 @@ struct Anchor: NSViewRepresentable {
         return CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height)
     }
 
+    /// The text field it lies behind.
+    @MainActor static func field(_ name: String) -> NSTextField? {
+        guard let v = views[name]?.compactMap(\.view).last(where: { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }), let all = v.window?.contentView else { return nil }
+        let r = v.convert(v.bounds, to: nil)
+        func look(_ v: NSView) -> NSTextField? {
+            if let f = v as? NSTextField, f.isEditable, f.convert(f.bounds, to: nil).intersects(r) { return f }
+            for s in v.subviews { if let f = look(s) { return f } }
+            return nil
+        }
+        return look(all)
+    }
+
     /// Opens a menu under it.
     @MainActor static func open(_ items: [Menus.Item], under name: String) {
         guard let v = views[name]?.compactMap(\.view).last(where: { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }) else { return }

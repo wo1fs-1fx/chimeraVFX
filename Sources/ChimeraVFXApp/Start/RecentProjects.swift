@@ -14,15 +14,17 @@ struct RecentProjects: View {
                 Heading("Projects")
                 if let n = state.all?.count, n > 0 { Text("\(n)").font(Theme.digits(12).ui).foregroundStyle(Theme.text3.ui) }
                 Spacer(minLength: 8)
-                if (state.all?.count ?? 0) > 6 || !state.search.isEmpty {
-                    SearchField("Search projects", text: $state.search).frame(width: 210).focused($searching)
+                if let n = state.all?.count, n > 1 {
+                    // With few projects it only shows once letters are typed.
+                    let shows = n > 6 || searching || !state.search.isEmpty
+                    SearchField("Search projects", text: $state.search).frame(width: 210).focused($searching).background(Anchor("projects"))
                         .onSubmit { if let p = state.picked ?? state.shown.first?.id { state.open(p) } }
+                        .opacity(shows ? 1 : 0).allowsHitTesting(shows).accessibilityHidden(!shows)
                 }
             }
             .frame(height: 26).padding(.horizontal, 36).padding(.top, 30)
             content
         }
-        .onChange(of: state.searching) { searching = true }
     }
 
     @ViewBuilder private var content: some View {
