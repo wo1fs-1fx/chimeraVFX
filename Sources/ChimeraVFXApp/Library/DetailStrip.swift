@@ -77,7 +77,7 @@ struct DetailStrip: View {
             } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id) } } else { ways }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
-        case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
+        case .stack(let id): if let s = PresetRegistry.shared.stack(id), s.about != s.parts { note(s.parts) }
         case .look(let id): if let l = LookStore.shared.find(id) { TextButton(LookStore.shared.canDelete(id) ? "Edit in ChimeraFX Studio" : "Edit a Copy in ChimeraFX Studio", height: 22) { state.openStudio(l) } }
         case .effect, .transition, .generator: if !card.item.presets.isEmpty { presets }
         case .element: Color.clear

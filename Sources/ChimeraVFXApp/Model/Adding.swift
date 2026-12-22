@@ -151,8 +151,22 @@ extension AppModel {
         var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
         insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
-        // It comes on slowly, and at its start there would be nothing to see of it.
-        if !player.playing, let from = clips.map(\.start).min() { player.seek(from + t.duration / 2) }
+        // Titles begin with nothing and arrive. Somebody wants to see what was added, and to write in it: the playhead goes on to where it stands.
+        guard !player.playing, let t = self.clips.settled(frame: comp.frame), let k = self.clips.first(where: { $0.kind == .text && $0.contains(t) }) ?? self.clips.first else { return }
+        player.seek(isInFrame(k, at: t) ? t + comp.frame * 0.49 : (k.start + k.end) / 2)
+    }
+
+    /// The moment nearest to `now` at which a clip can be seen as it is meant to be: it has arrived, and doesn't leave yet.
+    func standing(_ k: Clip, near now: Double) -> Double {
+        let f = comp.frame, r = k.settled(frame: f), from = min(r.lowerBound, k.duration - f), to = min(r.upperBound, k.duration - f), t = now - k.start
+        let at = k.start + max(0, t < from - f / 2 ? from + f * 0.49 : (t > to + f / 2 ? to : t))
+        return isInFrame(k, at: at) ? at : (k.start + k.end) / 2
+    }
+
+    /// Credits roll in from below.
+    private func isInFrame(_ k: Clip, at t: Double) -> Bool {
+        guard let c = Rig(k, evaluator, time: t)?.corners, let l = c.map(\.x).min(), let r = c.map(\.x).max(), let a = c.map(\.y).min(), let b = c.map(\.y).max() else { return true }
+        return r > -comp.size.x / 2 && l < comp.size.x / 2 && b > -comp.size.y / 2 && a < comp.size.y / 2
     }
 
     /// The clips of a title, made for lane 1 and up, on the lowest lanes from `lane` on where they have room together.
@@ -274,7 +288,8 @@ extension AppModel {
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
         if loops { say("A composition can't play inside itself.") }
-        if !made.isEmpty { select(Set(made)) }
+        // (Of a title its words lead: the inspector shows them to be typed. Its lowest clip is often a line or a box.)
+        if !made.isEmpty { select(Set(made), lead: linked ? made.first { comp.clip($0)?.kind == .text } : nil) }
     }
 
     /// A file of another project for this one. What lies in the other project's own folder is copied: it goes when that project goes.
@@ -560,26 +575,46 @@ extension AppModel {
         // What was offered for the shape before is out of place now.
         if toast?.busy == false { endToast() }
         let ids = r.cut.isEmpty ? r.barred : r.cut, clips = ids.count == 1 ? "One clip" : "\(ids.count) clips"
-        func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button {
-            .init(title: name) { [weak self] in
-                self?.edit(name) { p in
-                    for k in ids {
-                        let fill = Effect(id: p.newID("e"), type: "fillBars")
-                        p.edit(id) { c in
-                            guard let i = c.clips.firstIndex(where: { $0.id == k }) else { return }
-                            c.clips[i].fit = fit
-                            if blurred, !c.clips[i].effects.contains(where: { $0.type == fill.type }) { c.clips[i].effects.append(fill) }
-                        }
-                    }
-                }
-            }
-        }
+        func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button { .init(title: name) { [weak self] in self?.seat(ids, fit, blurred: blurred, name) } }
         let blurred = instead("Blurred Bars", .fit, blurred: true)
         if !r.cut.isEmpty {
-            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [instead("Black Bars", .fit), blurred])
+            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [instead(comp.bars, .fit), blurred])
         } else if !ids.isEmpty {
             say("\(clips) \(ids.count == 1 ? "has" : "have") bars at the sides now.", [instead("Fill the Frame", .fill), blurred])
         }
+    }
+
+    /// How clips of another shape than the frame sit in it: cut to fill it, or with bars that are black or a blurred copy of the clip.
+    func seat(_ ids: [ID], _ fit: FitMode? = nil, blurred: Bool, _ name: String) {
+        let comp = compID
+        edit(name) { p in
+            for k in ids {
+                let new = p.newID("e")
+                p.edit(comp) { c in if let i = c.index(k) { if let fit { c.clips[i].fit = fit }; c.clips[i].blurBars(blurred, new) } }
+            }
+        }
+    }
+
+    /// Whether a clip leaves bars in the frame, or has its blurred copy there. (Above other clips it is those that show beside it.)
+    func hasBars(_ k: Clip) -> Bool {
+        if k.blursBars { return true }
+        guard k.lane == 0, [.video, .image, .comp].contains(k.kind), let s = Stage.size(k, evaluator, at: 0) else { return false }
+        return s.x < comp.size.x * 0.97 || s.y < comp.size.y * 0.97
+    }
+}
+
+extension Comp {
+    /// The background beside a clip of another shape, as people call it.
+    var bars: String { background == .black ? "Black Bars" : "Plain Bars" }
+}
+
+extension Clip {
+    private static let bars = "fillBars"
+    /// Whether what it leaves free in the frame is filled with a soft copy of it.
+    var blursBars: Bool { effects.contains { $0.type == Clip.bars } }
+    /// `new`: an id for the effect that does it.
+    mutating func blurBars(_ on: Bool, _ new: ID) {
+        if !on { effects.removeAll { $0.type == Clip.bars } } else if !blursBars { effects.append(Effect(id: new, type: Clip.bars)) }
     }
 }
 

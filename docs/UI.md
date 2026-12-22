@@ -60,7 +60,7 @@ Sources/ChimeraVFXApp/
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 - Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
-  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
+  listen to their `changed` notifications. `CustomEffects.isMine` and `CustomStacks.isMine` tell one's own from the built-in ones.
 
 ### The timeline
 
@@ -69,6 +69,10 @@ everything worked out once, `LaneLayout` where lanes and keyframe rows lie. `Cli
 clips (playhead, skimmer, guide, tags, glows) is a layer in `TimelineOverlay` or `GlowLayers`, so playing and skimming draw nothing.
 A drag is a `Hold`: `begin`, `move` for every step, `end` or `cancel`; which one a click starts is decided in `LanesMouse`. `Spoken.swift` tells
 VoiceOver what is drawn: whoever adds something to see there adds it there too.
+
+What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
+and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
+Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
 
 ## The look
 

@@ -21,28 +21,59 @@ import Testing
 
     @Test(arguments: [true, false]) func everyCutLandsOnABeat(_ magnetic: Bool) {
         var p = project([1.4, 1.3, 2.2], magnetic: magnetic)
-        #expect(Timeline.fitCuts(comp: "main", in: &p) == 3)
-        // 1.4 → 1.5; that one ends at 2.8 then → 3; and 5.2 → 5.
-        #expect(cuts(p) == [1.5, 3, 5])
-        #expect(Timeline.fitCuts(comp: "main", in: &p) == 0)
+        #expect(Timeline.fitCuts(comp: "main", in: &p) == (3, 0))
+        // Each to the one nearest to where it was, 2.7 too: it doesn't matter that the first one got longer.
+        #expect(cuts(p) == [1.5, 2.5, 5])
+        #expect(Timeline.fitCuts(comp: "main", in: &p) == (0, 0))
     }
 
     @Test func aClipThatIsOverEndsEarlier() {
         var p = project([5.9, 2])
         p.comps[0].clips[0].sourceIn = 0.1
         Timeline.fitCuts(comp: "main", in: &p)
-        #expect(cuts(p) == [5.5, 7.5])
+        #expect(cuts(p) == [5.5, 8])
     }
 
     @Test func onlyTheChosenOnesAndNoneThatIsLocked() {
         var p = project([1.4, 1.3, 2.2])
         Timeline.fitCuts(["c2", "c3"], comp: "main", in: &p)
-        #expect(cuts(p) == [1.4, 2.5, 4.5])
+        #expect(cuts(p) == [1.4, 2.5, 5])
         p = project([1.4, 1.3])
         p.comps[0].clips[0].locked = true
-        #expect(Timeline.fitCuts(comp: "main", in: &p) == 1)
+        #expect(Timeline.fitCuts(comp: "main", in: &p) == (1, 0))
         #expect(cuts(p) == [1.4, 2.5])
         p.comps[0].markers = []
-        #expect(Timeline.fitCuts(comp: "main", in: &p) == 0)
+        #expect(Timeline.fitCuts(comp: "main", in: &p) == (0, 0))
+    }
+
+    /// Faster than the music, every clip gets one beat. After the music, and where only some accents are marked, a cut without one stays.
+    @Test func cutsOnlyGoToBeatsNearby() {
+        var p = project([0.4, 0.4, 0.4, 0.4])
+        Timeline.fitCuts(comp: "main", in: &p)
+        #expect(cuts(p) == [0.5, 1, 1.5, 2])
+        p = project([1.4, 5, 3])
+        p.comps[0].markers.removeAll { $0.t > 2 }
+        #expect(Timeline.fitCuts(comp: "main", in: &p) == (1, 1))
+        #expect(cuts(p) == [1.5, 6.5, 9.5])
+        p = project([1, 1, 1, 1, 1])
+        p.comps[0].markers = [Marker(id: "b1", t: 3.2, kind: .beat), Marker(id: "b2", t: 5.1, kind: .beat)]
+        #expect(Timeline.fitCuts(comp: "main", in: &p) == (2, 3))
+        #expect(cuts(p) == [1, 2, 3.2, 4.2, 5.1])
+    }
+
+    /// A title goes along with its picture, and so does a sound on the cut. The song that carries the beats stays, also one that begins later.
+    @Test func theMusicStays() {
+        var p = project([1.4, 1.3, 2.2])
+        p.media.append(MediaItem(id: "m2", name: "Song", kind: .audio, path: "/x.m4a", duration: 30))
+        for (id, at, long, lane) in [("song", 1.6, 20.0, -1), ("hit", 2.7, 0.5, -2)] {
+            var k = Clip(id: id, kind: .audio, name: id, lane: lane, start: at, duration: long)
+            k.media = "m2"
+            p.comps[0].clips.append(k)
+        }
+        p.comps[0].clips.append(Clip(id: "title", kind: .text, name: "Title", lane: 1, start: 1.6, duration: 1))
+        Timeline.fitCuts(comp: "main", in: &p)
+        let c = p.comps[0]
+        #expect(cuts(p) == [1.5, 2.5, 5] && c.clip("song")?.start == 1.6 && c.clip("song")?.lane == -1)
+        #expect(abs((c.clip("hit")?.start ?? 0) - 2.5) < 0.01 && abs((c.clip("title")?.start ?? 0) - 1.7) < 0.01)
     }
 }

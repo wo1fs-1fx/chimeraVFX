@@ -40,6 +40,8 @@ public final class FrameContext {
     private var steps = 0
     private let began = DispatchTime.now().uptimeNanoseconds
     private(set) var sent: [MTLCommandBuffer] = []
+    /// Effects in this frame that the app doesn't come with.
+    var foreign: [EffectDef] = []
     private var evaluators: [ID: Evaluator] = [:]
     private var sound: [String: (bands: [Float], wave: [Float])] = [:]
     var pool: TexturePool { engine.pool }
@@ -62,7 +64,11 @@ public final class FrameContext {
             c.addCompletedHandler { _ in withExtendedLifetime(keep) {} }
             held = []
         }
-        c.addCompletedHandler { [weak engine] b in if b.error != nil { engine?.failed.withLock { $0 = true } } }
+        c.addCompletedHandler { [weak engine, foreign] b in
+            guard b.error != nil else { return }
+            engine?.failed.withLock { $0 = true }
+            GPU.shared.stop(foreign)
+        }
         c.commit()
         sent.append(c)
         if wait { c.waitUntilCompleted() }

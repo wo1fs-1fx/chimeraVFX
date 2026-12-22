@@ -82,14 +82,14 @@ extension Op {
             .clips, Arg("name", .text, "What the group is called", aliases: ["title"]), .comp,
         ], aliases: ["nest", "precompose", "group_clips", "compound", "make_composition"], order: ["clip"], example: ["clip": "c2, c3", "name": "Intro"], run: Editing.group),
         Op("ungroup", .clips, .changes, "Takes a group apart again", [.clip, .comp], aliases: ["unnest", "ungroup_clips", "decompose"], order: ["clip"], example: ["clip": "c7"], run: Editing.ungroup),
-        Op("detach_audio", .clips, .changes, "Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along", [.clips, .comp],
+        Op("detach_audio", .clips, .changes, "Puts the sound of videos on a lane of its own, where it can be cut or moved alone. Edits of the picture take it along", [.clips, .comp],
            aliases: ["separate_audio", "extract_audio", "unlink_audio"], order: ["clip"], example: ["clip": "c1"], run: Editing.detach),
         Op("freeze_frame", .clips, .changes, "Holds one frame of a video for a while; the rest plays on after it", [
             .clip, .need("at", .time, "The moment to hold, on the timeline", aliases: ["time", "t"]), Arg("duration", .time, "How long it stands still; 2 seconds without it", aliases: ["length", "seconds"]), .comp,
         ], aliases: ["freeze", "hold_frame", "still"], order: ["clip", "at", "duration"], example: ["clip": "c1", "at": 3, "duration": 1.5], run: Editing.freeze),
         Op("reverse", .clips, .changes, "Plays clips backwards, or forwards again", [.clips, Arg("on", .flag, "true is backwards, false forwards; the other way round without it", aliases: ["reversed", "backwards"]), .comp],
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
-        Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, then slow motion, then fast again. (The same slow motion all through is set with \"speed\": 0.5)", [
+        Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, slow motion, fast again. (One speed all through is set with \"speed\": 0.5)", [
             .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
             Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"), .comp,

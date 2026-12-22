@@ -235,8 +235,13 @@ final class LibraryState {
 
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 
-    func pick(_ ids: [String]) {
+    /// The card a key used while it was only pointed at. The strip below doesn't open for it, so the cards stay where they are under the pointer.
+    private(set) var passing: String?
+
+    func pick(_ ids: [String], passing: Bool = false) {
         guess = nil
+        let open = lead.map { $0.id != self.passing } ?? false
+        self.passing = passing && !open ? ids.last : nil
         guard ids != picked else { return }
         chosen[tab] = ids
         added = nil

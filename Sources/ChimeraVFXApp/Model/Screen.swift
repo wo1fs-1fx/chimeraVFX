@@ -31,14 +31,14 @@ final class Screen: @unchecked Sendable {
         var range: ClosedRange<Double>
         var loop: Bool
         var scale: Double
-        /// Lowers the resolution when the Mac can't keep up.
+        /// Lowers the resolution when the Mac can't keep up. (When that isn't enough, frames are left out in any case.)
         var adapts: Bool
         /// The moment that is heard now.
         var clock: @Sendable () -> Double
     }
 
-    /// `failed`: it couldn't be drawn, and what is in it is an older frame.
-    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false, failed = false; var time = 0.0 }
+    /// `failed`: it couldn't be drawn, and what is in it is an older frame. `turn`: which draw it was, to use the oldest next.
+    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false, failed = false; var time = 0.0, turn = 0 }
 
     let layer = CAMetalLayer()
     let engine: RenderEngine
@@ -50,9 +50,15 @@ final class Screen: @unchecked Sendable {
     var onEnd: (@MainActor @Sendable () -> Void)?
     /// Share of the asked resolution that playback manages right now.
     private(set) var ease = 1.0
+    /// Every which frame is drawn: 2 when there is only time for half of them.
+    private(set) var pace = 1
     /// How the last playback went: frames shown, frames that were due but never seen, how long one takes to draw, how long the first one
-    /// was waited for, and the lowest share of the resolution.
-    struct Stats: Sendable { var shown = 0, skipped = 0, drawn = 0; var seconds = 0.0, worst = 0.0, first = 0.0, lowest = 1.0; var average: Double { drawn > 0 ? seconds / Double(drawn) : 0 } }
+    /// was waited for, the lowest share of the resolution and the largest pace.
+    struct Stats: Sendable {
+        var shown = 0, skipped = 0, drawn = 0, pace = 1
+        var seconds = 0.0, worst = 0.0, first = 0.0, lowest = 1.0
+        var average: Double { drawn > 0 ? seconds / Double(drawn) : 0 }
+    }
     private(set) var stats = Stats()
     private var lastShown: Int?, began = 0.0
     /// Still frames, and how long each took from being asked for to being on its way to the display.
@@ -65,6 +71,7 @@ final class Screen: @unchecked Sendable {
     /// Held while something is put on the display.
     private let glass = NSLock()
     private var slots = (0..<6).map { _ in Slot() }
+    private var turns = 0
     private var shown: Slot?
     private var wanted: Shot?
     private var busy = false
@@ -240,8 +247,9 @@ final class Screen: @unchecked Sendable {
         lock.lock()
         plan = p
         wanted = nil
-        average = 0; before = 0; steady = 0; patience = Screen.patience
+        average = 0; before = 0; steady = 0; patience = Screen.patience; higher = nil
         if !p.adapts { ease = 1 }
+        pace = 1
         stats = Stats()
         stats.lowest = ease
         lastShown = nil
@@ -283,14 +291,17 @@ final class Screen: @unchecked Sendable {
     private func tick() {
         lock.lock()
         guard let p = plan else { lock.unlock(); return }
-        let t = p.clock(), f = p.rate.frame(at: t)
+        let t = p.clock(), f = frame(p, at: t)
         let ready = slots.filter { $0.ready && !$0.failed && $0.revision == p.revision && $0.frame != .min }
         var pick = ready.first { $0.frame == f }
         if pick == nil {
             // Late: the nearest frame that has just passed is better than none.
-            let past = ready.filter { p.speed >= 0 ? $0.frame < f && $0.frame > f - 12 : $0.frame > f && $0.frame < f + 12 }
+            let far = 12 * grid(p), past = ready.filter { p.speed >= 0 ? $0.frame < f && $0.frame > f - far : $0.frame > f && $0.frame < f + far }
             pick = past.min { abs($0.frame - f) < abs($1.frame - f) }
             if let s = shown, let q = pick, s.revision == p.revision, s.frame != .min, abs(s.frame - f) <= abs(q.frame - f) { pick = nil }
+        } else if let s = shown, let q = pick, s.revision == p.revision, s.frame != .min, (1..<grid(p)).contains((s.frame - q.frame) * (p.speed < 0 ? -1 : 1)) {
+            // (The pace has just changed, and a later frame shows already.)
+            pick = nil
         }
         let new = pick !== shown && pick != nil
         if new, let s = pick {
@@ -298,7 +309,7 @@ final class Screen: @unchecked Sendable {
             stats.shown += 1
             if stats.shown == 1 { stats.first = CACurrentMediaTime() - began }
             // Frames between the last one and this one that were due (more are due than shown when playing faster than the display).
-            if let l = lastShown, (s.frame - l) * (p.speed < 0 ? -1 : 1) > 1 { stats.skipped += max(0, abs(s.frame - l) - Int(max(1, (abs(p.speed) * p.rate.value * refresh).rounded(.up)))) }
+            if let l = lastShown, (s.frame - l) * (p.speed < 0 ? -1 : 1) > 1 { stats.skipped += max(0, abs(s.frame - l) - Int(max(1, (abs(p.speed) * p.rate.value * refresh - 0.02).rounded(.up)))) }
             lastShown = s.frame
         }
         lock.unlock()
@@ -321,10 +332,19 @@ final class Screen: @unchecked Sendable {
         if start { work.async { self.fill() } }
     }
 
+    /// Every which frame is shown: when it plays faster than the display can follow, or this Mac.
+    private func grid(_ p: Plan) -> Int { pace * max(1, Int((abs(p.speed) * p.rate.value * refresh).rounded())) }
+
+    /// The frame to show at a moment.
+    private func frame(_ p: Plan, at t: Double) -> Int {
+        let f = p.rate.frame(at: t), first = p.rate.frame(at: p.range.lowerBound)
+        return f - max(0, f - first) % grid(p)
+    }
+
     /// The frames that will be needed next, the nearest first.
     private func upcoming(_ p: Plan) -> [Int] {
         let now = p.clock(), len = p.range.upperBound - p.range.lowerBound
-        let step = max(1 / p.rate.value, refresh * abs(p.speed)) * (p.speed < 0 ? -1 : 1)
+        let step = Double(grid(p)) / p.rate.value * (p.speed < 0 ? -1 : 1)
         var out: [Int] = []
         for k in 0..<(slots.count - 1) {
             var t = now + Double(k) * step
@@ -333,7 +353,7 @@ final class Screen: @unchecked Sendable {
                 t = p.range.lowerBound + (t - p.range.lowerBound).truncatingRemainder(dividingBy: len)
                 if t < p.range.lowerBound { t += len }
             }
-            let f = p.rate.frame(at: t)
+            let f = frame(p, at: t)
             if !out.contains(f) { out.append(f) }
         }
         return out
@@ -345,10 +365,13 @@ final class Screen: @unchecked Sendable {
             guard let p = plan, visible else { filling = false; lock.unlock(); return }
             let need = upcoming(p)
             func has(_ s: Slot, _ f: Int) -> Bool { s.frame == f && s.revision == p.revision && s.ready }
+            // (The one that was drawn longest ago: a frame that has just been finished, a little late, is still to be shown.)
             guard let f = need.first(where: { f in !slots.contains { has($0, f) } }),
-                  let slot = slots.first(where: { s in s !== shown && !need.contains { has(s, $0) } }) else { filling = false; lock.unlock(); return }
+                  let slot = slots.filter({ s in s !== shown && !need.contains { has(s, $0) } }).min(by: { $0.turn < $1.turn }) else { filling = false; lock.unlock(); return }
             slot.ready = false
             slot.frame = f
+            turns += 1
+            slot.turn = turns
             slot.revision = p.revision
             let scale = p.scale * (p.adapts ? ease : 1)
             lock.unlock()
@@ -360,34 +383,50 @@ final class Screen: @unchecked Sendable {
             lock.lock()
             slot.ready = true
             stats.drawn += 1; stats.seconds += took; stats.worst = max(stats.worst, took)
-            if p.adapts { adapt(took, budget: max(1 / p.rate.value / max(1, abs(p.speed)), refresh)) }
+            adapt(took, p.adapts, frame: Double(grid(p) / pace) / p.rate.value / max(0.05, abs(p.speed)))
             lock.unlock()
         }
     }
 
     private static let levels = [1, 0.75, 0.5, 0.34], patience = 45
-    /// How long frames take, on average and the last one; how many were drawn since the resolution changed, how many have to go well before
-    /// it goes up, and whether it went up the last time.
+    /// How long frames take, on average and the last one; how many were drawn since something changed, how many have to go well before
+    /// more is tried, and whether more was tried the last time.
     private var average = 0.0, before = 0.0, steady = 0, patience = Screen.patience, risen = false
+    /// The resolution before it went down, and how long a frame took with it.
+    private var higher: (ease: Double, took: Double)?
 
-    /// Finds the resolution this Mac can play at. One slow frame changes nothing: that is what the frames drawn ahead are for. After several it
-    /// goes down at once. It goes up when there would be time for that, and tries it less often each time it was too much: the picture
-    /// shouldn't keep changing between sharp and soft.
-    private func adapt(_ took: Double, budget: Double) {
+    /// Finds what this Mac can play. One slow frame changes nothing: that is what the frames drawn ahead are for. After several the resolution
+    /// goes down at once. Where that doesn't help, because it isn't the pixels that take the time, or isn't enough, only every second frame is
+    /// drawn, or every third: evenly and on time. It goes up when there would be time for that, and tries it less often each time it was too
+    /// much: the picture shouldn't keep changing.
+    private func adapt(_ took: Double, _ lowers: Bool, frame: Double) {
+        let budget = frame * Double(pace)
         if average == 0 { average = budget * 0.6 }
         average = average * 0.85 + min(took, budget * 2) * 0.15
         steady += 1
         func share(_ e: Double) -> Double { e / ease * (e / ease) }
-        if average > budget * 0.92, ease > Screen.levels.last! {
-            let least = min(took, before)
+        if average > budget * 0.92 {
+            let least = min(took, before), helps = higher.map { least < $0.took * 0.85 } ?? true
             patience = risen && steady < 120 ? min(1800, patience * 3) : Screen.patience
-            ease = Screen.levels.first { $0 < ease && least * share($0) < budget * 0.9 } ?? Screen.levels.last!
+            if lowers, helps, ease > Screen.levels.last! {
+                higher = (ease, least)
+                ease = Screen.levels.first { $0 < ease && least * share($0) < budget * 0.9 } ?? Screen.levels.last!
+            } else {
+                if !helps, let h = higher { ease = h.ease }
+                pace = min(12, max(pace + 1, Int((least / (frame * 0.9)).rounded(.up))))
+                higher = nil
+            }
             risen = false
-        } else if steady >= patience, let up = Screen.levels.last(where: { $0 > ease }), average * share(up) < budget * 0.75 {
+        } else if steady >= patience, pace > 1, average < frame * Double(pace - 1) * 0.75 {
+            pace = max(1, min(pace - 1, Int((average / (frame * 0.75)).rounded(.up))))
+            risen = true
+        } else if steady >= patience, pace == 1, let up = Screen.levels.last(where: { $0 > ease }), average * share(up) < budget * 0.75 {
             ease = up
+            higher = nil
             risen = true
         } else { before = took; return }
         stats.lowest = min(stats.lowest, ease)
+        stats.pace = max(stats.pace, pace)
         average = 0; before = 0; steady = 0
     }
 }

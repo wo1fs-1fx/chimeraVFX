@@ -96,6 +96,7 @@ enum Spoken {
             guard let o = x.object else { return nil }
             if let n = x.field("property", "name", "key", "attribute", "prop", "param")?.text, let v = x.field("value", "newvalue", "to", "new_value") { out[n] = v } else { out.merge(o) { _, b in b } }
         }
-        return out.isEmpty ? nil : .object(out)
+        if out.isEmpty { return nil }
+        return .object(out)
     }
 }
