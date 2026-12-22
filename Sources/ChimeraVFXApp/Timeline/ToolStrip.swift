@@ -27,7 +27,7 @@ struct ToolStrip: View {
             adds.padding(.horizontal, 6)
             Spacer(minLength: 8)
             IconButton("point.bottomleft.forward.to.point.topright.scurvepath", "Curve editor (G)", on: model.panels.showCurves) { model.panels.showCurves.toggle() }
-            Segments(words: Binding(get: { t.rows }, set: { t.rows = $0 }), [(.small, "S", "Small lanes: just names"), (.medium, "M", "Medium lanes"), (.large, "L", "Large lanes: big pictures, and the sound under them")], height: 22).padding(.horizontal, 6)
+            Segments(words: Binding(get: { t.rows }, set: { t.rows = $0 }), [(.small, "S", "Small lanes: just names"), (.medium, "M", "Medium lanes: pictures, with the sound at their foot"), (.large, "L", "Large lanes: big pictures, and under them the sound with its volume")], height: 22).padding(.horizontal, 6)
             ZoomControl(model: model).padding(.trailing, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
