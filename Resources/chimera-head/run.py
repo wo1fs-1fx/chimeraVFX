@@ -99,7 +99,7 @@ FILLER = set("""a an the my mine our your his her their this that these those it
 of for from with and or in on at to by as is are be into over under using use take make made create cut edit put turn give show me us i you we please can could want need just now then
 video videos vid vids clip clips movie movies film films footage shot shots recording recordings photo photos picture pictures pic pics image images snap snaps snapshot snapshots file files folder album media stuff
 song songs track tracks music tune audio sound soundtrack montage slideshow reel recap compilation supercut trailer intro outro title titles text words caption second seconds minute minutes min sec long
-vertical square landscape portrait short quick fast slow motion faster slower backwards look looks style effect effects black white start end first up down out off""".split())
+vertical square landscape portrait short quick fast slow motion faster slower backwards look looks style effect effects black white start end first up down out off loop looping looped""".split())
 ACRONYMS = set("VHS CRT TV MP4 GIF PNG JPG JPEG HD UHD FPS BPM DJ RGB LED LCD LEGO AI MOV POV ASCII HDR DSLR LSD DIY OK USB FX VFX SD IG YT 3D 2D 4K 8K Y2K HEIC".split())
 
 
@@ -185,8 +185,11 @@ def read_shape(req, wish):
     if m:
         wish["shape"] = "%dx%d" % tuple(max(64, min(3840, int(v))) for v in m.groups())
     for name, pattern in SHAPES:
-        if req.take(pattern):
+        m = req.take(pattern)
+        if m:
             wish.setdefault("shape", name)
+            if re.search(r"(?i)tik|reel|stor|short", m.group(0)):
+                wish["output"] = "video"
             break
     m = req.take(r"\b(?:in\s+)?(4k|uhd|2160p|1080p|full\s?hd|720p)\b")
     if m:
@@ -257,7 +260,7 @@ def read_speed(req, wish):
             break
     if req.take(r"\bspeed[\s-]?ramp\w*\b"):
         wish["ramp"] = True
-    if req.take(r"\b(?:quick|fast|rapid|snappy|hectic|punchy|energetic)\s+(?:cuts?|cutting|pac(?:e|ing)|editing|edits?)\b|\bfast[\s-]paced\b|\b(?:cuts?\s+)?on\s+every\s+beat\b|\bevery\s+beat\b"):
+    if req.take(r"\b(?:quick|fast|rapid|snappy|hectic|punchy|energetic|hype)\s+(?:cuts?|cutting|pac(?:e|ing)|editing|edits?)\b|\bfast[\s-]paced\b|\b(?:cuts?\s+)?on\s+every\s+beat\b|\bevery\s+beat\b"):
         wish["pace"] = "quick"
     elif req.take(r"\b(?:slow|calm|relaxed|long|gentle)\s+(?:cuts?|cutting|pac(?:e|ing)|editing|edits?|shots?)\b|\bslow[\s-]paced\b"):
         wish["pace"] = "slow"
@@ -366,7 +369,7 @@ def suggested_title(req):
     return [text]
 
 
-DESIGNS = r"(?:lower\s+third|news\s+banner|name\s?tag|end\s?card|rolling\s+credits|credits|speech\s+bubble|countdown|neon\s+sign|typewriter|word\s+slam|movie\s+credits)"
+DESIGNS = r"(?:lower\s+third|news\s+banner|name\s?tag|end\s?card|(?:rolling\s+|movie\s+)?credits|speech\s+bubble|countdown|neon\s+sign|typewriter|word\s+slam|retro\s+sunset|paper\s+label|quote\s+card)"
 PLAIN = set("a an the some animated big large huge small tiny bold nice cool short simple title text letters words in with as and its big, my this that new says saying other different better".split())
 
 
@@ -386,7 +389,7 @@ def read_title_style(req, wish, has_title):
                     wish["title_scale"] = 1.35 if size.group(1) else 0.7
                 req.cut(*m.span())
                 break
-    m = req.take(r"\b(?:as\s+)?(?:an?\s+|the\s+)?(" + DESIGNS + r")\b")
+    m = req.take(r"\b(?:as\s+|in\s+)?(?:an?\s+|the\s+)?(" + DESIGNS + r")(?:\s+style)?\b") if has_title else None
     if m:
         kinds.append(m.group(1))
     m = req.take(r"\|\s*in\s+(%s)\b(?!\s+and\s+white)" % "|".join(COLORS))
@@ -1463,7 +1466,7 @@ def output_of(plan, req, wish):
     if plan["kind"] != "scene" or plan["clips"][0]["kind"] == "video":
         return "video"
     motion = plan["motions"] or "seconds" in wish or plan.get("music") or plan.get("seconds") or plan.get("title_when") or (plan.get("title") or {}).get("when")
-    if motion or re.search(r"(?i)\b(?:videos?|clips?|animat\w*|mp4|loop\w*|moving|move|alive|to\s+life|reel|montage|slideshow|intro|outro|motion)\b", text):
+    if motion or re.search(r"(?i)\b(?:videos?|clips?|animat\w*|mp4|loop\w*|moving|move|alive|to\s+life|reel|montage|slideshow|intro|outro|motion)\b|\ban?\s+(?:[\w-]+\s+){0,3}edit\b", text):
         return "video"
     if any(p["moves"] for p in plan["looks"] + plan["overlays"]):
         return "both"

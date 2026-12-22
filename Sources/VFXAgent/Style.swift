@@ -68,7 +68,7 @@ enum Style {
         look Carnival: vivid, vibrant, colorful, colourful, punchy, pop, bold colors, bright colors, strong colors
         look Honey Hour: warm, cozy, cosy, autumn, warm colors, warm tones, warm colours
         look Glacier: cold, icy, frosty, winter, cold colors, cold tones
-        look North Light: cool, cool colors, cool tones, blue, bluish
+        look North Light: cool colors, cool tones, cool colours, blue, bluish
         look Faded Denim: faded, washed out, matte, faded colors
         look After the Rain: muted, muted colors, desaturated
         effect goldenHour: golden hour, sunset, sunset light, evening sun, evening light, sunny, golden light, golden, summer
