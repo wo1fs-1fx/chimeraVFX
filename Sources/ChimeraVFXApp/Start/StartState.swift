@@ -109,7 +109,7 @@ final class StartState {
     private func events(of u: URL, first: @escaping @MainActor (DispatchSource.FileSystemEvent) -> Void = { _ in }) -> DispatchSourceFileSystemObject? {
         let f = Darwin.open(u.path, O_EVTONLY)
         guard f >= 0 else { return nil }
-        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .extend, .attrib, .rename, .delete], queue: .main)
         s.setEventHandler { [weak self, unowned s] in MainActor.assumeIsolated {
             guard let self else { return }
             first(s.data)
