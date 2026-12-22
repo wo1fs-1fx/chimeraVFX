@@ -53,6 +53,7 @@ final class LibraryState {
     init(_ model: AppModel) {
         self.model = model
         page = Page(tab: model.panels.library)
+        model.library = self
         watchers = [
             Watcher { [weak self] in self?.build() },
         ]
