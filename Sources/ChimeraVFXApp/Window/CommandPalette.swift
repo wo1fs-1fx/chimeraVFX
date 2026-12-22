@@ -521,6 +521,7 @@ private struct PaletteList: View {
                     p.setAccessibilityRole(.button)
                     p.setAccessibilityLabel(Board.spoken(palette.hits[i].entry))
                     p.setAccessibilitySelected(i == palette.picked)
+                    p.setAccessibilityEnabled(palette.hits[i].entry.needs == nil)
                     p.setAccessibilityParent(self)
                     // (Counted from the bottom, whatever the view does.)
                     p.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))

@@ -135,6 +135,7 @@ private struct ShortcutBoard: NSViewRepresentable {
                     let e = NSAccessibilityElement()
                     e.setAccessibilityRole(.staticText)
                     e.setAccessibilityValue(s.text)
+                    e.setAccessibilityEnabled(true)
                     e.setAccessibilityParent(self)
                     // (Counted from the bottom, whatever the view does.)
                     e.setAccessibilityFrameInParentSpace(CGRect(x: s.rect.minX, y: bounds.height - s.rect.maxY, width: s.rect.width, height: s.rect.height))
