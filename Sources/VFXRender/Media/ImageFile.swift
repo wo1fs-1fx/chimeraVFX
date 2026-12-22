@@ -144,7 +144,7 @@ final class Still: FrameOwner, @unchecked Sendable {
     private let work = NSLock()
     // Only with the store's lock held:
     private var used = CACurrentMediaTime()
-    private var unreadable = false
+    private var unreadable = false, hasEnded = false
     private var isMaking = false
 
     init(_ file: ImageFile, seed: Int) {
@@ -157,7 +157,8 @@ final class Still: FrameOwner, @unchecked Sendable {
 
     deinit { let store = store, id = id; DispatchQueue.global(qos: .utility).async { store.lock.lock(); store.leave(id); store.lock.unlock() } }
 
-    func close() { store.lock.lock(); unreadable = true; store.leave(id); store.lock.unlock() }
+    func close() { store.lock.lock(); hasEnded = true; store.leave(id); store.lock.unlock() }
+    var isClosed: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hasEnded }
 
     /// The image with at least this many pixels along its long side, as far as it has them.
     /// - Parameter tell: given while scrubbing. A smaller one is fine then, and this is called when the right one is there.
@@ -193,7 +194,7 @@ final class Still: FrameOwner, @unchecked Sendable {
         work.lock(); defer { work.unlock() }
         if let f = atHand(size) { return f }
         store.lock.lock()
-        let skip = unreadable
+        let skip = unreadable || hasEnded
         store.lock.unlock()
         let f = skip ? nil : file.picture(size).map { DecodedFrame($0) }
         store.lock.lock(); defer { store.lock.unlock() }

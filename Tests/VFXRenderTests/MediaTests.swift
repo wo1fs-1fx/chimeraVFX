@@ -687,6 +687,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(MediaProbe.needsConversion(stage.file("it's.mkv")) && !MediaProbe.needsConversion(stage.file("diary.mp4")) && !MediaProbe.needsConversion(sound))
         try FileManager.default.copyItem(at: stage.file("My clip.v2.mp4"), to: stage.file("noending"))
         #expect(problem(stage.file("noending")).contains("Rename it to “noending.mp4”"))
+        // The pictures for a podcast's chapters are in a track that is switched off: it is sound. Without sound, they are what there is.
+        try await stage.film("silent.mp4", times: beat(30))
+        for (name, kind) in [("My clip.v2", MediaKind.audio), ("silent", .video)] {
+            var d = try Data(contentsOf: stage.file("\(name).mp4"))
+            let video = try #require(d.range(of: Data("vide".utf8), options: .backwards))
+            let track = try #require(d.range(of: Data("tkhd".utf8), options: .backwards, in: 0..<video.lowerBound))
+            d[track.upperBound + 3] &= 0xFE
+            try d.write(to: stage.file("off.mp4"))
+            #expect(try stage.item(stage.file("off.mp4")).kind == kind)
+        }
         chmod(sound.path, 0)
         if getuid() != 0 { #expect(problem(sound).contains("may not read “s.wav”")) }
         #expect(MediaProbe.extensions.isSuperset(of: ["mov", "mp4", "m4v", "jpg", "png", "heic", "gif", "wav", "mp3"]) && !MediaProbe.extensions.contains("mkv"))

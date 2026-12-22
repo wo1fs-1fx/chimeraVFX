@@ -28,6 +28,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private var hopelessUntil = 0.0
     /// How long to leave it alone the next time nothing works.
     private var pause = 10.0
+    private var hasEnded = false
     /// Seconds without any answer after which a decoder counts as stuck. The ones that replace it get twice as long each time.
     var silence = 4.0
     /// Colors as the decoder reports them, for files that don't say.
@@ -71,6 +72,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         for d in decoders { d.close() }
         decoders = []
         hopelessUntil = .infinity
+        hasEnded = true
         store.leave(id)
         store.lock.broadcast()
         store.lock.unlock()
@@ -215,6 +217,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// macOS can't decode it.
     func giveUp() { hopelessUntil = .infinity }
     var isHopeless: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hopelessUntil == .infinity }
+    var isClosed: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hasEnded }
 
     /// A decoder doesn't answer any more or keeps breaking down. Goes on with another one, by turns with and without the video hardware.
     func replace(_ d: Decoder) {
