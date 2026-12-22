@@ -120,12 +120,12 @@ public final class Exporter: @unchecked Sendable {
             case .gif: try GIFExport.run(frames, to: target.temp, tick)
             case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
             default:
-                try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                try MovieExport.run(frames, to: target.temp, target.type, sound: sound, tick)
                 // Encoders don't promise the rate they are given. A file that got too large is written again with less.
                 while let most = settings.most, target.written > most, plan.tighten(Double(most) / Double(target.written)) {
                     try? FileManager.default.removeItem(at: target.temp)
                     frames = FrameMaker(project, plan, engine)
-                    try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                    try MovieExport.run(frames, to: target.temp, target.type, sound: sound, tick)
                 }
             }
             try target.finish()
