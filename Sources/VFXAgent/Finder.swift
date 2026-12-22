@@ -96,6 +96,8 @@ final class Finder {
         for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
             let r = try find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
+            // Whatever is named next is in the same place, or it isn't what was meant.
+            settled = true
             if r.clips.count > 1 && !r.group {
                 let list = r.clips.prefix(12).map { "\($0.id) at \(TimeText.clock($0.start))" }.joined(separator: ", ")
                 if strict { throw CommandError("“\(w)” fits \(r.clips.count) clips: \(list). Use the id of the one you mean.") }

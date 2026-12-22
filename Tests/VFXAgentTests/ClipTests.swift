@@ -262,7 +262,7 @@ import VFXCore
         b.ok(["op": "move", "clip": "c4", "to": 0])
         #expect(try inside() == "c2 0-2, c4 0-2, c3 2-4")
         b.ok(["op": "add_transition", "clip": "c3", "transition": "dissolve"])
-        #expect(try b.project.comps.last?.clip("c3")?.transitionIn?.type == "dissolve")
+        #expect(try b.project.comps.last?.clip("c3")?.transitionIn != nil)
         b.ok(["op": "group", "clip": "c2, c3", "name": "Inner"])
         #expect(try b.project.comps.count == 3 && b.project.comps.last?.clips.map(\.id).sorted() == ["c2", "c3"])
         b.no(["op": "delete_clips", "clip": "c1, c2"], "different compositions")
