@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 @testable import ChimeraVFXApp
@@ -190,6 +191,27 @@ struct AddingTests {
         #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
         let k = try #require(m.comp.clips.first { $0.kind == .text })
         #expect(k.start == 0.5 && k.end == 2 && k.prop("text").value.text == "Hello there" && m.project?.media.count == 1)
+    }
+
+    /// Photos and Mail make their files when they are let go. Two of the same name both arrive, and what doesn't is told.
+    @Test func filesFromPhotosArrive() async throws {
+        final class Photo: NSFilePromiseReceiver {
+            var file = URL(fileURLWithPath: "/")
+            convenience init(_ u: URL) { self.init(); file = u }
+            override var fileTypes: [String] { [(UTType(filenameExtension: file.pathExtension) ?? .data).identifier] }
+            override func receivePromisedFiles(atDestination to: URL, options: [AnyHashable: Any] = [:], operationQueue q: OperationQueue, reader: @escaping (URL, Error?) -> Void) {
+                let from = file, u = to.appendingPathComponent(from.lastPathComponent)
+                q.addOperation { do { try FileManager.default.copyItem(at: from, to: u); reader(u, nil) } catch { reader(u, error) } }
+            }
+        }
+        #expect(Promised([Photo(URL(fileURLWithPath: "/a.vcf"))]) == nil)
+        let m = try ModelBench.open(), two = try (0..<2).map { _ in Photo(try ModelBench.picture("IMG_1")) }
+        let all = try #require(Promised(two + [Photo(URL(fileURLWithPath: "/nowhere/IMG_2.mov"))]))
+        #expect(all.name == "3 Files" && all.kinds.last?.conforms(to: .movie) ?? false)
+        m.wait(for: all) { m.place(files: $0, at: .playhead) }
+        #expect(m.importing == 3)
+        #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
+        #expect(m.project?.media.allSatisfy { $0.path.hasPrefix("asset:IMG_1") } ?? false && m.toast?.text.hasPrefix("1 of the 3 files didn’t arrive.") ?? false)
     }
 
     /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.

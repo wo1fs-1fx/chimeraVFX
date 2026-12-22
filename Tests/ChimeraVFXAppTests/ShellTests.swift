@@ -245,6 +245,8 @@ struct ShellTests {
         let f = ExportForm(try #require(m.project), m.comp, m.exports), end = f.ending
         func file(_ n: String) -> String { f.name = n; return f.file.lastPathComponent }
         #expect(file(" a/b:c ") == "a-b-c\(end)" && file("Trip\(end.uppercased())") == "Trip\(end)")
+        // The format decides about the ending; other dots are part of the name.
+        #expect(file("Trip.mov") == "Trip\(end)" && file("Trip.webm") == "Trip\(end)" && file("Trip v1.2") == "Trip v1.2\(end)")
         // A dot in front would hide it, and names can't be endless.
         #expect(file("..trip") == "trip\(end)" && file(String(repeating: "ü", count: 300)).count > 60)
         try FileManager.default.createDirectory(at: f.folder, withIntermediateDirectories: true)
