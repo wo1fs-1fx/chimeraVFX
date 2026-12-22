@@ -11,6 +11,8 @@ final class Call {
     let who: String
     /// Inside a batch: changes collect here and are kept all at once.
     let draft: Draft?
+    /// The files it puts into the project's own folder.
+    let copies: Copies
     let progress: @Sendable (Double, String) -> Void
 
     private var given: [String: JSON] = [:]
@@ -22,8 +24,9 @@ final class Call {
     private var ref: String?
     private(set) var found: ID?
 
-    init(_ op: Op, _ command: [String: JSON], engine: CommandEngine, who: String, draft: Draft? = nil, progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) throws {
+    init(_ op: Op, _ command: [String: JSON], engine: CommandEngine, who: String, draft: Draft? = nil, copies: Copies? = nil, progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) throws {
         self.op = op; self.engine = engine; self.who = who; self.draft = draft; self.progress = progress
+        self.copies = draft?.copies ?? copies ?? Copies()
         var flat: [String: JSON] = [:]
         for (k, v) in command {
             // Some models put the arguments in a box of their own.
@@ -234,7 +237,7 @@ final class Call {
         var args = given.merging(rest) { a, _ in a }
         args[arg] = value
         args["project"] = ref.map { .string($0) }
-        return try Call(op, args, engine: engine, who: who, draft: draft, progress: progress)
+        return try Call(op, args, engine: engine, who: who, draft: draft, copies: copies, progress: progress)
     }
 
     /// This call for another command, with something else in place of one argument.
@@ -335,6 +338,10 @@ final class Draft {
     private var made: [ID] = []
     /// Things that can't be taken back (exports), for after the changes are safe. They say what went wrong with them.
     private(set) var after: [() -> String?] = []
+    /// Files that the steps put into the projects' folders.
+    let copies = Copies()
+    /// A step failed, and the others were kept all the same.
+    private(set) var isPart = false
 
     func afterwards(_ work: @escaping () -> String?) { after.append(work) }
 
@@ -343,8 +350,8 @@ final class Draft {
 
     /// A step that fails halfway leaves nothing of itself behind.
     func trying(_ step: () -> CommandResult) -> CommandResult {
-        let old = (entries, made, after, bars), r = step()
-        if !r.ok { (entries, made, after, bars) = old }
+        let old = (entries, made, after, bars, lone), r = step()
+        if !r.ok { (entries, made, after, bars, lone) = old; isPart = true }
         return r
     }
 
@@ -357,11 +364,20 @@ final class Draft {
         // (They are new together, so none of them is told to be like the others.)
         let new = Set(bars.map(\.clip))
         return bars.compactMap { b in
-            guard let c = p.comp(b.comp), let k = c.clip(b.clip), let m = p.item(k.media), !c.clips.contains(where: { $0.link != nil && $0.link == k.link && $0.id != k.id && $0.fit == .fill }) else { return nil }
+            guard let c = p.comp(b.comp), let k = c.clip(b.clip), let m = p.item(k.media) else { return nil }
             var old = c
             old.clips.removeAll { new.contains($0.id) }
             return Adding.barsNote(k, m, old, p)
         }
+    }
+
+    /// Movements that had one keyframe when they were made: many set them one after the other.
+    var lone: [(comp: ID, clip: ID, keys: (Clip) -> Int, note: String)] = []
+
+    /// Notes about them, if no later step added another.
+    func loneLeft(_ id: ID?) -> [String] {
+        guard let p = id.flatMap({ entries[$0]?.now }) else { return [] }
+        return lone.compactMap { x in p.comp(x.comp)?.clip(x.clip).map(x.keys) == 1 ? x.note : nil }
     }
 
     /// What was put in and waits for beats or sound that no step brought.
@@ -398,7 +414,12 @@ final class Draft {
         for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
-            guard let base = e.base else { try host.create(e.now, who: who); kept.append(id); continue }
+            guard let base = e.base else {
+                // (Someone else may have made one by that name in the meantime.)
+                do { try host.create(e.now, who: who) } catch is ProjectExists where kept.isEmpty { throw Stale() }
+                kept.append(id)
+                continue
+            }
             let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
             do {
                 try host.edit(id, who: who) { p in

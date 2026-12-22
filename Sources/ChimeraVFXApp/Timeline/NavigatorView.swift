@@ -93,10 +93,15 @@ final class NavigatorView: NSView {
         // Every lane is a line in the colors of its clips.
         let lanes = Timeline.lanes(comp), step = min(3, (tr.height - 4) / CGFloat(max(1, lanes.count))), high = max(1 / Ink.scale, Ink.snap(step - 0.5))
         var y = tr.midY - step * CGFloat(lanes.count) / 2 + 0.25
+        // (Neighbors mostly have the same color: making one for every clip costs more than drawing them.)
+        var last: (edge: NSColor, enabled: Bool)?
         for l in lanes {
             for b in pane.scene.lanes[l] ?? [] {
                 let a = x(b.clip.start), e = x(b.clip.end)
-                c.setFillColor(b.tint.edge.withAlphaComponent(b.clip.enabled ? 0.75 : 0.3).cgColor)
+                if last?.edge !== b.tint.edge || last?.enabled != b.clip.enabled {
+                    c.setFillColor(b.tint.edge.withAlphaComponent(b.clip.enabled ? 0.75 : 0.3).cgColor)
+                    last = (b.tint.edge, b.clip.enabled)
+                }
                 c.fill(CGRect(x: a, y: Ink.snap(y), width: max(0.5, e - a - 0.5), height: high))
             }
             y += step

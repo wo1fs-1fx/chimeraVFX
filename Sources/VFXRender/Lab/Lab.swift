@@ -62,7 +62,8 @@ public enum Lab {
     private static func run(_ args: [String]) throws -> Int32 {
         guard let verb = args.first else { print(help); return 0 }
         let o = Options(Array(args.dropFirst()))
-        let preview = EffectPreview(picture: try o["image"].map(load))
+        // (Somebody is looked for in a picture of yours only: the sample scene knows who is in it.)
+        let picture = try o["image"].map(load), preview = EffectPreview(engine: RenderEngine(subjects: picture == nil ? nil : SubjectFinder()), picture: picture)
         let t = o.number("time", 1.5)
         Fonts.register(Places.resources)
         preview.small = o["small"] != nil
@@ -83,7 +84,8 @@ public enum Lab {
         case "check":
             var bad = 0
             for d in try effects(o.words) { for p in problems(d) { print("\(d.id): \(p)"); bad += 1 } }
-            print(bad == 0 ? "\(try effects(o.words).count) effects are fine." : "\(bad) problems.")
+            let n = try effects(o.words).count
+            print(bad == 0 ? "\(n) effect\(n == 1 ? " is" : "s are") fine." : "\(bad) problem\(bad == 1 ? "" : "s").")
             return bad == 0 ? 0 : 1
         case "time":
             for d in try effects(o.words) where d.kind != .audio {

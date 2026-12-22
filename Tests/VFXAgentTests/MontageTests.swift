@@ -83,7 +83,7 @@ struct MontageTests {
             b.ok(["op": "cut_to_beat", "media": [.string(Self.sign.path), .string(Material.sunset.path)], "duration": 4, "fit": .string(fit)])
             let c = try b.comp, p = try b.project, shots = c.clips.filter { $0.lane == 0 && $0.kind == .image }
             #expect(!shots.isEmpty && shots.allSatisfy { ($0.fit == .fill) == cropped }, "\(fit)")
-            #expect(shots.allSatisfy { k in !Structure.hasBars(k, p, c) || c.clips.contains { $0.link != nil && $0.link == k.link && $0.fit == .fill } }, "\(fit)")
+            #expect(shots.allSatisfy { k in !Structure.showsBars(k, p, c) }, "\(fit)")
         }
     }
 

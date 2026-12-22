@@ -286,11 +286,12 @@ private struct ExportFooter: View {
 }
 
 extension AppModel {
-    /// Leaves the sheet for a clip that something is the matter with.
+    /// Leaves the sheet for a clip that something is the matter with. Its words can be written at once.
     func show(_ c: ExportForm.Hint.Place) {
         panels.showExport = false
         go(to: c.comp)
         select(c.id)
         player.seek(c.time)
+        writeTitle()
     }
 }

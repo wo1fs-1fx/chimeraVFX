@@ -463,6 +463,27 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// Phones record in HDR: gray stays gray, and what is brighter than paper still has shapes, up to the brightest there is.
+    @Test func brightLightKeepsItsShapes() throws {
+        func shown(_ r: UInt8, _ g: UInt8, _ b: UInt8) throws -> [Int] {
+            let reel = TestReel(), engine = RenderEngine(media: reel)
+            reel.color = { _ in (r, g, b) }
+            reel.transfer = .hlg
+            var c = Clip(id: "v", kind: .video, start: 0, duration: 1), p = project([])
+            c.media = "m"; c.fit = .fill
+            p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 8, width: 20, height: 10, fps: 30)]
+            p.edit("main") { $0.clips = [c] }
+            return Shot(try engine.render(p, at: 0).texture).at(100, 50).map { Int($0) }
+        }
+        // Mid gray (26 nits), paper (203), a bright cloud (400), a brighter one (600), a lamp (1000).
+        let light = try [97, 191, 219, 235, 255].map { try shown($0, $0, $0)[1] }
+        #expect(abs(light[0] - 100) < 3 && abs(light[1] - 217) < 3 && light[4] > 253, "\(light)")
+        #expect(zip(light.dropFirst(), light.dropFirst(2)).allSatisfy { $1 - $0 >= 7 }, "\(light)")
+        // A sky in the sun is blue, not white.
+        let sky = try shown(175, 202, 227)
+        #expect(sky[2] - sky[1] > 25 && sky[1] - sky[0] > 25, "\(sky)")
+    }
+
     // MARK: Caches
 
     @Test func roomForEffectsFollowsTheScale() throws {

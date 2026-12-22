@@ -42,8 +42,15 @@ public struct SourceFrame: @unchecked Sendable {
     public var primaries = Primaries.bt709
     /// The same for the same picture: media and frame number. Lets the engine reuse work.
     public var identity: Int
-    /// The film it is from and its number there, for what goes on from the frame before. Pictures have none.
-    public var place: (film: Int, number: Int)?
+    /// Which picture of a film it is.
+    public struct Place: Sendable {
+        /// The film, the number in it, and how many it has.
+        public var film: Int, number: Int, count: Int
+        /// Pictures per second.
+        public var rate: Double
+    }
+    /// For what goes on from frame to frame. Photos have none.
+    public var place: Place?
     /// Not the picture that was asked for, only one near it, because that one takes longer (while scrubbing). What is made with it isn't kept.
     public var isStandIn = false
     /// Where it is shown, when the footage is steadied. What is found in the picture has to go along.
@@ -67,10 +74,15 @@ public protocol MediaSource: AnyObject, Sendable {
     func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame?
     /// The picture of a video if it happens to be decoded already. Doesn't wait, and nobody goes to get it.
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame?
+    /// A picture of a video by its number (`SourceFrame.place`). Waits until it is there; nil when there is none.
+    func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame?
 }
 public extension MediaSource {
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? { nil }
+    func frame(_ item: MediaItem, project: ID, number: Int, viewer: ID) -> SourceFrame? { nil }
 }
+/// Gets other pictures of a frame's film, by their numbers.
+public typealias FilmPictures = @Sendable (Int) -> SourceFrame?
 
 /// What the renderer asks about the sound (for sound-reactive effects and expressions).
 public protocol SoundSource: AnyObject, Sendable {
@@ -84,13 +96,14 @@ public protocol SoundSource: AnyObject, Sendable {
 public protocol SubjectSource: AnyObject, Sendable {
     /// White where the subject is, or nil when nothing was found.
     func subject(of frame: SourceFrame, device: MTLDevice) throws -> MTLTexture?
-    /// Every face in it, the largest first.
-    func faces(of frame: SourceFrame, device: MTLDevice) throws -> [FacePlace]
+    /// Every face in it, the main one first. The frames of its film around it help to find them. When it has to be `quick`, only those that are known
+    /// already do: it `isSure` when that made no difference.
+    func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) throws -> (list: [FacePlace], isSure: Bool)
     /// This one will be asked for in a moment: there is time to look at it before.
     func expect(_ frame: SourceFrame, device: MTLDevice)
 }
 public extension SubjectSource {
-    func faces(of frame: SourceFrame, device: MTLDevice) -> [FacePlace] { [] }
+    func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) -> (list: [FacePlace], isSure: Bool) { ([], true) }
     func expect(_ frame: SourceFrame, device: MTLDevice) {}
 }
 

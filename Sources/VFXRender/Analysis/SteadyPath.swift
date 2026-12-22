@@ -11,9 +11,6 @@ struct SteadyPlace: Sendable, Hashable {
     /// Only so much of it, 0…1. With less of the zoom, less of the shift too, or the edges would show.
     func part(_ k: Double) -> SteadyPlace { let z = pow(size, k), s = k * z / size; return SteadyPlace(x: x * s, y: y * s, turn: turn * k, size: z) }
 
-    /// Between this frame and the next one.
-    func mixed(_ o: SteadyPlace, _ k: Double) -> SteadyPlace { SteadyPlace(x: x + (o.x - x) * k, y: y + (o.y - y) * k, turn: turn + (o.turn - turn) * k, size: size + (o.size - size) * k) }
-
     /// How large the picture has to be shown so that none of its edges can be seen.
     func need(_ height: Double) -> Double {
         let c = cos(turn), s = sin(turn), across = c + height * abs(s), down = height * c + abs(s)

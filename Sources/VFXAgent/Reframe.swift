@@ -5,9 +5,12 @@ extension Clip {
     private static let bars = "fillBars"
     /// Whether what it leaves free in the frame is filled with a soft copy of it.
     public var blursBars: Bool { effects.contains { $0.type == Clip.bars } }
-    /// `new`: an id for the effect that does it.
-    public mutating func blurBars(_ on: Bool, _ new: ID) {
+    /// What is done to its picture: without the effect that only fills the room beside it.
+    var realEffects: [Effect] { effects.filter { $0.type != Clip.bars } }
+    /// `new`: an id for the effect that does it. `blur`: how soft the copy is, if that is said.
+    public mutating func blurBars(_ on: Bool, _ new: ID = "", blur: Double? = nil) {
         if !on { effects.removeAll { $0.type == Clip.bars } } else if !blursBars { effects.append(Effect(id: new, type: Clip.bars)) }
+        if let blur, let i = effects.firstIndex(where: { $0.type == Clip.bars }) { effects[i].params["blur"] = Prop(.number(blur.clamped(0, 800))) }
     }
 }
 
@@ -21,7 +24,7 @@ public enum Reframe {
         Titles.settle(from: before, id, nil, in: &p)
         guard let old = before.comp(id), let new = p.comp(id) else { return ([], []) }
         let bars = new.clips.filter { k in
-            guard Structure.hasBars(k, p, new), let was = old.clip(k.id), !Structure.hasBars(was, before, old), let b = Sizing.box(was, before, old, at: was.start + was.duration / 2) else { return false }
+            guard Structure.showsBars(k, p, new), let was = old.clip(k.id), !Structure.hasBars(was, before, old), let b = Sizing.box(was, before, old, at: was.start + was.duration / 2) else { return false }
             let half = old.size * 0.485
             return b.min.x <= -half.x && b.min.y <= -half.y && b.max.x >= half.x && b.max.y >= half.y
         }

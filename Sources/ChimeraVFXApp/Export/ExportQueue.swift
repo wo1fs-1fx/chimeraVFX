@@ -156,6 +156,8 @@ final class ExportQueue {
         if !Saved.testing { NSApp.dockTile.badgeLabel = nil }
         if j.who == nil { Exporter.release(j.url) }
         j.state = end
+        // Only a running one shows its picture: the last few in the list would keep an engine each for nothing.
+        j.window = nil
         switch end {
         case .done(let done):
             j.url = done.url

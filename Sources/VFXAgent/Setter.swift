@@ -161,10 +161,10 @@ struct Setter {
             let new = inverted ? !b : b
             return change(what, now ? "on" : "off", new ? "on" : "off") { f(&$0, new) }
         }
-        func word<T: RawRepresentable & CaseIterable>(_: T.Type, also: [String: T] = [:]) throws -> T where T.RawValue == String {
+        func word<T: RawRepresentable & CaseIterable>(_: T.Type, also: [String: T] = [:], more: [String] = []) throws -> T where T.RawValue == String {
             let s = Easing.key(v.text ?? "")
             if let x = T.allCases.first(where: { Easing.key($0.rawValue) == s }) ?? also[s] { return x }
-            let all = T.allCases.map(\.rawValue)
+            let all = T.allCases.map(\.rawValue) + more
             throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
         }
         func lane(_ j: JSON) throws -> Int {
@@ -182,9 +182,11 @@ struct Setter {
             return change("blend", k.blend.rawValue, b.rawValue) { $0.blend = b }
         case "fit", "fitmode", "objectfit":
             guard [.video, .image, .comp].contains(k.kind) else { throw NotFor("\(k.label) is \(k.article) clip: “fit” is for videos and pictures.") }
-            if ["blur", "blurred", "background"].contains(Easing.key(v.text ?? "")) { throw CommandError("“fit” is \(Read.list(FitMode.allCases.map(\.rawValue), "or")). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id), "style": "blur"]))") }
-            let m = try word(FitMode.self, also: ["cover": .fill, "crop": .fill, "contain": .fit, "original": .none, "actual": .none])
-            return change("fit", k.fit.rawValue, m.rawValue) { $0.fit = m }
+            // With a soft copy of itself behind it: for agents that is one more way to fit.
+            let now = k.fit == .fit && k.blursBars ? "blur" : k.fit.rawValue, new = p.newID("e")
+            if ["blur", "blurred", "background", "blurredbackground"].contains(Easing.key(v.text ?? "")) { return change("fit", now, "blur") { $0.fit = .fit; $0.blurBars(true, new) } }
+            let m = try word(FitMode.self, also: ["cover": .fill, "crop": .fill, "contain": .fit, "original": .none, "actual": .none], more: ["blur"])
+            return change("fit", now, m.rawValue) { $0.fit = m; $0.blurBars(false) }
         case "label", "tag", "clipcolor", "labelcolor",
              "color" where k.spec("color") == nil && k.spec("fill") == nil:
             if v == .string("") || v.text?.lowercased() == "none" { return change("label", k.color ?? "none", "none") { $0.color = nil } }

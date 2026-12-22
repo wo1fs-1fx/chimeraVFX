@@ -244,6 +244,49 @@ struct ClipEditTests {
         #expect(m.comp.duration == whole && m.comp.rangeIn == 3)
     }
 
+    /// Two clips that still meet after a range between them was taken out keep their transition; one that went with a whole clip is gone.
+    @Test func aRangeOverACut() throws {
+        let m = try film { p in
+            p.mainComp.clips[1].transitionIn = Transition(type: "dissolve", duration: 1)
+            p.mainComp.clips[2].transitionIn = Transition(type: "wipe", duration: 0.5)
+        }
+        m.setRange(start: .some(3), end: .some(5))
+        m.deleteRange()
+        let a = try #require(m.comp.clip("a")), b = try #require(m.comp.clip("b")), c = try #require(m.comp.clip("c"))
+        #expect(a.end == 3 && b.start == 3)
+        #expect(b.transitionIn?.type == "dissolve" && c.transitionIn?.type == "wipe")
+        m.undo()
+        m.setRange(start: .some(3), end: .some(9))
+        m.deleteRange()
+        let left = m.comp.clips.filter { $0.lane == 0 }
+        #expect(left.map(\.id) == ["a", "c"] && left.map(\.start) == [0, 3])
+        #expect(left.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
+    }
+
+    /// Where a change took the playhead along, Undo brings it back, unless it was moved since.
+    @Test func undoBringsThePlayheadBack() throws {
+        let m = try film()
+        m.player.seek(5)
+        m.trimToPlayhead(atStart: true)
+        #expect(m.player.time == 4 && m.comp.clip("b")!.sourceIn == 21)
+        m.undo()
+        #expect(m.player.time == 5 && m.comp.clip("b")!.sourceIn == 20)
+        m.redo()
+        #expect(m.player.time == 4 && m.comp.clip("b")!.sourceIn == 21)
+        m.undo()
+        #expect(m.player.time == 5)
+        m.redo()
+        m.player.seek(9)
+        m.undo()
+        #expect(m.player.time == 9 && m.comp.clip("b")!.sourceIn == 20)
+        m.setRange(start: .some(2), end: .some(6))
+        m.player.seek(7)
+        m.deleteRange()
+        #expect(m.player.time == 2)
+        m.undo()
+        #expect(m.player.time == 7)
+    }
+
     /// Its time as a curve plays the same pictures at first, backwards too; without the curve it goes on inside its file.
     @Test func timeCurves() throws {
         for back in [false, true] {

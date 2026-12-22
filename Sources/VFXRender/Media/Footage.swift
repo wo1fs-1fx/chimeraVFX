@@ -137,7 +137,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         f?.turns = turns
         f?.mirrored = mirrored
         f?.hasAlpha = hasAlpha
-        f?.place = (seed, picture)
+        f?.place = .init(film: seed, number: picture, count: table.count, rate: table.rate)
         return f
     }
 
