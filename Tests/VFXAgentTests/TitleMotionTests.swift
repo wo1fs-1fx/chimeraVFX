@@ -1,0 +1,302 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXEffects
+import VFXRender
+import simd
+
+/// Movements, turns, fades and transitions of a title are those of all it is made of, whichever of its clips is named.
+@Suite struct TitleMotionTests {
+    /// A title with its clips c1, c2… from 1 to 6 s, and a solid of 12 s after them.
+    private func bench(_ design: String = "clean line", width: Int = 1920, height: Int = 1080) throws -> Bench {
+        let b = try Bench.trip(width: width, height: height)
+        b.ok(["op": "add_title", "title": .string(design), "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 5])
+        b.ok(["op": "add_solid", "color": "navy", "duration": 12])
+        return b
+    }
+
+    private func title(_ b: Bench) -> [Clip] { Titles.parts("c1", b.c) }
+    private func carrier(_ b: Bench) -> Clip? { Carrier.of(title(b)) }
+    /// The boxes of all that can be seen of a title at a time of the video.
+    private func boxes(_ b: Bench, _ t: Double) -> [ID: Titles.Box] {
+        let c = b.c
+        return Dictionary(uniqueKeysWithValues: Titles.seen(Titles.parts("c1", c), c).filter { $0.contains(t) }.compactMap { k in Sizing.box(k, b.p, c, at: t).map { (k.id, $0) } })
+    }
+    /// Where the point of a clip is that its position tells.
+    private func spot(_ id: ID, _ b: Bench, _ t: Double) -> Vec2 {
+        let k = b.k(id), e = Evaluator(project: b.p, comp: b.c), a = e.value(k, "anchor", at: t - k.start).point, v = Geometry.world(k, e, time: t) * SIMD4(a.x, a.y, 0, 1)
+        return Vec2(v.x, v.y)
+    }
+    private func value(_ id: ID, _ name: String, _ b: Bench, _ t: Double) -> Double { let k = b.k(id); return Evaluator(project: b.p, comp: b.c).value(k, name, at: t - k.start).number }
+    private func near(_ a: Vec2, _ b: Vec2, _ by: Double = 0.05) -> Bool { (a - b).length <= by }
+    private func near(_ a: Double, _ b: Double, _ by: Double = 0.05) -> Bool { abs(a - b) <= by }
+
+    // MARK: All of it moves
+
+    /// Before a movement every design looks as it did, and after it all of its clips are where they belong.
+    @Test func everyDesignMovesAsOne() throws {
+        _ = Bench()
+        let all = PresetRegistry.shared.titles
+        try #require(all.count > 30)
+        for d in all {
+            let b = try bench(d.id), times = [1.4, 2.2, 3.1, 5.3, 5.8]
+            guard !title(b).isEmpty else { continue }
+            let before = times.map { boxes(b, $0) }, old = b.c, whole = try #require(Titles.box(title(b), b.p, old), "\(d.id)"), m = (whole.min + whole.max) * 0.5
+            let r = b.ok(["op": "animate", "clip": "title", "property": "scale", "from": 100, "to": 120, "start": 3.5, "end": 4])
+            let h = try #require(carrier(b), "\(d.id): \(r)")
+            #expect(near(h.start, 1, 0.001) && near(h.end, title(b).filter { !Carrier.isOne($0) }.map(\.end).max() ?? 0, 0.001), "\(d.id)")
+            for (t, then) in zip(times, before) {
+                let now = boxes(b, t), k = t < 4.5 ? 1 : 1.2
+                #expect(Set(now.keys) == Set(then.keys))
+                for (id, x) in then {
+                    guard let y = now[id] else { continue }
+                    // (What tilts in 3D by itself comes a little closer when it grows.)
+                    let by = k > 1 && ["rotationX", "rotationY", "depth"].contains { b.k(id).prop($0).isAnimated } ? 2 : 0.1
+                    #expect(near(y.min, m + (x.min - m) * k, by) && near(y.max, m + (x.max - m) * k, by), "\(d.id) \(id) at \(t): \(x) → \(y)")
+                }
+            }
+            // Taken away it leaves nothing behind.
+            b.ok(["op": "delete_clips", "clip": .string(h.id)])
+            #expect(b.c.clips == old.clips, "\(d.id)")
+        }
+    }
+
+    /// Numbers are meant as get_clip shows them, for the clip that is named; places by name are places of the title.
+    @Test func numbersAreThoseOfTheNamedClip() throws {
+        let b = try bench(), was = b.k("c3").prop("position").keys.map(\.v.point)[1], other = spot("c4", b, 4)
+        let r = b.ok(["op": "animate", "clip": "c3", "property": "position", "from": .array([.number(was.x - 500), .number(was.y)]), "to": .array([.number(was.x), .number(was.y)]), "start": 2, "end": 3])
+        #expect(r.message.hasPrefix("The title c1–c4 “Ada Lovelace”: position") && r.warnings.contains { $0.contains("c1–c4 are one title, so all of it moves") && $0.contains("link") }, "\(r)")
+        #expect(near(spot("c3", b, 2.9), was - Vec2(500, 0)) && near(spot("c3", b, 4.2), was) && near(spot("c4", b, 4.2), other) && near(spot("c4", b, 2.9), other - Vec2(500, 0)))
+        // The answer's data tells the same.
+        #expect(r.data["clips"]?.strings?.first == "c3" && r.data["keyframes"] == nil || "\(r.data)".contains("keyframes"), "\(r.data)")
+
+        // One that was made larger: its size is what the numbers mean, too.
+        b.ok(["op": "clear_animation", "clip": "c3"])
+        b.ok(["op": "set", "clip": "c3", "scale": 150])
+        let wide = boxes(b, 4)["c3"].map { $0.max.x - $0.min.x } ?? 0
+        b.ok(["op": "animate", "clip": "c3", "property": "scale", "from": 150, "to": 300, "start": 2, "end": 3])
+        #expect(near(boxes(b, 2.5)["c3"].map { $0.max.x - $0.min.x } ?? 0, wide, 0.3) && near(boxes(b, 4.2)["c3"].map { $0.max.x - $0.min.x } ?? 0, wide * 2, 0.6))
+
+        let c = try bench()
+        c.ok(["op": "animate", "clip": "c4", "property": "position", "from": "left", "to": "center", "start": 1, "end": 2])
+        let all = boxes(c, 4.5).values, a = Vec2(all.map(\.min.x).min() ?? 9, all.map(\.min.y).min() ?? 9), z = Vec2(all.map(\.max.x).max() ?? 9, all.map(\.max.y).max() ?? 9)
+        #expect(near((a + z) * 0.5, .zero, 0.1), "\(a) \(z)")
+    }
+
+    @Test func turnsAreThoseOfTheWholeTitle() throws {
+        let b = try bench("two boxes"), old = b.c.clips, before = boxes(b, 3)
+        let r = b.ok(["op": "set", "clip": "c4", "rotation": 90])
+        #expect(r.message.contains("rotation 0° → 90°") && r.message.hasPrefix("The title c1–c4") && r.warnings.contains { $0.contains("all of it changed") }, "\(r)")
+        // All of it turned around one point: what lay below lies left of it now.
+        let now = boxes(b, 3)
+        func middle(_ x: Titles.Box?) -> Vec2 { x.map { ($0.min + $0.max) * 0.5 } ?? Vec2(9999, 0) }
+        let d = middle(before["c1"]) - middle(before["c3"]), e = middle(now["c1"]) - middle(now["c3"])
+        #expect(near(e, Vec2(-d.y, d.x), 0.1), "\(d) \(e)")
+        // A place by name holds for what can be seen then, and a scale out of the corner keeps it there.
+        b.ok(["op": "set", "clip": "title", "rotation": 0])
+        #expect(b.c.clips == old && carrier(b) == nil)
+        b.ok(["op": "set", "clip": "c2", "tilt": 30])
+        b.ok(["op": "set", "clip": "c2", "depth": 200])
+        #expect(carrier(b)?.prop("rotationX").value.number == 30 && carrier(b)?.prop("depth").value.number == 200)
+    }
+
+    /// With a movement or without: a place, a size and a corner mean the same.
+    @Test func settingsMeanTheSameWithAMovement() throws {
+        let a = try bench("solid bar"), b = try bench("solid bar")
+        b.ok(["op": "animate", "clip": "title", "property": "rotation", "from": 20, "to": 0, "start": 0, "end": 0.5])
+        #expect(carrier(a) == nil && carrier(b) != nil)
+        for set: JSON in [["scale": 150], ["position": "top right"], ["x": 100], ["position": [120, -80]], ["scale": 80], ["position": "center"], ["position": [100, 60]]] {
+            for x in [a, b] { x.ok(["op": "set", "clip": "c2", "set": set]) }
+            let p = boxes(a, 4), q = boxes(b, 4)
+            #expect(!p.isEmpty && p.allSatisfy { id, x in q[id].map { near(x.min, $0.min, 0.2) && near(x.max, $0.max, 0.2) } ?? false }, "\(set): \(p) \(q)")
+        }
+        // Twice the same is no change.
+        #expect(b.ok(["op": "set", "clip": "c2", "scale": 80]).message.hasPrefix("Nothing to change"))
+    }
+
+    // MARK: Fades
+
+    /// What the design fades by itself goes on doing so.
+    @Test func fadesOfAllOfIt() throws {
+        let b = try bench("two boxes"), texts = title(b).filter { $0.kind == .text }.map(\.id), forms = title(b).filter { $0.kind == .shape }.map(\.id)
+        let r = b.ok(["op": "animate", "clip": "c1", "property": "opacity", "from": 0, "to": 100, "start": 1, "end": 2])
+        #expect(texts.count == 2 && forms.count == 2 && carrier(b) == nil && r.message.hasPrefix("The title c1–c4"), "\(r)")
+        for id in texts + forms { #expect(value(id, "opacity", b, 1.95) == 0 && near(value(id, "opacity", b, 2.5), 50, 1) && near(value(id, "opacity", b, 3.2), 100), "\(id)") }
+        for id in texts { #expect(value(id, "opacity", b, b.k(id).end) < 1, "\(id) \(b.k(id).prop("opacity"))") }
+        // A window is no picture: what shows through it fades.
+        let w = try bench()
+        w.ok(["op": "apply_motion", "clip": "title", "motion": "fade out"])
+        #expect(w.k("c2").name == "Window" && w.k("c2").props["opacity"] == nil && ["c1", "c3", "c4"].allSatisfy { value($0, "opacity", w, w.k($0).end) < 1 })
+        // Both ends at once, one after the other.
+        w.ok(["op": "apply_motion", "clip": "title", "motion": "fade in"])
+        #expect(["c1", "c3", "c4"].allSatisfy { value($0, "opacity", w, 1) < 1 && near(value($0, "opacity", w, 4), 100) && value($0, "opacity", w, w.k($0).end) < 1 })
+    }
+
+    // MARK: Motions
+
+    @Test func motionsMoveAllOfIt() throws {
+        let b = try bench(), before = boxes(b, 4)
+        let r = b.ok(["op": "apply_motion", "clip": "c4", "motion": "slow push in"])
+        #expect(r.message == "The title c1–c4 “Ada Lovelace”: Slow Push In over the whole clip." && r.warnings.contains { $0.contains("all of it moves") }, "\(r)")
+        let now = boxes(b, 4)
+        #expect(before.allSatisfy { id, x in now[id].map { near(($0.max.x - $0.min.x) / (x.max.x - x.min.x), 1.09, 0.06) } ?? false }, "\(before) \(now)")
+        // A motion for letters stays with the texts.
+        let t = try bench()
+        t.ok(["op": "apply_motion", "clip": "title", "motion": "typewriter"])
+        #expect(carrier(t) == nil && t.k("c3").prop("reveal").isAnimated)
+        // What comes and goes has a place and a fade: the place is the title's, the fade that of its clips.
+        let u = try bench("two boxes")
+        u.ok(["op": "apply_motion", "clip": "title", "motion": "rise"])
+        #expect(carrier(u)?.prop("position").isAnimated ?? false && title(u).filter { !Carrier.isOne($0) }.allSatisfy { $0.prop("opacity").isAnimated })
+        // Some blur or glow on the way: every clip has an effect of its own.
+        let g = try bench("two boxes")
+        g.ok(["op": "apply_motion", "clip": "title", "motion": "blur in"])
+        let fx = title(g).flatMap(\.effects).map(\.id)
+        #expect(fx.count == 4 && Set(fx).count == 4 && carrier(g)?.effects.isEmpty ?? true)
+        // The two ends of it.
+        g.ok(["op": "apply_motion", "clip": "title", "motion": "slide to left"])
+        #expect(boxes(g, 5.97).values.allSatisfy { $0.max.x < -900 }, "\(boxes(g, 5.97))")
+    }
+
+    @Test func keyframesOneByOne() throws {
+        let b = try bench()
+        let r = b.ok(["op": "set", "clip": "c3", "scale": 100, "at": 1])
+        #expect(r.message.hasPrefix("The title c1–c4"), "\(r)")
+        b.ok(["op": "set", "clip": "c4", "scale": 160, "rotation": 5, "at": 2])
+        let h = try #require(carrier(b))
+        #expect(h.prop("scale").keys.map(\.t) == [0, 1, 2] && h.prop("scale").keys.map(\.v.point.x) == [100, 100, 160] && h.prop("rotation").isAnimated)
+        // Colors belong to the clip that is named, also in the same call.
+        b.ok(["op": "set", "clip": "c3", "color": "gold", "x": 0, "at": 2])
+        #expect(b.k("c3").prop("color").isAnimated && !b.k("c4").prop("color").isAnimated && carrier(b)?.prop("position").isAnimated ?? false)
+        b.ok(["op": "ease", "clip": "c3", "property": "scale", "ease": "linear"])
+        #expect(carrier(b)?.prop("scale").keys.first?.out == .linear)
+        // Without a name all of the title's movement is meant, not what its design does.
+        let own = b.k("c1").props
+        b.ok(["op": "clear_animation", "clip": "title"])
+        #expect(b.k("c1").props == own && carrier(b).map { !$0.prop("scale").isAnimated && !$0.prop("rotation").isAnimated } ?? true)
+        // By name what the design does can be stopped, too.
+        b.ok(["op": "clear_animation", "clip": "c3", "property": "position"])
+        #expect(!b.k("c3").prop("position").isAnimated && b.k("c4").prop("position").isAnimated)
+    }
+
+    @Test func expressionsMoveAllOfIt() throws {
+        let b = try bench(), before = boxes(b, 4)
+        let r = b.ok(["op": "set_expression", "clip": "c3", "property": "position", "expression": "[value[0] + 30, value[1] - 10]"])
+        #expect(r.message.hasPrefix("The title c1–c4"), "\(r)")
+        let now = boxes(b, 4)
+        #expect(before.allSatisfy { id, x in now[id].map { near($0.min - x.min, Vec2(30, -10), 0.1) } ?? false }, "\(before) \(now)")
+        #expect(b.no(["op": "set_expression", "clip": "c3", "property": "position", "expression": "nonsense("]).message.contains("doesn't work"))
+        #expect(b.c.clips.filter(Carrier.isOne).count == 1)
+        b.ok(["op": "set_expression", "clip": "c3", "property": "position", "expression": ""])
+        #expect(carrier(b) == nil && b.k("c1").parent == nil)
+    }
+
+    // MARK: Afterwards
+
+    @Test func aMovedTitleIsStillATitle() throws {
+        let b = try bench(), plain = try bench()
+        b.ok(["op": "apply_motion", "clip": "title", "motion": "slide from left"])
+        b.ok(["op": "animate", "clip": "title", "property": "rotation", "from": 0, "to": 10, "start": 4.4, "end": 5])
+        let h = try #require(carrier(b)?.id), out = b.ok(["op": "read_project"]).message
+        #expect(out.contains("title c1–c4 0:01.00–0:06.00 on lanes 1 to 4: ") && out.contains("\(h) moves all of it {position animated, rotation animated}") && !out.contains("Whole title"), "\(out)")
+        #expect(b.ok(["op": "get_clip", "clip": "c4"]).message.contains("all of its title moves with \(h): position "))
+        // Longer: it comes in as before and turns at its new end, and the design has its own times.
+        b.ok(["op": "set", "clip": "c4", "duration": 8]); plain.ok(["op": "set", "clip": "c4", "duration": 8])
+        #expect(b.k(h).duration == 8 && near(b.k(h).prop("rotation").keys.last?.t ?? 0, 8, 0.04) && near(b.k(h).prop("position").keys.first?.t ?? 9, 0, 0.04), "\(b.k(h).prop("rotation").keys.map(\.t))")
+        for id in ["c1", "c2", "c3", "c4"] { var k = b.k(id); k.parent = plain.k(id).parent; #expect(k.props == plain.k(id).props && k.duration == plain.k(id).duration, "\(id)") }
+        // Elsewhere, later, higher, twice.
+        b.ok(["op": "move", "clip": "c1", "to": 3]); plain.ok(["op": "move", "clip": "c1", "to": 3])
+        #expect(b.k(h).start == 3 && near(boxes(b, 7)["c3"]?.min ?? .zero, boxes(plain, 7)["c3"]?.min ?? Vec2(99, 99), 0.1))
+        let copy = b.ok(["op": "duplicate", "clip": "c3", "to": 14]).data["clips"]?.strings ?? [], two = copy.compactMap { b.c.clip($0) }
+        #expect(two.count == 5 && two.filter(Carrier.isOne).count == 1 && two.filter { $0.parent == two.first(where: Carrier.isOne)?.id }.count == 4, "\(two.map { $0.name })")
+        b.ok(["op": "delete_clips", "clip": .string(copy.first { b.k($0).kind == .text } ?? "")])
+        #expect(b.c.clips.filter(Carrier.isOne).count == 1)
+        // Cut in two: the movement goes on where it was.
+        let at = boxes(b, 10.6)
+        b.ok(["op": "split", "clip": "c3", "at": 10.5])
+        let right = b.c.clips.filter { Titles.parts($0.id, b.c).contains(where: Carrier.isOne) && $0.start > 10 && $0.name == "Name" }
+        #expect(right.count == 1 && b.c.clips.filter(Carrier.isOne).count == 2 && right.allSatisfy { k in near(Sizing.box(k, b.p, b.c, at: 10.6)?.min ?? .zero, at["c3"]?.min ?? Vec2(99, 99), 0.1) })
+        #expect(b.ok(["op": "check"]).data["problems"]?.array?.contains { "\($0)".contains("Whole title") } != true)
+        // All gone at once.
+        b.ok(["op": "delete_clips", "clip": "titles"])
+        #expect(b.c.clips.map(\.kind) == [.solid])
+    }
+
+    /// What moves a title can go alone, and a clip of it can leave.
+    @Test func partsOfAMovedTitle() throws {
+        let b = try bench(), old = b.c.clips
+        b.ok(["op": "animate", "clip": "title", "property": "x", "from": -2000, "to": 0, "start": 0, "end": 1])
+        let h = try #require(carrier(b)?.id), r = b.ok(["op": "delete_clips", "clip": .string(h)])
+        #expect(b.c.clips == old && r.warnings.contains { $0.contains("c1–c4 is still there and no longer moves") }, "\(r)")
+        b.ok(["op": "undo"])
+        b.ok(["op": "set", "clip": "c4", "link": "none"])
+        #expect(b.k("c4").parent == nil && b.k("c3").parent == h && b.k("c4").props == old.first { $0.id == "c4" }?.props)
+        // A second line that gets words again moves with the rest.
+        let e = try Bench.trip(width: 1920, height: 1080), ids = e.ok(["op": "add_title", "title": "clean line", "texts": ["Ada Lovelace"], "at": 1, "duration": 5]).data["clips"]?.strings ?? []
+        e.ok(["op": "apply_motion", "clip": "title", "motion": "slide from right"])
+        let all = Titles.parts(ids[0], e.c)
+        #expect(all.count == ids.count + 1 && all.filter { !Carrier.isOne($0) && $0.parent == nil }.isEmpty)
+        // Locked clips stay where they are, with a word about it.
+        let l = try bench()
+        l.ok(["op": "set", "clip": "c1", "locked": true])
+        #expect(l.ok(["op": "apply_motion", "clip": "c3", "motion": "slide from left"]).warnings.contains { $0.contains("c1") && $0.contains("locked") } && l.k("c1").parent == nil && l.k("c3").parent != nil)
+        // All clips of the video at once: what moves the title has no volume or color, and that is nobody's problem.
+        #expect(b.ok(["op": "set", "clip": "all", "blend": "screen", "opacity": 90]).warnings.allSatisfy { !$0.contains(h) })
+    }
+
+    /// In a frame of another shape it stands where it would stand without its movement, and moves as far as before, as a part of the frame.
+    @Test(arguments: ["clean line", "two boxes", "clean title", "rolling credits"]) func anotherFrame(_ design: String) throws {
+        let b = try bench(design), plain = try bench(design)
+        for x in [b, plain] { x.ok(["op": "set", "clip": "title", "position": "bottom right"]) }
+        b.ok(["op": "animate", "clip": "title", "property": "x", "from": -400, "to": "+400", "start": 0, "end": 1])
+        b.ok(["op": "undo"])
+        let was = boxes(b, 1.1)
+        b.ok(["op": "animate", "clip": "title", "property": "rotation", "from": 90, "to": 0, "start": 0, "end": 1])
+        #expect(!was.isEmpty)
+        for x in [b, plain] { x.ok(["op": "update_project", "format": "vertical"]) }
+        let p = boxes(plain, 4), q = boxes(b, 4)
+        #expect(!p.isEmpty && p.allSatisfy { id, x in q[id].map { near(x.min, $0.min, 1) && near(x.max, $0.max, 1) } ?? false }, "\(design): \(p) \(q)")
+    }
+
+    /// A slide from beyond the left edge comes from beyond the left edge in every frame.
+    @Test func distancesGoWithTheFrame() throws {
+        let b = try bench("two boxes")
+        b.ok(["op": "animate", "clip": "title", "property": "position", "from": [-1400, 300], "to": [-600, 300], "start": 0, "end": 1])
+        let far = title(b).filter { !Carrier.isOne($0) }.map(\.id)
+        b.ok(["op": "update_project", "format": "vertical"])
+        let h = try #require(carrier(b)), q = h.prop("position").keys
+        #expect(far.count == 4 && near((q.last?.v.point.x ?? 0) - (q.first?.v.point.x ?? 0), 800 * 1080 / 1920, 1), "\(q.map(\.v))")
+        #expect(boxes(b, 1.03).values.allSatisfy { $0.max.x < -400 }, "\(boxes(b, 1.03))")
+    }
+
+    // MARK: Transitions and names
+
+    @Test func aTransitionIsOneOfAllOfIt() throws {
+        let b = try bench(), r = b.ok(["op": "add_transition", "clip": "c3", "transition": "crossfade", "side": "both"])
+        #expect(r.message.contains("start of the title c1–c4") && r.message.contains("end of the title c1–c4") && r.message.components(separatedBy: "start of").count == 2, "\(r)")
+        #expect(["c1", "c3", "c4"].allSatisfy { b.k($0).transitionIn != nil && b.k($0).transitionOut != nil } && b.k("c2").transitionIn == nil)
+        #expect(b.ok(["op": "read_project"]).message.contains("<starts with Cross Dissolve 0.5 s> <ends with Cross Dissolve 0.5 s>"))
+        b.ok(["op": "remove_transition", "clip": "c4", "side": "end"])
+        #expect(["c1", "c3", "c4"].allSatisfy { b.k($0).transitionIn != nil && b.k($0).transitionOut == nil })
+        // Words that follow each other keep their cuts.
+        let w = try bench("word slam")
+        w.ok(["op": "add_transition", "clip": "title", "transition": "crossfade"])
+        #expect(w.c.clips.contains { $0.transitionIn != nil } && Timeline.transitions(w.c).allSatisfy { $0.from == nil }, "\(Timeline.transitions(w.c))")
+    }
+
+    @Test func theTitleIsNotACaption() throws {
+        let b = try bench()
+        b.ok(["op": "add_captions", "captions": [["start": 7, "end": 8, "text": "First"], ["start": 8, "end": 9, "text": "Second"]]])
+        let r = b.ok(["op": "set", "clip": "title", "color": "gold"]), gold = b.c.clips.filter { $0.kind == .text && $0.prop("color").value.color == b.k("c3").prop("color").value.color }.map(\.id)
+        #expect(r.warnings.isEmpty && Set(gold) == ["c3", "c4"], "\(r) \(gold)")
+        // New words for the title are those of its main line.
+        let t = b.ok(["op": "set", "clip": "title", "text": "Grace Hopper"])
+        #expect(b.k("c3").says == "Grace Hopper" && b.k("c4").says == "Mathematician" && t.warnings.contains { $0.contains("c4") && $0.contains("stays") }, "\(t)")
+        #expect(b.ok(["op": "get_clip", "clip": "title"]).ok && b.ok(["op": "add_mask", "clip": "title", "shape": "ellipse"]).ok && b.k("c3").masks.count == 1)
+        // Several of them: all are meant, with a word about it.
+        b.ok(["op": "add_title", "title": "solid bar", "texts": ["Ada", "Poet"], "at": 10])
+        #expect(b.ok(["op": "set", "clip": "title", "color": "red"]).warnings.contains { $0.contains("fits") })
+        #expect(b.ok(["op": "set", "clip": "titles", "color": "white"]).warnings.isEmpty)
+    }
+}

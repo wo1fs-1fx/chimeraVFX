@@ -168,7 +168,7 @@ enum Editing {
                 out.append("plays \(k.props["timeRemap"]?.keys.isEmpty ?? true ? "\(Show.span(k.sourceIn, k.sourceIn + k.sourceDuration)) of the file at \(k.speed.short)× speed\(k.reversed ? ", backwards" : "")" : "the file with a speed ramp")\(left)")
             }
         } else if let x = p.comp(k.comp) { out.append("plays composition \(x.id) “\(x.name)” (\(Show.time(x.duration)), \(Read.count(x.clips.count, "clip")))") }
-        if k.kind.isVisual, k.kind != .adjustment { let s = Sizing.shown(k, p, c); out.append("size in the frame: \(Int(s.x.rounded()))×\(Int(s.y.rounded())) px of \(c.width)×\(c.height)") }
+        if k.kind.isVisual, k.kind != .adjustment, k.kind != .null, let b = Sizing.box(k, p, c, at: k.start + k.duration / 2), case let s = b.max - b.min { out.append("size in the frame: \(Int(s.x.rounded()))×\(Int(s.y.rounded())) px of \(c.width)×\(c.height)") }
         let own = k.specs.filter { $0.id != "timeRemap" || k.props["timeRemap"] != nil }
         for s in own { if let q = k.props[s.id] { out.append("\(s.id): \(Show.prop(q, s, full: true))") } }
         let rest = own.filter { k.props[$0.id] == nil }.map { s in "\(s.id) \(s.kind == .color && s.def.color.a == 0 ? "none" : (s.describe(s.def).isEmpty ? "none" : s.describe(s.def)))" }
@@ -183,6 +183,7 @@ enum Editing {
         }
         for m in k.masks { out.append("mask \(m.id) “\(m.name)” \(m.shape.rawValue), \(m.mode.rawValue)\(m.inverted ? ", inverted" : "")\(m.enabled ? "" : ", off"): \(ClipProps.mask.filter { m.props[$0.id] != nil || ["center", "size"].contains($0.id) }.map { "\($0.id) \(Show.prop(m.props[$0.id] ?? Prop($0.def), $0, full: true))" }.joined(separator: ", "))") }
         for (t, w) in [(k.transitionIn, "starts"), (k.transitionOut, "ends")] { if let t { out.append("\(w) with transition \(EffectRegistry.shared[t.type]?.name ?? t.type), \(Show.seconds(t.duration)), \(t.ease)") } }
+        if let h = Carrier.of(Titles.parts(k.id, c)), h.id != k.id { out.append("all of its title moves with \(h.id): \(h.specs.compactMap { s in h.props[s.id].map { "\(s.id) \(Show.prop($0, s, full: true))" } }.joined(separator: ", "))") }
         if let n = k.notes { out.append("notes: \(n)") }
         return out.joined(separator: "\n")
     }
@@ -381,7 +382,7 @@ enum Editing {
     static func delete(_ call: Call) throws -> CommandResult {
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, named = try f.editable(), ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
-            let users = c.clips.filter { k in !ids.contains(k.id) && (k.parent.map(ids.contains) ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
+            let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && Titles.parts(k.id, c).isEmpty && clips.contains { $0.link == k.link } }
             if !left.isEmpty { call.warn("\(Finder.some(left)) \(left.count == 1 ? "was" : "were") linked to what was deleted and \(left.count == 1 ? "is" : "are") still there. Delete \(left.count == 1 ? "it" : "them") too if nothing else needs \(left.count == 1 ? "it" : "them").") }
@@ -404,7 +405,9 @@ enum Editing {
         let gone = before.clips.filter { !left.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         for t in Titles.all(before) where named.contains(where: { k in t.contains { $0.id == k.id } }) {
             let rest = t.filter { left.contains($0.id) }
-            if !rest.isEmpty { call.warn("The rest of that title stays: \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.") }
+            if rest.isEmpty { continue }
+            let still = t.contains { Carrier.isOne($0) && !left.contains($0.id) }
+            call.warn(still ? "The title \(Titles.ids(rest)) is still there and no longer moves as a whole." : "The rest of that title stays: \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.")
         }
         let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Edits.isGap($0) } } ?? true) }
         let names = Titles.grouped(gone, before).map(\.name)

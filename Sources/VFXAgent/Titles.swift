@@ -28,6 +28,30 @@ enum Titles {
         return out
     }
 
+    /// What can be seen of a title. A window is seen by what shows through it.
+    static func seen(_ title: [Clip], _ c: Comp) -> [Clip] {
+        let windows = Set(c.clips.compactMap { $0.matte?.clip })
+        return title.filter { $0.kind != .null && !windows.contains($0.id) }
+    }
+
+    /// Clips for something that is done to a title as a whole: each title among them once, with those of its clips that are named.
+    static func each(_ clips: [Clip], _ c: Comp) -> [(title: [Clip], named: [Clip])] {
+        var seen: Set<ID> = []
+        return clips.compactMap { k in
+            guard seen.insert(k.id).inserted else { return nil }
+            let t = parts(k.id, c)
+            seen.formUnion(t.map(\.id))
+            return (t, t.isEmpty ? [k] : clips.filter { x in t.contains { $0.id == x.id } })
+        }
+    }
+
+    /// Says that more changed than was named. (Whoever says "title" means all of it.)
+    static func tell(_ title: [Clip], _ named: [ID], _ what: String, _ call: Call) {
+        let all = title.filter { !Carrier.isOne($0) }
+        if named.contains(where: { i in !all.contains { $0.id == i } }) || named.count >= all.count || Easing.key(call["clip"]?.text ?? "").hasPrefix("title") { return }
+        call.warn("\(ids(title)) are one title, so all of it \(what). To change \(named.count == 1 ? named[0] : "a part of it") alone, take it out first with set {\"link\": \"none\"}.")
+    }
+
     /// What a title says above all: its largest text, the first one of them.
     static func main(_ parts: [Clip]) -> Clip? {
         func size(_ x: Clip) -> Double { x.prop("size").value.number * abs(x.prop("scale").value.point.y) }
@@ -40,6 +64,8 @@ enum Titles {
     static func gone(_ clips: [Clip], _ c: Comp) -> [Clip] {
         let named = Set(clips.map(\.id))
         return whole(clips.filter { k in
+            // Without the clip that moves it a title only stands still.
+            if Carrier.isOne(k) { return false }
             let t = parts(k.id, c)
             guard k.kind == .text, let main = main(t) else { return true }
             return named.contains(main.id) || t.contains { named.contains($0.id) && $0.kind != .text } || t.contains { !named.contains($0.id) && ($0.matte?.clip == k.id || $0.parent == k.id) }
@@ -48,7 +74,7 @@ enum Titles {
 
     /// "c2–c5" when the numbers follow each other, else all of them.
     static func ids(_ parts: [Clip]) -> String {
-        let n = parts.compactMap { Int($0.id.dropFirst()) }.sorted()
+        let parts = parts.filter { !Carrier.isOne($0) }, n = parts.compactMap { Int($0.id.dropFirst()) }.sorted()
         if n.count == parts.count, n.count > 2, let a = n.first, let b = n.last, b - a == n.count - 1 { return "c\(a)–c\(b)" }
         return Read.list(n.count == parts.count ? n.map { "c\($0)" } : parts.map(\.id))
     }
@@ -59,45 +85,39 @@ enum Titles {
         var seen: Set<ID> = []
         return clips.compactMap { k in
             guard seen.insert(k.id).inserted else { return nil }
-            let t = parts(k.id, c)
+            let title = parts(k.id, c), t = title.filter { !Carrier.isOne($0) }
             guard all.isSuperset(of: t.map(\.id)), let from = t.map(\.start).min(), let to = t.map(\.end).max() else { return (k.label, Show.span(k), "on " + Show.lane(k.lane)) }
-            seen.formUnion(t.map(\.id))
+            seen.formUnion(title.map(\.id))
             let says = main(t)?.says ?? ""
             return ("the title \(ids(t))\(says.isEmpty ? "" : " “\(says.count > 32 ? says.prefix(30) + "…" : says)”")", Show.span(from, to), lanes(t))
         }
     }
 
     static func lanes(_ parts: [Clip]) -> String {
+        let parts = parts.filter { !Carrier.isOne($0) }
         guard let a = parts.map(\.lane).min(), let b = parts.map(\.lane).max(), a < b else { return "on " + Show.lane(parts.first?.lane ?? 0) }
         return "on lanes \(a) to \(b)"
     }
 
     /// What it says, then what else it is made of: "c4 text “Ada Lovelace”, c5 text “Mathematician”, c2 shape “Line”, c3 shape “Window”".
     static func contents(_ parts: [Clip]) -> String {
-        let first = main(parts), texts = parts.filter { $0.id == first?.id } + parts.filter { $0.kind == .text && $0.id != first?.id }, rest = parts.filter { $0.kind != .text }
+        let first = main(parts), texts = parts.filter { $0.id == first?.id } + parts.filter { $0.kind == .text && $0.id != first?.id }, rest = parts.filter { $0.kind != .text && !Carrier.isOne($0) }
         let list = (texts.count > 8 ? Array(texts.prefix(7)) : texts).map { k in "\(k.id) text “\(k.says.prefix(60))”\(marks(k))" }
-        return (list + (texts.count > 8 ? ["\(texts.count - 7) more texts"] : []) + rest.map { "\($0.id) \($0.kind.rawValue) “\($0.name)”\(marks($0))" }).joined(separator: ", ")
+        return (list + (texts.count > 8 ? ["\(texts.count - 7) more texts"] : []) + rest.map { "\($0.id) \($0.kind.rawValue) “\($0.name)”\(marks($0))" } + (Carrier.of(parts).map { ["\($0.id) moves all of it {\(Carrier.about($0))}"] } ?? [])).joined(separator: ", ")
     }
 
     /// The line of an outline: "title c2–c5 0:01.00–0:04.00 on lanes 1 to 4: c4 text “Ada Lovelace”, …".
     static func line(_ parts: [Clip]) -> String {
-        "title \(ids(parts)) \(Show.span(parts.map(\.start).min() ?? 0, parts.map(\.end).max() ?? 0)) \(lanes(parts)): \(contents(parts))"
+        let edges = [("starts", parts.compactMap(\.transitionIn)), ("ends", parts.compactMap(\.transitionOut))].compactMap { w, t in
+            t.first.map { " <\(w) with \(EffectRegistry.shared[$0.type]?.name ?? $0.type) \(Show.seconds($0.duration))>" }
+        }
+        return "title \(ids(parts)) \(Show.span(parts.map(\.start).min() ?? 0, parts.map(\.end).max() ?? 0)) \(lanes(parts)): \(contents(parts))\(edges.joined())"
     }
 
     /// What somebody added to a part of it.
     private static func marks(_ k: Clip) -> String {
         let fx = k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)\($0.enabled ? "" : " (off)")" }
         return (fx.isEmpty ? "" : " [effects: \(fx.joined(separator: ", "))]") + (k.enabled ? "" : " {switched off}") + (k.locked ? " {locked}" : "")
-    }
-
-    /// A movement of one clip of a title leaves the rest of it where it is. That can be wanted, but mostly all of it is meant.
-    static func alone(_ clips: [Clip], _ c: Comp, _ call: Call) {
-        var left = Set(clips.map(\.id))
-        for k in clips where left.contains(k.id) {
-            let t = parts(k.id, c), mine = t.filter { left.contains($0.id) }
-            left.subtract(t.map(\.id))
-            if mine.count < t.filter({ $0.kind != .null }).count { call.warn("Only \(Finder.some(mine, 3)) \(mine.count == 1 ? "moves" : "move"), not the rest of the title \(ids(t)). To animate all of it make one clip of it with group first, and animate that.") }
-        }
     }
 
     // MARK: Where it is
@@ -136,11 +156,12 @@ enum Titles {
 
     // MARK: Settings
 
-    private enum Common { case place, scale, start, end, duration, lane }
+    private enum Common { case place, scale, turn, start, end, duration, lane }
     private static func common(_ name: String) -> Common? {
         switch Easing.key(name) {
         case "position", "pos", "xy", "location", "translate", "x", "y", "positionx", "positiony", "center", "centered", "centre": return .place
         case "scale", "zoom": return .scale
+        case "rotation", "rotate", "angle", "rotationz", "rotationx", "rotatex", "xrotation", "tilt", "rotationy", "rotatey", "yrotation", "swing", "depth", "z": return .turn
         case "start", "at", "starttime": return .start
         case "end": return .end
         case "duration", "length": return .duration
@@ -150,12 +171,21 @@ enum Titles {
     }
     /// Whether a setting is one of the whole title. Colors, words and fonts belong to the clip that is named.
     static func isCommon(_ name: String) -> Bool { common(name) != nil }
+    static func isPlace(_ name: String) -> Bool { common(name) == .place }
 
     /// One setting of a whole title. nil when it was like that already.
     static func set(_ name: String, _ v: JSON, _ title: [Clip], named: [ID], _ s: Setter, in p: inout Project) throws -> String? {
         guard let what = common(name), let c = p.comp(s.comp), case let parts = title.compactMap({ c.clip($0.id) }), let first = parts.first else { return nil }
         let f = Finder(project: p, comp: c, open: s.call.open, call: s.call), from = parts.map(\.start).min() ?? 0, to = parts.map(\.end).max() ?? 0
+        let carrier = Carrier.of(parts)
+        if what == .turn || what == .place && carrier != nil || what == .scale && carrier?.prop("scale").isAnimated ?? false {
+            let middle = Easing.key(name).hasPrefix("cent"), v = middle ? "center" : v, one = parts.first { k in named.count == 1 && k.id == named[0] && !Carrier.isOne(k) }
+            let seen = what == .scale ? one ?? main(parts) : v.text.flatMap(ParamSpec.namedSpot) == nil ? one : nil
+            let value = what == .place && Setter.isPoint(name) ? box(parts, p, c).flatMap { s.corner(v, size: $0.max - $0.min, letters: true, c) } ?? v : v
+            return try Carrier.change(parts, seen: seen, s.comp, s.call, in: &p) { k, p in try s.set(k.id, middle ? "position" : name, value, in: &p) }
+        }
         switch what {
+        case .turn: return nil
         case .start:
             let t = max(0, try f.time(v["time"] ?? v, name))
             let moved = try trim(parts, start: t, end: t + to - from, s.call, s.comp, in: &p)
@@ -169,7 +199,7 @@ enum Titles {
             Timeline.move(Set(parts.map(\.id)), by: 0, lanes: n - first.lane, comp: s.comp, in: &p)
             guard let now = p.comp(s.comp)?.clip(first.id)?.lane, now != first.lane else { return nil }
             if now != n { s.call.warn("Lane \(n) has no room there, so the title begins on lane \(now).") }
-            return "moved to lanes \(now) to \(now + (parts.last?.lane ?? first.lane) - first.lane)"
+            return "moved to lanes \(now) to \(now + (parts.last { !Carrier.isOne($0) }?.lane ?? first.lane) - first.lane)"
         case .place:
             guard let b = box(parts, p, c) else { return nil }
             let size = b.max - b.min, middle = (b.min + b.max) * 0.5, v = Easing.key(name).hasPrefix("cent") ? "center" : v
@@ -185,7 +215,8 @@ enum Titles {
             return "\(slot.name) \(slot.show(.point(old))) → \(slot.show(new))"
         case .scale:
             guard let b = box(parts, p, c), let k = parts.first(where: { $0.kind == .text && named.contains($0.id) }) ?? parts.first(where: { $0.kind == .text }) ?? parts.first(where: { $0.kind != .null }) else { return nil }
-            let slot = try f.slot(name, k, value: v), old = Evaluator(project: p, comp: c).value(k, "scale", at: k.duration / 2)
+            let slot = try f.slot(name, k, value: v), own = Evaluator(project: p, comp: c).value(k, "scale", at: k.duration / 2).point
+            let old = Value.point(own * ((carrier?.prop("scale").value.point.x ?? 100) / 100))
             let new = try Read.value(v, slot.reading, old: old, name: slot.name, f.scene(k), note: s.call.warn)
             guard old.point.x > 0.01, new.point.x > 0.01 else { throw CommandError("A title can only get a scale above 0. To make it go use delete_clips, or fade it out.") }
             guard abs(new.point.x - old.point.x) > 0.005 else { return nil }
@@ -217,7 +248,7 @@ enum Titles {
                 if let d = plan?[k.id] { x = d }
                 x.start = max(0, c.snapToFrame(n.start)); x.duration = max(c.frame, c.snapToFrame(n.end - n.start)); x.lane += up
             }
-            if plan == nil { Edits.carry(k.id, from: k.duration, head: 0, comp, in: &p) }
+            if plan?[k.id] == nil { Edits.carry(k.id, from: k.duration, head: 0, comp, in: &p) }
         }
         p.edit(comp) { Timeline.pack(&$0) }
         if up > 0 { call.warn("There was no room on its lanes, so the title went up by \(Read.count(up, "lane")).") }
@@ -233,6 +264,7 @@ enum Titles {
     static func designed(_ parts: [Clip], _ c: Comp, in frame: Comp) -> (clips: [ID: Clip], moved: Bool)? { designed(parts, nil, 0, c, in: frame) }
 
     private static func designed(_ parts: [Clip], _ span: (start: Double, duration: Double)?, _ head: Double, _ c: Comp, in new: Comp) -> (clips: [ID: Clip], moved: Bool)? {
+        let parts = parts.filter { !Carrier.isOne($0) }
         guard let first = parts.first, first.kind == .text || parts.count > 1, let use = TitleUse.find(first.id, in: c), let from = parts.map(\.start).min(), let to = parts.map(\.end).max() else { return nil }
         // A space leaves a line out.
         let texts = use.texts.map { t in t.flatMap { $0.isEmpty ? nil : $0 } ?? " " }

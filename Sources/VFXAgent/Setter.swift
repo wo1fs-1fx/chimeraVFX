@@ -14,6 +14,9 @@ struct Setter {
     @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
         var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = []
         let all = Setter.ordered(settings), some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
+        // New words for "the title" are for its main line.
+        let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
+        var kept: [Clip] = []
         for id in ids {
             var changes: [String] = []
             let title = some ? p.comp(comp).map { Titles.parts(id, $0) } ?? [] : [], list = title.isEmpty ? all : all.filter { !Titles.isCommon($0.name) }
@@ -24,19 +27,24 @@ struct Setter {
                     let done = try all.filter { Titles.isCommon($0.name) }.compactMap { try Titles.set($0.name, $0.value, title, named: named, one, in: &p) }.filter { !$0.isEmpty }
                     if !done.isEmpty {
                         out += title.map { ($0.id, done) }
-                        if !lenient, named.count < title.count { call.warn("\(Titles.ids(title)) are one title, so all of it changed. To change \(named.count == 1 ? named[0] : "a part of it") alone, take it out first with set {\"link\": \"none\"}.") }
+                        if !lenient { Titles.tell(title, named, "changed", call) }
                     }
                 } catch { if ids.count == title.count || ids.count == 1 { throw error }; failures.append((id, error)) }
             }
+            let lines = words.isEmpty ? [] : p.comp(comp).map { Titles.parts(id, $0) } ?? []
             for s in list {
+                if words.contains(s.name), let main = Titles.main(lines), main.id != id, ids.contains(main.id), let k = lines.first(where: { $0.id == id }) { kept.append(k); continue }
                 do { if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
                     if ids.count == 1 { throw error }
+                    // (What moves a title has nothing else, and nobody meant it when all clips are named.)
+                    if let k = p.comp(comp)?.clip(id), Carrier.isOne(k) { continue }
                     failures.append((id, error))
                 }
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let f = failures.first { throw f.error }
+        if !kept.isEmpty { call.warn("The new words are those of the main line. \(Finder.some(kept)) \(kept.count == 1 ? "stays" : "stay") as before; name \(kept[0].id) to change \(kept.count == 1 ? "it" : "that one").") }
         for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
     }
@@ -122,6 +130,9 @@ struct Setter {
         return .array([.number(a), .number(b)])
     }
 
+    /// Whether a name is that of a place with two numbers, not of only its x or y.
+    static func isPoint(_ name: String) -> Bool { ["position", "pos", "xy", "location", "translate"].contains(Easing.key(name)) }
+
     /// The name of a clip that says this.
     static func title(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(40)) }
 
@@ -198,7 +209,10 @@ struct Setter {
             return change("parent", k.parent ?? "none", up.id) { $0.parent = up.id }
         case "link", "linked", "linkedto":
             guard v == .null || v.bool == false || ["", "none", "off", "no"].contains(v.text?.lowercased() ?? "-") else { throw CommandError("“link” can only be \"none\": then \(k.id) no longer moves together with others. group makes one clip out of several.") }
-            return change("link", k.link == nil ? "none" : "with \(Read.list(c.clips.filter { $0.link == k.link && $0.id != k.id }.map(\.id)))", "none") { $0.link = nil }
+            return change("link", k.link == nil ? "none" : "with \(Read.list(c.clips.filter { $0.link == k.link && $0.id != k.id }.map(\.id)))", "none") { x in
+                x.link = nil
+                if let up = c.clip(k.parent), Carrier.isOne(up) { x.parent = nil }
+            }
         case "speed", "playbackspeed", "rate":
             return try speed(k, try Setter.speed(v, note: call.warn), in: &p)
         case "in", "sourcein", "inpoint", "sourcestart",
