@@ -173,11 +173,12 @@ extension AppModel {
         }
     }
 
-    /// A clip that plays a media item from its start.
+    /// A clip that plays a media item: what is marked of it, or all.
     func clip(for m: MediaItem) -> Clip {
-        let kind: ClipKind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
-        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: m.duration > 0 ? m.duration : Saved.number("pictureLength", 4))
+        let kind: ClipKind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio), part = part(of: m), long = part.upperBound - part.lowerBound
+        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: long > 0 ? long : Saved.number("pictureLength", 4))
         k.media = m.id
+        k.sourceIn = part.lowerBound
         return k
     }
 

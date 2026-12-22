@@ -103,7 +103,7 @@ final class CardSheet: NSView, KeyTaker {
         watchers = [
             Watcher { [weak self] in guard let self else { return }; self.show(self.state.page) },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.picked; self.dressAll(); NSAccessibility.post(element: self, notification: .selectedChildrenChanged) },
-            Watcher { [weak self] in guard let self else { return }; _ = self.state.favorites; self.dressAll() },
+            Watcher { [weak self] in guard let self else { return }; _ = (self.state.favorites, self.state.model.parts); self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.model.searching; self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
@@ -113,6 +113,7 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },
         ]
         s.reveal = { [weak self] in self?.reveal($0) }
+        s.model.looked = { [weak self] e in self?.look(e) ?? false }
         s.takeKeys = { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
         s.focusGrid = { [weak self] in
             guard let self else { return }
@@ -127,6 +128,8 @@ final class CardSheet: NSView, KeyTaker {
         watchers.forEach { $0.stop() }
         live.leave()
         files.stop()
+        files.leave()
+        state.model.looked = nil
         endGlide()
         NotificationCenter.default.removeObserver(self)
     }
@@ -287,7 +290,7 @@ final class CardSheet: NSView, KeyTaker {
         f.chosen = state.picked.contains(c.id)
         f.focused = holdsFocus
         f.favorite = state.isFavorite(c.item)
-        if case .media(let id) = c.item { f.missing = state.missing.contains(id); f.marks = shelves.isEmpty ? [] : files.used(id) } else { f.missing = false; f.marks = [] }
+        if case .media(let id) = c.item { f.missing = state.missing.contains(id); f.marks = shelves.isEmpty ? [] : files.used(id); f.part = files.part(id) } else { f.missing = false; f.marks = []; f.part = nil }
     }
     func dressAll() { for f in faces.values { if let c = f.card { dress(f, c) } } }
 
