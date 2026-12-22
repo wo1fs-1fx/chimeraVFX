@@ -184,6 +184,8 @@ public struct EffectDef: Sendable, Identifiable {
         case picture
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
+        /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
+        case dark
         /// Someone in front of a green screen.
         case greenScreen
     }

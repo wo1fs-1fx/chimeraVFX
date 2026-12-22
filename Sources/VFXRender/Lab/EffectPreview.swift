@@ -62,20 +62,26 @@ public final class EffectPreview: @unchecked Sendable {
             var comp = Comp(id: "preview", name: "Preview", width: Int((Double(w) / scale).rounded()), height: Int((Double(h) / scale).rounded()))
             comp.fixedDuration = 10
             comp.markers = stride(from: 0.0, to: 20, by: 0.5).map { Marker(id: "b\($0)", t: $0, kind: .beat) }
-            let clip = Clip(id: "preview", kind: .video, duration: 10)
-            // Trails, echoes and held frames need something that moves: a still picture sways for them.
+            var clip = Clip(id: "preview", kind: .video, duration: 10)
+            // Trails, echoes and held frames need something that moves: a picture sways for them, and in the scene someone walks.
             var sways = false
-            if let def, self.picture != nil { if case .none = def.memory {} else { sways = true } }
+            if let def {
+                if case .none = def.memory {} else { sways = true }
+                // Effects that build on their last frame remember it by clip, so every one of them needs its own.
+                var h = Hasher()
+                h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.picture.map { ObjectIdentifier($0) })
+                clip = Clip(id: "preview\(h.finalize())", kind: .video, duration: 10)
+            }
             var result: Picture
             if let def {
                 ctx.samples = (nil, nil)
                 for a in def.assets {
                     var a = a
                     while case .when(_, let b) = a { a = b }
-                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte").tex }
+                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways).tex }
                     if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex }
                 }
-                let v = def.values(over), fx = Effect(id: "preview", type: def.id)
+                let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })
                 if def.kind == .transition {
                     let p = progress ?? ((t / 1.6).truncatingRemainder(dividingBy: 1) * 1.3 - 0.15).clamped(0, 1)
                     let m = EffectMoment(clip: clip, comp: comp, t: t, progress: p, duration: 1, zero: 0)
@@ -89,7 +95,7 @@ public final class EffectPreview: @unchecked Sendable {
                     func input(_ t: Double) throws -> Picture { ctx.withMargin(try self.base(ctx, w - 2 * edge, h - 2 * edge, t, on: on, sways: sways), edge) }
                     let now = try input(t)
                     if self.measures { ctx.flush(wait: true) }
-                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: on != .cutout && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
+                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: on != .cutout && on != .dark && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
                     result = ctx.withMargin(result, edge)
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
@@ -144,9 +150,9 @@ public final class EffectPreview: @unchecked Sendable {
                 return out
             }
         }
-        let all = try SampleScene.picture(ctx, width: w, height: h, at: t)
+        let all = try SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways)
         guard stage != .picture else { return all }
-        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte")
+        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways)
         var out = all
         out.tex = ctx.pool.take(w, h)
         ctx.draw(engine.gpu.pipeline(stage == .greenScreen ? "fs_greenScreen" : "fs_times"), into: out.tex.mtl) { e in
