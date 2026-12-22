@@ -16,7 +16,7 @@ extension RetroEffects {
             .percent("tracking", "Tracking Error", 25, 0...100, "A band of noise that travels through the picture"),
             .percent("dropouts", "Dropouts", 40, 0...100, "Short white streaks where the tape has holes"),
             .percent("saturation", "Saturation", 115, 0...250, "How strong the colors are; 0 is an old black and white tape"),
-            .choice("display", "On-Screen Display", "off", [("off", "Off"), ("play", "Play"), ("record", "Record"), ("pause", "Pause")], "Letters like a video recorder draws them, with a running counter"),
+            .choice("display", "Screen Text", "off", [("off", "Off"), ("play", "Play"), ("record", "Record"), ("pause", "Pause")], "Letters like a video recorder draws them, with a running counter"),
         ],
         presets: [
             EffectPreset("Home Recording", ["wear": 35, "bleed": 45, "softness": 40, "tracking": 10, "dropouts": 20, "saturation": 120, "display": "record"]),

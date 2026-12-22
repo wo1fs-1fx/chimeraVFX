@@ -235,7 +235,7 @@ extension RetroEffects {
             .percent("amount", "Low Quality", 55, 0...100, "How crudely the recorder compresses the picture, down to visible blocks"),
             .choice("color", "Picture", "mono", [("mono", "Black & White"), ("night", "Night Green"), ("blue", "Cold Blue"), ("faded", "Faded Color")], "Most of these cameras saw no color, least of all at night"),
             .percent("lens", "Wide Lens", 45, 0...100, "Bends the picture outward and darkens the corners"),
-            .number("rate", "Frames a Second", 6, 1...60, .fps, "Recorders saved space with few frames", slider: 1...30),
+            .number("rate", "Frame Rate", 6, 1...60, .fps, "Recorders saved space with few frames", slider: 1...30),
             .percent("noise", "Noise", 40, 0...100, "Grain from a sensor that gets too little light"),
             .percent("light", "Lamp", 45, 0...100, "The camera's own light: bright in the middle, dark around"),
             .text("name", "Camera Name", "CAM 03  LOADING DOCK", "Top left. Leave it empty for none"),
