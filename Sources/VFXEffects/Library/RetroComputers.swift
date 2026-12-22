@@ -4,7 +4,7 @@ extension RetroEffects {
     static let homeComputer = EffectDef(
         "homeComputer", "Home Computer", .retro,
         about: "The clip as a picture on a computer of the eighties: big pixels, a handful of colors, only two of them in each little square, and a border that flashes in stripes while the picture loads from tape. Also as a page of television text.",
-        tags: ["8-bit", "pixel art", "game", "loading screen", "teletext", "text page", "videotext", "1980s", "80s computer", "color clash", "tape loading", "demo", "arcade", "retro gaming", "programmer", "stripes"],
+        tags: ["8-bit", "pixel art", "game", "loading screen", "teletext", "text page", "videotext", "1980s", "80s computer", "color clash", "tape loading", "demo", "arcade", "retro gaming", "programmer", "stripes", "old computer", "art", "bitmap", "video game", "screens", "programming", "retro", "computer"],
         params: [
             .choice("mode", "Picture", "fine", [("fine", "Fine Pixels"), ("wide", "Wide Pixels"), ("page", "Text Page"), ("open", "Open Text Page")], "Fine: two colors in each square. Wide: four, but coarser. Text pages build pictures from six blocks per letter"),
             .choice("colors", "Colors", "bright", [("bright", "Bright"), ("muted", "Muted"), ("pure", "Eight Pure"), ("cyan", "Cyan and Magenta"), ("green", "Green Screen"), ("mono", "Black and White")], "The colors the computer knows"),

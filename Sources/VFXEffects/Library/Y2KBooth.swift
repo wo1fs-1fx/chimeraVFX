@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let stickerBooth = EffectDef(
         "stickerBooth", "Photo Booth Stickers", .y2k,
         about: "A sticker photo booth from the mall: bright, soft skin, a pastel frame full of hearts and stars, wiggling stickers, pen doodles and a handwritten line.",
-        tags: ["purikura", "photo booth", "kawaii", "cute", "frame", "stickers", "beauty", "pastel", "friends", "y2k", "2000s"],
+        tags: ["purikura", "photo booth", "kawaii", "cute", "frame", "stickers", "beauty", "pastel", "friends", "y2k", "2000s", "photo", "booth", "hearts", "decorated", "cute frame", "best friends"],
         params: [
             .choice("style", "Frame", "hearts", [("hearts", "Hearts"), ("stars", "Starry"), ("clouds", "Clouds"), ("bubbles", "Bubbles"), ("checks", "Pink Checks")], "The paper around the picture").when("width", over: 0),
             .percent("soft", "Soft Skin", 60, 0...100, "Smooths skin but keeps eyes and hair sharp"),

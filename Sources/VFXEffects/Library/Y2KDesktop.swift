@@ -43,7 +43,7 @@ extension Y2KEffects {
     static let desktopWindow = EffectDef(
         "desktopWindow", "Desktop Window", .y2k,
         about: "Puts the picture into a program window from around the year 2000: title bar, buttons and, if you like, a menu and a player whose slider follows the clip, on a desktop with little icons.",
-        tags: ["computer", "operating system", "window frame", "ui", "media player", "vaporwave", "webcore", "screen", "retro", "y2k", "1990s", "2000s"],
+        tags: ["computer", "operating system", "window frame", "ui", "media player", "vaporwave", "webcore", "screen", "retro", "y2k", "1990s", "2000s", "windows", "95 style", "old computer", "popup", "program", "website", "window"],
         params: [
             .choice("theme", "Theme", "gray", [("gray", "Classic Gray"), ("blue", "Glossy Blue"), ("silver", "Brushed Silver"), ("pink", "Candy Pink")], "The look of the window"),
             .text("title", "Title", "summer_2002.avi", "Written in the title bar"),

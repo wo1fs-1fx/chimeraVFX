@@ -24,7 +24,7 @@ enum GlitchEffects {
     static let rgbSplit = EffectDef(
         "rgbSplit", "RGB Split", .glitch,
         about: "Pulls the red, green and blue parts of the picture apart, so edges get colored fringes. Use it for hits, tension and a cheap-lens or 3D-glasses look.",
-        tags: ["chromatic aberration", "color fringe", "3d glasses", "anaglyph", "channel shift", "lens"],
+        tags: ["chromatic aberration", "color fringe", "3d glasses", "anaglyph", "channel shift", "lens", "aberration", "chroma shift", "rgb shift", "color split", "separation"],
         params: [
             .px("amount", "Amount", 16, 0...400, "How far the colors are pulled apart", slider: 0...100),
             .choice("mode", "Direction", "straight", [("straight", "Straight"), ("center", "From the Center")], "All one way, or growing outward like a cheap lens"),
@@ -67,7 +67,7 @@ enum GlitchEffects {
     static let digitalGlitch = EffectDef(
         "digitalGlitch", "Digital Glitch", .glitch,
         about: "Bursts of broken data: blocks and bars jump aside, colors come apart, pieces freeze into streaks. Works on titles as well as pictures.",
-        tags: ["glitch", "error", "corrupted", "broken", "cyberpunk", "hack", "distortion", "datamosh"],
+        tags: ["glitch", "error", "corrupted", "broken", "cyberpunk", "hack", "distortion", "datamosh", "hacked", "virus", "text glitch", "video glitch", "malfunction", "glitch effect"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How much breaks in a burst, and how far it jumps"),
             .percent("often", "How Often", 55, 0...100, "How much of the time it glitches; 100 never stops"),
@@ -129,7 +129,7 @@ enum GlitchEffects {
     static let sliceShift = EffectDef(
         "sliceShift", "Slices", .glitch,
         about: "Cuts the picture into strips and pushes them aside. Clean and graphic; keyframe the shift from high to 0 to assemble a picture or title.",
-        tags: ["strips", "cut", "shred", "bars", "displace", "offset", "blinds"],
+        tags: ["strips", "cut", "shred", "bars", "displace", "offset", "blinds", "slices", "cut up", "split"],
         params: [
             .px("shift", "Shift", 90, 0...2000, "How far the strips move", slider: 0...600),
             .px("size", "Strip Size", 54, 2...1000, "Thickness of a strip", slider: 6...300),
@@ -175,7 +175,7 @@ enum GlitchEffects {
     static let scanJitter = EffectDef(
         "scanJitter", "Scan Jitter", .glitch,
         about: "The lines of the picture lose their place and shake sideways, as when a screen can't hold the signal. From a light tremble to a torn picture.",
-        tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt"],
+        tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt", "screen tearing", "vertical sync", "distorted"],
         params: [
             .px("amount", "Amount", 18, 0...600, "How far single lines are thrown", slider: 0...120),
             .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16).when("amount", over: 0),

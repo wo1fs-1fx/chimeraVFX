@@ -5,7 +5,7 @@ extension RetroEffects {
     static let homeMovie = EffectDef(
         "homeMovie", "Home Movie Film", .retro,
         about: "Small-gauge family film from the sixties and seventies: rounded frame, warm faded color, big grain, light leaks and a jumpy picture.",
-        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia"],
+        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
         params: [
             .percent("age", "Age", 55, 0...100, "How far the colors have faded and how much dirt there is"),
             .choice("frame", "Frame", "rounded", [("rounded", "Rounded"), ("strip", "Film Strip"), ("none", "None")], "The soft dark edge of the camera's window, or the strip of film with its holes"),
@@ -91,7 +91,7 @@ extension RetroEffects {
     static let filmBurn = EffectDef(
         "filmBurn", "Film Burn", .retro,
         about: "The film gets stuck in front of the hot lamp and melts away in a glowing, bubbling burn; keyframe Burn to let it eat the whole picture.",
-        tags: ["fire", "melt", "burning", "projector", "transition", "reel", "ending", "orange"],
+        tags: ["fire", "melt", "burning", "projector", "transition", "reel", "ending", "orange", "burned", "melting film", "end of reel", "heat", "light leak"],
         params: [
             .percent("amount", "Burn", 43, 0...100, "How much of the picture is gone. Keyframe it from 0 to 100"),
             .choice("start", "Starts", "side", [("side", "From a Side"), ("spot", "From a Spot")], "Where the film catches fire"),
@@ -163,7 +163,7 @@ extension RetroEffects {
     static let projector = EffectDef(
         "projector", "Projector", .retro,
         about: "A film projected on a wall in a dark room: warm light that is brightest in the middle, shutter flicker, drifting focus and dust in the beam.",
-        tags: ["cinema", "movie", "lamp", "beam", "screening", "wall", "flicker", "slide", "home movie"],
+        tags: ["cinema", "movie", "lamp", "beam", "screening", "wall", "flicker", "slide", "home movie", "slideshow", "film screening", "home cinema", "old cinema"],
         params: [
             .percent("lamp", "Lamp", 70, 0...100, "Brighter in the middle, darker to the edges"),
             .percent("warmth", "Warmth", 55, 0...100, "The yellow of an incandescent bulb"),

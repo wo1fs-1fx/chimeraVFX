@@ -4,7 +4,7 @@ extension PrintEffects {
     static let dither = EffectDef(
         "dither", "Dither", .print,
         about: "Draws the picture in crisp square pixels with only a few colors, mixing them in fine patterns like early computers, pocket games and photocopied zines.",
-        tags: ["pixel", "1-bit", "bitmap", "bayer", "error diffusion", "8-bit", "lofi", "palette", "retro", "posterize"],
+        tags: ["1-bit", "bitmap", "bayer", "error diffusion", "8-bit", "lofi", "palette", "retro", "posterize", "art", "pixel art", "dithering", "8 bit", "game", "1 bit", "old computer"],
         params: [
             .percent("amount", "Dithering", 100, 0...100, "How much the colors are mixed; 0 leaves flat areas of the nearest color"),
             .choice("pattern", "Pattern", "ordered4", [

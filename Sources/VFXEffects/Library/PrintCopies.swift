@@ -4,7 +4,7 @@ extension PrintEffects {
     static let photocopy = EffectDef(
         "photocopy", "Photocopy", .print,
         about: "A copy of a copy of a copy: harsh black toner that breaks up into grain, hollow blacks, streaks from a dirty drum and a sheet that never lies straight.",
-        tags: ["xerox", "copier", "toner", "zine", "punk", "flyer", "black and white", "stop motion"],
+        tags: ["xerox", "copier", "toner", "zine", "punk", "flyer", "black and white", "stop motion", "copy machine", "photocopier", "flyers", "gig flyer", "grunge", "high contrast"],
         params: [
             .integer("copies", "Generations", 3, 1...12, "How often the copy was copied again; each time it gets harsher and drifts"),
             .percent("contrast", "Contrast", 60, 0...100, "How hard gray turns into black or white"),
@@ -95,7 +95,7 @@ extension PrintEffects {
     static let fax = EffectDef(
         "fax", "Fax", .print,
         about: "The picture after a trip through a phone line: coarse black dots on shiny thermal paper, torn and repeated lines, and the sender's line on top.",
-        tags: ["office", "thermal", "phone", "document", "1-bit", "message", "transmission"],
+        tags: ["office", "thermal", "document", "1-bit", "message", "transmission", "fax machine", "paper", "1980s", "scan", "phone line", "office machine"],
         params: [
             .percent("noise", "Line trouble", 35, 0...100, "Rows that tear, smear, repeat or drop out"),
             .px("size", "Dot size", 2.6, 1...20, "Rows are almost twice as high as the dots are wide", slider: 1...10),
@@ -172,7 +172,7 @@ extension PrintEffects {
     static let receipt = EffectDef(
         "receipt", "Receipt Printer", .print,
         about: "Printed on a roll of thermal paper: blue-black dots, stripes where the print head is worn, and a band that fades out where the roll ran dry.",
-        tags: ["thermal", "ticket", "label", "till", "dither", "1-bit", "shop"],
+        tags: ["thermal", "ticket", "label", "till", "dither", "1-bit", "shop", "receipts", "cash register", "shopping", "thermal printer", "printer", "bill"],
         params: [
             .percent("heat", "Darkness", 80, 0...100, "How hot the print head is"),
             .px("size", "Dot size", 3.5, 1...30, "Large dots look like a cheap label printer", slider: 1...12),

@@ -4,7 +4,7 @@ extension PrintEffects {
     static let cutCollage = EffectDef(
         "cutCollage", "Cut-Out Collage", .print,
         about: "The person or main thing, cut out of a magazine with scissors: straight cuts, a white paper edge, printed in black and white, laid on colored paper and moved a little by hand a few times a second. Words are cut out letter by letter.",
-        tags: ["scissors", "paper cutout", "magazine", "zine", "scrapbook", "stop motion", "punk", "documentary", "explainer", "ransom note", "mixed media", "rays", "halftone", "sticker", "photo montage"],
+        tags: ["scissors", "paper cutout", "magazine", "zine", "scrapbook", "stop motion", "punk", "documentary", "explainer", "ransom note", "mixed media", "rays", "halftone", "sticker", "photo montage", "cut out", "cutout", "cut paper", "outline", "white outline", "torn", "cutout animation", "collage"],
         params: [
             .choice("picture", "Cut-Out", "gray", [("gray", "Black and White"), ("copy", "Hard Photocopy"), ("color", "Own Colors")], "How the cut-out is printed"),
             .percent("dots", "Print Dots", 45, 0...100, "How clearly the dots of the print show"),

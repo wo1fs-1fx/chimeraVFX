@@ -22,7 +22,7 @@ extension Y2KEffects {
     static let bubblegum = EffectDef(
         "bubblegum", "Bubblegum", .y2k,
         about: "Dips the picture in pink and lilac: soft glowing light, milky shadows, floating stars out of focus and tiny sparkles. Dreamy and sweet, like a pop single of 2003.",
-        tags: ["pink", "dreamy", "soft glow", "pastel", "kawaii", "cute", "bokeh", "sparkle", "grade", "y2k", "2000s"],
+        tags: ["pink", "dreamy", "soft glow", "pastel", "kawaii", "cute", "bokeh", "sparkle", "grade", "y2k", "2000s", "mcbling", "girly", "dreamcore", "soft", "filter", "princess"],
         params: [
             .percent("amount", "Color", 80, 0...100, "How far everything turns sweet"),
             .choice("flavor", "Flavor", "pink", [("pink", "Pink"), ("lilac", "Lilac"), ("peach", "Peach"), ("ice", "Baby Blue")], "The main color"),
@@ -78,7 +78,7 @@ extension Y2KEffects {
     static let heartBokeh = EffectDef(
         "heartBokeh", "Heart Bokeh", .y2k,
         about: "Lights turn into glowing hearts, stars or butterflies, as if shot through a paper cutout in front of the lens, with more of them floating softly by.",
-        tags: ["hearts", "love", "valentine", "bokeh", "blur", "lights", "stars", "romantic", "dreamy", "y2k", "2000s"],
+        tags: ["hearts", "love", "valentine", "bokeh", "blur", "lights", "stars", "romantic", "dreamy", "y2k", "2000s", "love hearts", "butterflies", "wedding", "blurry lights"],
         params: [
             .percent("amount", "Brightness", 80, 0...200, "How strongly the shapes glow"),
             .choice("shape", "Shape", "heart", [("circle", "Circles"), ("heart", "Hearts"), ("star", "Stars"), ("butterfly", "Butterflies"), ("flower", "Flowers")], "What lights turn into"),

@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let cyberHud = EffectDef(
         "cyberHud", "Cyber Interface", .y2k,
         about: "Thin technical graphics float over the picture: a turning target with rings and ticks, brackets, rulers, bar codes and running numbers, as in cyber-styled titles and club flyers around 2000.",
-        tags: ["hud", "interface", "futuristic", "target", "scanner", "technical", "numbers", "grid", "sci-fi", "techno", "overlay", "y2k", "2000s"],
+        tags: ["hud", "interface", "futuristic", "target", "technical", "numbers", "grid", "sci-fi", "techno", "overlay", "y2k", "2000s", "heads-up display", "display", "club flyer", "flyer", "rave flyer", "robot vision", "cybercore", "targeting", "crosshair", "cyber"],
         params: [
             .percent("amount", "Strength", 90, 0...100, "How clearly the lines show"),
             .color("color", "Color", "#C9F6FF", "Color of the lines and numbers"),

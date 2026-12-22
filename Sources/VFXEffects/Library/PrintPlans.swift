@@ -4,7 +4,7 @@ extension PrintEffects {
     static let blueprint = EffectDef(
         "blueprint", "Blueprint", .print,
         about: "An architect's plan: the outlines of the picture as fine white lines on blue paper, with a measuring grid, some hatching and worn folds.",
-        tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention"],
+        tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention", "schematics", "architecture", "floor plan", "white lines", "technical", "patent"],
         params: [
             .percent("lines", "Lines", 60, 0...100, "How many outlines are drawn"),
             .px("width", "Line width", 3, 0.8...20, "How thick the pen is", slider: 1...8).when("lines", over: 0),
@@ -121,7 +121,7 @@ extension PrintEffects {
     static let sunPrint = EffectDef(
         "sunPrint", "Sun Print", .print,
         about: "A cyanotype: the picture in deep blue and white on watercolor paper, with the brushed edges of the hand-painted coating around it.",
-        tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog"],
+        tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog", "cyan print", "blue print", "old photo", "plants"],
         params: [
             .percent("depth", "Exposure", 60, 0...100, "Longer in the sun: deeper blue"),
             .percent("contrast", "Contrast", 45, 0...100, "Harder or softer steps from white to blue"),
@@ -181,7 +181,7 @@ extension PrintEffects {
     static let stencil = EffectDef(
         "stencil", "Stencil Spray", .print,
         about: "Spray paint through cut-out stencils: two or three flat colors with soft, speckled edges, overspray, runs of paint and the wall behind.",
-        tags: ["graffiti", "spray paint", "street art", "urban", "drips", "cutout", "poster", "wall", "revolution"],
+        tags: ["graffiti", "spray paint", "street art", "urban", "drips", "cutout", "poster", "wall", "revolution", "art", "sprayed", "spray can", "graffiti stencil", "wall art"],
         params: [
             .percent("spray", "Overspray", 50, 0...100, "Mist and speckles around the shapes"),
             .percent("drips", "Drips", 45, 0...100, "Paint that ran down"),

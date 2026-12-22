@@ -5,7 +5,7 @@ extension RetroEffects {
     static let camcorder = EffectDef(
         "camcorder", "Camcorder", .retro,
         about: "A family camcorder of the nineties: hard sharpened edges, cool whites, glowing highlights and the viewfinder's date, time, REC and battery.",
-        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage"],
+        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage", "old", "skate video", "footage", "home movie", "vhs", "backrooms", "liminal", "birthday", "1990s"],
         params: [
             .percent("strength", "Video Look", 70, 0...100, "Low detail, bleeding color and lifted blacks of a small video camera"),
             .percent("sharpen", "Hard Edges", 60, 0...200, "The dark and bright rims of electronic sharpening"),
@@ -92,7 +92,7 @@ extension RetroEffects {
     static let broadcast80s = EffectDef(
         "broadcast80s", "Eighties Broadcast", .retro,
         about: "The dreamy picture of old studio tube cameras: soft detail, glowing highlights with sparkling stars, and comet tails behind everything bright that moves.",
-        tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "lag", "80s", "disco", "stage"],
+        tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "80s", "disco", "stage", "80s intro", "intro", "vaseline lens", "aerobics", "dreamy", "retro", "trailing lights"],
         params: [
             .percent("strength", "Tube Look", 65, 0...100, "Soft, slightly smeared picture in pastel colors"),
             .percent("glow", "Highlight Glow", 60, 0...200, "Soft light around everything bright"),
@@ -147,7 +147,7 @@ extension RetroEffects {
     static let badReception = EffectDef(
         "badReception", "Bad Reception", .retro,
         about: "A television with a poor aerial: snow, ghosts, torn lines, waves of interference, a rolling picture and color that comes and goes.",
-        tags: ["tv", "static", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal"],
+        tags: ["tv", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal", "television", "horror", "rolling picture", "static noise", "lost picture"],
         params: [
             .percent("amount", "Bad Signal", 50, 0...100, "How weak the signal is. At 100 there is hardly more than snow"),
             .percent("snow", "Snow", 60, 0...100, "White and black specks from an empty channel"),
@@ -224,7 +224,7 @@ extension RetroEffects {
     static let securityCam = EffectDef(
         "securityCam", "Security Camera", .retro,
         about: "A cheap surveillance camera: wide lens, few frames a second, crude compression, gray or green picture and a time code with the camera's name.",
-        tags: ["surveillance", "cctv", "night vision", "found footage", "timecode", "monochrome", "crime", "hidden camera", "low quality"],
+        tags: ["surveillance", "cctv", "night vision", "found footage", "timecode", "monochrome", "crime", "hidden camera", "security footage", "footage", "bodycam", "dashcam", "doorbell", "spy", "gas station", "poor quality"],
         params: [
             .percent("amount", "Low Quality", 55, 0...100, "How crudely the recorder compresses the picture, down to visible blocks"),
             .choice("color", "Picture", "mono", [("mono", "Black & White"), ("night", "Night Green"), ("blue", "Cold Blue"), ("faded", "Faded Color")], "Most of these cameras saw no color, least of all at night"),
@@ -302,7 +302,7 @@ extension RetroEffects {
     static let interlaced = EffectDef(
         "interlaced", "Interlaced", .retro,
         about: "Shows video the way old televisions got it, half the lines at a time, so everything that moves grows fine teeth at its edges.",
-        tags: ["combing", "fields", "scanlines", "video", "tv", "lines", "deinterlace", "digital video"],
+        tags: ["combing", "fields", "scanlines", "video", "tv", "lines", "deinterlace", "digital video", "comb", "horizontal lines", "camcorder"],
         params: [
             .percent("strength", "Combing", 100, 0...100, "How strongly the lines from a moment ago show"),
             .px("height", "Line Height", 3, 1...100, "2 to 3 looks like television, more turns into stripes", slider: 1...24),

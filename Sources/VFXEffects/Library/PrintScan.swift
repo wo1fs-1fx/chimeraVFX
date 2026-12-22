@@ -4,7 +4,7 @@ extension PrintEffects {
     static let scan = EffectDef(
         "scan", "Flatbed Scan", .print,
         about: "The picture moves on a flatbed scanner while the light passes under it: parts bend, slip and smear into streaks with rainbow edges, and every pass gives a new scan.",
-        tags: ["scanner", "glitch", "drag", "smear", "stretch", "scanography", "photocopier", "zine", "light bar", "distort"],
+        tags: ["scanner", "drag", "smear", "stretch", "scanography", "photocopier", "zine", "light bar", "scanned", "scanner art", "photo scan", "warped", "copier", "scan glitch", "distorted"],
         params: [
             .percent("drag", "Movement", 55, 0...100, "How far the page is pushed and turned while it is scanned"),
             .percent("smear", "Smears", 55, 0...100, "Parts that travel along with the light and stretch into streaks"),

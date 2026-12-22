@@ -4,7 +4,7 @@ extension GlitchEffects {
     static let signalLoss = EffectDef(
         "signalLoss", "Signal Loss", .glitch,
         about: "A digital broadcast that breaks up: parts of the picture freeze, rows of blocks go missing or slide away, and at times the whole picture drops out to color bars.",
-        tags: ["no signal", "tv", "broadcast", "freeze", "blocks", "color bars", "dropout", "satellite"],
+        tags: ["no signal", "tv", "broadcast", "freeze", "blocks", "color bars", "dropout", "satellite", "bars", "video glitch", "corrupted", "stream", "test card", "broken"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How much of the picture is hit"),
             .percent("often", "How Often", 65, 0...100, "How much of the time the signal is bad"),
@@ -67,7 +67,7 @@ extension GlitchEffects {
     static let interference = EffectDef(
         "interference", "Interference", .glitch,
         about: "A bad cable or a radio too close: slow bars roll through, fine slanted waves crawl over the picture, ghosts and sparks of noise. An analog fault rather than a digital one.",
-        tags: ["analog", "bad reception", "hum", "herringbone", "ghosting", "static", "cable", "tv"],
+        tags: ["analog", "bad reception", "hum", "herringbone", "ghosting", "cable", "tv", "old tv", "waves", "analog glitch", "distorted", "radio", "static noise"],
         params: [
             .percent("amount", "Amount", 70, 0...100, "All of it together"),
             .percent("bars", "Rolling Bars", 60, 0...100, "Wide dark and bright bands that wander up"),
@@ -118,7 +118,7 @@ extension GlitchEffects {
     static let hologram = EffectDef(
         "hologram", "Hologram", .glitch,
         about: "Turns a cutout, title or object into a projection of light: see-through, glowing at its edges, with scan lines, flicker and a lit base. Put it on something cut out, over another clip.",
-        tags: ["projection", "sci-fi", "future", "ghost", "scanlines", "cyberpunk", "holo"],
+        tags: ["projection", "sci-fi", "future", "ghost", "scanlines", "cyberpunk", "holo", "3d", "star", "message", "transparent", "space"],
         params: [
             .percent("amount", "Strength", 100, 0...150, "How bright the light is"),
             .color("color", "Color", "#3FD9FF", "The color of the light"),
@@ -168,7 +168,7 @@ extension GlitchEffects {
     static let terminalFeed = EffectDef(
         "terminalFeed", "Terminal Feed", .glitch,
         about: "The picture on an old computer screen: one glowing color, thin lines, a beam that sweeps down, and running code in the corners. For hackers, surveillance and machines that watch.",
-        tags: ["hacker", "monochrome", "green screen", "phosphor", "code", "surveillance", "computer", "hacking", "night vision"],
+        tags: ["hacker", "monochrome", "green screen", "phosphor", "code", "surveillance", "computer", "hacking", "night vision", "hacked", "old computer", "robot vision", "command line", "green text", "data", "spy"],
         params: [
             .percent("amount", "Brightness", 100, 20...200, "How strongly the screen shines"),
             .color("color", "Color", "#3DFF7C", "The glow of the screen"),

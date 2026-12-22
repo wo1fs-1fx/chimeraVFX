@@ -5,7 +5,7 @@ extension RetroEffects {
     static let pocketConsole = EffectDef(
         "pocketConsole", "Pocket Console", .retro,
         about: "The little screen of an early pocket game: big square dots in four shades of pea green or a few pale colors, with gaps, soft shadows and slow smearing motion.",
-        tags: ["handheld", "game", "8-bit", "pixel art", "dot matrix", "green", "four colors", "retro gaming", "lcd", "dither"],
+        tags: ["handheld", "game", "8-bit", "dot matrix", "green", "four colors", "retro gaming", "lcd", "dither", "video game", "retro game", "art", "1980s", "90s", "bitmap", "screen", "pixel game"],
         params: [
             .px("cell", "Dot Size", 7.5, 2...120, "7.5 gives 144 dots from top to bottom", slider: 3...30),
             .percent("contrast", "Contrast", 90, 0...100, "How far the four shades lie apart, like the wheel on its side"),
@@ -83,7 +83,7 @@ extension RetroEffects {
     static let lcdPixels = EffectDef(
         "lcdPixels", "LCD Close-Up", .retro,
         about: "A flat screen filmed from so near that the picture falls apart into glowing red, green and blue pixels; tilt it for a macro shot with blurred edges.",
-        tags: ["subpixels", "rgb", "macro", "monitor", "phone", "display", "pixels", "led wall", "screen"],
+        tags: ["subpixels", "rgb", "macro", "monitor", "display", "pixels", "led wall", "screen", "moire", "close-up", "tv", "billboard", "phone screen"],
         params: [
             .px("size", "Pixel Size", 16, 2...400, "How near the camera is", slider: 4...90),
             .choice("layout", "Pixel Shape", "bars", [("bars", "Bars"), ("chevrons", "Chevrons"), ("diamonds", "Diamonds"), ("lamps", "Round Lamps")], "Bars and chevrons are monitors, diamonds are phones, round lamps are big stage walls"),

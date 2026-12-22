@@ -4,7 +4,7 @@ extension PrintEffects {
     static let twoInk = EffectDef(
         "twoInk", "Two-Ink Print", .print,
         about: "Rebuilds the picture from two or three bright inks on paper, with grainy tints, slipped layers and uneven ink, like a zine from a stencil duplicator.",
-        tags: ["riso", "risograph", "spot color", "duotone", "zine", "stencil", "poster", "grain"],
+        tags: ["riso", "risograph", "spot color", "duotone", "stencil", "poster", "grain", "risography", "art print", "misregistration", "gig poster", "offset", "two colors"],
         params: [
             .percent("ink", "Ink", 100, 20...200, "How much ink is laid down"),
             .color("first", "First ink", "#1F4FA3"),
@@ -80,7 +80,7 @@ extension PrintEffects {
     static let screenPrint = EffectDef(
         "screenPrint", "Screen Print", .print,
         about: "Turns the picture into a flat poster of a few solid inks, with halftone dots where one shade runs into the next and slightly slipped layers.",
-        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster"],
+        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster", "art print", "t-shirt print", "poster art", "silk", "merch"],
         params: [
             .integer("inks", "Inks", 4, 1...4, "How many layers are printed on the paper"),
             .choice("colors", "Colors", "beach", [("beach", "Beach"), ("night", "Night"), ("alarm", "Red alarm"), ("forest", "Forest"), ("candy", "Candy"), ("own", "Own colors")], "The set of inks, from dark to light"),
@@ -149,9 +149,9 @@ extension PrintEffects {
         """)
 
     static let newsprint = EffectDef(
-        "newsprint", "Newsprint", .print,
+        "newsprint", "Newspaper Print", .print,
         about: "Prints the picture like a daily paper: coarse black dots on thin gray paper, with the text of the page behind it showing through.",
-        tags: ["newspaper", "halftone", "press", "old paper", "clipping", "vintage"],
+        tags: ["newspaper", "halftone", "press", "clipping", "vintage", "newspapers", "article", "headline", "black and white", "daily paper", "dots", "yellowed paper"],
         params: [
             .percent("ink", "Ink", 92, 0...100, "How black the print is"),
             .px("size", "Dot size", 9, 2...80, "From one dot to the next", slider: 3...30),

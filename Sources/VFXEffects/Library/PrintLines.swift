@@ -4,7 +4,7 @@ extension PrintEffects {
     static let barcodeLines = EffectDef(
         "barcodeLines", "Line Screen", .print,
         about: "Draws the picture with straight parallel lines that get thicker where it is dark: clean and graphic, for portraits, covers and title backgrounds.",
-        tags: ["lines", "stripes", "barcode", "halftone", "graphic", "op art", "poster", "minimal"],
+        tags: ["lines", "stripes", "barcode", "halftone", "graphic", "op art", "poster", "minimal", "line art", "barcodes", "striped", "stripe portrait", "album cover"],
         params: [
             .px("size", "Spacing", 13, 2...200, "From one line to the next", slider: 5...50),
             .angle("angle", "Angle", 0, "0 lies flat, 90 stands upright"),
@@ -50,7 +50,7 @@ extension PrintEffects {
     static let engraving = EffectDef(
         "engraving", "Engraving", .print,
         about: "Fine lines cut in metal, as on banknotes and in old books: they bend around the shapes, swell in the shadows and cross each other in the darkest parts.",
-        tags: ["banknote", "money", "etching", "hatching", "crosshatch", "lines", "book", "vintage", "illustration"],
+        tags: ["banknote", "money", "etching", "hatching", "crosshatch", "lines", "book", "vintage", "illustration", "engraved", "dollar bill", "currency", "etched", "antique"],
         params: [
             .px("size", "Line spacing", 8.5, 3...60, "From one line to the next", slider: 4...24),
             .percent("follow", "Follow the shapes", 60, 0...100, "How strongly the lines bend around what is in the picture"),
