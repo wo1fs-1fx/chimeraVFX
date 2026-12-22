@@ -10,9 +10,22 @@ enum DistortEffects {
     static float stagger(FX fx) { return fx.auxTile(0, floor(fx.pos) / 128.0).r; }
     """
 
-    /// Metal that the effects here share: reading the picture through a bend, and smooth moving noise.
-    static let bends = """
+    /// Metal that tells the picture from the room around it, and a photo or video from a title or cutout.
+    static let room = """
     static bool outside(float2 uv) { return any(abs(uv - 0.5) > 0.5); }
+    // A photo or video is solid in all four corners.
+    static bool solid(FX fx) { return min(min(fx.src(float2(0.01)).a, fx.src(float2(0.99)).a), min(fx.src(float2(0.01, 0.99)).a, fx.src(float2(0.99, 0.01)).a)) > 0.5; }
+    // A title or cutout with room around it. What lies in the room, a shadow or an outline, belongs to it.
+    static bool loose(FX fx) { return fx.margin && !solid(fx); }
+    // For effects that keep a photo's straight frame: true in the room around a photo. What an earlier effect drew there, a shadow perhaps, stays
+    // as it is. Within the frame the picture then goes on behind its edge, as if there were no room.
+    static bool framed(thread FX &fx) { if (!fx.margin || !solid(fx)) return false; fx.margin = outside(fx.uv); return fx.margin; }
+    // The picture past its edge: 1 stretched, 2 mirrored, 3 repeated. It never touches the clear room beside it.
+    static float4 beyond(FX fx, float2 uv, int edges) { return fx.src(fx.wrap(uv, edges), 1); }
+    """
+
+    /// Metal that the effects here share: reading the picture through a bend, and smooth moving noise.
+    static let bends = room + """
     // Photos end in a straight edge, titles and cutouts end before it. This tells which, at the edge next to uv: 1 for a photo.
     // Only photos go on beyond their edge, mirrored or stretched; doing that to a title would repeat bits of its letters.
     static float firm(FX fx, float2 uv) {
@@ -28,7 +41,7 @@ enum DistortEffects {
       float4 c = 0.0;
       for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) {
         float2 at = uv + dx * ((float(x) + 0.5) / float(nx) - 0.5) + dy * ((float(y) + 0.5) / float(ny) - 0.5);
-        c += fx.src(at, e == 0 && !fx.margin ? 1 : e) * ((e == 1 || e == 2) && outside(at) ? firm(fx, at) : 1.0);
+        c += (e == 0 && fx.margin ? fx.src(at) : beyond(fx, at, e)) * ((e == 1 || e == 2) && outside(at) ? firm(fx, at) : 1.0);
       }
       c /= float(nx * ny);
       if (e == 0 && !fx.margin) { // a clean cut along the picture's edge
@@ -178,9 +191,10 @@ enum DistortEffects {
         ],
         shader: bends + """
         float4 effect(FX fx, P p) {
-          float2 q = fx.centered(p.center); float r = length(q) / (0.5 * p.size * min(fx.aspect, 1.0));
+          bool keep = framed(fx); float2 q = fx.centered(p.center); float r = length(q) / (0.5 * p.size * min(fx.aspect, 1.0));
           float a = p.angle * pow(max(1.0 - r, 0.0), mix(1.5, 5.0, p.tight));
-          return bent(fx, fx.uncentered(turn(q, a), p.center), p.edges);
+          float4 c = bent(fx, fx.uncentered(turn(q, a), p.center), p.edges);
+          return keep ? fx.src() : c;
         }
         """)
 
@@ -208,11 +222,12 @@ enum DistortEffects {
           return v;
         }
         float4 effect(FX fx, P p) {
-          float2 q = fx.centered(p.center);
+          bool keep = framed(fx); float2 q = fx.centered(p.center);
           float2 rim = 0.5 * p.size * (p.shape == 0 ? float2(min(fx.aspect, 1.0)) : float2(fx.aspect, 1.0));
           float r = length(q / rim), k = p.amount > 0.0 ? 0.92 * p.amount : -0.82 * p.amount;
           if (r < 1.0) q *= (p.amount > 0.0 ? swelled(r, k) : pinched(r, k)) / max(r, 1e-5);
-          return bent(fx, fx.uncentered(q, p.center), p.edges);
+          float4 c = bent(fx, fx.uncentered(q, p.center), p.edges);
+          return keep ? fx.src() : c;
         }
         """)
 
@@ -236,18 +251,21 @@ enum DistortEffects {
         shader: bends + """
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(); float r = length(q), shorter = 0.5 * min(fx.aspect, 1.0), corner = 0.5 * length(float2(fx.aspect, 1.0));
-          float rim = p.corners == 0 ? corner : max(mix(shorter, corner, p.circle), 0.05);
+          bool keep = framed(fx), round_ = p.corners != 0 && solid(fx); // titles have no corners to darken, a circle would only cost them letters
+          float rim = round_ ? max(mix(shorter, corner, p.circle), 0.05) : corner, dark = p.corners == 1 ? 1.0 : 0.0;
+          if (keep) return p.corners == 2 ? float4(0.0) : fx.src(); // a round picture has no use for a shadow around its old corners
+          if (round_ && r > rim * 1.02) return float4(0.0, 0.0, 0.0, dark);
           // A fisheye draws the angle to a thing as its distance from the middle, a normal lens draws the tangent of the angle.
           // At the rim the two agree, so that nothing from outside the picture is needed.
           float wide = max(p.amount * 1.22, 1e-3), scale = clamp(rim, shorter, corner) / tan(wide) / p.zoom, far = r / rim;
           float2 at = q * (far < 1e-3 ? wide / rim : tan(min(far * wide, 1.45)) / max(r, 1e-5)) * scale;
           float4 c = fringed(fx, fx.uncentered(at, 0.5), at / float2(fx.aspect, 1.0) * p.fringe * 0.026 * far * far, 2);
-          if (p.corners == 0) return c;
+          if (!round_) return c;
           // The round picture ends a little later for blue than for red.
           float soft = max(p.soft * 0.5 * rim, 1.5 / fx.size.y);
           float3 in_ = smoothstep(float3(0.0), float3(1.0), (rim * (1.0 + float3(-0.014, 0.0, 0.018) * p.fringe) - r) / soft);
           c.rgb *= in_ * mix(1.0, 0.7, smoothstep(0.35, 1.0, far));
-          return float4(c.rgb, mix(c.a * in_.g, 1.0, p.corners == 1 ? firm(fx, fx.uv) : 0.0)); // no black box around titles
+          return float4(c.rgb, mix(c.a * in_.g, 1.0, dark));
         }
         """)
 
@@ -268,6 +286,7 @@ enum DistortEffects {
             EffectPreset("Toy Lens", ["amount": 85, "corners": 40, "fringe": 100]), EffectPreset("Straighten Wide Shot", ["amount": 30, "fringe": 0, "mode": "remove"]),
             EffectPreset("Fringe Only", ["amount": 0, "fringe": 70]),
         ],
+        margin: { abs($0["amount"]) * 2 },
         shader: bends + """
         // How far from the middle (1 is the corner) the lens fetches what it shows at r.
         static float through(float r, float2 k) { float r2 = r * r; return r * (1.0 + k.x * r2 + k.y * r2 * r2); }
@@ -277,18 +296,24 @@ enum DistortEffects {
           return v;
         }
         float4 effect(FX fx, P p) {
-          float2 q = fx.centered(p.center) / (0.5 * length(float2(fx.aspect, 1.0)));
+          bool keep = framed(fx);
           float2 k = float2(p.amount * (p.amount > 0.0 ? 0.8 : 0.28), p.corners * 0.4);
           if (p.corners < 0.0) k.y = max(k.y, p.corners * (0.92 + 3.0 * k.x) / 5.0); // more would fold the corners over
-          float zoom = 1.0;
+          // Lines that bow inwards turn back at some distance. That is outside a photo, but not always outside a title: it gets a larger lens, and
+          // what is still farther away stays clear.
+          float w = 9.0 * k.x * k.x - 20.0 * k.y, low = sqrt(max(w, 0.0)) - 3.0 * k.x, turn_ = w < 0.0 || low <= 0.0 ? 1e3 : sqrt(2.0 / low);
+          float2 far = max(p.center, 1.0 - p.center) * float2(fx.aspect, 1.0); float R = length(far), zoom = 1.0; // 1 is the farthest corner
+          if (loose(fx)) R *= max(1.15 / through(turn_, k), 1.0);
+          float2 q = fx.centered(p.center) / R;
           if (p.fill) {
             // The corner and the middles of the sides: what is fetched there must stay inside the picture.
-            float2 a = float2(fx.aspect, 1.0) / length(float2(fx.aspect, 1.0)); float3 edge_ = float3(1.0, a.x, a.y);
+            float3 edge_ = float3(1.0, far / R);
             for (int i = 0; i < 3; i++) zoom = min(zoom, (p.mode == 0 ? back(edge_[i], k) : through(edge_[i], k)) / edge_[i]);
           }
           float r = length(q) * zoom, s = p.mode == 0 ? through(r, k) : back(r, k);
-          float2 at = fx.uncentered(q * (r < 1e-5 ? 1.0 : s / r) * zoom * 0.5 * length(float2(fx.aspect, 1.0)), p.center);
-          return fringed(fx, at, (at - p.center) * p.fringe * 0.012 * (p.mode == 0 ? 1.0 : -1.0) * (0.25 + r * r), p.fill ? 1 : 0);
+          float2 at = fx.uncentered(q * (r < 1e-5 ? 1.0 : s / r) * zoom * R, p.center);
+          float4 c = fringed(fx, at, (at - p.center) * p.fringe * 0.012 * (p.mode == 0 ? 1.0 : -1.0) * (0.25 + r * r), p.fill ? 1 : 0);
+          return keep ? fx.src() : c * step(r, p.mode == 0 ? turn_ : through(turn_, k));
         }
         """)
 
@@ -306,12 +331,18 @@ enum DistortEffects {
             EffectPreset("Left Half", ["keep": "first"]), EffectPreset("Lake", ["sides": "topBottom", "keep": "first", "center": .point(Vec2(50, 60))]),
             EffectPreset("Four Corners", ["sides": "both"]), EffectPreset("Diagonal", ["angle": 35]),
         ],
+        // The mirrored half of a title can reach past the old edge: when the line is off the middle, or slanted.
+        margin: { v in
+            let line: Vec2 = v.point("center"), off: Double = max(abs(line.x - 50) * 23, abs(line.y - 50) * 13)
+            return min(off + (v["angle"].truncatingRemainder(dividingBy: 90) == 0 ? 0 : 400), 1200)
+        },
         shader: bends + """
         float4 effect(FX fx, P p) {
-          float2 q = turn(fx.pos - p.center * fx.size, -p.angle), side = p.keep == 0 ? -abs(q) : abs(q);
+          bool keep = framed(fx); float2 q = turn(fx.pos - p.center * fx.size, -p.angle), side = p.keep == 0 ? -abs(q) : abs(q);
           if (p.sides != 1) q.x = side.x;
           if (p.sides != 0) q.y = side.y;
-          return bent(fx, p.center + turn(q, p.angle) / fx.size, 2);
+          float4 c = bent(fx, p.center + turn(q, p.angle) / fx.size, 2);
+          return keep ? fx.src() : c;
         }
         """)
 
@@ -337,7 +368,7 @@ enum DistortEffects {
         // Half size is plenty for the pushing itself: the smallest bends are many pixels wide.
         passes: [.run("push", scale: 0.5), .run("effect")],
         animated: true,
-        margin: { $0["amount"] },
+        margin: { $0["amount"] * 1.35 },
         shader: bends + """
         float4 push(FX fx, P p) {
           float3 q = float3(fx.pos / p.size, fx.time * p.speed) + float3(0.0, 0.0, float(p.seed) * 7.31);
@@ -408,6 +439,7 @@ enum DistortEffects {
             EffectPreset("Small Planet", ["size": 34, "turn": -20]), EffectPreset("Tunnel", ["shape": "tunnel", "size": 36]),
             EffectPreset("Half Rolled", ["amount": 45]), EffectPreset("Unroll", ["shape": "unroll"]),
         ],
+        margin: { max($0["size"] - 50, 0) * 11 + ($0["amount"] < 100 ? 400 : 0) },
         shader: bends + """
         // The picture as a ring: u goes on past its ends (mirrored), v from 0 at the top to 1 at the bottom.
         static float4 strip(FX fx, float2 uv, float2 wide, float slide) {
@@ -415,26 +447,30 @@ enum DistortEffects {
           return bent(fx, uv, float2(wide.x, 0.0), float2(0.0, wide.y), 2);
         }
         float4 effect(FX fx, P p) {
+          bool free_ = loose(fx); if (framed(fx)) return fx.src();
           float2 q = turn(fx.centered(), -p.turn), px = fx.texel() * float2(fx.aspect, 1.0);
           if (p.shape == 2) {
             float a = (fx.uv.x - 0.5 + p.offset) * TAU + p.turn; float2 dir = float2(sin(a), -cos(a));
             float2 at = fx.uncentered(dir * (1.0 - fx.uv.y) * p.size * 1.2, 0.5);
-            return bent(fx, mix(fx.uv, at, p.amount), 2);
+            return bent(fx, mix(fx.uv, at, p.amount), 2) * (outside(fx.uv) ? 1.0 - p.amount : 1.0);
           }
           bool tunnel = p.shape == 1; if (tunnel) q.y = -q.y;
           if (p.amount <= 0.0) return fx.src();
           float k = clamp(p.amount, 5e-4, 1.0), arc = k * TAU, ring = fx.aspect / TAU * (1.0 / k - 1.0); // the ground's distance from the circle's middle
           float2 d = q - float2(0.0, mix(0.5, 0.0, k) + ring);
           float r = length(d), a = bearing(d), up = r - ring;
-          // Around a planet the sky gets farther and farther away, as on a globe looked at from below.
-          float s = max(p.size * 0.5, 1e-3), v = mix(up, 2.0 / PI * atan(up / s), k), dv = mix(1.0, 2.0 / PI * s / (s * s + up * up), k);
+          // Around a planet the sky gets farther and farther away, as on a globe looked at from below. Letters would only smear, they keep their height.
+          float s = max(p.size * 0.5, 1e-3), v = mix(up, free_ ? up * 0.5 / s : 2.0 / PI * atan(up / s), k), dv = mix(1.0, free_ ? 0.5 / s : 2.0 / PI * s / (s * s + up * up), k);
           float2 wide = float2(min(1.0 / (arc * max(r, 1e-4)), 40.0), dv) * px.y;
           float2 uv = float2(0.5 + a / arc, 1.0 - v); float2 other = float2(uv.x - sign(a) * TAU / arc, uv.y);
           if (tunnel) { uv.y = v; other.y = v; }
-          // Near the seam each side fades halfway into the other.
-          float near = 0.5 * smoothstep(1.0 - p.seam, 1.0, abs(a) / PI) * step(1e-4, p.seam);
-          float4 c = strip(fx, uv, wide, p.offset);
-          return near > 0.001 ? mix(c, strip(fx, other, wide, p.offset), near) : c;
+          // A photo with rounded corners is solid at the top and bottom, a title is not. It becomes a round disc, and its ends meet like those of any photo.
+          bool disc = free_ && min(fx.src(float2(0.5, 0.01)).a, fx.src(float2(0.5, 0.99)).a) > 0.5; float2 in_ = 1.0;
+          if (disc) { fx.margin = false; in_ = clamp(min(uv, 1.0 - uv) / wide + 0.5, 0.0, 1.0); if (k > 0.999) in_.x = 1.0; }
+          // Near the seam each side fades halfway into the other. That would only cost a title letters.
+          float near = free_ && !disc ? 0.0 : 0.5 * smoothstep(1.0 - p.seam, 1.0, abs(a) / PI) * step(1e-4, p.seam);
+          float4 c = strip(fx, uv, wide, p.offset); if (near > 0.001) c = mix(c, strip(fx, other, wide, p.offset), near);
+          return c * in_.x * in_.y;
         }
         """)
 
@@ -467,6 +503,11 @@ enum DistortEffects {
           float g = cross2(s, f) / n, h = cross2(e, s) / n;
           return float3x3(float3(b - a + g * b, g), float3(d - a + h * d, h), float3(a, 1.0));
         }
+        // What an earlier effect drew around a photo, a shadow perhaps, without a trace of the photo itself.
+        static float4 aside(FX fx, float2 uv) {
+          float2 o = uv - 0.5, over = (abs(o) - 0.5) * fx.size, away = 0.5 + sign(o) * max(abs(o), 0.5 + 0.5 / fx.size);
+          return fx.margin ? fx.src(select(uv, away, over > 0.0 || over == max(over.x, over.y))) : 0.0;
+        }
         float4 effect(FX fx, P p) {
           float3x3 m = corners4(p.topLeft, p.topRight, p.bottomRight, p.bottomLeft);
           if (p.mode == 1) { float3 h = m * float3(fx.uv, 1.0); return bent(fx, h.xy / h.z, 1); }
@@ -475,12 +516,13 @@ enum DistortEffects {
           float3 h = back * float3(fx.uv, 1.0) * sign(dot(m[0], cross(m[1], m[2])));
           float2 uv = h.xy / (abs(h.z) < 1e-7 ? 1e-7 : h.z), dx = dfdx(uv), dy = dfdy(uv);
           if (h.z <= 0.0) return 0.0;
+          if (p.soft < 0.5 && loose(fx)) return bent(fx, uv, dx, dy, 0);
+          float4 rest = p.soft < 0.5 ? aside(fx, uv) : 0.0;
+          fx.margin = false; // the edge of a photo is cut here instead, by the pixels to each side, measured where they are drawn
           float4 c = bent(fx, clamp(uv, 0.0, 1.0), dx, dy, 1);
-          if (fx.margin) c = fx.src(clamp(uv, 0.5 * fx.texel(), 1.0 - 0.5 * fx.texel()));
-          // Pixels to each side, measured where they are drawn.
           float2 wide = max(float2(length(float2(dx.x, dy.x)), length(float2(dx.y, dy.y))), 1e-7), d = min(uv, 1.0 - uv) / wide;
           float2 k = p.soft < 0.5 ? clamp(d + 0.5, 0.0, 1.0) : smoothstep(float2(0.0), float2(1.0), d / p.soft);
-          return c * k.x * k.y;
+          return mix(rest, c, k.x * k.y);
         }
         """)
 
@@ -767,7 +809,7 @@ enum DistortEffects {
             EffectPreset("Flow", ["bend": 70, "soft": 5]), EffectPreset("Down", ["angle": 90, "center": .point(Vec2(50, 55))]), EffectPreset("Barcode", ["sides": "both", "keep": 0]),
             EffectPreset("Fast Lane", ["angle": 180, "fade": 80, "center": .point(Vec2(55, 50))]), EffectPreset("Slice", ["sides": "both", "keep": 420, "soft": 2]),
         ],
-        margin: { $0["length"] * 6 },
+        margin: { $0["length"] * 8 },
         shader: """
         float4 effect(FX fx, P p) {
           float2 dir = float2(cos(p.angle), sin(p.angle)), side = float2(-dir.y, dir.x), q = fx.pos - p.center * fx.size;
@@ -779,7 +821,7 @@ enum DistortEffects {
           float x = clamp(d / max(reach, 1.0), 0.0, 1.0), flow = p.bend * 0.5 * dot(abs(side), fx.size) * (0.5 - 0.5 * cos(x * PI)) * way;
           float2 at = q - dir * way * max(d, 0.0) - side * flow; float4 s = 0.0; float n = 0.0;
           for (int i = -5; i <= 5; i++) { float w = exp(-0.12 * float(i * i)); s += fx.src(p.center + (at + side * float(i) * p.soft * 0.4) / fx.size, fx.margin ? 0 : 1) * w; n += w; }
-          float k = clamp(d + 0.5, 0.0, 1.0) * clamp(reach - d + (p.length > 0.999 ? 1e6 : 0.5), 0.0, 1.0) * (1.0 - p.fade * smoothstep(0.0, 1.0, x));
+          float k = clamp(d + 0.5, 0.0, 1.0) * clamp(reach - d + (p.length > 0.999 && !fx.margin ? 1e6 : 0.5), 0.0, 1.0) * (1.0 - p.fade * smoothstep(0.0, 1.0, x));
           return mix(c, s / n, k);
         }
         """)
@@ -804,10 +846,10 @@ enum DistortEffects {
         shader: bends + stagger + """
         float4 effect(FX fx, P p) {
           float2 go = float2(cos(p.angle), sin(p.angle)) * p.speed, uv = fx.uv - float2(p.x, p.y) - go * fx.time, smear = go / fx.fps * 0.5 * p.blur;
-          if (outside(fx.uv)) return 0.0;
+          bool keep = framed(fx); if (outside(fx.uv)) return keep ? fx.src() : 0.0;
           int edges = p.wrap == 0 ? 3 : 2, n = clamp(int(length(smear * fx.size) / 2.0) + 1, 1, 32); float shift = n > 1 ? stagger(fx) : 0.5;
           float4 c = 0.0;
-          for (int i = 0; i < n; i++) c += fx.src(uv + smear * ((float(i) + shift) / float(n) - 0.5), edges);
+          for (int i = 0; i < n; i++) c += beyond(fx, uv + smear * ((float(i) + shift) / float(n) - 0.5), edges);
           return c / float(n);
         }
         """)
@@ -830,15 +872,25 @@ enum DistortEffects {
             EffectPreset("Bricks", ["mirror": false, "phase": 50, "size": 30]), EffectPreset("Wallpaper", ["size": 14, "turn": 30]),
             EffectPreset("Moving Rows", ["size": 34, "speed": 25, "phase": 50]), EffectPreset("Zoomed Out", ["size": 72]),
         ],
+        passes: [.run("small", scale: 0.25), .run("effect")],
         animated: true,
         shader: bends + """
+        // Tiny copies are taken from a small version of the picture. That is faster, and they don't shimmer.
+        float4 small(FX fx, P p) {
+          if (p.size > 0.25) return 0.0;
+          float2 e = fx.texel(); return (fx.src(fx.uv + e, 1) + fx.src(fx.uv - e, 1) + fx.src(fx.uv + float2(e.x, -e.y), 1) + fx.src(fx.uv + float2(-e.x, e.y), 1)) * 0.25;
+        }
         float4 effect(FX fx, P p) {
-          if (outside(fx.uv)) return 0.0;
           float2 q = turn(fx.pos - p.center * fx.size, -p.turn) / fx.size / p.size + 0.5 - float2(cos(p.angle), sin(p.angle)) * p.speed * fx.time;
           float2 dx = dfdx(q), dy = dfdy(q); // before the jumps between rows
+          bool keep = framed(fx); if (outside(fx.uv)) return keep ? fx.src() : 0.0;
+          fx.margin = false; // copies fit together without the room around the picture
           float row = floor(p.along == 0 ? q.y : q.x), push = p.phase * (row - 2.0 * floor(row * 0.5));
           if (p.along == 0) q.x += push; else q.y += push;
-          return p.mirror ? bent(fx, fx.wrap(q, 2), dx, dy, 1) : bent(fx, q, dx, dy, 3);
+          if (p.size > 0.25) return p.mirror ? bent(fx, fx.wrap(q, 2), dx, dy, 1) : bent(fx, q, dx, dy, 3);
+          int n = clamp(int(ceil(0.155 / p.size)), 1, 6); float4 c = 0.0;
+          for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) c += fx.prev(q + dx * ((float(x) + 0.5) / float(n) - 0.5) + dy * ((float(y) + 0.5) / float(n) - 0.5), p.mirror ? 2 : 3);
+          return c / float(n * n);
         }
         """)
 
@@ -860,7 +912,7 @@ enum DistortEffects {
         ],
         passes: [.run("current", scale: 0.25), .run("effect")],
         animated: true,
-        margin: { min($0["amount"], 800) },
+        margin: { min($0["amount"] * 1.5, 1000) },
         shader: bends + """
         // Currents run along the lines of equal height of a hilly map, so they turn and never pile up. z is the height.
         float4 current(FX fx, P p) {
