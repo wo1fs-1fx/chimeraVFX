@@ -144,6 +144,7 @@ enum Library {
         var out = ["\(d.name) (\(d.id)), \(d.kind == .filter ? "an effect" : (d.kind == .audio ? "a sound effect" : "a \(d.kind.rawValue)")) in \(d.category.name)\(CustomEffects.isMine(d.id) ? ", made here" : ""): \(d.about)"]
         for s in d.allParams { out.append("  \(setting(s))") }
         if d.allParams.isEmpty { out.append("  no settings") }
+        if d.kind == .transition { out.append("usually \(Show.seconds(d.length)) on the curve \(d.curve)") }
         if !d.presets.isEmpty { out.append("presets: \(d.presets.map(\.name).joined(separator: ", "))") }
         out.append("example: \(example(d))")
         return out.joined(separator: "\n")
@@ -175,7 +176,7 @@ enum Library {
         } ?? "{}"
         switch d.kind {
         case .generator: return "{\"op\": \"add_generator\", \"project\": \"trip\", \"generator\": \"\(d.id)\", \"settings\": \(some), \"duration\": 5}"
-        case .transition: return "{\"op\": \"add_transition\", \"project\": \"trip\", \"transition\": \"\(d.id)\", \"clip\": \"c2\", \"duration\": 0.5}"
+        case .transition: return "{\"op\": \"add_transition\", \"project\": \"trip\", \"transition\": \"\(d.id)\", \"clip\": \"c2\"}"
         default: return "{\"op\": \"add_effect\", \"project\": \"trip\", \"clip\": \"c1\", \"effect\": \"\(d.id)\", \"settings\": \(some)}"
         }
     }
