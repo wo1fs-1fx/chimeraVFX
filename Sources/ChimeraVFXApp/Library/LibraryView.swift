@@ -69,13 +69,15 @@ struct LibraryRoot: View {
                 Line()
                 if model.importing + model.conversions.count > 0 { WorkNote(state: state) }
                 if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
+                let note = state.searching ? CommandWords.missing(state.query) : nil
+                if let note { SearchNote(text: note).padding(.horizontal, 13); Line() }
                 if !state.commands.isEmpty {
                     VStack(spacing: 0) { ForEach(state.commands) { CommandRow(state: state, command: $0) } }.padding(5)
                     Line()
                 }
                 ZStack {
                     CardGridHost(state: state)
-                    if state.shelves.isEmpty { NothingHere(state: state) }
+                    if state.shelves.isEmpty, note == nil { NothingHere(state: state) }
                 }
                 .frame(maxHeight: .infinity)
                 if let c = state.lead, c.id != state.passing { Line(); DetailStrip(state: state, card: c) }

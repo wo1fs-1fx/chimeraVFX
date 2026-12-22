@@ -510,10 +510,14 @@ struct CommandPalette: View {
             }
             .padding(.horizontal, 17).frame(height: 52)
             Line()
-            if palette.hits.isEmpty {
+            if let note = CommandWords.missing(palette.query) {
+                SearchNote(text: note).padding(.horizontal, 19)
+                if !palette.hits.isEmpty { Line() }
+            } else if palette.hits.isEmpty {
                 Text("Nothing is called “\(palette.query)”.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 20)
                     .frame(maxWidth: .infinity).frame(height: 84)
-            } else { PaletteList(palette: palette) }
+            }
+            if !palette.hits.isEmpty { PaletteList(palette: palette) }
         }
         .frame(width: 620)
         .panelShape(14)

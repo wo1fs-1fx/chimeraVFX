@@ -67,12 +67,15 @@ public final class CommandEngine: @unchecked Sendable {
 
     /// The same, with news about long work (0…1 and a few words) while it goes on.
     public func run(_ command: JSON, who: String, progress: @escaping Progress) -> CommandResult {
+        var r: CommandResult
         do {
             let (op, args, note) = try CommandEngine.understand(command)
-            var r = perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
+            r = perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
             if let note { r.warnings.insert(note, at: 0) }
-            return r
-        } catch { return CommandResult(ok: false, Show.error(error)) }
+        } catch { r = CommandResult(ok: false, Show.error(error)) }
+        r.message = Show.brief(r.message)
+        r.warnings = r.warnings.map(Show.brief)
+        return r
     }
 
     static func author(_ s: String) -> String {
@@ -105,7 +108,7 @@ public final class CommandEngine: @unchecked Sendable {
                 o[k] = nil
                 if line.count > 1, Op.find(line[0]) != nil { return try understand(.object(try Line.command(line).merging(o) { a, _ in a })) }
                 for box in ["arguments", "args", "input", "parameters", "params"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
-                guard let h = Habits.command(name, &o) else { throw CommandError(unknown(name)) }
+                guard name.utf8.count < 400, let h = Habits.command(name, &o) else { throw CommandError(unknown(name)) }
                 return (h.op, o, h.note)
             }
             o[k] = nil
@@ -125,6 +128,7 @@ public final class CommandEngine: @unchecked Sendable {
 
     static func unknown(_ name: String) -> String {
         _ = library
+        if name.utf8.count > 400 { return "“\(name.prefix(60))…” isn't the name of a command. \"help\" lists them all." }
         if let a = Habits.advice(name) { return "There is no command “\(name)”. \(a)" }
         let k = Easing.key(name), all = Op.all.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }

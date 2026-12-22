@@ -267,9 +267,9 @@ struct AddingTests {
         #expect(desk.title?.preset.name == "Word Slam")
         desk.type("One two three four five six", field: 0, true)
         #expect(m.clips.map { $0.prop("text").value.text }.joined(separator: " ").lowercased() == "one two three four five six")
-        // Also one whose lowest clip is a line.
+        // Also one whose lowest clip is a line. Its words are at the top.
         m.addTitle(PresetRegistry.shared.titles.first { $0.name == "Clean Line" }!)
-        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"])
+        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"] && desk.clip.map { desk.lines($0) }?.prefix(2) == [.title(.text), .words(0)])
         m.select(m.comp.clips[0].id)
         #expect(desk.title == nil)
     }
