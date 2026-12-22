@@ -71,13 +71,24 @@ extension Analysis {
         }
         out.faces = (faces.results ?? []).filter { $0.confidence > 0.5 }.count
         out.people = max(out.faces, (people.results ?? []).filter { $0.confidence > 0.5 }.count)
-        if let b = (faces.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox ?? eye.results?.first?.salientObjects?.max(by: { $0.confidence < $1.confidence })?.boundingBox {
-            out.focus = [round2(Double(b.midX)), round2(1 - Double(b.midY))]
-        }
+        out.focus = focus(faces, eye)
         if #available(macOS 15.0, *), let b = (beauty as? VNCalculateImageAestheticsScoresRequest)?.results?.first { out.appeal = round2((Double(b.overallScore) + 1) / 2) }
         (out.colors, out.brightness) = colors(image)
         out.sharpness = round2(sharpness(image))
         return out
+    }
+
+    /// Only where the eye goes first, which is a lot quicker.
+    public static func focus(_ image: CGImage) -> [Double] {
+        let faces = VNDetectFaceRectanglesRequest(), eye = VNGenerateAttentionBasedSaliencyImageRequest(), handler = VNImageRequestHandler(cgImage: image)
+        for r in [faces, eye] as [VNRequest] { try? handler.perform([r]) }
+        return focus(faces, eye)
+    }
+
+    /// The largest face, or else what stands out most.
+    private static func focus(_ faces: VNDetectFaceRectanglesRequest, _ eye: VNGenerateAttentionBasedSaliencyImageRequest) -> [Double] {
+        guard let b = (faces.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox ?? eye.results?.first?.salientObjects?.max(by: { $0.confidence < $1.confidence })?.boundingBox else { return [0.5, 0.5] }
+        return [round2(Double(b.midX)), round2(1 - Double(b.midY))]
     }
 
     private static func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }

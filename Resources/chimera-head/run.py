@@ -1213,6 +1213,7 @@ class Maker:
                 ops.append({"op": "reverse", "clip": "$main.clip", "on": True})
             if plan.get("ramp"):
                 ops.append({"op": "speed_ramp", "clip": "$main.clip", "style": "hero"})
+        ops += self.put([p for p in plan["looks"] if p["kind"] == "turn"], "$main.clip")
         wide, high, turn = m["width"], max(1, m["height"]), plan.get("turn")
         if turn:
             ops.append({"op": "set", "clip": "$main.clip", "set": {"rotation": turn}})
@@ -1226,9 +1227,12 @@ class Maker:
         if abs(own / frame - 1) > 0.03:
             if plan.get("whole") and not turn:
                 ops.append({"op": "fit_media", "clip": "$main.clip", "style": "blur"})
-            elif abs(own / frame - 1) > 0.25:
-                self.notes.append("It is cropped to fill the frame; say “the whole picture” to see all of it.")
-        return ops + self.put([p for p in plan["looks"] if p["kind"] == "turn"] + moves, "$main.clip")
+            else:
+                # What the eye goes to stays in the frame.
+                ops.append({"op": "fit_media", "clip": "$main.clip", "style": "crop"})
+                if abs(own / frame - 1) > 0.25:
+                    self.notes.append("It is cropped to fill the frame; say “the whole picture” to see all of it.")
+        return ops + self.put(moves, "$main.clip")
 
     def montage(self, info):
         plan = self.plan

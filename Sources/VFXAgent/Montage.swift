@@ -25,6 +25,8 @@ enum Montage {
         var score: Double
         /// How much moves, 0…1.
         var motion: Double
+        /// Where the eye goes first, for those that got a closer look.
+        var focus: [Double]?
     }
 
     // MARK: Rhythm
@@ -159,6 +161,7 @@ enum Montage {
             guard let p = try? tools.picture(of: m, project: project, at: list[i].t, side: 640) else { continue }
             let s = Analysis.see(p), looks = ((s.appeal ?? 0.5) - 0.5) * 0.6
             list[i].score += looks + (s.faces > 0 ? 0.25 : s.people > 0 ? 0.15 : 0) - (s.sharpness < 0.25 ? 0.25 : 0)
+            list[i].focus = s.focus
         }
         var cuts = m.scenes ?? []
         // Only files that seem to be edited already are searched for their cuts, which takes longer.
@@ -293,6 +296,13 @@ enum Montage {
         for n in motions { _ = try Motion.preset(n) }
         let grade = try style.flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
         let shape = try call.choice("fit", ["crop", "blur"], also: ["fill": "crop", "cover": "crop", "fit": "blur", "contain": "blur", "whole": "blur"])
+        /// A little cropping is fine; more than a third off would lose the subject, unless it is asked for.
+        func crops(_ m: MediaItem, _ c: Comp) -> Bool {
+            let n = Geometry.fitted(Double(m.width), Double(m.height), .fit, in: c.size), share = min(n.x / c.size.x, n.y / c.size.y)
+            return share < 0.97 && (shape == "crop" || share > 0.62 && shape == nil)
+        }
+        let cropped = items.filter { $0.kind == .image && crops($0, before.mainComp) }
+        let stills = Dictionary(Tools.parallel(cropped, width: 3) { m in (m.path, (try? tools.picture(of: m, project: project, at: 0)).map(Analysis.focus)) }) { a, _ in a }
         let sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
         /// The files as they are, one after the other: whoever put them there meant them for this.
         func isRaw(_ c: Comp, _ p: Project) -> Bool {
@@ -332,10 +342,13 @@ enum Montage {
                     k.sourceIn = pick(d * k.speed, in: m.duration, info?.moments ?? [], cuts: info?.cuts ?? m.scenes ?? [], used: had, level: s.level, spare: cut == nil && accent == nil ? 0 : 0.35)
                     used[m.id] = had + [k.sourceIn...(k.sourceIn + d * k.speed)]
                 }
-                // A little cropping is fine; more than a third off would lose the subject, unless it is asked for.
-                let n = Sizing.natural(k, p, c), share = min(n.x / c.size.x, n.y / c.size.y)
-                if share < 0.97, shape == "crop" || share > 0.62 && shape == nil { k.fit = .fill }
+                if crops(m, c) { k.fit = .fill }
                 if motions.isEmpty, !still { move(&k, s, turn: turn + i, c) }
+                if k.fit == .fill {
+                    // What the eye goes to stays in the frame; in a video that is known for its best moments.
+                    let middle = k.sourceIn + d * k.speed / 2, near = known[m.path]?.moments.filter { $0.focus != nil && abs($0.t - middle) < d * k.speed / 2 + 1 }.min { abs($0.t - middle) < abs($1.t - middle) }
+                    if let at = m.kind == .image ? stills[m.path] ?? nil : near?.focus { Structure.aim(&k, at: at, p, c) }
+                }
                 row.append(k)
                 ids.append(k.id)
             }

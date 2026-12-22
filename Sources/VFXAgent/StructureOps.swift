@@ -343,13 +343,40 @@ enum Structure {
         return b.id
     }
 
+    /// Where the eye goes first in some clips, by their media. One that can't be looked at isn't in it.
+    static func focus(_ clips: [Clip], _ p: Project, _ tools: Tools) -> [ID: [Double]] {
+        let until = Date().addingTimeInterval(10), id = p.id
+        let list = clips.compactMap { k in p.item(k.media).map { (k.id, $0, k.sourceIn + k.sourceDuration / 2) } }
+        let seen = Tools.parallel(list, width: 3) { k, m, t in Date() < until ? (try? tools.picture(of: m, project: id, at: m.kind == .image ? 0 : t)).map { (k, Analysis.focus($0)) } : nil }
+        return Dictionary(seen.compactMap { $0 }) { a, _ in a }
+    }
+
+    /// Shifts a picture that is cropped, so that a point of it comes as near to the middle of the frame as its edges allow.
+    static func aim(_ k: inout Clip, at focus: [Double], _ p: Project, _ c: Comp) {
+        // At its smallest, and never counting on more than its own size: movements need what they have beyond that.
+        let scale = k.prop("scale"), least = ([scale.value] + scale.keys.map(\.v)).map(\.point).min { abs($0.x) < abs($1.x) } ?? Vec2(100, 100)
+        let n = Sizing.natural(k, p, c), s = Vec2(least.x.clamped(-100, 100), least.y.clamped(-100, 100)) * 0.01, a = k.prop("rotation").value.number * .pi / 180, way = Vec2(cos(a), sin(a))
+        // Corners of a picture that lies askew would show.
+        guard focus.count == 2, abs(way.x * way.y) < 1e-6 else { return }
+        func turned(_ v: Vec2) -> Vec2 { Vec2(v.x * way.x - v.y * way.y, v.x * way.y + v.y * way.x) }
+        let at = turned(Vec2((focus[0] - 0.5) * n.x * s.x, (focus[1] - 0.5) * n.y * s.y)), size = turned(Vec2(n.x * s.x, n.y * s.y))
+        func by(_ at: Double, _ size: Double, _ frame: Double) -> Double { let room = max(0, (abs(size) - frame) / 2); return (-at).clamped(-room, room).rounded() }
+        let shift = Vec2(by(at.x, size.x, c.size.x), by(at.y, size.y, c.size.y))
+        if shift != .zero { k.props["position"] = k.prop("position").grown(1, shift) }
+    }
+
     static func fit(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
+        func wanted(_ f: Finder) throws -> (all: [Clip], list: [Clip]) {
+            let c = f.comp, all = try call.has("clip") ? f.editable() : c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
+            return (all, all.filter { hasBars($0, f.project, c) || style == "crop" && isCropped($0, f.project, c) && $0.props["position"] == nil })
+        }
+        // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
+        let before = try call.project(), focus = style == "crop" ? try self.focus(wanted(call.finder(before)).list, before, call.engine.tools) : [:]
         var idle = ""
         let (done, made, comp, new): ([ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, asked = call.has("clip")
-            let all = try asked ? f.editable() : c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
-            var list = all.filter { hasBars($0, p, c) }
+            var (all, list) = try wanted(f)
             // Who wants a blurred copy behind clips that were cropped before wants to see all of them again.
             if call.has("style"), style == "blur", list.isEmpty {
                 list = all.filter { isCropped($0, p, c) }
@@ -358,7 +385,11 @@ enum Structure {
             idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
             var made: [ID] = [], fresh: [ID] = []
             for k in list {
-                if style == "crop" { Edits.change(k.id, c.id, in: &p) { $0.fit = .fill }; continue }
+                if style == "crop" {
+                    let q = p
+                    Edits.change(k.id, c.id, in: &p) { $0.fit = .fill; if let at = focus[k.id], $0.props["position"] == nil { aim(&$0, at: at, q, c) } }
+                    continue
+                }
                 // Once is enough.
                 if let l = k.link, c.clips.contains(where: { $0.link == l && $0.id != k.id && $0.media == k.media && $0.fit == .fill && $0.lane < k.lane }) { call.warn("\(k.label) has a background already."); continue }
                 if let b = backdrop(k.id, blur: blur, c.id, in: &p) { made.append(b); fresh.append(k.id) }
@@ -367,6 +398,6 @@ enum Structure {
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
         if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.") }
-        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
+        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
     }
 }
