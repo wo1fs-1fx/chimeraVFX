@@ -246,9 +246,15 @@ struct ModelFuzzTests {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
         return a.comps.flatMap { c in c.clips.filter { $0.locked || c.lane($0.lane).locked } }.compactMap { k in
             guard var n = now[k.id] else { return "\(k.id) was locked and is gone" }
-            // (A sound stays in step with the picture it is linked to. When that moves up so far that the sound would begin before the timeline
-            // does, it loses that part, also when it is locked: see Timeline.moved.)
-            if k.link != nil, k.start > 0, n.start < 1e-6, n.duration < k.duration { return nil }
+            // (A sound stays in step with the picture it is linked to, and a matte with what it shapes. When that moves up so far that the other
+            // one would begin before the timeline does, it loses that part, also when it is locked: see Timeline.moved. But nothing else.)
+            var k = k
+            if n.start < 1e-6, n.duration < k.duration {
+                let at = k.start
+                k = Timeline.trimmed(k, start: k.end - n.duration, end: k.end)
+                k.start = at; k.duration = n.duration
+                if abs(k.sourceIn - n.sourceIn) < 1e-6 { k.sourceIn = n.sourceIn }
+            }
             n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte
             if let m = k.matte?.clip, let old = a.comps.lazy.compactMap({ $0.clip(m) }).first, now[m]?.duration != old.duration { return nil }
             return n == k ? nil : "\(k.id) was locked and has changed"
