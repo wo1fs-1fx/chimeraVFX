@@ -62,12 +62,6 @@ extension AppModel {
         }
     }
 
-    /// Plays the selected clips backwards or forwards. Without a word for it the other way round: when all play backwards, forwards.
-    func reverse(_ on: Bool? = nil) {
-        let all = editable.filter { $0.kind.hasSourceTime }, on = on ?? !all.allSatisfy(\.playsBackwards)
-        editClips(on ? "Reverse" : "Forwards") { k in if k.kind.hasSourceTime, k.playsBackwards != on { k.reverse() } }
-    }
-
     /// Plays the selected clips as they were recorded.
     func resetTime() {
         let id = compID, ids = Set(editable.map(\.id))

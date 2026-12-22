@@ -35,6 +35,12 @@ struct ClipEditTests {
         #expect(n == pairs, "\(what)", sourceLocation: place)
     }
 
+    /// Which picture of its file a clip shows in each of its frames.
+    private func pictures(_ m: AppModel, _ id: ID) -> [Int] {
+        let k = m.comp.clip(id)!, r = m.comp.rate
+        return (0..<r.nearestFrame(k.duration)).map { r.frame(at: m.evaluator.pictureTime(k, at: r.time(ofFrame: $0)) + 1e-6) }
+    }
+
     // MARK: Menus and keys
 
     /// With nothing selected it is about what one sees at the playhead, and its sound.
@@ -77,10 +83,9 @@ struct ClipEditTests {
     @Test func timeCurves() throws {
         for back in [false, true] {
             let m = try film(fps: 29.97) { p in p.mainComp.clips[1].reversed = back; p.mainComp.clips[1].sourceIn = 57 - 1 }
-            func shown() -> [Double] { let k = m.comp.clip("b")!; return (0..<120).map { k.pictureTime(at: m.comp.rate.time(ofFrame: $0), frame: m.comp.frame) } }
-            let before = shown()
+            let before = pictures(m, "b")
             m.remapTime("b")
-            #expect(m.comp.clip("b")!.props["timeRemap"] != nil && zip(before, shown()).allSatisfy { abs($0 - $1) < 1e-6 })
+            #expect(m.comp.clip("b")!.hasTimeCurve && m.comp.clip("b")!.playsBackwards == back && pictures(m, "b") == before)
             m.editClip("b", "Longer") { $0.props["timeRemap"] = Prop(56, keys: [Keyframe(0, 56), Keyframe(4, 58)]) }
             m.edit("Longer") { Timeline.trim("b", atStart: false, to: 11, comp: "main", in: &$0) }
             m.remapTime("b")
@@ -92,13 +97,15 @@ struct ClipEditTests {
     @Test func theOtherWayRound() throws {
         let m = try film(fps: 25)
         m.edit("Curve") { p in p.mainComp.clips[2].props["timeRemap"] = Prop(30, keys: [Keyframe(0, 30), Keyframe(1, 31), Keyframe(4, 39)]) }
-        func shown(_ id: ID) -> [Double] { let k = m.comp.clip(id)!; return (0..<100).map { k.pictureTime(at: Double($0) / 25, frame: 0.04) } }
-        let before = ["b", "s", "c"].map(shown)
+        let before = ["b", "s", "c"].map { pictures(m, $0) }
         m.select(["b", "s", "c", "t"])
         m.reverse()
-        #expect(zip(before, ["b", "s", "c"].map(shown)).allSatisfy { zip($0.reversed(), $1).allSatisfy { abs($0 - $1) < 1e-6 } } && !m.comp.clip("t")!.reversed)
+        // (Where it runs almost three times as fast, one of the pictures that pass in a frame.)
+        #expect(zip(before, ["b", "s", "c"].map { pictures(m, $0) }).allSatisfy { zip($0.reversed(), $1).allSatisfy { abs($0 - $1) < 3 } } && !m.comp.clip("t")!.reversed)
+        #expect(pictures(m, "b") == before[0].reversed() && pictures(m, "s") == before[1].reversed())
+        #expect(["b", "s", "c"].allSatisfy { m.comp.clip($0)!.playsBackwards })
         m.reverse()
-        #expect(zip(before, ["b", "s", "c"].map(shown)).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 1e-6 } })
+        #expect(["b", "s", "c"].map { pictures(m, $0) } == before && ["b", "s", "c"].allSatisfy { !m.comp.clip($0)!.playsBackwards })
     }
 
     @Test func speeds() throws {

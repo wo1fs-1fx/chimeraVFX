@@ -61,7 +61,7 @@ struct Tick: View {
                 .overlay { if on { Image(systemName: "checkmark").font(.system(size: 7.5, weight: .heavy)).foregroundStyle(Theme.accentBright.ui) } }
                 .frame(width: 13, height: 13).frame(width: 19, height: 22).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(help)
+        .ownButton().onHover { over = $0 }.help(help)
         .accessibilityAddTraits(.isToggle).accessibilityLabel(help).accessibilityValue(on ? "On" : "Off")
     }
 }
@@ -122,7 +122,7 @@ struct EffectHead: View {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 17, height: 24).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel(open ? "Fold" : "Open")
+            .ownButton().padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel(open ? "Fold" : "Open")
             Tick(on: e.enabled, help: e.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editEffects(id, on ? "Switch On Effect" : "Switch Off Effect") { $0.enabled = on } }
             Text(d?.name ?? e.type).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
                 .help(d?.about ?? "This version doesn’t know this effect")
@@ -252,7 +252,7 @@ struct WideButton: View {
             .background(RoundedRectangle(cornerRadius: low ? 5 : 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: low ? 5 : 7).strokeBorder((over ? Theme.edgeHover : Theme.edge).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(busy).onHover { over = $0 }
+        .ownButton().disabled(busy).onHover { over = $0 }
     }
 }
 

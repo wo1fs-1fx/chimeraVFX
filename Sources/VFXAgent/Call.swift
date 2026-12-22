@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXEffects
 
 /// A command while it runs: what it was given, the project it works on, and what there is to say about it.
 /// Arguments are read leniently, and nothing is dropped in silence: what isn't understood or used ends up in the warnings.
@@ -203,12 +204,18 @@ final class Call {
     /// It can run again when someone else changed the project at the same time, so it must work from what it is given.
     func edit<R>(_ change: (inout Project) throws -> (R, String)) throws -> R {
         let id = try projectID()
-        if let draft { return try draft.edit(id, engine.host, change) }
+        // Boxes, lines and sizes of ready-made titles follow their words.
+        func whole(_ p: inout Project) throws -> (R, String) {
+            let was = p, r = try change(&p)
+            TitleUse.follow(from: was, to: &p)
+            return r
+        }
+        if let draft { return try draft.edit(id, engine.host, whole) }
         _ = open
         let before = warnings
         return try engine.host.edit(id, who: who) { p in
             warnings = before
-            return try change(&p)
+            return try whole(&p)
         }
     }
 

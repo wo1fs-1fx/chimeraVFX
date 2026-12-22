@@ -60,7 +60,7 @@ struct ToneButton: View {
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(edge.ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }
+        .ownButton().onHover { over = $0 }
         .help(open ? "Fold the curve" : "Open the curve").accessibilityLabel(open ? "Fold Curve" : "Open Curve")
     }
 }

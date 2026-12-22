@@ -121,6 +121,7 @@ final class SoundTracks {
 
     init(_ url: URL) throws {
         let name = url.lastPathComponent
+        FileMark.wake(url)
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         self.asset = asset
         struct Found { let track: AVAssetTrack, range: CMTimeRange, formats: [CMFormatDescription], segments: [AVAssetTrackSegment], enabled: Bool, language: String? }

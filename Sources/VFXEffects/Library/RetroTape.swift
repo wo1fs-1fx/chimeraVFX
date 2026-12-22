@@ -8,7 +8,7 @@ extension RetroEffects {
         tags: ["freeze", "still", "vcr", "video", "vhs", "80s", "noise bar", "hold", "frame hold", "pause screen", "paused", "screen", "tape"],
         params: [
             .percent("noise", "Noise Bars", 60, 0...100, "How much of the picture the recorder can't read"),
-            .integer("bars", "Number of Bars", 1, 1...6).when("noise", over: 0),
+            .integer("bars", "Number of Bars", 1, 1...6, "How many bands of noise cross the picture").when("noise", over: 0),
             .percent("place", "Bar Position", 84, 0...100, "Where the bar stands; with several bars, where the first one does").when("noise", over: 0),
             .percent("drift", "Bar Drift", 12, -200...200, "How fast the bars wander; at 100 one takes six seconds through the picture").when("noise", over: 0),
             .percent("shake", "Shake", 55, 0...200, "The picture trembles up and down and at its edges"),

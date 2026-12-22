@@ -70,7 +70,7 @@ public enum MediaProbe {
             item.height = file.shownHeight
             item.fps = rate(file.table)
             item.hasAudio = !sounds.isEmpty
-            item.hdr = file.colors.map { $0.transfer != .sdr } ?? false
+            item.hdr = file.colors.map { $0.transfer.isHDR } ?? false
             item.codec = codec
             return item
         }

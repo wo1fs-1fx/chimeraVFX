@@ -9,6 +9,7 @@ enum MediaReading {
         guard let u = Places.file(item, project: project) else {
             throw CommandError("The file of “\(item.name)” is missing: \(item.path). Relink it, or put it back where it was.")
         }
+        FileMark.wake(u)
         return AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     }
 
