@@ -369,6 +369,7 @@ enum Driver {
         o["exports"] = .array(model.exports.jobs.map { .string("\($0.url.path) \($0.state) \(Int($0.progress * 100)) %") })
         o["found"] = .array(model.panels.over == .palette ? model.palette.hits.prefix(12).enumerated().map { i, h in .string("\(i == model.palette.picked ? "> " : "")\(h.entry.title) | \(h.entry.detail) | \(h.entry.kind)") } : [])
         o["problems"] = .object(model.problems.mapValues { .string($0) })
+        o["clipboard"] = AppModel.clipboard.string(forType: .string).map { .string($0) } ?? .null
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }

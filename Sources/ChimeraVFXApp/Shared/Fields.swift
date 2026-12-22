@@ -83,6 +83,14 @@ struct RingPlace: ViewModifier {
     }
 }
 
+extension NSTextView {
+    /// The cursor and what is selected, in the app's purple.
+    func inOurColors() {
+        insertionPointColor = Theme.accent
+        selectedTextAttributes = [.backgroundColor: Theme.accentDeep.faded(0.7)]
+    }
+}
+
 /// The text field behind a value while it is typed: it takes the focus and selects everything as it appears, and says how typing ended.
 struct TypeLine: NSViewRepresentable {
     enum End { case enter, escape, tab, backtab, away }
@@ -129,7 +137,7 @@ struct TypeLine: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let w = self.window else { return }
                 w.makeFirstResponder(self)
-                (self.currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent
+                (self.currentEditor() as? NSTextView)?.inOurColors()
             }
         }
     }
