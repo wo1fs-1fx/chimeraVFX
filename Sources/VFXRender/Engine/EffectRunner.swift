@@ -13,6 +13,8 @@ struct EffectMoment {
     let progress: Double
     /// Transitions: how much of that passes while the shutter is open.
     var shutter = 0.0
+    /// Transitions: which of the two pictures there are (a clip can come out of nothing, or go away to nothing), and whether other clips show behind them.
+    var sides = (from: true, to: true, behind: false)
     let duration: Double
     /// Where `t` counts from, in the composition: the clip's start, or the transition's.
     let zero: Double
@@ -208,7 +210,7 @@ extension FrameContext {
         if engine.subjects != nil, zip(assets, def.assets).contains(where: { $0 == nil && $1.isSubject(values) }) {
             notes[effect.id] = source == nil ? "It looks for a person or a thing in a video or photo, and this is neither." : "Nobody and nothing stands out in this picture, so all of it counts as background."
         }
-        u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there))
+        u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there | (moment.sides.from ? 256 : 0) | (moment.sides.to ? 512 : 0) | (moment.sides.behind ? 1024 : 0)))
 
         // The assets' textures go back to the pool when nobody holds them, so they are held until the last step is encoded.
         defer { withExtendedLifetime(assets) {} }
