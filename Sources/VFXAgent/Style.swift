@@ -34,8 +34,8 @@ enum Style {
         }
         /// The second of the clip where it shows well.
         var moment: Double { defs.map(\.poster).max() ?? 1 }
-        /// It is about the screen or the tape the video plays from, so titles belong under it, too.
-        var isScreen: Bool { [.effect, .stack].contains(kind) && defs.contains { [.retro, .glitch].contains($0.category) } }
+        /// It is about the screen or the tape the video plays from, so titles belong under it, too. Grain and dust are on the picture.
+        var isScreen: Bool { [.effect, .stack].contains(kind) && defs.contains { [.retro, .glitch].contains($0.category) && !["filmGrain", "dustScratches", "filmBurn", "disposableCamera"].contains($0.id) } }
 
         var json: JSON {
             ["words": .string(words), "kind": .string(kind.rawValue), "name": .string(name), "category": .string(kind == .effect ? defs.first?.category.rawValue ?? "" : kind.rawValue),

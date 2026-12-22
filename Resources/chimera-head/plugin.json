@@ -30,6 +30,6 @@
   "interpreter": "python3",
   "network": "",
   "lend": false,
-  "env": ["CHIMERAVFX_TOOL", "CHIMERAVFX_RESOURCES"],
+  "env": ["CHIMERAVFX_TOOL", "CHIMERAVFX_HOME", "CHIMERAVFX_RESOURCES"],
   "timeout_s": 1800
 }

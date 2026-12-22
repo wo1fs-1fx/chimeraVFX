@@ -139,7 +139,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
-            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). \(next)", project: p.id, data: ["project": .string(p.id), "width": .num(size.w), "height": .num(size.h), "fps": .number(fps)])
+            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). \(next)", project: p.id, data: frame(p.id, p.mainComp))
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
@@ -248,7 +248,7 @@ extension Op {
 
     /// A project that is asked for once more: it is given back, an empty one with the frame that is wanted now.
     private static func again(_ old: Project, _ new: Project, _ call: Call) throws -> CommandResult {
-        let a = old.mainComp, b = new.mainComp, data: JSON = ["project": .string(old.id)]
+        let a = old.mainComp, b = new.mainComp, data = frame(old.id, a.clips.isEmpty ? b : a)
         guard a.clips.isEmpty else {
             let size = call.has("format") || call.has("width") || call.has("height")
             if size, a.size != b.size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])).") }
@@ -265,6 +265,8 @@ extension Op {
         }
         return CommandResult("“\(old.name)” (project \(old.id)) was there already and is still empty, so it is used: \(Show.frame(b)). \(next)", project: old.id, data: data)
     }
+
+    private static func frame(_ id: ID, _ c: Comp) -> JSON { ["project": .string(id), "width": .num(c.width), "height": .num(c.height), "fps": .number(c.fps)] }
 
     private static func create(_ p: Project, _ call: Call) throws -> Bool {
         do { try call.engine.host.create(p, who: call.who); return true } catch is ProjectExists { return false }

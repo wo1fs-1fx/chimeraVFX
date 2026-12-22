@@ -31,7 +31,7 @@ import unicodedata
 
 HOME = os.path.expanduser("~")
 HEAD = os.path.dirname(os.path.abspath(__file__))
-PROJECTS = os.path.join(HOME, "Library", "Application Support", "chimeraVFX", "Projects")
+PROJECTS = os.path.join(os.environ.get("CHIMERAVFX_HOME") or os.path.join(HOME, "Library/Application Support/chimeraVFX"), "Projects")
 FILE_MB, JOB_MB = 31, 62       # Chimera carries files up to 32 MB, and 64 MB in one answer
 LONGEST = 180.0                # seconds; more than that looks bad in 31 MB
 KEPT_PLANS, KEPT_BYTES = 20, 1000000000
@@ -349,14 +349,21 @@ def read_title(req, wish, alone):
                 lines.append(t)
                 req.cut(*m.span())
                 break
-    said = req.options.get("title")
-    if not lines and (cued or alone) and isinstance(said, str) and len(said.strip()) > 1:
-        at = req.left.lower().find(said.strip().lower())
-        if at >= 0 and any(w not in FILLER for w in words_of(said)):
-            lines.append(req.left[at:at + len(said.strip())])
-            req.cut(at, at + len(said.strip()))
+    if not lines and cued:
+        lines = suggested_title(req)
     if lines:
         wish["title"] = [" ".join(t.split())[:160] for t in lines[:3]]
+
+
+def suggested_title(req):
+    """What the small model takes for the title, if the words have it."""
+    said = str(req.options.get("title") or "").strip()
+    at = req.left.lower().find(said.lower())
+    if len(said) < 2 or at < 0 or all(w in FILLER for w in words_of(said)):
+        return []
+    text = req.left[at:at + len(said)]
+    req.cut(at, at + len(said))
+    return [text]
 
 
 DESIGNS = r"(?:lower\s+third|news\s+banner|name\s?tag|end\s?card|rolling\s+credits|credits|speech\s+bubble|countdown|neon\s+sign|typewriter|word\s+slam|movie\s+credits)"
@@ -826,9 +833,10 @@ class Tool:
 
 def plain_error(text):
     """An error of the tool without what only a program needs."""
-    text = re.sub(r"^Step \d+ \(\w+\) failed: ", "", text.strip().split("\nExported")[0])
-    text = re.sub(r"^.*\nExport \w+ \(“[^”]*”\) failed: ", "", text, flags=re.S)
-    return "chimeraVFX couldn't do it: " + text[:400]
+    if re.search(r"“[0-9a-f]{24}\.\w+” can't be read", text):
+        return "The attached picture can't be read: it is damaged or incomplete. Attach it again, or another one."
+    text = re.sub(r"^.*Export \w+ \(“[^”]*”\) failed: ", "", text.strip(), flags=re.S)
+    return "chimeraVFX couldn't do it: " + re.sub(r"^Step \d+ \(\w+\) failed: ", "", text).split("\n")[0][:400]
 
 
 # ------------------------------------------------------------------------------------------------------- plans
@@ -1056,10 +1064,10 @@ def change(plan, what, follow):
 
 DESIGN_FOR = [   # a title that suits the look, when none was asked for
     (r"Mall Photo Booth|Digicam|Flip Phone|Bubblegum|After School", "Chrome Y2K"), (r"Glitch|Signal|Datamosh|Corrupt|RGB", "Glitch Title"), (r"Neon|Cyber", "Neon Sign"),
-    (r"Matinee|Golden Reel|Hard Shadow|Midnight", "Cinematic"), (r"Silent|Old Film|Typew", "Typewriter"), (r"Pocket Console|Home Computer|Dither|Pixel", "Arcade"), (r"Blush|Dream|Soft", "Thin and Wide"),
+    (r"Matinee|Golden Reel|Hard Shadow|Midnight|Flicker", "Cinematic"), (r"Silent|Old Film|Typew", "Typewriter"), (r"Pocket Console|Home Computer|Dither|Pixel", "Arcade"), (r"Blush|Dream|Soft", "Thin and Wide"),
 ]
-BACKDROP_FOR = {"Chrome Y2K": "bubblesY2K", "Neon Sign": "neonTunnel", "Retro Sunset": "synthHorizon", "Arcade": "starfield", "Typewriter": "paperTexture", "Paper Label": "paperTexture",
-                "Glitch Title": "tvStatic", "Cinematic": "smokeBackdrop", "Thin and Wide": "silk", "News Banner": "network"}
+BACKDROP_FOR = {"Chrome Y2K": "bubblesY2K", "Cinematic": "smokeBackdrop", "Neon Sign": "smokeBackdrop", "Retro Sunset": "synthHorizon", "Arcade": "starfield", "Typewriter": "paperTexture",
+                "Paper Label": "paperTexture", "Glitch Title": "tvStatic", "Thin and Wide": "silk", "News Banner": "network"}
 LOW = {"Big Headline", "Clean Title", "Cinematic", "Thin and Wide", "Chrome Y2K", "Neon Sign", "Glitch Title", "Typewriter", "Arcade", "Boxed Title", "Paper Label", "Line Reveal", "Outline Stack"}
 PACES = {"slow": 8, "quick": 2, "every": 1}
 
@@ -1086,9 +1094,9 @@ class Maker:
         """What the video is called, in the chat and as a file."""
         plan, clips = self.plan, self.plan.get("clips") or []
         title = " ".join((plan.get("title") or {}).get("lines") or [])
-        own = {"montage": plan.get("topic") or "Montage", "project": plan.get("project")}.get(plan["kind"]) or (clips[0]["name"] if clips else "")
-        look = (plan["looks"] or plan["motions"] or [{"name": ""}])[0]["name"]
-        text = " ".join(t for t in (title[:40] or own, look if not (title and own) else "") if t) or "Clip"
+        own = {"montage": plan.get("topic") or "Montage", "project": plan.get("project")}.get(plan["kind"]) or (clips[0]["name"] if clips else (plan.get("backdrop") or {}).get("name", ""))
+        look = (plan["looks"] or plan["motions"] or [{"name": ""}])[0]["name"].split(" + ")[0]
+        text = title[:40] or " ".join(t for t in (own, look) if t) or "Clip"
         return re.sub(r"\s+", " ", re.sub(r"[^\w\s'&!-]", " ", text)).strip()[:60] or "Clip"
 
     def file(self, ending):
@@ -1111,10 +1119,10 @@ class Maker:
         ops = {"scene": self.scene, "montage": self.montage, "title": self.backdrop, "project": self.project}[kind](info)
         # What a screen or a tape does to the picture it does to the title, too. Other looks leave the title clean: paint is on the picture
         # itself, colors are on all that lies under the title.
-        screens = [p for p in plan["looks"] if p["screen"] or kind == "title"]
+        screens = [p for p in plan["looks"] if p["screen"] or kind in ("title", "project")]
         rest = [p for p in plan["looks"] if p not in screens]
         colors = [p for p in rest if kind == "montage" or plan["overlays"] and p["category"] in ("color", "look", "grade")]
-        ops += self.put([p for p in rest if p not in colors], "$main.clip" if kind == "scene" else "all")
+        ops += self.put([p for p in rest if p not in colors], "$main.clip")
         for p in plan["overlays"]:
             ops += [dict(o, at=0, duration=self.length, how="connect") for o in p["ops"]]
         ops += self.over(colors, "grade") + self.title() + self.over(screens, "screen")
@@ -1241,7 +1249,8 @@ class Maker:
         long = max(len(x) for x in t["lines"])
         if long > 40 or fits in ("Neon Sign", "Chrome Y2K", "Glitch Title", "Retro Sunset", "Arcade") and long > 22:
             fits = "Clean Title"
-        return fits or ("Big Headline" if long <= 16 and len(t["lines"]) == 1 else "Cinematic" if self.plan["kind"] == "title" else "Clean Title")
+        # (Three words and more would be a tower of three lines.)
+        return fits or ("Big Headline" if long <= 16 and len(t["lines"]) == 1 and len(t["lines"][0].split()) < 3 else "Cinematic" if self.plan["kind"] == "title" else "Clean Title")
 
     def title(self):
         t = self.plan.get("title")
@@ -1302,7 +1311,7 @@ class Maker:
             self.files.append(path)
         elif plan.get("output") != "picture":
             path = self.file("mp4")
-            op = {"op": "export_video", "file": path, "max_mb": FILE_MB * 0.98, "quality": "high", "to": round(self.length, 3)}
+            op = {"op": "export_video", "file": path, "max_mb": FILE_MB * 0.98, "quality": "good", "to": round(self.length, 3)}
             if plan.get("size"):
                 op["size"] = plan["size"]
             ops.append(op)
@@ -1436,11 +1445,12 @@ def nothing(req, wish, library, ask):
     missing = [x for x in wish.get("lost", []) if x[0] == "clip"] or wish.get("lost")
     if missing:
         raise JobError(lost_text(*missing[0], library.folders), 2)
+    wish["title"] = suggested_title(req)
+    if wish["title"]:
+        return {"kind": "title", "looks": [], "motions": [], "overlays": []}
     if req.has(r"\b(?:intro|outro|title|text|logo|opener)\b"):
         raise JobError("What should it say? Write the words, like “an intro that says CHIMERA in chrome letters over something 2000s”.", 2)
-    if re.search(FOLLOW, req.text):
-        raise JobError("There is no video from before to change. " + HELP, 2)
-    raise JobError("There is nothing to make a video of yet. " + HELP, 2)
+    raise JobError("There is no picture, clip or earlier video to work with. " + HELP, 2)
 
 
 def output_of(plan, req, wish):
@@ -1483,9 +1493,9 @@ def summary_of(plan, maker, wish):
         text += {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2)) + (", backwards" if plan.get("reverse") else "")
     how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]]
     if title:
-        how.append("“%s” in %s%s" % (" / ".join(title["lines"]), maker.design(), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
+        how.insert(0 if kind == "title" else len(how), "“%s” in %s%s" % (" / ".join(title["lines"]), maker.design(), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
     if kind == "title" and plan.get("backdrop"):
-        how.append(("over “%s”" % plan["backdrop"]["name"]) if "name" in plan["backdrop"] else "on " + plan["backdrop"]["color"])
+        how.append(("“%s” behind it" if title else "“%s”") % plan["backdrop"].get("name", plan["backdrop"].get("color")))
     if plan.get("music") and kind != "montage":
         how.append("“%s” under it" % plan["music"]["name"])
     if plan.get("mute"):
@@ -1542,7 +1552,7 @@ def run(message, out):
 def work_on(request, attachment, out, cache, work):
     progress(0.02, "Reading what you want")
     tool, history, library = Tool(cache, work), History(cache), Library(media_folders())
-    picture = save_picture(attachment, cache) if isinstance(attachment, dict) and attachment.get("data_base64") else None
+    picture = save_picture(attachment, cache) if isinstance(attachment, dict) and (attachment.get("data_base64") or attachment.get("name")) else None
     ask = lambda ops: tool.run(ops, 0.04, 0.08, "Looking up looks and titles")["data"]["steps"]
     plan, base, wish = make_plan(request, picture, library, history, ask)
     for c in plan.get("clips") or []:
@@ -1603,6 +1613,12 @@ def open_project(tool, maker, plan):
     if plan.get("shape"):
         ops.insert(0, {"op": "update_project", "project": name[:-5], "format": plan["shape"]})
     data = tool.run(ops, 0.09, 0.12, "Opening your project")["data"]["steps"][-1]
+    if plan.get("shape"):
+        try:
+            tool.run([{"op": "fit_media", "project": name[:-5], "style": "blur" if plan.get("whole") else "crop"}], 0.12, 0.13, "Fitting your project into the new shape")
+            maker.notes += [] if plan.get("whole") else ["The clips are cropped to fill the frame; say “the whole picture” to see all of them."]
+        except JobError:
+            pass     # (All of them fill it already.)
     return {"project": name[:-5], "width": data.get("width", 1920), "height": data.get("height", 1080), "duration": float(data.get("duration", 0)), "media": []}
 
 
