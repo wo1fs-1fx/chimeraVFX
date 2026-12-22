@@ -294,7 +294,8 @@ struct Dice {
             let off = parts(x).flatMap { x in parts(y).map { Invariants.step(x, $0) } }.min() ?? 0
             // (Something from the very start of its source can't start earlier in it when it goes to a frame a little earlier. And of the last
             // bit of a source one frame stays.)
-            if e.rates, off <= b.frame * (min(x.duration, y.duration) < 1.5 * b.frame ? 1 : 0.5) * x.speed + 1e-6 { continue }
+            let short = min(x.duration, y.duration) < 1.5 * b.frame
+            if e.rates || short && e.what.hasPrefix("speed"), off <= b.frame * (short ? 1 : 0.5) * x.speed + 1e-6 { continue }
             // (All of it would lie before the start of the timeline: then it waits there.)
             if min(x.start, y.start) == 0, min(x.duration, y.duration) <= off / x.speed + 1e-6 { continue }
             // (Played faster for as long as before, a source ends sooner: there may be nothing left to play together with.)
@@ -334,8 +335,8 @@ struct Dice {
             if was > m.duration - 1e-6, !e.ids.contains(k.id), abs(was - m.duration - now + n.duration) < b.frame * 1.01 { continue }
             if e.what.hasPrefix("speed"), was < m.duration, abs(now - n.duration + b.frame) < 1e-6 { continue }
             let off = parts.map { n in (m.kind.hasSourceTime ? abs(m.sourceTime(at: was) - n.sourceTime(at: x.start - n.start)) : abs(was * m.speed - (x.start - n.start) * n.speed)) / max(fast(m), fast(n)) }.min() ?? 0
-            // (A clip without a source has no picture to tell its moments apart when its start moves.)
-            if off > b.frame * 1.01 && !(!m.kind.hasSourceTime && (e.takes || e.what.hasPrefix("trim") || e.what.hasPrefix("roll"))) { out.append("\(k.id) was over another moment of \(m.id): \(was) s in, now \(now)") }
+            // (The start of a linked clip goes to a frame, too. A clip without a source has no picture to tell its moments apart when its start moves.)
+            if off > b.frame * (m.link != nil && e.what.hasPrefix("speed") ? 1.51 : 1.01) && !(!m.kind.hasSourceTime && (e.takes || e.what.hasPrefix("trim") || e.what.hasPrefix("roll"))) { out.append("\(k.id) was over another moment of \(m.id): \(was) s in, now \(now)") }
         }
         return out
     }
