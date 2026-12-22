@@ -56,7 +56,7 @@ enum Transitions3D {
             perspective, shade(), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Room", ["inside": true, "distance": 0]), EffectPreset("Tumble Up", ["way": "up", "distance": 60]), EffectPreset("Far Away", ["distance": 160, "perspective": 40]), EffectPreset("Close", ["distance": 0, "perspective": 80])],
-        shader: space + """
+        length: 0.9, curve: "smooth", shader: space + """
         // The side of the cube that has turned by an angle away from the viewer.
         static Card side(FX fx, P p, float a, float back) {
           bool flat_ = p.way < 2; float h = flat_ ? fx.aspect * 0.5 : 0.5, in_ = p.inside ? -1.0 : 1.0, s = sin(a) * h, c = cos(a) * h; Card k;
@@ -92,7 +92,7 @@ enum Transitions3D {
             perspective, shade(), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Up", ["way": "up"]), EffectPreset("Coin", ["turns": 1, "distance": 90, "shine": 120, "thick": 40]), EffectPreset("Close-up", ["distance": 5, "perspective": 80]), EffectPreset("Flat", ["perspective": 0, "shine": 0, "shade": 30, "thick": 0])],
-        poster: 0.34, shader: space + """
+        poster: 0.34, length: 0.8, curve: "smooth", shader: space + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx); bool flat_ = p.way < 2; float eye = eyeAt(p.perspective), half_ = 1.0 + 2.0 * float(p.turns), open = shutter(fx, p.blur), dir = p.way % 2 == 0 ? 1.0 : -1.0;
           float thick = max(p.thick / fx.size.y, 1e-4) * 0.5; float4 sum = 0.0, back = room(fx, p.backdrop, full);
@@ -125,7 +125,7 @@ enum Transitions3D {
             perspective, shade(70, "Shadow on the doors, and light that grows on the new picture"), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Towards You", ["swing": "towards"]), EffectPreset("Hatch", ["way": "hatch"]), EffectPreset("Deep Hall", ["depth": 130, "perspective": 75])],
-        shader: space + """
+        length: 1, shader: space + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx); bool sides = p.way == 0, away = p.swing == 0; float eye = eyeAt(p.perspective), open = shutter(fx, p.blur), h = sides ? fx.aspect * 0.5 : 0.5;
           // Opening away from the viewer, the doors only leave the frame if the viewer walks past them.
@@ -170,7 +170,7 @@ enum Transitions3D {
             TransitionKit.motionBlur(60),
         ],
         presets: [EffectPreset("Straight", ["angle": 180]), EffectPreset("Tight Corner", ["angle": 225, "radius": 60]), EffectPreset("Tracing Paper", ["through": 70, "radius": 200]), EffectPreset("Black Card", ["paper": "#1B1A20", "through": 0, "angle": 160])],
-        shader: kitCurl + """
+        length: 1, shader: kitCurl + """
         float4 effect(FX fx, P p) {
           float full = filled(fx).x, open = shutter(fx, p.blur); float4 sum = 0.0;
           const int N = 16;
@@ -216,7 +216,7 @@ enum Transitions3D {
             shade(70), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Map", ["folds": 4, "depth": 80]), EffectPreset("Fine Pleats", ["folds": 16, "depth": 80]), EffectPreset("Up", ["way": "up", "folds": 6])],
-        shader: space + """
+        length: 0.9, curve: "smooth", shader: space + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx); bool flat_ = p.way < 2, mirror_ = p.way % 2 == 1; float eye = 1.7, open = shutter(fx, p.blur), n = float(p.folds), wide = flat_ ? fx.aspect : 1.0, high = flat_ ? 1.0 : fx.aspect, w = wide / n;
           float4 sum = 0.0, back = room(fx, p.backdrop, full);
@@ -261,7 +261,7 @@ enum Transitions3D {
             perspective, shade(60, "Shadow on the picture behind, and light on the moving one"), TransitionKit.motionBlur(),
         ],
         presets: [EffectPreset("Drop Down", ["swings": 0]), EffectPreset("Side Door", ["hinge": "left", "swings": 1]), EffectPreset("Swing Away", ["move": "out", "hinge": "top"]), EffectPreset("Loose Sign", ["swings": 5])],
-        shader: space + """
+        length: 1.1, shader: space + """
         // A picture on its hinge, turned towards the viewer by an angle; clear beside it.
         static float4 hung(FX fx, P p, float a, float2 q, float eye, bool next) {
           bool flat_ = p.hinge > 1; float dir = p.hinge % 2 == 0 ? -1.0 : 1.0, h = flat_ ? fx.aspect * 0.5 : 0.5, s = -sin(a) * h, c = cos(a) * h; Card k;
@@ -307,7 +307,7 @@ enum Transitions3D {
         ],
         presets: [EffectPreset("Falls Apart", ["force": 12, "fall": 160, "spin": 80]), EffectPreset("Big Chunks", ["pieces": 18, "spin": 35]), EffectPreset("Corner Hit", ["center": .point(Vec2(18, 22)), "force": 90])],
         passes: [.run("cracks", scale: 0.5), .run("leaving"), .run("coming"), .blur(scale: 0.25, input: 1) { _ in 22 }, .run("effect")],
-        shader: space + """
+        length: 1, shader: space + """
         static float2 struck(FX fx, P p) { return (p.center - 0.5) * float2(fx.aspect, 1.0); }
         // How far the pieces lie around the hit: to the farthest corner.
         static float spread(FX fx, P p) { return length((abs(p.center - 0.5) + 0.5) * float2(fx.aspect, 1.0)) * 1.12; }
@@ -400,7 +400,7 @@ enum Transitions3D {
             TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("From the Middle", ["order": "middle", "way": "up", "side": "#E8E4DC"]), EffectPreset("Small and Random", ["size": 108, "order": "random", "stagger": 300]), EffectPreset("Giant", ["size": 540, "stagger": 60]), EffectPreset("Leap", ["lift": 220, "stagger": 260, "way": "down"])],
-        shader: space + """
+        length: 1, shader: space + """
         // When a box goes: 0 the first, 1 the last.
         static float turnOf(FX fx, P p, float2 id, float2 grid) {
           float2 m = (id + 0.5) / grid;
@@ -456,7 +456,7 @@ enum Transitions3D {
             TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Small Sparkle", ["size": 72, "order": "random", "shine": 130, "stagger": 300]), EffectPreset("From the Middle", ["order": "middle", "axis": "over"]), EffectPreset("Row by Row", ["order": "rows", "size": 120, "stagger": 500]), EffectPreset("Six Big Tiles", ["size": 640, "stagger": 40, "axis": "mixed"])],
-        shader: space + """
+        length: 1, shader: space + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx), grid = max(float2(1.0), round(fx.size / p.size)), size = fx.size / grid, id = clamp(floor(fx.uv * grid), 0.0, grid - 1.0), mid = (id + 0.5) / grid, d = float2(cos(p.angle), sin(p.angle));
           float first = p.order == 0 ? dot((mid - 0.5) * fx.size, d) / dot(abs(d), fx.size - size + 1.0) + 0.5 : (p.order == 1 ? length((mid - 0.5) * fx.size) / length(fx.size * 0.5) : (p.order == 2 ? hash12(id + 7.0) : (id.y + mid.x) / grid.y));

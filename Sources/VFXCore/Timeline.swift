@@ -22,6 +22,13 @@ public struct TransitionWindow: Hashable, Sendable {
         let x = ((t - start) / (end - start)).clamped(0, 1)
         return Easing.named(transition.ease)?(x) ?? x
     }
+
+    /// How far it gets while a camera's shutter is open, which is half a frame: what motion blur has to cover. Nothing at a jump and at
+    /// both ends, where the pictures stand still.
+    public func shutter(at t: Double, frame: Double) -> Double {
+        let now = progress(at: t)
+        return 2 * min(abs(now - progress(at: t - frame / 4)), abs(progress(at: t + frame / 4) - now))
+    }
 }
 
 /// A time things can snap to, and what it is.
@@ -149,6 +156,21 @@ public enum Timeline {
             }
         }
         return out
+    }
+
+    /// A new transition for an end of a clip, as its kind usually is, but never longer than half of a clip it joins: each should still be
+    /// seen on its own. It takes over the place of the one that is there, and the length and curve somebody gave that.
+    public static func newTransition(_ type: String, on k: Clip, atStart: Bool, duration: Double? = nil, params: [String: Prop] = [:], in c: Comp) -> Transition {
+        let most = min(k.duration, neighbor(k, after: !atStart, in: c)?.duration ?? .infinity)
+        func usual(_ type: String) -> Transition { var t = Transition(type: type, params: params); t.duration = min(t.duration, most / 2); return t }
+        var t = usual(type)
+        if let d = duration { t.duration = min(d, most) }
+        guard let old = atStart ? k.transitionIn : k.transitionOut else { return t }
+        let was = usual(old.type)
+        t.align = old.align
+        if abs(old.duration - was.duration) > 1e-6 { t.duration = old.duration }
+        if old.ease != was.ease { t.ease = old.ease }
+        return t
     }
 
     // MARK: Snapping

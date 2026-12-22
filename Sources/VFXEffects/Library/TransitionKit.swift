@@ -16,8 +16,8 @@ enum TransitionKit {
     // Slower at the ends and faster in the middle (k 1 changes nothing), and how fast that is. Goes on smoothly past 0 and 1.
     static float accent(float p, float k) { float q = p < 0.5 ? p : 1.0 - p, v = 0.5 * pow(abs(2.0 * q), k) * sign(q); return p < 0.5 ? v : 1.0 - v; }
     static float accentSpeed(float p, float k) { p = clamp(p, 0.0, 1.0); return k * pow(max(2.0 * min(p, 1.0 - p), 1e-4), k - 1.0); }
-    // How much of the way passes while the shutter is open: half a frame, fastest in the middle, still at both ends.
-    static float shutter(FX fx, float amount) { return amount * 0.75 * hump(fx.progress) / clamp(fx.duration * fx.fps, 5.0, 60.0); }
+    // How much of the way passes while the shutter is open. In short ones that would be most of it, which only makes fog.
+    static float shutter(FX fx, float amount) { return amount * min(fx.shutter, 0.2); }
     // An even pattern, different for neighboring pixels: turns the steps between samples into fine grain.
     static float speck(FX fx) { return fract(dot(floor(fx.pos), float2(0.7548777, 0.5698403))); }
     // Light adds up in linear values. Squares are close enough and cheap; alpha stays multiplied in.

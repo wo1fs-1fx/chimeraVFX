@@ -191,22 +191,22 @@ struct ClipPainter {
 
     private static let violet = Theme.hex(0x7C58C9), violetEdge = Theme.hex(0xC9AEFF)
 
-    /// The block over a cut. A cut whose clips have nothing left to show there gets a warning color.
+    /// The block over a cut.
     func transition(_ w: TransitionWindow, _ r: CGRect, _ look: Look) {
         guard r.width >= 2 else { return }
-        let short = scene.missing(w) > 1e-3, selected = look.contains(.selected)
+        let selected = look.contains(.selected)
         let round = min(3.5, r.width / 2), i: CGFloat = selected ? 1 : 0.5
         let shape = CGPath(roundedRect: r.insetBy(dx: i, dy: i), cornerWidth: round, cornerHeight: round, transform: nil)
         c.setFillColor(ClipPainter.violet.withAlphaComponent(look.contains(.hovered) || selected ? 0.92 : 0.8).cgColor)
         c.addPath(shape)
         c.fillPath()
-        c.setStrokeColor((selected ? ClipPainter.brightest : (short ? Theme.warn : ClipPainter.violetEdge.withAlphaComponent(0.65))).cgColor)
+        c.setStrokeColor((selected ? ClipPainter.brightest : ClipPainter.violetEdge.withAlphaComponent(0.65)).cgColor)
         c.setLineWidth(selected ? 2 : 1)
         c.addPath(shape)
         c.strokePath()
         guard r.width >= 14 else { return }
         let def = EffectRegistry.shared[w.transition.type]
-        let sign = Ink.symbol(short ? "exclamationmark.triangle.fill" : "circle.lefthalf.filled", 9, short ? Theme.warn : ClipPainter.brightest)
+        let sign = Ink.symbol("circle.lefthalf.filled", 9, ClipPainter.brightest)
         let name = Ink.line(def?.name ?? w.transition.type, Theme.font(9.5, 600), ClipPainter.brightest)
         let whole = 13 + name.width
         guard r.width >= whole + 14 else { Ink.draw(sign, around: CGPoint(x: r.midX, y: r.midY), in: c); return }

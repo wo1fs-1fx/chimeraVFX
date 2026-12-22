@@ -74,7 +74,6 @@ final class CardPainter: @unchecked Sendable {
     static let width = 352, height = 198
     /// Where the scene and moving effects are when they stand still.
     private static let moment = 1.0
-    private static let ease = CubicEase(1.0 / 3, 0, 2.0 / 3, 1)
 
     /// Hands our own pictures to the engine as if they were files, and real files too.
     private final class Easel: MediaSource {
@@ -179,9 +178,9 @@ final class CardPainter: @unchecked Sendable {
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
             var progress: Double?
             if def.kind == .transition {
-                // One picture, the change, the other picture, and again.
-                let run = 0.9, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2)
-                progress = CardPainter.ease(((u - rest * 0.6) / run).clamped(0, 1))
+                // One picture, the change as fast as it usually is, the other picture, and again.
+                let run = def.length, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2), x = ((u - rest * 0.6) / run).clamped(0, 1)
+                progress = Easing.named(def.curve)?(x) ?? x
             }
             // Light that jumps is only seen next to light that doesn't.
             if def.stage == .flickering { return try scene.halves(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster + t) }
