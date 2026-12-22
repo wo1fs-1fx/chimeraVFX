@@ -64,6 +64,10 @@ struct LibraryRoot: View {
                 Line()
                 if model.importing + model.conversions.count > 0 { WorkNote(state: state) }
                 if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
+                if !state.commands.isEmpty {
+                    VStack(spacing: 0) { ForEach(state.commands) { CommandRow(state: state, command: $0) } }.padding(5)
+                    Line()
+                }
                 ZStack {
                     CardGridHost(state: state)
                     if state.shelves.isEmpty { NothingHere(state: state) }
@@ -75,6 +79,29 @@ struct LibraryRoot: View {
         .background(Theme.panel.ui)
         .overlay { if let d = state.dropping { DropGlow(text: d) } }
         .tint(Theme.accent.ui)
+    }
+}
+
+/// What was looked for is in the menus: there is no effect for slow motion, but a command. A click does it.
+private struct CommandRow: View {
+    let state: LibraryState
+    let command: CommandList.Entry
+    @State private var over = false
+
+    var body: some View {
+        Button { state.run(command) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: command.symbol).font(.system(size: 11)).foregroundStyle((over ? Theme.text : Theme.text2).ui).frame(width: 16)
+                Text(command.title).font(Theme.font(12, 560).ui).foregroundStyle(Theme.text.ui).lineLimit(1).layoutPriority(1)
+                Text(command.detail).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(command.keys.joined()).font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).fixedSize()
+            }
+            .padding(.horizontal, 7).frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.hover : .clear).ui))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }.help("This is a command, not something in the library. A click does it")
     }
 }
 
@@ -174,9 +201,9 @@ private struct NothingHere: View {
             let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
             VStack(spacing: 0) {
                 EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
-                          text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+                          text: others.isEmpty ? (state.commands.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "But the menus have something: see above.") : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
                     .fixedSize(horizontal: false, vertical: true)
-                if state.tab == .effects || state.tab == .transitions {
+                if state.commands.isEmpty, state.tab == .effects || state.tab == .transitions {
                     TextButton("Ask an Agent to Make It", symbol: "sparkles") { state.askForIt() }
                         .help("Copies a request for your AI agent. What it writes shows up here")
                 }

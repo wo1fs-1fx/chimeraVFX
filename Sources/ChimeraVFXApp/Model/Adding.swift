@@ -546,6 +546,8 @@ extension AppModel {
         }
         player.refresh()
         guard let r else { return }
+        // What was offered for the shape before is out of place now.
+        if toast?.busy == false { endToast() }
         let ids = r.cut.isEmpty ? r.barred : r.cut, clips = ids.count == 1 ? "One clip" : "\(ids.count) clips"
         func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button {
             .init(title: name) { [weak self] in

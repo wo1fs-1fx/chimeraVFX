@@ -23,7 +23,7 @@ enum CommandWords {
         Recent Exports: render queue
         Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
         Copy Picture: frame still snapshot screenshot image photo
-        Project Format: settings resolution aspect ratio frame rate fps canvas size properties composition sequence dimensions vertical square background length duration
+        Project Format: settings resolution vertical aspect ratio 9:16 16:9 frame rate fps canvas size properties composition sequence dimensions square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version
         Show Project in Finder: reveal folder file
@@ -44,7 +44,7 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: slow fast up down slower faster retime motion timelapse
+        Speed: slow motion fast up down slower faster retime timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
         Center in Frame: align middle position

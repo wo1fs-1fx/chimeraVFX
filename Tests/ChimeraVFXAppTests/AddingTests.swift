@@ -120,7 +120,7 @@ struct AddingTests {
         func fits(_ id: ID) -> FitMode? { m.comp.clip(id)?.fit }
         func isInside(_ id: ID) -> Bool {
             guard let k = m.comp.clip(id), let at = Stage.placement(k, Evaluator(project: m.project!, comp: m.comp), time: k.showing), let corners = at.corners else { return false }
-            let half = m.comp.size / 2
+            let half = m.comp.size * 0.5
             return corners.allSatisfy { abs($0.x) <= half.x && abs($0.y) <= half.y }
         }
         let shown = m.comp.clips.filter { $0.kind == .text }.map(\.id) + ["small"]

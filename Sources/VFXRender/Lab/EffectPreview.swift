@@ -165,7 +165,7 @@ public final class EffectPreview: @unchecked Sendable {
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: a, second: b, moment: m, covers: true, source: nil, earlier: nil)
                 } else {
-                    let edge = self.small ? h / 5 : 0, slim = on == .upright ? h * 9 / 16 : w
+                    let slim = on == .upright ? h * 9 / 16 : w, edge = self.small && slim == w ? h / 5 : 0
                     let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / 10).clamped(0, 1), duration: 10, zero: 0)
                     /// The clip, with clear room around it when it is smaller than the frame.
                     func input(_ t: Double) throws -> Picture {
@@ -176,13 +176,12 @@ public final class EffectPreview: @unchecked Sendable {
                     let now = try input(t)
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: now, moment: m, covers: ![.cutout, .edge, .dark, .title, .upright].contains(on) && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
-                    result = ctx.withMargin(result, edge)
+                    result = slim < w ? self.framed(ctx, result, w, h) : ctx.withMargin(result, edge)
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
             } else {
-                result = try self.base(ctx, on == .upright ? h * 9 / 16 : w, h, t, on: on)
+                result = on == .upright ? self.framed(ctx, try self.base(ctx, h * 9 / 16, h, t, on: on), w, h) : try self.base(ctx, w, h, t, on: on)
             }
-            if on == .upright { result = self.framed(ctx, result, w, h) }
             if result.margin > 0, !self.small { result = ctx.withMargin(result, 0) }
             if near > 1 { result = self.part(ctx, of: result, target.width, target.height, around: self.frame == nil ? Vec2(0.635, 0.53) : self.head) }
             // Shadows and outlines are easiest to see on something light; where a picture is clear otherwise, squares show it.

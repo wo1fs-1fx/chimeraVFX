@@ -226,10 +226,10 @@ final class CommandList {
         hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
     }
 
-    /// The menus as they are right now, for the search in the library. (What the Insert menu has, the library has, too.)
-    struct Menus { fileprivate let entries: [Entry], texts: [Matcher.Text] }
+    /// What the menus can do to a video right now, for the search in the library. (What the Insert menu has, the library has, too.)
+    struct Menus { let entries: [Entry], texts: [Matcher.Text] }
     func menus() -> Menus {
-        let all = commands().filter { !$0.aside && !$0.detail.hasPrefix("Insert") }
+        let all = commands().filter { e in !e.aside && ["Clip", "Animate", "Mark", "On the Picture", "Keyframes"].contains { e.detail.hasPrefix($0) } || ["Project Format", "Blade Tool"].contains(e.title) }
         return Menus(entries: all, texts: all.map(\.text))
     }
 
@@ -237,7 +237,7 @@ final class CommandList {
     static func called(_ q: String, in menus: Menus) -> [Entry] {
         let all = Matcher.words(q), thing = all.filter { !Matcher.filler.contains($0.typed) }, words = thing.isEmpty ? all : thing
         let found = menus.texts.indices.compactMap { i in Matcher.score(words, menus.texts[i]).map { (score: $0 + Double(menus.texts[i].title.count) * Matcher.length - (menus.entries[i].place ?? 0), i: i) } }
-        return found.filter { $0.score > 74 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
+        return found.filter { $0.score > 86 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
     }
 
     private func ranked(_ words: [Matcher.Word], _ whole: [UInt8]) -> [(score: Double, i: Int)] {

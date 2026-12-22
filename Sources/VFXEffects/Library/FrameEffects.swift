@@ -388,7 +388,7 @@ enum FrameEffects {
         about: "Fills the empty bars around a clip of another shape with a large, soft copy of it: for phone videos in a wide video, and for wide ones in an upright one.",
         tags: ["blurred background", "blur bars", "remove black bars", "black bars", "blurred sides", "vertical video", "upright", "phone", "portrait", "landscape", "pillarbox", "letterbox", "aspect ratio", "canvas", "backdrop", "blanking fill"],
         params: [
-            .px("blur", "Blur", 70, 0...800, "How soft the copy is", slider: 0...200),
+            .px("blur", "Blur", 100, 0...800, "How soft the copy is", slider: 0...250),
             .percent("light", "Brightness", 65, 0...300, "A darker copy lets the clip stand out", slider: 0...130),
             .percent("color", "Saturation", 110, 0...400, "How colorful the copy is; 0 is gray", slider: 0...200),
             .percent("zoom", "Size", 115, 100...2000, "How large the copy is; at 100 it just fills the frame", slider: 100...300),

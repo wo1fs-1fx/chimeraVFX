@@ -97,7 +97,7 @@ private struct QueryInput: NSViewRepresentable {
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):
-                if let l = state.lead { state.use(l) } else if let best = state.hits.max(by: { $0.value < $1.value }), best.value > 0 { state.model.panels.library = best.key }
+                if let l = state.lead { state.use(l) } else if let best = state.hits.max(by: { $0.value < $1.value }), best.value > 0 { state.model.panels.library = best.key } else if let c = state.commands.first { state.run(c) }
             case #selector(NSResponder.cancelOperation(_:)): if state.query.isEmpty { c.window?.makeFirstResponder(nil) } else { state.query = "" }
             default: return false
             }
