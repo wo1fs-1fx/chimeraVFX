@@ -356,10 +356,6 @@ public struct TitleUse: Sendable {
     }
 }
 
-private extension Comp {
-    func isLocked(_ k: Clip) -> Bool { k.locked || lane(k.lane).locked }
-}
-
 /// The parts that a part hangs on and shows through; an empty name for clips that aren't of the title.
 private struct Ties: Equatable {
     var parent: String?, matte: String?

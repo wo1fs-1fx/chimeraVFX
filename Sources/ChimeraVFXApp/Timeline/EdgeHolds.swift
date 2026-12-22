@@ -137,7 +137,7 @@ final class RollHold: Hold {
 @MainActor
 final class SlideHold: Hold {
     private let id: ID, ids: Set<ID>
-    private var first = 0.0, last = 0.0, stays = false
+    private var first = 0.0, last = 0.0, held = false
     private var snapper = Snapper([])
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID, _ ids: Set<ID>) { self.id = id; self.ids = ids; super.init(pane, from) }
     override var scrolls: Ways { .across }
@@ -145,12 +145,11 @@ final class SlideHold: Hold {
 
     override func begin() {
         super.begin()
-        let list = base.clips.filter { ids.contains($0.id) }, l = base.clip(id)?.lane, e = base.frame * 0.51
+        let list = base.clips.filter { ids.contains($0.id) }, beside = Timeline.beside(ids, in: base)
         first = list.map(\.start).min() ?? 0
         last = list.map(\.end).max() ?? 0
+        held = beside.contains(where: base.isLocked)
         // The two that give way are nothing to line up with.
-        let beside = base.clips.filter { $0.lane == l && (abs($0.end - first) < e || abs($0.start - last) < e) }
-        stays = beside.contains { Timeline.isLocked($0, in: base) }
         snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: ids.union(beside.map(\.id))))
         scene.frozen = true
         NSCursor.closedHand.set()
@@ -168,7 +167,7 @@ final class SlideHold: Hold {
         // The picture it is cut to now.
         model.player.peek(max(0, first + went - base.frame))
         var parts = [TagLayer.Part(text: "Slide", color: Theme.accentBright, small: true), .init(text: base.change(went))]
-        if stopped { parts.append(.init(text: stays ? "The clip beside it is locked" : "No more source beside it", color: Theme.bad, small: true)) }
+        if stopped { parts.append(.init(text: held ? "The clip beside it is locked" : "No more source beside it", color: Theme.bad, small: true)) }
         tag(parts, p)
     }
 
@@ -188,7 +187,7 @@ final class SlipHold: Hold {
         guard let k = base.clip(id) else { return }
         all = base.clips.filter { ($0.id == id || ($0.link != nil && $0.link == k.link && !pane.lanes.isLocked($0))) && $0.kind.hasSourceTime && ($0.props["timeRemap"]?.keys.isEmpty ?? true) }
         NSCursor.closedHand.set()
-        if all.isEmpty { model.say(k.kind.hasSourceTime ? "This clip's time is keyframed: move its time remap keyframes instead." : "Only video, sound and compositions can be slipped.") }
+        if all.isEmpty { model.say(k.kind.hasSourceTime ? "This clip’s time is keyframed: move its time remap keyframes instead." : "Only video, sound and compositions can be slipped.") }
     }
 
     override func move(_ p: Pointer) {

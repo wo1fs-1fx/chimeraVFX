@@ -92,7 +92,7 @@ final class CommandList {
                        "Unnest Clips": (model?.clips.contains { $0.kind == .comp } ?? false) ? "It plays at another speed" : "Select a nested clip first", "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Line Up": "Select several clips that show now", "Equal Gaps Across": "Select three clips or more that show now", "Equal Gaps Down": "Select three clips or more that show now", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
                        "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first",
-                       "Find Beats": "No sound on the timeline yet", "Fit Cuts to Beats": "Put some clips on the main lane and music below them first", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Move Edge to Playhead": "Click the edge of a clip first",
+                       "Find Beats": "No sound on the timeline yet", "Fit Cuts to Beats": "Put some clips on the main lane and music below them first", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Trim Edge to Playhead": "Click the edge of a clip first",
                        "Remove All Markers": "There are no markers", "Next Marker": "There are no markers", "Previous Marker": "There are no markers", "Remove All Beats": "There are no beats",
                        "Clear Range": "There is no range", "Delete Range": "There is no range", "Stagger": "Select several clips first", "Turn Along Its Path": none ? "Select a clip first" : "This clip doesn’t move yet", "Select Everything After Playhead": "Nothing comes after the playhead",
                        "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet", "Save Captions…": "There are no captions yet"]
@@ -511,11 +511,12 @@ struct CommandPalette: View {
             .padding(.horizontal, 17).frame(height: 52)
             Line()
             if let note = CommandWords.missing(palette.query) {
-                SearchNote(text: note).padding(.horizontal, 19)
+                SearchNote(text: note, gap: 13).padding(.horizontal, 18).onAppear { if palette.hits.isEmpty { Aloud.say(note.typeset) } }
                 if !palette.hits.isEmpty { Line() }
             } else if palette.hits.isEmpty {
                 Text("Nothing is called “\(palette.query)”.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 20)
                     .frame(maxWidth: .infinity).frame(height: 84)
+                    .onAppear { Aloud.say("Nothing is called “\(palette.query)”.") }
             }
             if !palette.hits.isEmpty { PaletteList(palette: palette) }
         }

@@ -64,6 +64,24 @@ struct ClipEditTests {
         #expect(m.comp.clips.count == 5 && m.done.isEmpty && m.project?.counter == 100)
     }
 
+    /// Layers start or end where the playhead is, each lane with its order and what is linked with its sound. The magnetic lane has its own.
+    @Test func toThePlayhead() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 10), .plain("b", 1, 3, .shape, lane: 1), .plain("c", 4, 6, .shape, lane: 1), .plain("d", 2, 6, .video, lane: 2) { $0.link = "l" }, .plain("e", 1.5, 6, .audio, lane: -1) { $0.link = "l" }]
+        }
+        func starts() -> [Double] { ["b", "c", "d", "e"].map { m.comp.clip($0)?.start ?? -1 } }
+        m.player.seek(5)
+        m.select(["a", "b", "c", "d", "e"])
+        m.moveToPlayhead(atStart: true)
+        #expect(starts() == [5, 8, 5, 4.5] && m.comp.clip("a")?.start == 0 && m.done.count == 1)
+        m.undo()
+        m.moveToPlayhead(atStart: false)
+        #expect(starts() == [0, 3, 1, 0.5] && m.comp.clips.map(\.lane) == [0, 1, 1, 2, -1])
+        m.select("a")
+        m.moveToPlayhead(atStart: true)
+        #expect(m.done.count == 1)
+    }
+
     @Test func stills() throws {
         let m = try film(fps: 29.97)
         m.player.seek(6)
@@ -141,26 +159,26 @@ struct ClipEditTests {
         m.select("b")
         m.edge = ClipEdge("b", atStart: false)
         m.player.seek(7)
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.comp.clip("b")!.duration == 3 && m.comp.clip("c")!.start == 7 && m.player.time == 7)
         // Again: it is there already.
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.done.count == 1)
         m.player.seek(8.5)
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.comp.clip("b")!.duration == 4.5 && m.comp.clip("c")!.start == 8.5)
         m.undo(); m.undo()
         #expect(m.comp == was)
         // Its start: what is before the playhead goes, and that stays on its picture.
         m.edge = ClipEdge("b", atStart: true)
         m.player.seek(5)
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.comp.clip("b")!.start == 4 && m.comp.clip("b")!.duration == 3 && m.player.time == 4)
         m.undo()
         // A cut is rolled, to the skimmer while there is one.
         m.edge = ClipEdge("c", atStart: true, rolls: true)
         m.timeline.skim = 7
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.comp.clip("b")!.end == 7 && m.comp.clip("c")!.start == 7 && m.comp.duration == was.duration)
         m.undo()
         m.timeline.skim = nil
@@ -168,14 +186,24 @@ struct ClipEditTests {
         m.edit("Shorter File") { $0.media[0].duration = 25 }
         m.edge = ClipEdge("b", atStart: false)
         m.player.seek(10)
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.comp.clip("b")!.end == 9 && m.toast?.text == "There are no more frames on that side.")
         m.undo(); m.undo()
         // From somewhere else on the timeline it would leave a single frame of the clip.
         m.edge = ClipEdge("b", atStart: false)
         m.player.seek(1)
-        m.moveEdgeToPlayhead()
+        m.trimEdgeToPlayhead()
         #expect(m.comp == was && m.toast?.text == "The playhead is before the start of this clip.")
+    }
+
+    /// Slipped by keys, a picture goes without its sound when that is locked.
+    @Test func lockedSoundIsNotSlipped() throws {
+        let m = try film { p in for i in p.mainComp.clips.indices where p.mainComp.clips[i].id == "s" { p.mainComp.clips[i].locked = true } }
+        let sound = m.comp.clip("s")
+        m.select("b")
+        m.timeline.tool = .slip
+        m.nudge(5)
+        #expect(m.comp.clip("b")!.sourceIn != 20 && m.comp.clip("s") == sound)
     }
 
     @Test func gapsAndRanges() throws {

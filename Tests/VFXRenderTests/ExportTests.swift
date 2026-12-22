@@ -487,9 +487,9 @@ import VideoToolbox
     @Test func lostFramesAreDrawnAgain() async throws {
         final class Shaky: FrameMaker {
             var loses: [Int] = [], drawn = 0
-            override func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
+            override func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (LostFrame?) -> Void) throws {
                 drawn += 1
-                let i = loses.firstIndex(of: n), error = i.map { _ in LostFrame.reason(NSError(domain: MTLCommandBufferErrorDomain, code: 3), "frame \(n + 1)") }
+                let i = loses.firstIndex(of: n), error = i.map { _ in LostFrame(NSError(domain: MTLCommandBufferErrorDomain, code: 3), "frame \(n + 1)") }
                 if let i { loses.remove(at: i) }
                 try super.draw(n, use) { done(error ?? $0) }
             }

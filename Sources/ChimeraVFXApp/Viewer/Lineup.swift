@@ -76,11 +76,11 @@ struct LineupRow: View {
     let columns: Columns
 
     var body: some View {
-        let n = desk.model.arrangeable.count
+        let n = desk.model.arrangeable.count, air: CGFloat = columns.wide < 178 ? 4 : 9, size = min(20, ((columns.wide - 2 * air) / 8).rounded(.down))
         Row("Line Up", columns, help: "The selected clips on the picture, by what can be seen of them") {
             HStack(spacing: 0) {
                 ForEach(Lineup.allCases, id: \.self) { w in
-                    IconButton(w.symbol, w.name, size: 20, glyph: 11) { desk.model.lineUp(w) }.disabled(n < w.least).padding(.leading, w.begins ? 9 : 0)
+                    IconButton(w.symbol, w.name, size: size, glyph: 11) { desk.model.lineUp(w) }.disabled(n < w.least).padding(.leading, w.begins ? air : 0)
                 }
             }
         }

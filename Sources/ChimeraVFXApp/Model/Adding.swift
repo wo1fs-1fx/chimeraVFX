@@ -147,7 +147,7 @@ extension AppModel {
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
-        let list = changeable(aimed.filter { m.kinds.contains($0.kind) }, hint: aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn't work on this kind of clip.")
+        let list = changeable(aimed.filter { m.kinds.contains($0.kind) }, hint: aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn’t work on this kind of clip.")
         guard !list.isEmpty else { return }
         let e = evaluator, now = player.time
         editComp("\(m.name) Motion") { c in
@@ -292,7 +292,7 @@ extension AppModel {
             if splits, comp.magnetic, !comp.lane(0).locked, let t = clips.filter({ $0.lane == 0 }).map(\.start).min() { Timeline.part(0, at: t, comp: compID, in: &p) }
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
-        if loops { say("A composition can't play inside itself.") }
+        if loops { say("A composition can’t play inside itself.") }
         // (Of a title its words lead: the inspector shows them to be typed. Its lowest clip is often a line or a box.)
         if !made.isEmpty { select(Set(made), lead: linked ? made.first { comp.clip($0)?.kind == .text } : nil) }
     }
@@ -511,7 +511,7 @@ extension AppModel {
                 }
             }
         }
-        if made.isEmpty { say("These keyframes don't fit this clip.") } else { keys = made }
+        if made.isEmpty { say("These keyframes don’t fit this clip.") } else { keys = made }
     }
 
     /// Whether what was copied are keyframes of one property that this one can have too: numbers for numbers, places for places.

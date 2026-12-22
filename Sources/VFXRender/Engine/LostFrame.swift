@@ -2,24 +2,44 @@ import Foundation
 @preconcurrency import Metal
 import VFXCore
 
-/// Another program brought the graphics processor to a halt. It starts anew then, and what it was doing for everybody else is thrown away.
-/// Nothing is wrong with such a frame: drawn again it comes out right.
+/// The graphics processor gave up on what it was drawing. Mostly another program brought it to a halt: it starts anew then, and what it was doing
+/// for everybody else is thrown away. Nothing is wrong with such a frame, and drawn again it comes out right. The processor doesn't always
+/// know who it was, so a frame that gets the blame is tried again, too.
 struct LostFrame: Error {
-    /// What an error of the graphics processor means.
-    static func reason(_ e: Error, _ what: String = "this frame") -> Error {
-        e.isElsewhere ? LostFrame() : CommandError("The graphics processor gave up on \(what): \(e.localizedDescription)")
-    }
+    let why: Error, what: String
+    init(_ why: Error, _ what: String = "this frame") { self.why = why; self.what = what }
 
-    /// Does `work` again if a frame was lost in it, twice at most.
-    static func again<R>(_ work: () throws -> R) throws -> R {
-        for _ in 0..<3 {
-            do { return try work() } catch is LostFrame { Thread.sleep(forTimeInterval: 0.1) }
+    /// Another program did it, as far as is known. (The code is the same as for faults of our own.)
+    var isElsewhere: Bool { why.localizedDescription.contains("InnocentVictim") }
+
+    /// It has been tried often enough.
+    struct GaveUp: LocalizedError, CustomStringConvertible {
+        let last: LostFrame
+        var errorDescription: String? { description }
+        var description: String {
+            last.isElsewhere ? "Another program keeps stopping the graphics processor. Close the ones that use it a lot, then try again."
+                : "The graphics processor gave up on \(last.what): \(last.why.localizedDescription)"
         }
-        throw CommandError("Another program keeps stopping the graphics processor. Close the ones that use it a lot, then try again.")
     }
-}
 
-extension Error {
-    /// Another program did it. (The code is the same as for faults of our own.)
-    var isElsewhere: Bool { localizedDescription.contains("InnocentVictim") }
+    /// How long and how often something is tried again.
+    struct Patience {
+        private var pause: Double, tries = 0
+        init(_ pause: Double = 0.1) { self.pause = pause }
+
+        /// Waits before the next try, longer every time. Throws when there have been enough: a frame that is to blame brings everything on the
+        /// screen to a halt each time.
+        mutating func wait(_ l: LostFrame) throws {
+            tries += 1
+            guard tries < (l.isElsewhere ? 6 : 3) else { throw GaveUp(last: l) }
+            Thread.sleep(forTimeInterval: pause)
+            pause *= 2
+        }
+    }
+
+    /// Does `work` again when a frame was lost in it.
+    static func again<R>(_ pause: Double = 0.1, _ work: () throws -> R) throws -> R {
+        var patience = Patience(pause)
+        while true { do { return try work() } catch let l as LostFrame { try patience.wait(l) } }
+    }
 }

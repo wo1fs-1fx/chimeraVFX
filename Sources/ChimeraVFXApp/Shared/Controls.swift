@@ -273,10 +273,12 @@ struct EmptyNote: View {
 /// Something to know about what was looked for, over what was found.
 struct SearchNote: View {
     let text: String
+    /// Between symbol and text, so that they stand over those of the rows below.
+    var gap: CGFloat = 8
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "info.circle").accessibilityHidden(true).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent.ui)
-            Text(text).font(Theme.font(11.5, 480).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline, spacing: gap) {
+            Image(systemName: "info.circle").accessibilityHidden(true).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent.ui).frame(width: 14)
+            Text(text.typeset).font(Theme.font(11.5, 480).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 9)
