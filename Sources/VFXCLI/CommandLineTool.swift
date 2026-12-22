@@ -67,6 +67,7 @@ final class CommandLineTool: @unchecked Sendable {
       chimeravfx help <command>                     what it takes, with an example
       chimeravfx guide [topic]                      how to make good videos with it
       chimeravfx apply edit.json [project]          a list of commands as one step (- reads standard input)
+      chimeravfx '{"op": …}'                        a command as JSON, or a list of them
       chimeravfx mcp [--tools basic|full|all]       MCP server on standard input and output, for AI agents
       chimeravfx serve                              the local web API, without the app
 
@@ -96,6 +97,8 @@ final class CommandLineTool: @unchecked Sendable {
         case "apply": return apply(rest)
         default: break
         }
+        // '{"op": "add_text", …}' as it goes to MCP and HTTP.
+        if first.hasPrefix("{") || first.hasPrefix("[") { return edit(Data(first.utf8), project: rest.first, "The command") }
         if first.hasPrefix("-") { return fail("There is no option “\(first)”. chimeravfx --help shows all.") }
         do {
             let ids = Set(ProjectStore().list().flatMap { [$0.id, $0.name] })
@@ -174,15 +177,20 @@ final class CommandLineTool: @unchecked Sendable {
         guard let path = rest.first else { return fail("Say which file: chimeravfx apply edit.json [project], or - for standard input.") }
         let full = (path as NSString).expandingTildeInPath
         guard let d = path == "-" ? FileHandle.standardInput.readDataToEndOfFile() : FileManager.default.contents(atPath: full.hasPrefix("/") ? full : folder + "/" + full) else { return fail("There is no file “\(path)”.") }
+        return edit(d, project: rest.dropFirst().first, "“\(path)”")
+    }
+
+    /// Commands as JSON: one, a list, or {"project", "ops"}.
+    private func edit(_ d: Data, project word: String?, _ what: String) -> Int32 {
         do {
             var j = try Reference.commands(d)
-            let project = rest.dropFirst().first.map { $0.hasPrefix("project=") ? String($0.dropFirst(8)) : $0 } ?? environment["CHIMERAVFX_PROJECT"].flatMap { $0.isEmpty ? nil : $0 }
+            let project = word.map { $0.hasPrefix("project=") ? String($0.dropFirst(8)) : $0 } ?? environment["CHIMERAVFX_PROJECT"].flatMap { $0.isEmpty ? nil : $0 }
             if case .array(let list) = j { j = ["op": "batch", "ops": .array(list)] }
-            guard var o = j.object else { return fail("The file has no commands in it.") }
+            guard var o = j.object else { return fail("\(what) has no commands in it.") }
             if let project, o["project"] == nil { o["project"] = .string(project) }
             o = Reference.absolute(o, from: folder)
             return show(send(.object(o)), "apply")
-        } catch { return fail("“\(path)” can't be read: \(error)") }
+        } catch { return fail("\(what) can't be read: \(error)") }
     }
 
     private func mcp(_ rest: [String]) -> Int32 {
