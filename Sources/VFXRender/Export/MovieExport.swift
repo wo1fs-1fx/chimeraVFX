@@ -42,12 +42,13 @@ enum MovieExport {
                 for n in 0..<plan.frames {
                     let far = Double(n) / Double(plan.frames) * 0.97
                     try tick(far)
-                    try writer.waitForRoom { try tick(far) }
-                    let shot = try writer.shot(n)
+                    let shot = try writer.shot(n) { try tick(far) }
                     try frames.draw(n, { try converter.convert($0, into: shot.buffer, $1) }) { writer.put(shot, $0) }
                 }
             }
             try writer.finish { try tick(plan.frames > 0 ? 0.98 : writer.heard) }
+            // Files for sharing start to play while they load. Those for editing are large, and nobody streams them.
+            if [.h264, .hevc, .m4a].contains(plan.format) { try FastStart.run(url) { try tick(0.98) } }
         } catch {
             writer.cancel()
             throw error
@@ -78,7 +79,9 @@ enum MovieExport {
             s[AVVideoCodecKey] = hevc ? AVVideoCodecType.hevc : .h264
             var c: [String: Any] = [
                 AVVideoAverageBitRateKey: p.bitRate,
-                AVVideoExpectedSourceFrameRateKey: p.rate.value,
+                // Only a hint. With a quarter of the real rate the encoder spends more on the first frame, which it otherwise makes
+                // worse than the rest (41 dB instead of 61, plain colors off by 3). The file gets no larger.
+                AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / 4).rounded()),
                 AVVideoMaxKeyFrameIntervalKey: max(1, Int((2 * p.rate.value).rounded())),
                 AVVideoMaxKeyFrameIntervalDurationKey: 2,
             ]
@@ -117,8 +120,8 @@ final class MovieWriter: @unchecked Sendable {
     /// A frame on its way from the GPU to the encoder.
     struct Shot: @unchecked Sendable { let n: Int; let buffer: CVPixelBuffer }
 
-    /// Frames on the GPU or waiting for the encoder. More only costs memory.
-    private static let most = 6
+    /// Pictures there are at a time: on the GPU, waiting, or inside the encoder, which takes as many as it can get and would fill the memory with them.
+    private var most: Int
     /// Samples mixed at a time.
     private static let block = 12_000
 
@@ -134,13 +137,13 @@ final class MovieWriter: @unchecked Sendable {
     // Shared between the threads, behind the gate.
     private let gate = Gate()
     private var ready: [Int: Shot] = [:]
-    private var made = 0, taken = 0, mixed = 0, busy = 0
+    private var taken = 0, mixed = 0, busy = 0
 
     init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, title: String, mix: @escaping (Int, Int) -> [Float]) throws {
         self.plan = plan
         self.mix = mix
+        most = min(16, max(6, 400_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
         writer = try AVAssetWriter(outputURL: url, fileType: type)
-        writer.shouldOptimizeForNetworkUse = true
         // Fine enough for whole frames and whole samples alike.
         let scale = MovieWriter.common(plan.rate.num, Int(Mixer.rate))
         if type != .wav { writer.movieTimeScale = CMTimeScale(scale <= 1_000_000 ? scale : 90_000) }
@@ -191,17 +194,24 @@ final class MovieWriter: @unchecked Sendable {
 
     // MARK: The drawing side
 
-    /// An empty picture for a frame.
-    func shot(_ n: Int) throws -> Shot {
-        var b: CVPixelBuffer?
-        guard let pool = adaptor?.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &b) == kCVReturnSuccess, let b else { throw writer.error ?? CommandError("The export ran out of video memory.") }
-        CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
-        gate.change { made += 1 }
-        return Shot(n: n, buffer: b)
+    /// An empty picture for a frame, as soon as one is free. `tick` is called while waiting and can throw to stop.
+    func shot(_ n: Int, _ tick: () throws -> Void) throws -> Shot {
+        var b: CVPixelBuffer?, waits = 0
+        while true {
+            guard let pool = adaptor?.pixelBufferPool else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
+            if r == kCVReturnSuccess, let b {
+                CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
+                return Shot(n: n, buffer: b)
+            }
+            guard r == kCVReturnWouldExceedAllocationThreshold else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            usleep(1000)
+            waits += 1
+            if waits % 100 == 0 { try check(tick) }
+            // An encoder that wants to see more frames before it lets go of the first gets them.
+            if waits % 2000 == 0 { most += 2 }
+        }
     }
-
-    /// Returns when another frame can be drawn. `tick` is called while waiting and can throw to stop.
-    func waitForRoom(_ tick: () throws -> Void) throws { try wait(tick) { made - taken < MovieWriter.most } }
 
     /// Hands over a finished frame, or what went wrong with it.
     func put(_ s: Shot, _ error: Error?) {
@@ -209,11 +219,10 @@ final class MovieWriter: @unchecked Sendable {
         gate.change { ready[s.n] = s }
     }
 
-    private func wait(_ tick: () throws -> Void, until done: () -> Bool) throws {
-        try gate.wait({
-            if writer.status == .failed { throw writer.error ?? CommandError("The encoder gave up.") }
-            try tick()
-        }) { done() ? () : nil }
+    private func check(_ tick: () throws -> Void) throws {
+        try gate.check()
+        if writer.status == .failed { throw writer.error ?? CommandError("The encoder gave up.") }
+        try tick()
     }
 
     // MARK: The writing side
@@ -269,7 +278,7 @@ final class MovieWriter: @unchecked Sendable {
 
     /// Waits for the last frames and closes the file.
     func finish(_ tick: () throws -> Void) throws {
-        try wait(tick) { busy == 0 }
+        try gate.wait({ try check(tick) }) { busy == 0 ? () : nil }
         writer.endSession(atSourceTime: plan.frames > 0 ? CMTime(value: Int64(plan.frames * plan.rate.den), timescale: CMTimeScale(plan.rate.num)) : CMTime(value: Int64(plan.samples), timescale: CMTimeScale(Mixer.rate)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }

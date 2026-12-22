@@ -22,7 +22,8 @@ extension StylizeEffects {
         ],
         passes: [.blur { $0["size"] }, .blur(scale: 0.5, input: -1) { $0["size"] * 4 + 3 }, .blur(scale: 0.25, input: -1) { $0["size"] * 14 + 12 }, .run("effect")],
         shader: PaintKit.relief + """
-        static float high(FX fx, int i, float2 at) { float4 c = fx.pass(i, at / fx.size); return luma(c.rgb) + 0.5 * (1.0 - c.a); }
+        // Bright is high. Cutouts and titles stand out from what is behind them.
+        static float high(FX fx, int i, float2 at) { float4 c = fx.pass(i, at / fx.size); return luma(c.rgb) + 0.6 * c.a; }
         // The slope of one of the blurred pictures, as strong for a wide blur as for a fine one.
         static float2 slope(FX fx, int i, float reach) {
           float e = max(reach, 0.75); float2 x = float2(e, 0.0);
@@ -41,9 +42,11 @@ extension StylizeEffects {
             float s = dot(n.xy, float2(cos(p.light), sin(p.light))), window = smoothstep(0.10, 0.42, s) * smoothstep(0.95, 0.60, s), m = 0.55 + 0.75 * s + 0.16 * p.shine * sin(s * 11.0 + n.y * 3.0) + 0.60 * p.shine * window;
             rgb = p.tint.rgb * max(m, 0.03) * hollow; rgb += (0.35 + 0.65 * p.tint.rgb) * p.shine * (light.y * 0.8 + 0.25 * window);
           } else {
-            rgb = (p.material == 0 ? p.tint.rgb * 0.92 : plain(c)) * max(light.x, 0.04) * hollow + light.y * p.shine * 0.55;
+            rgb = (p.material == 0 ? p.tint.rgb * 0.92 : plain(c)) * (0.12 + 0.88 * max(light.x, 0.0)) * hollow + light.y * p.shine * 0.55;
             if (p.material == 0) rgb *= 1.0 + 0.05 * (vnoise(fx.pos / max(1.7 * fx.px, 1.0)) - 0.5);
           }
+          // Highlights get brighter ever more slowly, so that they keep their shape.
+          rgb = mix(rgb, 1.0 - 0.3 * exp((0.7 - rgb) / 0.3), step(0.7, rgb));
           return premul(clamp(rgb, 0.0, 1.0), c.a);
         }
         """)
@@ -273,20 +276,19 @@ extension StylizeEffects {
             .px("weight", "Line Weight", 2.2, 0.5...20, "How thick the lines are", slider: 1...8),
             .px("smooth_", "Smoothness", 12, 1...120, "Rounder hills", slider: 1...50),
             .percent("tilt", "Tilt", 0, 0...100, "Leans the landscape back into the distance"),
-            .choice("colors", "Colors", "height", [("height", "By Height"), ("picture", "The Picture's")]),
-            .color("low", "Valleys", "#3B4A8C").when("colors", "height"),
-            .color("peak", "Peaks", "#FFFFFF").when("colors", "height"),
+            .color("low", "Valleys", "#3B4A8C", "The color of low lines; make it clear to take the picture's own"),
+            .color("peak", "Peaks", "#FFFFFF", "The color of high lines; make it clear to take the picture's own"),
             .percent("glow", "Glow", 25, 0...100, "Light around the lines"),
             .color("ground", "Background", "#05060A", "Make it clear to keep only the lines"),
         ],
         presets: [
             EffectPreset("White Signals", ["low": "#E8E8E8", "peak": "#FFFFFF", "glow": 5, "gap": 17, "height": 150]),
             EffectPreset("Neon Hills", ["low": "#5B1BFF", "peak": "#FF4FD8", "glow": 80, "tilt": 70, "gap": 18, "height": 170]),
-            EffectPreset("In Color", ["colors": "picture", "gap": 9, "height": 60, "weight": 2.6]),
+            EffectPreset("In Color", ["low": "#00000000", "peak": "#00000000", "gap": 9, "height": 60, "weight": 2.6]),
             EffectPreset("Green Radar", ["low": "#0B4D2C", "peak": "#8CFFB4", "glow": 55, "gap": 12]),
         ],
         passes: [.blur(scale: 0.5) { $0["smooth_"] }, .run("hills", scale: 0.5), .run("lines"), .blur(scale: 0.5) { _ in 12 }, .blur(scale: 0.25, input: 2) { _ in 60 }, .run("show")],
-        margin: { $0["height"] },
+        margin: { $0["height"] + 1 },
         shader: """
         static float high(FX fx, float2 uv) { float4 c = fx.pass(0, uv); return pow(max(luma(c.rgb), 0.0), 0.8); }
         // How high the land is, how steep to the side, and how much of a picture there is.
@@ -294,36 +296,37 @@ extension StylizeEffects {
         // Where a line of the picture (v from top to bottom) lies when the land leans back: x its place on the screen, y how much smaller it is there.
         static float2 leaned(float v, float tilt) { float far = 1.0 / (1.0 + 1.9 * tilt * (1.0 - v)); return float2(mix(v, 1.0 - (1.0 - v) * far * (1.0 - 0.12 * tilt), tilt > 0.0 ? 1.0 : 0.0), far); }
         float4 lines(FX fx, P p) {
-          float gap = max(p.gap, 2.5) / fx.size.y, y = fx.uv.y, w = max(p.weight, 1.0), a = 0.0; float3 c = 0.0;
+          // In a cutout the land needs more rows than there are lines, or its outline would go in steps.
+          int fine = fx.margin ? 3 : 1; float gap = max(p.gap, 2.5) / fx.size.y, row = gap / float(fine), y = fx.uv.y, w = max(p.weight, 1.0), open = 1.0; float4 land = premul(p.ground), c = 0.0;
           // Leaning back, the land goes on behind the picture (mirrored) and fades away.
           bool wide = p.tilt > 0.0 && !fx.margin; float behind = wide ? 1.8 * p.tilt : 0.0;
           // Start with the nearest line that could reach up to here, and go back until something hides the rest.
           float v = y;
           if (p.tilt > 0.0) { float r = (1.0 - y) / (1.0 - 0.12 * p.tilt), k = 1.9 * p.tilt * r; v = k < 0.98 ? 1.0 - r / (1.0 - k) : -40.0; }
-          float first = ceil(max(v, -behind - gap) / gap - 0.5 - w / (gap * fx.size.y));
-          int count = int(min(ceil(p.height / (gap * fx.size.y)) * (1.0 + 1.9 * p.tilt * (1.0 + behind)) + 3.0, 70.0));
-          for (int i = count; i >= 0; i--) {
-            float at = (first + float(i) + 0.5) * gap; if (at > 1.0 + gap || at < -behind) continue;
+          int first = int(ceil((max(v, -behind - gap) - 0.5 * gap - w / fx.size.y) / row));
+          int count = int(min(ceil(p.height / (gap * fx.size.y)) * (1.0 + 1.9 * p.tilt * (1.0 + behind)) + 3.0, 70.0)) * fine;
+          for (int i = first + count; i >= first - 1; i--) {
+            float at = float(i) * row + 0.5 * gap; if (at > 1.0 + gap || at < -behind) continue;
             float2 l = leaned(at, p.tilt); float2 from = float2((fx.uv.x - 0.5) / l.y + 0.5, at);
-            float side = fx.margin || wide ? 1.0 : smoothstep(0.0, 0.004, from.x) * smoothstep(1.0, 0.996, from.x);
             // Far away the lines are too close together to be seen as lines.
-            if (wide) { side *= smoothstep(1.3, 3.2, gap * fx.size.y * l.y * l.y / fx.px) * smoothstep(-behind, 0.0, at); from = fx.wrap(from, 2); }
-            if (side <= 0.0) continue;
+            float seen = 1.0; if (wide) { seen = smoothstep(1.3, 3.2, gap * fx.size.y * l.y * l.y / fx.px) * smoothstep(-behind, 0.0, at); from = fx.wrap(from, 2); }
+            // Where a cutout is clear there is no land.
+            float there = 1.0; if (fx.margin) { float2 g = float2(from.x, max(at, v)), e = float2(0.0, fx.unit().y); there = v > at ? fx.src(g).a : max(fx.src(g - e).a, fx.src(g + e).a); }
+            if (seen * there <= 0.0) continue;
             float4 h = fx.pass(1, float2(from.x, min(from.y, 0.9995))); float up = h.x * p.height * l.y, below = (y - l.x) * fx.size.y + up, steep = h.y * p.height;
-            float d = abs(below) / sqrt(1.0 + steep * steep), thin = w * mix(1.0, sqrt(l.y), 0.8), k = clamp(0.5 * thin - d + 0.5, 0.0, 1.0) * min(1.0, thin + 0.2) * side * h.z;
-            float3 ink = mix(p.low.rgb, p.peak.rgb, smoothstep(0.05, 0.85, h.x));
-            if (p.colors == 1) { float3 own = plain(fx.pass(0, from)); ink = own / max(max3(own.r, own.g, own.b), 0.25) * (0.45 + 0.55 * h.x) + own * 0.35; }
-            ink *= mix(0.45, 1.0, l.y);
-            c += ink * k * (1.0 - a); a += k * (1.0 - a);
-            // Under this line everything further back is hidden.
-            if (below > 0.0 && h.z > 0.5 && y < l.x + gap) break;
+            float d = below / sqrt(1.0 + steep * steep), thin = w * mix(1.0, sqrt(l.y), 0.8), k = i % fine == 0 ? clamp(0.5 * thin - abs(d) + 0.5, 0.0, 1.0) * min(1.0, thin + 0.2) * seen * there : 0.0;
+            float3 own = plain(fx.pass(0, from)); own = own / max(max3(own.r, own.g, own.b), 0.25) * (0.45 + 0.55 * h.x) + own * 0.35;
+            float3 ink = mix(mix(own, p.low.rgb, p.low.a), mix(own, p.peak.rgb, p.peak.a), smoothstep(0.05, 0.85, h.x)) * mix(0.45, 1.0, l.y);
+            c += float4(ink, 1.0) * k * open; open *= 1.0 - k;
+            // Under this line the land hides everything further back.
+            if (y < l.x + row) { there *= clamp(d + 0.5, 0.0, 1.0); c += land * there * open; open *= 1.0 - there; if (open < 0.01) break; }
           }
-          return float4(c, a);
+          return fx.margin ? c : c + land * open;
         }
         float4 show(FX fx, P p) {
-          float4 line = fx.pass(2, fx.uv), near = fx.pass(3, fx.uv), far = fx.pass(4, fx.uv); float3 light = (near.rgb * 0.9 + far.rgb * 1.3) * p.glow; float a = max(line.a, clamp((near.a * 0.9 + far.a * 1.3) * p.glow, 0.0, 1.0));
-          float4 land = premul(p.ground) * (fx.margin ? fx.src().a : 1.0), c = float4(line.rgb + light * (1.0 - 0.6 * line.a), a);
-          return float4(clamp(c.rgb + land.rgb * (1.0 - line.a), 0.0, 1.0), max(a, land.a));
+          // The lines glow as much as they are brighter than the ground.
+          float4 c = fx.pass(2, fx.uv), blur = fx.pass(3, fx.uv) * 0.9 + fx.pass(4, fx.uv) * 1.3; float3 light = max(blur.rgb - p.ground.rgb * blur.a, 0.0) * p.glow;
+          return clamp(float4(c.rgb + light * (1.0 - 0.7 * c.rgb), max(c.a, max3(light.r, light.g, light.b))), 0.0, 1.0);
         }
         """)
 }

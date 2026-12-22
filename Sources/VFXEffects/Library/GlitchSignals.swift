@@ -168,7 +168,7 @@ extension GlitchEffects {
     static let terminalFeed = EffectDef(
         "terminalFeed", "Terminal Feed", .glitch,
         about: "The picture on an old computer screen: one glowing color, thin lines, a beam that sweeps down, and running code in the corners. For hackers, surveillance and machines that watch.",
-        tags: ["hacker", "monochrome", "green screen", "phosphor", "code", "surveillance", "computer", "matrix", "night vision"],
+        tags: ["hacker", "monochrome", "green screen", "phosphor", "code", "surveillance", "computer", "hacking", "night vision"],
         params: [
             .percent("amount", "Brightness", 100, 20...200, "How strongly the screen shines"),
             .color("color", "Color", "#3DFF7C", "The glow of the screen"),

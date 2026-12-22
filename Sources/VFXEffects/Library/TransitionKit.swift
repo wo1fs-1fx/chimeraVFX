@@ -35,6 +35,9 @@ enum TransitionKit {
     static float4 toFar(FX fx, float2 q, float2 full) { return fx.to(q, 2) * max(fx.inside(q), full.y); }
     // The color behind the pictures.
     static float4 behind(float4 color, float2 full) { return premul(color) * min(full.x, full.y); }
+    // The angle of a direction, clockwise from twelve o'clock. Fast math takes minus zero for the other side, which would draw a
+    // line across frames of odd height.
+    static float clockAngle(float2 q) { return atan2(q.x, q.y == 0.0 ? 1e-9 : -q.y); }
     // The way out of the frame in a direction, in pixels.
     static float2 travel(FX fx, float angle) {
       float2 d = float2(cos(angle), sin(angle)); if (abs(d.x) < 1e-5) d.x = 0.0; if (abs(d.y) < 1e-5) d.y = 0.0;

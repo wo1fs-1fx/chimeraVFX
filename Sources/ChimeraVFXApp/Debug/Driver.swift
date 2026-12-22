@@ -8,9 +8,11 @@ import VFXRender
 final class DriverApplication: NSApplication {
     weak var stage: NSWindow?
     /// The window in front: a sheet, the settings, or the main one.
-    var front: NSWindow? { stage?.attachedSheet ?? windows.first { $0 !== stage && $0.isVisible && $0.styleMask.contains(.closable) } ?? stage }
+    var front: NSWindow? { stage?.attachedSheet ?? windows.first { $0 !== stage && $0 !== popup && $0.isVisible && $0.styleMask.contains(.closable) } ?? stage }
     override var isActive: Bool { true }
-    override var keyWindow: NSWindow? { front ?? super.keyWindow }
+    /// The popover that is open: a window attached to the main one.
+    var popup: NSWindow? { stage?.childWindows?.last { $0.isVisible && $0.canBecomeKey } }
+    override var keyWindow: NSWindow? { stage?.attachedSheet ?? popup ?? front ?? super.keyWindow }
     override var mainWindow: NSWindow? { stage ?? super.mainWindow }
 }
 
@@ -20,7 +22,8 @@ final class DriverApplication: NSApplication {
 ///
 /// The script is a list of steps, run one after another. Points are window coordinates from the top left.
 ///   {"size": [1512, 920]}                      the window's size
-///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes)
+///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes),
+///                                              or one from a file: "/path/project.json"
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
@@ -32,6 +35,8 @@ final class DriverApplication: NSApplication {
 ///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
 ///                                              the window and lets go at the last point; "snap" is taken just before
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
+///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
+///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
 ///                                              longest the interface was stuck since the last "state")
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
@@ -44,7 +49,9 @@ enum Driver {
     private static var model: AppModel!
     private static var host: MainWindow!
     private static var window: NSWindow { host.window }
-    private static var front: NSWindow { (NSApp as? DriverApplication)?.front ?? window }
+    /// The popover a step works in.
+    private static weak var aim: NSWindow?
+    private static var front: NSWindow { aim ?? (NSApp as? DriverApplication)?.front ?? window }
 
     static func start(_ path: String, _ m: AppModel, _ w: MainWindow) {
         model = m; host = w
@@ -58,6 +65,7 @@ enum Driver {
         w.window.setFrame(NSRect(x: -20000, y: -20000, width: 1512, height: 920), display: true)
         w.window.orderFrontRegardless()
         m.player.screen.setVisible(true)
+        DriverMenus.install()
         Task { @MainActor in
             await pause(0.4)
             pulse.start()
@@ -98,6 +106,10 @@ enum Driver {
     }
 
     private static func run(_ s: JSON, _ index: Int) async {
+        let popup = (NSApp as? DriverApplication)?.popup
+        aim = s["in"]?.text == "popup" || s["key"] != nil || s["type"] != nil ? popup : nil
+        if s["in"]?.text == "popup", popup == nil { print("driver: step \(index): no popover is open") }
+        DriverMenus.choice = s["choose"]?.text
         if let a = s["size"]?.array?.compactMap(\.double), a.count == 2 {
             window.setFrame(NSRect(x: -20000, y: -20000, width: a[0], height: a[1]), display: true)
             window.contentView?.layoutSubtreeIfNeeded()
@@ -148,7 +160,8 @@ enum Driver {
             await pause(0.2)
             return
         }
-        if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p); hover(p); await pause(0.2) }
+        if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
+        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 { let p = point(s["pinch"]); hit(p)?.magnify(with: Pinch(p, a[2])); await pause(0.15) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
@@ -228,6 +241,17 @@ enum Driver {
         func resetSpringLoading() {}
     }
 
+    /// Two fingers moving apart: AppKit has no way to make such an event.
+    private final class Pinch: NSEvent {
+        private let place: NSPoint, amount: CGFloat
+        init(_ p: NSPoint, _ a: Double) { place = p; amount = CGFloat(a); super.init() }
+        required init?(coder: NSCoder) { nil }
+        override var type: NSEvent.EventType { .magnify }
+        override var magnification: CGFloat { amount }
+        override var locationInWindow: NSPoint { place }
+        override var modifierFlags: NSEvent.ModifierFlags { [] }
+    }
+
     /// Notices when the main thread is stuck.
     private final class Pulse: @unchecked Sendable {
         private let lock = NSLock()
@@ -293,7 +317,7 @@ enum Driver {
 
     /// A right-click menu would open on the person's display, so it is only read here.
     private static func context(_ p: NSPoint, choose path: String?) {
-        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
         var v = hit(p), menu: NSMenu?
         while let x = v, menu == nil { menu = x.menu(for: e); v = x.superview }
         guard let menu else { print("driver: no menu there"); return }
@@ -309,7 +333,11 @@ enum Driver {
     private static func snap(_ path: String) {
         front.displayIfNeeded()
         CATransaction.flush()
-        guard let i = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(front.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
+        // With a popover both show, as they lie over each other. A sheet covers the window and is pictured alone, and so are the settings.
+        let top = (NSApp as? DriverApplication)?.front ?? window
+        let list = top === window ? (window.childWindows ?? []).filter(\.isVisible).reversed() + [window] : [top]
+        var ids: [UnsafeRawPointer?] = list.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
+        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = CGImage(windowListFromArrayScreenBounds: .null, windowArray: a, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
@@ -321,6 +349,11 @@ enum Driver {
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)
         o["left"] = .number(model.timeline.left)
+        o["lead"] = model.lead.map { .string($0) } ?? .null
+        let v = model.viewer
+        o["viewer"] = .object(["tool": .string(v.tool.rawValue), "zoom": v.zoom.map { .number($0) } ?? .null, "pan": .array([.number(v.pan.x), .number(v.pan.y)]), "typing": v.typing.map { .string($0) } ?? .null, "picking": .bool(v.picking)])
+        o["mask"] = model.mask.map { .string($0) } ?? .null
+        o["effect"] = model.effect.map { .string($0) } ?? .null
         o["toast"] = model.toast.map { .string(([$0.text] + $0.buttons.map { "[\($0.title)]" }).joined(separator: " ")) } ?? .null
         o["over"] = model.panels.over.map { .string($0.rawValue) } ?? .null
         o["question"] = model.panels.question.map { .string($0.title) } ?? .null
@@ -368,6 +401,10 @@ enum Demo {
     }
 
     static func project(_ name: String) -> Project {
+        if name.hasPrefix("inspector") { return inspector(name) }
+        if name.hasPrefix("/") {
+            do { return try JSONDecoder().decode(Project.self, from: Data(contentsOf: URL(fileURLWithPath: name))) } catch { print("driver: can't read \(name): \(error)") }
+        }
         var p = Project(id: "demo", name: "Harbor Nights", width: name == "vertical" ? 1080 : 1920, height: name == "vertical" ? 1920 : 1080, fps: 30)
         if name == "empty" { return p }
         if name == "big" { return big(p) }

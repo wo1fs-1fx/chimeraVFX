@@ -264,9 +264,7 @@ public enum TextDrawing {
                 s.add(TextBox.path(t, lines: Set(lines), perLine: perLine, round: round))
                 return Sprites(try InkSheet([s], density: density, detail: detail, softness: softness, painter: painter), [])
             }
-            guard var p = set.sheet.place(0, motion) else { return }
-            p.more.y = 1
-            out.append(InkPainter.Group(sheet: set.sheet, letters: [p]))
+            if let p = set.sheet.place(0, motion) { out.append(InkPainter.Group(sheet: set.sheet, boxes: [p])) }
         }
         if m.isResting { try add(inked, show: 1); return out }
 
@@ -279,17 +277,16 @@ public enum TextDrawing {
         if !perLine { try add(inked, show: states.map(m.fade).max() ?? 0); return out }
         var show = [Int: Double]()
         for (p, s) in zip(pieces, states) {
-            // Lines that move bring their own box; it grows together with the others when it has arrived.
-            if by == "line" { try add([p.line], m.motion(s, pivot: p.pivot, density: density), moves: true) }
-            let near = by == "line" ? max(0, 1 - abs(1 - s.place) * 8) : 1
+            // Lines that move bring their own box; it grows together with its neighbors in the last moment, when it is nearly there.
+            var near = 1.0
+            if by == "line" {
+                try add([p.line], m.motion(s, pivot: p.pivot, density: density), moves: true)
+                near = max(0, 1 - m.distance(s, t.lines[p.line].width / 2 + (t.style.pad ?? 0)) / (0.06 * t.style.size))
+            }
             show[p.line] = max(show[p.line] ?? 0, m.fade(s) * near)
         }
-        // Lines that show equally much share one shape. Drawn over each other, faintest first, every line gets what it should have.
-        var below = 0.0
-        for k in Set(show.values).sorted() where k > 0 && below < 1 {
-            try add(show.filter { $0.value >= k }.keys.sorted(), show: 1 - (1 - k) / (1 - below))
-            below = k
-        }
+        // Lines that show equally much share one shape. Every line is as strong as the strongest shape it belongs to.
+        for k in Set(show.values) where k > 0 { try add(show.filter { $0.value >= k }.keys.sorted(), show: k) }
         return out
     }
 }

@@ -145,6 +145,9 @@ struct TextMotion {
 
     func fade(_ s: State) -> Double { opacity + (1 - opacity) * s.show }
 
+    /// How far any part of a piece is from where it will rest, at most. `half` is half the piece's width.
+    func distance(_ s: State, _ half: Double) -> Double { abs(1 - s.place) * (offset.length + (abs(1 - scale) + abs(rotation)) * half) }
+
     /// The strongest blur a sprite can get on its way, in its own pixels.
     func softness(detail: Double, density: Vec2) -> Double {
         let small = min(1, scale)

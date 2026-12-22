@@ -1,0 +1,138 @@
+import AppKit
+import VFXCore
+import VFXRender
+
+// Changes only the inspector makes. With several clips selected they go to all of them.
+
+extension AppModel {
+    /// The selected clips that may be changed, or the one that shows.
+    private var editable: [Clip] {
+        let list = clips.isEmpty ? [clip].compactMap { $0 } : clips
+        return list.filter { !$0.locked && !comp.lane($0.lane).locked }
+    }
+
+    /// Changes every selected clip that isn't locked.
+    func editClips(_ name: String, gesture: String? = nil, _ f: (inout Clip) -> Void) {
+        let ids = Set(editable.map(\.id))
+        editComp(name, gesture: gesture) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { f(&c.clips[i]) } }
+    }
+
+    /// Changes how clips lie in time. Works from how things were when the drag began, so nothing adds up along the way.
+    private func retime(_ name: String, _ gesture: String, _ f: (Clip, Comp, inout Project) -> Void) {
+        let ids = editable.map(\.id), id = compID
+        drag(name, gesture) { p in for i in ids { if let c = p.comp(id), let k = c.clip(i) { f(k, c, &p) } } }
+    }
+
+    func setLength(_ s: Double, gesture: String) {
+        let id = compID
+        retime("Change Length", gesture) { k, c, p in Timeline.trim(k.id, atStart: false, to: k.start + max(c.frame, s), comp: id, in: &p) }
+    }
+
+    /// Moves the selected clips so that the first of them starts at a time.
+    func setStart(_ s: Double, gesture: String) {
+        let ids = Set(editable.filter { !($0.lane == 0 && comp.magnetic) }.map(\.id)), id = compID
+        drag("Move", gesture) { p in
+            guard let c = p.comp(id), let first = c.clips.filter({ ids.contains($0.id) }).map(\.start).min() else { return }
+            Timeline.move(ids, by: max(0, s) - first, lanes: 0, comp: id, in: &p)
+        }
+    }
+
+    func setSpeed(_ s: Double, during gesture: String) {
+        let id = compID
+        retime("Change Speed", gesture) { k, _, p in if k.kind.hasSourceTime { Timeline.setSpeed(k.id, s, comp: id, in: &p) } }
+    }
+
+    /// Plays the same part of the source in another length.
+    func stretch(to length: Double, gesture: String) {
+        let id = compID
+        retime("Change Speed", gesture) { k, c, p in if k.kind.hasSourceTime { Timeline.setSpeed(k.id, k.duration * k.speed / max(c.frame, length), comp: id, in: &p) } }
+    }
+
+    // MARK: Effects
+
+    /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
+    func twins(_ e: ID) -> [(clip: ID, effect: ID)] {
+        guard let k = clip, let mine = k.effect(e) else { return [] }
+        return [(k.id, e)] + clips.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
+    }
+
+    func editEffects(_ e: ID, _ name: String, _ f: (inout Effect) -> Void) {
+        let list = twins(e)
+        editComp(name) { c in
+            for t in list { if let i = c.index(t.clip), let j = c.clips[i].effects.firstIndex(where: { $0.id == t.effect }) { f(&c.clips[i].effects[j]) } }
+        }
+    }
+
+    func removeEffects(_ e: ID) {
+        let list = twins(e)
+        editComp(list.count > 1 ? "Remove Effects" : "Remove Effect") { c in for t in list { if let i = c.index(t.clip) { c.clips[i].effects.removeAll { $0.id == t.effect } } } }
+        if effect == e { effect = nil }
+    }
+
+    /// Puts an effect at a place among the others of its clip.
+    @discardableResult
+    func addEffect(_ type: String, preset: String? = nil, at index: Int, on clip: ID) -> ID? {
+        guard let def = EffectRegistry.shared[type] else { return nil }
+        let values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
+        var made: ID?
+        edit("Add \(def.name)") { p in
+            let e = Effect(id: p.newID("e"), type: def.id, params: values.mapValues { Prop($0) })
+            made = e.id
+            _ = p.edit(compID) { c in if let i = c.index(clip) { c.clips[i].effects.insert(e, at: min(max(0, index), c.clips[i].effects.count)) } }
+        }
+        effect = made
+        return made
+    }
+
+    /// Copies effects, as a clip that has nothing else, so Paste Effects takes them.
+    func copyEffect(_ e: ID) {
+        guard let k = clip, let x = k.effect(e) else { return }
+        var bare = Clip(id: k.id, kind: k.kind, name: k.name, duration: k.duration)
+        bare.effects = [x]
+        guard let d = try? JSONEncoder().encode(Clippings(clips: [bare], media: [], comps: [])) else { return }
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setData(d, forType: AppModel.clipType)
+        say("Copied. Select clips and choose Paste Effects")
+    }
+
+    /// Limits an effect to a mask of its clip, or lets it work everywhere.
+    func limit(_ e: ID, to m: ID?) {
+        guard let k = clip else { return }
+        editEffect(e, on: k.id, m == nil ? "Effect Everywhere" : "Limit to Mask") { $0.mask = m }
+        if m != nil { mask = m }
+    }
+
+    /// Limits an effect to a mask made for it.
+    func limit(_ e: ID, toNew s: Mask.Shape) {
+        guard let k = clip else { return }
+        var made: ID?
+        edit("Limit to Mask") { p in
+            let id = p.newID("k")
+            made = id
+            _ = p.edit(compID) { c in
+                guard let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e }) else { return }
+                c.clips[i].masks.append(Mask(id: id, name: "Mask \(c.clips[i].masks.count + 1)", shape: s))
+                c.clips[i].effects[j].mask = id
+            }
+        }
+        mask = made
+    }
+
+    // MARK: Masks
+
+    func editMask(_ m: ID, _ name: String, _ f: (inout Mask) -> Void) {
+        guard let k = clip else { return }
+        editClip(k.id, name) { k in if let i = k.masks.firstIndex(where: { $0.id == m }) { f(&k.masks[i]) } }
+    }
+
+    // MARK: Composition
+
+    func editMarker(_ m: ID, _ name: String, gesture: String? = nil, _ f: (inout Marker) -> Void) {
+        editComp(name, gesture: gesture) { c in
+            guard let i = c.markers.firstIndex(where: { $0.id == m }) else { return }
+            f(&c.markers[i])
+            c.markers.sort { $0.t < $1.t }
+        }
+    }
+}
