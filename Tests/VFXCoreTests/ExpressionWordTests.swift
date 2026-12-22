@@ -10,7 +10,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         EffectRegistry.shared.register([
             EffectDef("wordHolder", "Word Holder", .frame, about: "Holds values for a test.", tags: ["Knob Control"], params: [.number("knob", "Knob", 5, 0...1000), .toggle("on", "Switched On", true), .color("tint", "Tint", "#FF8000"),
                       ParamSpec(id: "spot", name: "Spot", kind: .point, def: .point(Vec2(30, 40)), unit: .px)], passes: []),
-            EffectDef("wordOther", "Word Other", .frame, about: "Holds another value.", params: [.number("amount", "Amount", 7, 0...100)], passes: []),
+            EffectDef("wordOther", "Word Other", .frame, about: "Draws something.", params: [.number("amount", "Amount", 7, 0...100)], passes: [.run("wordOther")]),
         ])
     }
 
@@ -43,7 +43,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         // By name, by a word that leads to it, by id and by number; the second of a name; its time is that of its own clip.
         for (code, want) in [("effect('Word Holder')('Knob')", 50), ("effect('Knob Control')('Knob')", 50), ("effect('word holder').param('knob')", 50), ("effect('e3')('Knob')", 33), ("effect('Word Holder 2')('Knob')", 33), ("effect(1)(1)", 7), ("effect(2)(1)", 50),
                              ("effect('Word Holder')('Knob').value", 50), ("effect('Word Holder')('Knob').valueAtTime(1.5)", 25), ("effect('Word Holder')('Knob').numKeys", 2), ("effect('Word Holder')('Knob').key(2).time", 3), ("effect('Word Holder')('Knob').key(2).value", 100),
-                             ("effect('Word Holder')('Knob').velocity", 50), ("effect('Word Holder')('Switched On') * 8", 8), ("effect('Word Holder')('Switched On') == 1 ? 3 : 4", 3), ("effect('Word Holder')('Spot')[1]", 9), ("effect('Word Holder')('mix')", 100)] as [(String, Double)] {
+                             ("effect('Word Holder')('Knob').velocity", 50), ("effect('Word Holder')('Switched On') * 8", 8), ("effect('Word Holder')('Switched On') == 1 ? 3 : 4", 3), ("effect('Word Holder')('Spot')[1]", 9), ("effect('Word Other')('mix')", 100)] as [(String, Double)] {
             let r = ask("thisComp.layer('Card').\(code)", at: 2, among: [card])
             #expect(r.error == nil && near(r.value.number, want, 1e-3), "\(code) gave \(r.value.number) \(r.error ?? "")")
         }
@@ -53,7 +53,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a 
         #expect(ask("value + effect('Word Holder')('Spot') * 2", "position", own: own, from: .point(Vec2(1, 1))).value.point == Vec2(61, 81))
         #expect(ask("effect('Word Holder')('Tint')", "color", own: own).value.color == RGBA("#FF8000"))
         // What isn't there says what is.
-        for (code, part) in [("effect('Glow')('Knob')", "“Own” has no effect “Glow”, only Word Holder"), ("effect(3)('Knob')", "“Own” has no effect 3, only 1 to 1"), ("effect('Word Holder')('Size')", "“Word Holder” has no setting “Size”, only Knob, Switched On, Tint, Spot and Mix")] {
+        for (code, part) in [("effect('Glow')('Knob')", "“Own” has no effect “Glow”, only Word Holder"), ("effect(3)('Knob')", "“Own” has no effect 3, only 1 to 1"), ("effect('Word Holder')('Size')", "“Word Holder” has no setting “Size”, only Knob, Switched On, Tint and Spot")] {
             #expect(ask(code, own: own).error == part, "\(ask(code, own: own).error ?? "no error")")
         }
         #expect(ask("effect('Glow')('Knob')").error?.contains("add Controls") == true)

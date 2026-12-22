@@ -14,7 +14,10 @@ public extension Evaluator {
         let list = all.compactMap(\.components)
         var out = Prop(all[0], split: spec.isPosition)
         if list.count == all.count, !spec.integer, ![.toggle, .choice].contains(spec.kind) {
-            out.keys = Fit(list, near: near).keys(step) { all[$0].with(components: list[$0]) }
+            // A gentle movement isn't flattened: no further from it than a two hundredth of its size.
+            var size = 0.0
+            for d in list[0].indices { let row = list.map { $0[d] }; size = max(size, row.max()! - row.min()!) }
+            out.keys = Fit(list, near: min(near, max(1e-4, size / 200))).keys(step) { all[$0].with(components: list[$0]) }
         } else {
             // What can't be half way changes from one frame to the next.
             for i in 0..<count where i == 0 || all[i] != all[i - 1] { out.keys.append(Keyframe(Double(i) * step, all[i], out: .hold)) }

@@ -62,9 +62,16 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
             #expect(p.expression == nil && p.keys.count <= most && p.keys.count > 1, "\(code) took \(p.keys.count) keyframes")
             for i in 0..<120 { let t = Double(i) / 30, a = e.value(c, "rotation", at: t).number, b = p.keyed(at: t, path: false).number; #expect(near(a, b, 0.25), "\(code) at \(t): \(a), not \(b)") }
         }
+        // A gentle movement is as close to what it was as a wide one, and takes as many keyframes.
+        for code in ["wiggle(2, 30)", "wiggle(2, 0.5)", "Math.sin(time * 4) * 20", "Math.sin(time * 4)"] {
+            let c = solid("c1", ["rotation": Prop(0, expression: code)]), e = scene(c), p = try #require(e.baked(c.prop("rotation"), ClipProps.rotation, clip: c, key: "c1.rotation"))
+            let all = (0...120).map { e.value(c, "rotation", at: Double($0) / 30).number }, size = all.max()! - all.min()!
+            let worst = (0...120).map { abs(all[$0] - p.keyed(at: Double($0) / 30, path: false).number) }.max()!
+            #expect(p.keys.count <= 16 && worst < size / 190, "\(code): \(p.keys.count) keyframes, \(worst) of \(size) away from it")
+        }
         // Where the movement turns is a keyframe, not a frame later. (Eased it is so slow there that a curve could go on past it unseen.)
         for (side, ease) in [(.bezier, [.easy]), (.linear, [])] as [(Keyframe.Side, [Ease])] {
-            for far in [8.0, 40, 600] {
+            for far in [0.5, 2, 40, 600] {
                 let there = [Keyframe(0, 0, out: side, outEase: ease), Keyframe(1, .number(far), into: side, intoEase: ease)]
                 let c = solid("c1", ["rotation": Prop(0, keys: there, expression: "loopOut('pingpong')")]), e = scene(c)
                 let p = try #require(e.baked(c.prop("rotation"), ClipProps.rotation, clip: c, key: "k"))
