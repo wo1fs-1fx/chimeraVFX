@@ -142,6 +142,8 @@ struct NameField: View {
     var prompt = ""
     var size: CGFloat = 13
     var weight = 600.0
+    /// False while a click is for something else, such as selecting what has the name.
+    var ready = true
     let change: (String) -> Void
     @State private var typing = false
     @State private var text = ""
@@ -150,7 +152,7 @@ struct NameField: View {
     @State private var began: ((String) -> Void)?
     @Environment(\.isEnabled) private var enabled
 
-    init(_ name: String, prompt: String = "", size: CGFloat = 13, weight: Double = 600, change: @escaping (String) -> Void) { self.name = name; self.prompt = prompt; self.size = size; self.weight = weight; self.change = change }
+    init(_ name: String, prompt: String = "", size: CGFloat = 13, weight: Double = 600, ready: Bool = true, change: @escaping (String) -> Void) { self.name = name; self.prompt = prompt; self.size = size; self.weight = weight; self.ready = ready; self.change = change }
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -173,5 +175,6 @@ struct NameField: View {
         .onHover { over = $0 }
         .onTapGesture { if !typing, enabled { text = name; began = change; typing = true } }
         .help(name.isEmpty ? "Click to name it" : name)
+        .allowsHitTesting(ready)
     }
 }

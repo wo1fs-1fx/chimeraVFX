@@ -83,6 +83,8 @@ final class Desk {
     var folded: Set<ID> = []
     /// Expressions that show under their settings.
     var expressions: Set<PropRef> = []
+    /// Goes up when a preset of one's own is saved or deleted.
+    var presets = 0
     /// Goes up when a small picture that was asked for is ready.
     var pictures = 0
     /// Widths and heights that are changed separately, or together when that isn't usual for them.

@@ -95,11 +95,13 @@ struct FindField: View {
     var symbol = "magnifyingglass"
     let move: (Int) -> Void
     let enter: () -> Void
+    /// What Escape does. Without it, it empties the field first and then closes the popover.
+    var escape: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
             if !symbol.isEmpty { Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui) }
-            Finder(text: $text, prompt: prompt, move: move, enter: enter).fixedSize(horizontal: false, vertical: true)
+            Finder(text: $text, prompt: prompt, move: move, enter: enter, escape: escape).fixedSize(horizontal: false, vertical: true)
                 // The field's own prompt stands lower than what is typed.
                 .background(alignment: .leading) { if text.isEmpty { Text(prompt).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().padding(.leading, 2) } }
             if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear") }
@@ -112,6 +114,7 @@ struct FindField: View {
         let prompt: String
         let move: (Int) -> Void
         let enter: () -> Void
+        let escape: (() -> Void)?
         final class Field: NSTextField {
             override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self); (self.currentEditor() as? NSTextView)?.inOurColors() } }
         }
@@ -126,7 +129,7 @@ struct FindField: View {
                 case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)): parent.move(10)
                 case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)): parent.move(-10)
                 case #selector(NSResponder.insertNewline(_:)): parent.enter()
-                case #selector(NSResponder.cancelOperation(_:)): if parent.text.isEmpty { Flyout.shared.close() } else { parent.text = "" }
+                case #selector(NSResponder.cancelOperation(_:)): if let e = parent.escape { e() } else if parent.text.isEmpty { Flyout.shared.close() } else { parent.text = "" }
                 default: return false
                 }
                 return true
