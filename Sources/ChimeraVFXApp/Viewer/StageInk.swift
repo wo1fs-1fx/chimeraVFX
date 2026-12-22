@@ -159,7 +159,6 @@ final class StageGlass: @unchecked Sendable {
     private let lock = NSLock()
     private var wanted: StageInk?
     private var busy = false
-    private var spent = 0.0
     // Only used on `work`.
     private var pipes: Pipes?
     private var plates: [String: MTLTexture] = [:]
@@ -187,9 +186,6 @@ final class StageGlass: @unchecked Sendable {
         lock.unlock()
         if start { work.async { self.drain() } }
     }
-
-    /// The longest it took to draw since the last time this was asked, in seconds.
-    func takeCost() -> Double { lock.lock(); defer { spent = 0; lock.unlock() }; return spent }
 
     private func drain() {
         while true {
@@ -295,15 +291,12 @@ final class StageGlass: @unchecked Sendable {
     private func draw(_ ink: StageInk) -> Bool {
         // Nothing before and nothing now: the display has better things to do.
         if ink.isEmpty && empty { return true }
-        let start = CACurrentMediaTime()
         if pipes == nil { pipes = Pipes(device) }
         let w = Double(ink.size.width) * ink.k, h = Double(ink.size.height) * ink.k
         guard let pipes, w >= 1, h >= 1 else { return true }
         let pixels = CGSize(width: w.rounded(), height: h.rounded())
         if layer.drawableSize != pixels { layer.drawableSize = pixels }
-        let ready = CACurrentMediaTime()
         guard let d = layer.nextDrawable(), let b = queue?.makeCommandBuffer() else { return false }
-        let waited = CACurrentMediaTime() - ready
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = d.texture
         p.colorAttachments[0].loadAction = .clear
@@ -348,8 +341,6 @@ final class StageGlass: @unchecked Sendable {
         b.present(d)
         b.commit()
         empty = ink.isEmpty
-        let took = CACurrentMediaTime() - start - waited
-        lock.lock(); spent = max(spent, took); lock.unlock()
         return true
     }
 
