@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import VFXAgent
@@ -73,6 +74,35 @@ import VFXRender
             #expect(r.ok && r.warnings.allSatisfy { !$0.contains("no setting") && !$0.contains("goes from") && !$0.contains("was read as") }, "\(d.id): \(r.all)")
             _ = b.run(["op": "undo"])
         }
+    }
+
+    // MARK: Effects of your own
+
+    @Test func effectsOfYourOwnAreDrawnAndCanBeChanged() throws {
+        let b = try Bench.colors(), engine = RenderEngine()
+        /// The color of the first clip near a corner, where no title is.
+        func color(_ t: Double = 0.5) throws -> [Int] {
+            let i = try engine.image(b.project, at: t, scale: 0.1).image
+            let c = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: i.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            c.draw(i, in: CGRect(x: -2, y: -2, width: i.width, height: i.height))
+            let p = try #require(c.data).assumingMemoryBound(to: UInt8.self)
+            return (0..<3).map { Int(p[$0]) }
+        }
+        func make(_ c: String, _ name: JSON = "Own One") -> JSON { ["op": "create_effect", "definition": ["name": name, "shader": .string("float4 effect(FX fx, P p) { return float4(\(c), 1.0); }")]] }
+        b.ok(make("0.0, 0.0, 1.0"))
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "ownOne"])
+        #expect(try color() == [0, 0, 255])
+        // Written anew under the same name: drawn at once, wherever it is used.
+        b.ok(make("0.0, 1.0, 0.0"))
+        #expect(try color() == [0, 255, 0] && color(0.8) == [0, 255, 0])
+        // One that doesn't compile changes nothing.
+        b.no(make("nonsense"), "does not compile")
+        #expect(try color() == [0, 255, 0])
+        // It moves with the clip when that is all it reads.
+        b.ok(make("float3(step(0.5, fx.progress))", "Own Two"))
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "ownTwo"])
+        #expect(try color(0.5) == [0, 0, 0] && color(1.5) == [255, 255, 255])
+        for e in ["ownOne", "ownTwo"] as [JSON] { b.ok(["op": "delete_custom_effect", "effect": e]) }
     }
 
     // MARK: Effects on clips
@@ -284,6 +314,15 @@ import VFXRender
         #expect(r.message.contains("10°") && r.warnings.contains { $0.contains("“time” begins at 1 s") }, "\(r.all)")
         #expect(b.ok(["op": "set_expression", "clip": .string(right.id), "property": "rotation", "expression": "(time - inPoint) * 10"]).message.contains("0°"))
         #expect(b.ok(["op": "set_expression", "clip": "c4", "property": "rotation", "expression": "time * 10"]).warnings.isEmpty)
+    }
+
+    /// What follows the sound is told as it is with the sound: at three moments of silence it would seem to do nothing.
+    @Test func expressionsHearTheSound() throws {
+        let b = try Bench.colors(), beat: JSON = ["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "5 + audio() * 40"]
+        #expect(b.ok(beat).warnings.contains { $0.contains("audio() is 0") })
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0])
+        let r = b.ok(beat), n = r.message.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted).compactMap(Double.init)
+        #expect(r.message.contains("with the sound") && r.warnings.isEmpty && (n.max() ?? 0) > 15, "\(r.all)")
     }
 
     /// A loop on the time of a video plays that part again and again.

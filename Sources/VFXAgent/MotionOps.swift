@@ -354,7 +354,10 @@ enum Motion {
 
     static func expression(_ call: Call) throws -> CommandResult {
         guard let name = try call.text("property"), let code = try call.text("expression")?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw CommandError("Say the property and the expression.") }
-        let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
+        func tried(_ s: Slot, _ k: Clip, _ e: Evaluator, _ times: [Double]) -> [Value] {
+            times.map { t in s.owner == .clip && s.spec.id == "timeRemap" ? .number(e.sourceTime(k, at: t)) : e.value(s.prop(k), s.spec, clip: k, at: t, key: s.key(k.id)) }
+        }
+        let (list, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = []
             for k in clips {
@@ -366,15 +369,27 @@ enum Motion {
                 if code.isEmpty { done.append((k.id, ["\(s.name) has no expression now"])); continue }
                 guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { continue }
                 // Tried out at once, so a mistake is found here and not in the export.
-                let e = Evaluator(project: p, comp: c), times = [0, k.duration / 2, max(0, k.duration - c.frame)], key = s.key(k.id)
-                let v = times.map { t in s.owner == .clip && s.spec.id == "timeRemap" ? .number(e.sourceTime(n, at: t)) : e.value(q, s.spec, clip: n, at: t, key: key) }
-                if let bad = e.errors[key] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                let e = Evaluator(project: p, comp: c), v = tried(s, n, e, [0, k.duration / 2, max(0, k.duration - c.frame)])
+                if let bad = e.errors[s.key(k.id)] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
                 if abs(q.ahead) > 1e-6, code.contains("time") {
                     call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
                 }
                 done.append((k.id, ["\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"]))
             }
             return ((done, f.comp.id, p), code.isEmpty ? "Remove an expression" : "Expression on \(name)")
+        }
+        var done = list
+        // What follows the sound is looked at with the sound, or it would seem to do nothing. Listening takes a moment, so not while the
+        // project is being changed.
+        if code.contains("audio("), let c = p.comp(comp) {
+            let mixer = call.engine.tools.mixer, f = try call.finder(p), e = Evaluator(project: p, comp: c) { mixer.loudness(p, comp: comp, at: $0) }
+            func size(_ v: Value) -> Double { (v.components ?? []).reduce(0, +) }
+            for i in done.indices {
+                guard let k = c.clip(done[i].clip) else { continue }
+                let s = try slot(name, k, f), times = (0..<60).map { k.duration * Double($0) / 60 }, v = tried(s, k, e, times).sorted { size($0) < size($1) }
+                if let low = v.first, let high = v.last, low != high { done[i].changes = ["\(s.name) goes from \(s.show(low)) to \(s.show(high)) with the sound"] }
+                if !times.contains(where: { mixer.loudness(p, comp: comp, at: k.start + $0) > 0 }) { call.warn("Nothing can be heard while \(k.id) shows, so audio() is 0.") }
+            }
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }

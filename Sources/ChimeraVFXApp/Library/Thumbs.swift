@@ -11,7 +11,10 @@ final class Thumbs {
     struct Wish: Sendable, Hashable {
         let item: LibraryItem
         let backdrop: Backdrop
-        var key: String { "\(item.key)#\(item.preset ?? "")@\(onScene ? "scene" : backdrop.key)" }
+        /// The card's: another one when the effect or look behind it changed. It only means something while the app runs.
+        let stamp: Int
+        var name: String { "\(item.key)#\(item.preset ?? "")@\(onScene ? "scene" : backdrop.key)" }
+        var key: String { "\(name).\(stamp)" }
         /// Titles stand on their own ground, generators cover what is below them, and sound has no picture.
         private var onScene: Bool { switch item { case .title, .generator: return true; case .effect: return item.def?.kind == .audio; default: return false } }
         static func == (a: Wish, b: Wish) -> Bool { a.key == b.key }
@@ -114,7 +117,7 @@ final class Thumbs {
 
         /// From the cache or new. True when it can't be drawn.
         private func draw(_ w: Wish, _ now: Bool, _ painter: CardPainter) -> Bool {
-            let file = folder.appendingPathComponent(Shop.name(w) + ".jpg")
+            let file = folder.appendingPathComponent(Shop.file(w) + ".jpg")
             if !now, FileManager.default.fileExists(atPath: file.path) { return false }
             if let i = Shop.read(file) { if now { done(w.key, i) }; return false }
             do {
@@ -132,8 +135,8 @@ final class Thumbs {
         }
 
         /// The build, what is shown, and on which picture. A changed effect gets a new name, and so do all after an update of the app.
-        private static func name(_ w: Wish) -> String {
-            var text = "\(build)|\(w.key)|\(CardPainter.width)"
+        private static func file(_ w: Wish) -> String {
+            var text = "\(build)|\(w.name)|\(CardPainter.width)"
             if let d = w.item.def { text += "|\(d.shader)|\(d.params.map { "\($0.id)=\($0.def.json)" })|\(d.presets.map { $0.values.map { "\($0)=\($1.json)" }.sorted() })" }
             if case .look(let id) = w.item { text += "|\(LookStore.shared.find(id)?.json ?? "")" }
             return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()

@@ -1,6 +1,7 @@
 import CoreVideo
 import Foundation
 import Metal
+import os
 import Testing
 @testable import VFXCore
 @testable import VFXEffects
@@ -13,6 +14,10 @@ final class TestReel: MediaSource, @unchecked Sendable {
     private(set) var asked: [Double] = [], sides: [Int] = []
     var hasAlpha = false
     var missing = false
+    /// It has only got something similar for now.
+    var isLate = false
+    /// White lines on black instead, each one pixel wide, across or down: what turns into patterns when pixels are skipped.
+    var lines: (across: Bool, width: Int, height: Int)?
     /// Red, green, blue (0…255) at a time.
     var color: @Sendable (Double) -> (UInt8, UInt8, UInt8) = { _ in (255, 255, 255) }
 
@@ -20,6 +25,16 @@ final class TestReel: MediaSource, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         asked.append(time); sides.append(longSide)
         guard !missing else { return nil }
+        if let l = lines {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: l.width, height: l.height, mipmapped: false)
+            d.usage = .shaderRead
+            d.storageMode = .shared
+            d.swizzle = MTLTextureSwizzleChannels(red: .red, green: .red, blue: .red, alpha: .one)
+            guard let t = GPU.shared.device.makeTexture(descriptor: d) else { return nil }
+            let bytes = (0..<(l.width * l.height)).map { UInt8((l.across ? $0 / l.width : $0 % l.width) % 2 * 255) }
+            t.replace(region: MTLRegionMake2D(0, 0, l.width, l.height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: l.width)
+            return SourceFrame(planes: .rgba(t), width: l.width, height: l.height, identity: l.width &* 7 &+ (l.across ? 1 : 0))
+        }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 20, height: 10, mipmapped: false)
         d.usage = .shaderRead
         d.storageMode = .shared
@@ -28,6 +43,7 @@ final class TestReel: MediaSource, @unchecked Sendable {
         t.replace(region: MTLRegionMake2D(0, 0, 20, 10), mipmapLevel: 0, withBytes: [[UInt8]](repeating: [c.2, c.1, c.0, 255], count: 200).flatMap { $0 }, bytesPerRow: 80)
         var f = SourceFrame(planes: .rgba(t), width: 20, height: 10, identity: Int((time * 1000).rounded()) &* 31 &+ Int(c.0) &* 65536 &+ Int(c.1) &* 256 &+ Int(c.2))
         f.hasAlpha = hasAlpha
+        f.isStandIn = isLate
         return f
     }
     func forget() { lock.lock(); asked = []; sides = []; lock.unlock() }
@@ -297,6 +313,32 @@ final class TestReel: MediaSource, @unchecked Sendable {
         x.effects = [Effect(id: "e1", type: "gridRepeat", params: ["gap": 0])]
         let p = project([solid("a", "#000000"), x, solid("c", "#FFFFFF", lane: 2, duration: 1)])
         #expect(try shot(p, 1).near(100, 16, [0, 0, 0, 255]))
+        // In the same lane from the same time on, what comes first in the list is below.
+        x.lane = 0; x.start = 0
+        x.effects = [Effect(id: "e1", type: "ghostFrames")]
+        #expect(try shot(project([solid("a", "#FFFFFF"), x]), 1).near(100, 50, [255, 255, 255, 255]))
+    }
+
+    @Test func fineLinesTurnGrayWhenSmall() throws {
+        let reel = TestReel(), engine = RenderEngine(media: reel)
+        /// How far the picture is from even gray, in the middle of some rows.
+        func uneven(_ across: Bool, _ width: Int, _ height: Int, _ props: [String: Prop], effect: Bool = true, rows: ClosedRange<Int>) throws -> Int {
+            reel.lines = (across, width, height)
+            var v = Clip(id: "v", kind: .video, duration: 4)
+            v.media = "m"; v.props = props
+            if effect { v.effects = [Effect(id: "e", type: "colorAdjust")] }
+            var p = project([v])
+            p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 8, width: width, height: height)]
+            let s = Shot(try engine.render(p, at: 0).texture)
+            return rows.flatMap { y in (90...110).map { abs(s.at($0, y)[0] - 128) } }.max()!
+        }
+        // As a whole, only its height, and where a tilted one is far away, at the top or at the bottom.
+        #expect(try uneven(true, 200, 100, ["scale": 21], rows: 45...55) < 20)
+        #expect(try uneven(true, 200, 100, ["scale": Prop(.point(Vec2(100, 11)))], rows: 47...53) < 20)
+        #expect(try uneven(false, 200, 100, ["rotationX": 75, "depth": -200], rows: 44...50) < 30)
+        #expect(try uneven(false, 200, 100, ["rotationX": -75, "depth": -200], rows: 50...56) < 30)
+        // A large video in a small place.
+        #expect(try uneven(false, 2600, 1300, ["scale": 50], effect: false, rows: 30...70) < 20)
     }
 
     // MARK: Which picture
@@ -373,6 +415,30 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// Twenty effects that take back what the one before did give the picture back. The GPU cuts numbers off when it stores halves as they
+    /// are, and every effect would make the picture a little darker.
+    @Test func manyEffectsDontDarken() throws {
+        func define(_ id: String, _ shader: String) { EffectRegistry.shared.register([EffectDef(id, id.uppercased(), .stylize, about: "", params: [.number("by", "By", 1, 0...10)], passes: [.run("effect")], shader: shader)]) }
+        define("t4", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
+        define("t5", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
+        // A tenth of the brightness for every 255th it is too bright or too dark.
+        define("t6", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "start", type: "t4")] + (0..<20).map { Effect(id: "e\($0)", type: "t5", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "t6")]
+        let s = try shot(project([k]))
+        let all = (0..<200).flatMap { x in (0..<100).map { y in Double(s.at(x, y)[0]) } }, off = (all.reduce(0, +) / Double(all.count) / 255 - 0.5) * 10
+        #expect(abs(off) < 0.1, "\(off) of 255 levels")
+    }
+
+    @Test func effectsKnowHowLongTheirClipIs() throws {
+        EffectRegistry.shared.register([EffectDef("t3", "T3", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.duration / 8.0), 1.0); }")])
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "e", type: "t3")]
+        #expect(try shot(project([k])).near(100, 50, [128, 128, 128, 255]))
+        k.duration = 8
+        #expect(try shot(project([k])).near(100, 50, [255, 255, 255, 255]))
+    }
+
     @Test func aFrameThatFailsLeavesNothingBehind() throws {
         let p = project([solid("a", "#FF0000")])
         #expect(throws: CommandError.self) {
@@ -403,6 +469,112 @@ final class TestReel: MediaSource, @unchecked Sendable {
             let o = try engine.render(nested(n, last: last), at: 0)
             #expect(Shot(o.texture).near(150, 50, [255, 0, 0, 255]) && !o.problems.isEmpty)
         }
+    }
+
+    /// The project's composition as the only clip of another one.
+    func nested(_ p: Project) -> Project {
+        var p = p, k = Clip(id: "k", kind: .comp, duration: 4), outer = Comp(id: "outer", name: "O", width: 200, height: 100, fps: 30)
+        k.comp = "main"
+        outer.clips = [k]
+        p.comps.append(outer)
+        p.main = "outer"
+        return p
+    }
+
+    @Test func lookUpTablesCanBeSavedAgain() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("rv-\(UUID().uuidString).cube")
+        defer { try? FileManager.default.removeItem(at: file) }
+        func write(_ color: String) throws { try ("LUT_3D_SIZE 2\n" + String(repeating: color + "\n", count: 8)).write(to: file, atomically: true, encoding: .utf8) }
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "e", type: "lut", params: ["file": Prop(.text(file.path))])]
+        let p = project([k]), q = nested(p)
+        try write("1 0 0")
+        #expect(try shot(p).near(100, 50, [255, 0, 0, 255]) && shot(q).near(100, 50, [255, 0, 0, 255]))
+        try write("0 1 0")
+        #expect(try shot(p).near(100, 50, [0, 255, 0, 255]) && shot(q).near(100, 50, [0, 255, 0, 255]))
+        // Gone, and there again.
+        try FileManager.default.removeItem(at: file)
+        #expect(try engine.render(p, at: 0).problems["e"] != nil)
+        try write("0 0 1")
+        #expect(try shot(p).near(100, 50, [0, 0, 255, 255]) && shot(q).near(100, 50, [0, 0, 255, 255]))
+    }
+
+    @Test func picturesThatAreOnlySimilarArentKept() throws {
+        let reel = TestReel(), engine = RenderEngine(media: reel)
+        var v = Clip(id: "v", kind: .video, duration: 4)
+        v.media = "m"
+        v.effects = [Effect(id: "e", type: "trails")]
+        var p = project([v])
+        p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 8, width: 200, height: 100)]
+        // As it is while the playhead is dragged; then the right picture comes.
+        for p in [p, nested(p)] {
+            reel.isLate = true
+            reel.color = { _ in (255, 0, 0) }
+            #expect(Shot(try engine.render(p, at: 0.5).texture).near(100, 50, [255, 0, 0, 255]))
+            reel.isLate = false
+            reel.color = { _ in (0, 255, 0) }
+            #expect(Shot(try engine.render(p, at: 0.5).texture).near(100, 50, [0, 255, 0, 255]))
+        }
+        // The same for a file that comes back.
+        reel.missing = true
+        #expect(try !engine.render(nested(p), at: 1).problems.isEmpty)
+        reel.missing = false
+        #expect(try engine.render(nested(p), at: 1).problems.isEmpty)
+        #expect(Shot(try engine.render(nested(p), at: 1).texture).near(100, 50, [0, 255, 0, 255]))
+    }
+
+    @Test func quickPicturesArentKeptForStills() throws {
+        EffectRegistry.shared.register([EffectDef("t2", "T2", .stylize, about: "", params: [], custom: true)])
+        RenderEngine.register("t2") { c in
+            c.ctx.clear(c.input.tex.mtl, c.ctx.draft ? MTLClearColor(red: 1, green: 0, blue: 0, alpha: 1) : MTLClearColor(red: 0, green: 1, blue: 0, alpha: 1))
+            return c.input
+        }
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "e", type: "t2")]
+        let p = project([k])
+        #expect(Shot(try engine.render(p, at: 0, draft: true).texture).near(100, 50, [255, 0, 0, 255]))
+        #expect(try shot(p).near(100, 50, [0, 255, 0, 255]))
+        #expect(Shot(try engine.render(p, at: 0, draft: true).texture).near(100, 50, [0, 255, 0, 255]))
+    }
+
+    @Test func masksThatLimitEffectsCanBeSwitched() throws {
+        var k = solid("a", "#FFFFFF")
+        k.masks = [Mask(id: "m", shape: .rectangle, props: ["size": Prop(.point(Vec2(50, 100)))])]
+        k.effects = [Effect(id: "e", type: "invert", mask: "m")]
+        #expect(try shot(project([k])).near(10, 50, [255, 255, 255, 255]) && shot(project([k])).near(100, 50, [0, 0, 0, 255]))
+        k.masks[0].enabled = false
+        #expect(try shot(project([k])).near(10, 50, [0, 0, 0, 255]))
+        k.masks[0].enabled = true; k.masks[0].inverted = true
+        #expect(try shot(project([k])).near(10, 50, [0, 0, 0, 255]) && shot(project([k])).near(100, 50, [255, 255, 255, 255]))
+    }
+
+    @Test func problemsInsideNestedOnesAreReportedToo() throws {
+        var k = solid("a", "#FFFFFF")
+        k.props["rotation"] = Prop(0, expression: "nonsense(")
+        k.effects = [Effect(id: "e", type: "lut", params: ["file": "/nope.cube"])]
+        let p = nested(project([k])), a = try engine.render(p, at: 0).problems, b = try engine.render(p, at: 0).problems
+        #expect(a.count == 2 && a == b, "\(a) \(b)")
+    }
+
+    // MARK: Many at once
+
+    @Test func anyThreadCanDraw() throws {
+        var a = solid("a", "#336699", ["scale": 60]), n = Clip(id: "n", kind: .comp, lane: 1, duration: 4), inner = Comp(id: "i", name: "I", width: 200, height: 100, fps: 30)
+        a.props["rotation"] = Prop(.number(0), keys: [Keyframe(0, 0), Keyframe(4, 360)])
+        a.effects = [Effect(id: "e", type: "trails"), Effect(id: "g", type: "glow")]
+        n.comp = "i"; n.props = ["scale": 30]
+        inner.clips = [a]
+        var p = project([a, n])
+        p.comps.append(inner)
+        let right = try (0..<8).map { try shot(p, Double($0) / 8, fresh: true).data }
+        let wrong = OSAllocatedUnfairLock(initialState: 0), own = (0..<3).map { _ in RenderEngine() }
+        DispatchQueue.concurrentPerform(iterations: 32) { i in
+            // One engine for all of them, and some with their own.
+            let e = i % 2 == 0 ? engine : own[i % 3], k = i % 8
+            let s = try? Shot(e.render(p, at: Double(k) / 8).texture).data
+            if s.map({ zip($0, right[k]).allSatisfy { abs(Int($0) - Int($1)) <= 2 } }) != true { wrong.withLock { $0 += 1 } }
+        }
+        #expect(wrong.withLock { $0 } == 0)
     }
 
     // MARK: Effects with memory

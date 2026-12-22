@@ -93,7 +93,7 @@ extension BlurEffects {
     static let realMotion = EffectDef(
         "realMotionBlur", "Real Motion Blur", .blur,
         about: "Finds what moves in the footage and blurs it along its way, as if the shutter had been open longer: fast and choppy shots turn smooth, still things stay sharp.",
-        tags: ["motion blur", "shutter", "smooth motion", "speed ramp", "velocity", "gaming", "montage", "choppy", "fluid", "sports"],
+        tags: ["motion blur", "shutter", "smooth motion", "speed ramp", "velocity", "gaming", "montage", "choppy", "fluid", "sports", "fps", "laggy", "fast", "action"],
         params: [
             .percent("amount", "Shutter", 100, 0...600, "How long the shutter stays open: at 50 it looks like a movie, at 100 dreamy and smooth, above that fast things melt into streaks", slider: 0...300),
             .percent("lights", "Bright Streaks", 25, 0...100, "How brightly lamps and reflections streak"),

@@ -88,7 +88,7 @@ struct AgentLog: View {
             .frame(height: min(height, CGFloat(lines.count) * 39 + 12))
             HStack(spacing: 4) {
                 if let s = model.done.last, let who = s.who {
-                    LinkButton("Undo Last Agent Change", symbol: "arrow.uturn.backward", size: 11.5) { model.undo() }.help("Undo \(s.name) by \(who)")
+                    LinkButton("Undo Last Agent Change", symbol: "arrow.uturn.backward", size: 11.5) { model.undo() }.help("Undo \(s.name.gist.typeset) by \(who)")
                 }
                 Spacer()
                 LinkButton("Clear", size: 11.5, quiet: true) { model.agents.clear() }

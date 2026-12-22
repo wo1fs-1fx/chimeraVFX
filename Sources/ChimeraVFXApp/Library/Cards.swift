@@ -1,4 +1,5 @@
 import Foundation
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -14,7 +15,7 @@ struct Card: Identifiable, Hashable {
     var symbol = ""
     /// Over the picture, at the lower right: a length.
     var badge = ""
-    /// Files change under the same id: this changes with them.
+    /// Files, looks and one's own effects can change under the same id: this changes with them.
     var stamp = 0
 }
 
@@ -95,6 +96,15 @@ extension LibraryItem {
     }
 
     var presets: [EffectPreset] { def?.presets ?? [] }
+
+    /// What using it is called.
+    var verb: String {
+        switch self {
+        case .effect, .stack, .look, .motion: return "Apply"
+        case .media: return "Append"
+        default: return "Add"
+        }
+    }
 }
 
 /// Everything ready-made, filed the way the library shows it.
@@ -105,7 +115,7 @@ enum Catalog {
     static func card(_ item: LibraryItem, on shelf: String) -> Card? {
         let id = shelf + "/" + item.key
         switch item {
-        case .effect, .generator, .transition: return item.def.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: $0.category.symbol) }
+        case .effect, .generator, .transition: return item.def.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: $0.category.symbol, stamp: $0.version) }
         case .title(let i): return PresetRegistry.shared.titles.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: "textformat") }
         case .motion(let i): return PresetRegistry.shared.motions.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: symbol($0.group)) }
         case .stack(let i): return PresetRegistry.shared.stacks.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: "square.stack.3d.up") }
@@ -116,7 +126,7 @@ enum Catalog {
     }
 
     private static func card(_ l: Look, on shelf: String) -> Card {
-        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: "", symbol: "camera.filters")
+        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: "", symbol: "camera.filters", stamp: l.json.hashValue)
     }
 
     /// The shelves of a tab. The media tab puts the project's files in front of them.
@@ -124,18 +134,22 @@ enum Catalog {
         func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: CardShelf.Shape = .cards) -> CardShelf? {
             items.isEmpty ? nil : CardShelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
         }
-        let all = EffectRegistry.shared.all
+        let known = EffectRegistry.shared.all, all = known.filter { !CustomEffects.isMine($0.id) }
+        /// What the person or an agent wrote comes before what is built in.
+        func mine(_ title: String, _ item: (EffectDef) -> LibraryItem?) -> CardShelf? { shelf("mine", title, "person.crop.circle", known.filter { CustomEffects.isMine($0.id) }.compactMap(item)) }
         switch tab {
         case .media:
             return [shelf("elements", "Elements", "square.on.circle", elements.map { .element($0.id) }, .tiles),
+                    mine("My Generators") { $0.kind == .generator ? .generator($0.id, preset: nil) : nil },
                     shelf("generators", "Generators", EffectCategory.generate.symbol, all.filter { $0.kind == .generator }.map { .generator($0.id, preset: nil) })].compactMap { $0 }
         case .effects:
             let list = all.filter { ($0.kind == .filter || $0.kind == .audio) && $0.id != ChimeraFX.effect }
-            return [shelf("stacks", "Looks & Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
+            return [mine("My Effects") { $0.kind == .filter ? .effect($0.id, preset: nil) : nil },
+                    shelf("stacks", "Looks & Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
-            var filed: Set<String> = [], out: [CardShelf?] = []
+            var filed: Set<String> = [], out = [mine("My Transitions") { $0.kind == .transition ? .transition($0.id, preset: nil) : nil }]
             for g in transitions {
                 let ids = g.ids.filter { id in list.contains { $0.id == id } }
                 filed.formUnion(ids)
@@ -150,8 +164,10 @@ enum Catalog {
         case .looks:
             let all = LookStore.shared.categories, own = all.filter { $0.looks.contains { $0.origin == .mine } }
             return (own + all.filter { g in !own.contains { $0.name == g.name } }).map { g in
-                let id = Catalog.shelf(of: g.looks[0])
-                return CardShelf(id: id, title: g.name, symbol: g.looks[0].origin == .mine ? "person.crop.circle" : symbol(look: g.name), cards: g.looks.map { card($0, on: id) })
+                let id = Catalog.shelf(of: g.looks[0]), mine = g.looks[0].origin == .mine
+                // “Beach 2” after “Beach”: the store goes by the names of the files.
+                let looks = mine ? g.looks.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : g.looks
+                return CardShelf(id: id, title: g.name, symbol: mine ? "person.crop.circle" : symbol(look: g.name), cards: looks.map { card($0, on: id) })
             }
         }
     }

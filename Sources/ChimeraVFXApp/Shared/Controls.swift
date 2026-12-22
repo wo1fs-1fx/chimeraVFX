@@ -41,7 +41,7 @@ struct IconButton: View {
         .opacity(enabled ? 1 : 0.35)
         .onHover { over = $0 }
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(help).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -94,6 +94,7 @@ struct Segments<T: Hashable>: View {
     @Binding var value: T
     var height: CGFloat = 24
     var fills = false
+    @Environment(\.controlName) private var name
 
     init(_ value: Binding<T>, _ items: [(T, String)], height: CGFloat = 24, fills: Bool = false) {
         _value = value; self.items = items.map { Item(id: $0.0, title: $0.1, symbol: nil, help: "") }; self.height = height; self.fills = fills
@@ -119,7 +120,7 @@ struct Segments<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .help(it.help)
-                .accessibilityLabel(it.help.isEmpty ? (it.title ?? "") : it.help)
+                .accessibilityLabel([name, it.help.isEmpty ? (it.title ?? "") : it.help].filter { !$0.isEmpty }.joined(separator: ": ")).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(2)
@@ -187,7 +188,7 @@ struct Chip: View {
         .background(Capsule().fill((on ? Theme.accentDeep.faded(0.45) : Theme.raised).ui))
         .overlay(Capsule().strokeBorder((on ? Theme.accent.faded(0.5) : Theme.edge).ui, lineWidth: 0.8))
         .contentShape(Capsule())
-        if let action { Button(action: action) { label }.buttonStyle(.plain).onHover { over = $0 } } else { label }
+        if let action { Button(action: action) { label }.buttonStyle(.plain).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : []) } else { label }
     }
 }
 
@@ -216,8 +217,9 @@ struct EmptyNote: View {
         VStack(spacing: 7) {
             Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
             Text(title).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
-            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).multilineTextAlignment(.center).lineSpacing(2)
+            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineSpacing(2)
         }
+        .multilineTextAlignment(.center)
         .padding(20).frame(maxWidth: 260).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

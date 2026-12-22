@@ -22,6 +22,7 @@ struct ShortcutSheet: View {
             let shown = found
             if shown.isEmpty { EmptyNote(symbol: "keyboard", title: "No shortcut for “\(query)”", text: "⌘K finds every command, also those without one.") } else {
                 ScrollView { ShortcutBoard(groups: shown).padding(22) }
+                    .overlay(alignment: .bottom) { LinearGradient(colors: [Theme.panel.faded(0).ui, Theme.panel.ui], startPoint: .top, endPoint: .bottom).frame(height: 22).allowsHitTesting(false) }
             }
         }
         .frame(maxWidth: 940, maxHeight: 640)
@@ -60,8 +61,9 @@ private struct ShortcutBoard: NSViewRepresentable {
         private var tall: CGFloat = 0
         private var words: [Words] = []
         private var caps: [CGRect] = []
-        /// Each line for VoiceOver.
+        /// Each line for VoiceOver, and the elements made from them once it asks. (It doesn't hold on to what it is given.)
         private var spoken: [(text: String, rect: CGRect)] = []
+        private var elements: [NSAccessibilityElement] = []
 
         override var isFlipped: Bool { true }
 
@@ -93,7 +95,7 @@ private struct ShortcutBoard: NSViewRepresentable {
                 ends[i] = y
             }
             tall = ends.max() ?? 0
-            setAccessibilityChildren(nil)
+            elements = []
             return tall
         }
 
@@ -136,7 +138,18 @@ private struct ShortcutBoard: NSViewRepresentable {
         }
 
         override func accessibilityChildren() -> [Any]? {
-            spoken.map { s in NSAccessibilityElement.element(withRole: .staticText, frame: NSAccessibility.screenRect(fromView: self, rect: s.rect), label: s.text, parent: self) }
+            if elements.isEmpty {
+                elements = spoken.map { s in
+                    let e = NSAccessibilityElement()
+                    e.setAccessibilityRole(.staticText)
+                    e.setAccessibilityValue(s.text)
+                    e.setAccessibilityParent(self)
+                    // (Counted from the bottom, whatever the view does.)
+                    e.setAccessibilityFrameInParentSpace(CGRect(x: s.rect.minX, y: bounds.height - s.rect.maxY, width: s.rect.width, height: s.rect.height))
+                    return e
+                }
+            }
+            return elements
         }
     }
 }
