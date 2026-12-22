@@ -129,7 +129,7 @@ enum Driver {
         if s["click"] != nil {
             let p = point(s["click"]), f = flags(s)
             let n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
-            if s["who"]?.bool ?? false { var v = hit(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
+            if s["who"]?.bool ?? false { var v = front.contentView?.superview?.hitTest(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
             for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
             await pause(0.25)
         }

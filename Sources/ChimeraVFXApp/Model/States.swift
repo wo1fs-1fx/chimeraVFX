@@ -146,6 +146,8 @@ final class PanelState {
     func toggle(_ o: Over) { over = over == o ? nil : o }
     /// Something to answer before anything else goes on.
     var question: Question?
+    /// The window rests, darkened, behind what lies over it.
+    var dimmed: Bool { question != nil || over?.isModal ?? false }
 }
 
 /// "Move “Harbor Nights” to the Trash?"
