@@ -282,6 +282,9 @@ extension AppModel {
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
     }
 
+    /// It has something to hear, also when it is muted. (Not every video has.)
+    func hasSound(_ k: Clip) -> Bool { k.kind == .audio || k.kind == .comp || (k.kind == .video && project?.item(k.media)?.hasAudio ?? false) }
+
     /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first.
     func visit(_ list: [Clip]) {
         if let k = list.first, !player.playing, !list.contains(where: { $0.contains(player.time) }) { player.seek(k.showing) }
@@ -550,6 +553,25 @@ extension AppModel {
         if let k = alone.first { say("\(alone.count == 1 ? "“\(k.name)” doesn't" : "\(alone.count) clips don't") follow or show through another clip any more: one of the two is inside now.") }
     }
 
+    /// Nested clips it is possible for, and the way back: their clips go where they were.
+    var unnestable: [Clip] { clips.filter { $0.kind == .comp && Timeline.isPlain($0) } }
+    func unnest() {
+        let list = changeable(unnestable, hint: "Select a nested clip first."), id = compID
+        guard !list.isEmpty else { return }
+        var made: [ID] = [], alone: [Clip] = [], own = false
+        edit(list.count == 1 ? "Unnest “\(list[0].name)”" : "Unnest Clips") { p in
+            for k in list {
+                guard let a = Timeline.unnest(k.id, in: id, &p) else { continue }
+                made += a.clips; alone += a.loose
+                own = own || !k.effects.isEmpty || !k.masks.isEmpty || k.blend != .normal || k.specs.contains { s in k.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }
+            }
+        }
+        select(Set(made).intersection(comp.clips.map(\.id)))
+        alone.removeAll { k in list.contains { $0.id == k.id } }
+        let ties = alone.isEmpty ? "" : " \(alone.count == 1 ? "“\(alone[0].name)” doesn't" : "\(alone.count) clips don't") follow or show through \(list.count == 1 ? "it" : "them") any more."
+        if own || !ties.isEmpty { say((own ? "Effects and settings of the nested clip itself are gone." : "") + ties) }
+    }
+
     // MARK: Transitions
 
     func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double? = nil) {
@@ -631,7 +653,7 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? hasSound($0) : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
         guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }

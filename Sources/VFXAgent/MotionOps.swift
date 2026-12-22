@@ -51,7 +51,7 @@ enum Motion {
     private static func said(_ c: EaseCurve) -> String { c.id != "custom" ? c.name.lowercased() : c.name == "Custom" ? "your curve" : c.name }
 
     /// Seconds from a clip's start. Times on the timeline are recognized when they can't be meant from the clip's start.
-    private static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double { try times([(name, j)], k, f, note: note)[0] }
+    static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double { try times([(name, j)], k, f, note: note)[0] }
 
     /// Times that belong together: when one of them can only be a time on the timeline, all of them are.
     private static func times(_ list: [(name: String, value: JSON)], _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> [Double] {

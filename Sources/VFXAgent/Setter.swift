@@ -276,6 +276,16 @@ struct Setter {
         switch key {
         case "crop" where k.spec("cropLeft") != nil:
             if let o = v.object { return try each(o.sorted { $0.key < $1.key }.map { ("crop" + $0.key.prefix(1).uppercased() + $0.key.dropFirst(), $0.value) }) }
+            // "circle", "square", "9:16": what is left has that shape, around the middle.
+            if let w = v.text, Read.number(v) == nil {
+                let round = ["circle", "round", "circular"].contains(Easing.key(w)), sides = w.split(whereSeparator: { ":/x".contains($0) }).compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                let off = ["none", "off", "reset"].contains(Easing.key(w)), size = Sizing.natural(k, p, f.comp), now = size.x / max(1, size.y)
+                guard let shape = round || Easing.key(w) == "square" ? 1 : off ? now : sides.count == 2 && sides[0] > 0 && sides[1] > 0 ? sides[0] / sides[1] : nil else {
+                    throw CommandError("“crop” is how much goes at the sides in percent, like {\"left\": 10, \"right\": 10}, or the shape that is left: \"square\", \"circle\", \"9:16\". Not “\(w)”.")
+                }
+                let x = now > shape ? (1 - shape / now) * 50 : 0, y = now < shape ? (1 - now / shape) * 50 : 0
+                return try each([("cropLeft", .number(x.tidy)), ("cropRight", .number(x.tidy)), ("cropTop", .number(y.tidy)), ("cropBottom", .number(y.tidy))] + (round || off ? [("cropRound", .number(round ? 100 : 0))] : []))
+            }
             return try each(["cropLeft", "cropRight", "cropTop", "cropBottom"].map { ($0, v) })
         case "stroke", "outline", "border":
             // {"color": "black", "width": 4}

@@ -61,6 +61,11 @@ public protocol MediaSource: AnyObject, Sendable {
     /// the same file at different times each keep their own place in it. `longSide` is how large it needs to be (images only).
     /// nil when the file is missing or unreadable.
     func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame?
+    /// The picture of a video if it happens to be decoded already. Doesn't wait, and nobody goes to get it.
+    func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame?
+}
+public extension MediaSource {
+    func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? { nil }
 }
 
 /// What the renderer asks about the sound (for sound-reactive effects and expressions).
@@ -75,6 +80,11 @@ public protocol SoundSource: AnyObject, Sendable {
 public protocol SubjectSource: AnyObject, Sendable {
     /// White where the subject is, or nil when nothing was found.
     func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture?
+    /// This one will be asked for in a moment: there is time to look at it before.
+    func expect(_ frame: SourceFrame, device: MTLDevice)
+}
+public extension SubjectSource {
+    func expect(_ frame: SourceFrame, device: MTLDevice) {}
 }
 
 /// Mixed sound for exports.

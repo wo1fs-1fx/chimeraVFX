@@ -336,7 +336,7 @@ enum Titles {
     static func dodge(_ ids: [ID], _ comp: ID, _ call: Call?, in p: inout Project) {
         guard let r = dodge(ids, comp, in: &p), let c = p.comp(comp) else { return }
         let who = ids.count == 1 ? c.clip(ids[0])?.label ?? ids[0] : "The title"
-        call?.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere.")
+        call?.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere, “at” to another time.")
     }
 
     /// After the frame got another shape: texts that lie on each other now and didn't before make way, captions first.

@@ -28,7 +28,7 @@ struct EffectFinder: View {
         Flyout.shared.show("effects", beside: desk.frame, at: r, of: w, size: size, typing: true, closed: { desk.model.player.tryOut(nil) }) { EffectFinder(desk: desk, clip: k, inside: inside) }
     }
 
-    private var kinds: Set<EffectDef.Kind> { inside != nil ? [.filter] : clip.kind.isVisual ? (clip.kind.hasAudio ? [.filter, .audio] : [.filter]) : [.audio] }
+    private var kinds: Set<EffectDef.Kind> { inside != nil ? [.filter] : clip.kind.isVisual ? (desk.hasSound(clip) ? [.filter, .audio] : [.filter]) : [.audio] }
 
     private var groups: [Group] {
         let q = query.trimmingCharacters(in: .whitespaces)

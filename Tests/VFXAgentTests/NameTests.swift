@@ -332,7 +332,7 @@ import VFXRender
         let b = try Bench.colors()
         let m = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0]).clip
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs"])
-        #expect(b.k(m).effects.isEmpty && b.k("c1").effects.first?.type == "vhs" && r.all.contains("can't have it"), "\(r.all)")
+        #expect(b.k(m).effects.isEmpty && b.k("c1").effects.first?.type == "vhs" && r.warnings.isEmpty, "\(r.all)")
         b.ok(["op": "add_effect", "clip": .list(["c2", m]), "effect": "echo"])
         #expect(b.k("c2").effects.last?.type == "motionEcho" && b.k(m).effects.isEmpty)
         b.ok(["op": "add_effect", "clip": .string(m), "effect": "echo"])

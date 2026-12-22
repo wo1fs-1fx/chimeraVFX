@@ -41,7 +41,7 @@ extension Op {
             Arg("color", .value, "Letter color, like white or #FFCC00", aliases: ["text_color", "font_color"]),
             Arg("font", .text, "Font family; Archivo without it", aliases: ["font_family"]),
             .motion, .lane, .effect, .comp,
-        ], aliases: ["text", "add_caption", "add_subtitle", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], reading: { given, rest in
+        ], aliases: ["text", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], reading: { given, rest in
             Adding.placed(&given, &rest)
             // "anchor": "bottom": a place
             if given["position"] == nil, let k = rest.keys.first(where: { ["anchor", "placement", "gravity", "verticalalign", "valign", "verticalposition", "screenposition"].contains(Easing.key($0)) && rest[$0]?.text.flatMap(ParamSpec.namedSpot) != nil }) { given["position"] = rest.removeValue(forKey: k) }
@@ -55,7 +55,7 @@ extension Op {
             Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
-        ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
+        ], aliases: ["apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
             Adding.timed(&given, &rest)
             Adding.design(&given, &rest)
         }, run: Adding.title),
@@ -74,12 +74,24 @@ extension Op {
         ], aliases: ["shape", "add_rectangle", "add_circle", "draw_shape", "add_line", "add_box"], order: ["shape", "at"], example: ["shape": "ellipse", "size": "300, 300", "fill": "gold", "position": "top right"], reading: Adding.ends, run: Adding.shape),
         Op("add_solid", .clips, .changes, "Puts a full frame of one color on the timeline, for backgrounds and pauses", [
             Arg("color", .value, "Like navy or #101820", aliases: ["fill", "background"]), .duration, .at, .after, .before, .lane, .how, .end, .comp,
-        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], reading: Adding.timed, run: Adding.solid),
+        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], reading: { given, rest in
+            // "type": "gradient", "colors": ["pink", "navy"]: a background that is more than one color.
+            let kind = rest.keys.first { ["type", "kind", "style", "generator", "background"].contains(Easing.key($0)) }, colors = rest.first { Easing.key($0.key) == "colors" }.map { Call.unpacked($0.value).array?.count ?? 0 } ?? 0
+            let name = kind.flatMap { rest[$0]?.text }.flatMap { Words.known($0, [.generator])?.id } ?? given["color"]?.text.flatMap { Read.color(.string($0)) == nil ? Words.known($0, [.generator])?.id : nil }
+            if let g = name ?? (colors > 1 ? "gradient" : nil), let op = Op.find("add_generator") {
+                var args = given.merging(rest) { a, _ in a }
+                if let kind { args[kind] = nil }
+                if given["color"]?.text.map({ Read.color(.string($0)) == nil }) ?? false { args["color"] = nil }
+                args["generator"] = .string(g)
+                throw Detour(op: op, args: args, note: "A solid has one color, so add_generator was used.")
+            }
+            Adding.timed(&given, &rest)
+        }, run: Adding.solid),
         Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
             .effect, .at, .duration, .end, .lane, .comp,
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
-        Op("add_generator", .clips, .changes, "Puts a generated picture on the timeline: gradients, particles, audio bars, countdowns… (list_effects with kind generator)", [
-            .need("generator", .text, "Which one", aliases: ["type", "effect", "name", "kind"]),
+        Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon (synthwave), neonTunnel, confetti, audioBars, countdown… (list_effects with kind generator)", [
+            .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
         ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.drawn, run: Adding.generator),
@@ -142,7 +154,7 @@ struct Spot {
             if placed.lane == 0, c.magnetic, want.start > placed.start { call.warn("The main lane has no gaps, so it starts right after the clip before it, at \(Show.time(placed.start)), not at \(Show.time(want.start)).") }
             else { call.warn("\(Show.time(want.start)) is inside another clip, so it went in at the nearest cut, \(Show.time(placed.start)). Use split first to cut there, or how=connect to lay it on top.") }
         }
-        if let lane, placed.lane != lane { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
+        if let lane, placed.lane != lane, call["lane"].map({ Read.number($0) != nil }) ?? false { call.warn("Lane \(lane) is taken there, so it went to lane \(placed.lane).") }
         return placed
     }
 }

@@ -168,8 +168,8 @@ final class CardPainter: @unchecked Sendable {
 
     /// The picture an item changes, for comparing.
     func without(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
-        if item.def?.kind == .audio { return try sounds.draw(nil, [:], width: CardPainter.width, height: CardPainter.height) }
-        guard let def = try? settings(item).0, def.kind == .filter else { return try plain(b) }
+        guard let def = try? settings(item).0, def.kind != .transition, def.kind != .generator else { return try plain(b) }
+        if def.kind == .audio { return try sounds.draw(def, [:], without: true, width: CardPainter.width, height: CardPainter.height) }
         // The same way through the engine with nothing of the effect: cut out where the effect works on cutouts.
         return try preview(b, for: def).image(def, values: ["mix": .number(0)], width: CardPainter.width, height: CardPainter.height, at: def.poster)
     }

@@ -364,7 +364,7 @@ public final class ProjectStore: @unchecked Sendable {
         let name = "“\(u.lastPathComponent)”", id = u.deletingPathExtension().lastPathComponent, there = ProjectStore(folder: u.deletingLastPathComponent())
         if there.folder.standardizedFileURL.path == folder.standardizedFileURL.path { return try load(id) }
         let data: Data
-        do { data = try Data(contentsOf: u) } catch { throw CommandError("Can't read \(name): \(error.localizedDescription)") }
+        data = try Places.read(u, most: 500_000_000)
         guard let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any], top["comps"] != nil else { throw CommandError("\(name) is not a chimeraVFX project.") }
         var p = try ProjectFile.decode(data, name: name)
         p.modified = Date()
