@@ -101,7 +101,7 @@ enum Guide {
     - Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
     - match_loudness makes voices and music as loud as they should be; duck_music then turns the music down while somebody speaks.
     - voiceBoost makes speech clear, voiceIsolation takes noise and rooms away, lowCut takes rumble out.
-    - Music that is longer than the video: end_with_picture.
+    - Music that is longer than the video: end_with_picture. Cuts that should be on its beats: move_cuts_to_beats.
     - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
     ## Is it done?

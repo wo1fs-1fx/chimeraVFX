@@ -60,6 +60,33 @@ extension Timeline {
         return n
     }
 
+    /// Moves the cuts of the main lane to the beats that are marked, each to the one nearest to where it was; with `ids` only those between
+    /// these clips. A picture that has no more to show ends a beat earlier, and one that is shorter than a beat keeps its length. Music and
+    /// voices stay where they are: the beats are theirs. Returns how many of the cuts are on a beat now.
+    @discardableResult
+    public static func cutsToBeats(_ ids: Set<ID>? = nil, comp: ID, in p: inout Project) -> (on: Int, of: Int) {
+        guard let old = p.comp(comp), !old.lane(0).locked else { return (0, 0) }
+        let beats = old.markers.filter { $0.kind == .beat }.map(\.t).sorted(), row = lane(0, of: old), e = old.frame * 0.51
+        let cuts = zip(row, row.dropFirst()).filter { a, b in abs(a.end - b.start) < e && ids.map { $0.contains(a.id) && $0.contains(b.id) } ?? true }.map(\.0)
+        var on = 0
+        for was in cuts {
+            guard let c = p.comp(comp), let k = c.clip(was.id) else { continue }
+            let last = trimLimits(k, atStart: false, ripple: true, comp: c, in: p).upperBound + e
+            // (A beat that the cut before has taken already is no place for another one.)
+            if !k.locked, let near = beats.min(by: { abs($0 - was.end) < abs($1 - was.end) }), near > k.start + e, let t = beats.last(where: { $0 > k.start + e && $0 <= near && $0 < last }) {
+                let along = c.clips.filter { linked($0, k) && abs($0.end - k.end) < e }.map(\.id)
+                trim(Set(along + [k.id]), atStart: false, to: t, ripple: true, comp: comp, in: &p)
+            }
+            if let end = p.comp(comp)?.clip(k.id)?.end, beats.contains(where: { abs($0 - end) < e }) { on += 1 }
+        }
+        _ = p.edit(comp) { c in
+            // (Not those that belong to a picture, and not the short ones that were put on a cut.)
+            for k in old.clips where k.kind == .audio && k.link == nil && k.duration > 3 { if let i = c.index(k.id) { c.clips[i].start = k.start } }
+            untangle(&c)
+        }
+        return (on, cuts.count)
+    }
+
     /// Where the last clip ends that shows something.
     public static func pictureEnd(_ c: Comp) -> Double {
         let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }

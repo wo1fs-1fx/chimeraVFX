@@ -155,6 +155,27 @@ import VFXRender
         #expect(try starts() == [0.5])
     }
 
+    /// Every cut goes to the beat nearest to where it was. Titles go along, the music and its beats stay, and nothing is shown that isn't there.
+    @Test func cutsMoveToTheBeats() throws {
+        let b = try Bench.trip()
+        for d in [1.3, 0.9, 2.2, 0.1, 1.6] { b.ok(["op": "add_solid", "color": "red", "duration": .number(d)]) }
+        let title = b.ok(["op": "add_text", "text": "Third", "at": 2.4, "duration": 1]).clips[0]
+        b.no(["op": "move_cuts_to_beats"], "no music with a clear beat")
+        let song = try add(b, Material.song, at: 0.8, lane: -1, duration: 12, spoken: false), film = b.ok(["op": "add_clip", "media": .string(Material.street.path)]).clips[0]
+        b.ok(["op": "add_solid", "color": "blue", "duration": 2])
+        let was = try Timeline.lane(0, of: b.comp).map(\.end), r = b.ok(["op": "move_cuts_to_beats"]), now = try Timeline.lane(0, of: b.comp), beats = try b.comp.markers.filter { $0.kind == .beat }.map(\.t)
+        #expect(beats.count > 20 && r.message.contains("5 of 6 cuts are on a beat now of “song” (120 BPM)"), "\(r.message)")
+        // All but the short one after the third, which stays as short.
+        for (i, k) in now.dropLast().enumerated() where i != 3 { #expect(beats.contains { abs($0 - k.end) < 0.001 } && abs(k.end - was[i]) < 0.26, "\(i): \(was[i]) → \(k.end)") }
+        #expect(abs(now[3].duration - 0.1) < 0.001 && zip(now, now.dropFirst()).allSatisfy { abs($0.end - $1.start) < 0.001 })
+        // The video had no more to show, so it ends before its beat, not after it.
+        let text = try b.clip(title).start
+        #expect(try b.clip(film).duration <= 3 && b.clip(song).start.tidy == 0.8)
+        #expect(abs(text - now[2].start - 0.2) < 0.02, "\(text) \(now[2].start)")
+        #expect(b.ok(["op": "undo"]).ok)
+        #expect(try Timeline.lane(0, of: b.comp).map(\.end) == was)
+    }
+
     /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.
     @Test func beatsAreMarkedOnceAndEverywhere() throws {
         let b = try Bench.colors(), id = try add(b, Material.song, at: 0, lane: -1, duration: 10, spoken: false)
