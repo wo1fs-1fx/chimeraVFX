@@ -632,6 +632,10 @@ private struct PaletteList: View {
 /// A shortcut, drawn as the keys to press.
 @MainActor enum Keycaps {
     static let font = Theme.font(10.5, 560)
+    /// What the signs are called, by VoiceOver and by who types them.
+    static let called = ["⌘": "command cmd", "⇧": "shift", "⌥": "option alt", "⌃": "control ctrl", "⌫": "delete backspace", "↩": "return enter", "⇥": "tab",
+                         "esc": "escape esc", "←": "left arrow", "→": "right arrow", "↑": "up arrow", "↓": "down arrow"]
+    static func spoken(_ k: String) -> String { called[k]?.components(separatedBy: " ").first ?? k }
 
     /// How wide the cap of a key is that takes `words` to write.
     static func width(_ words: CGFloat) -> CGFloat { max(19, (words + 11).rounded(.up)) }
