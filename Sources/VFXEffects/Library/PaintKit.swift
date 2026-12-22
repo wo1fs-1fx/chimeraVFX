@@ -181,14 +181,14 @@ enum PaintKit {
     }
     // The way the shapes run, whatever the strokes do; a steady slant where there are none.
     static float2 shapeAt(FX fx, float2 pos) { float4 t = fx.pass(1, pos / fx.size); return halfAngle(float2(t.y - t.x + 0.0035, -2.0 * t.z - 0.005)); }
-    // Blurs across the shapes, a little and a little more: outlines run where they differ. width is the line's, in pixels.
+    // Blurs from across the shapes, a little and a little more: outlines run where they differ. width is the line's, in pixels.
     // x: how dark to draw, sharper than in the field, y: how much darker it is than what is around, z: how much lighter (in brightness or in one of the
     // colors), w: noise for streaks.
-    static float4 across(FX fx, float width, bool negative) {
+    static float4 across(FX fx, texture2d<float> from, float width, bool negative) {
       float s = max(width * 0.5, 0.6), gap = max(1.0, s * 0.5), na = 0.0, nb = 0.0; float2 d = shapeAt(fx, fx.pos), n = float2(-d.y, d.x) / fx.size; float4 a = 0.0, b = 0.0;
       for (int i = -8; i <= 8; i++) {
         float x = float(i) * gap, wa = exp(-0.5 * x * x / (s * s)), wb = exp(-0.5 * x * x / (s * s * 4.5));
-        float4 c = fx.src(fx.uv + n * x), v = negative ? float4(c.rgb, luma(c.rgb)) : float4(c.rgb + 1.0 - c.a, toneOf(c));
+        float4 c = fx.tap(from, fx.uv + n * x), v = negative ? float4(c.rgb, luma(c.rgb)) : float4(c.rgb + 1.0 - c.a, toneOf(c));
         a += v * wa; b += v * wb; na += wa; nb += wb;
       }
       float4 e = b / nb - a / na;
