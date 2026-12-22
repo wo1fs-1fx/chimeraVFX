@@ -75,7 +75,6 @@ final class LookScript {
         var out = [SIMD4<Float16>](repeating: SIMD4(0, 0, 0, 1), count: tables * size * slice)
         let total = tables * size
         let next = Counter()
-        var failure: Error?
         out.withUnsafeMutableBufferPointer { buffer in
             nonisolated(unsafe) let to = buffer
             DispatchQueue.concurrentPerform(iterations: min(total, max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))) { _ in
@@ -92,8 +91,7 @@ final class LookScript {
                 } catch { next.fail(error) }
             }
         }
-        failure = next.error
-        if let failure { throw failure }
+        if let e = next.error { throw e }
         return out
     }
 

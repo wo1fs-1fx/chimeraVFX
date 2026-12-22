@@ -87,13 +87,13 @@ private struct MainButton: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill((over ? Theme.accentBright : Theme.accent).ui))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(Press()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
+        .buttonStyle(PressStyle()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
         .help("Makes a project that fits the first video, with the files on its timeline")
     }
 }
 
 /// Gives way a little while it is pressed.
-struct Press: ButtonStyle {
+struct PressStyle: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.975 : 1).brightness(c.isPressed ? -0.06 : 0).animation(.easeOut(duration: 0.08), value: c.isPressed) }
 }
 
@@ -192,7 +192,7 @@ private struct FormatCard: View {
             }
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }
-        .buttonStyle(Press()).onHover { over = $0 }
+        .buttonStyle(PressStyle()).onHover { over = $0 }
         .accessibilityLabel("New project, \(name), \(size.width) by \(size.height)")
     }
 
@@ -211,6 +211,7 @@ private struct FormatCard: View {
 /// Any width, height and frame rate.
 struct CustomFormat: View {
     let model: AppModel
+    @State private var window = WindowBox()
 
     var body: some View {
         let s = model.start
@@ -225,9 +226,9 @@ struct CustomFormat: View {
             }
             HStack(spacing: 8) {
                 NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }
-                PickMenu("Common Rates", width: 118) {
-                    ForEach([23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120], id: \.self) { f in Button("\(FrameRate(f).name) fps") { s.fps = FrameRate(f).value } }
-                }
+                MenuField(width: 118) {
+                    [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120].map { f in .act("\(FrameRate(f).name) fps", on: FrameRate(f) == FrameRate(s.fps)) { s.fps = FrameRate(f).value } }
+                } label: { Text("Common Rates").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text.ui) }
                 Spacer(minLength: 0)
             }
             if s.customWidth % 2 != 0 || s.customHeight % 2 != 0 {
@@ -239,6 +240,6 @@ struct CustomFormat: View {
             }
             .padding(.top, 2)
         }
-        .padding(16)
+        .padding(16).background(WindowReader(box: window)).environment(\.hostWindow, window)
     }
 }

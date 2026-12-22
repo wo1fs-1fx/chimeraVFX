@@ -46,7 +46,7 @@ extension Y2KEffects {
             EffectPreset("Gold Dust", ["color": "#FFC94A", "size": 56, "amount": 100, "above": 35, "speed": 1.6]),
             EffectPreset("Chrome Edges", ["place": "edges", "shape": "cross", "size": 240, "color": "#9FD0FF", "amount": 80]),
         ],
-        passes: [.run("spots"), .run("sparkle")], animated: true, margin: { $0["size"] * 0.6 }, stage: .cutout,
+        passes: [.run("spots"), .run("sparkle")], animated: true, margin: { $0["size"] * 0.6 }, stage: .dark,
         shader: spots + """
         static float cellOf(FX fx, P p) { return max(max(p.size * 0.52, 40.0 * fx.px), 4.0); }
         static float worth(FX fx, P p, float2 uv) {
@@ -100,7 +100,7 @@ extension Y2KEffects {
             EffectPreset("Disco Rainbow", ["color": "rainbow", "size": 20, "flash": 90]),
             EffectPreset("Glitter in the Light", ["place": "bright", "color": "own", "size": 7, "amount": 100, "stars": 90]),
         ],
-        animated: true, stage: .cutout,
+        animated: true, stage: .dark,
         shader: """
         // One layer of flakes: its color, and how much of the pixel is covered.
         static float4 flakes(FX fx, P p, float size, float salt, float cover, thread float &glint) {

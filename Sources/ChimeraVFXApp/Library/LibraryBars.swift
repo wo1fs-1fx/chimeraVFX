@@ -58,7 +58,7 @@ struct QueryField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle((focused ? Theme.text2 : Theme.text3).ui)
-            QueryInput(state: state, focused: $focused).frame(height: 17)
+            QueryInput(state: state, focused: $focused).frame(height: 17).offset(y: -1)
             if !state.query.isEmpty {
                 Button { state.query = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).help("Clear (Esc)").accessibilityLabel("Clear")
             }
@@ -74,7 +74,12 @@ private struct QueryInput: NSViewRepresentable {
 
     final class Field: NSTextField {
         var noticed: () -> Void = {}
-        override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { noticed() }; return ok }
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            (currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent
+            noticed()
+            return true
+        }
     }
 
     @MainActor

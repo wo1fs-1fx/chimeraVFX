@@ -117,15 +117,20 @@ extension PrintEffects {
         shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + PrintMetal.paper + """
 
         static Cells faxGrid(FX fx, P p) { return cellGrid(fx, p.size * float2(1.0, 1.7), 2.0); }
+        // Three random numbers for what goes wrong in a row, and which row of the page it is.
+        static float4 trouble(P p, Cells g, int2 t, float seed) {
+          int2 rows = exactly(t.y + g.first.y, g.size.y, p.size * 1.7); float row = float(rows.x);
+          return float4(rows.x > rows.y ? float3(1.0) : hash32(float2(row, float(p.seed) + seed)), row);
+        }
 
         // One texel for each dot: how light the picture is there.
         float4 scan(FX fx, P p) {
           Cells g = faxGrid(fx, p); int2 t = texelOf(fx, 0.5); if (!isCell(g, t)) return 0.0;
           // Trouble comes in bursts: a row is pushed along, or the one above is printed again.
-          float row = float(t.y), burst = smoothstep(0.62 - 0.35 * p.noise, 0.9 - 0.3 * p.noise, vnoise(float2(row * 0.045, float(p.seed) * 3.1)));
-          float3 h = hash32(float2(row, float(p.seed) + 7.0)); int2 from_ = t;
+          float4 h = trouble(p, g, t, 7.0); int2 from_ = t;
+          float burst = smoothstep(0.62 - 0.35 * p.noise, 0.9 - 0.3 * p.noise, vnoise(float2(h.w * 0.045, float(p.seed) * 3.1)));
           if (h.x < p.noise * 0.55 * burst) from_.y -= int(1.0 + h.y * 5.0);
-          if (h.z < p.noise * 0.35 * burst) from_.x += int((h.y - 0.5) * 90.0);
+          if (h.z < p.noise * 0.35 * burst) from_.x += int((h.y - 0.5) * 90.0 * p.size / g.size.x);
           float2 uv = cellMiddle(fx, g, from_); float4 c = cellColor(fx, g, clamp(from_, 0, g.count - 1));
           float v = luma(evened(plain(c), luma(plain(fx.pass(0, uv))), 0.56, 0.6)); v = clamp((v - 0.5) * (1.0 + p.contrast * 1.6) + 0.52, 0.0, 1.0);
           return float4(v, c.a, burst, 1.0);
@@ -139,17 +144,19 @@ extension PrintEffects {
         }
         float4 page(FX fx, P p) {
           Cells g = faxGrid(fx, p); int2 t = cellAt(fx, g); float2 q = fx.pos / fx.px; float4 s = cellRead(fx.passT[1], g, t);
-          float dark = 1.0 - cellRead(fx.passT[2], g, t).a, row = float(t.y), burst = s.b;
+          float dark = 1.0 - cellRead(fx.passT[2], g, t).a, burst = s.b;
           // The sender's line stands on white, in dots of half the size to stay readable.
           bool header = fx.aux(1, float2(10.0, 24.0) * fx.unit()).a > 0.5;
           if (header && cellMiddle(fx, g, t).y * fx.size.y < 46.0 * fx.px) {
             float2 fine = max(1.0, round(g.size.x * 0.5)); dark = step(0.45, fx.aux(1, (floor(fx.pos / fine) + 0.5) * fine / fx.size).r);
           }
           // Lost rows: some stay white, some smear to the right from where the line broke.
-          float3 h = hash32(float2(row, float(p.seed) + 91.0)); float broke = h.y * float(g.count.x), x = float(t.x);
-          if (h.x < p.noise * 0.30 * burst && x > broke) dark = h.z < 0.5 ? 0.0 : step(0.45, hash12(float2(floor(x / (3.0 + 40.0 * h.z)), row)));
+          float4 h = trouble(p, g, t, 91.0); float x = cellMiddle(fx, g, t).x;
+          if (h.x < p.noise * 0.30 * burst && x > h.y)
+            dark = h.z < 0.5 ? 0.0 : step(0.45, hash12(float2(floor(x * fx.size.x / p.size / (3.0 + 40.0 * h.z)), h.w)));
           // The print head heats round dots that run into each other a little.
-          float2 in = fract(fx.pos / g.size) - 0.5; dark *= 1.0 - 0.28 * smoothstep(0.30, 0.62, length(in)) * smoothstep(2.0, 4.0, g.size.x);
+          float2 in = fract(fx.pos / g.size) - 0.5;
+          dark *= 1.0 - 0.28 * mix(0.34, smoothstep(0.30, 0.62, length(in)), smoothstep(2.0, 4.0, g.size.x));
           float arrived = step(cellMiddle(fx, g, t).y, p.received * 1.0001); dark *= arrived;
           float cloud = fbm(q * 0.0042 + float(p.seed), 4), old = p.fade * (0.55 + 0.6 * smoothstep(0.35, 0.7, cloud));
           float3 paper = mix(float3(0.945, 0.94, 0.925), float3(0.87, 0.80, 0.66), old * 0.8) * (1.0 + 0.035 * paperGrain(q));
@@ -200,15 +207,15 @@ extension PrintEffects {
         float4 roll(FX fx, P p) {
           Cells g = cellGrid(fx, p.size, 2.0); int2 t = cellAt(fx, g); float2 q = fx.pos / fx.px; float seed = float(p.seed) * 7.3;
           // Heat spreads: each dot is round and touches its neighbors.
-          float dark = 0.0; float2 in = fx.pos / g.size - float2(t + g.first);
+          float dark = 0.0, spread = 0.0; float2 in = fx.pos / g.size - float2(t + g.first);
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-            float on = 1.0 - cellRead(fx.passT[2], g, t + int2(x, y)).a;
+            float on = 1.0 - cellRead(fx.passT[2], g, t + int2(x, y)).a; if (abs(x) + abs(y) == 1) spread += 0.09 * on;
             dark = max(dark, on * smoothstep(0.80, 0.52, length(in - 0.5 - float2(x, y))));
           }
-          if (g.size.x < 2.5) dark = 1.0 - cellRead(fx.passT[2], g, t).a;
-          float col = float(t.x), row = float(t.y),
-              head = 1.0 - 0.9 * step(1.0 - p.worn * 0.05, hash12(float2(col, seed)))
-                  - 0.35 * p.worn * smoothstep(0.55, 0.9, vnoise(float2(col * 0.07, seed)));
+          if (g.size.x < 2.5) dark = max(1.0 - cellRead(fx.passT[2], g, t).a, spread); // too small to be round: only as dark as they would be
+          int2 cols = exactly(t.x + g.first.x, g.size.x, p.size); float dead = 0.0, row = float(exactly(t.y + g.first.y, g.size.y, p.size).x);
+          for (int i = cols.x; i <= cols.y; i++) dead = max(dead, step(1.0 - p.worn * 0.05, hash12(float2(float(i), seed))));
+          float head = 1.0 - 0.9 * dead - 0.35 * p.worn * smoothstep(0.55, 0.9, vnoise(float2(float(cols.x) * 0.07, seed)));
           float feed = 1.0 - p.worn * 0.35 * smoothstep(0.5, 0.95, vnoise(float2(row * 0.33, seed + 4.0)))
               - 0.7 * p.worn * step(0.985, hash12(float2(row, seed + 9.0)));
           float across = fx.uv.y + 0.07 * (vnoise(float2(fx.uv.x * 4.0, seed)) - 0.5), place = 0.30 + 0.45 * hash11(seed + 2.0),

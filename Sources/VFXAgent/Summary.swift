@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXRender
 
 extension ClipKind {
     /// "a video", "an image": for sentences like "c3 is an image clip".
@@ -42,9 +43,17 @@ enum Show {
 
     static func frame(_ c: Comp) -> String { "\(c.width)×\(c.height), \(c.rate.name) fps" }
 
+    /// A value in words. A look says its name: written out it would be a page of JSON.
+    static func value(_ v: Value, _ s: ParamSpec) -> String {
+        guard s.kind == .look else { return s.describe(v) }
+        let t = v.text
+        if t.isEmpty { return "none" }
+        return "“\((try? JSON.parse(t))?["name"]?.text ?? LookStore.shared.find(t)?.name ?? "a grade")”"
+    }
+
     /// An animated or fixed property: "100%", "0% → 100% (2 keyframes, 0:00.00–0:00.50)".
     static func prop(_ p: Prop, _ s: ParamSpec, full: Bool = false) -> String {
-        var t = s.describe(p.value)
+        var t = value(p.value, s)
         if s.kind == .text, t.count > 80, !full { t = String(t.prefix(78)) + "…" }
         if let a = p.keys.first, let b = p.keys.last {
             if full { t = p.keys.map { k in "\(TimeText.clock(k.t)) \(s.describe(k.v))\(ease(k).map { " (\($0))" } ?? "")" }.joined(separator: ", ") } else {

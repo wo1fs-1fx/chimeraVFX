@@ -30,7 +30,7 @@ final class BoxHandles: StageHandles {
             if !quiet { BoxHandles.knobs(&ink, c, sides: false, lit: view.grip?.id) }
         } else if let r = movable.first, !quiet {
             if let c = r.corners?.map(s.map.view) { BoxHandles.knobs(&ink, c, sides: true, lit: view.grip?.id) }
-            if let a = r.picture.seen(r.anchor) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor") }
+            if let a = r.picture.seen(r.anchor), let c = r.corners?.map(s.map.view) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor", small: min((c[1] - c[0]).length, (c[3] - c[0]).length) < 44) }
         }
     }
 
@@ -55,8 +55,10 @@ final class BoxHandles: StageHandles {
         return abs(q) < 1e-4 ? (abs(a.remainder(dividingBy: .pi)) < 1e-3 ? 0 : .pi / 2) : a
     }
 
-    private func anchor(_ ink: inout StageInk, _ p: ViewPoint, lit: Bool) {
+    private func anchor(_ ink: inout StageInk, _ p: ViewPoint, lit: Bool, small: Bool) {
         let c = lit ? StageInk.bright : StageInk.white
+        // On a small clip the target would cover the picture.
+        if small, !lit { ink.dot(p, 4, c); return }
         for d in [ViewPoint(1, 0), ViewPoint(-1, 0), ViewPoint(0, 1), ViewPoint(0, -1)] { ink.line(p + d * 4.5, p + d * 8, c) }
         ink.dot(p, 9, StageInk.none, edge: c, border: 1)
         ink.dot(p, 2.5, c)

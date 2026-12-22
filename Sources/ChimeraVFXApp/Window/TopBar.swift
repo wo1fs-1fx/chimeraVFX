@@ -134,24 +134,25 @@ private struct ProjectName: View {
                         .padding(.leading, 7).frame(height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
-                Menu { menu } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
-                    .plainMenu().accessibilityLabel("Project")
+                Button { Anchor.open(menu, under: "project") } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Project")
             }
-            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui))
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui)).background(Anchor("project"))
             .onHover { over = $0 }
         }
     }
 
-    @ViewBuilder private var menu: some View {
-        if let p = model.project {
-            Section("\(p.comps.reduce(0) { $0 + $1.clips.count }) clips, \(p.media.count) files, \(lengthText(p.mainComp.duration)) long") {
-                Button("Rename") { model.panels.renaming = true }
-                Button("Duplicate") { model.duplicateProject() }
-                Button("Show in Finder") { model.revealProject() }
-            }
-            Divider()
-            Button("Close Project") { model.close() }
-        }
+    private var menu: [Menus.Item] {
+        guard let p = model.project else { return [] }
+        let clips = p.comps.reduce(0) { $0 + $1.clips.count }, files = p.media.count
+        return [
+            .title("\(clips == 1 ? "1 clip" : "\(clips) clips"), \(files == 1 ? "1 file" : "\(files) files"), \(lengthText(p.mainComp.duration)) long"),
+            .act("Rename") { model.panels.renaming = true },
+            .act("Duplicate") { model.duplicateProject() },
+            .act("Show in Finder") { model.revealProject() },
+            .line,
+            .act("Close Project") { model.close() },
+        ]
     }
 }
 

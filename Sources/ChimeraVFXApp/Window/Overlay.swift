@@ -30,6 +30,14 @@ struct Anchor: NSViewRepresentable {
         let r = v.convert(v.bounds, to: nil), h = w.contentView?.bounds.height ?? w.frame.height
         return CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height)
     }
+
+    /// Opens a menu under it.
+    @MainActor static func open(_ items: [Menus.Item], under name: String) {
+        guard let v = views[name]?.compactMap(\.view).last(where: { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }) else { return }
+        let m = Menus.make(items)
+        m.appearance = v.window?.effectiveAppearance
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: v)
+    }
 }
 
 struct OverlayView: View {

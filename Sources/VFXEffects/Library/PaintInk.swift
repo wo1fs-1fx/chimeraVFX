@@ -31,7 +31,7 @@ extension PaintEffects {
           float2 q = fx.pos / fx.px, off = tremble(fx, p.shake) + hand(q, 3.0) * 1.5 * fx.px;
           float4 t = fx.pass(5, fx.uv + off / fx.size);
           // A dark picture gets more black than a light one.
-          float more = 0.45 * (fx.pass(2, fx.uv).w - 0.42), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
+          float more = 0.45 * (around(fx) - 0.42), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
           // Shadows turn black, and edges long before them.
           float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
           // Bristles run along the shapes.
@@ -90,7 +90,7 @@ extension PaintEffects {
         }
         float4 draw(FX fx, P p) {
           float2 q = fx.pos / fx.px;
-          float soft = fx.pass(3, fx.uv).w, wide = fx.pass(2, fx.uv).w;
+          float soft = fx.pass(3, fx.uv).w, wide = around(fx);
           float dark = smoothstep(0.12, 1.0, mix(soft, fx.pass(5, fx.uv).x, 0.6)) * (0.45 + 0.9 * p.darkness), gap = max(p.gap, 3.0), ink = 0.0;
           float2 pos = fx.pos - float2(sin(p.angle), -cos(p.angle)) * p.bend * (soft * 0.6 + 0.4 * wide) * 46.0 * fx.px;
           // Along, across, and the two diagonals between, each from a darker tone on.
@@ -130,7 +130,7 @@ extension PaintEffects {
             .run("tensor", scale: 0.5),
             .blur(scale: 0.5) { $0["size"] * 0.12 + 7 },
             .blur(scale: 0.5, input: -1) { $0["size"] * 0.05 + 1 },
-            .run("areas", scale: 0.5, times: { _ in 2 }),
+            .run("areas", scale: 0.5),
             .run("edges"),
             .run("trace"),
             .run("draw"),
@@ -138,7 +138,7 @@ extension PaintEffects {
         shader: PaintKit.flow + PaintKit.calm + PaintKit.paper + PaintKit.lines + """
         // Flat areas of color.
         float4 areas(FX fx, P p) {
-          float4 t = fx.pass(1, fx.uv), c = calmColor(fx, fx.prevT, flowField(t.xyz, t.xyz, float2(1, 0), 1.0), max(p.size * 0.22, 1.5 * fx.px), 200.0);
+          float4 t = fx.pass(1, fx.uv), c = calmColor(fx, fx.prevT, flowField(t.xyz, t.xyz, float2(1, 0), 1.0), max(p.size * 0.28, 1.5 * fx.px), 200.0);
           return premul(c.rgb, step(0.0001, c.a));
         }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, 3.0 * fx.px, false); }

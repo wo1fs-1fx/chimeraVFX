@@ -33,9 +33,9 @@ extension AppModel {
 
     /// Imports files and folders, and shows them in the library.
     func bring(_ urls: [URL], _ s: LibraryState) {
-        let looks = urls.filter { $0.pathExtension.lowercased() == "json" }
+        func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
+        let looks = urls.filter(isLook), rest = urls.filter { !isLook($0) }
         if !looks.isEmpty { s.addLooks(looks) }
-        let rest = urls.filter { $0.pathExtension.lowercased() != "json" }
         guard !rest.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let list = MediaProbe.expand(rest)
@@ -165,15 +165,6 @@ extension AppModel {
             } }
         }
     }
-
-    // MARK: Looks
-
-    /// The file of a look of one's own.
-    func lookFile(_ l: Look) -> URL? {
-        guard l.origin == .mine else { return nil }
-        let folder = Places.home.appendingPathComponent("Looks", isDirectory: true)
-        return ["\(l.id).json", "\(l.name).json"].map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
-    }
 }
 
 extension LibraryState {
@@ -192,7 +183,8 @@ extension LibraryState {
             guard let l = LookStore.shared.find(id), l.name != text else { return }
             model.attempt {
                 let new = try LookStore.shared.save(l.json, name: text)
-                if new.id != l.id { try LookStore.shared.delete(l.id); replace(c.item, by: .look(new.id)) }
+                do { if new.id != l.id { try LookStore.shared.delete(l.id) } } catch { try? LookStore.shared.delete(new.id); throw error }
+                replace(c.item, by: .look(new.id))
             }
             looksChanged()
         default: break
@@ -201,65 +193,78 @@ extension LibraryState {
 
     // MARK: Looks
 
-    /// Look files that were dropped or chosen.
+    /// Look files and LUTs that were dropped or chosen.
     func addLooks(_ urls: [URL]) {
         var added: [Look] = [], problem: String?
-        for u in urls {
-            do {
-                let json = try String(contentsOf: u, encoding: .utf8)
-                added.append(try LookStore.shared.save(try ChimeraFX.validate(json), name: u.deletingPathExtension().lastPathComponent))
-            } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" }
-        }
+        for u in urls { do { added += try LookStore.shared.add(u) } catch { problem = "\(error)" } }
         if let problem { model.say(problem, bad: true) }
         guard let last = added.last else { return }
         looksChanged()
         model.panels.library = .looks
         query = ""
         if problem == nil { model.say(added.count == 1 ? "Added “\(last.name)” to your looks" : "Added \(added.count) looks") }
-        DispatchQueue.main.async { [weak self] in self?.pick(["mine/look:\(last.id)"]) }
+        show(look: last)
     }
 
-    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip; what the person saves there under My
-    /// Looks shows up here by itself.
+    private func show(look l: Look) { DispatchQueue.main.async { [weak self] in self?.pick(["\(Catalog.shelf(of: l))/look:\(l.id)"]) } }
+
+    /// What a window of the Studio has kept so far: pressing Apply there again replaces it.
+    @MainActor private final class Kept {
+        /// The name the look has in the Studio, and the one it is kept under.
+        var made: String?, name: String?
+    }
+
+    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip and keeps it with the person's own.
     func openStudio(_ look: Look?) {
         let m = model
         guard let p = m.project, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
-        let comp = m.compID
+        let comp = m.compID, kept = Kept()
+        // One's own look is changed, a built-in one is the start of a new one.
+        if let look, LookStore.shared.canDelete(look.id) { kept.made = look.name; kept.name = look.name }
         // Without the look it has now, so the new one starts from the footage.
         var bare = p
-        _ = bare.edit(m.compID) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
-        guard let c = bare.comp(m.compID), let clip = c.clip(k.id), let shot = OwnShot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
+        _ = bare.edit(comp) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
+        guard let c = bare.comp(comp), let clip = c.clip(k.id), let shot = OwnShot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
         let engine = RenderEngine(media: m.media), size = Double(max(1, max(shot.width, c.width)))
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 do {
-                    StudioWindow.open(picture: try r.get(), look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.put(json, on: k.id, in: comp) }
-                } catch { m.say("\(error.localizedDescription)", bad: true) }
+                    let picture = try r.get()
+                    #if DEBUG
+                    // Test runs open no windows. It is as if Apply had been pressed right away.
+                    if Saved.testing { print("studio: \(picture.width)×\(picture.height)"); self.take(look?.json ?? "{}", k, comp, kept); return }
+                    #endif
+                    StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.take(json, k, comp, kept) }
+                } catch { m.say("\(error)", bad: true) }
             } }
         }
     }
 
-    private func put(_ json: String, on clip: ID, in comp: ID) {
+    private func take(_ json: String, _ k: Clip, _ comp: ID, _ kept: Kept) {
         model.attempt {
-            // The person may have gone on working somewhere else in the meantime.
-            guard model.project?.comp(comp)?.clip(clip) != nil else { return }
-            let look = try ChimeraFX.check(json)
-            model.apply(look: Look(id: "clip", name: look.name, category: look.category, origin: .mine, json: look.json), to: [clip], in: comp)
+            let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
+            if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
+            kept.made = made.name
+            let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
             looksChanged()
+            if model.panels.library == .looks { show(look: look) }
+            // The person may have gone on working somewhere else in the meantime.
+            if model.project?.comp(comp)?.clip(k.id) != nil { model.apply(look: look, to: [k.id], in: comp) }
         }
     }
 
+    /// A name no look has yet: "Warm", "Warm 2", "Warm 3".
+    private func free(_ name: String) -> String {
+        let used = Set(LookStore.shared.all.map(\.name))
+        return used.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !used.contains($0) } ?? name : name
+    }
+
     func delete(_ look: Look) {
-        let a = NSAlert()
-        a.messageText = "Delete “\(look.name)”?"
-        a.informativeText = "Clips that use it keep their grade. The look itself can't be brought back."
-        a.addButton(withTitle: "Delete")
-        a.addButton(withTitle: "Cancel")
-        a.buttons.first?.hasDestructiveAction = true
-        guard Saved.testing || a.runModal() == .alertFirstButtonReturn else { return }
-        model.attempt { try LookStore.shared.delete(look.id) }
-        looksChanged()
+        model.panels.question = Question(title: "Delete “\(look.name)”?", text: "Clips that use it keep their grade. The file goes to the Trash.", button: "Delete Look", danger: true) { [weak self] in
+            self?.model.attempt { try LookStore.shared.delete(look.id) }
+            self?.looksChanged()
+        }
     }
 }

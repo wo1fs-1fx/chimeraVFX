@@ -59,6 +59,15 @@ enum Motion {
         if m.blur { clip.motionBlur = true }
     }
 
+    /// Lets the letters of a title arrive or leave in a way of their own. Another movement put on it later takes its place.
+    static func type(_ clip: inout Clip, arriving: Bool, seconds: Double, _ settings: [String: Value]) {
+        let from = arriving ? 0 : clip.duration - seconds
+        var text = Letters(clip, clip.duration)
+        text.set(arriving, settings, from: from, to: from + seconds)
+        clip.props[arriving ? "reveal" : "conceal"] = Prop([(from, 0, .even), (from + seconds, 100, .end)], path: false)
+        text.write(&clip)
+    }
+
     /// The movement of a group that is on a clip now, if it is one of ours.
     static func current(_ group: Move.Group, on clip: Clip, _ ctx: Context) -> Layer? {
         if let l = Layer.find(group, in: clip, ctx).last { return l }
@@ -355,7 +364,11 @@ private struct Letters {
             if let a = enter?[id] { keys.append((0, a)) }
             // The cursor waits a moment behind the last letter, then it is gone.
             if id == "cursor", let a = enter?[id], a.text != "", here + 0.5 < turn { keys.append((here + 0.5, .text(""))) }
-            if let b = leave?[id], b != keys.last?.v { keys.append((id == "cursor" || enter != nil ? turn : 0, b)) }
+            if let b = leave?[id], b != keys.last?.v {
+                let t = id == "cursor" || enter != nil ? turn : 0
+                // In a clip of one frame both would sit on the same spot: arriving comes first.
+                if t > keys.last?.t ?? -1 { keys.append((t, b)) }
+            }
             guard let first = keys.first, let last = keys.last else { clip.props[id] = nil; continue }
             if id == "cursor", enter == nil, last.v.text != "", last.t > 0 { keys.insert((0, .text("")), at: 0) }
             clip.props[id] = keys.count == 1 ? (first.v == clip.spec(id)?.def ? nil : Prop(first.v)) : Prop(last.v, keys: keys.map { Keyframe($0.t, $0.v, out: .hold) })

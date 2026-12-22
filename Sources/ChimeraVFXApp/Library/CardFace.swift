@@ -222,9 +222,9 @@ final class CardFace {
         didSet {
             guard marks != oldValue || used.isHidden != marks.isEmpty else { return }
             used.isHidden = marks.isEmpty
-            let p = CGMutablePath(), w = frame.width, y = frame.height - 1.5
+            let p = CGMutablePath(), w = frame.width, y = frame.height - 2
             for m in marks {
-                let a = 2 + CGFloat(m.lowerBound) * (w - 4), b = max(a + 2, 2 + CGFloat(m.upperBound) * (w - 4))
+                let a = 5 + CGFloat(m.lowerBound) * (w - 10), b = max(a + 2, 5 + CGFloat(m.upperBound) * (w - 10))
                 p.move(to: CGPoint(x: a, y: y)); p.addLine(to: CGPoint(x: b, y: y))
             }
             used.path = p

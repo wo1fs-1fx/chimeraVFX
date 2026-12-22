@@ -29,7 +29,7 @@ extension CurveGraph {
 
         let menu = NSMenu()
         menu.autoenablesItems = true
-        func add(_ i: NSMenuItem...) { i.forEach(menu.addItem) }
+        func add(_ list: NSMenuItem...) { for i in list where !i.isSeparatorItem || !(menu.items.last?.isSeparatorItem ?? true) { menu.addItem(i) } }
         func sub(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""), s = NSMenu(title: title)
             items.forEach(s.addItem)
@@ -61,8 +61,7 @@ extension CurveGraph {
                 ActionItem("Fit the Scale", on: { state.fitting }) { state.fitting.toggle() }, ActionItem("Normalize", on: { state.normalized }) { state.normalized.toggle() })
         }
         if let r = front, let t = state.track(r), t.spec?.isPosition ?? false, !state.locked(r) {
-            if !(menu.items.last?.isSeparatorItem ?? true) { add(.separator()) }
-            add(ActionItem(t.prop.split ? "Join x and y" : "Separate x and y") { m.separate(r, !t.prop.split) })
+            add(.separator(), ActionItem(t.prop.split ? "Join x and y" : "Separate x and y") { m.separate(r, !t.prop.split) })
         }
         if !m.keys.isEmpty { add(.separator(), ActionItem(m.keys.count == 1 ? "Delete Keyframe" : "Delete Keyframes", String(UnicodeScalar(NSBackspaceCharacter) ?? " "), []) { m.deleteKeys() }) }
         return menu

@@ -38,10 +38,14 @@ final class DriverApplication: NSApplication {
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
-///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
-///                                              longest the interface was stuck since the last "state")
+///   {"context": [x, y], "choose": "Speed/200 %"}   the menu under the right mouse button at a point: prints it, or runs one of its items (it never
+///                                              shows: a real menu would wait for the person at the Mac)
+///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
+///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
+///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port
 ///   {"start": "rename", "project": "id"}       what the start screen's context menu does: rename, duplicate, trash
 /// Points belong to the window in front: a sheet or the settings while one is open. The app quits after the last step.
@@ -70,6 +74,7 @@ enum Driver {
         Task { @MainActor in
             await pause(0.4)
             pulse.start()
+            Effort.watch()
             for (i, s) in steps.enumerated() { await run(s, i) }
             exit(0)
         }
@@ -128,6 +133,7 @@ enum Driver {
             await pause(0.2)
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
+        if s["close"] != nil { front.close(); await pause(0.2) }
         if let a = s["agents"]?.text { model.agents.pretend(a == "on" ? nil : a) }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
@@ -167,12 +173,17 @@ enum Driver {
             return
         }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
-        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 { let p = point(s["pinch"]); hit(p)?.magnify(with: Pinch(p, a[2])); await pause(0.15) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
             await pause(0.15)
         }
+        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
+            let p = point(s["pinch"])
+            for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8)); await pause(0.016) }
+            await pause(0.15)
+        }
+        if s["context"] != nil { context(point(s["context"]), s["choose"]?.text, flags(s)); await pause(0.25) }
         if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
         if let t = s["type"]?.text {
             if let v = front.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
@@ -192,6 +203,22 @@ enum Driver {
             model.received(from: who, text, p)
         }
         model.agents.add(who, op, CommandResult(ok: s["ok"]?.bool ?? true, text, project: model.project?.id))
+    }
+
+    private static func context(_ p: NSPoint, _ choice: String?, _ f: NSEvent.ModifierFlags) {
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        var v = hit(p), m: NSMenu?
+        while m == nil, let x = v { m = x.menu(for: e); v = x.superview }
+        guard let m else { print("driver: no menu here"); return }
+        if let choice { choose(choice, in: m); return }
+        func show(_ m: NSMenu, _ indent: String) {
+            m.update()
+            for i in m.items {
+                print("driver: \(indent)\(i.isSeparatorItem ? "---" : i.title)\(i.state == .on ? " (on)" : "")\(i.isSeparatorItem || i.isEnabled || i.submenu != nil ? "" : " (off)")")
+                if let s = i.submenu, s.items.count < 14 { show(s, indent + "    ") }
+            }
+        }
+        show(m, "")
     }
 
     private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
@@ -274,9 +301,27 @@ enum Driver {
             t.resume()
             timer = t
         }
-        func take() -> Double { lock.lock(); defer { worst = 0; lock.unlock() }; return worst }
+        /// (What waits right now counts from here on.)
+        func take() -> Double { lock.lock(); defer { worst = 0; if sent != nil { sent = CACurrentMediaTime() }; lock.unlock() }; return worst }
     }
     private static let pulse = Pulse()
+
+    /// The longest stretch of work on the main thread between two rests, counted in its own processor time: the same however busy the Mac is.
+    @MainActor private enum Effort {
+        private static var began: UInt64 = 0, most: UInt64 = 0
+        static func watch() {
+            began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            // First after waking up, and last before going to sleep, when everything has been laid out and drawn.
+            for (when, order) in [(CFRunLoopActivity.afterWaiting, CFIndex.min), (.beforeWaiting, .max)] {
+                let o = CFRunLoopObserverCreateWithHandler(nil, when.rawValue, true, order) { _, a in MainActor.assumeIsolated {
+                    let now = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                    if a == .beforeWaiting { most = max(most, now - min(now, began)) } else { began = now }
+                } }
+                CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+            }
+        }
+        static func take() -> Double { defer { most = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }; return Double(most) / 1e9 }
+    }
 
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
 
@@ -292,6 +337,8 @@ enum Driver {
         let (c, code) = special[name] ?? (name, 0xFFF)
         // What lies over the window takes its keys before text does, as in the real app.
         if front === window, f.isEmpty, code != 0xFFF, let e = event(.keyDown, c, code, f), OverlayHost.handle(e, model) { return }
+        // Escape stands for the Cancel button of a sheet, whatever has the focus in it.
+        if front !== window, code == 53, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
         if let v = front.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
             let editing: [String: Selector] = [
@@ -363,6 +410,7 @@ enum Driver {
         o["effect"] = model.effect.map { .string($0) } ?? .null
         o["toast"] = model.toast.map { .string(([$0.text] + $0.buttons.map { "[\($0.title)]" }).joined(separator: " ")) } ?? .null
         o["over"] = model.panels.over.map { .string($0.rawValue) } ?? .null
+        o["sheet"] = .bool(window.attachedSheet != nil)
         o["question"] = model.panels.question.map { .string($0.title) } ?? .null
         o["project"] = model.project.map { .string("\($0.id): \($0.name), \($0.mainComp.width) × \($0.mainComp.height), \($0.mainComp.rate.name) fps") } ?? .null
         o["projects"] = .array((model.start.all ?? []).map { .string("\($0.id): \($0.name)" + ($0.id == model.start.picked ? " (picked)" : "")) })
@@ -371,6 +419,8 @@ enum Driver {
         o["problems"] = .object(model.problems.mapValues { .string($0) })
         o["clipboard"] = AppModel.clipboard.string(forType: .string).map { .string($0) } ?? .null
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
+        o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
+        o["workMs"] = .number((Effort.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }
         var play: [String: JSON] = ["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn))]
@@ -380,6 +430,8 @@ enum Driver {
         o["playback"] = .object(play)
         o["comp"] = JSON.from(model.comp)
         try? JSON.object(o).data(pretty: true).write(to: URL(fileURLWithPath: path))
+        // Writing this down is no work of the interface.
+        _ = (pulse.take(), Effort.take())
     }
 }
 

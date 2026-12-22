@@ -2,57 +2,520 @@ import AppKit
 import SwiftUI
 import VFXCore
 
-/// The timeline: tools, lanes, clips. (First version: shows and selects.)
+/// Everything under the viewer: tools, ruler, lanes with their headers, the curve editor, and the navigator at the bottom.
+/// It keeps the parts lined up, scrolls and zooms, and leads what is being dragged.
 @MainActor
 final class TimelinePane: NSView {
-    private let model: AppModel
-    private var watchers: [Watcher] = []
+    let model: AppModel
+    let scene = LaneScene()
+    let overlay = TimelineOverlay()
+    private(set) lazy var lanes = LanesView(model, self)
+    private(set) lazy var ruler = RulerView(model, self)
+    private(set) lazy var heads = HeadsView(model, self)
+    private lazy var navigator = NavigatorView(model, self)
+    private lazy var scroller = LaneScroller(self)
+    private let strip: NSView, corner: NSView
     private let curves: CurvePane
+    private let divider = CurveDivider()
+    private var watchers: [Watcher] = []
+    private let mover = Ticker()
+
+    private static let stripHeight: CGFloat = 30, navigatorHeight: CGFloat = 18
+    private var state: TimelineState { model.timeline }
+
     init(_ model: AppModel) {
+        func hosted<V: View>(_ v: V) -> NSView {
+            let h = NSHostingView(rootView: v.tint(Theme.accent.ui))
+            h.sizingOptions = []
+            return h
+        }
         self.model = model
+        strip = hosted(ToolStrip(model: model))
+        corner = hosted(TimeCorner(model: model))
         curves = CurvePane(model)
         super.init(frame: .zero)
         wantsLayer = true
-        addSubview(curves)
-        watchers = [Watcher { [weak self] in
-            guard let self else { return }
-            _ = (self.model.revision, self.model.selection, self.model.player.time, self.model.timeline.left, self.model.timeline.perSecond)
-            self.needsDisplay = true
-            if self.curves.isHidden == self.model.panels.showCurves { self.curves.isHidden = !self.model.panels.showCurves; self.needsLayout = true }
-        }]
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        for v in [lanes, heads, ruler, corner, overlay, scroller, curves, divider, navigator, strip] as [NSView] { addSubview(v) }
+        divider.drag = { [weak self] y in self?.setCurves(top: y) }
+        divider.reset = { [weak self] in Saved.set("curveHeight", nil); self?.needsLayout = true }
+        watch()
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
-    override func layout() {
-        super.layout()
-        model.timeline.width = bounds.width - TimelineState.header
-        let h = max(180, bounds.height * 0.5)
-        curves.frame = NSRect(x: 0, y: bounds.height - h, width: bounds.width, height: h)
+
+    // MARK: Following the model
+
+    private func watch() {
+        watchers = [
+            Watcher { [weak self] in
+                guard let self else { return }
+                _ = (self.model.revision, self.model.trail, self.model.project?.id, self.state.opened, self.state.shown, self.state.rows)
+                self.sync()
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                _ = (self.state.left, self.state.perSecond, self.state.top)
+                self.moved()
+            },
+            Watcher { [weak self] in self?.followPlayhead() },
+            Watcher { [weak self] in
+                guard let self else { return }
+                _ = (self.model.selection, self.model.lead, self.model.transition, self.model.marker, self.state.curves)
+                self.lanes.needsDisplay = true
+                self.heads.needsDisplay = true
+                self.ruler.needsDisplay = true
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                _ = self.model.keys
+                self.lanes.keysChanged()
+                self.heads.needsDisplay = true
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                let g = self.state.guide
+                self.overlay.show(guide: g, at: g.map { CGFloat(self.state.x($0.t)) } ?? 0)
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                _ = self.model.player.calm
+                if self.scene.layout.bands.contains(where: { $0.open > 0 }) { self.heads.needsDisplay = true }
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                self.lanes.glow.follow(self.model.glowing, self.lanes)
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                let on = self.model.panels.showCurves
+                if self.curves.isHidden == on { self.curves.isHidden = !on; self.divider.isHidden = !on; self.needsLayout = true }
+            },
+            Watcher { [weak self] in
+                guard let self else { return }
+                _ = self.state.tool
+                self.lanes.toolChanged()
+            },
+            Watcher { [weak self] in
+                guard let self, let id = self.state.renaming else { return }
+                self.state.renaming = nil
+                self.sync()
+                self.lanes.rename(id)
+            },
+        ]
     }
 
-    private func rect(_ k: Clip, _ lanes: [Int]) -> NSRect {
-        let row = lanes.firstIndex(of: k.lane) ?? 0
-        return NSRect(x: TimelineState.header + model.timeline.x(k.start), y: 30 + Double(row) * 52, width: k.duration * model.timeline.perSecond, height: 48)
+    private struct Seen: Equatable { var revision = -1; var project: ID?; var comp = ""; var opened: Set<ID> = []; var shown: Set<String>?; var rows = TimelineState.Rows.medium }
+    private var seen = Seen()
+
+    /// Takes in what changed since the last time. Drags call it right after a change, so that everything on screen belongs together.
+    func sync() {
+        let now = Seen(revision: model.revision, project: model.project?.id, comp: model.compID, opened: state.opened, shown: state.shown, rows: state.rows)
+        guard now != seen else { return }
+        let fresh = now.project != seen.project || now.comp != seen.comp
+        seen = now
+        Meter.measure("scene") { scene.update(model, room: lanes.bounds.height, soft: press?.softens ?? true) }
+        if fresh { center() }
+        redraw()
+        animate()
+    }
+
+    func redraw() {
+        lanes.needsDisplay = true
+        heads.needsDisplay = true
+        ruler.needsDisplay = true
+        navigator.changed()
+        scroller.follow()
+    }
+
+    /// Shows clips and lanes on their way to new places.
+    func animate() {
+        guard scene.isMoving else { return }
+        mover.start(in: self) { [weak self] _ in
+            guard let self else { return false }
+            let more = self.scene.advance()
+            self.lanes.needsDisplay = true
+            self.heads.needsDisplay = true
+            self.scroller.follow()
+            return more
+        }
+    }
+
+    /// The main lane in the middle of the view, when not everything fits.
+    private func center() {
+        let l = scene.layout, h = lanes.bounds.height
+        guard let m = l.band(0) else { return }
+        state.top = Double((m.y + m.height / 2 - h * 0.6).clamped(0, max(0, l.height - h)))
+    }
+
+    /// After scrolling and zooming.
+    private func moved() {
+        lanes.needsDisplay = true
+        ruler.needsDisplay = true
+        heads.scrolled(to: CGFloat(state.top))
+        navigator.moved()
+        scroller.follow()
+        placePlayhead(model.player.time)
+        lanes.glow.place(lanes)
+        if let g = state.guide { overlay.show(guide: g, at: CGFloat(state.x(g.t))) }
+    }
+
+    // MARK: The playhead
+
+    private func placePlayhead(_ t: Double) {
+        overlay.movePlayhead(to: CGFloat(state.x(t)))
+        navigator.movePlayhead(to: t)
+    }
+
+    private var shownTime = 0.0
+    /// The only place that reads the playhead's time as it runs: it moves two layers, nothing is drawn.
+    private func followPlayhead() {
+        let t = model.player.time, x = state.x(t), before = state.x(shownTime), w = state.width
+        placePlayhead(t)
+        guard t != shownTime else { return }
+        shownTime = t
+        guard press == nil, x < 0 || x > w else { return }
+        if model.player.playing {
+            // Turns the page when it runs out of the view, not when someone has scrolled away from it.
+            if before >= 0, before <= w { state.left = clampLeft(t - 40 / state.perSecond) }
+        } else { state.reveal(t, margin: min(120, w / 4)) }
+    }
+
+    // MARK: Layout
+
+    private var curveHeight: CGFloat { CGFloat(Saved.number("curveHeight", 210)) }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width, h = bounds.height, side = CGFloat(TimelineState.header), top = TimelinePane.stripHeight, rulerHeight = RulerView.height
+        strip.frame = CGRect(x: 0, y: 0, width: w, height: top)
+        let bottom = h - TimelinePane.navigatorHeight, above = top + rulerHeight
+        navigator.frame = CGRect(x: 0, y: bottom, width: w, height: TimelinePane.navigatorHeight)
+        var end = bottom
+        if model.panels.showCurves {
+            let c = min(max(110, curveHeight), max(80, bottom - above - 64)).rounded()
+            end = bottom - c
+            curves.frame = CGRect(x: 0, y: end + 1, width: w, height: c - 1)
+            divider.frame = CGRect(x: 0, y: end - 3, width: w, height: 7)
+        }
+        corner.frame = CGRect(x: 0, y: top, width: side - 1, height: rulerHeight)
+        ruler.frame = CGRect(x: side, y: top, width: max(10, w - side), height: rulerHeight)
+        heads.frame = CGRect(x: 0, y: above, width: side, height: max(1, end - above))
+        lanes.frame = CGRect(x: side, y: above, width: max(10, w - side), height: max(1, end - above))
+        overlay.frame = CGRect(x: side, y: top, width: max(10, w - side), height: max(1, end - top))
+        scroller.frame = CGRect(x: w - 11, y: above, width: 11, height: max(1, end - above))
+        let grew = abs(state.width - Double(w - side)) > 0.5
+        if grew { state.width = max(100, Double(w - side)) }
+        if let s = window?.backingScaleFactor { Ink.scale = s }
+        scene.arrange(state, room: lanes.bounds.height, soft: false)
+        state.top = clampTop(state.top)
+        redraw()
+        moved()
+        placePlayhead(model.player.time)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if let s = window?.backingScaleFactor { Ink.scale = s; needsLayout = true }
+    }
+
+    private func setCurves(top y: CGFloat) {
+        Saved.set("curveHeight", Double((bounds.height - TimelinePane.navigatorHeight - y).clamped(110, max(110, bounds.height - 190))))
+        needsLayout = true
     }
 
     override func draw(_ dirty: NSRect) {
-        Theme.canvas.setFill(); bounds.fill()
-        let c = model.comp, lanes = Timeline.lanes(c)
-        for k in c.clips {
-            let r = rect(k, lanes), t = Theme.tint(k)
-            t.body.setFill()
-            NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
-            if model.selection.contains(k.id) { Theme.accentBright.setStroke(); let b = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5); b.lineWidth = 2; b.stroke() }
-            (k.name as NSString).draw(at: NSPoint(x: r.minX + 6, y: r.minY + 4), withAttributes: [.font: Theme.font(11, 550), .foregroundColor: t.ink])
-        }
-        Theme.accentBright.setFill()
-        NSRect(x: TimelineState.header + model.timeline.x(model.player.time), y: 0, width: 1, height: bounds.height).fill()
+        guard let c = NSGraphicsContext.current?.cgContext else { return }
+        c.setFillColor(Theme.window.cgColor)
+        c.fill(bounds)
     }
 
-    override func mouseDown(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
-        if p.y < 28 { model.player.seek(model.timeline.time(p.x - TimelineState.header)); return }
-        let lanes = Timeline.lanes(model.comp)
-        model.select(model.comp.clips.first { rect($0, lanes).contains(p) }?.id, extending: e.modifierFlags.contains(.shift))
+    // MARK: Scrolling and zooming
+
+    func clampLeft(_ l: Double) -> Double { l.clamped(state.leftmost, max(state.leftmost, scene.comp.duration - state.width * 0.35 / state.perSecond)) }
+    func clampTop(_ t: Double) -> Double { t.clamped(0, max(0, Double(scene.layout.height - lanes.bounds.height))) }
+
+    func zoom(by k: Double, at x: Double) {
+        let z = model.zooms
+        state.zoom(to: (state.perSecond * k).clamped(z.lowerBound, z.upperBound), at: x)
+        state.left = clampLeft(state.left)
     }
+
+    func scrollBy(_ dx: Double, _ dy: Double) {
+        if dx != 0 { let l = clampLeft(state.left - dx / state.perSecond); if l != state.left { state.left = l } }
+        if dy != 0 { let t = clampTop(state.top - dy); if t != state.top { state.top = t } }
+    }
+
+    private enum Axis { case free, across, down }
+    private var axis = Axis.free, travelled = CGPoint.zero
+
+    /// Two fingers or the wheel, over any part of the timeline. `x` is measured from the lanes' left edge.
+    func scroll(_ e: NSEvent, at x: Double) {
+        let f = e.modifierFlags, fine = e.hasPreciseScrollingDeltas
+        var dx = Double(e.scrollingDeltaX), dy = Double(e.scrollingDeltaY)
+        if !fine { dx *= 14; dy *= 14 }
+        if f.contains(.command) || f.contains(.option) {
+            // Fingers still rolling on after a scroll shouldn't turn into a zoom.
+            guard e.momentumPhase == [] else { return }
+            zoom(by: exp((abs(dy) >= abs(dx) ? dy : dx) * 0.012), at: x)
+            return
+        }
+        let tall = scene.layout.height > lanes.bounds.height + 0.5
+        // A plain wheel turns the only way there is something to see.
+        if !fine, dx == 0, !tall || f.contains(.shift) { dx = dy; dy = 0 }
+        // A finger never moves perfectly straight: the first few points decide for the way that is meant.
+        if e.phase.contains(.began) { axis = .free; travelled = .zero }
+        if fine, e.phase != [] || e.momentumPhase != [] {
+            travelled.x += abs(CGFloat(dx)); travelled.y += abs(CGFloat(dy))
+            if axis == .free, travelled.x + travelled.y > 4 { axis = travelled.x > travelled.y * 1.6 ? .across : (travelled.y > travelled.x * 1.6 ? .down : .free) }
+            if axis == .across { dy = 0 } else if axis == .down { dx = 0 }
+        }
+        scrollBy(dx, tall ? dy : 0)
+    }
+
+    override func scrollWheel(with e: NSEvent) { scroll(e, at: Double(lanes.convert(e.locationInWindow, from: nil).x)) }
+    override func magnify(with e: NSEvent) { zoom(by: exp(Double(e.magnification)), at: Double(lanes.convert(e.locationInWindow, from: nil).x)) }
+    /// A double tap with two fingers: closer to the selection, or back to everything.
+    override func smartMagnify(with e: NSEvent) {
+        let all = max(1, scene.comp.duration), list = model.clips
+        if state.width / state.perSecond > all * 0.98, let a = list.map(\.start).min() ?? scene.comp.clips.first?.start, let b = list.map(\.end).max() {
+            state.fit(a, b)
+        } else { state.fit(0, all) }
+    }
+
+    /// Selects what lies on a lane.
+    func selectLane(_ l: Int, adding: Bool) {
+        let ids = Set(scene.comp.clips.filter { $0.lane == l && !lanes.isLocked($0) }.map(\.id))
+        guard !ids.isEmpty else { return }
+        if adding { model.select(ids.isSubset(of: model.selection) ? model.selection.subtracting(ids) : model.selection.union(ids)) } else { model.select(ids) }
+    }
+
+    // MARK: The marker's card
+
+    private var card: NSView?
+
+    /// Opens the card of a marker under its flag.
+    func showCard(_ id: ID) {
+        closeCard()
+        guard let m = scene.comp.markers.first(where: { $0.id == id }) else { return }
+        model.select(marker: id)
+        state.reveal(m.t)
+        let v = NSHostingView(rootView: MarkerCard(model: model, id: id) { [weak self] in self?.closeCard() }.tint(Theme.accent.ui))
+        v.sizingOptions = []
+        let size = MarkerCard.size, x = ruler.frame.minX + CGFloat(state.x(m.t))
+        v.frame = CGRect(x: (x - 20).clamped(8, max(8, bounds.width - size.width - 8)).rounded(), y: ruler.frame.maxY + 3, width: size.width, height: size.height)
+        v.shadow = NSShadow()
+        v.wantsLayer = true
+        v.layer?.shadowColor = CGColor(gray: 0, alpha: 1)
+        v.layer?.shadowOpacity = 0.5
+        v.layer?.shadowRadius = 14
+        v.layer?.shadowOffset = CGSize(width: 0, height: 6)
+        addSubview(v)
+        card = v
+    }
+
+    func closeCard() {
+        guard let c = card else { return }
+        card = nil
+        // Its field gives up the focus first, so that keys work the timeline again.
+        if let r = window?.firstResponder as? NSView, r.isDescendant(of: c) { window?.makeFirstResponder(lanes) }
+        c.removeFromSuperview()
+    }
+
+    // MARK: Dragging
+
+    /// What is being done with the button down.
+    private(set) var press: Hold?
+    private var dragging = false
+    private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
+    private let roller = Ticker()
+
+    private func pointer() -> Pointer { Pointer(lanes.convert(latest, from: nil), flags, state) }
+    func pointer(_ e: NSEvent) -> Pointer { Pointer(lanes.convert(e.locationInWindow, from: nil), e.modifierFlags, state) }
+
+    func start(_ p: Hold?, _ e: NSEvent) {
+        press = p
+        dragging = false
+        latest = e.locationInWindow
+        flags = e.modifierFlags
+        p?.down()
+    }
+
+    func dragged(_ e: NSEvent) {
+        latest = e.locationInWindow
+        flags = e.modifierFlags
+        guard let press else { return }
+        let p = pointer()
+        if !dragging {
+            guard hypot(p.p.x - press.from.p.x, p.p.y - press.from.p.y) >= press.threshold else { return }
+            dragging = true
+            overlay.skim(at: nil)
+            model.giveUp = { [weak self] in self?.giveUp() }
+            press.begin()
+        }
+        Meter.measure("drag") { press.move(p) }
+        rollAtEdges()
+    }
+
+    /// A modifier key was pressed or let go while the pointer rests.
+    func flagsMoved(_ f: NSEvent.ModifierFlags) {
+        flags = f
+        if dragging, let press { press.move(pointer()) }
+    }
+
+    func released(_ e: NSEvent) {
+        latest = e.locationInWindow
+        flags = e.modifierFlags
+        roller.stop()
+        let p = press, was = dragging
+        dragging = false
+        model.giveUp = nil
+        guard let p else { return }
+        if was { p.end(pointer()) } else { p.click(pointer()) }
+        press = nil
+        finish()
+    }
+
+    private func giveUp() {
+        roller.stop()
+        guard let p = press else { return }
+        dragging = false
+        press = nil
+        model.cancelGesture()
+        p.cancel()
+        finish()
+    }
+
+    /// Everything a drag showed goes away; clips that were in the hand glide to their places.
+    private func finish() {
+        overlay.clear()
+        if state.guide != nil { state.guide = nil }
+        lanes.ghosts = []
+        model.player.peek(nil)
+        sync()
+        scene.release()
+        scene.frozen = false
+        scene.arrange(state, room: lanes.bounds.height, soft: true)
+        redraw()
+        animate()
+    }
+
+    /// Near the edges the timeline scrolls by itself, faster the further out the pointer is.
+    private func rollAtEdges() {
+        guard let press, !press.scrolls.isEmpty else { return }
+        func pull(_ v: CGFloat, _ size: CGFloat) -> CGFloat {
+            let zone: CGFloat = 26
+            if v < zone { return -min(1.6, (zone - v) / zone) }
+            return v > size - zone ? min(1.6, (v - size + zone) / zone) : 0
+        }
+        let step: @MainActor (Double) -> Bool = { [weak self] dt in
+            guard let self, self.dragging, let press = self.press else { return false }
+            let p = self.lanes.convert(self.latest, from: nil), size = self.lanes.bounds.size
+            var x = press.scrolls.contains(.across) ? pull(p.x, size.width) : 0
+            let y = press.scrolls.contains(.down) ? pull(p.y, size.height) : 0
+            // Nothing before the start to scroll to.
+            if x < 0, self.state.left <= self.state.leftmost { x = 0 }
+            guard x != 0 || y != 0 else { return false }
+            let before = (self.state.left, self.state.top)
+            self.scrollBeyond(Double(x * abs(x)) * 900 * dt, Double(y) * 420 * dt)
+            if before != (self.state.left, self.state.top) { press.move(self.pointer()) }
+            return true
+        }
+        let p = lanes.convert(latest, from: nil)
+        let out = (press.scrolls.contains(.across) && pull(p.x, lanes.bounds.width) != 0) || (press.scrolls.contains(.down) && pull(p.y, lanes.bounds.height) != 0)
+        if out { if !roller.isRunning { roller.start(in: self, step) } } else { roller.stop() }
+    }
+
+    /// Something from elsewhere is held near an edge. (Drags from outside keep reporting while they rest.)
+    func rollForDrop(_ p: CGPoint) {
+        let zone: CGFloat = 26, w = lanes.bounds.width, h = lanes.bounds.height
+        let dx: CGFloat = p.x < zone && state.left > state.leftmost ? p.x - zone : (p.x > w - zone ? p.x - w + zone : 0)
+        let dy: CGFloat = p.y < zone ? p.y - zone : (p.y > h - zone ? p.y - h + zone : 0)
+        if dx != 0 || dy != 0 { scrollBeyond(Double(dx) * 0.6, Double(dy) * 0.4) }
+    }
+
+    /// While dragging it may go on past the last clip.
+    func scrollBeyond(_ dx: Double, _ dy: Double) {
+        state.left = max(state.leftmost, state.left + dx / state.perSecond)
+        state.top = clampTop(state.top + dy)
+    }
+}
+
+/// The line over the curve editor: drag it to give the curves more room, double-click it for the usual height.
+@MainActor
+final class CurveDivider: NSView {
+    var drag: (CGFloat) -> Void = { _ in }
+    var reset: () -> Void = {}
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) { super.init(frame: frame); isHidden = true; wantsLayer = true }
+    required init?(coder: NSCoder) { fatalError("made in code") }
+    override func draw(_ dirty: NSRect) { Theme.void.setFill(); NSRect(x: 0, y: 3, width: bounds.width, height: 1).fill() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
+    override func mouseDown(with e: NSEvent) { if e.clickCount == 2 { reset() } }
+    override func mouseDragged(with e: NSEvent) { if let s = superview { drag(s.convert(e.locationInWindow, from: nil).y) } }
+}
+
+/// How far down the lanes are scrolled: a thin bar that shows while there is something to scroll and the pointer is near, or it moves.
+@MainActor
+final class LaneScroller: NSView {
+    private unowned let pane: TimelinePane
+    private let bar = CALayer()
+    private var over = false, grab: CGFloat?
+    private var hiding: DispatchWorkItem?
+    private var lastTop = 0.0
+
+    init(_ pane: TimelinePane) {
+        self.pane = pane
+        super.init(frame: .zero)
+        wantsLayer = true
+        bar.backgroundColor = Theme.text2.cgColor
+        bar.opacity = 0
+        bar.actions = ["bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
+        layer?.addSublayer(bar)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError("made in code") }
+    override var isFlipped: Bool { true }
+
+    private var content: CGFloat { pane.scene.layout.height }
+    private var scrolls: Bool { content > bounds.height + 0.5 }
+    override func hitTest(_ p: NSPoint) -> NSView? { scrolls ? super.hitTest(p) : nil }
+
+    private var thumb: CGRect {
+        let h = bounds.height - 4, size = max(24, h * bounds.height / max(1, content)), room = max(1, content - bounds.height)
+        return CGRect(x: over || grab != nil ? 2 : 4, y: 2 + (h - size) * CGFloat(pane.model.timeline.top) / room, width: over || grab != nil ? 7 : 5, height: size)
+    }
+
+    func follow() {
+        guard scrolls else { bar.opacity = 0; return }
+        bar.frame = thumb
+        bar.cornerRadius = bar.frame.width / 2
+        let top = pane.model.timeline.top
+        if abs(top - lastTop) > 0.5 { lastTop = top; show() }
+    }
+
+    private func show() {
+        bar.opacity = over || grab != nil ? 0.75 : 0.5
+        hiding?.cancel()
+        guard !over, grab == nil else { return }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.bar.opacity = 0 } }
+        hiding = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: w)
+    }
+
+    override func mouseEntered(with e: NSEvent) { over = true; follow(); if scrolls { show() } }
+    override func mouseExited(with e: NSEvent) { over = false; follow(); if scrolls { show() } }
+    override func mouseDown(with e: NSEvent) {
+        let y = convert(e.locationInWindow, from: nil).y, t = thumb
+        grab = t.contains(CGPoint(x: t.midX, y: y)) ? y - t.minY : t.height / 2
+        mouseDragged(with: e)
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard let grab else { return }
+        let y = convert(e.locationInWindow, from: nil).y - grab - 2, t = thumb, room = max(1, bounds.height - 4 - t.height)
+        pane.model.timeline.top = pane.clampTop(Double(y / room * (content - bounds.height)))
+        follow()
+    }
+    override func mouseUp(with e: NSEvent) { grab = nil; follow(); show() }
+    override func scrollWheel(with e: NSEvent) { pane.scrollWheel(with: e) }
 }

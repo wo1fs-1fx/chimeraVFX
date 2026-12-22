@@ -28,7 +28,7 @@ extension AppModel {
         switch item {
         case .media, .generator:
             guard let list = clips(for: item), let k = list.first else { return }
-            insert(list, at: place, name: "Add \(k.name)")
+            insert(placed(list, place), at: place, name: "Add \(k.name)")
         case .effect(let type, let preset):
             if case .clip(let id) = place { addEffect(type, preset: preset, to: selection.contains(id) ? nil : [id]); if !selection.contains(id) { let e = effect; select(id); effect = e } } else { addEffect(type, preset: preset) }
         case .stack(let id):
@@ -80,6 +80,12 @@ extension AppModel {
             return [k]
         case .effect, .transition, .motion, .stack, .look: return nil
         }
+    }
+
+    /// Dropped on the picture, clips lie where they were dropped. The first picture of a project is its footage and fills the frame.
+    private func placed(_ list: [Clip], _ place: Place) -> [Clip] {
+        guard case .picture(let p) = place, comp.clips.contains(where: { $0.lane == 0 }) else { return list }
+        return list.map { $0.shifted(p) }
     }
 
     private func addEffectQuietly(_ type: String, _ values: [String: Value], to ids: [ID]?, name: String) {
@@ -134,6 +140,7 @@ extension AppModel {
         while (lane..<(lane + high)).contains(where: { !Timeline.isFree($0, start, end, in: c) }) { lane += 1 }
         var clips = made
         for i in clips.indices { clips[i].lane += lane - 1 }
+        if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
         insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
     }
 
@@ -182,8 +189,10 @@ extension AppModel {
                 for i in n.effects.indices { n.effects[i].id = p.newID("e") }
                 n.start = t
                 if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
-                if n.lane >= 0 && n.kind == .audio && lane == nil { n.lane = -1 }
-                let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
+                // Sound lies below the main lane, wherever it is dropped.
+                let sound = n.lane >= 0 && n.kind == .audio
+                if sound { n.lane = -1 }
+                let put = p.edit(compID) { Timeline.place(n, sound ? .free : how, in: &$0) } ?? n
                 made.append(put.id)
                 t = put.end
             }
@@ -264,7 +273,7 @@ extension AppModel {
         importFiles(files) { [weak self] ids in
             guard let self else { return }
             let list = ids.compactMap { self.project?.item($0) }.map { self.clip(for: $0) }
-            self.insert(list, at: place, name: list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips")
+            self.insert(self.placed(list, place), at: place, name: list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips")
         }
     }
 
@@ -438,5 +447,17 @@ extension Clip {
             }
             props[id] = p
         }
+    }
+}
+
+private extension Clip {
+    /// The clip at another place, its animation with it. What follows a parent goes along with that anyway.
+    func shifted(_ d: Vec2) -> Clip {
+        guard parent == nil, spec("position") != nil else { return self }
+        var k = self, p = prop("position")
+        p.value = .point(p.value.point + d)
+        for i in p.keys.indices { p.keys[i].v = .point(p.keys[i].v.point + d) }
+        k.props["position"] = p
+        return k
     }
 }
