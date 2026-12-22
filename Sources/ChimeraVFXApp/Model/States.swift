@@ -129,6 +129,9 @@ final class PanelState {
     var showExport = false
     var showAgents = false
     var showSettings = false
+    /// Goes up when ⌘F asks for the library's search field.
+    private(set) var finds = 0
+    func find() { showLibrary = true; finds += 1 }
 }
 
 /// Small choices that last between launches. (Runs of the test driver neither see nor change them.)
