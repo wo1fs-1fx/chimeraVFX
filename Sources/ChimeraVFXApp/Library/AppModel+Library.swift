@@ -228,7 +228,7 @@ extension LibraryState {
         // Without the look it has now, so the new one starts from the footage.
         var bare = p
         _ = bare.edit(m.compID) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
-        guard let c = bare.comp(m.compID), let clip = c.clip(k.id), let shot = Shot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
+        guard let c = bare.comp(m.compID), let clip = c.clip(k.id), let shot = OwnShot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
         let engine = RenderEngine(media: m.media), size = Double(max(1, max(shot.width, c.width)))
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }
