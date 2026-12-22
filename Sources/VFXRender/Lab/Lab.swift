@@ -140,7 +140,7 @@ public enum Lab {
             v = q.values
         }
         for s in o.flags["set"] ?? [] {
-            let kv = s.split(separator: "=", maxSplits: 1).map(String.init)
+            let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard kv.count == 2, let spec = d.param(kv[0]) else { throw CommandError("no setting “\(kv.first ?? s)”: \(d.params.map(\.id).joined(separator: ", "))") }
             guard let x = spec.coerce(.text(kv[1])) else { throw CommandError("\(kv[0]) can't be “\(kv[1])”") }
             v[kv[0]] = x

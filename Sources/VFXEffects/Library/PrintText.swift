@@ -50,7 +50,7 @@ extension PrintEffects {
             .blur(scale: 0.25) { _ in 120 }, .run("fit", scale: 0.25), .run("measure", scale: 0.5), .run("most", scale: 0.25),
             .run("average", scale: 0.5), .run("choose", scale: 0.5), .run("type"),
         ],
-        assets: [.glyphs { (letters: letters($0), font: "Menlo") }], animated: true,
+        assets: [.glyphs { (letters: letters($0), font: "Menlo") }], animated: true, still: { $0["change"] == 0 && $0["rain"] == 0 },
         shader: PrintMetal.cells + PrintMetal.shapes + """
 
         static int letterCount(FX fx) { return max(1, int(fx.auxT[0].get_width()) / 64); }
