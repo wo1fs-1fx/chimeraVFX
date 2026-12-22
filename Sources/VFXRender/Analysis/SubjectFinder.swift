@@ -309,13 +309,23 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     /// shakes in front of leaves or windows, and that is no other shot.
     private static func look(_ t: MTLTexture, _ all: [UInt8]? = nil) -> [UInt8] {
         let w = t.width, h = t.height, all = all ?? bytes(t)
-        var sums = [Int](repeating: 0, count: 32 * 18 * 3), counts = [Int](repeating: 0, count: 32 * 18)
-        for y in 0..<h { for x in 0..<w {
-            let c = y * 18 / h * 32 + x * 32 / w, i = (y * w + x) * 4
-            for k in 0..<3 { sums[c * 3 + k] += Int(all[i + k]) }
-            counts[c] += 1
+        // (Whole rows at once: one pixel after the other takes a quarter of a second in a build for testing.)
+        var row = [Float](repeating: 0, count: w), lines = [Float](repeating: 0, count: 18 * 3 * w), high = [Int](repeating: 0, count: 18)
+        all.withUnsafeBufferPointer { a in lines.withUnsafeMutableBufferPointer { l in
+            for y in 0..<h {
+                let r = y * 18 / h
+                high[r] += 1
+                for k in 0..<3 {
+                    let line = l.baseAddress! + (r * 3 + k) * w
+                    vDSP_vfltu8(a.baseAddress! + (y * w * 4 + k), 4, &row, 1, vDSP_Length(w))
+                    vDSP_vadd(line, 1, row, 1, line, 1, vDSP_Length(w))
+                }
+            }
         } }
-        return sums.indices.map { UInt8(sums[$0] / max(1, counts[$0 / 3])) }
+        return (0..<18 * 32 * 3).map { i in
+            let x = i / 3 % 32, r = i / 96, from = (x * w + 31) / 32, to = ((x + 1) * w + 31) / 32, line = (r * 3 + i % 3) * w
+            return to > from && high[r] > 0 ? UInt8(Int(vDSP.sum(lines[(line + from)..<(line + to)])) / ((to - from) * high[r])) : 0
+        }
     }
 
     /// 0…255

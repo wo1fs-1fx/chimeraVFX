@@ -58,26 +58,31 @@ extension EffectDef {
 
 extension Project {
     /// True when a clip in it could be heard.
-    public func isHeard(_ c: Comp, depth: Int = 0) -> Bool {
-        depth < 12 && c.clips.contains { isHeard($0, in: c, depth: depth) }
+    public func isHeard(_ c: Comp) -> Bool {
+        var known: [ID: Bool] = [:]
+        return c.clips.contains { isHeard($0, in: c, &known) }
     }
 
     /// The compositions that play another one.
     private func around(_ comp: ID) -> [Comp] { comps.filter { $0.clips.contains { $0.comp == comp } } }
 
     /// True when there is a sound that what is in it can move with: its own, or where it is silent, what sounds where it plays.
-    public func hears(_ c: Comp, depth: Int = 0) -> Bool {
-        isHeard(c) || depth < 12 && around(c.id).contains { hears($0, depth: depth + 1) }
+    public func hears(_ c: Comp) -> Bool {
+        var seen: Set<ID> = []
+        func hears(_ c: Comp) -> Bool { seen.insert(c.id).inserted && (isHeard(c) || around(c.id).contains(where: hears)) }
+        return hears(c)
     }
 
     /// The files that beats may be in, the likeliest first: music before voices and the sound of videos, long ones before short ones. When no music
     /// is in the composition itself, that where it plays counts.
     public func music(for c: Comp) -> [MediaItem] {
-        func files(_ c: Comp, _ depth: Int) -> Set<ID> {
+        var seen: Set<ID> = []
+        func files(_ c: Comp) -> Set<ID> {
+            guard seen.insert(c.id).inserted else { return [] }
             let own = heardFiles(c.clips, in: c)
-            return depth > 12 || own.contains { item($0)?.isMusic ?? false } ? own : around(c.id).reduce(into: own) { $0.formUnion(files($1, depth + 1)) }
+            return own.contains { item($0)?.isMusic ?? false } ? own : around(c.id).reduce(into: own) { $0.formUnion(files($1)) }
         }
-        return inOrder(files(c, 0))
+        return inOrder(files(c))
     }
     public func music(in clips: [Clip], of c: Comp) -> [MediaItem] { inOrder(heardFiles(clips, in: c)) }
     private func inOrder(_ files: Set<ID>) -> [MediaItem] {
@@ -85,17 +90,33 @@ extension Project {
     }
 
     /// The files that can be heard in clips, also in nested ones.
-    public func heardFiles(_ clips: [Clip], in c: Comp, depth: Int = 0) -> Set<ID> {
-        clips.filter { isHeard($0, in: c) }.reduce(into: []) { all, k in
-            if let m = k.media { all.insert(m) } else if depth < 12, let inside = comp(k.comp) { all.formUnion(heardFiles(inside.clips, in: inside, depth: depth + 1)) }
+    public func heardFiles(_ clips: [Clip], in c: Comp) -> Set<ID> {
+        var all: Set<ID> = [], seen: Set<ID> = [], known: [ID: Bool] = [:]
+        func look(_ clips: [Clip], _ c: Comp) {
+            for k in clips where isHeard(k, in: c, &known) {
+                if let m = k.media { all.insert(m) } else if let inside = comp(k.comp), seen.insert(inside.id).inserted { look(inside.clips, inside) }
+            }
         }
+        look(clips, c)
+        return all
     }
 
     /// True when a clip has a sound and nobody turned it off.
-    public func isHeard(_ k: Clip, in c: Comp, depth: Int = 0) -> Bool {
+    public func isHeard(_ k: Clip, in c: Comp) -> Bool {
+        var known: [ID: Bool] = [:]
+        return isHeard(k, in: c, &known)
+    }
+
+    /// - Parameter known: what was found out about nested compositions. Each is looked through once: it can be in another a hundred times.
+    private func isHeard(_ k: Clip, in c: Comp, _ known: inout [ID: Bool]) -> Bool {
         guard k.enabled, !k.muted, k.kind.hasAudio, !c.lane(k.lane).muted else { return false }
-        if k.kind == .comp { return comp(k.comp).map { isHeard($0, depth: depth + 1) } ?? false }
-        return item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false
+        guard k.kind == .comp else { return item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
+        guard let inside = comp(k.comp) else { return false }
+        if let found = known[inside.id] { return found }
+        known[inside.id] = false // (One that is in itself adds nothing.)
+        let found = inside.clips.contains { isHeard($0, in: inside, &known) }
+        known[inside.id] = found
+        return found
     }
 
     /// The beats or the sound an effect waits for where nothing of the kind is on the timeline. With keyframes, their largest numbers count.
