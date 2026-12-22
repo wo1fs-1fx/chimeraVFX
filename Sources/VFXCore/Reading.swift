@@ -112,7 +112,11 @@ extension ParamSpec {
 
 extension Comp {
     /// Everything in it that has an id of its own.
-    fileprivate var ids: [ID] { clips.flatMap { k in [k.id] + k.effects.map(\.id) + k.masks.map(\.id) } + markers.map(\.id) }
+    fileprivate var ids: [ID] {
+        var out = markers.map(\.id)
+        for k in clips { out.append(k.id); out += k.effects.map(\.id); out += k.masks.map(\.id) }
+        return out
+    }
 
     /// What can only be put right once everything is read: every id is there once, references lead somewhere, and no composition plays
     /// itself. Returns the counter for new ids.

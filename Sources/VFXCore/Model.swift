@@ -249,10 +249,17 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// A property, or its default when it was never touched.
     public func prop(_ id: String) -> Prop { props[id] ?? Prop(spec(id)?.def ?? .number(0)) }
 
-    /// The moment of the source that shows `t` seconds into the clip (before frame rounding; can be outside the source).
+    /// The moment of the source that plays `t` seconds into the clip (before frame rounding; can be outside the source). This is the time
+    /// of sound; pictures go by `pictureTime`.
     public func sourceTime(at t: Double) -> Double {
         if let r = props["timeRemap"], !r.keys.isEmpty { return r.keyed(at: t, path: false).number }
         return reversed ? sourceIn + (duration - t) * speed : sourceIn + t * speed
+    }
+
+    /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Backwards that is
+    /// where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
+    public func pictureTime(at t: Double, frame: Double) -> Double {
+        reversed && props["timeRemap"]?.keys.isEmpty ?? true ? sourceTime(at: t + frame) : sourceTime(at: t)
     }
 
     /// Seconds of source the clip uses.
@@ -443,8 +450,6 @@ public struct Comp: Hashable, Sendable, Identifiable {
 
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
-    /// A time as it was before a file rounded it: exactly on the frame it is next to. Others stay as they are.
-    func unrounded(_ t: Double) -> Double { let s = snapToFrame(t); return abs(s - t) < .sameTime ? s : t }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
 }
 
@@ -610,7 +615,7 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     private func isUsed(_ id: ID) -> Bool {
         media.contains { $0.id == id } || comps.contains { c in
-            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
+            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.link == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
         }
     }
 

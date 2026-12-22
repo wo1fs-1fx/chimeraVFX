@@ -244,7 +244,7 @@ extension FrameContext {
         switch clip.kind {
         case .video, .image:
             guard let item = project.item(clip.media) else { problems[clip.id] = "Its media is gone from the project."; return missing(comp, clip, pixels(comp.size)) }
-            let source = clip.kind == .image ? 0 : clip.sourceTime(at: t)
+            let source = clip.kind == .image ? 0 : clip.pictureTime(at: t, frame: comp.frame)
             let wanted = Int(Double(max(comp.width, comp.height)) * need) + 1
             guard let f = engine.media?.frame(item, project: project.id, at: source, viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
                 problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
@@ -266,7 +266,7 @@ extension FrameContext {
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
             let (w, h2, d) = pixels(s)
             let crop = cropValues(clip, e, t)
-            let time = inner.rate.time(ofFrame: inner.rate.frame(at: clip.sourceTime(at: t).clamped(0, max(0, inner.duration - inner.frame))))
+            let time = inner.rate.time(ofFrame: inner.rate.frame(at: clip.pictureTime(at: t, frame: comp.frame).clamped(0, max(0, inner.duration - inner.frame))))
             h.combine(time); h.combine(crop); h.combine(fingerprint)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), opaque: false, frame: nil) { mask in
                 let p = try self.compose(inner, at: time, scale: Double(w) / Double(inner.width))

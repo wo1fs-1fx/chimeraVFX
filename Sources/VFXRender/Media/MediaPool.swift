@@ -67,7 +67,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                     return true
                 }
                 guard isNew else { continue }
-                let time = clip.kind == .image ? 0 : clip.sourceTime(at: 0), longSide = max(comp.width, comp.height)
+                let time = clip.kind == .image ? 0 : clip.pictureTime(at: 0, frame: comp.frame), longSide = max(comp.width, comp.height)
                 DispatchQueue.global(qos: .userInitiated).async {
                     switch OpenFiles.shared.open(item, project: project.id) {
                     case .footage(let f): f.prepare(time, viewer: viewer)
