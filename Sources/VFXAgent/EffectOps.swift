@@ -92,7 +92,8 @@ enum Effects {
         if !other.isEmpty { throw CommandError("There is no \(what) “\(name)”.\(other)") }
         if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
         let like = EffectRegistry.shared.search(name, kinds: kinds).prefix(6).map(\.id)
-        let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? " Search with list_effects." : " These may fit: \(like.joined(separator: ", ")).")
+        let usual = kinds == [.transition] ? " Often used: crossfade, dipToColor, wipe, slide, push, zoomThrough, whipPan, glitchCut, lightLeakCut, flashCut. All of them: list_transitions." : " Look for others: \(Show.call("list_effects", kinds == [.generator] ? ["kind": "generators"] : ["query": "old film"]))."
+        let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? usual : " These may fit: \(like.joined(separator: ", ")).")
         throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
@@ -187,8 +188,10 @@ enum Effects {
                 // A clip of one color shows the picture of a generator; over others it lies as a clip of its own.
                 let on = try call.finder(try call.project()).editable()
                 if on.allSatisfy({ $0.kind == .solid }) { kinds.insert(.generator) } else { throw over(on, g, list[0], settings, preset, call) }
-            } else if let d = call.detour("effect", list[0].name) { throw d }
+            } else if let d = call.detour("effect", list[0].name) ?? another(list[0].name, sure: Words.find(list[0].name, kinds: kinds) != nil, call) { throw d }
         }
+        // "echo" is a sound, and for a picture without one what it leaves behind.
+        if let w = list.first?.name, list.count == 1, Words.known(w, kinds)?.kind == .audio, Words.find(w, kinds: [.filter]) != nil, try call.finder(try call.project()).editable().allSatisfy({ !$0.kind.hasAudio }) { kinds = [.filter] }
         for r in call.takeRest() { settings[r.name] = r.value }
         let mask = try call.text("mask"), names = list.map(\.name)
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
@@ -223,6 +226,16 @@ enum Effects {
         let presets = d.count == 1 && preset == nil && list[0].preset == nil ? d[0].presets.prefix(6).map(\.name) : []
         return CommandResult("Added \(what) to \(Finder.some(k)).\(more.isEmpty ? "" : " \(set.isEmpty ? "Settings" : "Other settings") now: \(more.joined(separator: ", ")).")\(presets.isEmpty ? "" : " Presets: \(presets.joined(separator: ", ")).")",
                              data: Editing.data(done.map(\.clip), ["effect": .str(ids.first), "effects": .list(ids)]))
+    }
+
+    /// What another command puts on a clip and has to do with the word: a look, a stack of effects, a movement. When an effect fits as well it has to be `sure`.
+    private static func another(_ w: String, sure: Bool, _ call: Call) -> Detour? {
+        func hand(_ command: String, _ arg: String, _ name: String, _ what: String) -> Detour? {
+            call.handed(to: command, without: "effect", [arg: .string(name)], "“\(w)” is \(what), “\(name)” here, so \(command) was used.")
+        }
+        if !sure || Words.isLook(w), let l = Words.look(w) { return hand("apply_look", "look", l.name, "a look") }
+        if !sure || Words.isStack(w), let s = Words.stack(w) { return hand("apply_stack", "stack", s.name, "a stack of effects") }
+        return sure ? nil : MotionWords.meant(w).first.flatMap { hand("apply_motion", "motion", $0, "a movement") }
     }
 
     /// A generator over clips, for as long as they last.
