@@ -28,7 +28,7 @@ extension Op {
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
         Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
             .clips, .need("motion", .text, "Name of the motion, several with commas, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions"]),
-            Arg("duration", .time, "Seconds it takes", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
+            Arg("duration", .time, "Seconds it takes; of a loop: one round", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
             Arg("at", .time, "For accents: seconds from the clip's start", aliases: ["time", "start"]), .comp,
         ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], run: Motion.apply),
         Op("list_motions", .motion, .none, "The ready-made movements", [Arg("query", .text, "Words, or a group: in, out, accent, camera, loop", aliases: ["search", "group", "filter", "category", "kind"])],
@@ -388,15 +388,15 @@ enum Motion {
             return "\(m.name) of the sound (\(Show.seconds(long)))"
         }
         guard m.kinds.contains(k.kind) else { throw CommandError("“\(m.name)” is for \(Read.list(m.kinds.map(\.rawValue).sorted(), "or")) clips; \(k.label) is \(k.kind.article) clip.") }
-        let whole = m.group == .camera || m.group == .loop
         // Coming and going together take at most the whole clip.
-        let long = whole ? k.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
-        if let duration, !whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
+        let long = m.whole ? duration ?? m.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
+        if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move is made with animate, like {\"op\": \"animate\", \"clip\": \"\(k.id)\", \"property\": \"scale\", \"to\": 110, \"duration\": \(duration.short)}.") }
+        if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
-        return "\(m.name)\(whole ? " over the whole clip" : " (\(Show.seconds(long))\(m.group == .emphasis ? " at \(Show.time(t))" : ""))")"
+        return "\(m.name)\(m.whole ? " over the whole clip\(m.timed ? ", at a pace of \(Show.seconds(long))" : "")" : " (\(Show.seconds(long))\(m.group == .emphasis ? " at \(Show.time(t))" : ""))")"
     }
 
     static func apply(_ call: Call) throws -> CommandResult {
