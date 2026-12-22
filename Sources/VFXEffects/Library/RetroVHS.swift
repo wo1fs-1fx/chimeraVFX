@@ -6,7 +6,7 @@ extension RetroEffects {
     static let vhs = EffectDef(
         "vhs", "VHS Tape", .retro,
         about: "Turns the picture into a home video tape: soft smeared color, tape noise, wavering lines, tracking bands and dropouts.",
-        tags: ["tape", "video", "80s", "90s", "analog", "retro", "tracking", "vcr", "camcorder", "noise", "play", "vhs", "home video", "glitchy", "lines", "horror", "vaporwave", "nostalgia", "old"],
+        tags: ["tape", "video", "80s", "90s", "analog", "retro", "tracking", "vcr", "camcorder", "noise", "play", "vhs", "home video", "glitchy", "lines", "horror", "scary", "creepy", "vaporwave", "nostalgia", "old"],
         params: [
             .percent("wear", "Wear", 50, 0...100, "How worn the tape is. Scales all the damage below"),
             .percent("bleed", "Color Bleed", 55, 0...100, "How far colors smear along the lines"),
