@@ -22,7 +22,7 @@ struct ClipPainter {
         static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
-    private static let nameFont = Theme.font(10.5, 560)
+    static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
     static let brightest = Theme.hex(0xF1E8FF)
     private static let shade = Theme.hex(0x0F0E13, 0.55)
@@ -99,8 +99,11 @@ struct ClipPainter {
         return CGRect(x: r.minX + head, y: r.minY, width: max(0, r.width - head - tail), height: r.height)
     }
 
-    /// Where the name begins: at the clip's edge, or at the view's when the clip begins further left.
+    /// Where the symbol before the name begins: at the clip's edge, or at the view's when the clip begins further left.
     private static func nameStart(_ r: CGRect, _ view: CGRect) -> CGFloat { max(r.minX, min(view.minX, r.maxX - 60)) + 6 }
+
+    /// Where a clip's name is, for a field that takes its place.
+    static func nameLeft(_ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (r.width > 60 ? 15 : 0) }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
     /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`.
