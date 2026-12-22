@@ -33,7 +33,7 @@ private struct ToastCard: View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 if toast.bad { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.warn.ui) }
-                Text(toast.text).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).lineLimit(3).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+                Text(toast.text.typeset).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).lineLimit(3).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
             }
             .allowsHitTesting(false)
             if !toast.buttons.isEmpty {
@@ -49,6 +49,11 @@ private struct ToastCard: View {
     }
 }
 
+extension String {
+    /// With the apostrophes of print. The engine's messages have plain ones, which agents and scripts prefer.
+    var typeset: String { contains("'") ? replacingOccurrences(of: "(?<=\\p{L})'(?=\\p{L})", with: "’", options: .regularExpression) : self }
+}
+
 /// Words that do something, without a box around them.
 struct LinkButton: View {
     let title: String
@@ -56,10 +61,15 @@ struct LinkButton: View {
     var size: CGFloat = 12
     /// For what is rarely wanted.
     var quiet = false
+    /// For what isn't as it should be.
+    var warns = false
     let action: () -> Void
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
-    init(_ title: String, symbol: String? = nil, size: CGFloat = 12, quiet: Bool = false, action: @escaping () -> Void) { self.title = title; self.symbol = symbol; self.size = size; self.quiet = quiet; self.action = action }
+    init(_ title: String, symbol: String? = nil, size: CGFloat = 12, quiet: Bool = false, warns: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.symbol = symbol; self.size = size; self.quiet = quiet; self.warns = warns; self.action = action
+    }
+    private var color: NSColor { quiet ? (over ? Theme.text : Theme.text2) : (warns ? (over ? Theme.text : Theme.warn) : (over ? Theme.accentBright : Theme.accent)) }
 
     var body: some View {
         Button(action: action) {
@@ -67,9 +77,9 @@ struct LinkButton: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: size - 1.5, weight: .semibold)) }
                 Text(title).font(Theme.font(size, 620).ui).lineLimit(1).fixedSize()
             }
-            .foregroundStyle((quiet ? (over ? Theme.text : Theme.text2) : (over ? Theme.accentBright : Theme.accent)).ui)
+            .foregroundStyle(color.ui)
             .padding(.horizontal, 7).frame(height: size + 12)
-            .background(RoundedRectangle(cornerRadius: 6).fill((over ? (quiet ? Theme.hover.faded(0.7) : Theme.wash) : .clear).ui))
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? (quiet || warns ? Theme.hover.faded(0.7) : Theme.wash) : .clear).ui))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)

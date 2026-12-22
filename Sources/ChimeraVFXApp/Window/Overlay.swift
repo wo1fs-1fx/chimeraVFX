@@ -147,8 +147,8 @@ struct QuestionView: View {
         ZStack {
             Color.black.opacity(0.42).contentShape(Rectangle()).onTapGesture(perform: close)
             VStack(alignment: .leading, spacing: 8) {
-                Text(question.title).font(Theme.font(14, 660).ui).foregroundStyle(Theme.text.ui).fixedSize(horizontal: false, vertical: true)
-                Text(question.text).font(Theme.font(12, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
+                Text(question.title.typeset).font(Theme.font(14, 660).ui).foregroundStyle(Theme.text.ui).fixedSize(horizontal: false, vertical: true)
+                Text(question.text.typeset).font(Theme.font(12, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     if let o = question.other { TextButton(o.button, style: .danger) { close(); o.action() } }
                     Spacer()
