@@ -155,6 +155,19 @@ import VFXRender
         #expect(try starts() == [0.5])
     }
 
+    /// The beats are found on the way, and stay with the song.
+    @Test func cutsMoveToTheBeats() throws {
+        let b = try Bench.trip()
+        for d in [1.3, 0.9, 2.2, 1.6] { b.ok(["op": "add_solid", "color": "red", "duration": .number(d)]) }
+        b.no(["op": "fit_cuts_to_beats"], "no music with a clear beat")
+        let song = try add(b, Material.song, at: 0.8, lane: -1, duration: 12, spoken: false), was = try Timeline.lane(0, of: b.comp).map(\.end)
+        let r = b.ok(["op": "fit_cuts_to_beats"]), now = try Timeline.lane(0, of: b.comp).map(\.end), beats = try b.comp.markers.filter { $0.kind == .beat }.map(\.t)
+        #expect(beats.count > 20 && r.message.contains("cuts moved to the nearest beat of “song” (120 BPM)"), "\(r.message)")
+        #expect(zip(was, now).allSatisfy { old, new in abs(old - new) < 0.27 && beats.contains { abs($0 - new) < 0.02 } }, "\(was) \(now)")
+        #expect(try b.clip(song).start.tidy == 0.8)
+        #expect(b.ok(["op": "fit_cuts_to_beats"]).message.hasPrefix("No cut had to move."))
+    }
+
     /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.
     @Test func beatsAreMarkedOnceAndEverywhere() throws {
         let b = try Bench.colors(), id = try add(b, Material.song, at: 0, lane: -1, duration: 10, spoken: false)
