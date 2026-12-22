@@ -415,6 +415,21 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// Twenty effects that take back what the one before did give the picture back. The GPU cuts numbers off when it stores halves as they
+    /// are, and every effect would make the picture a little darker.
+    @Test func manyEffectsDontDarken() throws {
+        func define(_ id: String, _ shader: String) { EffectRegistry.shared.register([EffectDef(id, id.uppercased(), .stylize, about: "", params: [.number("by", "By", 1, 0...10)], passes: [.run("effect")], shader: shader)]) }
+        define("t4", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
+        define("t5", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
+        // A tenth of the brightness for every 255th it is too bright or too dark.
+        define("t6", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "start", type: "t4")] + (0..<20).map { Effect(id: "e\($0)", type: "t5", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "t6")]
+        let s = try shot(project([k]))
+        let all = (0..<200).flatMap { x in (0..<100).map { y in Double(s.at(x, y)[0]) } }, off = (all.reduce(0, +) / Double(all.count) / 255 - 0.5) * 10
+        #expect(abs(off) < 0.1, "\(off) of 255 levels")
+    }
+
     @Test func effectsKnowHowLongTheirClipIs() throws {
         EffectRegistry.shared.register([EffectDef("t3", "T3", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.duration / 8.0), 1.0); }")])
         var k = solid("a", "#FFFFFF")

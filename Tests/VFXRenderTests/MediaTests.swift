@@ -817,11 +817,13 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         for i in 0..<900 { strips.request(m, project: "p", at: Double(i % 400), height: [40, 90, 150][i / 400]) { moments.hit() } }
         // But whoever asked for the one picture of a file gets it.
         #expect(try await soon { photos.allSatisfy { strips.cached($0, project: "p", at: 0, height: 90) != nil } && strips.cached(m, project: "p", at: Filmstrips.poster, height: 90) != nil })
-        var (one, many, before) = (0, 0, -1)
-        while many != before {
-            before = many
+        // Until nothing more comes for a second: a busy computer pauses in between.
+        var (one, many, quiet) = (0, 0, 0)
+        while quiet < 5 {
+            let before = many
             try await Task.sleep(nanoseconds: 200_000_000)
             (one, many) = await (whole.calls, moments.calls)
+            quiet = many == before ? quiet + 1 : 0
         }
         #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
         #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))

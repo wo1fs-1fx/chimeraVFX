@@ -58,11 +58,6 @@ public final class CommandEngine: @unchecked Sendable {
         Fonts.register(Places.resources)
         if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
         ChimeraFX.install()
-        // The effect that shows a look, should the library not have brought it along.
-        if EffectRegistry.shared[ChimeraFX.effect] == nil {
-            EffectRegistry.shared.register([EffectDef(ChimeraFX.effect, "ChimeraFX Look", .color, about: "Grades the picture with a ChimeraFX look: color, film grain, halation, glow and lens softness in one step.", tags: ["look", "grade", "lut", "cinematic"],
-                                                      params: [ParamSpec(id: "look", name: "Look", kind: .look, def: .text(""), help: "A look as JSON, or the name of one"), .percent("strength", "Strength", 100, 0...100, "How much of the look shows")], animated: true, custom: true)])
-        }
         CustomEffects.load()
     }()
 
