@@ -74,6 +74,13 @@ extension FrameContext {
         var before: Picture?, last: Picture?, echoes: [Picture] = []
         switch def.memory {
         case .none: break
+        case .held(let rate):
+            let r = rate(values), dt = r > 0 ? EffectMemory.hold(r, moment.t + effect.ahead) : 0
+            guard dt < -.sameTime, let old = try earlier?(dt).map({ resized($0, like: pic) }) else { break }
+            guard effect.mask != nil else { pic = old; break }
+            // Where a mask keeps the effect away, the picture goes on.
+            let made = try run(effect, def, program, values, old, second: nil, moment, mix: mix, before: nil, last: nil, echoes: [], source: source, masked: false)
+            return try blend(made, over: pic, mix: 1, mask: coverage(of: effect, moment, pic))
         case .previousFrame:
             before = try earlier?(-frame).map { resized($0, like: pic) } ?? pic
         case .frames(let f):

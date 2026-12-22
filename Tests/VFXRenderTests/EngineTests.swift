@@ -702,6 +702,30 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(reel.asked.count < 10, "\(reel.asked.count)")
     }
 
+    /// What is printed or drawn picture by picture stands still in between, and only where the effect is.
+    @Test func heldPicturesWaitForTheNext() throws {
+        let reel = TestReel(), engine = RenderEngine(media: reel)
+        reel.color = { let g = UInt8(($0 * 100).rounded()); return (g, g, g) }
+        EffectRegistry.shared.register([EffectDef("t4", "T4", .stylize, about: "", params: [.number("rate", "Rate", 4, 0...30)], passes: [.run("effect")], memory: .held { $0["rate"] }, shader: "float4 effect(FX fx, P p) { return fx.src(); }")])
+        var v = Clip(id: "v", kind: .video, duration: 2)
+        v.media = "m"
+        v.effects = [Effect(id: "e", type: "t4")]
+        func gray(_ t: Double, _ x: Int = 100) throws -> Int {
+            var p = project([v])
+            p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 2, width: 200, height: 100)]
+            return Int(Shot(try engine.render(p, at: t).texture).at(x, 50)[0])
+        }
+        #expect(try [1, 1.2, 1.25, 1.4].map { try gray($0) } == [100, 100, 125, 125])
+        v.masks = [Mask(id: "k", shape: .rectangle, props: ["size": Prop(.point(Vec2(50, 100)))])]
+        v.effects[0].mask = "k"
+        #expect(try gray(1.2) == 100 && gray(1.2, 10) == 120)
+        // Where a clip was cut, the pictures go on as before.
+        v.effects[0].mask = nil; v.effects[0].ahead = 0.1
+        #expect(try [1, 1.1, 1.15, 1.35].map { try gray($0) } == [90, 90, 115, 115])
+        v.effects[0].params["rate"] = 0
+        #expect(try gray(1.2) == 120)
+    }
+
     @Test func trailsStayBehindCutouts() throws {
         // A gray box that goes over nothing to the right and back.
         var box = Clip(id: "b", kind: .shape, duration: 4), k = Clip(id: "k", kind: .comp, duration: 4), p = project([])

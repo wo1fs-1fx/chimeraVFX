@@ -54,6 +54,7 @@ enum Studio {
 
     /// Uncompressed, one row for each channel.
     static func wav(_ name: String, _ channels: [[Float]], rate: Double = 48_000, layout: AudioChannelLayoutTag? = nil) throws -> URL {
+        // (Made once: every sound needs a name of its own.)
         let url = folder.appendingPathComponent(name + ".wav")
         if FileManager.default.fileExists(atPath: url.path) { return url }
         let shape = try #require(AVAudioChannelLayout(layoutTag: layout ?? (channels.count == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo)))
@@ -480,7 +481,7 @@ extension SoundTests {
     /// As loud in the middle as before, whatever the two have to spare: with nothing on either side it is a plain cut. A clip that was
     /// only cut in two goes on as if nothing had happened.
     @Test func transitionsKeepTheLoudness() throws {
-        let a = try S.wav("noise", [S.noise(6)]), b = try S.wav("noise2", [S.noise(6, seed: 7)]), dissolve = Transition(type: "dissolve", duration: 1)
+        let a = try S.wav("long noise", [S.noise(6)]), b = try S.wav("noise2", [S.noise(6, seed: 7)]), dissolve = Transition(type: "dissolve", duration: 1)
         func loudness(_ x: Clip, _ y: Clip) throws -> [Double] {
             var y = y
             y.transitionIn = dissolve

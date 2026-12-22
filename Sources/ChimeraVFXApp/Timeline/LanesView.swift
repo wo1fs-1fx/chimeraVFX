@@ -78,6 +78,14 @@ final class LanesView: NSView {
 
     // MARK: Drawing
 
+    /// Draws some clips again, and the keyframe rows they have a part in.
+    func redraw(_ list: [Block]) {
+        for b in list {
+            setNeedsDisplay(rect(b).insetBy(dx: -2, dy: -2))
+            if state.opened.contains(b.clip.id), let l = scene.layout.band(b.clip.lane) { setNeedsDisplay(CGRect(x: 0, y: l.y + l.height - CGFloat(state.top), width: bounds.width, height: l.open + 2)) }
+        }
+    }
+
     static let mainBand = Theme.hex(0x1E1C26)
     private static let beyond = Theme.hex(0x0F0E13, 0.38)
 

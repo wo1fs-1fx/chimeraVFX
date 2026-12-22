@@ -43,7 +43,7 @@ final class LibraryState {
     var own = Saved.bool("ownPicture", true) { didSet { Saved.set("ownPicture", own) } }
     /// What the pointer rests on is tried on the selected clip in the viewer.
     var trying = Saved.bool("tryOut", true) { didSet { Saved.set("tryOut", trying) } }
-    var allChips = Saved.bool("allChips", false) { didSet { Saved.set("allChips", allChips) } }
+    var allChips = Saved.bool("allChips", true) { didSet { Saved.set("allChips", allChips) } }
     var asList = Saved.bool("mediaList", false) { didSet { Saved.set("mediaList", asList) } }
     var sort = Sort(rawValue: Saved.text("mediaSort", "added")) ?? .added { didSet { Saved.set("mediaSort", sort.rawValue) } }
     var backwards = Saved.bool("mediaBackwards", false) { didSet { Saved.set("mediaBackwards", backwards) } }
