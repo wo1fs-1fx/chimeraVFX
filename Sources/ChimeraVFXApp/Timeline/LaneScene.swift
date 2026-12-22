@@ -197,12 +197,15 @@ final class LaneScene {
     private(set) var transitions: [TransitionWindow] = []
     /// Nothing lay in the composition the last time, apart from what was held over it.
     private var wasEmpty = false
-    /// The beats, and those that begin a bar.
-    private(set) var beats: [Double] = [], bars: [Double] = []
+    /// The beats, and those that are known to begin a bar.
+    private(set) var beats: [Double] = [], bars: Set<Double> = []
     /// The beats that lie at least so many points apart at a zoom: all of them, those that begin a bar, those of every fourth bar, or none.
     func beats(per: Double, apart: Double = 5) -> [Double] {
         func fit(_ x: [Double]) -> Bool { x.count < 2 || (x[x.count - 1] - x[0]) / Double(x.count - 1) * per >= apart }
-        return fit(beats) ? beats : [bars, stride(from: 0, to: bars.count, by: 4).map { bars[$0] }].first(where: fit) ?? []
+        func fourth(_ x: [Double]) -> [Double] { stride(from: 0, to: x.count, by: 4).map { x[$0] } }
+        if fit(beats) { return beats }
+        let ones = bars.isEmpty ? fourth(beats) : beats.filter(bars.contains)
+        return [ones, fourth(ones)].first(where: fit) ?? []
     }
 
     /// The layout as it shows now, on its way to `goal`.
@@ -346,8 +349,8 @@ final class LaneScene {
             (b.head, b.tail, b.serves) = now
             changed?.append(b)
         }
-        let marks = c.markers.filter { $0.kind == .beat }.sorted { $0.t < $1.t }
-        (beats, bars) = (marks.map(\.t), Timeline.bars(marks))
+        let marks = c.markers.filter { $0.kind == .beat }
+        (beats, bars) = (marks.map(\.t).sorted(), Set(marks.filter { $0.bar == true }.map(\.t)))
         // The first ones of all come into view as a whole.
         if next == nil {
             if m.timeline.length != c.duration { m.timeline.length = c.duration }
