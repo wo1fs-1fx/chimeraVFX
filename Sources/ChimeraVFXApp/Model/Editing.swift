@@ -380,12 +380,17 @@ extension AppModel {
         editComp("Add \(def.name)") { c in
             for r in places {
                 guard let i = c.index(r.clip) else { continue }
-                let old = r.atStart ? c.clips[i].transitionIn : c.clips[i].transitionOut
-                let t = Transition(type: def.id, duration: min(old?.duration ?? duration, c.clips[i].duration), align: old?.align ?? .center, ease: old?.ease ?? "easyEase", params: params)
+                let t = transition(def.id, at: r, of: c.clips[i], duration: duration, params: params)
                 if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
             }
         }
         if places.count == 1 { select(transition: places[0]) }
+    }
+
+    /// A new transition for an end of a clip. It takes over the length and place of the one that is there.
+    func transition(_ type: String, at r: TransitionRef, of k: Clip, duration: Double = 0.5, params: [String: Prop] = [:]) -> Transition {
+        let old = r.atStart ? k.transitionIn : k.transitionOut
+        return Transition(type: type, duration: min(old?.duration ?? duration, k.duration), align: old?.align ?? .center, ease: old?.ease ?? "easyEase", params: params)
     }
 
     /// Where a transition goes when no place was given: the selected one, the ends of the selected clips, or the cut nearest to the playhead.
