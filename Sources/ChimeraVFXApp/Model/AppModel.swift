@@ -331,6 +331,6 @@ final class AppModel {
     /// What a property is at the playhead (or at a time in its clip).
     func value(_ r: PropRef, at t: Double? = nil) -> Value {
         guard let k = comp.clip(r.clip), let s = k.spec(r) else { return .number(0) }
-        return evaluator.value(k.stored(r), s, clip: k, at: t ?? localTime(k), key: "\(r.clip).\(r.id)")
+        return evaluator.value(k.stored(r), s, clip: k, at: t ?? localTime(k), key: k.key(r))
     }
 }
