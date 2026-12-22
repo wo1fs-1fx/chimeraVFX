@@ -37,7 +37,7 @@ struct TimelineMenus {
         if heard || k.kind == .audio || k.kind == .comp { list.append(bar("Clip/Muted")) }
         list += [bar("Clip/Solo"), bar("Clip/Locked")]
         if let p = m.project, let i = p.item(k.media), let u = Places.file(i, project: p.id) {
-            list += [line, ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }]
+            list += [line, ActionItem("Show in Finder") { Finder.show([u]) }]
         }
         return menu(list)
     }

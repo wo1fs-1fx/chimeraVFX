@@ -26,6 +26,8 @@ final class AppModel {
     let exports = ExportQueue()
     let palette = CommandList()
     let tour = Tour()
+    /// What the library shows and what is selected in it, while there is one.
+    @ObservationIgnored weak var library: LibraryState?
 
     init() {
         player = Player(media: media, mixer: mixer, subjects: subjects)

@@ -167,7 +167,7 @@ extension CardSheet {
             let mine = LookStore.shared.canDelete(id)
             out += [.separator(), ActionItem(mine ? "Edit in ChimeraFX Studio…" : "Edit a Copy in ChimeraFX Studio…") { state.openStudio(look) }]
             if mine { out.append(ActionItem("Rename") { [weak self] in self?.rename(c) }) }
-            if let u = LookStore.shared.file(id) { out.append(ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }) }
+            if let u = LookStore.shared.file(id) { out.append(ActionItem("Show in Finder") { Finder.show([u]) }) }
             if mine { out.append(ActionItem("Delete Look…") { state.delete(look) }) }
         }
         if !c.item.presets.isEmpty {
@@ -179,7 +179,7 @@ extension CardSheet {
         }
         out += [.separator(), ActionItem(state.isFavorite(c.item) ? "Remove from Favorites" : "Add to Favorites") { state.favor(c.item) }, ActionItem("Copy for Agents") { state.copyForAgents(state.item(c)) }]
         if let def = c.item.def, CustomEffects.isMine(def.id) {
-            out += [.separator(), ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([CustomEffects.file(def.id)]) }, ActionItem("Delete…") { state.delete(def) }]
+            out += [.separator(), ActionItem("Show in Finder") { Finder.show([CustomEffects.file(def.id)]) }, ActionItem("Delete…") { state.delete(def) }]
         }
         return out
     }
@@ -197,7 +197,7 @@ extension CardSheet {
             let gone = state.missing.contains(one.id)
             if gone { out += [ActionItem("Locate…") { m.locate(one.id, state) }, .separator()] } else {
                 if one.kind != .image { out.append(ActionItem("Preview", " ", []) { [weak self] in if let f = self?.face(c.id) { self?.files.toggle(one.id, f) } }) }
-                out.append(ActionItem("Show in Finder") { if let p = m.project, let u = Places.file(one, project: p.id) { NSWorkspace.shared.activateFileViewerSelecting([u]) } })
+                out.append(ActionItem("Show in Finder") { if let p = m.project, let u = Places.file(one, project: p.id) { Finder.show([u]) } })
             }
             out.append(ActionItem("Rename") { [weak self] in self?.rename(c) })
             out.append(ActionItem("Replace File…") { m.replace(one.id, state) })

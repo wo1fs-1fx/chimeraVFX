@@ -370,16 +370,6 @@ extension AppModel {
     /// What can be chosen for import: what macOS knows, and what can be converted. (It has no name of its own for some of those, like MKV.)
     static let importable: [UTType] = [.movie, .image, .audio] + MediaProbe.convertible.sorted().compactMap { UTType(filenameExtension: $0) }
 
-    func chooseFiles() {
-        let p = NSOpenPanel()
-        p.allowsMultipleSelection = true
-        p.canChooseDirectories = true
-        p.message = "Choose videos, pictures, sound, or whole folders"
-        p.prompt = "Import"
-        p.allowedContentTypes = AppModel.importable
-        if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
-    }
-
     // MARK: Copy and paste
 
     struct Clippings: Codable {

@@ -221,18 +221,18 @@ struct LibraryPanelTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for n in names { try ModelBench.png().write(to: folder.appendingPathComponent("\(n).png")) }
         try "no picture".write(to: folder.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-        m.bring([folder], s)
+        m.bring([folder])
         #expect(m.importing == 1)
         #expect(await ModelBench.until { m.project?.media.count == 12 })
         #expect(m.project?.media.map(\.name) == names && m.importing == 0 && m.done.map(\.name) == ["Import 12 Files"])
         #expect(await ModelBench.until { s.pickedFiles.count == 12 })
         // Again: nothing new, and nothing to undo.
-        m.bring([folder], s)
+        m.bring([folder])
         #expect(await ModelBench.until { m.importing == 0 })
         #expect(m.project?.media.count == 12 && m.done.count == 1)
         let empty = folder.appendingPathComponent("Empty", isDirectory: true)
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        m.bring([empty], s)
+        m.bring([empty])
         #expect(await ModelBench.until { m.toast != nil })
         #expect(m.toast?.text == "There are no videos, pictures or sounds in there." && m.importing == 0)
     }
