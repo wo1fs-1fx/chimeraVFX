@@ -15,8 +15,12 @@ struct SearchText {
         self.more = more.joined(separator: " ").lowercased()
     }
 
-    /// The words of a search.
-    static func words(_ q: String) -> [String] { q.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+    /// The words of a search. In "make it look like vhs" only one of them says something.
+    static func words(_ q: String) -> [String] {
+        let all = q.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init), telling = all.filter { !filler.contains($0) }
+        return telling.isEmpty ? all : telling
+    }
+    private static let filler: Set<String> = ["a", "add", "an", "and", "as", "effect", "effects", "for", "from", "i", "in", "it", "like", "look", "looks", "make", "me", "my", "of", "on", "some", "that", "the", "this", "to", "want", "with"]
 
     /// How many of the words are in it, and how well they fit: the name counts most, then tags, then the description.
     func fit(_ words: [String]) -> (found: Int, score: Int) {

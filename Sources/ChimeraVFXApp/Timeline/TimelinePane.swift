@@ -120,6 +120,14 @@ final class TimelinePane: NSView {
         animate()
     }
 
+    /// While something is dragged in from elsewhere, the lanes show what letting go would do; nil shows them as they are.
+    func preview(_ next: Comp?, _ media: [MediaItem] = []) {
+        scene.frozen = next != nil
+        scene.update(model, showing: next, media, room: lanes.bounds.height, soft: true)
+        redraw()
+        animate()
+    }
+
     func redraw() {
         lanes.needsDisplay = true
         heads.needsDisplay = true
@@ -155,7 +163,7 @@ final class TimelinePane: NSView {
         heads.scrolled(to: CGFloat(state.top))
         navigator.moved()
         scroller.follow()
-        placePlayhead(model.player.time)
+        placePlayhead(shownTime)
         lanes.glow.place(lanes)
         if let g = state.guide { overlay.show(guide: g, at: CGFloat(state.x(g.t))) }
     }
@@ -167,8 +175,9 @@ final class TimelinePane: NSView {
         navigator.movePlayhead(to: t)
     }
 
-    private var shownTime = 0.0
-    /// The only place that reads the playhead's time as it runs: it moves two layers, nothing is drawn.
+    /// The time the playhead shows. Everything else reads this one: who reads the player's own time runs again at every frame.
+    private(set) var shownTime = 0.0
+    /// The only place that follows the playhead's time as it runs: it moves two layers, nothing is drawn.
     private func followPlayhead() {
         let t = model.player.time, x = state.x(t), before = state.x(shownTime), w = state.width
         placePlayhead(t)
@@ -211,7 +220,6 @@ final class TimelinePane: NSView {
         state.top = clampTop(state.top)
         redraw()
         moved()
-        placePlayhead(model.player.time)
     }
 
     override func viewDidChangeBackingProperties() {

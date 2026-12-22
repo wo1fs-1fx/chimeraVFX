@@ -37,10 +37,10 @@ extension FrameContext {
     /// Draws a composition at a time, over nothing. `until` stops below that clip.
     func compose(_ comp: Comp, at time: Double, scale: Double, until stop: ID? = nil) throws -> Picture {
         depth += 1
-        defer { depth -= 1 }
-        guard depth <= 12 else { throw CommandError("The compositions are nested too deep.") }
+        let known = mattes
+        defer { depth -= 1; mattes = known }
         let w = max(1, Int((Double(comp.width) * scale).rounded())), h = max(1, Int((Double(comp.height) * scale).rounded()))
-        let canvas = Picture(tex: pool.take(w, h), width: w, height: h, margin: 0, scale: scale)
+        var canvas = Picture(tex: pool.take(w, h), width: w, height: h, margin: 0, scale: scale)
         clear(canvas.tex.mtl)
 
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip })
@@ -74,9 +74,10 @@ extension FrameContext {
         for i in items {
             // By place, because at other times the clip to stop at may not be there.
             if let end, i.clips.contains(end.id) || i.lane > end.lane || (i.lane == end.lane && i.start >= end.start) { break }
+            // What effects were given and what they made may be kept for the next frame, so neither is drawn on: it goes on with a copy.
             switch i.item {
             case .clip(let c):
-                if c.kind != .adjustment { try add(c, onto: canvas) } else if let p = try adjusted(c, canvas, comp, at: time, scale: scale) { copy(p, onto: canvas) }
+                if c.kind != .adjustment { try add(c, onto: canvas) } else if let p = try adjusted(c, canvas, comp, at: time, scale: scale) { canvas = duplicate(p) }
             case .changing(let chain):
                 let clips = chain.flatMap { [$0.from, $0.to].compactMap { $0 } }
                 if clips.allSatisfy({ $0.kind != .adjustment && $0.blend == clips[0].blend }) {
@@ -85,12 +86,13 @@ extension FrameContext {
                     placeFlat(p, onto: canvas, comp, scale: scale, blend: clips[0].blend)
                 } else {
                     // Adjustment clips, and clips that are blended differently: from the frame with the one to the frame with the other.
-                    copy(try run(chain, comp, at: time, scale: scale, nothing: canvas) { c in
-                        if c.kind == .adjustment { return try adjusted(c, canvas, comp, at: time, scale: scale) ?? canvas }
-                        let p = duplicate(canvas)
+                    let below = canvas
+                    canvas = duplicate(try run(chain, comp, at: time, scale: scale, nothing: below) { c in
+                        if c.kind == .adjustment { return try adjusted(c, below, comp, at: time, scale: scale) ?? below }
+                        let p = duplicate(below)
                         try add(c, onto: p)
                         return p
-                    }, onto: canvas)
+                    })
                 }
             }
         }
@@ -99,7 +101,7 @@ extension FrameContext {
 
     /// Transitions that run at a time, in the order they began.
     private func running(_ comp: Comp, at time: Double) -> [TransitionWindow] {
-        Timeline.transitions(comp).filter { time >= $0.start - .sameTime && time < $0.end - .sameTime }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        Timeline.transitions(comp).filter { $0.contains(time) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
     }
 
     /// Transitions that share clips, one after the other: each works on what the one before made of the clip they share.
@@ -163,7 +165,8 @@ extension FrameContext {
     private func processed(_ clip: Clip, _ comp: Comp, at t: Double, scale: Double, upTo limit: Int?) throws -> (picture: Picture, size: Vec2)? {
         depth += 1
         defer { depth -= 1 }
-        guard depth <= 12 else { return nil }
+        // Effects that look at other times ask for effects that look at other times, and so on.
+        guard depth <= 12 else { guesses += 1; return nil }
         let e = evaluator(comp)
         let effects = clip.effects.prefix(limit ?? clip.effects.count).filter(\.enabled).compactMap { fx -> (Effect, EffectDef, ParamValues)? in
             guard let def = EffectRegistry.shared[fx.type], def.kind == .filter || def.kind == .generator else {
@@ -179,12 +182,13 @@ extension FrameContext {
         let masks = clip.masks.filter { $0.enabled && !borrowed.contains($0.id) }.map { (mask: $0, values: e.values($0, clip: clip, at: t)) }
 
         var h = Hasher()
-        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height)
+        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
         var moves = false
         for (fx, def, v) in effects {
-            h.combine(fx.id); h.combine(fx.type); h.combine(v)
-            if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.shape); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
+            h.combine(fx.id); h.combine(def.id); h.combine(def.version); h.combine(v)
+            if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.enabled); h.combine(m.shape); h.combine(m.mode); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
+            for p in def.params where p.kind == .lut { h.combine(engine.luts.mark(v.text(p.id))) }
             if def.moves(v) { moves = true }
         }
         // A solid carries generators: they take its place, and its color only shows behind them when someone chose one.
@@ -193,12 +197,25 @@ extension FrameContext {
         // Effects have no room around a clip that fills the frame: nobody sees its edges.
         let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
         h.combine(colored); h.combine(covers)
-        if moves { h.combine(t); h.combine(fingerprint) }
-        let key = h.finalize(), slot = "\(comp.id)/\(clip.id)/\(depth)"
-        if limit == nil, let hit = engine.pictures.get(slot, key) { return (hit.picture, content.size) }
+        if moves { h.combine(t); h.combine(fingerprint); h.combine(e.loudness?(clip.start + t)) }
+        let key = h.finalize(), slot = "\(path)\(comp.id)/\(clip.id)/\(depth)"
+        if limit == nil, let hit = engine.pictures.get(slot, key, draft: draft) {
+            problems.merge(hit.problems) { $1 }
+            return (hit.picture, content.size)
+        }
 
+        // What goes wrong from here on is kept with the picture, to be told again when that is used again.
+        let others = problems, sure = guesses
+        problems = [:]
+        defer { problems = others.merging(problems) { $1 } }
         func mask(_ margin: Int) -> Tex? { maskCoverage(masks, width: content.width, height: content.height, scale: content.density, margin: margin) }
-        var pic = try content.draw(mask)
+        var pic: Picture
+        do { pic = try content.draw(mask) } catch {
+            // Something else in its place: the rest of the frame can still be seen.
+            problems[clip.id] = "\(error)"
+            guesses += 1
+            pic = try missing(comp, clip, (content.width, content.height, content.density), content.size).draw(mask)
+        }
         let list = clip.effects
         var shape: Picture?, started = false
         for (fx, def, v) in effects {
@@ -216,15 +233,26 @@ extension FrameContext {
                 }
             } catch { problems[fx.id] = "\(error)" }
         }
-        if limit == nil { engine.pictures.put(slot, key, pic, content.frame) }
+        if limit == nil, guesses == sure { engine.pictures.put(slot, PictureCache.Entry(key: key, picture: pic, problems: problems, draft: draft)) }
         return (pic, content.size)
     }
 
-    /// Everything the project is made of, as a number that changes with it.
+    /// Where we are, for things that are kept by clip: a composition can be in use in several places.
+    var path: String { nest.reduce("") { $0 + $1.clip + ">" } }
+
+    /// Everything the project is made of, and what changed outside of it, as a number that changes with it.
     var fingerprint: Int {
         if let f = fingerprintCache { return f }
+        let own: Int
+        // Comparing is quick as long as nothing changes: copies of a project share their lists.
+        if let k = engine.known, k.project.id == project.id, k.project.comps == project.comps, k.project.media == project.media { own = k.number } else {
+            var h = Hasher()
+            h.combine(project.id); h.combine(project.comps); h.combine(project.media)
+            own = h.finalize()
+            engine.known = (project, own)
+        }
         var h = Hasher()
-        h.combine(project.comps); h.combine(project.media)
+        h.combine(own); h.combine(Outside.changes); h.combine(EffectRegistry.shared.changes)
         let f = h.finalize()
         fingerprintCache = f
         return f
@@ -273,18 +301,22 @@ extension FrameContext {
         switch clip.kind {
         case .video, .image:
             guard let item = project.item(clip.media) else { problems[clip.id] = "Its media is gone from the project."; return missing(comp, clip, pixels(comp.size)) }
-            let source = clip.kind == .image ? 0 : clip.sourceTime(at: t)
-            let wanted = Int(Double(max(comp.width, comp.height)) * need) + 1
-            guard let f = engine.media?.frame(item, project: project.id, at: source, viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
-                problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
-                let s = Geometry.fitted(Double(max(1, item.width)), Double(max(1, item.height)), clip.fit, in: comp.size)
-                return missing(comp, clip, pixels(s), s)
+            func layout(_ w: Double, _ h: Double) -> (size: Vec2, px: (Int, Int, Double)) {
+                let s = Geometry.fitted(w, h, clip.fit, in: comp.size)
+                return (s, pixels(s, native: w / max(s.x, 1)))
             }
+            // Sizes come from the project, so a smaller stand-in for the file changes nothing. Images are read as large as they are drawn.
+            let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
+            let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
+            guard let f = engine.media?.frame(item, project: project.id, at: clip.kind == .image ? 0 : clip.sourceTime(at: t), viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
+                problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
+                guesses += 1
+                let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
+                return missing(comp, clip, l.px, l.size)
+            }
+            if f.isStandIn { guesses += 1 }
             hold(f)
-            // Sizes come from the project, so a smaller stand-in for the file changes nothing.
-            let iw = Double(item.width > 0 ? item.width : f.uprightWidth), ih = Double(item.height > 0 ? item.height : f.uprightHeight)
-            let s = Geometry.fitted(iw, ih, clip.fit, in: comp.size)
-            let (w, h2, d) = pixels(s, native: iw / max(s.x, 1))
+            let (s, (w, h2, d)) = known ?? layout(Double(f.uprightWidth), Double(f.uprightHeight))
             let crop = cropValues(clip, e, t)
             h.combine(f.identity); h.combine(crop)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), frame: f, draw: { mask in
@@ -292,13 +324,20 @@ extension FrameContext {
             })
         case .comp:
             guard let inner = project.comp(clip.comp) else { problems[clip.id] = "The composition it plays is gone."; return missing(comp, clip, pixels(comp.size)) }
+            // Seven deep: more would need more stack than threads have.
+            let loops = inner.id == comp.id || nest.contains { $0.comp == inner.id }
+            if loops || nest.count >= 7 { problems[clip.id] = loops ? "“\(inner.name)” contains itself." : "The compositions are nested too deep."; return missing(comp, clip, pixels(comp.size)) }
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
             let (w, h2, d) = pixels(s)
             let crop = cropValues(clip, e, t)
             let time = inner.rate.time(ofFrame: inner.rate.frame(at: clip.sourceTime(at: t).clamped(0, max(0, inner.duration - inner.frame))))
             h.combine(time); h.combine(crop); h.combine(fingerprint)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
+                let outside = self.depth
+                self.nest.append((clip.id, comp.id)); self.depth = 0
+                defer { self.nest.removeLast(); self.depth = outside }
                 let p = try self.compose(inner, at: time, scale: Double(w) / Double(inner.width))
+                for (k, m) in self.evaluator(inner).errors { self.problems[k] = "expression: \(m)" }
                 return try self.finished(p.tex, width: w, height: h2, scale: d, crop: crop, mask: mask(0))
             })
         case .solid:
@@ -500,7 +539,7 @@ extension FrameContext {
     private func withMips(_ p: Picture) -> Picture {
         var q = p
         q.tex = pool.take(p.tex.width, p.tex.height, .rgba16Float, mips: true)
-        guard let b = commands.makeBlitCommandEncoder() else { return p }
+        guard q.tex.width == p.tex.width, q.tex.height == p.tex.height, let b = commands.makeBlitCommandEncoder() else { return p }
         b.copy(from: p.tex.mtl, sourceSlice: 0, sourceLevel: 0, to: q.tex.mtl, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
         b.generateMipmaps(for: q.tex.mtl)
         b.endEncoding()
@@ -541,7 +580,7 @@ extension FrameContext {
                 let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
                 do {
                     p = try apply(fx, def, v, to: p, moment: m, covers: true, source: nil) { dt in
-                        guard self.depth < 8 else { return nil }
+                        guard self.depth < 8 else { self.guesses += 1; return nil }
                         let before = try self.compose(comp, at: max(0, clip.start + t + dt), scale: scale, until: clip.id)
                         return try run(before, at: t + dt, upTo: i)
                     }

@@ -122,6 +122,7 @@ final class TimelineOverlay: NSView {
         guideTag.show([.init(text: g.label, small: true)], filled: true)
         let w = guideTag.box.width, p = CGPoint(x: x + 5 + w > bounds.width ? x - 5 - w : x + 5, y: top + 5)
         guideTag.position = CGPoint(x: (p.x - 8).rounded(), y: p.y - 8)
+        placeNote()
     }
 
     /// Numbers next to the pointer.
@@ -129,8 +130,18 @@ final class TimelineOverlay: NSView {
         note.isHidden = parts == nil
         guard let parts else { return }
         note.show(parts)
-        let b = note.box
-        let x = (p.x + 14).clamped(6, max(6, bounds.width - b.width - 6)), y = (p.y - b.height - 12).clamped(top + 3, max(top + 3, bounds.height - b.height - 4))
+        pointer = p
+        placeNote()
+    }
+
+    private var pointer = CGPoint.zero
+    /// Over the pointer, or under the guide's label when that is there.
+    private func placeNote() {
+        guard !note.isHidden else { return }
+        let b = note.box, g = guideTag.frame.insetBy(dx: 5, dy: 5)
+        let x = (pointer.x + 14).clamped(6, max(6, bounds.width - b.width - 6))
+        var y = (pointer.y - b.height - 12).clamped(top + 3, max(top + 3, bounds.height - b.height - 4))
+        if !guideTag.isHidden, g.intersects(CGRect(x: x, y: y, width: b.width, height: b.height)) { y = g.maxY + 1 }
         note.position = CGPoint(x: (x - 8).rounded(), y: (y - 8).rounded())
     }
 

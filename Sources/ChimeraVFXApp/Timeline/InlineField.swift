@@ -31,7 +31,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
         f.layer?.cornerRadius = 5
         view.addSubview(f)
         view.window?.makeFirstResponder(f)
-        if let e = f.currentEditor() as? NSTextView { e.insertionPointColor = Theme.accent; e.selectAll(nil) }
+        if let e = f.currentEditor() as? NSTextView { e.inOurColors(); e.selectAll(nil) }
         return f
     }
 
@@ -56,7 +56,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
     private final class Cell: NSTextFieldCell {
         private func inner(_ r: NSRect) -> NSRect {
             let h = min(r.height, cellSize(forBounds: r).height)
-            return NSRect(x: r.minX + 3, y: r.minY + ((r.height - h) / 2).rounded(), width: r.width - 6, height: h)
+            return NSRect(x: r.minX + 2, y: r.minY + ((r.height - h) / 2).rounded(), width: r.width - 4, height: h)
         }
         override func drawingRect(forBounds r: NSRect) -> NSRect { super.drawingRect(forBounds: inner(r)) }
         override func edit(withFrame r: NSRect, in v: NSView, editor: NSText, delegate: Any?, event: NSEvent?) { super.edit(withFrame: inner(r), in: v, editor: editor, delegate: delegate, event: event) }

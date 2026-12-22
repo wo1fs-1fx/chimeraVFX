@@ -124,8 +124,7 @@ enum Read {
             throw fail("is on or off: use true or false")
         case .choice:
             if let v = j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) { return v }
-            let near = Slug.nearest(j.text ?? "", in: s.options.map(\.id))
-            throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(near.map { " Did you mean “\($0)”?" } ?? "")")
+            throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
             guard let t = j.text ?? j.array?.compactMap(\.text).joined(separator: "\n") else { throw fail("is text") }
             // Shells and some models send the two characters \ and n for a new line.
@@ -261,7 +260,7 @@ enum Read {
             note("The font “\(s)” was read as the family “\(f)”; use “weight” and “italic” for its style.")
             return f
         }
-        let near = Slug.nearest(s, in: families)
+        let near = Words.near(s, families)
         note("The font “\(s)” isn't on this Mac, so another one will be drawn.\(near.map { " There is “\($0)”." } ?? "") Archivo is always there.")
         return s
     }

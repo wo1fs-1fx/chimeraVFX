@@ -24,6 +24,8 @@ final class SoundAnalysis: @unchecked Sendable {
     private var pages: [Int: Page] = [:], latest: [Int] = []
     private var columns: [Int: [Float]] = [:]
     private var asked: Set<Int> = []
+    /// Until when the main thread waits, once for all that one question needs. Only it uses this.
+    private var patience = Date.distantPast
     private static let ahead = DispatchQueue(label: "chimeravfx.sound.analysis", qos: .userInitiated, attributes: .concurrent)
 
     init(_ plan: SoundPlan, _ pool: SourcePool) { self.plan = plan; self.pool = pool }
@@ -33,6 +35,7 @@ final class SoundAnalysis: @unchecked Sendable {
     /// 0 is silence, usual music swings up to about 1.
     func loudness(at t: Double) -> Double {
         guard !plan.voices.isEmpty, abs(t) < 1e7 else { return 0 }
+        begin()
         // The power over a soft window that counts 50 ms.
         let center = t * Mixer.rate, half = 2400.0, step = Double(SoundAnalysis.step)
         var sum = 0.0, all = 0.0
@@ -49,11 +52,14 @@ final class SoundAnalysis: @unchecked Sendable {
     func spectrum(at t: Double) -> (bands: [Float], wave: [Float]) {
         let n = SoundAnalysis.bands
         guard !plan.voices.isEmpty, abs(t) < 1e7 else { return ([Float](repeating: 0, count: n), [Float](repeating: 0, count: 64)) }
+        begin()
         let place = t * Mixer.rate / Double(SoundAnalysis.hop), g = Int((place + 1e-6).rounded(.down)), part = Float(max(0, place - Double(g)))
         var out = bars(g)
         if part > 0.001 { let next = bars(g + 1); for i in 0..<n { out[i] += (next[i] - out[i]) * part } }
         return (out, wave(at: Int(t * Mixer.rate)))
     }
+
+    private func begin() { if Thread.isMainThread { patience = Date(timeIntervalSinceNow: 0.05) } }
 
     /// Bars that jump up at once and then fall, faster and faster: the highest of the last third of a second, each minus how far it has fallen.
     private func bars(_ g: Int) -> [Float] {
@@ -147,9 +153,8 @@ final class SoundAnalysis: @unchecked Sendable {
         }
         if Thread.isMainThread {
             prepare(k)
-            let end = Date(timeIntervalSinceNow: 0.05)
             lock.lock(); defer { lock.unlock() }
-            while pages[k] == nil, lock.wait(until: end) {}
+            while pages[k] == nil, lock.wait(until: patience) {}
             return pages[k]
         }
         let p = make(k)

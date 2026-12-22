@@ -12,6 +12,8 @@ final class KeyHold: Hold {
     private var limits = -Double.infinity ... Double.infinity
     /// The first and the last of them, and the one in the hand, on the timeline.
     private var first = 0.0, last = 0.0, held = 0.0
+    /// How much they can be stretched around the first and around the last one, for the same reason.
+    private var most = (first: Double.infinity, last: Double.infinity)
 
     init(_ pane: TimelinePane, _ from: Pointer, _ key: KeyRef, onClick: @escaping () -> Void) { self.key = key; self.onClick = onClick; super.init(pane, from) }
     override var scrolls: Ways { .across }
@@ -32,6 +34,12 @@ final class KeyHold: Hold {
             lo = max(lo, min(0, -k.t)); hi = min(hi, max(0, c.duration - k.t))
         }
         limits = min(lo, 0)...max(hi, 0)
+        for k in start {
+            guard let c = base.clip(k.prop.clip) else { continue }
+            let t = c.start + k.t
+            if t > first { most.first = min(most.first, max(1, (c.end - first) / (t - first))) }
+            if t < last { most.last = min(most.last, max(1, (last - c.start) / (last - t))) }
+        }
         held = (base.clip(key.prop.clip)?.start ?? 0) + key.t
         // Everything but where they come from.
         snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time).filter { $0.kind != .keyframe || !times.contains(Int(($0.t * 1000).rounded())) })
@@ -41,9 +49,10 @@ final class KeyHold: Hold {
         let f = base.frame
         var t = held + p.time - from.time, hit: SnapTarget?
         if p.option, last - first > f * 0.51 {
-            let anchor = held - first < last - held ? last : first
+            let atStart = held - first < last - held, anchor = atStart ? last : first, most = atStart ? self.most.last : self.most.first
             if sticks(p), let s = snapper.snap([t], reach) { t += s.shift; hit = s.target }
-            let k = max(f / (last - first), (t - anchor) / (held - anchor))
+            var k = max(f / (last - first), (t - anchor) / (held - anchor))
+            if k > most { k = most; hit = nil }
             model.stretchKeys(from: start, around: anchor, by: k, gesture: "keys")
             stick(hit)
             tag([.init(text: "\(Int((k * 100).rounded())) %", color: Theme.accentBright), .init(text: base.clock((last - first) * k), color: Theme.text2)], p)

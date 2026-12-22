@@ -168,7 +168,7 @@ final class AppModel {
     @ObservationIgnored private var saving: DispatchWorkItem?
     @ObservationIgnored private var unsavedSince = Date()
     @ObservationIgnored private var writing = false
-    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .utility)
+    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .userInitiated)
 
     private func saveSoon() {
         if !unsaved { unsaved = true; unsavedSince = Date() }
@@ -475,25 +475,51 @@ final class AppModel {
 
     // MARK: Nested compositions
 
+    /// The clips that nested compositions were opened from.
+    @ObservationIgnored private var doors: [ID: ID] = [:]
+
+    /// Into a nested composition. The playhead stays on the same picture, when it was on the clip that plays it.
     func enter(_ comp: ID) {
         guard project?.comp(comp) != nil, comp != compID else { return }
         player.pause()
+        let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
+        let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
         timeline.fit(0, max(5, self.comp.duration))
-        player.seek(min(player.time, self.comp.duration))
+        let inside = door.map { $0.sourceTime(at: $0.contains(t) ? t - $0.start : 0) } ?? t
+        player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
     }
 
-    /// Back out, to the `level`th composition (0 is the main one).
+    /// Back out, to the `level`th composition (0 is the main one). The playhead stays on the same picture, and the clip that shows it is selected.
     func leave(to level: Int) {
         guard level < trail.count else { return }
         player.pause()
+        var t = player.time, door: Clip?
+        while trail.count > level {
+            let inner = trail.removeLast(), clips = comp.clips.filter { $0.comp == inner }
+            door = clips.first { $0.id == doors[inner] } ?? clips.first
+            if let k = door { t = place(k, showing: t) }
+        }
         clearSelection()
-        trail = Array(trail.prefix(level))
+        if let k = door { select(k.id) }
         timeline.fit(0, max(5, comp.duration))
-        player.seek(min(player.time, comp.duration))
+        player.seek(min(t, comp.duration))
         player.refresh()
+    }
+
+    /// When a clip shows the moment `s` of what it plays.
+    private func place(_ k: Clip, showing s: Double) -> Double {
+        var x = (s - k.sourceIn) / max(0.001, k.speed)
+        if k.reversed { x = k.duration - x }
+        if let r = k.props["timeRemap"], !r.keys.isEmpty {
+            // This can't be turned around: the nearest of its frames is looked for.
+            let step = max(comp.frame, k.duration / 2000)
+            x = stride(from: 0, to: k.duration, by: step).min { abs(k.sourceTime(at: $0) - s) < abs(k.sourceTime(at: $1) - s) } ?? 0
+        }
+        return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
     }
 
     // MARK: Values at the playhead

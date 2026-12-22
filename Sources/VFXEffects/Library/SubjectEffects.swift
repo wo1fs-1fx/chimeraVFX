@@ -180,7 +180,7 @@ extension KeyEffects {
         // The shape's own blur (5) tells the paper which colors are next to it.
         passes: [.run("solid", scale: 0.02), .run("shape"), .run("grown", scale: 0.5) { max(1, Int(($0["outline"] / 7).rounded(.up))) },
                  .blur(scale: 0.5) { 2 + $0["round"] * 0.004 * (20 + $0["outline"] * 2) }, .blur(scale: 0.5) { 3 + $0["lift"] * 1.2 }, .blur(scale: 0.5, input: 1) { _ in 9 }, .run("finish")],
-        assets: [.subject], margin: { $0["outline"] + $0["round"] * 0.1 + $0["lift"] * 2.2 + 6 }, stage: .cutout,
+        assets: [.subject], margin: { $0["outline"] + $0["round"] * 0.1 + $0["lift"] * 2.2 + 6 }, stage: .dark,
         shader: subjectTools + """
         // How much of the clip is filled.
         float4 solid(FX fx, P p) { float a = 0.0; for (int i = 0; i < 144; i++) a += fx.src((float2(i % 12, i / 12) + 0.5) / 12.0).a; return float4(a / 144.0); }

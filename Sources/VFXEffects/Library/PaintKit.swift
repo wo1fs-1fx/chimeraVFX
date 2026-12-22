@@ -80,6 +80,9 @@ enum PaintKit {
 
     /// Strokes that follow the flow. Needs `flow`.
     static let strokes = """
+    // The grid of the seeds is turned. Strokes that run level or upright, as so much does in pictures, would line up in rows on a straight one.
+    static float2 toGrid(float2 v) { return float2(0.9336 * v.x + 0.3584 * v.y, 0.9336 * v.y - 0.3584 * v.x); }
+    static float2 fromGrid(float2 v) { return float2(0.9336 * v.x - 0.3584 * v.y, 0.9336 * v.y + 0.3584 * v.x); }
     // Strokes start at seeds scattered over a grid and run along the flow, reach pixels both ways. This walks along the flow from here;
     // the strokes whose seed it passes are the ones that cover this spot. For each it calls
     //   use.wants(rnd): whether to look at it at all, and
@@ -95,13 +98,13 @@ enum PaintKit {
           d = e * turned;
           // Both ways begin on the line across the flow, and a step ends on the line that halves the angle to the next one (if that looks into the
           // same cell). So no seed slips through where the path bends, and none turns up twice.
-          float2 on = i == 0 ? was : was + d, mid = x + d * h * 0.5, next = floor(mid / cell + shift); bool same = i == 0 || i == n || all(next == id);
+          float2 on = i == 0 ? was : was + d, mid = x + d * h * 0.5, next = floor(toGrid(mid) / cell + shift); bool same = i == 0 || i == n || all(next == id);
           if (found && (!same || dot(at - x, on) < 0.0)) use.hit(at, uv, rnd);
           if (i == n) break;
           id = next; rnd = hash32(id + layer * 91.7 + 13.1); found = false;
           if (use.wants(rnd)) {
             // Seeds keep so far from the edges of their cell that a stroke is never looked for next door.
-            at = (id + 0.5 + (rnd.xy - 0.5) * (1.0 - 1.15 * width / cell) - shift) * cell; float2 to = mid - at;
+            at = fromGrid((id + 0.5 + (rnd.xy - 0.5) * (1.0 - 1.15 * width / cell) - shift) * cell); float2 to = mid - at;
             float along = dot(to, d), bend = (was.x * d.y - was.y * d.x) / (i == 0 ? 0.5 * h : h), v = (dot(to, float2(-d.y, d.x)) - 0.5 * bend * (0.25 * h * h - along * along)) / r;
             found = abs(v) <= 1.0 && abs(along) < h * 0.5 + r && (!same || dot(at - x, on) >= 0.0);
             uv = float2((along - (float(i) + 0.5) * h) / reach, v) * turned;
@@ -136,13 +139,23 @@ enum PaintKit {
     static let relief = """
     // How high a plain canvas weave stands (0..1), q in threads. It fades to its average when the threads get finer than the pixels.
     static float weave(float2 q, float pixels) {
-      q += 0.10 * (float2(vnoise(q * float2(0.9, 0.12)), vnoise(q * float2(0.12, 0.9) + 40.0)) - 0.5);
+      // Threads wander, and no two are alike: each is thicker or thinner, and swells here and there.
+      q += 0.45 * (float2(vnoise(q * float2(0.5, 0.06)), vnoise(q * float2(0.06, 0.5) + 40.0)) - 0.5);
       float2 c = floor(q), f = cos(PI * (fract(q) - 0.5));
       bool over = fract((c.x + c.y) * 0.5) < 0.25;
-      float side = over ? c.y : c.x, thread_ = 0.8 + 0.35 * hash11(side * 1.37 + (over ? 7.0 : 91.0));
+      float thread_ = 0.50 + 0.80 * vnoise(over ? float2(q.x * 0.17, c.y * 1.37 + 7.0) : float2(q.y * 0.17, c.x * 1.37 + 91.0));
       float h = over ? f.y * (0.45 + 0.55 * f.x) : f.x * (0.45 + 0.55 * f.y);
-      return mix(0.42, h * thread_, smoothstep(1.6, 3.4, pixels));
+      return mix(0.45, h * thread_, smoothstep(2.4, 4.8, pixels));
     }
+    // The slope of paint whose height the last step wrote into w, from places between the pixels: those are averages, so that ridges catch the light evenly
+    // and not in dots. Seen from further away ridges get finer than a pixel, and what they show paler. e: how far to look, in uv.
+    static float2 paintSlope(FX fx, float2 e) {
+      float a0 = fx.prev(fx.uv + e * float2(-1.5, -0.5)).a, a1 = fx.prev(fx.uv + e * float2(-1.5, 0.5)).a, b0 = fx.prev(fx.uv + e * float2(1.5, -0.5)).a, b1 = fx.prev(fx.uv + e * float2(1.5, 0.5)).a;
+      float c0 = fx.prev(fx.uv + e * float2(-0.5, -1.5)).a, c1 = fx.prev(fx.uv + e * float2(0.5, -1.5)).a, d0 = fx.prev(fx.uv + e * float2(-0.5, 1.5)).a, d1 = fx.prev(fx.uv + e * float2(0.5, 1.5)).a;
+      return float2(3.0 * (b0 + b1 - a0 - a1) + c1 + d1 - c0 - d0, 3.0 * (d0 + d1 - c0 - c1) + a1 + b1 - a0 - b0) * 0.115 * pow(min(1.0, fx.px), 0.65);
+    }
+    // Wet paint shines. On dark colors that would look like scratches if it were as strong as on light ones.
+    static float shineOn(float3 rgb) { return mix(0.42, 1.0, sqrt(clamp(luma(rgb), 0.0, 1.0))); }
     // Which way the light comes from (angle in the picture, height above it).
     static float3 lightFrom(float angle, float up) { return normalize(float3(cos(angle), sin(angle), up)); }
     // Light on a glossy surface with normal n: x how bright it is (1 when flat), y its shine.
@@ -154,12 +167,16 @@ enum PaintKit {
 
     /// Paper.
     static let paper = """
+    // Noise from slopes instead of heights, about -0.7..0.7: bumps of all shapes, where vnoise has square ones.
+    static float bumps(float2 p) {
+      float2 i = floor(p), f = p - i, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+      float a = dot(hash22(i) - 0.5, f), b = dot(hash22(i + float2(1, 0)) - 0.5, f - float2(1, 0)), c = dot(hash22(i + float2(0, 1)) - 0.5, f - float2(0, 1)), d = dot(hash22(i + 1.0) - 0.5, f - 1.0);
+      return 2.0 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
     // The tooth of rough paper (0..1, around 0.5): q in reference pixels. Never finer than about two pixels of the render, so it doesn't shimmer when small.
     static float tooth(float2 q, float px) {
-      float s = max(3.2, 2.0 / px);
-      // Each layer is turned another way, or the bumps would line up in rows.
-      float n = 0.46 * vnoise(turn(q, 0.5) / s) + 0.30 * vnoise(turn(q, 1.3) / (s * 1.7) + 31.7) + 0.24 * vnoise(turn(q, 2.2) / (s * 5.3) + 7.3);
-      return clamp(0.5 + 1.35 * (n - 0.5), 0.0, 1.0);
+      float s = max(3.4, 2.2 / px);
+      return clamp(0.5 + 0.79 * bumps(q / s) + 0.51 * bumps(q / (s * 1.9) + 31.7) + 0.41 * bumps(q / (s * 6.0) + 7.3), 0.0, 1.0);
     }
     // Uneven lines of a hand: pushes positions around by up to 1, slowly and with a little tremble. q in reference pixels.
     static float2 hand(float2 q, float seed) { return noise2(float3(q / 110.0, seed)) * 0.75 + noise2(float3(q / 23.0, seed + 9.0)) * 0.25; }

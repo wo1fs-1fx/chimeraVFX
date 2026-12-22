@@ -68,12 +68,18 @@ struct LaneLayout: Equatable {
     /// The top of a lane's clips, also for lanes past the outermost ones.
     func top(_ lane: Int) -> CGFloat {
         guard let first = bands.first, let last = bands.last else { return 0 }
-        if lane > first.lane { return first.y - CGFloat(lane - first.lane) * step }
+        if lane > first.lane { return first.y - LaneLayout.gap - height(first.lane + 1) - CGFloat(lane - first.lane - 1) * step }
         if lane < last.lane { return last.bottom + LaneLayout.gap + CGFloat(last.lane - lane - 1) * step }
         return band(lane)?.y ?? first.y
     }
 
-    func height(_ lane: Int) -> CGFloat { band(lane)?.height ?? step - LaneLayout.gap }
+    /// The next lane up or down is as high as the room that is kept for it, so that a clip held there can be seen whole.
+    func height(_ lane: Int) -> CGFloat {
+        guard let first = bands.first, let last = bands.last else { return step - LaneLayout.gap }
+        if let b = band(lane) { return b.height }
+        let room = lane == first.lane + 1 ? first.y : (lane == last.lane - 1 ? height - last.bottom : step)
+        return min(step - LaneLayout.gap, max(14, room - LaneLayout.gap - 2))
+    }
 
     /// The lane at a height: one of those there are, or the next one past them.
     func lane(at y: CGFloat) -> Int {

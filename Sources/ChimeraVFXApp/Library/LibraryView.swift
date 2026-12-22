@@ -30,13 +30,17 @@ final class LibraryBox: NSView {
 
     override func layout() { super.layout(); inside.frame = bounds }
 
-    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping = !files(s).isEmpty; return draggingUpdated(s) }
-    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping ? .copy : [] }
-    override func draggingExited(_ s: NSDraggingInfo?) { state.dropping = false }
-    override func draggingEnded(_ s: NSDraggingInfo) { state.dropping = false }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
+        let list = files(s)
+        state.dropping = list.isEmpty ? nil : (list.allSatisfy(LibraryState.isLook) ? "Add to Your Looks" : "Add to Your Project")
+        return draggingUpdated(s)
+    }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping == nil ? [] : .copy }
+    override func draggingExited(_ s: NSDraggingInfo?) { state.dropping = nil }
+    override func draggingEnded(_ s: NSDraggingInfo) { state.dropping = nil }
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
         let list = files(s)
-        state.dropping = false
+        state.dropping = nil
         if !list.isEmpty { state.model.bring(list, state) }
         return !list.isEmpty
     }
@@ -55,7 +59,7 @@ struct LibraryRoot: View {
             VStack(spacing: 0) {
                 LibraryTabs(state: state, named: g.size.width >= 312)
                 HStack(spacing: 3) { QueryField(state: state).padding(.trailing, 2); LibraryTools(state: state) }.padding(.leading, 10).padding(.trailing, 7).padding(.bottom, 8)
-                if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state) }
+                if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
                 Line()
                 if model.importing > 0 { ImportNote(count: model.importing) }
                 if tab == .looks, !state.searching { LookMaker(state: state) }
@@ -69,7 +73,7 @@ struct LibraryRoot: View {
             }
         }
         .background(Theme.panel.ui)
-        .overlay { if state.dropping { DropGlow() } }
+        .overlay { if let d = state.dropping { DropGlow(text: d) } }
         .tint(Theme.accent.ui)
     }
 }
@@ -110,13 +114,14 @@ private struct DropNote: View {
 
 /// Files are over the library: letting go adds them.
 private struct DropGlow: View {
+    let text: String
     var body: some View {
         ZStack {
             Theme.panel.faded(0.82).ui
             RoundedRectangle(cornerRadius: 9).fill(Theme.wash.ui).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.accent.ui, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))).padding(8)
             VStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.accentBright.ui)
-                Text("Add to Your Project").font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui)
+                Text(text).font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui)
             }
         }
         .allowsHitTesting(false)
@@ -132,8 +137,8 @@ private struct LookMaker: View {
             HStack(spacing: 9) {
                 Image(systemName: "camera.filters").font(.system(size: 15, weight: .regular)).foregroundStyle(Theme.accentBright.ui).frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Make a Look in ChimeraFX Studio").font(Theme.font(12, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-                    Text("Grades from ChimeraFX, the same in both apps.").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(1)
+                    first("Make a Look in ChimeraFX Studio", or: "Make a Look").font(Theme.font(12, 600).ui).foregroundStyle(Theme.text.ui)
+                    first("Grades from ChimeraFX, the same in both apps.", or: "in ChimeraFX Studio").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .bold)).foregroundStyle((over ? Theme.accentBright : Theme.text3).ui)
@@ -146,6 +151,9 @@ private struct LookMaker: View {
         .buttonStyle(.plain).onHover { over = $0 }.help("Grade the picture at the playhead. The look is kept here and put on the clip.")
         .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
     }
+
+    /// The long words where there is room for them.
+    private func first(_ long: String, or short: String) -> some View { ViewThatFits(in: .horizontal) { Text(long).lineLimit(1); Text(short).lineLimit(1) } }
 }
 
 /// Why the grid is empty, and where to go from there.
@@ -153,8 +161,9 @@ private struct NothingHere: View {
     let state: LibraryState
     var body: some View {
         if state.searching {
-            let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }
-            EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)", text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(others.map(\.name).joined(separator: ", ")).")
+            let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
+            EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
+                      text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
         } else {
             switch state.tab {
             case .looks: EmptyNote(symbol: "camera.filters", title: "No looks yet", text: "Make one in ChimeraFX Studio, or drop look files here.")

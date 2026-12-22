@@ -316,18 +316,22 @@ final class SoundPreview {
 
     func show(_ p: Project, _ c: Comp) {
         guard bars.isEmpty, job == nil else { return }
-        let n = SoundPreview.count, step = c.duration / Double(n)
+        let n = SoundPreview.count
         job = Task.detached(priority: .userInitiated) { [weak self] in
             let mixer = Mixer()
             var out: [Float] = []
             for i in 0..<n {
                 if Task.isCancelled { return }
-                // Of a long composition a short piece for each bar has to do.
-                let s = mixer.mix(p, comp: c.id, from: Double(i) * step, count: Int(min(step, 0.25) * Mixer.rate))
-                out.append(s.isEmpty ? 0 : min(1, pow(vDSP.rootMeanSquare(s) * 1.6, 0.7)))
+                out.append(SoundPreview.level(mixer, p, c, i, of: n))
                 if i % 6 == 5 || i == n - 1 { await self?.take(out) }
             }
         }
+    }
+
+    /// How high bar i of n is, 0 to 1. Of a long composition a short piece for each bar has to do.
+    nonisolated static func level(_ mixer: Mixer, _ p: Project, _ c: Comp, _ i: Int, of n: Int) -> Float {
+        let step = c.duration / Double(n), s = mixer.mix(p, comp: c.id, from: Double(i) * step, count: Int(min(step, 0.25) * Mixer.rate))
+        return s.isEmpty ? 0 : min(1, pow(vDSP.rootMeanSquare(s) * 1.6, 0.7))
     }
 
     private func take(_ b: [Float]) { bars = b }

@@ -26,9 +26,10 @@ final class Footage: FrameOwner, @unchecked Sendable {
     var falseStarts: Set<Int> = [], foundSpare: Set<Int> = []
     /// Nobody can decode it before this time: for ever when it is of a kind macOS can't decode, or was closed.
     private var hopelessUntil = 0.0
-    /// Decoders in a row that had to be replaced.
-    private var replaced = 0
-    /// Seconds without any answer after which a decoder counts as stuck.
+    /// How long to leave it alone the next time nothing works.
+    private var pause = 10.0
+    private var hasEnded = false
+    /// Seconds without any answer after which a decoder counts as stuck. The ones that replace it get twice as long each time.
     var silence = 4.0
     /// Colors as the decoder reports them, for files that don't say.
     private var found: ColorInfo?
@@ -71,6 +72,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         for d in decoders { d.close() }
         decoders = []
         hopelessUntil = .infinity
+        hasEnded = true
         store.leave(id)
         store.lock.broadcast()
         store.lock.unlock()
@@ -89,7 +91,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         var decoder = attend(wanted, viewer, hurry: tell != nil)
         // Worth a moment's wait when only a few pictures have to be decoded for it.
         let close = (decoder?.samples(before: wanted) ?? 0) <= 8
-        var picture = wanted, news = began, arrivals = decoder?.arrivals ?? 0
+        var picture = wanted, news = began, arrivals = decoder?.arrivals ?? 0, isStandIn = false
         var result: DecodedFrame?
         while case let now = CACurrentMediaTime(), now >= hopelessUntil, now - began < patience {
             guard let good = intact(wanted) else { break }
@@ -100,13 +102,13 @@ final class Footage: FrameOwner, @unchecked Sendable {
             let late = now - began
             if let tell {
                 let reach = late < 0.015 && close ? 0 : late < 0.03 ? 0.25 : late < 0.25 ? 1.5 : .infinity
-                if let n = nearest(picture, within: reach) { owed = (picture, tell); picture = n.picture; result = n.frame; break }
+                if let n = nearest(picture, within: reach) { owed = (picture, tell); picture = n.picture; result = n.frame; isStandIn = true; break }
             }
             decoder.ask(picture)
             // Many pictures may have to be decoded for one, but something should arrive now and then. The video hardware of the whole Mac
-            // can get stuck for a minute, when some other program feeds it something odd.
+            // can get stuck for a minute, when some other program feeds it something odd or a great deal at once.
             if decoder.arrivals != arrivals { arrivals = decoder.arrivals; news = now }
-            if now - news > silence { replace(decoder); news = now }
+            if now - news > silence * Double(1 << decoder.tries) { replace(decoder); news = now }
             store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? min(0.5, silence) : 0.005))
         }
         decoder?.forget(wanted, picture)
@@ -117,6 +119,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         f.turns = turns
         f.mirrored = mirrored
         f.hasAlpha = hasAlpha
+        f.isStandIn = isStandIn
         return f
     }
 
@@ -134,14 +137,14 @@ final class Footage: FrameOwner, @unchecked Sendable {
         return h.finalize()
     }
 
-    /// Gets ready to show a time soon, without waiting.
-    func prepare(_ time: Double, viewer: ID) {
+    /// Gets ready to show a time soon, and what follows it or, playing backwards, comes before it. Doesn't wait.
+    func prepare(_ time: Double, viewer: ID, backward: Bool = false) {
         store.lock.lock(); defer { store.lock.unlock() }
         let p = table.picture(at: time)
         // Somebody else who is about to get there will bring it along.
         if CACurrentMediaTime() < hopelessUntil || decoders.contains(where: { $0.viewer != viewer && $0.covers(p) }) { return }
         used = CACurrentMediaTime()
-        attend(p, viewer, hurry: false)
+        if let d = attend(p, viewer, hurry: false), backward { d.turnBack() }
     }
 
     /// Tells the right decoder what is looked at now. It starts by itself when something is missing.
@@ -195,7 +198,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     func took(_ sample: Int, _ frame: DecodedFrame?) {
         if let frame {
             broken.remove(sample)
-            replaced = 0
+            if hopelessUntil < .infinity { hopelessUntil = 0; pause = 10 }
             if found == nil {
                 let tags = CVBufferCopyAttachments(frame.pixels, .shouldPropagate) as? [String: Any] ?? [:]
                 found = ColorInfo(tags) ?? .usual(width: frame.width, height: frame.height)
@@ -215,18 +218,19 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// macOS can't decode it.
     func giveUp() { hopelessUntil = .infinity }
     var isHopeless: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hopelessUntil == .infinity }
+    var isClosed: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hasEnded }
 
     /// A decoder doesn't answer any more or keeps breaking down. Goes on with another one, by turns with and without the video hardware.
     func replace(_ d: Decoder) {
         guard let i = decoders.firstIndex(where: { $0 === d }) else { return }
         d.close()
         decoders.remove(at: i)
-        replaced += 1
-        let now = CACurrentMediaTime()
+        let now = CACurrentMediaTime(), tries = d.arrivals > 0 ? 1 : d.tries + 1
         if !d.isSafe { store.hardwareRests = now + 60 }
-        // Not for ever: it may work again in a while.
-        if replaced > 2 { hopelessUntil = now + 10; replaced = 0; return }
+        // After a minute it is time to say that it can't be read. Not for ever: it may work again in a while.
+        if tries > 3 { hopelessUntil = now + pause; pause = min(600, pause * 6); return }
         let new = make(self, d.viewer, !d.isSafe)
+        new.tries = tries
         decoders.append(new)
         new.look(at: max(0, d.front), now)
     }

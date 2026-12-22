@@ -103,7 +103,7 @@ extension CurveGraph {
         case .inside: start(move(p, nil, clicked: { [weak self] in self?.letGo(adding) }), f)
         case .curve(let id, let i, let t): pressCurve(id, i, t, p, twice: e.clickCount == 2, f)
         case .nothing:
-            if let c = curve(near: p, locked: true), let k = model.comp.clip(c.id.prop.clip) { model.say("\(k.name) is locked.") }
+            if let c = curve(near: p, locked: true), let k = model.comp.clip(c.id.prop.clip) { _ = model.unlocked([k]) }
             start(sweep(p, adding: adding), f)
         }
         needsDisplay = true

@@ -167,7 +167,7 @@ private struct Crumb: View {
     @State private var over = false
     var body: some View {
         Button(action: action) { Text(name).font(Theme.font(13, here ? 640 : 560).ui).foregroundStyle((here || over ? Theme.text : Theme.text2).ui).truncationMode(.middle).frame(maxWidth: 150).fixedSize(horizontal: name.count < 18, vertical: false).frame(height: 24).contentShape(Rectangle()) }
-            .buttonStyle(.plain).onHover { over = $0 }.disabled(here)
+            .buttonStyle(.plain).onHover { over = $0 }.allowsHitTesting(!here).help("Back to “\(name)”")
     }
 }
 

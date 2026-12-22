@@ -1,6 +1,7 @@
 import CoreVideo
 import Foundation
 import Metal
+import os
 import VFXCore
 
 /// One picture of a media file, as the decoder gives it: still YCbCr and unrotated for most videos.
@@ -31,6 +32,8 @@ public struct SourceFrame: @unchecked Sendable {
     public var primaries = Primaries.bt709
     /// The same for the same picture: media and frame number. Lets the engine reuse work.
     public var identity: Int
+    /// Not the picture that was asked for, only one near it, because that one takes longer (while scrubbing). What is made with it isn't kept.
+    public var isStandIn = false
     /// Keeps the decoder's memory alive while the picture is used.
     public var owner: AnyObject?
     /// For analysis that reads the picture on the CPU (subject cutout).
@@ -68,4 +71,11 @@ public protocol SubjectSource: AnyObject, Sendable {
 public protocol SoundMixing: AnyObject, Sendable {
     /// `count` pairs of left and right samples (48,000 a second) of a composition, from `start` seconds on.
     func mix(_ project: Project, comp: ID, from start: Double, count: Int) -> [Float]
+}
+
+/// Counts what changes outside of projects: files on disk, looks. Pictures of whole compositions made before may be out of date then.
+enum Outside {
+    private static let count = OSAllocatedUnfairLock(initialState: 0)
+    static var changes: Int { count.withLock { $0 } }
+    static func changed() { count.withLock { $0 += 1 } }
 }

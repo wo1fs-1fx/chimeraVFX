@@ -21,9 +21,10 @@ extension Op {
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
             Arg("count", .integer, "How many frames of a video side by side; 12 without it", aliases: ["frames", "n"]),
         ], aliases: ["view_media", "preview_media", "inspect_media", "see_media"], order: ["media", "time"], example: ["media": "beach.mov"], run: Media.look),
-        Op("analyze_media", .media, .changes, "Finds the beats of music, the shots of a video, silence and loud parts. Kept with the media, so other commands can use it", [
+        Op("analyze_media", .media, .changes, "Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said", [
             .media,
-            Arg("find", .text, "beats, scenes, silence, energy or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
+            Arg("find", .text, "beats, energy (calm and loud parts), scenes (cuts), content (what shots show, best moments), silence, sounds (speech, music…), words (what is said) or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
+            Arg("language", .text, "Of the words, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("markers", .flag, "Puts the beats on the timeline as markers, where the file plays", aliases: ["add_markers", "beat_markers"]),
         ], aliases: ["analyse_media", "detect_beats", "find_beats", "detect_scenes", "beats"], order: ["media", "find"], example: ["media": "song.mp3", "find": "beats", "markers": true], run: Media.analyze),
         Op("remove_media", .media, .changes, "Takes media out of the project. The files themselves stay on the disk", [
@@ -67,8 +68,8 @@ enum Media {
             defer { call.progress(Double(count.next()) / total, "Looking at \(m.name)") }
             guard m.kind != .audio, m.labels == nil, Date() < end, let i = try? tools.picture(of: m, project: project, at: m.duration / 2) else { return m }
             var x = m
-            let d = Analysis.describe(i)
-            let words = Array(d.labels.prefix(8)) + (d.faces > 0 ? [Read.count(d.faces, "face")] : []) + d.text.prefix(2).map { "“\($0.prefix(40))”" }
+            let d = Analysis.see(i)
+            let words = d.labels.prefix(8).map(\.name) + (d.faces > 0 ? [Read.count(d.faces, "face")] : []) + d.text.prefix(2).map { "“\($0.prefix(40))”" }
             if !words.isEmpty { x.labels = words }
             return x
         }
@@ -134,13 +135,26 @@ enum Media {
 
     // MARK: Looking
 
+    /// What a picture shows, for those who can't look at it.
+    static func words(_ s: Analysis.Seen, colors: Bool = false) -> String {
+        var w = s.labels.prefix(6).map(\.name)
+        if s.faces > 0 { w.append(Read.count(s.faces, "face")) } else if s.people > 0 { w.append(s.people == 1 ? "1 person" : "\(s.people) people") }
+        if !s.text.isEmpty { w.append("text “\(s.text.joined(separator: " / ").prefix(120))”") }
+        if s.brightness < 0.25 { w.append("dark") } else if s.brightness > 0.85 { w.append("very bright") }
+        if s.sharpness < 0.3 { w.append("blurred") }
+        if colors, !s.colors.isEmpty { w.append("colors \(s.colors.prefix(4).joined(separator: " "))") }
+        return w.isEmpty ? "nothing that has a name" : w.joined(separator: ", ")
+    }
+
+    /// The shots of a video in words, and where it is best.
+    private static func words(_ f: Analysis.Footage, _ most: Int) -> String {
+        let shots = f.shots.prefix(most).map { "  \(Show.span($0.start, $0.end)) \(words($0.seen))" }.joined(separator: "\n")
+        let best = f.best.map { "\(Show.time($0.time)) (\($0.why))" }.joined(separator: "; ")
+        return "What it shows:\n\(shots)\(f.shots.count > most ? "\n  … and \(f.shots.count - most) more shots" : "")\(best.isEmpty ? "" : "\nBest moments: \(best).")"
+    }
+
     static func look(_ call: Call) throws -> CommandResult {
         let p = try call.project(), m = try one(call, p), tools = call.engine.tools
-        func words(_ i: CGImage) -> String {
-            let d = Analysis.describe(i)
-            let w = d.labels.prefix(8) + (d.faces > 0 ? [Read.count(d.faces, "face")] : []) + (d.text.isEmpty ? [] : ["text “\(d.text.joined(separator: " / ").prefix(120))”"])
-            return w.isEmpty ? "" : w.joined(separator: ", ")
-        }
         if m.kind == .audio {
             let e = try Energy(m, project: p.id)
             return CommandResult("\(Summary.line(m, uses: 1, gone: false)). It is sound, so there is no picture. How loud it is: \(e.text).", data: ["media": .string(m.id), "sections": e.json])
@@ -148,35 +162,54 @@ enum Media {
         if m.kind == .image || call.has("time") {
             let t = call["time"].flatMap { TimeText.read($0, rate: FrameRate(m.fps), length: m.duration) } ?? 0
             if m.kind == .video, t > m.duration { throw CommandError("\(m.label) is only \(Show.time(m.duration)) long.") }
-            let i = try tools.picture(of: m, project: p.id, at: min(t, max(0, m.duration - 0.01)), side: 960), w = words(i)
+            let i = try tools.picture(of: m, project: p.id, at: min(t, max(0, m.duration - 0.01)), side: 960), w = words(Analysis.see(i), colors: true)
             return CommandResult("\(m.label)\(m.kind == .video ? " at \(Show.time(t))" : ""), \(m.width)×\(m.height).\(w.isEmpty ? "" : " It shows: \(w).")", data: ["media": .string(m.id)], picture: try Tools.encode(i))
         }
         let n = try call.integer("count", 2...36) ?? 12, s = Tools.stage(m, project: p.id)
         let times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }, columns = m.width >= m.height ? 4 : 6
         let sheet = try Exporter.contactSheet(s, times: times, columns: min(columns, n), width: 1200, engine: tools.engine)
-        // Three looks tell most of what is in it.
-        let seen = [0.15, 0.5, 0.85].compactMap { k in (try? tools.picture(of: m, project: p.id, at: m.duration * k)).map { "\(Show.time(m.duration * k)) \(words($0))" } }.filter { !$0.hasSuffix(" ") }
-        return CommandResult("\(Summary.line(m, uses: 1, gone: false)). \(n) frames from start to end, with their times in the file.\(seen.isEmpty ? "" : " It shows: \(seen.joined(separator: "; ")).")", data: ["media": .string(m.id), "times": .array(times.map { .number(($0 * 100).rounded() / 100) })], picture: try Tools.encode(sheet))
+        var said = "", data: [String: JSON] = ["media": .string(m.id), "times": .array(times.map { .number(($0 * 100).rounded() / 100) })]
+        if m.duration <= 180, let f = try? Analysis.describe(m, project: p.id) {
+            said = words(f, 12)
+            data["best"] = .array(f.best.map { .number($0.time.tidy) })
+        } else {
+            // Three looks tell most of what is in a long one.
+            let seen = [0.15, 0.5, 0.85].compactMap { k in (try? tools.picture(of: m, project: p.id, at: m.duration * k)).map { "\(Show.time(m.duration * k)) \(words(Analysis.see($0)))" } }
+            said = "It shows: \(seen.joined(separator: "; ")).\nEvery shot of it, and its best moments: analyze_media with \"find\": \"content\"."
+        }
+        return CommandResult("\(Summary.line(m, uses: 1, gone: false)). \(n) frames from start to end, with their times in the file.\n\(said)", data: .object(data), picture: try Tools.encode(sheet))
     }
 
     // MARK: Analysis
 
+    /// What can be found, with the beginnings of the words people use for it.
+    private static let findings: [(name: String, words: [String])] = [
+        ("beats", ["beat", "bpm", "tempo", "rhythm", "music"]), ("energy", ["en", "loud", "lev", "vol"]), ("scenes", ["sc", "shot", "cut"]),
+        ("content", ["con", "best", "moment", "highlight", "desc", "label", "object", "face", "see", "show"]), ("silence", ["sil", "quiet", "pause"]),
+        ("sounds", ["sound", "speech", "voice", "noise", "applause"]), ("words", ["word", "trans", "said", "say", "spoken", "text", "caption", "subtitle", "talk"]), ("all", ["all", "every"]),
+    ]
+
     static func analyze(_ call: Call) throws -> CommandResult {
         let p = try call.project(), m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
-        let asked = Set((call["find"]?.strings ?? []).map { w -> String in
+        let asked = Set(try (call["find"]?.strings ?? []).map { w -> String in
             let k = Easing.key(w)
-            return k.hasPrefix("beat") || k == "bpm" || k == "tempo" || k == "music" ? "beats" : (k.hasPrefix("sc") || k.hasPrefix("shot") || k.hasPrefix("cut") ? "scenes" : (k.hasPrefix("sil") || k.hasPrefix("quiet") || k.hasPrefix("pause") ? "silence" : (k.hasPrefix("en") || k.hasPrefix("loud") || k.hasPrefix("lev") ? "energy" : k)))
+            guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }
+            return f.name
         })
-        if let odd = asked.first(where: { !["beats", "scenes", "silence", "energy", "all"].contains($0) }) { throw CommandError("“find” can be beats, scenes, silence, energy or all, not “\(odd)”.") }
         let sound = m.kind == .audio || m.hasAudio
-        func want(_ w: String, _ usual: Bool) -> Bool { asked.contains(w) || (asked.contains("all") && (w == "scenes" ? m.kind == .video : sound)) || (asked.isEmpty && usual) || (w == "beats" && wantMarkers) }
+        let heard = ["beats", "energy", "silence", "sounds", "words"]
+        func want(_ w: String, _ usual: Bool) -> Bool {
+            // What is said has to be asked for: it takes long and needs a permission.
+            asked.contains(w) || (asked.contains("all") && w != "words" && (heard.contains(w) ? sound : m.kind == .video)) || (asked.isEmpty && usual) || (w == "beats" && wantMarkers)
+        }
+        if m.kind == .audio, !asked.isDisjoint(with: ["scenes", "content"]) { throw CommandError("\(m.label) has no picture.") }
         guard m.kind != .image else { throw CommandError("\(m.label) is a picture: there is nothing to find in time. Use look_at_media to see it.") }
-        if !sound, !asked.isDisjoint(with: ["beats", "silence", "energy"]) { throw CommandError("\(m.label) has no sound.") }
-        var said: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m
+        if !sound, !asked.isDisjoint(with: heard) { throw CommandError("\(m.label) has no sound.") }
+        var said: [String] = [], lists: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m
         if want("beats", m.kind == .audio) {
             let b = try Analysis.beats(m, project: p.id)
-            new.beats = b.beats; new.bpm = b.bpm
-            said.append(b.beats.isEmpty ? "No clear beat was found" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
+            new.beats = b.beats; new.bpm = b.found ? b.bpm : nil
+            said.append(!b.found ? "No beat was found, as in speech or free playing" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
             data["bpm"] = .number((b.bpm * 10).rounded() / 10)
             data["beats"] = .num(b.beats.count)
             data["first_beats"] = .array(b.beats.prefix(16).map { .number(($0 * 1000).rounded() / 1000) })
@@ -197,19 +230,45 @@ enum Media {
             said.append(s.isEmpty ? "No pauses" : "\(Read.count(s.count, "pause")), \(Show.seconds(s.reduce(0) { $0 + $1.upperBound - $1.lowerBound })) in all: \(s.prefix(20).map { Show.span($0.lowerBound, $0.upperBound) }.joined(separator: ", "))\(s.count > 20 ? "…" : ""). remove_silence cuts them out")
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        let marks: Int = try call.edit { p in
+        if want("content", m.kind == .video && m.duration <= 300) {
+            call.progress(0.3, "Looking at \(m.name)")
+            let f = try Analysis.describe(new, project: p.id)
+            lists.append(words(f, 40))
+            new.labels = f.labels.isEmpty ? new.labels : Array(f.labels.prefix(8))
+            data["best"] = .array(f.best.map { ["time": .number($0.time.tidy), "score": .number($0.score), "why": .string($0.why)] })
+        }
+        if want("sounds", false) {
+            let s = try Analysis.sounds(m, project: p.id)
+            // Each kind with its places, in the order they are first heard.
+            let kinds = s.map(\.what).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            let rows = kinds.prefix(12).map { k -> String in
+                let at = s.filter { $0.what == k }
+                return "  \(k) \(at.prefix(20).map { Show.span($0.start, $0.end) }.joined(separator: ", "))\(at.count > 20 ? "…" : "")"
+            }
+            lists.append(s.isEmpty ? "Neither speech nor music nor anything else could be made out in it." : "What is heard:\n" + rows.joined(separator: "\n"))
+            data["sounds"] = .array(s.prefix(100).map { ["what": .string($0.what), "start": .number($0.start.tidy), "end": .number($0.end.tidy)] })
+        }
+        if want("words", false) {
+            let w = try Speech.words(in: m, call, p.id), lines = Captions(words: w).cues
+            if w.isEmpty { said.append("No words could be understood\(call.has("language") ? "" : "; “language” says which language it is")") }
+            else { lists.append("What is said:\n" + lines.prefix(60).map { "  \(Show.span($0.start, $0.end)) \($0.text.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n") + (lines.count > 60 ? "\n  … and \(lines.count - 60) more lines" : "") + "\nadd_captions without “captions” puts it on the video.") }
+            data["words"] = .array(w.prefix(400).map { [.number($0.start.tidy), .number($0.end.tidy), .string($0.text)] })
+        }
+        let (marks, name): (Int, String) = try call.edit { p in
             // Media that isn't in the project yet comes in, so what was found is kept.
             let known = Edits.media(m, in: &p)
             if let i = p.media.firstIndex(where: { $0.id == known.id }) {
-                p.media[i].beats = new.beats ?? p.media[i].beats; p.media[i].bpm = new.bpm ?? p.media[i].bpm; p.media[i].scenes = new.scenes ?? p.media[i].scenes
+                if let b = new.beats { p.media[i].beats = b; p.media[i].bpm = new.bpm }
+                p.media[i].scenes = new.scenes ?? p.media[i].scenes
+                p.media[i].labels = new.labels ?? p.media[i].labels
             }
             data["media"] = .string(known.id)
             var n = 0
             if wantMarkers, let b = new.beats { n = markBeats(b, of: known.id, in: &p) }
-            return (n, wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
+            return ((n, known.label), wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
         }
-        if wantMarkers { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
-        return CommandResult("\(m.label): \(said.joined(separator: ". ")).", data: .object(data))
+        if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
+        return CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
     }
 
     /// Beat markers wherever a file plays. Those that were there from before are replaced.
@@ -308,6 +367,6 @@ struct Energy {
     func level(at t: Double) -> Double { curve.isEmpty ? 0.6 : curve[Int(t * 4).clamped(0, curve.count - 1)] }
 
     /// "calm 0:00.00–0:14.00, loud 0:14.00–0:45.50"
-    var text: String { sections.isEmpty ? "silent" : sections.prefix(16).map { "\($0.level > 0.9 ? "loud" : ($0.level > 0.5 ? "medium" : "calm")) \(Show.span($0.start, $0.end))" }.joined(separator: ", ") }
+    var text: String { sections.count < 2 ? (curve.contains { $0 > 0 } ? "about the same from start to end" : "silent") : sections.prefix(16).map { "\($0.level > 0.9 ? "loud" : ($0.level > 0.5 ? "medium" : "calm")) \(Show.span($0.start, $0.end))" }.joined(separator: ", ") }
     var json: JSON { .array(sections.prefix(40).map { ["start": .number($0.start), "end": .number($0.end), "level": .string($0.level > 0.9 ? "loud" : ($0.level > 0.5 ? "medium" : "calm"))] }) }
 }
