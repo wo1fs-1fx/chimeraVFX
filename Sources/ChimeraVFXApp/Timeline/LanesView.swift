@@ -18,7 +18,7 @@ final class LanesView: NSView {
     var glow = GlowLayers()
     /// Where the pointer was last, while it is over the lanes.
     var lastPointer: Pointer?
-    var bladeSnaps: (revision: Int, snapper: Snapper)?
+    var aims: (revision: Int, playhead: Double, snapper: Snapper)?
     /// What is being dragged over the lanes from elsewhere, and where it was last.
     var incoming: Incoming?
     var dropPoint: (NSPoint, NSEvent.ModifierFlags)?
@@ -112,6 +112,7 @@ final class LanesView: NSView {
         for l in scene.lanes.keys where layout.band(l) == nil { for k in scene.blocks(l, a, b) where !scene.isAway(k) { clip(k, paint) } }
         for k in scene.gliding { if rect(k).intersects(dirty) { clip(k, paint) } }
         for w in scene.transitions where w.end > a && w.start < b && !scene.inHand(w) { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
+        if let e = state.edge { edge(e, c) }
         for g in ghosts { ghost(g, c, dirty) }
         for t in targets { light(t, c) }
         inHand(c, paint)
@@ -173,6 +174,18 @@ final class LanesView: NSView {
         var l: ClipPainter.Look = state.transition == r ? .selected : []
         if hover.transition == r { l.insert(.hovered) }
         return l
+    }
+
+    /// The edge that “,” and “.” move: a bracket around it, on both sides of a cut that rolls.
+    private func edge(_ e: ClipEdge, _ c: CGContext) {
+        guard let b = scene.blocks[e.clip], !scene.isAway(b) else { return }
+        let other = e.rolls ? Timeline.neighbor(b.clip, after: !e.atStart, in: scene.comp).flatMap { scene.blocks[$0.id] } : nil
+        c.setFillColor(ClipPainter.brightest.cgColor)
+        for (k, start) in [(b, e.atStart)] + (other.map { [($0, !e.atStart)] } ?? []) {
+            let r = rect(k), arm = min(8, r.width)
+            c.fill(CGRect(x: start ? r.minX : r.maxX - 3, y: r.minY, width: 3, height: r.height))
+            for y in [r.minY, r.maxY - 3] { c.fill(CGRect(x: start ? r.minX : r.maxX - arm, y: y, width: arm, height: 3)) }
+        }
     }
 
     /// Clips that are being dragged float over the others.

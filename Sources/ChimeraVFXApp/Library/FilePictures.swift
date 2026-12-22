@@ -20,7 +20,8 @@ final class FilePictures {
 
     // (A card that is scrolled away has no face.)
     private var over: (id: ID, face: CardFace?, time: Double)?
-    private var show: (id: ID, face: CardFace?, player: AVPlayer, watch: Any?)?
+    /// What plays: a film, or a picture that moves.
+    private var show: (id: ID, face: CardFace?, time: () -> Double, end: () -> Void)?
 
     init(_ s: LibraryState) {
         state = s
@@ -143,7 +144,7 @@ final class FilePictures {
         coming?.cancel()
         coming = nil
         // (Between two cards is a gap, where the composition would flash up.)
-        if going == nil, state.model.player.looking != nil { going = later(0.25) { [weak self] in self?.going = nil; self?.state.model.player.look(at: nil) } }
+        if going == nil, show == nil, state.model.player.looking != nil { going = later(0.25) { [weak self] in self?.going = nil; self?.state.model.player.look(at: nil) } }
     }
 
     /// Until the viewer shows what the pointer is on, and until it shows the composition again.
@@ -164,7 +165,7 @@ final class FilePictures {
     }
 
     /// The file people look at and its moment that shows: where it plays, or under the pointer.
-    var now: (id: ID, time: Double)? { show.map { ($0.id, $0.player.currentTime().seconds) } ?? over.map { ($0.id, $0.time) } }
+    var now: (id: ID, time: Double)? { show.map { ($0.id, $0.time()) } ?? over.map { ($0.id, $0.time) } }
 
     /// The part of a file that is marked, 0…1, and how long it is.
     func part(_ id: ID) -> CardFace.Part? {
@@ -180,20 +181,30 @@ final class FilePictures {
     /// Plays a file from the moment under the pointer, or from where its marked part starts. That part ends where it ends.
     func toggle(_ id: ID, _ f: CardFace?) {
         if let s = show { stop(); if s.id == id { return } }
-        guard let p = project, let m = p.item(id), m.kind != .image, let u = Places.file(m, project: p.id) else { return }
-        let part = state.model.part(of: m), from = over.flatMap { $0.id == id ? $0.time : nil } ?? part.lowerBound, long = max(0.01, m.duration), end = from < part.upperBound - 0.1 ? part.upperBound : long
+        guard let p = project, let m = p.item(id), m.kind != .image, !state.missing.contains(id) else { return }
+        let part = state.model.part(of: m), long = max(0.01, m.duration), at = over.flatMap { $0.id == id ? $0.time : nil } ?? part.lowerBound
+        let from = at < long - 0.1 ? at : 0, end = from < part.upperBound - 0.1 ? part.upperBound : long
         state.model.player.pause()
-        let player = AVPlayer(url: u)
+        state.plays = true
+        let passed = { [weak self] (t: Double) in
+            guard let self, self.show != nil else { return }
+            self.stand(id, f, t, long)
+            if t >= end - 0.04 { self.stop() }
+        }
+        guard let film = MediaProbe.film(m, project: p.id) else {
+            // The viewer goes through its pictures.
+            let start = CACurrentMediaTime() - from, now = { CACurrentMediaTime() - start }
+            let clock = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.state.model.player.look(at: m, min(now(), long)); passed(now()) } }
+            show = (id, f, now, clock.invalidate)
+            return RunLoop.main.add(clock, forMode: .common)
+        }
+        let player = AVPlayer(playerItem: film)
         // Test runs stay silent.
         player.volume = Saved.testing ? 0 : Float(state.model.player.volume)
-        if from < long - 0.1 { player.seek(to: CMTime(seconds: from, preferredTimescale: 6000), toleranceBefore: .zero, toleranceAfter: .zero) }
+        if from > 0 { player.seek(to: CMTime(seconds: from, preferredTimescale: 6000), toleranceBefore: .zero, toleranceAfter: .zero) }
         if m.kind == .video { f?.move(nil); state.model.viewer.film = player }
-        let watch = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in MainActor.assumeIsolated {
-            guard let self, self.show != nil else { return }
-            self.stand(id, f, t.seconds, long)
-            if t.seconds >= end - 0.04 { self.stop() }
-        } }
-        show = (id, f, player, watch)
+        let watch = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { t in MainActor.assumeIsolated { passed(t.seconds) } }
+        show = (id, f, { player.currentTime().seconds }, { player.pause(); player.removeTimeObserver(watch) })
         player.play()
     }
 
@@ -205,12 +216,13 @@ final class FilePictures {
 
     func stop() {
         guard let s = show else { return }
-        let t = s.player.currentTime().seconds
+        let t = s.time()
         show = nil
-        s.player.pause()
-        if let w = s.watch { s.player.removeTimeObserver(w) }
+        s.end()
+        state.plays = false
         state.model.viewer.film = nil
         // Under the pointer it stands where it stopped: O marks its end there.
-        if over?.id == s.id { over?.time = t; lookNow() } else { s.face?.rest(); state.moment = nil }
+        if over?.id == s.id { over?.time = min(t, project?.item(s.id)?.duration ?? t) } else { s.face?.rest(); state.moment = nil }
+        lookNow()
     }
 }

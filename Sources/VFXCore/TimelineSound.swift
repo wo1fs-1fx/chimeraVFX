@@ -3,10 +3,16 @@ import Foundation
 // What is done to the sound on the timeline, the same for people and for agents.
 
 extension Timeline {
+    /// True when the sound of a video lies on a lane of its own already.
+    public static func isDetached(_ k: Clip, in c: Comp) -> Bool {
+        k.link != nil && c.clips.contains { $0.kind == .audio && $0.link == k.link && $0.media == k.media && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }
+    }
+
     /// Puts the sound of videos on lanes of its own, with what was set for it and the effects that are for the ear. The two stay linked.
+    /// (Only once: twice the same sound would be twice as loud.)
     public static func detachAudio(_ clips: [Clip], comp: ID, in p: inout Project) -> [ID] {
         clips.compactMap { k in
-            guard k.kind == .video, p.item(k.media)?.hasAudio ?? false else { return nil }
+            guard k.kind == .video, p.item(k.media)?.hasAudio ?? false, let c = p.comp(comp), !isDetached(k, in: c) else { return nil }
             let link = k.link ?? p.newID("l"), id = p.newID("c")
             var a = Clip(id: id, kind: .audio, name: k.name, start: k.start, duration: k.duration)
             a.media = k.media; a.sourceIn = k.sourceIn; a.speed = k.speed; a.reversed = k.reversed; a.keepPitch = k.keepPitch; a.link = link
@@ -27,20 +33,26 @@ extension Timeline {
 
     private static func isForTheEar(_ e: Effect) -> Bool { EffectRegistry.shared[e.type]?.kind == .audio }
 
-    /// Keeps the beats of a file with it and marks them wherever it plays. Each is on the frame it falls on: a flash is brightest there.
-    /// Beats that were marked there before go. Returns how many there are now.
+    /// Marks the beats of a file wherever it plays, also inside nested compositions. Each is on the frame it falls on: a flash is brightest
+    /// there. Beats that were marked there before go. Returns how many there are now.
     @discardableResult
     public static func markBeats(_ beats: [Double], of media: ID, in p: inout Project) -> Int {
+        /// The beats under each clip that plays the file, directly or somewhere inside.
+        func found(in c: Comp, _ depth: Int = 0) -> [(clip: Clip, times: [Double])] {
+            c.clips.filter { $0.props["timeRemap"]?.keys.isEmpty ?? true }.compactMap { k in
+                var inside = beats
+                if k.media != media {
+                    guard depth < 12, let n = p.comp(k.comp), case let there = found(in: n, depth + 1), !there.isEmpty else { return nil }
+                    inside = there.flatMap(\.times)
+                }
+                return (k, inside.map { b in k.playsBackwards ? k.end - (b - k.sourceIn) / k.speed : k.start + (b - k.sourceIn) / k.speed }.filter { $0 >= k.start - 1e-6 && $0 < k.end - 1e-6 })
+            }
+        }
         var n = 0
-        for c in p.comps {
-            let clips = c.clips.filter { $0.media == media && $0.props["timeRemap"]?.keys.isEmpty ?? true }
-            guard !clips.isEmpty else { continue }
-            let times = Set(clips.flatMap { k in
-                beats.map { b in k.playsBackwards ? k.end - (b - k.sourceIn) / k.speed : k.start + (b - k.sourceIn) / k.speed }.filter { $0 >= k.start - 1e-6 && $0 < k.end - 1e-6 }.map(c.snapToFrame)
-            }).sorted()
-            let marks = times.map { Marker(id: p.newID("b"), t: $0, kind: .beat) }
+        for (c, clips) in p.comps.map({ ($0, found(in: $0)) }) where !clips.isEmpty {
+            let marks = Set(clips.flatMap(\.times).map(c.snapToFrame)).sorted().map { Marker(id: p.newID("b"), t: $0, kind: .beat) }
             _ = p.edit(c.id) { c in
-                c.markers.removeAll { m in m.kind == .beat && clips.contains { m.t >= $0.start - 0.01 && m.t <= $0.end + 0.01 } }
+                c.markers.removeAll { m in m.kind == .beat && clips.contains { m.t >= $0.clip.start - 0.01 && m.t <= $0.clip.end + 0.01 } }
                 c.markers = (c.markers + marks).sorted { $0.t < $1.t }
             }
             n += marks.count

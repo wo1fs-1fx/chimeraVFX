@@ -111,7 +111,7 @@ private struct ZoomControl: View {
             IconButton("minus", "Zoom out (⌘−)", size: 20, glyph: 9.5) { model.zoom(by: 1 / 1.5) }
             SlideBar(((log2(t.perSecond) - lo) / max(0.01, hi - lo)).clamped(0, 1), in: 0...1) { v, _ in model.zoom(by: exp2(lo + v * (hi - lo)) / t.perSecond) }.frame(width: 104).environment(\.controlName, "Timeline Zoom")
             IconButton("plus", "Zoom in (⌘+)", size: 20, glyph: 9.5) { model.zoom(by: 1.5) }
-            IconButton("arrow.up.left.and.arrow.down.right", "Zoom to fit (⇧Z)", glyph: 11.5) { t.fit(0, max(1, model.comp.duration)) }.padding(.leading, 2)
+            IconButton("arrow.up.left.and.arrow.down.right", "Zoom to fit, and again to go back (⇧Z)", glyph: 11.5) { model.zoomToFit() }.padding(.leading, 2)
         }
     }
 }

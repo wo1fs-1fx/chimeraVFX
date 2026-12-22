@@ -142,7 +142,7 @@ private struct Waiting: View {
                 Image(systemName: lacks.contains(.beats) ? "metronome" : "waveform").accessibilityHidden(true).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warn.ui)
                 Text(EffectNeed.tell(lacks)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).frame(maxWidth: .infinity, alignment: .leading)
                 if lacks.contains(.beats), let song = state.model.music {
-                    if state.model.searching[song] == nil { TextButton("Find Beats", height: 21) { state.takeKeys(); state.model.findBeats(song) }.help("Listens to the music on the timeline and marks its beats") } else { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 40, height: 21) }
+                    if state.model.searching[song] == nil { TextButton("Find Beats", height: 21) { state.takeKeys(); state.model.findBeats(selected: false) }.help("Listens to the music on the timeline and marks its beats") } else { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 40, height: 21) }
                 }
             }
             .padding(.top, 7)

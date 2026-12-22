@@ -9,7 +9,7 @@ import VFXRender
 final class CaptionsForm {
     /// "" is the language of the Mac.
     var language = Saved.text("captionLanguage", "") { didSet { Saved.set("captionLanguage", language); check() } }
-    var style = Saved.text("captionStyle", "plainSubtitle") { didSet { Saved.set("captionStyle", style) } }
+    var style = Saved.text("captionStyle", "captionPlain") { didSet { Saved.set("captionStyle", style) } }
     /// At most so many words at a time. 0: as many as fit on a line.
     var words = Int(Saved.number("captionWords", 0)) { didSet { Saved.set("captionWords", Double(words)) } }
     var replaces = true
@@ -19,6 +19,7 @@ final class CaptionsForm {
     private(set) var clips: [ID]?
     private(set) var whose = ""
     private(set) var state = Analysis.Transcription.ready
+    var isUnknown: Bool { if case .languageUnknown = state { return true } else { return false } }
     @ObservationIgnored private var back: NSObjectProtocol?
 
     static let styles = PresetRegistry.shared.titles.filter { $0.group == .caption }
@@ -35,9 +36,24 @@ final class CaptionsForm {
         if back == nil { back = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.check() } } }
     }
 
-    private func check() { state = CaptionsForm.pretended ?? Analysis.canTranscribe(language.isEmpty ? nil : language) }
-    /// For pictures of the sheet: what macOS would say.
+    private func check() {
+        state = Analysis.canTranscribe(language.isEmpty ? nil : language)
+        #if DEBUG
+        state = CaptionsForm.pretended ?? state
+        #endif
+    }
+    #if DEBUG
+    /// What macOS would say, for tests: they never ask.
     static var pretended: Analysis.Transcription?
+    #endif
+
+    /// Has macOS ask whether speech may be recognized. It does so once and never again.
+    static func ask(_ then: @escaping @MainActor (Bool) -> Void) {
+        #if DEBUG
+        if Saved.testing { then(pretended == .ready); return }
+        #endif
+        Analysis.askToTranscribe { yes in DispatchQueue.main.async { MainActor.assumeIsolated { then(yes) } } }
+    }
 
     static func openSettings(_ s: Analysis.Transcription) {
         let place = s == .refused ? "com.apple.preference.security?Privacy_SpeechRecognition" : "com.apple.Keyboard-Settings.extension"
@@ -72,7 +88,7 @@ struct CaptionsSheet: View {
                 LinkButton("Use a Subtitle File…", quiet: true) { chooseFile() }.padding(.leading, -7).help("Captions from an SRT or VTT file, in the same style")
                 Spacer()
                 TextButton("Cancel") { model.panels.over = nil }
-                TextButton(CaptionsSheet.button(f.state), style: .accent) { model.writeCaptions() }
+                TextButton(CaptionsSheet.button(f.state), style: .accent) { model.writeCaptions() }.disabled(f.isUnknown).opacity(f.isUnknown ? 0.4 : 1)
             }
             .padding(.top, 18)
         }
@@ -88,7 +104,7 @@ struct CaptionsSheet: View {
 
     static func button(_ s: Analysis.Transcription) -> String {
         switch s {
-        case .ready, .notAsked: return "Write Captions"
+        case .ready, .notAsked, .languageUnknown: return "Write Captions"
         case .refused: return "Open System Settings"
         case .languageMissing: return "Open Keyboard Settings"
         }
@@ -127,7 +143,8 @@ struct CaptionsSheet: View {
         case .ready: text = "It is worked out on this Mac. The sound isn’t sent anywhere."
         case .notAsked: text = "The first time, macOS asks whether chimeraVFX may use speech recognition: click Allow. It is worked out on this Mac, and the sound isn’t sent anywhere."
         case .refused: text = "Speech recognition is turned off for chimeraVFX. Turn it on in System Settings, under Privacy & Security › Speech Recognition, and come back."
-        case .languageMissing(let why): text = why
+        case .languageMissing(let why): text = why.replacingOccurrences(of: "'", with: "’")
+        case .languageUnknown: text = "Speech recognition doesn’t know this language. Choose the one that is spoken."
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: fine ? "lock.fill" : "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle((fine ? Theme.text3 : Theme.warn).ui)
