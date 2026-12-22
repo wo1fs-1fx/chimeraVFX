@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Observation
 import SwiftUI
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -30,7 +31,9 @@ final class CommandList {
         var menu = ""
         /// What else it is called, and more words to find it by.
         var names = "", tags = ""
-        let run: @MainActor () -> Void
+        /// What it is in the library.
+        var item: LibraryItem?
+        var run: @MainActor () -> Void
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
 
@@ -67,7 +70,7 @@ final class CommandList {
     func prepare() async {
         await Task.detached(priority: .userInitiated) { _ = LookStore.shared.all; _ = CommandWords.all }.value
         let made = read()
-        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2) } }.value)
+        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map { Matcher.Text($0, $1, group: $2, presets: $3) } }.value)
         for s in Set(made.entries.map(\.symbol) + CommandList.symbols.values + CommandList.elements.values.map(\.symbol) + ClipKind.allCases.map(Theme.symbol) + ["film.stack"]) {
             try? await Task.sleep(for: .milliseconds(30))
             for c in [Theme.text2, Theme.accent] { _ = Ink.symbol(s, 12, c, .medium) }
@@ -139,7 +142,7 @@ final class CommandList {
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
         if library.count != CommandList.count {
             let made = read()
-            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2) })
+            library = (made.count, made.entries, made.words.map { Matcher.Text($0, $1, group: $2, presets: $3) })
         }
         return (library.entries, library.texts)
     }
@@ -148,23 +151,23 @@ final class CommandList {
         return EffectRegistry.shared.all.count + r.motions.count + r.titles.count + r.stacks.count + LookStore.shared.all.count
     }
 
-    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String)]) {
-        var out: [Entry] = [], words: [(String, String, String)] = [], places: [String: Double] = [:]
-        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], in group: String? = nil, keys: [String] = []) {
+    private func read() -> (count: Int, entries: [Entry], words: [(title: String, more: String, group: String, presets: String)]) {
+        var out: [Entry] = [], words: [(String, String, String, String)] = [], places: [String: Double] = [:]
+        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], in group: String? = nil, presets: [EffectPreset] = [], keys: [String] = []) {
             let group = group ?? detail, place = places[kind + group, default: 0]
             places[kind + group] = place + 0.25
-            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys, place: min(3, place)) { [weak model] in model?.use(item) })
-            words.append((title, ([kind, detail] + tags).joined(separator: " "), group))
+            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys, place: min(3, place), item: item) { [weak model] in model?.use(item) })
+            words.append((title, ([kind, detail] + tags).joined(separator: " "), group, presets.map(\.name).joined(separator: " ")))
         }
         let r = PresetRegistry.shared
         // (The effect behind the looks does nothing without one.)
         for d in EffectRegistry.shared.all where d.id != ChimeraFX.effect {
             switch d.kind {
-            case .filter, .audio: add(.effect(d.id, preset: nil), d.id, d.name, d.category.name, "Effect", d.category.symbol, d.tags)
+            case .filter, .audio: add(.effect(d.id, preset: nil), d.id, d.name, d.category.name, "Effect", d.category.symbol, d.tags, presets: d.presets)
             case .transition:
                 let keys = d.id == "crossfade" ? Keycaps.of(MainMenu.item("Insert/Cross Dissolve")) : []
-                add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, in: d.category.name, keys: keys)
-            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags, in: d.category.name)
+                add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, in: d.category.name, presets: d.presets, keys: keys)
+            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags, in: d.category.name, presets: d.presets)
             }
         }
         for x in r.titles { add(.title(x.id), x.id, x.name, x.group.name, "Title", "textformat", x.tags) }
@@ -221,7 +224,16 @@ final class CommandList {
             let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : Self.notNow) }.max() ?? 0
             if let a = fewer.first, a.score > best + 12 { words = thing; found = fewer }
         }
-        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
+        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: meant(entries[$0.i], q), marks: Matcher.marks(words, entries[$0.i].title)) }
+    }
+
+    /// "bass boost" finds the equalizer: with the preset of that name, or it wouldn't do anything yet.
+    private func meant(_ e: Entry, _ q: String) -> Entry {
+        guard let item = e.item, let p = item.def?.preset(meant: q) else { return e }
+        var e = e
+        e.detail = p.name
+        e.run = { [weak model] in model?.use(item.with(preset: p.id)) }
+        return e
     }
 
     /// How far back stands what can't be done now.
@@ -229,7 +241,7 @@ final class CommandList {
 
     private func ranked(_ words: [Matcher.Word], _ whole: [UInt8]) -> [(score: Double, i: Int)] {
         var found: [(score: Double, i: Int)] = []
-        let chosen = !(model?.selection.isEmpty ?? true), used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let chosen = !(model?.selection.isEmpty ?? true), ears = model?.onlySounds ?? false, used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         for i in texts.indices {
             guard var s = Matcher.score(words, texts[i]) else { continue }
             // Used before: a little ahead of its neighbors.
@@ -240,6 +252,8 @@ final class CommandList {
             // What can't be done now comes after what can, unless that only fits by a word on the side. But whoever types just its name should
             // read what it needs, and not get another command with Return.
             if texts[i].isAll(whole) { s += e.aside ? 4 : (e.kind.isEmpty ? 10 : 8) } else if e.needs != nil { s -= Self.notNow }
+            // With a sound selected "underwater" is something to hear.
+            if ears, ["Effect", "Stack", "Motion", "Look"].contains(e.kind), e.detail != EffectCategory.audio.name { s -= Self.notNow }
             // With something selected, what changes it is likelier than what adds something new. (Not by the name of a look: "After the Rain" isn't rain.)
             if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
             found.append((s, i))
@@ -313,11 +327,14 @@ enum Matcher {
         let more: [UInt8]
         /// The name of what it belongs to, and that of its menu.
         let group: [UInt8], menu: [UInt8]
+        /// What its presets are called.
+        let presets: [UInt8]
         /// Which letters occur at all: rules most names out at once.
         let letters: UInt64
-        init(_ t: String, _ m: String, names n: String = "", group g: String = "", menu u: String = "") {
-            title = Matcher.bytes(t); names = n.isEmpty ? [] : Matcher.bytes(n); more = Matcher.bytes(m); group = g.isEmpty ? [] : Matcher.bytes(g); menu = u.isEmpty ? [] : Matcher.bytes(u)
-            letters = Matcher.mask(title) | Matcher.mask(names) | Matcher.mask(more) | Matcher.mask(menu)
+        init(_ t: String, _ m: String, names n: String = "", group g: String = "", menu u: String = "", presets p: String = "") {
+            func read(_ s: String) -> [UInt8] { s.isEmpty ? [] : Matcher.bytes(s) }
+            title = read(t); names = read(n); more = read(m); group = read(g); menu = read(u); presets = read(p)
+            letters = [title, names, more, menu, presets].reduce(0) { $0 | Matcher.mask($1) }
         }
         /// It is called just that, but for the “…” of a command.
         func isAll(_ q: [UInt8]) -> Bool { title.starts(with: q) && (title.count == q.count || title.count == q.count + 3 && title[q.count] == Matcher.sign) }
@@ -367,7 +384,7 @@ enum Matcher {
         // all that is in the menu Stagger, in its order.)
         for t in [t.menu, t.names] { if let f = fit(q, t, loose: false) { best = max(best ?? 0, f.whole ? 2 * f.score - 109 : f.score * 0.45) } }
         if let f = fit(q, t.more, loose: false) { best = max(best ?? 0, (f.score + (f.whole ? 18 : 0)) * 0.45) }
-        return best
+        return best ?? fit(q, t.presets, loose: false).map { $0.score * 0.3 }
     }
 
     /// The start of a word is best, then the first letters of several words, then a part of a word, then letters in the right order.

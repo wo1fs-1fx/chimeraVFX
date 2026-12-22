@@ -436,6 +436,7 @@ enum Motion {
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
         if let slow, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": .string(slow)])), or \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "from": 100, "to": 120])).") }
+        if case let lacks = p.missing(m.needs, in: c), !lacks.isEmpty { call.warn("“\(m.name)” stands still for now. \(EffectNeed.tell(lacks))") }
         switch m.group {
         case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
         case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long)))"

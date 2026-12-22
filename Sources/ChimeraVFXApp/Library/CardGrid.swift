@@ -36,12 +36,18 @@ class CardGrid: NSScrollView {
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.scrolled), name: NSView.boundsDidChangeNotification, object: contentView)
         NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.endGlide), name: NSScrollView.willStartLiveScrollNotification, object: self)
+        NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.scrolledByHand), name: NSScrollView.didLiveScrollNotification, object: self)
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
     override func tile() {
         super.tile()
         sheet.widthChanged()
+    }
+    override func setFrameSize(_ s: NSSize) {
+        let more = s.height - frame.height
+        super.setFrameSize(s)
+        sheet.grew(by: more)
     }
     /// The person's setting for scroll bars that always show would take room from the cards.
     override var scrollerStyle: NSScroller.Style { get { .overlay } set { super.scrollerStyle = .overlay } }
@@ -54,6 +60,7 @@ private final class DrivenGrid: CardGrid {
     override func scrollWheel(with e: NSEvent) {
         let most = max(0, sheet.frame.height - contentView.bounds.height)
         sheet.scroll(NSPoint(x: 0, y: min(most, max(0, contentView.bounds.minY - e.scrollingDeltaY))))
+        sheet.scrolledByHand()
     }
 }
 #endif
@@ -107,7 +114,7 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.model.searching; self.dressAll() },
             // Files that are other ones now get new pictures.
             Watcher { [weak self] in guard let self, self.state.model.files.changes > 0 else { return }; self.files.askAgain(); self.wish() },
-            Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
+            Watcher { [weak self] in guard let self else { return }; _ = (self.state.own, self.state.presets, self.state.meant); self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
             Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },
             // Later, so it isn't told about every other change of the selection too.
@@ -159,6 +166,8 @@ final class CardSheet: NSView, KeyTaker {
         rest()
         if !same { for (_, f) in faces { put(away: f) }; faces = [:] }
         shown = p
+        folded = false
+        state.foldedChips = false
         arrange()
         // Where it was left, or at the shelf it was left at the last time the app was open. A search starts at the top with every letter.
         let saved = Saved.text("shelf." + p.tab.rawValue, ""), y = p.searching ? 0 : (spots[p.tab] ?? starts.first { $0.id == saved }?.y ?? 0)
@@ -361,9 +370,28 @@ final class CardSheet: NSView, KeyTaker {
         noteShelf()
         // The pointer hasn't moved, but another card lies under it now.
         settling?.cancel()
-        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.lookUnderPointer() } }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.foldChips(); self?.lookUnderPointer() } }
         settling = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: w)
+    }
+
+    // The chips above rest in one row while people scroll through the cards of a low library.
+    private var byHand = false, folded = false
+    @objc func scrolledByHand() { byHand = true }
+
+    /// When it is quiet again, so nothing moves while the fingers do.
+    private func foldChips() {
+        guard byHand else { return }
+        byHand = false
+        guard state.allChips, !shown.searching, state.chipRoom > 21 else { return }
+        if state.foldedChips ? view.minY < 2 : view.height < 420 && view.minY > state.chipRoom + 8 { state.foldedChips.toggle() }
+    }
+
+    /// The grid grew or shrank at its upper edge because the chips did: the cards stay where they are.
+    fileprivate func grew(by d: CGFloat) {
+        guard folded != state.foldedChips else { return }
+        folded.toggle()
+        if view.minY > 2 { scroll(NSPoint(x: 0, y: max(0, view.minY - d))) }
     }
 
     /// Which shelf is at the top: its chip is lit.

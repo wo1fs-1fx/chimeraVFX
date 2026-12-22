@@ -176,7 +176,6 @@ enum Output {
         let byFile = formats[ending] != nil ? ending : words[ending]
         let format = named ?? byFile ?? "mp4"
         s.format = formats[format] ?? .h264
-        if s.format == .h264 && ending == "mov" && named != nil { call.warn("mp4 was asked for with a file that ends in .mov; the ending was changed.") }
         s.quality = try call.choice("quality", ExportSettings.Quality.allCases.map(\.rawValue), also: ["low": "small", "medium": "good", "draft": "small", "normal": "good", "max": "best", "maximum": "best", "highest": "best", "lossless": "best"]).flatMap(ExportSettings.Quality.init) ?? .high
         if let z = try call.text("size") { let r = try size(z, c); s.width = r.w; s.height = r.h }
         if let r = try call.number("fps") { guard r >= 1, r <= 240 else { throw CommandError("“fps” can be 1 to 240.") }; s.fps = FrameRate(r).value }
@@ -193,9 +192,11 @@ enum Output {
         }
         let end = Exporter.ending(s.format)
         var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, overwrite: true, call)
-        // What comes after a dot belongs to the name when it is no ending we know (“Trip v1.5”).
-        let own = url.pathExtension.lowercased(), isEnding = formats[own] != nil || words[own] != nil
-        if s.format == .png { if isEnding { url.deletePathExtension() } } else if own != end { url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end) }
+        let own = url.pathExtension.lowercased(), isEnding = Exporter.endings.contains(own)
+        if s.format == .png { if isEnding { url.deletePathExtension() } } else if own != end {
+            url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end)
+            if isEnding { call.warn("The file ends in .\(end) instead of .\(own), to fit what is in it.") }
+        }
         url = try free(url, named: path != nil, call)
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.text) }

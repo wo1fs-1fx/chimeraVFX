@@ -43,17 +43,20 @@ final class Incoming {
                 // (When none of them can be used, letting go says why.)
                 DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.set(good, m); changed() } }
             }
+        case .promised(let p):
+            kind = .clips
+            set(p.kinds.map { Incoming.guess($0, Promised.word($0)) }, m)
         }
     }
 
     /// By the ending of its name, which can be wrong. A folder counts as a video. nil when it says nothing.
     private nonisolated static func guess(_ u: URL) -> MediaItem? {
-        let t = UTType(filenameExtension: u.pathExtension) ?? .data, kind: MediaKind
-        if t.conforms(to: .image) || t.conforms(to: .pdf) { kind = .image } else if t.conforms(to: .audio) { kind = .audio } else {
-            guard u.hasDirectoryPath || t.conforms(to: .audiovisualContent) || MediaProbe.convertible.contains(u.pathExtension.lowercased()) else { return nil }
-            kind = .video
-        }
-        return MediaItem(id: "drop", name: u.deletingPathExtension().lastPathComponent, kind: kind, path: u.path)
+        let t = UTType(filenameExtension: u.pathExtension) ?? .data
+        guard u.hasDirectoryPath || [.image, .pdf, .audiovisualContent].contains(where: t.conforms) || MediaProbe.convertible.contains(u.pathExtension.lowercased()) else { return nil }
+        return guess(t, u.deletingPathExtension().lastPathComponent, u.path)
+    }
+    private nonisolated static func guess(_ t: UTType, _ name: String, _ path: String = "") -> MediaItem {
+        MediaItem(id: "drop", name: name, kind: t.conforms(to: .image) || t.conforms(to: .pdf) ? .image : t.conforms(to: .audio) ? .audio : .video, path: path)
     }
 
     private func set(_ items: [MediaItem], _ m: AppModel) {
@@ -108,8 +111,8 @@ extension LanesView {
         window?.makeFirstResponder(self)
         clearDrop()
         switch i.load {
-        case .files(let u):
-            model.place(files: u, at: place)
+        case .files, .promised:
+            if case .promised(let p) = i.load { model.wait(for: p) { [model] in model.place(files: $0, at: place) } } else if case .files(let u) = i.load { model.place(files: u, at: place) }
             // They stay in sight until they are in the project, or turn out to be unreadable.
             settling = Watcher { [weak self] in if let self, self.model.importing == 0 { self.settling = nil; self.endDrop() } }
         case .items(let list):
