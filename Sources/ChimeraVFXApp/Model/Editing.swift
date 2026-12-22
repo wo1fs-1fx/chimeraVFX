@@ -242,6 +242,26 @@ extension AppModel {
         })
     }
 
+    /// The selected keyframes of a path that lie between two others: the movement can run through them.
+    private var rovable: [(prop: PropRef, indexes: [Int])] {
+        keyGroups.compactMap { g in
+            guard let k = comp.clip(g.prop.clip), k.followsPath(g.prop) else { return nil }
+            let last = k.prop(g.prop).keys.count - 1, some = g.indexes.filter { $0 > 0 && $0 < last }
+            return some.isEmpty ? nil : (g.prop, some)
+        }
+    }
+    var canRove: Bool { !rovable.isEmpty }
+
+    /// Spreads them in time so that the movement passes them at an even speed. They stay selected, at their new times.
+    func rove() {
+        let all = keyGroups
+        editKeys("Rove Across Time", rovable) { p, list, _ in p.rove(list) }
+        keys = Set(all.flatMap { g -> [KeyRef] in
+            let now = comp.clip(g.prop.clip)?.prop(g.prop).keys ?? []
+            return g.indexes.filter(now.indices.contains).map { KeyRef(g.prop, now[$0].t) }
+        })
+    }
+
     /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
     func moveKeys(by dt: Double, from start: Set<KeyRef>, gesture: String) {
         let c0 = comp, rate = c0.rate, groups = Dictionary(grouping: start, by: \.prop)

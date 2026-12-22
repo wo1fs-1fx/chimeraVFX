@@ -357,6 +357,35 @@ import VFXRender
         #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
     }
 
+    /// The keyframes between the first and the last get the times at which one even movement passes them.
+    @Test func rovesAcrossTime() throws {
+        let b = try Bench.colors()
+        func times() throws -> [Double] { try b.clip("c1").props["position"]?.keys.map { ($0.t * 1000).rounded() / 1000 } ?? [] }
+        /// Ways of 100, 300 and 400 pixels.
+        func path() {
+            let keys: [JSON] = [["time": 0, "value": [0, 0], "ease": "linear"], ["time": 0.4, "value": [100, 0], "ease": "linear"], ["time": 0.6, "value": [100, 300], "ease": "linear"], ["time": 1.6, "value": [500, 300]]]
+            b.ok(["op": "animate", "clip": "c1", "property": "position", "keyframes": .array(keys)])
+        }
+        path()
+        #expect(try times() == [0, 0.4, 0.6, 1.6])
+        #expect(b.ok(["op": "rove", "clip": "c1"]).message.contains("evenly through keyframes 2 at"))
+        #expect(try times() == [0, 0.2, 0.8, 1.6])
+        // Only the third: evenly from the second to the last.
+        path()
+        b.ok(["op": "rove", "clip": "c1", "keyframes": "3"])
+        #expect(try times() == [0, 0.4, 0.914, 1.6])
+        path()
+        b.ok(["op": "rove", "clip": "c1", "keyframes": [2, 3]])
+        #expect(try times() == [0, 0.2, 0.8, 1.6])
+        let before = try b.clip("c1")
+        b.no(["op": "rove", "clip": "c1", "keyframes": 1], "between them are 2 to 3")
+        b.no(["op": "rove", "clip": "c1", "keyframes": "the middle"], "counted from 1")
+        b.no(["op": "rove", "clip": "c2"], "three keyframes or more")
+        #expect(try b.clip("c1") == before)
+        let both = b.ok(["op": "rove", "clip": ["c1", "c2"]])
+        #expect(both.warnings.contains { $0.contains("c2") && $0.contains("no path") }, "\(both.warnings)")
+    }
+
     /// What is wrong with an expression is said at once, also what only shows together with other clips.
     @Test func expressionsAreTriedOut() throws {
         let b = try Bench.colors()

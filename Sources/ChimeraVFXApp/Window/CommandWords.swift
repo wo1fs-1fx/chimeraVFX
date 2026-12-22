@@ -28,7 +28,6 @@ enum CommandWords {
             return "Frames in between can’t be made here: slow motion shows each frame longer. It looks smoother from a video with 60 fps or more."
         }
         if has("pixel motion", "force motion blur") { return "The effect Real Motion Blur finds what moves inside a video and blurs it along its way." }
-        if has("roving", "rove across") { return "Keyframes can’t rove here. Make the ones in the middle Auto, or delete them: then the movement glides through." }
         if has("expression") { return "⌥-click the diamond of a setting to write its expression, in the inspector or on the timeline." }
         if has("track matte", "alpha matte", "luma matte", "clipping mask") { return "Matte, under Blending in the inspector, shows a clip only inside another one: a video in big letters." }
         if has("trim path") { return "An outline draws itself with Trim and Dash, in the inspector of a shape." }
@@ -147,6 +146,7 @@ enum CommandWords {
         Hold: toggle step keyframe interpolation
         Curve: easing interpolation
         Reverse Keyframes: time-reverse time backwards flip
+        Rove Across Time: roving keyframes even constant speed through glide smooth path
         Next Keyframe: jump
         Previous Keyframe: jump
         Text: title layer caption

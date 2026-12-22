@@ -111,6 +111,20 @@ import VFXCore
         #expect(m.done.isEmpty)
     }
 
+    /// Selected keyframes in the middle of a path are spread so that the movement runs evenly through them, as one step, and stay selected.
+    @Test func roves() throws {
+        let way = [(0.0, 0.0), (1, 100), (1.5, 400), (4, 800)].map { Keyframe($0.0, .point(Vec2($0.1, 0))) }
+        let m = try model([.plain("a", 0, 5) { $0.props["position"] = Prop(.point(.zero), keys: way); $0.props["opacity"] = at(0, 0, 1, 2) }]), r = PropRef("a", "position"), o = PropRef("a", "opacity")
+        for some in [[], [KeyRef(o, 1)], [KeyRef(r, 0), KeyRef(r, 4)]] as [Set<KeyRef>] { m.keys = some; #expect(!m.canRove) }
+        m.keys = [KeyRef(r, 0), KeyRef(r, 1), KeyRef(r, 1.5), KeyRef(o, 1)]
+        #expect(m.canRove)
+        m.rove()
+        #expect(times(m, "a", "position") == [0, 0.5, 2, 4] && times(m, "a", "opacity") == [0, 1, 2] && m.done.count == 1)
+        #expect(m.keys == [KeyRef(r, 0), KeyRef(r, 0.5), KeyRef(r, 2), KeyRef(o, 1)])
+        m.undo()
+        #expect(times(m, "a", "position") == [0, 1, 1.5, 4])
+    }
+
     /// Several keyframes have no one time: the inspector shows a dash, as the strip over the curves does.
     @Test func timeOfSeveralKeyframes() throws {
         let m = try model([.plain("a", 1, 5) { $0.props["opacity"] = at(0, 0, 1, 2) }]), r = PropRef("a", "opacity")

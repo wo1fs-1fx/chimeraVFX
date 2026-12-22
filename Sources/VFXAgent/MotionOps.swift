@@ -23,6 +23,9 @@ extension Op {
             Arg("influence", .number, "After Effects style instead: how far the slow-down reaches, 0.1 to 100 %"), Arg("speed", .number, "With influence: the speed at the keyframe, in units a second; 0 is a stop", aliases: ["velocity"]),
             Arg("keyframe", .integer, "Only this one, counted from 1; -1 is the last", aliases: ["key", "index", "number"]), Arg("side", .choice(["both", "in", "out"]), "in: how it arrives at the keyframe, out: how it leaves"), .comp,
         ], aliases: ["set_ease", "set_easing", "easy_ease", "set_velocity", "change_easing"], order: ["clip", "ease", "property"], example: ["clip": "c3", "property": "position", "ease": "snappy"], run: Motion.ease),
+        Op("rove", .motion, .changes, "Spreads the middle keyframes of a position in time, so that the movement runs through them at an even speed, as in one single move. Where they are stays", [
+            .clips, Arg("keyframes", .text, "Which ones, counted from 1: \"2, 3\" or \"2-4\"; all between the first and the last without it", aliases: ["keyframe", "keys", "numbers", "indexes"]), .comp,
+        ], aliases: ["roving", "rove_keyframes", "rove_across_time", "even_speed"], order: ["clip", "keyframes"], example: ["clip": "c3"], run: Motion.rove),
         Op("clear_animation", .motion, .changes, "Removes keyframes and expressions; the clip stays as it is in its middle", [
             .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
@@ -423,6 +426,37 @@ enum Motion {
             if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no keyframes and stayed as before.") }
             done = spread(done, f.comp)
             return ((done, done.map(\.clip), f.comp.id, p), "Change easing")
+        }
+        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(ids))
+    }
+
+    static func rove(_ call: Call) throws -> CommandResult {
+        let numbers = try call.names("keyframes").flatMap { s -> [Int] in
+            let ends = s.split(separator: "-").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+            guard let a = ends.first ?? nil, let b = ends.last ?? nil, ends.count < 3, a > 0, a <= b, b < 100_000 else { throw CommandError("“keyframes” takes numbers counted from 1, like \"2, 3\" or \"2-4\", not “\(s)”.") }
+            return Array(a...b)
+        }
+        let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable()
+            var done: [(clip: ID, changes: [String])] = [], without: [Clip] = [], still: [String] = []
+            for k in clips {
+                var q = k.prop("position")
+                let last = q.keys.count - 1, some = (numbers.isEmpty ? Array(q.keys.indices) : Set(numbers.map { $0 - 1 }).sorted()).filter { $0 > 0 && $0 < last }
+                if last < 2 || !q.followsPath(k.spec("position")) {
+                    without.append(k)
+                } else if some.isEmpty {
+                    still.append("The first and the last keyframe of \(k.label) keep their time; between them \(last > 2 ? "are 2 to \(last)" : "is only 2").")
+                } else if q.rove(some) == 0 {
+                    still.append("\(k.label) stands still there, so there is nothing to spread.")
+                } else {
+                    Edits.change(k.id, f.comp.id, in: &p) { $0.props["position"] = q }
+                    done.append((k.id, ["Position runs evenly through \(some.count == 1 ? "keyframe" : "keyframes") \(some.map { "\($0 + 1) at \(Show.time(q.keys[$0].t))" }.joined(separator: ", ")) of the clip"]))
+                }
+            }
+            if !without.isEmpty { still.append("\(Finder.some(without)) \(without.count == 1 ? "has" : "have") no path with three keyframes or more; animate with property position makes one.") }
+            if done.isEmpty { throw CommandError(still.joined(separator: " ")) }
+            still.forEach(call.warn)
+            return ((done, done.map(\.clip), f.comp.id, p), "Rove Across Time")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(ids))
     }
