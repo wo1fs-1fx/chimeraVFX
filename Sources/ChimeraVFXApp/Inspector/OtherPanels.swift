@@ -58,7 +58,11 @@ struct TransitionPanel: View {
                         if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this transition. It plays as a cut, and stays in the project.", tint: Theme.warn).padding(.horizontal, 10).padding(.bottom, 4) }
                         rows(k, t, d, cut: before != nil)
                         if let d, !d.params.isEmpty { settings(k, t, d) }
-                        TextButton("Remove Transition", symbol: "trash", height: 24) { m.removeTransition(ref) }.help("Remove it (⌫)").padding(.leading, Columns.start).padding(.top, 14)
+                        HStack(spacing: 6) {
+                            if !m.cutsBeside(ref).isEmpty { TextButton("Use on All Cuts", height: 24) { m.useOnAllCuts(ref) }.help("The other cuts of this lane get the same transition, with these settings") }
+                            TextButton("Remove", symbol: "trash", height: 24) { m.removeTransition(ref) }.help("Remove the transition (⌫)")
+                        }
+                        .padding(.leading, Columns.start).padding(.top, 14)
                     }
                     .padding(.top, 8).padding(.bottom, 24).background(QuietScroller()).disabled(desk.isLocked(k))
                 }

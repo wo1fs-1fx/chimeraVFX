@@ -282,6 +282,9 @@ extension AppModel {
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
     }
 
+    /// It has something to hear, also when it is muted. (Not every video has.)
+    func hasSound(_ k: Clip) -> Bool { k.kind == .audio || k.kind == .comp || (k.kind == .video && project?.item(k.media)?.hasAudio ?? false) }
+
     /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first.
     func visit(_ list: [Clip]) {
         if let k = list.first, !player.playing, !list.contains(where: { $0.contains(player.time) }) { player.seek(k.showing) }
@@ -615,6 +618,29 @@ extension AppModel {
         transition = nil
     }
 
+    /// The other cuts of its lane, where the same one could be, too. None for a fade at an open end.
+    func cutsBeside(_ r: TransitionRef) -> [TransitionRef] {
+        let c = comp
+        guard let k = c.clip(r.clip), let other = Timeline.neighbor(k, after: !r.atStart, in: c) else { return [] }
+        let own = r.atStart ? k.id : other.id
+        return c.clips.filter { $0.lane == k.lane && $0.id != own && Timeline.neighbor($0, after: false, in: c) != nil }.map { TransitionRef($0.id, atStart: true) }
+    }
+
+    /// Every cut of the lane gets it as it is, in place of what is there. Each clip keeps half of its time for the next one.
+    func useOnAllCuts(_ r: TransitionRef) {
+        guard let k = comp.clip(r.clip), let t = r.atStart ? k.transitionIn : k.transitionOut else { return }
+        let ids = unlocked(cutsBeside(r).compactMap { comp.clip($0.clip) }).map(\.id)
+        guard !ids.isEmpty else { return }
+        editComp("Use \(EffectRegistry.shared[t.type]?.name ?? "Transition") on All Cuts") { c in
+            for id in ids {
+                guard let i = c.index(id), let before = Timeline.neighbor(c.clips[i], after: false, in: c) else { continue }
+                var t = t
+                t.duration = min(t.duration, min(c.clips[i].duration, before.duration) / 2)
+                c.clips[i].transitionIn = t
+            }
+        }
+    }
+
     func editTransition(_ r: TransitionRef, _ name: String, gesture: String? = nil, _ f: (inout Transition) -> Void) {
         editClip(r.clip, name, gesture: gesture) { k in
             if r.atStart { if k.transitionIn != nil { f(&k.transitionIn!) } } else if k.transitionOut != nil { f(&k.transitionOut!) }
@@ -627,7 +653,7 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? hasSound($0) : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
         guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }

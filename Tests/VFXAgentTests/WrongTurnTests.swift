@@ -83,7 +83,7 @@ import VFXRender
         b.ok(["op": "undo"])
         b.no(["op": "trim", "start": 2, "end": 3.5], "delete_range {")
         b.no(["op": "trim", "clip": "all", "start": 2, "end": 3.5], "delete_range {\"from\": 2, \"to\": 3.5}")
-        b.no(["op": "trim", "clip": "c2", "start": 3, "end": 3], "delete_clips {\"clip\": \"c2\"}")
+        b.no(["op": "trim", "clip": "c2", "start": 3, "end": 3], "trim {\"clip\": \"c2\", \"duration\"")
         // Commands can be sent back as they are written in answers.
         #expect(b.run(.string("delete_range {\"project\": \"trip\", \"from\": 2.5, \"to\": 3.5}")).ok)
         #expect(try b.comp.duration == 9)
@@ -185,7 +185,7 @@ import VFXRender
         #expect(t.call("render_frame", look).parts.count == 2)
         #expect(t.call("render_frame", look).text.contains("Nothing was changed"))
         let third = t.call("render_frame", look)
-        #expect(third.parts.count == 1 && third.text.contains("third time") && third.text.contains("export_video"), "\(third.text)")
+        #expect(third.parts.count == 1 && third.text.contains("asked this 3 times") && third.text.contains("export_video"), "\(third.text)")
         // After a change it is a new question.
         _ = t.call("set", ["project": "trip", "clip": "c1", "opacity": 50])
         #expect(t.call("render_frame", look).parts.count == 2)

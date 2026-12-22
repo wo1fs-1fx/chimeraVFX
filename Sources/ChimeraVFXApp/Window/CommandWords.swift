@@ -23,6 +23,7 @@ enum CommandWords {
         Recent Exports: render queue
         Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
         Copy Picture: frame still snapshot screenshot image photo
+        Save Captions…: export subtitles srt vtt closed
         Project Format: aspect ratio vertical 9:16 16:9 settings resolution frame rate fps canvas size properties composition sequence dimensions square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version
@@ -135,7 +136,13 @@ enum CommandWords {
         Snapping: magnet
         Skimming: hover scrub
         Magnetic Lane: storyline ripple position
-        Library: browser effects panel sidebar
+        Library: browser panel sidebar
+        Browse: library panel
+        Media: files footage photos bin
+        Effects: filters fx
+        Titles: text templates
+        Motion: animation presets
+        Looks: grade grading luts filters color
         Inspector: properties effect controls panel sidebar
         Agent Activity: log ai
         Handles on the Picture: transform controls overlays

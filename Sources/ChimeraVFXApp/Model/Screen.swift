@@ -52,6 +52,8 @@ final class Screen: @unchecked Sendable {
     private(set) var ease = 1.0
     /// Every which frame is drawn: 2 when there is only time for half of them.
     private(set) var pace = 1
+    /// Frames a second it manages while playing, when that isn't all of them.
+    var fewer: Double? { lock.lock(); defer { lock.unlock() }; return pace > 1 ? plan.map { $0.rate.value / Double(pace) } : nil }
     /// How the last playback went: frames shown, frames that were due but never seen, how long one takes to draw, how long the first one
     /// was waited for, the lowest share of the resolution and the largest pace.
     struct Stats: Sendable {

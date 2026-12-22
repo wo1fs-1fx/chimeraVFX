@@ -167,7 +167,7 @@ import VFXRender
     @Test func presetsAndSeveralAtOnce() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])
-        #expect(r.warnings.contains { $0.contains("c6 “song”") })
+        #expect(r.warnings.isEmpty && b.k("c6").effects.isEmpty, "\(r.warnings)")
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
         b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
@@ -232,6 +232,11 @@ import VFXRender
         #expect(v.message.contains("Exposure (+0.50 stops)") && v.warnings.contains { $0.contains("read as stops") } && v.warnings.contains { $0.contains("“contrast” goes to 100") })
         b.ok(["op": "apply_look", "clip": "c4", "strength": 40])
         #expect(try b.clip("c4").effects.last?.params["strength"]?.value == .number(40))
+        // Under cinema bars, which stay black.
+        b.ok(["op": "add_effect", "clip": "c2", "effect": "cinemaBars"])
+        b.ok(["op": "remove_effect", "clip": "c2", "effect": "chimeraFX"])
+        b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"])
+        #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"])
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
         b.no(["op": "apply_look", "clip": "c1"], "list_looks")
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")

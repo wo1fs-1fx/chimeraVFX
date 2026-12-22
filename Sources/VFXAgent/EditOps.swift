@@ -26,7 +26,13 @@ extension Op {
         Op("split", .clips, .changes, "Cuts clips in two at one or more times. The left part keeps its id", [
             .need("at", .value, "Time on the timeline, several like \"2, 4.5\", or \"beats\", \"markers\", \"scenes\" (every shot of the video)", aliases: ["time", "times", "t", "position", "where"]),
             Arg("clip", .clips, "Which clips; the one on the main lane at that time without it", aliases: ["clips", "id", "ids", "target", "clip_id"]), .comp,
-        ], aliases: ["split_clip", "cut", "cut_clip", "blade", "razor"], order: ["at", "clip"], example: ["clip": "c1", "at": 4.5], run: Editing.split),
+        ], aliases: ["split_clip", "cut", "cut_clip", "blade", "razor"], order: ["at", "clip"], example: ["clip": "c1", "at": 4.5], reading: { given, rest in
+            // "parts": 3 are two cuts, at a third and at two thirds.
+            if given["at"] == nil, let k = rest.keys.first(where: { ["parts", "pieces", "segments", "count", "into", "numparts", "numberofparts"].contains(Easing.key($0)) }), let n = rest[k].flatMap({ Read.number($0)?.value }), n >= 2, n <= 100 {
+                rest[k] = nil
+                given["at"] = .array((1..<Int(n)).map { i -> JSON in .string("\(100 * Double(i) / Double(Int(n)))%") })
+            }
+        }, run: Editing.split),
         Op("trim", .clips, .changes, "Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range", [
             .clips, Arg("start", .time, "New start, as a time on the timeline", aliases: ["from", "new_start"]), Arg("end", .time, "New end, as a time on the timeline; negative counts from its end", aliases: ["to", "new_end", "until"]),
             Arg("duration", .time, "New length in seconds; the start stays", aliases: ["length"]), Arg("in", .time, "New first second of the file", aliases: ["source_in", "source_start", "in_point"]), Arg("out", .time, "New last second of the file", aliases: ["source_out", "source_end", "out_point"]),
@@ -368,11 +374,38 @@ enum Editing {
 
     // MARK: Moving, copying, removing
 
+    /// Two clips change places: in the row of the main lane each goes where the other was, elsewhere they exchange lane and start.
+    private static func swap(_ call: Call, with other: JSON) throws -> CommandResult {
+        let (a, b, p, comp): (ID, ID, Project, ID) = try call.edit { p in
+            let f = try call.finder(p), c = f.comp, both = try f.unlocked([try f.clip(), try f.clip(other)]).sorted { $0.start < $1.start }
+            guard both.count == 2, both[0].id != both[1].id else { throw CommandError("Two different clips can change places, not one with itself.") }
+            if let t = both.first(where: { !Titles.parts($0.id, c).isEmpty }) { throw CommandError("\(t.label) is part of a title of several clips, which has no place in a row to exchange. Move it as a whole: \(Show.call("move", ["clip": .string(t.id), "to": 5])).") }
+            let a = both[0], b = both[1]
+            if a.lane == 0, b.lane == 0, c.magnetic {
+                let row = Timeline.lane(0, of: c).map(\.id), last = row.firstIndex(of: b.id).map { row[max(0, $0 - 1)] }
+                func whole(_ k: Clip) -> Set<ID> { Set([k.id]).union(Edits.partners([k.id], c)) }
+                Timeline.move(whole(b), nextTo: a.id, after: false, comp: c.id, in: &p)
+                if let last, last != a.id { Timeline.move(whole(a), nextTo: last, after: true, comp: c.id, in: &p) }
+            } else {
+                let own: Set<ID> = [a.id, b.id], apart = a.lane != b.lane || a.start + b.duration <= b.start + 1e-6
+                guard a.lane != 0 && b.lane != 0 || !c.magnetic, apart, Timeline.isFree(b.lane, b.start, b.start + a.duration, in: c, except: own), Timeline.isFree(a.lane, a.start, a.start + b.duration, in: c, except: own) else {
+                    throw CommandError("\(a.label) (\(Show.span(a)), \(Show.lane(a.lane))) and \(b.label) (\(Show.span(b)), \(Show.lane(b.lane))) can't simply change places: there is no room for one of them. Move each with “to” and “lane”.")
+                }
+                Edits.change(a.id, c.id, in: &p) { ($0.start, $0.lane) = (b.start, b.lane) }
+                Edits.change(b.id, c.id, in: &p) { ($0.start, $0.lane) = (a.start, a.lane) }
+            }
+            return ((a.id, b.id, p, c.id), "Swap “\(a.name)” and “\(b.name)”")
+        }
+        let now = [b, a].compactMap { p.comp(comp)?.clip($0) }
+        return CommandResult("Changed places: \(now.map { "\($0.label) \(Show.span($0))" }.joined(separator: ", ")).", data: Editing.data(now.map(\.id)))
+    }
+
     static func move(_ call: Call) throws -> CommandResult {
+        if let other = call.takeRest({ ["swap", "swapwith", "exchange", "exchangewith"].contains(Easing.key($0)) }).first { return try swap(call, with: other.value) }
         guard ["to", "by", "after", "before", "lane"].contains(where: call.has) else { throw CommandError("Say where: “to” (a time), “by” (seconds), “after” or “before” (another clip), or “lane”.") }
         let (ids, along, comp, old, p): ([ID], Set<ID>, ID, Double, Project) = try call.edit { p in
             // A title is one thing, whichever of its clips is named. What else is linked goes along.
-            let f = try call.finder(p), c = f.comp, named = try f.editable(), clips = try f.unlocked(Titles.whole(named, c)).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
+            let f = try call.finder(p), named = try f.editable(), c = f.comp, clips = try f.unlocked(Titles.whole(named, c)).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
             guard var first = clips.first else { throw CommandError("Say which clip.") }
             // The lane of a title is its lowest one.
             if clips.count > named.count, let low = clips.map(\.lane).min() { first.lane = low }
@@ -411,7 +444,7 @@ enum Editing {
 
     static func delete(_ call: Call) throws -> CommandResult {
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), c = f.comp, named = try f.editable(), ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
+            let f = try call.finder(p), named = try f.editable(), c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
             let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && Titles.parts(k.id, c).isEmpty && clips.contains { $0.link == k.link } }
@@ -468,7 +501,7 @@ enum Editing {
     static func duplicate(_ call: Call) throws -> CommandResult {
         let n = try call.integer("count", 1...200) ?? 1
         let (new, along, comp, p): ([ID], [ID], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), c = f.comp, named = try f.clips(), asked = Titles.whole(named, c).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, own = Set(asked.map(\.id))
+            let f = try call.finder(p), named = try f.clips(), c = f.comp, asked = Titles.whole(named, c).sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, own = Set(asked.map(\.id))
             guard var first = asked.first, let end = asked.map(\.end).max() else { throw CommandError("Say which clip.") }
             // The lane of a title is its lowest one.
             if asked.count > named.count, let low = asked.map(\.lane).min() { first.lane = low }
@@ -555,7 +588,7 @@ enum Editing {
 
     static func group(_ call: Call) throws -> CommandResult {
         let (id, inner, count, comp, p): (ID, ID, Int, ID, Project) = try call.edit { p in
-            let f = try call.finder(p), c = f.comp, list = try f.unlocked(Titles.whole(try f.editable(), c)).sorted { $0.start < $1.start }, ids = Set(list.map(\.id)), name = try call.text("name") ?? "Group"
+            let f = try call.finder(p), named = try f.editable(), c = f.comp, list = try f.unlocked(Titles.whole(named, c)).sorted { $0.start < $1.start }, ids = Set(list.map(\.id)), name = try call.text("name") ?? "Group"
             guard let a = list.map(\.start).min(), let b = list.map(\.end).max(), let low = list.map(\.lane).min(), let high = list.map(\.lane).max() else { throw CommandError("Say which clips.") }
             let main = list.filter { $0.lane == 0 }
             if let x = main.first?.start, let y = main.last?.end, case let between = Timeline.lane(0, of: c).filter({ $0.start > x && $0.start < y && !ids.contains($0.id) }), !between.isEmpty {

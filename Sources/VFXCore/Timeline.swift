@@ -1088,11 +1088,19 @@ public enum Timeline {
     }
 
     /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are. Those in `whole`
-    /// aren't cut in two: they begin with what they began with, and get shorter at their end.
+    /// aren't cut in two: they begin with what they began with, and get shorter at their end. Their sound, and what gives them their shape,
+    /// stays with them.
     public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], whole: Set<ID> = [], comp: ID, in p: inout Project) {
         guard let c = p.comp(comp) else { return }
-        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, spared = keep.union(whole)
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, row = whole.isEmpty ? nil : Row(c.clips, magnetic: c.magnetic)
         guard d > e else { return }
+        /// The picture that a sound, or a matte, belongs to.
+        func picture(_ k: Clip) -> ID? {
+            guard let row, let x = row.groups.line(k).last else { return nil }
+            let l = x.kind == .audio ? partner(x, in: (row.families[x.link ?? ""] ?? []).filter { $0.kind != .audio && inStep($0, x) }) ?? x : x
+            return l.id == k.id ? nil : l.id
+        }
+        let whole = whole.union(c.clips.filter { picture($0).map(whole.contains) ?? false }.map(\.id)).subtracting(keep), spared = keep.union(whole)
         // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
         var shapes = mattes(c)
         let middle = blade(Set(c.clips.filter { !spared.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
@@ -1108,13 +1116,23 @@ public enum Timeline {
         now.clips.removeAll { gone.contains($0.id) }
         for l in Set(c.clips.map(\.lane)).sorted() { gone.formUnion(emptied(l, a, b, keep: spared, in: &now) { p.newID("c") }) }
         func moved(_ t: Double) -> Double { t < b - e ? min(t, a) : max(0, c.snapToFrame(t - d)) }
+        let there = now
         for i in now.clips.indices where !keep.contains(now.clips[i].id) && now.clips[i].end > a + e {
-            let k = now.clips[i], length = c.snapToFrame(moved(k.end) - moved(k.start))
-            if whole.contains(k.id), length < k.duration - e {
+            let k = now.clips[i]
+            var start = moved(k.start), end = moved(k.end)
+            if whole.contains(k.id) {
+                // With a picture that isn't cut it goes just as far as that, and it only gets shorter where that does.
+                if let m = there.clip(picture(k)), whole.contains(m.id) || m.start > b - e || m.end < a + e, moved(m.end) - moved(m.start) > e {
+                    start = k.start + moved(m.start) - m.start
+                    if k.end < m.end - e { end = min(k.end + moved(m.start) - m.start, moved(m.end)) }
+                }
+                // (Nothing is before the start of the timeline.)
+                let first = max(0, start), length = c.snapToFrame(end - first)
                 if length < e { gone.insert(k.id); continue }
-                now.clips[i] = trimmed(k, start: k.start, end: k.start + length)
+                if length < k.duration - e { now.clips[i] = trimmed(k, start: k.start + first - start, end: k.start + first - start + length) }
+                start = c.snapToFrame(first)
             }
-            now.clips[i].start = moved(k.start)
+            now.clips[i].start = start
         }
         now.clips.removeAll { gone.contains($0.id) }
         // What isn't there any more to be shown through, or to show through others, leaves nothing to be seen that wasn't before.

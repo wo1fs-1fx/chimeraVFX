@@ -75,16 +75,16 @@ enum Read {
     /// Notes that say the same about several clips, as one: "c3 “beach” and c5 “walk” have another shape than the frame…".
     static func joined(_ notes: [String]) -> [String] {
         guard notes.count > 1, let one = try? NSRegularExpression(pattern: #"\b[ce]\d+\b( “[^”]*”)?( \(\d+×\d+\))?"#) else { return notes }
-        var groups: [(form: String, names: [String])] = []
+        var groups: [(form: String, names: [String], first: String)] = []
         for n in notes {
             let all = NSRange(n.startIndex..., in: n)
-            guard let r = one.firstMatch(in: n, range: all).flatMap({ Range($0.range, in: n) }) else { groups.append((n, [])); continue }
+            guard let r = one.firstMatch(in: n, range: all).flatMap({ Range($0.range, in: n) }) else { groups.append((n, [], n)); continue }
             // Also in the commands further on, where it is only the id.
             let name = String(n[r]), form = n.replacingOccurrences(of: name, with: "\u{1}").replacingOccurrences(of: "\\b\(name.prefix { $0 != " " })\\b", with: "\u{1}", options: .regularExpression)
-            if let i = groups.firstIndex(where: { $0.form == form }) { groups[i].names.append(name) } else { groups.append((form, [name])) }
+            if let i = groups.firstIndex(where: { $0.form == form }) { groups[i].names.append(name) } else { groups.append((form, [name], n)) }
         }
         return groups.map { g in
-            guard g.names.count > 1 else { return g.names.first.map { g.form.replacingOccurrences(of: "\u{1}", with: $0) } ?? g.form }
+            guard g.names.count > 1 else { return g.first }
             let who = g.names.count > 9 ? g.names.prefix(8).joined(separator: ", ") + " and \(g.names.count - 8) more" : list(g.names)
             // "is a text clip" → "are text clips"
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
@@ -111,7 +111,7 @@ enum Read {
         /// The clip's picture as it is shown, for places like "top right".
         var size: Vec2 = .zero
         /// Where the middle of what can be seen of it is, from the clip's own middle.
-        var off = 0.0
+        var off = Vec2.zero
         var rate = FrameRate(30)
         /// The clip's length.
         var length = 0.0
@@ -318,9 +318,9 @@ enum Read {
         func along(_ k: Double, _ frame: Double, _ size: Double, _ a: Double, _ b: Double) -> Double {
             let lo = -frame / 2 + a + size / 2, hi = frame / 2 - b - size / 2
             guard lo < hi else { return 0 }
-            return k == 50 ? 0 : (k < 50 ? lo : hi)
+            return ((k / 100 - 0.5) * frame).clamped(lo, hi)
         }
-        return Vec2((along(spot.x, s.frame.x, s.size.x, side, side) - s.off).rounded(), along(spot.y, s.frame.y, s.size.y, top, bottom).rounded())
+        return Vec2((along(spot.x, s.frame.x, s.size.x, side, side) - s.off.x).rounded(), (along(spot.y, s.frame.y, s.size.y, top, bottom) - s.off.y).rounded())
     }
 
     /// A color from its name, "#F80", "rgb(…)", [255, 136, 0] or {"r": …, "g": …, "b": …}.
