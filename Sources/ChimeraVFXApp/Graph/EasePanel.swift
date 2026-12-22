@@ -16,14 +16,14 @@ struct EasePanel: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if tall {
                         EasePad(state: state, shape: first, others: others).frame(height: 156)
-                        HStack(alignment: .top, spacing: 8) { Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves); Spacer(minLength: 0); SideButtons(state: state, off: moves.isEmpty && model.keys.isEmpty) }
+                        HStack(alignment: .top, spacing: 8) { Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves); Spacer(minLength: 0); EaseSides(state: state, off: moves.isEmpty && model.keys.isEmpty) }
                     } else {
                         HStack(alignment: .top, spacing: 8) {
                             EasePad(state: state, shape: first, others: others).frame(width: 108, height: 100)
-                            VStack(alignment: .leading, spacing: 8) { SideButtons(state: state, off: moves.isEmpty && model.keys.isEmpty); Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves) }
+                            VStack(alignment: .leading, spacing: 8) { EaseSides(state: state, off: moves.isEmpty && model.keys.isEmpty); Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves) }
                         }
                     }
-                    Shelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
+                    EaseShelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
                 }
                 .padding(10)
             }
@@ -67,7 +67,7 @@ struct EaseActions: View {
 }
 
 /// The kinds of keyframes, with their shortcuts.
-private struct SideButtons: View {
+private struct EaseSides: View {
     let state: CurveState
     let off: Bool
 
@@ -137,14 +137,14 @@ private struct SideButtons: View {
 }
 
 /// The ready-made eases and the person's own.
-private struct Shelf: View, Equatable {
+private struct EaseShelf: View, Equatable {
     let state: CurveState
     /// The ease the selected moves have now.
     let on: EaseShape?
     let off: Bool
     let saved: [SavedEase]
     @State private var renaming: Int?
-    static func == (a: Shelf, b: Shelf) -> Bool { a.on == b.on && a.off == b.off && a.saved == b.saved }
+    static func == (a: EaseShelf, b: EaseShelf) -> Bool { a.on == b.on && a.off == b.off && a.saved == b.saved }
 
     private let grid = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
 

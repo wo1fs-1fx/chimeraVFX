@@ -12,7 +12,7 @@ final class CurveGraph: NSView {
         let id: CurveID
         /// The dimensions it stands for: x, or x and y together.
         let dims: [Int]
-        var track: Track
+        var track: CurveTrack
         /// The clip's place in the composition. Keyframes count from its start.
         let start: Double, duration: Double
         let color: NSColor
@@ -25,7 +25,7 @@ final class CurveGraph: NSView {
         var dim: Int { dims[0] }
         func up(_ v: Double) -> Double { v * scale + shift }
         func down(_ g: Double) -> Double { (g - shift) / scale }
-        func with(_ t: Track) -> Line { var l = self; l.track = t; return l }
+        func with(_ t: CurveTrack) -> Line { var l = self; l.track = t; return l }
     }
 
     /// The bar with the times.
@@ -118,7 +118,7 @@ final class CurveGraph: NSView {
                 guard let t = state.track(r) else { continue }
                 var p = t.prop
                 for x in m where x.index + 1 < p.keys.count { p.setCurve(x.index, e, path: t.path) }
-                trial[r] = Track(p, t.spec, after: t)
+                trial[r] = CurveTrack(p, t.spec, after: t)
             }
         }
         space.left = model.timeline.left
@@ -393,11 +393,11 @@ final class CurveGraph: NSView {
     static var times: [Double] = []
 
     private func half(_ x: Double) -> Double { (x * 2).rounded() / 2 }
-    private var ticks: TimeTicks { TimeTicks(space.perSecond, model.comp.rate) }
+    private var ticks: CurveTicks { CurveTicks(space.perSecond, model.comp.rate) }
 
-    private var units: Units {
+    private var units: CurveUnits {
         let l = lines.last { $0.front } ?? lines.last
-        return Units(l?.track.spec, l?.track.nature ?? .numbers, speed: speed)
+        return CurveUnits(l?.track.spec, l?.track.nature ?? .numbers, speed: speed)
     }
 
     /// The round values of the scale: in the units of the property in front.
@@ -578,7 +578,7 @@ final class CurveGraph: NSView {
 
     /// The moves an ease would change, marked while the pointer is over it, and what they would look like with it.
     private var marked: [CurveState.Move] = []
-    private var trial: [PropRef: Track] = [:]
+    private var trial: [PropRef: CurveTrack] = [:]
 
     private func drawMarked() {
         for m in marked {

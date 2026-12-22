@@ -324,7 +324,7 @@ extension CurveGraph {
 
     // MARK: Words
 
-    func words(_ l: Line, _ v: Double) -> String { Units(l.track.spec, l.track.nature, speed: speed).text(v, step: tidy(l)) }
+    func words(_ l: Line, _ v: Double) -> String { CurveUnits(l.track.spec, l.track.nature, speed: speed).text(v, step: tidy(l)) }
     private func title(_ l: Line) -> String {
         let n = model.comp.clip(l.ref.clip)?.title(l.ref) ?? ""
         return l.name.isEmpty ? n : n + " " + l.name
@@ -335,7 +335,7 @@ extension CurveGraph {
     }
     private func ease(_ l: Line, _ i: Int, _ into: Bool) -> String {
         let e = l.track.prop.eases(i, into: into, path: l.track.path), x = e[min(l.dim, e.count - 1)]
-        let u = Units(l.track.spec, l.track.nature, speed: true)
+        let u = CurveUnits(l.track.spec, l.track.nature, speed: true)
         return "\(into ? "In" : "Out")  \(Calc.text(x.influence, digits: 1))%   \(u.text(x.speed, step: abs(x.speed) < 10 ? 0.1 : 1))"
     }
     /// The size of a step that is still visible: values are rounded to it while they are dragged.
@@ -555,7 +555,7 @@ extension CurveGraph {
             if joined, !f.contains(.option) { n.setEase(i, into: !into, dims: dims, speed: speed, path: path) }
             let id = self.model.compID
             self.model.drag("Change Ease", name) { p in p.edit(id) { c in if let k = c.index(l.ref.clip) { c.clips[k].store(l.ref, n) } } }
-            let u = Units(l.track.spec, l.track.nature, speed: true), x = keys[i].t + reach * dt * (into ? -1 : 1), y = self.speed ? speed : v0 + speed * reach * dt * (into ? -1 : 1)
+            let u = CurveUnits(l.track.spec, l.track.nature, speed: true), x = keys[i].t + reach * dt * (into ? -1 : 1), y = self.speed ? speed : v0 + speed * reach * dt * (into ? -1 : 1)
             self.note = Tag(text: ["\(Calc.text(reach * 100, digits: 1))%", u.text(speed, step: abs(speed) < 10 ? 0.1 : 1)], at: self.point(l, x, y))
         })
     }

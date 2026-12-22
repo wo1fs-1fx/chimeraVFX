@@ -77,7 +77,7 @@ final class CurveState {
         return s.first { r in model.keys.contains { $0.prop == r } } ?? s.first
     }
 
-    func track(_ r: PropRef) -> Track? { model.comp.clip(r.clip).map { cache.track(r, $0) } }
+    func track(_ r: PropRef) -> CurveTrack? { model.comp.clip(r.clip).map { cache.track(r, $0) } }
 
     func locked(_ r: PropRef) -> Bool { model.comp.clip(r.clip).map { $0.locked || model.comp.lane($0.lane).locked } ?? true }
 

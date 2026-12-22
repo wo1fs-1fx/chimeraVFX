@@ -7,7 +7,7 @@ import VFXCore
 struct CurveID: Hashable { var prop: PropRef; var dim: Int }
 
 /// The way from one keyframe to the next.
-struct Piece {
+struct CurvePiece {
     /// Value over time, for each dimension. nil where a bent path moves it: then `motion` has the way.
     let value: [SegmentCurve?]
     /// What the speed graph shows and handles change: along the path, or for each dimension.
@@ -24,11 +24,11 @@ struct Piece {
         motion = m.flatMap { $0.isStraight ? nil : $0 }
         let along = speed[0], bent = motion
         valueReach = value.enumerated().map { d, c in
-            if let c { return Piece.reach(c) }
+            if let c { return CurvePiece.reach(c) }
             let at = (0...32).compactMap { n in bent?.at(along.value(at: along.t0 + (along.t1 - along.t0) * Double(n) / 32)) }.map { d == 0 ? $0.x : $0.y }
             return (at.min() ?? 0)...(at.max() ?? 0)
         }
-        speedReach = speed.map(Piece.speeds)
+        speedReach = speed.map(CurvePiece.speeds)
     }
 
     /// How far a curve goes up and down between its keyframes, handles included as far as they stay close to it.
@@ -65,7 +65,7 @@ struct Piece {
 
 /// A property as the graph needs it.
 @MainActor
-final class Track {
+final class CurveTrack {
     /// Numbers have a scale. Outlines and tone curves only have a way to the next keyframe, 0 to 1. Choices and switches jump.
     enum Nature { case numbers, progress, switching }
 
@@ -77,9 +77,9 @@ final class Track {
     let dims: Int
     /// The lines in the value graph: each is one dimension, or several that are always the same (a scale with equal width and height).
     let strands: [[Int]]
-    private var pieces: [Piece?]
+    private var pieces: [CurvePiece?]
 
-    init(_ prop: Prop, _ spec: ParamSpec?, after old: Track?) {
+    init(_ prop: Prop, _ spec: ParamSpec?, after old: CurveTrack?) {
         self.prop = prop
         self.spec = spec
         let v = prop.keys.first?.v ?? prop.value
@@ -96,7 +96,7 @@ final class Track {
     }
 
     /// Takes over what a change left as it was: everything but the neighborhood of the keyframes that changed.
-    private func reuse(_ old: Track) {
+    private func reuse(_ old: CurveTrack) {
         let a = prop.keys, b = old.prop.keys
         var head = 0, tail = 0
         while head < min(a.count, b.count), a[head] == b[head] { head += 1 }
@@ -106,9 +106,9 @@ final class Track {
         for i in max(0, a.count - tail + 1)..<max(0, a.count - tail + 1, pieces.count) { pieces[i] = old.pieces[i - a.count + b.count] }
     }
 
-    func piece(_ i: Int) -> Piece {
+    func piece(_ i: Int) -> CurvePiece {
         if let p = pieces[i] { return p }
-        let p = Piece(prop, i, dims: dims, path: path)
+        let p = CurvePiece(prop, i, dims: dims, path: path)
         pieces[i] = p
         return p
     }
@@ -164,12 +164,12 @@ final class Track {
 /// Keeps the tracks of the properties that show.
 @MainActor
 final class TrackCache {
-    private var tracks: [PropRef: Track] = [:]
+    private var tracks: [PropRef: CurveTrack] = [:]
 
-    func track(_ r: PropRef, _ k: Clip) -> Track {
+    func track(_ r: PropRef, _ k: Clip) -> CurveTrack {
         let p = k.prop(r), old = tracks[r]
         if let old, old.prop == p { return old }
-        let t = Track(p, k.spec(r), after: old)
+        let t = CurveTrack(p, k.spec(r), after: old)
         tracks[r] = t
         return t
     }
@@ -194,13 +194,13 @@ struct GraphSpace: Equatable {
 }
 
 /// How the numbers of a property are written, and which ones are round.
-struct Units: Equatable {
+struct CurveUnits: Equatable {
     var unit = ""
     /// Colors count to 100 %, whatever they are stored as.
     var factor = 1.0
     var angle = false
 
-    init(_ spec: ParamSpec?, _ nature: Track.Nature = .numbers, speed: Bool) {
+    init(_ spec: ParamSpec?, _ nature: CurveTrack.Nature = .numbers, speed: Bool) {
         switch (spec?.kind, nature) {
         case (.color, _), (_, .progress): unit = "%"; factor = 100
         case (_, .switching): unit = ""
@@ -228,7 +228,7 @@ struct Units: Equatable {
 }
 
 /// The lines of the time axis.
-struct TimeTicks {
+struct CurveTicks {
     /// Seconds between lines with a time next to them, and between the finer ones.
     let major: Double, minor: Double
     let rate: FrameRate

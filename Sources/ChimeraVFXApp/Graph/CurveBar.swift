@@ -8,9 +8,9 @@ struct CurveBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            GraphPicker(state: state).padding(.horizontal, 8).frame(width: TimelineState.header)
+            CurveGraphPicker(state: state).padding(.horizontal, 8).frame(width: TimelineState.header)
             HStack(spacing: 10) {
-                if model.keys.isEmpty { Front(state: state) } else { KeyFields(state: state) }
+                if model.keys.isEmpty { CurveFront(state: state) } else { CurveKeyFields(state: state) }
                 Spacer(minLength: 8)
                 HStack(spacing: 2) {
                     Toggle("Normalize", state.normalized, "Draw every curve in a range of its own, so small movements show next to large ones") { state.normalized.toggle(); state.fitting = true }
@@ -57,7 +57,7 @@ struct CurveBar: View {
 }
 
 /// Value or speed, each with a sentence about what it shows.
-private struct GraphPicker: View {
+private struct CurveGraphPicker: View {
     let state: CurveState
     var body: some View {
         HStack(spacing: 2) {
@@ -80,13 +80,13 @@ private struct GraphPicker: View {
 }
 
 /// With nothing selected: what is in front, and for a position on a path the one thing worth knowing about it.
-private struct Front: View {
+private struct CurveFront: View {
     let state: CurveState
     var body: some View {
         if let r = state.front, let k = state.model.comp.clip(r.clip), let t = state.track(r) {
             HStack(spacing: 8) {
                 Text(k.title(r)).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-                if t.spec?.isPosition ?? false, t.isAnimated { PathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
+                if t.spec?.isPosition ?? false, t.isAnimated { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
                     Text("Drag keyframes and handles. Double-click a curve to add a keyframe.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 }
             }
@@ -95,7 +95,7 @@ private struct Front: View {
 }
 
 /// A position moves along a path with one speed for x and y; separated, each has its own.
-private struct PathNote: View {
+private struct CurvePathNote: View {
     let state: CurveState
     let prop: PropRef
     let split: Bool
@@ -118,13 +118,13 @@ private struct PathNote: View {
 }
 
 /// The numbers of the selected keyframes: time, value, and speed and influence on both sides. They change all of them at once.
-private struct KeyFields: View {
+private struct CurveKeyFields: View {
     let state: CurveState
     private var model: AppModel { state.model }
 
     /// What the fields show: the first of the selected keyframes, and what the others don't share.
     private struct Facts {
-        var ref: PropRef, track: Track
+        var ref: PropRef, track: CurveTrack
         var time = 0.0, times = false
         var values: [Double] = [], mixed: [Bool] = []
         var into: Ease?, out: Ease?
@@ -165,14 +165,14 @@ private struct KeyFields: View {
                 }
                 if !f.several, f.track.nature == .numbers {
                     HStack(spacing: 4) {
-                        let names = CurveColor.names(f.values.count), u = Units(f.track.spec, speed: false)
+                        let names = CurveColor.names(f.values.count), u = CurveUnits(f.track.spec, speed: false)
                         ForEach(f.values.indices, id: \.self) { d in
                             NumberField(f.values[d] * u.factor, step: u.factor == 1 ? nil : 0.5, unit: u.unit, digits: 1, width: names[d].isEmpty ? 72 : 76, mark: names[d], mixed: f.mixed[d]) { v, done in set(f, d, v / u.factor, done) }
                         }
                     }
                 }
                 if !f.several { side("In", f, true); side("Out", f, false) }
-                if f.track.spec?.isPosition ?? false, !f.several { PathNote(state: state, prop: f.ref, split: f.track.prop.split, short: true) }
+                if f.track.spec?.isPosition ?? false, !f.several { CurvePathNote(state: state, prop: f.ref, split: f.track.prop.split, short: true) }
             }
             .disabled(state.locked(f.ref))
         }
@@ -184,7 +184,7 @@ private struct KeyFields: View {
 
     @ViewBuilder private func side(_ name: String, _ f: Facts, _ into: Bool) -> some View {
         if let e = into ? f.into : f.out {
-            let mixed = into ? f.intoMixed : f.outMixed, u = Units(f.track.spec, f.track.nature, speed: true)
+            let mixed = into ? f.intoMixed : f.outMixed, u = CurveUnits(f.track.spec, f.track.nature, speed: true)
             field(name) {
                 HStack(spacing: 4) {
                     NumberField(e.influence, range: 0.1...100, step: 0.5, unit: "%", digits: 1, width: 56, mixed: mixed.influence) { v, done in ease(f, into, influence: v, done) }
