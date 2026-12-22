@@ -62,14 +62,28 @@ public extension Prop {
     }
 
     /// The curve of one dimension as a value graph shows it. On a straight path it follows from the distance travelled; on a bent one no
-    /// single curve draws it (nil), and `keyed` gives its points.
+    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves run from 0 to 1, on their way to the next
+    /// keyframe; choices and switches jump there.
     func component(_ i: Int, _ d: Int, path: Bool) -> SegmentCurve? {
-        let c = curve(i, d, path: path)
+        let c = curve(i, d, path: path), a = keys[i].v
+        if !path, a.components == nil, !a.blends {
+            return SegmentCurve(t0: c.t0, t1: c.t1, v0: a.number, v1: keys[i + 1].v.number, h0: c.h0, h1: c.h1, function: nil, hold: true)
+        }
         guard path else { return c }
         let p = MotionPath(keys[i], keys[i + 1])
         guard p.isStraight else { return nil }
-        let a = d == 0 ? p.a.x : p.a.y, b = d == 0 ? p.d.x : p.d.y, k = p.length > 1e-9 ? (b - a) / p.length : 0
-        return SegmentCurve(t0: c.t0, t1: c.t1, v0: a, v1: b, h0: (c.h0.t, a + c.h0.v * k), h1: (c.h1.t, a + c.h1.v * k), function: c.function, hold: c.hold)
+        let from = d == 0 ? p.a.x : p.a.y, to = d == 0 ? p.d.x : p.d.y, k = p.length > 1e-9 ? (to - from) / p.length : 0
+        return SegmentCurve(t0: c.t0, t1: c.t1, v0: from, v1: to, h0: (c.h0.t, from + c.h0.v * k), h1: (c.h1.t, from + c.h1.v * k), function: c.function, hold: c.hold)
+    }
+}
+
+public extension Value {
+    /// True for what changes gradually between two keyframes. Text, choices and switches jump at the second one.
+    var blends: Bool {
+        switch self {
+        case .number, .point, .color, .curve, .outline: return true
+        case .bool, .text: return false
+        }
     }
 }
 

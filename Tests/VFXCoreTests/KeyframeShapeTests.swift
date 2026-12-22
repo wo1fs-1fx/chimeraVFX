@@ -171,6 +171,17 @@ private func gap(_ a: Prop, _ b: Prop, path: Bool = false, from: Double = 0, to:
             }
         } }
         #expect(bent.component(0, 0, path: true) == nil)
+        // An outline that passes smoothly through a keyframe moves as its graph shows it, too.
+        func box(_ s: Double) -> Value { .outline(Outline([PathPoint(Vec2(s, 0))])) }
+        var o = Prop(box(0), keys: [Keyframe(0, box(0)), Keyframe(1, box(100)), Keyframe(2, box(300))])
+        for i in 0..<3 { o.setSide(i, into: .auto, out: .auto) }
+        for t in [0.2, 0.5, 0.9] {
+            #expect(abs(o.keyed(at: t, path: false).outline.points[0].p.x - (o.component(0, 0, path: false)?.value(at: t) ?? 0) * 100) < 1e-6)
+        }
+        #expect(o.speed(at: 1, path: false)[0] > 0.9)
+        // What only switches is a step.
+        let s = Prop(false, keys: [Keyframe(0, false), Keyframe(1, true)])
+        #expect(s.component(0, 0, path: false)?.value(at: 0.9) == 0 && s.component(0, 0, path: false)?.value(at: 1) == 1)
     }
 
     @Test func separating() {
