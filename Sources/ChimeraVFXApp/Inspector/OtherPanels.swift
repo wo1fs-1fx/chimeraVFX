@@ -114,12 +114,16 @@ struct TransitionPanel: View {
         }
     }
 
+    /// All transitions, filed as in the library.
     private func types(_ t: VFXCore.Transition) -> [Menus.Item] {
-        EffectRegistry.shared.all.filter { $0.kind == .transition }.sorted { $0.name < $1.name }.map { d in
-            var i = Menus.Item.act(d.name, on: d.id == t.type) { edit("\(d.name) Transition") { $0.type = d.id; $0.params = [:] } }
-            i.over = { tryOut { $0.type = d.id; $0.params = [:] } }
-            return i
-        }
+        Catalog.shelves(.transitions).map { shelf in
+            let list = shelf.cards.compactMap(\.item.def)
+            return .more(shelf.title, on: list.contains { $0.id == t.type }, image: Menus.symbol(shelf.symbol), list.map { d in
+                var i = Menus.Item.act(d.name, on: d.id == t.type) { edit("\(d.name) Transition") { $0.type = d.id; $0.params = [:] } }
+                i.over = { tryOut { $0.type = d.id; $0.params = [:] } }
+                return i
+            })
+        } + [.line, .act("Show All in the Library") { desk.model.panels.library = .transitions; desk.model.panels.showLibrary = true }]
     }
     private func presets(_ t: VFXCore.Transition, _ d: EffectDef) -> [Menus.Item] {
         let now = t.params.mapValues(\.value)
@@ -153,9 +157,9 @@ struct MarkerPanel: View {
     var body: some View {
         let m = desk.model, c = m.comp
         if let k = c.markers.first(where: { $0.id == id }) {
-            let list = c.markers, at = list.firstIndex { $0.id == id } ?? 0
+            let list = c.markers, at = list.firstIndex { $0.id == id } ?? 0, usual = RulerView.color(Marker(id: "", t: 0, kind: k.kind)), now = RulerView.color(k)
             VStack(alignment: .leading, spacing: 0) {
-                Top(symbol: k.kind.symbol, tint: Theme.color(named: k.color) ?? Theme.accent, below: "\(k.kind.name) \(at + 1) of \(list.count)") {
+                Top(symbol: k.kind.symbol, tint: now, below: "\(k.kind.name) \(at + 1) of \(list.count)") {
                     NameField(k.name, prompt: "Name this marker") { n in m.editMarker(id, "Rename Marker") { $0.name = n } }
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -168,11 +172,12 @@ struct MarkerPanel: View {
                     Row("Color", columns) {
                         HStack(spacing: 5) {
                             Spacer(minLength: 0)
-                            ForEach([String?.none] + Palette.names.map { $0 }, id: \.self) { n in
+                            ForEach([String?.none] + Palette.names.filter { Theme.color(named: $0) != usual }, id: \.self) { n in
+                                let color = Theme.color(named: n) ?? usual
                                 Button { m.editMarker(id, "Marker Color") { $0.color = n } } label: {
-                                    Circle().fill((Theme.color(named: n) ?? Theme.text3).ui).frame(width: 12, height: 12).padding(2).overlay(Circle().strokeBorder(Theme.text.ui, lineWidth: k.color == n ? 1.4 : 0)).contentShape(Rectangle())
+                                    Circle().fill(color.ui).frame(width: 12, height: 12).padding(2.5).overlay(Circle().strokeBorder(Theme.text.ui, lineWidth: color == now ? 1.5 : 0)).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The theme’s")
+                                .buttonStyle(.plain).help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The usual color")
                             }
                         }
                     }
