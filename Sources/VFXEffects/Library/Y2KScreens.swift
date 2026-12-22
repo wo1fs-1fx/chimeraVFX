@@ -104,7 +104,7 @@ extension Y2KEffects {
           float4 s = fx.src(); float radius = p.size * 0.5 * min(fx.size.x, fx.size.y); float2 v = (fx.pos - p.center * fx.size) / radius; float r = length(v); float2 out_ = v / max(r, 1e-4), along = float2(-out_.y, out_.x);
           float3 light = 0.0; float2 place = v * 60.0; float3 eye = normalize(float3(-place, 420.0));
           for (int i = 0; i < p.lights; i++) {
-            float k = float(i), a = fx.time * p.speed * (1.0 + 0.23 * k) + k * 2.15 + 0.6 + 0.25 * sin(fx.time * 0.7 + k); float3 lamp = float3(cos(a), sin(a), 0.0) * (170.0 + 60.0 * k) + float3(0.0, 0.0, 260.0 + 70.0 * k);
+            float k = float(i), a = fx.time * p.speed * (1.0 + 0.23 * k) + k * 2.15 + 0.6 + 0.25 * sin(fx.time * 0.7 + k); float3 lamp = float3(cos(a), sin(a), 0.0) * (78.0 + 34.0 * k) + float3(0.0, 0.0, 290.0 + 60.0 * k);
             float3 h = normalize(lamp - float3(place, 0.0)) + eye;
             // Tracks run around the disc, 1.6 micrometers apart: colors split across them, and light is seen only where it does not lean along them.
             float across = abs(dot(h.xy, out_)) * 1600.0, lean = dot(h.xy, along), w = 0.02 + 0.42 * p.width * p.width; float3 c = 0.0;

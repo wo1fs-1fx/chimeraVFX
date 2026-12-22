@@ -23,7 +23,7 @@ extension Y2KEffects {
             EffectPreset("Dim Bedroom", ["flash": 0, "harsh": 25, "cast": "yellow", "tint": 80, "noise": 100, "sharp": 40, "date": ""]),
         ],
         passes: [.run("exposed", scale: 0.5), .blur(scale: 0.5) { _ in 2.6 }, .run("streaks", scale: 0.25, input: 0), .blur(scale: 0.25, input: 0) { _ in 26 }, .run("photo")],
-        assets: [.lines { p, _ in [pixelText([p.text("date")], columns: 20, right: [0])] }], animated: true,
+        assets: [.glyphs { p in pixelText(p.text("date")) }], animated: true,
         shader: ink + """
         // The picture under the camera's own light, with its contrast and its wrong white.
         static float3 shot(FX fx, P p, float2 uv) {
@@ -53,11 +53,10 @@ extension Y2KEffects {
           float3 blot = float3(vnoise(float3(g / 5.5, k * 7.3)), vnoise(float3(g / 6.5 + 40.0, k * 7.3)), vnoise(float3(g / 5.0 + 80.0, k * 7.3))) - 0.5, fine = hash33(float3(floor(fx.pos / max(1.0, 1.8 * fx.px)), k)) - 0.5;
           v += (blot * float3(0.34, 0.20, 0.42) + fine * 0.13) * dark * p.noise;
           v = clamp(v, 0.0, 1.0);
-          // The date, with the glow of light that burnt it in.
-          float size = 5.2 * fx.px; float2 q = (fx.pos - fx.size + float2(78.0, 70.0) * fx.px) / size + float2(119.0, 7.0); float near_ = 0.0, wide = 0.0;
-          if (q.x > -3.0 && q.y > -3.0 && q.y < 10.0) for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-            float2 n = floor(q) + float2(x, y); if (n.x < 0.0 || n.x > 119.0 || n.y < 0.0 || n.y > 7.0) continue;
-            float2 d = n + 0.5 - q; float w = ink(fx, 0, n) * exp(-dot(d, d) * 2.4); near_ += w; wide += ink(fx, 0, n) * exp(-dot(d, d) * 0.5);
+          // The date, with the glow of light that burnt it in. Titles and cutouts have no corner to print it on.
+          float size = 5.2 * fx.px, full = letters(fx, 0) * 6.0 - 1.0; float2 q = (fx.pos - fx.size + float2(78.0, 70.0) * fx.px) / size + float2(full, 7.0); float near_ = 0.0, wide = 0.0;
+          if (q.x > -3.0 && q.y > -3.0 && q.y < 10.0 && fx.src(1.0 - 3.0 / fx.size).a > 0.5) for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+            float2 n = floor(q) + float2(x, y); float2 d = n + 0.5 - q; float w = ink(fx, 0, n) * exp(-dot(d, d) * 2.4); near_ += w; wide += ink(fx, 0, n) * exp(-dot(d, d) * 0.5);
           }
           v = mix(v, float3(1.0, 0.50, 0.10), clamp(wide * 0.14, 0.0, 0.5)); v = mix(v, mix(float3(1.0, 0.46, 0.06), float3(1.0, 0.80, 0.38), smoothstep(0.8, 1.5, near_)), smoothstep(0.35, 0.8, near_));
           return premul(clamp(v, 0.0, 1.0), a);
@@ -98,11 +97,7 @@ extension Y2KEffects {
             EffectPreset("Better Model", ["lines": 240, "blocks": 25, "noise": 25, "fps": 15, "washed": 45]),
         ],
         passes: GlitchEffects.coderSteps + [.run("show")],
-        assets: [.lines { p, t in
-            guard p.bool("display") else { return [] }
-            let s = Int(t), clock = "\(s / 60 % 100 < 10 ? "0" : "")\(s / 60 % 100):\(s % 60 < 10 ? "0" : "")\(s % 60)"
-            return [pixelText(["REC " + clock, "Options", "Back"], columns: 9, right: [2])]
-        }],
+        assets: [.glyphs { p in pixelText(p.bool("display") ? "0123456789: REC" : "") }, .glyphs { p in pixelText(p.bool("display") ? "OptionsBack" : "") }],
         memory: .frames { p, _, time in held(p["fps"], time) }, animated: true,
         shader: small + ink + """
         static float pixelOf(FX fx, P p) { return smallPixel(fx, p.lines); }
@@ -127,8 +122,8 @@ extension Y2KEffects {
           float frame = box(float2(r, q.y), float2(4.0, 3.0), float2(16.0, 8.0)) - box(float2(r, q.y), float2(5.0, 4.0), float2(14.0, 6.0)); on = max(on, max(frame, box(float2(r, q.y), float2(20.0, 5.0), float2(2.0, 4.0))));
           for (int i = 0; i < 2; i++) on = max(on, box(float2(r, q.y), float2(6.0 + 4.0 * float(i), 5.0), float2(3.0, 4.0)));
           float3 ink_ = float3(0.93, 0.97, 1.0); float mid = floor(n.x * 0.5) - 27.0, text = 0.0, rec = 0.0;
-          if (q.y > 3.0 && q.y < 11.0 && q.x > mid && q.x < mid + 54.0) { float2 t = float2(q.x - mid, q.y - 3.0); text = ink(fx, 0, t); rec = t.x < 18.0 ? 1.0 : 0.0; }
-          if (low > 2.0 && low < 11.0) { float row = 10.0 - low; if (q.x > 4.0 && q.x < 58.0) text = max(text, ink(fx, 0, float2(q.x - 4.0, 8.0 + row))); if (r > 4.0 && r < 58.0) text = max(text, ink(fx, 0, float2(57.0 - r, 16.0 + row))); }
+          if (q.y > 3.0 && q.y < 11.0 && q.x > mid && q.x < mid + 54.0) { int n = int(fx.time), i = int(q.x - mid) / 6; int row[9] = {12, 13, 14, 11, n / 600 % 10, n / 60 % 10, 10, n / 10 % 6, n % 10}; text = ink(fx, 0, float2(q.x - mid + float(row[i] - i) * 6.0, q.y - 3.0)); rec = i < 3 ? 1.0 : 0.0; }
+          if (low > 2.0 && low < 11.0) { float row = 10.0 - low; if (q.x > 4.0 && q.x < 46.0) text = max(text, ink(fx, 1, float2(q.x - 4.0, row))); if (r > 4.0 && r < 28.0) text = max(text, ink(fx, 1, float2(69.0 - r, row))); }
           if (rec > 0.5 && fract(fx.time) > 0.6) text *= 0.35;
           c.rgb = mix(c.rgb, float3(0.05, 0.09, 0.20) * c.a, dim * 0.62); c.rgb = mix(c.rgb, (rec > 0.5 ? float3(1.0, 0.32, 0.30) : ink_) * c.a, max(on, text));
           return c;
@@ -232,7 +227,7 @@ extension Y2KEffects {
           float2 block = floor(fx.map(uv) * fx.size / fx.padS / pixelOf(fx, p) / 16.0);
           float4 s = hash13(float3(block, clock_(fx, p))) < p.sticky * 0.7 ? fx.echo(1, uv) : fx.echo(0, uv); float3 c = plain(s); float l = luma(c);
           // Video levels shown as computer levels: grayish blacks, dull whites.
-          c = mix(float3(l), c, 0.9) * 0.86 + 0.062; return premul(c, s.a);
+          c = mix(float3(l), c, 0.95) * 0.89 + 0.055; return premul(c, s.a);
         }
         static float4 coarse(FX fx, P p, int2 block, int2 freq) {
           // Right after a stop everything is coarser, then the picture recovers.
@@ -242,7 +237,7 @@ extension Y2KEffects {
         float4 show(FX fx, P p) {
           float4 c = decoded(fx, p, 4, fx.uv, p.smooth); float s = stopped(fx, p);
           if (s < 0.0) return c;
-          float2 q = fx.pos / fx.px - fx.size / fx.px * float2(0.5, 0.5); c.rgb *= 0.6;
+          float2 q = fx.pos / fx.px - fx.size / fx.px * float2(0.5, 0.5); c.rgb *= 0.9;
           // Twelve spokes, the brightest one step further twelve times a second.
           float turn_ = atan2(q.x, -q.y) / TAU * 12.0, spoke = floor(turn_ + 0.5), age = fmod(floor(s * 12.0) - spoke + 24.0, 12.0) / 12.0; float2 d = turn(q, -spoke / 12.0 * TAU);
           float on = edge((sdSegment(d, float2(0.0, -38.0), float2(0.0, -66.0)) - 7.0) * fx.px) * mix(1.0, 0.22, pow(age, 0.6)), words = fx.aux(0, fx.uv).a, soft = exp(-max(length(q) - 66.0, 0.0) / 70.0) * 0.3;

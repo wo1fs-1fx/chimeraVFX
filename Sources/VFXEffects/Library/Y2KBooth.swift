@@ -23,7 +23,7 @@ extension Y2KEffects {
             EffectPreset("Only the Light", ["width": 0, "stickers": 0, "doodles": 0, "caption": "", "soft": 75, "bright": 65]),
         ],
         passes: [.blur(scale: 0.5) { _ in 6 }, .blur(scale: 0.25, input: -1) { _ in 30 }, .run("booth")],
-        assets: [.lines { p, _ in [.init(p.text("caption"), at: Vec2(50, 84), anchor: Vec2(0.5, 0.5), size: 84, font: "Chalkboard SE", weight: 700)] }], animated: true,
+        assets: [.lines { p, _ in [.init(p.text("caption"), at: Vec2(50, 84), anchor: Vec2(0.5, 0.5), size: 74, font: "Chalkboard SE", weight: 700)] }], animated: true,
         shader: charms + """
         // A sticker: white paper edge, bright fill with a light side and a shine, a soft shadow below.
         static float4 sticker(float4 under, float px, float2 q, int kind, float size, float angle, float3 a, float3 b) {
