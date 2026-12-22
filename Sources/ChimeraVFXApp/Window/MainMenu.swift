@@ -216,7 +216,8 @@ enum MainMenu {
             sub("Generator", EffectRegistry.shared.all.filter { $0.kind == .generator }.sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: open) { m.use(.generator(d.id, preset: nil)) } }),
             line,
             ActionItem("Crossfade", "t", if: clips) { m.use(.transition("crossfade", preset: nil)) },
-            sub("Transition", EffectRegistry.shared.all.filter { $0.kind == .transition }.sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: clips) { m.use(.transition(d.id, preset: nil)) } }),
+            // On the shelves of the library: in one list they'd be longer than the screen is high.
+            sub("Transition", Catalog.shelves(.transitions).map { s in sub(s.title, s.cards.map { c in ActionItem(c.name, if: clips) { m.use(c.item) } }) }),
         ])
         menu("Effects", EffectCategory.allCases.filter { $0 != .transition && $0 != .generate }.compactMap { c in
             let list = EffectRegistry.shared.all.filter { $0.category == c }.sorted { $0.name < $1.name }
