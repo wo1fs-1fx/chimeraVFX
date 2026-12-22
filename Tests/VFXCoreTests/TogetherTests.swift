@@ -436,6 +436,27 @@ import Testing
         #expect(starts(p)["music"] == 0 && starts(p)["next"] == 8 && lanes(p)["music"] == -1 && lanes(p)["next"] == -2 && Invariants.faults(p) == [])
     }
 
+    /// What was put over somebody who talks stays in one piece when a pause is cut out. Its sound stays in step with it, also when that is heard
+    /// before it or ends after it, and so does what gives it its shape.
+    @Test(arguments: [(1.0, 1.5), (2.0, 3.0), (3.5, 5.0), (5.0, 6.0), (0.0, 0.5), (9.0, 11.0), (6.5, 7.5)]) func picturesStayInOnePiece(_ from: Double, _ to: Double) throws {
+        func near(_ x: Double, _ y: Double) -> Bool { abs(x - y) < 1e-6 }
+        for (start, end) in [(1.0, 10.0), (0.5, 9), (5, 11), (7, 8)] {
+            var p = project()
+            p.comps[0].clips.removeLast()
+            var v = Clip(id: "v", kind: .video, lane: 1, start: 4, duration: 6), a = Clip(id: "a", kind: .audio, lane: -1, start: start, duration: end - start)
+            v.media = "m1"; v.sourceIn = 5; v.link = "l1"; v.matte = Matte(clip: "t"); a.media = "m1"; a.sourceIn = 1 + start; a.link = "l1"
+            p.comps[0].clips += [v, a, Clip(id: "t", kind: .text, lane: 2, start: 3, duration: 8)]
+            // (Only what lies in the range is named.)
+            let whole = Set([v, a, p.comps[0].clips.last!].filter { $0.start < to && $0.end > from }.map(\.id))
+            Timeline.cutOut(from, to, whole: whole, comp: "main", in: &p)
+            let c = p.comps[0], w = try #require(c.clip("v")), b = try #require(c.clip("a")), t = try #require(c.clip("t"))
+            #expect(c.clips.filter { $0.lane != 0 }.count == 3 && w.sourceIn == 5 && near(w.start, from < 4 ? max(from, 4 - to + from) : 4) && near(w.end, 10 - max(0, min(10, to) - from)) && Invariants.faults(p) == [], "\(from) \(start)")
+            // Only at the start of the timeline, and where the picture ends earlier, some of it is lost.
+            #expect(near(Invariants.step(b, w), 0) && near(b.start, max(0, start + w.start - 4)) && near(b.end, end < 10 ? min(end + w.start - 4, w.end) : w.end + end - 10 - (to == 11 && end == 11 ? 1 : 0)), "\(from) \(start): \(b.start)–\(b.end) from \(b.sourceIn)")
+            #expect(near(t.start, w.start - 1), "\(from) \(start): \(t.start)")
+        }
+    }
+
     /// Sound is taken off a video once. After that it is off.
     @Test func soundComesOffOnce() {
         var p = detached()

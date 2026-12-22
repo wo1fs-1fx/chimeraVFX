@@ -306,9 +306,7 @@ extension LibraryState {
 
     /// A clip at the playhead without the look it has, so a new one starts from the footage. nil when it is gone or has no picture.
     private func footage(_ id: ID, _ comp: ID, _ project: ID) async throws -> CGImage? {
-        guard let p = model.project, p.id == project, let c = p.comp(comp), var k = c.clip(id) else { return nil }
-        k.effects.removeAll { $0.type == ChimeraFX.effect }
-        guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
+        guard let p = model.project, p.id == project, let c = p.comp(comp), let k = c.clip(id), let shot = OwnShot(k.ungraded, in: p, comp: c, at: model.player.time) else { return nil }
         let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
         return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
     }

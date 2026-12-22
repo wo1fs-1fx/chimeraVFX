@@ -27,8 +27,7 @@ public struct Captions: Sendable, Hashable, Codable {
     // MARK: Reading
 
     public init(contentsOf url: URL) throws {
-        guard let d = try? Data(contentsOf: url) else { throw CommandError("Can't read \(url.path). Is it there, and may chimeraVFX open it?") }
-        try self.init(Captions.text(d), name: url.lastPathComponent)
+        try self.init(Captions.text(Places.read(url, most: 10_000_000)), name: url.lastPathComponent)
     }
 
     /// Old subtitle files come in all kinds of encodings.
