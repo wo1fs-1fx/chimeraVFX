@@ -6,6 +6,19 @@ import Foundation
 enum CommandWords {
     static func of(_ titles: [String]) -> String { titles.compactMap { all[$0] }.joined(separator: " ") }
 
+    /// What people look for and this app doesn't do, with the way around it. Other things are found by the same words, and lead astray.
+    static func missing(_ query: String) -> String? {
+        let q = query.lowercased().replacingOccurrences(of: "-", with: " ")
+        func has(_ words: String...) -> Bool { words.contains { q.contains($0) } }
+        if has("voice over", "voiceover", "narrat", "microphone", "dictaphone", "record my", "record a", "record voice", "record sound") {
+            return "A voice can't be recorded here. Record it with your phone or another app, then drop the file on the timeline."
+        }
+        if has("stabili", "steady", "anti shake", "remove shak", "shake reduction", "deshake", "gyro") {
+            return "A shaky video can't be made steady here. Played slower it looks calmer."
+        }
+        return nil
+    }
+
     static let all: [String: String] = Dictionary(list.split(separator: "\n").map { l in
         let p = l.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
         return (p[0], p[1])

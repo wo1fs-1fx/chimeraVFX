@@ -94,6 +94,26 @@ import VFXCore
         let b = try Bench.trip()
         b.ok(["op": "add_text", "text": "Rome", "position": "lower third"])
         #expect(try b.comp.clips[0].prop("position").value.point == Vec2(0, 120))
+        b.ok(["op": "add_text", "text": "Up", "position": ["x": "center", "y": "top"]])
+        b.ok(["op": "add_text", "text": "Side", "position": ["x": "center", "y": -40]])
+        let up = try b.comp.clips.first { $0.says == "Up" }?.prop("position").value.point
+        #expect(try up?.x == 0 && (up?.y ?? 0) < -100 && b.comp.clips.first { $0.says == "Side" }?.prop("position").value.point == Vec2(0, -40))
+    }
+
+    /// Calls over HTTP come in many wrappings.
+    @Test func wrappings() throws {
+        let args: JSON = ["project": "trip", "text": "Hi"]
+        for c: JSON in [["op": "add_text", "project": "trip", "text": "Hi"], ["method": "add_text", "params": args], ["function": "add_text", "arguments": args], ["type": "add_text", "project": "trip", "text": "Hi"], ["add_text": args],
+                        ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": "add_text", "arguments": args]], "add_text {\"project\": \"trip\", \"text\": \"Hi\"}"] {
+            let b = try Bench.trip()
+            b.ok(c)
+            #expect(try b.comp.clips.map(\.says) == ["Hi"], "\(c.string())")
+        }
+        let (op, list, _) = try CommandEngine.understand(["project": "trip", "operations": [["type": "add_text", "text": "Hi"]]])
+        #expect(op.name == "batch" && list["ops"]?.array?.count == 1 && list["project"] == "trip")
+        // Music that stops with the picture, as others say it.
+        let b = try Bench.colors()
+        #expect(try b.clip(b.ok(["op": "add_audio", "file": .string(Material.song.path), "trim_to_video": true]).clip).end == 10)
     }
 
     // MARK: What jobs in different styles showed

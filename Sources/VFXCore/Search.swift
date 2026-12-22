@@ -8,7 +8,8 @@ public struct SearchWords: Sendable {
     let parts: [(word: String, stem: String?)]
 
     public init(_ query: String) {
-        let words = SearchWords.telling(SearchWords.plain(query)), long = words.filter { $0.count > 1 || $0.first!.isNumber }
+        // (Nobody types more than that into a search. A page that was pasted would keep it busy.)
+        let words = SearchWords.telling(SearchWords.plain(String(query.prefix(200)))), long = words.filter { $0.count > 1 || $0.first!.isNumber }
         // (The x of "x-ray" is in many words.)
         parts = (long.isEmpty ? words : long).map { ($0, SearchWords.other($0)) }
         whole = SearchWords.whole(words.map(SearchWords.american))

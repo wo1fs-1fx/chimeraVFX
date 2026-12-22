@@ -9,6 +9,19 @@ import VFXRender
 @Lane1 struct WrongTurnTests {
     // MARK: Names of another kind
 
+    /// Names as long as a book come back short, and nobody looks long for what they could have meant.
+    @Test func endlessNamesAreCut() throws {
+        let b = try Bench.colors(), long = String(repeating: "abcdefghij ", count: 50_000), from = Date()
+        #expect(b.no(["op": .string(long)]).message.utf8.count < 2000)
+        #expect(b.no(["op": "set", "clip": .string(long), "opacity": 5]).message.utf8.count < 2000)
+        for (op, name) in [("add_effect", "effect"), ("apply_look", "look"), ("apply_motion", "motion"), ("add_title", "title"), ("add_transition", "transition"), ("set", "font")] {
+            #expect(b.no(["op": .string(op), "clip": "c1", name: .string(long)]).message.utf8.count < 5000)
+        }
+        b.ok(["op": "set", "clip": "c1", "name": .string(long)])
+        #expect(b.ok(["op": "read_project"]).message.utf8.count < 6000)
+        #expect(Date().timeIntervalSince(from) < 60)
+    }
+
     @Test func whatHasTheNameIsUsed() throws {
         let b = try Bench.colors()
         // A generator instead of an effect: over the clip, as long as it.
@@ -30,6 +43,34 @@ import VFXRender
         let n = try b.project.log.count
         b.ok(["op": "add_effect", "clip": "c5", "effect": "slow push in"])
         #expect(try b.project.log.count == n + 1)
+    }
+
+    /// What went with a range and what comes after the cut, by its ids: the next command needs them.
+    @Test func rangesTellWhatTheyTook() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "delete_range", "from": 3, "to": 7]).message.hasPrefix("Took out 0:03.00–0:07.00 (4 s). c3 “Solid” was all in there, so it is gone. After the cut: c4 “Solid” 0:03.00–0:04.00, c5 “Solid” 0:04.00–0:06.00."))
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_range", "from": 2.5, "to": 3]).message.contains("(new) 0:02.50–0:03.50, c3 “Solid” 0:03.50–0:05.50"))
+        b.ok(["op": "undo"])
+        // A video that is too long: all of its clips can stay.
+        let r = b.ok(["op": "delete_range", "from": 5, "to": "end"])
+        #expect(r.warnings.contains { $0.contains("take this back with undo, then: trim {\"clip\": \"c1, c2, c3, c4, c5\", \"duration\": 1}") }, "\(r.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "trim", "clip": "c1, c2, c3, c4, c5", "duration": 1])
+        #expect(try b.comp.duration == 5 && b.row() == "c1 0-1, c2 1-2, c3 2-3, c4 3-4, c5 4-5")
+        b.no(["op": "delete_range", "from": 3, "to": 1], "delete_range {\"from\": 1, \"to\": 3}")
+        b.no(["op": "trim", "in": "0:04", "out": "0:02"], "delete_range {\"from\": \"0:02\", \"to\": \"0:04\"}")
+    }
+
+    @Test func numbersThatAreNoIds() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "delete_clips", "clip": "c2"])
+        b.no(["op": "add_text", "text": "Hey", "at": "end of c2"], "There is no clip “c2”.", "Clip 2 of the main lane is c3 “Solid”.")
+    }
+
+    @Test func theSameWordsAgain() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "add_text", "text": "hello", "at": 5])
+        #expect(r.warnings.contains { $0.contains("c6 “Hello” said the same already, at 0:00.00–0:02.00") }, "\(r.all)")
+        #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 8]).warnings.contains { $0.contains("said the same") })
     }
 
     @Test func settingsAreTold() throws {

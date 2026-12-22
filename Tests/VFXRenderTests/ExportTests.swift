@@ -426,8 +426,8 @@ import Testing
         #expect(abs(r.bytes - 288_000) < 5000)
     }
 
-    /// Players start before the whole file is there, and nothing about the maker is in it.
-    @Test func theIndexIsInFrontAndOnlyTheTitleIsInside() async throws {
+    /// Players start before the whole file is there, and nothing about the maker or the project is in it: files travel further than people think.
+    @Test func theIndexIsInFrontAndNothingElseIsInside() async throws {
         let p = project([solid("a", "#B48EF7", duration: 1)], sound: true)
         for (f, ending) in [(ExportSettings.Format.h264, "mp4"), (.hevc, "mov"), (.m4a, "m4a")] {
             let url = try export(p, "i.\(ending)", settings(f), sound: Tone { sinf(Float($0 * 2764)) / 2 }).url, d = try Data(contentsOf: url)
@@ -435,7 +435,8 @@ import Testing
             #expect(index.lowerBound < media.lowerBound && index.lowerBound < 100)
             let m = try await read(url)
             // (Sound files also say how much silence their coder added.)
-            #expect(m.title.filter { !$0.hasPrefix(" 00000000 ") } == ["Harbor Nights"], "\(m.title)")
+            #expect(m.title.allSatisfy { $0.hasPrefix(" 00000000 ") }, "\(m.title)")
+            #expect(d.range(of: Data("Harbor".utf8)) == nil && d.range(of: Data(NSUserName().utf8)) == nil && d.range(of: Data("/Users/".utf8)) == nil)
             #expect(m.stills.count == (f == .m4a ? 0 : 30) && m.sound.count > 47_000)
             #expect(abs((m.sound.map(abs).max() ?? 0) - 0.5) < 0.02)
         }
@@ -468,6 +469,35 @@ import Testing
             }
             #expect(places.count > 900 && apart < 2, "\(f): \(apart) s")
         }
+    }
+
+    /// The GPU loses frames now and then, usually because of another program. They are drawn again, and the file is as if nothing had been.
+    @Test func lostFramesAreDrawnAgain() async throws {
+        final class Shaky: FrameMaker {
+            var loses: [Int] = [], drawn = 0
+            override func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
+                drawn += 1
+                let i = loses.firstIndex(of: n), error = i.map { _ in NSError(domain: MTLCommandBufferErrorDomain, code: 3) }
+                if let i { loses.remove(at: i) }
+                try super.draw(n, use) { done(error ?? $0) }
+            }
+        }
+        let move = Prop(.point(Vec2(-40, 0)), keys: [Keyframe(0, .point(Vec2(-40, 0))), Keyframe(1, .point(Vec2(40, 0)))])
+        let p = project([solid("a", "#204080", duration: 1), solid("b", "#B48EF7", lane: 1, duration: 1, ["scale": 25, "position": move])], 128, 72, sound: true)
+        func run(_ name: String, _ loses: [Int]) throws -> (URL, Int) {
+            let url = folder.appendingPathComponent(name), f = Shaky(p, try ExportPlan(p, settings(.prores422)), RenderEngine(media: NoMedia(), sound: Tone(), subjects: nil))
+            f.loses = loses
+            try MovieExport.run(f, to: url, .mov, sound: Tone(), { _ in })
+            return (url, f.drawn)
+        }
+        let whole = try await read(try run("whole.mov", []).0)
+        // One, two close together, the first and the last, and one that is lost twice.
+        for (i, l) in [[12], [5, 7], [0, 29], [20, 20]].enumerated() {
+            let (url, drawn) = try run("lost\(i).mov", l), m = try await read(url)
+            #expect(drawn > 30 && m.times == whole.times && m.stills.count == 30 && m.sound.count == whole.sound.count, "\(l)")
+            #expect(zip(m.stills, whole.stills).allSatisfy { $0.at(64, 36) == $1.at(64, 36) && $0.at(30, 36) == $1.at(30, 36) && $0.at(98, 36) == $1.at(98, 36) }, "\(l)")
+        }
+        #expect(complaint { _ = try run("never.mov", [9, 9, 9]) }.contains("frame 10"))
     }
 
     // MARK: Other formats

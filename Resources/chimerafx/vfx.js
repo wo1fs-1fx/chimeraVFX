@@ -7,6 +7,9 @@
   var LS = root.ChimeraFX, K = LS.look, U = LS.util;
   var VFX = root.ChimeraVFX = { version: LS.VERSION };
 
+  // Nobody puts more tools together than this, and every color of a table goes through all of them: thousands would keep a Mac busy for minutes.
+  var MOST = 500;
+
   function clip(s) { s = String(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
   function fail(why) { return new Error('This is not a ChimeraFX look: ' + why + '.'); }
 
@@ -29,6 +32,7 @@
 
     var passes = Array.isArray(data.passes) && data.passes.length ? data.passes : [data];
     var tools = passes.reduce(function (list, p) { return list.concat(toolsOf(p)); }, []).concat(toolsOf(data.top));
+    if (tools.length > MOST) throw fail('it has ' + tools.length + ' tools, and ' + MOST + ' is the most');
     var used = Object.create(null), notes = [];
     function name(list, prefix) {
       list.forEach(function (x) { if (x && typeof x.id === 'string' && x.id && !used[x.id]) used[x.id] = x; });

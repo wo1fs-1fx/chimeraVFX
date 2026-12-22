@@ -63,6 +63,10 @@ struct ShellTests {
         m.select("a")
         p.open()
         func found(_ q: String) -> [String] { p.query = q; return p.hits.map(\.entry.title) }
+        // The library is read once, and not whenever the palette opens.
+        let readings = p.readings
+        p.open()
+        #expect(readings > 0 && p.readings == readings)
         let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
                      "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
                      "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save",
@@ -101,6 +105,11 @@ struct ShellTests {
             #expect(CommandList.called(typed, in: menus).first?.detail == place, "\(typed)")
         }
         for typed in ["glow", "vhs", "title", "overlay", "photo", "arrow"] { #expect(CommandList.called(typed, in: menus).isEmpty, "\(typed)") }
+
+        // What isn't here gets an honest answer, and nothing else does.
+        for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }
+        for q in ["stabilize", "Stabilise", "video stabilization"] { #expect(CommandWords.missing(q)?.contains("steady") == true, "\(q)") }
+        for q in ["", "voice", "vinyl record", "shake", "handheld"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
 
         // In the list of other words stand only names that exist.
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }

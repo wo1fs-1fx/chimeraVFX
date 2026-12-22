@@ -226,7 +226,8 @@ struct Chip: View {
     var body: some View {
         let label = HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)) }
-            if !text.isEmpty { Text(text).font(Theme.font(11, on ? 620 : 500).ui).lineLimit(1) }
+            // Its color says that it is on. In bolder letters it would be wider, and those after it would move to other rows.
+            if !text.isEmpty { Text(text).font(Theme.font(11, 500).ui).lineLimit(1) }
         }
         .foregroundStyle((on ? Theme.accentBright : (over && action != nil ? Theme.text : Theme.text2)).ui)
         .padding(.horizontal, 8).frame(height: 21)
@@ -266,6 +267,19 @@ struct EmptyNote: View {
         }
         .multilineTextAlignment(.center)
         .padding(20).frame(maxWidth: 260).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Something to know about what was looked for, over what was found.
+struct SearchNote: View {
+    let text: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "info.circle").accessibilityHidden(true).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent.ui)
+            Text(text).font(Theme.font(11.5, 480).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 9)
     }
 }
 

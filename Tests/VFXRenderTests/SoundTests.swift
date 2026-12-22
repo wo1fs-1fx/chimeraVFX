@@ -701,7 +701,7 @@ extension SoundTests {
 
     /// Against the numbers of the standard: a tone of 997 Hz at full level on one side is -3.01 LUFS.
     @Test func loudnessIsMeasuredAsEverybodyDoes() throws {
-        let x = S.tone(997, 5), none = [Float](repeating: 0, count: 5 * 48_000), one = try S.wav("left", [x, none]), both = try S.wav("sides", [x, x]), level = 20 * log10(0.3)
+        let x = S.tone(997, 5), none = [Float](repeating: 0, count: 5 * 48_000), one = try S.wav("997 left", [x, none]), both = try S.wav("997", [x, x]), level = 20 * log10(0.3)
         func hear(_ k: Clip...) throws -> Loudness { mixer.measure(try project(k), comp: "main") }
         let left = try hear(clip("a", one, 0, 4)), two = try hear(clip("a", both, 0, 4)), paused = try hear(clip("a", both, 0, 5), clip("b", both, 11, 5))
         #expect(abs((left.overall ?? 0) - level + 3.01) < 0.05 && abs((two.overall ?? 0) - level) < 0.05 && abs(two.peak - level) < 0.05, "\(left) \(two)")

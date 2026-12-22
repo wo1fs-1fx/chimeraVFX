@@ -72,7 +72,7 @@ extension Desk {
     func looks(_ k: Clip, _ e: Effect, now: String?) -> [Menus.Item] {
         func item(_ l: Look) -> Menus.Item {
             var i = Menus.Item.act(l.name, on: l.name == now) { self.model.apply(look: l, to: self.model.selection.count > 1 ? nil : [k.id]) }
-            i.over = { self.tryOut { k in if let j = k.effects.firstIndex(where: { $0.id == e.id }) { k.effects[j].params["look"] = Prop(.text(l.json)) } } }
+            i.over = { self.tryOut { k in if let j = k.twin(of: e) { k.effects[j].params["look"] = Prop(.text(l.json)) } } }
             return i
         }
         let groups = LookStore.shared.categories

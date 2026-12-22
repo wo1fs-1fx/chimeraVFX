@@ -37,7 +37,7 @@ enum Check {
     /// Everything that can be told without drawing. Quick enough to come with every outline.
     static func structure(_ p: Project) -> [Item] {
         let c = p.mainComp
-        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
+        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + twice(c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
     }
 
     /// A few files that nobody sees were forgotten; of many somebody chose.
@@ -45,6 +45,25 @@ enum Check {
         let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), idle = p.media.filter { !used.contains($0.id) }
         guard (1...3).contains(idle.count), used.count >= idle.count else { return nil }
         return Item(level: .hint, text: "\(Read.list(idle.map(\.label))) \(idle.count == 1 ? "is" : "are") in the project, but not in the video.", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(idle.map(\.id).joined(separator: ", "))])
+    }
+
+    /// Clips that play the same sound as this one at the same time.
+    static func doubles(of k: Clip, _ c: Comp) -> [Clip] {
+        func sounds(_ x: Clip) -> Bool { x.kind == .audio && x.enabled && !x.muted && !c.lane(x.lane).muted && x.media != nil }
+        // (A short piece of a song laid over its end makes it longer.)
+        return !sounds(k) ? [] : c.clips.filter { o in o.id != k.id && sounds(o) && o.media == k.media && min(o.end, k.end) - max(o.start, k.start) > min(3, min(o.duration, k.duration) * 0.6) }
+    }
+
+    /// The same music on top of itself is loud and hollow, and never meant.
+    private static func twice(_ c: Comp) -> [Item] {
+        var out: [Item] = [], told: Set<ID> = []
+        for k in c.clips.filter({ $0.kind == .audio }).sorted(by: { $0.start < $1.start }) where !told.contains(k.id) {
+            let more = doubles(of: k, c)
+            guard !more.isEmpty else { continue }
+            told.formUnion([k.id] + more.map(\.id))
+            out.append(Item(text: "\(Finder.some([k] + more, 4)) are the same sound at the same time, so it is heard \(more.count == 1 ? "twice" : "\(more.count + 1) times").", clips: [k.id] + more.map(\.id), time: more[0].start, fix: ["op": "delete_clips", "clip": .string(more.map(\.id).joined(separator: ", "))]))
+        }
+        return out
     }
 
     private static func files(_ p: Project) -> [Item] {

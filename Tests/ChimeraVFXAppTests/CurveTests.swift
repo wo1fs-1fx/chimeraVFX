@@ -184,6 +184,26 @@ import VFXCore
         #expect(d.prop.keys.count == 3 && d.m.done.isEmpty)
     }
 
+    /// Several selected clips show their curves together. What was chosen by hand is all that shows, and of a crowd it is only the one worked on.
+    @Test func severalClipsShowTogether() throws {
+        let d = try Desk(CurveTests.hill)
+        defer { d.close() }
+        d.m.editComp("Add") { c in
+            for i in 0..<9 { c.clips.append(.plain("k\(i)", 0, 6, lane: i + 1) { $0.props["scale"] = Prop(.point(Vec2(1, 1)), keys: [Keyframe(1, .point(Vec2(1, 1))), Keyframe(2, .point(Vec2(2, 2)))]) }) }
+        }
+        #expect(d.state.shown == [d.ref])
+        d.m.select(["k0", "c", "k1"], lead: "k1")
+        #expect(d.state.shown == [PropRef("k1", "scale"), PropRef("k0", "scale"), d.ref])
+        d.graph.refresh()
+        d.graph.chooseAll()
+        #expect(d.m.keys.count == 7)
+        d.m.timeline.curves = [d.ref]
+        #expect(d.state.shown == [d.ref])
+        d.m.timeline.curves = []
+        d.m.select(Set((0..<9).map { "k\($0)" }), lead: "k3")
+        #expect(d.state.shown == [PropRef("k3", "scale")])
+    }
+
     @Test func stretching() throws {
         let d = try Desk(CurveTests.hill)
         defer { d.close() }
