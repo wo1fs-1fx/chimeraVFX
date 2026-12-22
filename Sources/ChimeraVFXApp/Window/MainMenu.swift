@@ -23,6 +23,8 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let label { title = label() }
         if let mark { state = mark() ? .on : .off }
+        // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text.
+        if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]), NSApp.keyWindow?.firstResponder is NSText { return false }
         return can()
     }
 }
