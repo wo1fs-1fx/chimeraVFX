@@ -108,7 +108,8 @@ final class CommandList {
             }
         }
         for x in r.titles { add(.title(x.id), x.id, x.name, x.group.name, "Title", "textformat", x.tags) }
-        for x in r.motions { add(.motion(x.id), x.id, x.name, x.group == .enter ? "In" : (x.group == .leave ? "Out" : x.group.name), "Motion", PanelState.Library.motion.symbol, x.tags) }
+        // ("Blur In" needn't say that it is one of the ways in.)
+        for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags) }
         for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Stack", "square.stack.3d.down.right", x.tags) }
         for x in looks { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
         library = (count, out.map(\.0), out.map { Matcher.Text($0.0.title, ([$0.0.kind, $0.0.detail] + $0.1).joined(separator: " ")) })
