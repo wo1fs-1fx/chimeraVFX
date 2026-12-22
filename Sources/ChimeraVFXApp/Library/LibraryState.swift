@@ -308,4 +308,12 @@ final class LibraryState {
         b.setString(AgentWords.describe(item, file: file(item)), forType: .string)
         model.say("Copied for agents")
     }
+
+    /// The same with a request to write what the search didn't find.
+    func askForIt() {
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(AgentWords.request(query.trimmingCharacters(in: .whitespaces), transition: tab == .transitions), forType: .string)
+        model.say("Copied. Paste it to your agent: what it writes shows up here")
+    }
 }
