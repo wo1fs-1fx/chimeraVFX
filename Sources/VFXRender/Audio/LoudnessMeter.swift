@@ -84,7 +84,8 @@ extension Mixer {
             let session = MasterSession(at: Int(a * Mixer.rate), plan: plan) { [pool] first, l, r in
                 let m = mix ?? MixSession(plan, at: first, pool, waits: true)
                 mix = m
-                defer { before.add(l, r, size) }
+                // (The limiter also hears a little of what is before and after.)
+                defer { if first + size > Int(a * Mixer.rate), first < Int(b * Mixer.rate) { before.add(l, r, size) } }
                 return m.next(l, r)
             }
             for _ in 0..<max(1, Int((b - a) * Mixer.rate) / size) {

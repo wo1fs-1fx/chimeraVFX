@@ -71,6 +71,24 @@ struct SoundCommandTests {
         #expect(m.ducks)
     }
 
+    /// Two songs that meet: the cut between them gets a crossfade, which has nothing of a picture to choose.
+    @Test func soundsCrossfade() throws {
+        let m = try film { $0.mainComp.clips += [.plain("next", 16, 4, .audio, lane: -2) { $0.media = "m2" }] }
+        m.select("song")
+        m.addTransition("crossfade", at: m.transitionPlaces)
+        let r = TransitionRef("next", atStart: true)
+        #expect(m.comp.clip("next")?.transitionIn != nil && m.transition == r && m.isCrossfade(r))
+        m.addTransition("crossfade", at: [TransitionRef("b", atStart: true)])
+        #expect(!m.isCrossfade(TransitionRef("b", atStart: true)))
+    }
+
+    /// Where the volume line is drawn is where it is grabbed, also above the clip.
+    @Test func theVolumeLineGoesBothWays() {
+        let r = CGRect(x: 0, y: 40, width: 300, height: 36)
+        for v in [0.0, 10, 50, 100, 200, 300, 400] { #expect(abs(ClipPainter.volume(atHeight: ClipPainter.height(ofVolume: v, in: r, most: 400), in: r) - v) < 1e-6) }
+        #expect(r.contains(CGPoint(x: 1, y: ClipPainter.height(ofVolume: 400, in: r))) && r.contains(CGPoint(x: 1, y: ClipPainter.height(ofVolume: 0, in: r))))
+    }
+
     @Test func musicEndsWithThePicture() throws {
         let m = try film()
         #expect(m.outlasts)

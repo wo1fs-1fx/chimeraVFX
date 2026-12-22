@@ -693,6 +693,25 @@ extension SoundTests {
         #expect(S.peak(loud[...]) <= 0.891 && S.level(loud[9600..<57_600], 440) > 0.86)
         // Turned down as a whole, not cut off.
         for k in [2.0, 3, 5] { #expect(S.level(loud[9600..<57_600], 440 * k) < 0.003) }
+        // This tone swings 3 dB higher between the samples than on them.
+        let high = (0..<96_000).map { ($0 / 2) % 2 == 0 ? Float(0.48) : -0.48 }, file = try S.wav("quarter", [high])
+        let y = mix(try project((0..<2).map { clip("c\($0)", file, 0, 2, lane: $0) }), 0, 2).l, top = Double(S.rms(y[9600..<86_400])) * 2.0.squareRoot()
+        #expect(top < 0.891 && top > 0.8, "\(top)")
+    }
+
+    /// Against the numbers of the standard: a tone of 997 Hz at full level on one side is -3.01 LUFS.
+    @Test func loudnessIsMeasuredAsEverybodyDoes() throws {
+        let x = S.tone(997, 5), none = [Float](repeating: 0, count: 5 * 48_000), one = try S.wav("left", [x, none]), both = try S.wav("sides", [x, x]), level = 20 * log10(0.3)
+        func hear(_ k: Clip...) throws -> Loudness { mixer.measure(try project(k), comp: "main") }
+        let left = try hear(clip("a", one, 0, 4)), two = try hear(clip("a", both, 0, 4)), paused = try hear(clip("a", both, 0, 5), clip("b", both, 11, 5))
+        #expect(abs((left.overall ?? 0) - level + 3.01) < 0.05 && abs((two.overall ?? 0) - level) < 0.05 && abs(two.peak - level) < 0.05, "\(left) \(two)")
+        // Pauses don't count, nor what is muted, and the limiter's work shows.
+        #expect(abs((paused.overall ?? 0) - level) < 0.3 && paused.raw == paused.overall && abs((paused.loudest ?? 0) - level) < 0.05, "\(paused)")
+        #expect(try hear(clip("a", both, 0, 4) { $0.muted = true }).overall == nil)
+        let much = try hear(clip("a", both, 0, 4) { $0.props["volume"] = 400 }, clip("b", both, 0, 4))
+        #expect(abs((much.raw ?? 0) - level - 20 * log10(5)) < 0.05 && (much.overall ?? 0) < -1 && much.squashed > 2, "\(much)")
+        // One clip alone is measured as if the others weren't there.
+        #expect(abs((mixer.measure(try project([clip("a", one, 0, 4), clip("b", both, 0, 4)]), comp: "main", clip: "a").overall ?? 0) - level + 3.01) < 0.05)
     }
 }
 
@@ -754,6 +773,12 @@ extension SoundTests {
         let z = try through(try effect("voiceBoost"), try S.wav("words", [words]), 6).l
         let loud = S.dB(S.rms(z[48_000..<90_000])), quiet = S.dB(S.rms(z[150_000..<186_000])), pause = S.dB(S.rms(z[250_000..<285_000]) / S.rms(words[250_000..<285_000]))
         #expect(loud - quiet < 12 && loud > -20 && loud < -10 && pause < 8, "\(loud) \(quiet) \(pause)")
+        // However faint or loud it was recorded, it is as loud as videos on the web.
+        for g in [0.01, 0.1, 0.8] {
+            let words = (0..<8).flatMap { S.tone(300 + 60 * Double($0 % 3), 0.5, g) + [Float](repeating: 0, count: 9600) }, boost = try effect("voiceBoost")
+            let p = try project([clip("a", try S.wav("voice \(g)", [words]), 0, 5.6) { $0.effects = [boost] }]), found = mixer.measure(p, comp: "main")
+            #expect(abs((found.overall ?? -99) + 14) < 2.5, "\(g): \(found)")
+        }
     }
 
     @Test func musicMakesRoomForAVoice() throws {

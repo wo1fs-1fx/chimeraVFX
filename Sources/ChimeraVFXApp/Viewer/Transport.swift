@@ -344,6 +344,8 @@ private struct LevelBars: NSViewRepresentable {
                 s.cover.frame = CGRect(x: 0, y: 0, width: w * CGFloat(level[i]), height: h)
                 s.peak.frame = CGRect(x: min(w - 1.5, w * CGFloat(top[i])), y: s.track.frame.minY, width: 1.5, height: h)
                 s.peak.opacity = top[i] > 0.01 ? 0.9 : 0
+                // More than there is room for: from here on it is turned down, and drums lose their punch.
+                s.peak.backgroundColor = (top[i] >= 1 ? Theme.bad : Theme.text).cgColor
             }
             CATransaction.commit()
         }
