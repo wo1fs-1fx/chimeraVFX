@@ -231,8 +231,8 @@ struct CompPanel: View {
     @State private var keeps = Saved.bool("keepProportions", true)
 
     struct Format: Identifiable { let id: String; let w: Double; let h: Double; let help: String }
-    static let formats = [Format(id: "16:9", w: 16, h: 9, help: "Wide: YouTube, television"), Format(id: "9:16", w: 9, h: 16, help: "Tall: Shorts, Reels, TikTok"), Format(id: "1:1", w: 1, h: 1, help: "Square"), Format(id: "4:5", w: 4, h: 5, help: "Instagram posts"),
-                          Format(id: "21:9", w: 64, h: 27, help: "Cinema")]
+    static let formats = [Format(id: "16:9", w: 16, h: 9, help: "Wide: for television, computers and video sites"), Format(id: "9:16", w: 9, h: 16, help: "Tall: for phones, stories and short videos"), Format(id: "1:1", w: 1, h: 1, help: "Square: for posts and album covers"), Format(id: "4:5", w: 4, h: 5, help: "For posts that fill more of a phone"),
+                          Format(id: "21:9", w: 64, h: 27, help: "Very wide: for films and music videos")]
     static let rates = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120.0]
 
     var body: some View {
@@ -365,7 +365,7 @@ private struct FormatTile: View {
             .background(RoundedRectangle(cornerRadius: 7).fill((on ? Theme.accentDeep.faded(0.35) : (over ? Theme.hover.faded(0.6) : Theme.well)).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((on ? Theme.accent.faded(0.6) : Theme.edgeSoft).ui))
             .contentShape(Rectangle())
         }
-        .ownButton().onHover { over = $0 }.help(format.help)
+        .ownButton().onHover { over = $0 }.help(format.help).accessibilityLabel(format.id).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
