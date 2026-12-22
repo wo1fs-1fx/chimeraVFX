@@ -22,6 +22,13 @@ public struct TransitionWindow: Hashable, Sendable {
         let x = ((t - start) / (end - start)).clamped(0, 1)
         return Easing.named(transition.ease)?(x) ?? x
     }
+
+    /// How far it gets while a camera's shutter is open, which is half a frame: what motion blur has to cover. Nothing at a jump and at
+    /// both ends, where the pictures stand still.
+    public func shutter(at t: Double, frame: Double) -> Double {
+        let now = progress(at: t)
+        return 2 * min(abs(now - progress(at: t - frame / 4)), abs(progress(at: t + frame / 4) - now))
+    }
 }
 
 /// A time things can snap to, and what it is.
@@ -149,6 +156,21 @@ public enum Timeline {
             }
         }
         return out
+    }
+
+    /// A new transition for an end of a clip, as its kind usually is, but never longer than half of a clip it joins: each should still be
+    /// seen on its own. It takes over the place of the one that is there, and the length and curve somebody gave that.
+    public static func newTransition(_ type: String, on k: Clip, atStart: Bool, duration: Double? = nil, params: [String: Prop] = [:], in c: Comp) -> Transition {
+        let most = min(k.duration, neighbor(k, after: !atStart, in: c)?.duration ?? .infinity)
+        func usual(_ type: String) -> Transition { var t = Transition(type: type, params: params); t.duration = min(t.duration, most / 2); return t }
+        var t = usual(type)
+        if let d = duration { t.duration = min(d, most) }
+        guard let old = atStart ? k.transitionIn : k.transitionOut else { return t }
+        let was = usual(old.type)
+        t.align = old.align
+        if abs(old.duration - was.duration) > 1e-6 { t.duration = old.duration }
+        if old.ease != was.ease { t.ease = old.ease }
+        return t
     }
 
     // MARK: Snapping
@@ -334,9 +356,12 @@ public enum Timeline {
     /// The clip that gives its shape to this one and, while it is there, to no other. They belong together as if they were linked: without
     /// it the other one couldn't be seen. (A clip that several show through lies where it lies.)
     static func ownMatte(_ k: Clip, in all: [Clip]) -> Clip? {
-        guard let i = k.matte?.clip, i != k.id, let m = all.first(where: { $0.id == i }) else { return nil }
-        func meets(_ x: Clip) -> Bool { x.start < m.end - 1e-6 && x.end > m.start + 1e-6 }
-        return meets(k) && !all.contains { $0.matte?.clip == i && $0.id != k.id && meets($0) } ? m : nil
+        guard let i = k.matte?.clip, let m = all.first(where: { $0.id == i }) else { return nil }
+        return only(all.filter { $0.matte?.clip == i }, through: m)?.id == k.id ? m : nil
+    }
+    private static func only(_ users: [Clip], through m: Clip) -> Clip? {
+        let now = users.filter { $0.start < m.end - 1e-6 && $0.end > m.start + 1e-6 }
+        return now.count == 1 && now[0].id != m.id ? now[0] : nil
     }
 
     /// The names of groups that stay together, by clip: their link, or one of its own for a clip and its matte.
@@ -346,8 +371,9 @@ public enum Timeline {
         private(set) var pictures: [ID: Clip] = [:]
 
         init(_ all: [Clip]) {
-            for k in all where k.matte != nil {
-                guard let m = ownMatte(k, in: all) else { continue }
+            let users = Dictionary(grouping: all.filter { $0.matte != nil }) { $0.matte?.clip ?? "" }
+            for m in all {
+                guard let k = users[m.id].flatMap({ only($0, through: m) }) else { continue }
                 // (Two that show through each other have no first one.)
                 var x: Clip? = k
                 while let y = x, y.id != m.id { x = pictures[y.id] }
@@ -451,14 +477,15 @@ public enum Timeline {
     }
 
     /// Moves what comes after some times on some lanes. A linked clip goes along with the one it played together with (`old` is how it was),
-    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. What is linked to a clip
-    /// of the magnetic main lane stays with that.
+    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. The clips of the magnetic
+    /// main lane stay, and so does what is linked to one of them or shows through it.
     private static func push(_ old: Comp, _ rows: [(lane: Int, after: Double, by: Double)], except: Set<ID> = [], in c: inout Comp) {
-        let e = c.frame * 0.51, pictures = Groups(old.clips).pictures, groups = Dictionary(grouping: old.clips.filter { $0.link != nil }) { $0.link ?? "" }
+        let e = c.frame * 0.51, all = Groups(old.clips), pictures = all.pictures, groups = Dictionary(grouping: old.clips.filter { $0.link != nil }) { $0.link ?? "" }
+        let held = c.magnetic ? Set(old.clips.filter { $0.lane == 0 }.compactMap { all[$0] }) : []
         func own(_ k: Clip) -> Double { except.contains(k.id) ? 0 : rows.reduce(0) { $0 + ($1.lane == k.lane && k.start >= $1.after - e ? $1.by : 0) } }
         for i in c.clips.indices where !except.contains(c.clips[i].id) {
             let k = c.clips[i], lead = pictures[k.id] ?? k, group = lead.link.flatMap { groups[$0] } ?? [lead]
-            if c.magnetic, group.contains(where: { $0.lane == 0 }) { continue }
+            if c.magnetic && k.lane == 0 || all[k].map(held.contains) ?? false { continue }
             let x = partner(lead, in: group), d = [own(lead), x.map(own) ?? 0].max { abs($0) < abs($1) } ?? 0
             c.clips[i] = moved(k, to: k.start + max(d, -min(lead.start, x?.start ?? lead.start)), with: lead, c)
         }
@@ -928,7 +955,7 @@ public enum Timeline {
             // A start can only be on a frame, and at some speeds that is a bit off. The source makes up for it, or it would add up. The end
             // goes to the frame nearest to where it is now, too: where the two ended together they still do.
             for k in list {
-                guard let x = partner(k, in: list), (x.start, x.id) < (k.start, k.id), inStep(x, k), k.props["timeRemap"] == nil, x.props["timeRemap"] == nil,
+                guard let x = partner(k, in: list), (x.start, x.id) < (k.start, k.id), inStep(x, k), x.speed == k.speed, k.props["timeRemap"] == nil, x.props["timeRemap"] == nil,
                       let i = c.index(k.id), let now = c.clip(x.id), case let n = c.clips[i], n.speed == now.speed else { continue }
                 let was = k.sourceTime(at: 0) - x.sourceTime(at: k.start - x.start), most = max((lengths[k.id] ?? .infinity) + c.frame / 2 * n.speed, n.sourceIn + n.sourceDuration)
                 func fitted(_ n: Clip) -> Clip? {

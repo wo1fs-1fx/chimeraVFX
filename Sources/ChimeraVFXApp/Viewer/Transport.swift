@@ -130,8 +130,8 @@ enum StageClock {
 
 private extension Character { var isASCIIDigit: Bool { isASCII && isNumber } }
 
-/// The time at the playhead. A click types another one, the menu behind it changes how times are written.
-private struct ClockField: View {
+/// The time at the playhead, here and in the corner of the timeline. A click types another one, the menu behind it changes how times are written.
+struct ClockField: View {
     let model: AppModel
     @State private var typing = false
     @State private var text = ""
@@ -201,7 +201,7 @@ private struct ClockText: NSViewRepresentable {
             setAccessibilityLabel("Time")
             watcher = Watcher { [weak self] in
                 guard let self else { return }
-                let m = self.model, t = StageClock.show(m.player.peeking ?? m.player.time, m.viewer.clock, m.comp.rate)
+                let m = self.model, t = StageClock.show(m.player.peeking ?? m.player.time, m.viewer.clock, m.gist.rate)
                 if t != self.text { self.text = t; self.setAccessibilityValue(t); self.needsDisplay = true }
             }
         }

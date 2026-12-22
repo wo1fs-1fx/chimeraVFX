@@ -134,11 +134,14 @@ public final class EffectPreview: @unchecked Sendable {
             comp.fixedDuration = 10
             comp.markers = stride(from: 0.0, to: 20, by: 0.5).map { Marker(id: "b\($0)", t: $0, kind: .beat) }
             var clip = Clip(id: "preview", kind: .video, duration: 10)
-            // Trails, echoes and held frames need something that moves: a picture sways for them, fastest at the moment of the poster,
-            // and in the scene someone walks.
+            // Trails and echoes need something that moves: a picture sways for them, fastest at the moment of the poster,
+            // and in the scene someone walks. What is only held for a moment looks the same standing still.
             var sways: Double?
             if let def {
-                if case .none = def.memory {} else { sways = def.poster }
+                switch def.memory {
+                case .none, .held: break
+                default: sways = def.poster
+                }
                 // Effects that build on their last frame remember it by clip, so every one of them needs its own, on every picture.
                 var h = Hasher()
                 h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.frame?.identity)
@@ -156,7 +159,8 @@ public final class EffectPreview: @unchecked Sendable {
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })
                 if def.kind == .transition {
                     let p = progress ?? ((t / 1.6).truncatingRemainder(dividingBy: 1) * 1.3 - 0.15).clamped(0, 1)
-                    let m = EffectMoment(clip: clip, comp: comp, t: t, progress: p, duration: 1, zero: 0)
+                    // (As with an easy ease.)
+                    let m = EffectMoment(clip: clip, comp: comp, t: t, progress: p, shutter: 3 * p * (1 - p) / comp.fps, duration: 1, zero: 0)
                     let a = try self.base(ctx, w, h, t), b = try self.other(ctx, w, h, t)
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: a, second: b, moment: m, covers: true, source: nil, earlier: nil)

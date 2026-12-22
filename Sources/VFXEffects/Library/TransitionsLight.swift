@@ -19,14 +19,14 @@ enum TransitionsLight {
         params: [
             .percent("strength", "Strength", 100, 0...200, "How bright it gets"),
             .color("color", "Color", "#FFFFFF", "The color of the light"),
-            .percent("when", "Peak", 32, 5...95, "When the flash is brightest, which is also when the picture changes"),
+            .percent("when", "Peak", 50, 5...95, "When the flash is brightest, which is also when the picture changes; 50 is on the cut"),
             .number("fade", "Fade", 2.2, 0.5...8, .none, "High values fade quickly at first and linger at the end", slider: 1...5),
             .percent("bloom", "Bloom", 80, 0...300, "Light that spills out of bright parts"),
             .px("radius", "Bloom Size", 90, 4...500, "How far the glow of bright parts reaches", slider: 10...250).when("bloom", over: 0),
         ],
-        presets: [EffectPreset("Quick Pop", ["when": 20, "fade": 4, "strength": 80]), EffectPreset("Warm", ["color": "#FFD9A0", "bloom": 140]), EffectPreset("Dreamy", ["when": 50, "fade": 1.4, "bloom": 200, "radius": 180]), EffectPreset("Red Alert", ["color": "#FF2A2A", "bloom": 40])],
+        presets: [EffectPreset("Quick Pop", ["fade": 4, "strength": 80]), EffectPreset("Warm", ["color": "#FFD9A0", "bloom": 140]), EffectPreset("Dreamy", ["fade": 1.4, "bloom": 200, "radius": 180]), EffectPreset("Red Alert", ["color": "#FF2A2A", "bloom": 40])],
         passes: [.run("bright", scale: 0.25), .blur(scale: 0.25, linear: true) { $0["radius"] }, .run("effect")],
-        shader: kit + """
+        poster: 0.62, length: 0.7, shader: kit + """
         // How much of the flash is there.
         static float flash(FX fx, P p) { float t = within(fx); return t < p.when ? pow(t / p.when, 3.0) : pow((1.0 - t) / (1.0 - p.when), p.fade); }
         float4 bright(FX fx, P p) { float4 c = within(fx) < p.when ? fx.from(fx.uv) : fx.to(fx.uv); return c * smoothstep(0.25, 0.9, luma(c.rgb)); }
@@ -53,7 +53,7 @@ enum TransitionsLight {
             .seed(),
         ],
         presets: [EffectPreset("Slow Embers", ["heat": 70, "flicker": 15, "size": 1000]), EffectPreset("Blue Ice", ["color": "#2A7BFF"]), EffectPreset("Magenta Leak", ["color": "#FF2A8C", "size": 900, "angle": 0]), EffectPreset("Jumpy Reel", ["flicker": 100, "size": 380, "heat": 130])],
-        poster: 0.4, shader: kit + """
+        poster: 0.4, length: 0.9, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), env = smoothstep(0.0, 0.5, t) * smoothstep(1.0, 0.5, t); float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.47, 0.53, t)); if (env <= 0.0) return c;
           float2 d = float2(cos(p.angle), sin(p.angle)), q = (fx.pos - fx.size * 0.5) / p.size, push = drift(q * 0.9 + float(p.seed) * 3.7, fx.time * 0.8);
@@ -83,7 +83,7 @@ enum TransitionsLight {
             .seed(),
         ],
         presets: [EffectPreset("Golden Hour", ["first": "#FFB23E", "second": "#FF6A2A", "light": 130]), EffectPreset("Cool Haze", ["first": "#3EA8FF", "second": "#9A5BFF", "angle": 160]), EffectPreset("Thin Streaks", ["size": 45, "light": 160]), EffectPreset("Subtle", ["light": 45])],
-        shader: kit + """
+        length: 1, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), env = smoothstep(0.0, 0.45, t) * smoothstep(1.0, 0.55, t); float2 q = turn(fx.centered(), -p.angle), wide = 0.5 * abs(float2(cos(p.angle), sin(p.angle))) * float2(fx.aspect, 1.0); float half_ = wide.x + wide.y;
           // Wide clouds of light and one narrow beam cross the frame at their own speed. Slow noise bends their edges.
@@ -113,7 +113,7 @@ enum TransitionsLight {
             .px("softness", "Edge Softness", 160, 2...1500, "Width of the blend between the pictures behind the light", slider: 10...600),
         ],
         presets: [EffectPreset("Sunrise", ["color": "#FFB057", "height": -30, "ghosts": 120]), EffectPreset("Thin Blue Line", ["streak": 240, "ghosts": 0, "light": 80]), EffectPreset("Back Again", ["angle": 180, "color": "#C79BFF"]), EffectPreset("Rising", ["angle": -90, "color": "#9CFFE0"])],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), env = smoothstep(0.0, 0.16, t) * smoothstep(1.0, 0.84, t), soft = p.softness / fx.size.y; float2 q = fx.centered(), d = float2(cos(p.angle), sin(p.angle)), half_ = float2(fx.aspect, 1.0) * 0.5;
           float wide = dot(abs(d), half_) + soft + 0.02, s = mix(-wide, wide, t), x = dot(q, d) - s; float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(soft, -soft, x));

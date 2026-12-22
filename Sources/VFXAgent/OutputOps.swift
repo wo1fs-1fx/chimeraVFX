@@ -190,8 +190,9 @@ enum Output {
         }
         let end = Exporter.ending(s.format)
         var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, overwrite: true, call)
-        if s.format != .png, url.pathExtension.lowercased() != end { url = (formats[url.pathExtension.lowercased()] ?? words[url.pathExtension.lowercased()].flatMap { formats[$0] }) == nil ? url.appendingPathExtension(end) : url.deletingPathExtension().appendingPathExtension(end) }
-        if s.format == .png, !url.pathExtension.isEmpty { url = url.deletingPathExtension() }
+        // What comes after a dot belongs to the name when it is no ending we know (“Trip v1.5”).
+        let own = url.pathExtension.lowercased(), isEnding = formats[own] != nil || words[own] != nil
+        if s.format == .png { if isEnding { url.deletePathExtension() } } else if own != end { url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end) }
         url = try free(url, named: path != nil, call)
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.text) }
@@ -210,7 +211,7 @@ enum Output {
     /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
     private static func free(_ url: URL, named: Bool, _ call: Call) throws -> URL {
         if try call.flag("overwrite") ?? false, FileManager.default.fileExists(atPath: url.path) { return url }
-        let free = call.engine.exports.free(url)
+        let free = Exporter.freeName(url)
         if free != url, named { call.warn("There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
         return free
     }

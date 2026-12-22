@@ -302,7 +302,13 @@ struct Setter {
             guard k.spec("position") != nil, v.bool != false else { return nil }
             return try set(k.id, "position", "center", in: &p) ?? ""
         case "bold" where k.kind == .text: return try set(k.id, "weight", v, in: &p) ?? ""
-        case _ where Setter.effects[key] != nil && k.kind.isVisual && k.spec(key) == nil: return try effect(k, key, v, f, in: &p)
+        // A text has a soft shadow of its own; one with a color or a place is an effect. "true" and 1 only say that there should be one.
+        case _ where ["shadow", "textshadow"].contains(key) && k.kind == .text && v.object == nil && Read.color(v) == nil && !k.effects.contains { $0.type == "dropShadow" }:
+            let word = v.text?.lowercased() ?? ""
+            if v == .bool(false) || ["none", "off", "no", "false"].contains(word) { return try set(k.id, "shadow", 0, in: &p) ?? "" }
+            if v == .bool(true) || v == .number(1) || ["soft", "on", "yes", "true", "1"].contains(word) { return try set(k.id, "shadow", 50, in: &p) ?? "" }
+            return key == "shadow" ? nil : try set(k.id, "shadow", v, in: &p) ?? ""
+        case _ where Setter.effects[key] != nil && k.kind.isVisual && (k.spec(key) == nil || key == "shadow"): return try effect(k, key, v, f, in: &p)
         default: return nil
         }
     }

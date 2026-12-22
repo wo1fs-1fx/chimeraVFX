@@ -234,9 +234,7 @@ final class TransitionHold: Hold {
             }
         }
         pane.sync()
-        var parts = [TagLayer.Part(text: base.clock(long)), .init(text: base.change(long - (w.end - w.start)), color: Theme.text2)]
-        if let now = pane.lanes.window(ref), scene.missing(now) > 1e-3 { parts.append(.init(text: "Not enough spare frames", color: Theme.warn, small: true)) }
-        tag(parts, p)
+        tag([TagLayer.Part(text: base.clock(long)), .init(text: base.change(long - (w.end - w.start)), color: Theme.text2)], p)
     }
 
     override func click(_ p: Pointer) { model.select(transition: ref) }

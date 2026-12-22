@@ -9,7 +9,7 @@ struct ExportTarget {
     /// The file (or folder of frames) while it is being made.
     let temp: URL
     let type: AVFileType
-    private let workshop: URL
+    private let workshop: Workshop
 
     /// Settles the name, makes the folder and checks that there is room.
     init(_ url: URL, name: String, _ format: ExportSettings.Format, bytes: Int) throws {
@@ -23,7 +23,7 @@ struct ExportTarget {
         case .png:
             if !isFolder, ext == "png" { u.deletePathExtension() }
             // Only a folder with nothing but our own frames is replaced; in any other one they get a folder of their own.
-            if !ExportTarget.isFolder(u) { u = Exporter.freeName(u) } else if !ExportTarget.holdsOnlyFrames(u) { u = Exporter.freeName(u.appendingPathComponent(name)) }
+            if ExportTarget.isFolder(u) { if !ExportTarget.holdsOnlyFrames(u) { u = Exporter.freeName(u.appendingPathComponent(name)) } } else if fm.fileExists(atPath: u.path) { u = Exporter.freeName(u) }
         default:
             if isFolder { u = Exporter.freeName(u.appendingPathComponent(name)) }
             var fits: [String: AVFileType] = [:]
@@ -45,17 +45,17 @@ struct ExportTarget {
         final = u
         self.type = type
         let folder = u.deletingLastPathComponent()
-        workshop = folder.appendingPathComponent("\(u.lastPathComponent).\(String(UInt32.random(in: 0x1000...0xFFFF), radix: 16)).unfinished", isDirectory: true)
-        temp = workshop.appendingPathComponent(u.lastPathComponent)
         if !fm.fileExists(atPath: folder.path) {
             do { try fm.createDirectory(at: folder, withIntermediateDirectories: true) } catch {
                 throw CommandError("The folder \(folder.path) doesn't exist and can't be made. If it is on another disk, connect that; otherwise choose another place, such as ~/Movies.")
             }
         }
         guard ExportTarget.isFolder(folder) else { throw CommandError("\(folder.path) is a file, not a folder. Choose another place, such as ~/Movies.") }
+        Workshop.sweep(folder)
         try ExportTarget.checkRoom(folder, bytes)
         // Trying is the only sure way to know: privacy settings and read-only disks don't show in the permissions.
-        do { try fm.createDirectory(at: workshop, withIntermediateDirectories: false) } catch { throw ExportTarget.explain(error, u) }
+        do { workshop = try Workshop(for: u) } catch { throw ExportTarget.explain(error, u) }
+        temp = workshop.url.appendingPathComponent(u.lastPathComponent)
     }
 
     private static func noEntry(_ folder: URL) -> CommandError {
@@ -104,7 +104,7 @@ struct ExportTarget {
         discard()
     }
 
-    func discard() { try? FileManager.default.removeItem(at: workshop) }
+    func discard() { workshop.remove() }
 
     /// What went wrong, in words that help.
     static func explain(_ error: Error, _ url: URL) -> CommandError {

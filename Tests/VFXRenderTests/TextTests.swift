@@ -122,7 +122,11 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         for (font, text) in [("Archivo", "Avatars & Wages 12"), ("Times New Roman", "fjord Ångström"), ("Helvetica Neue", "Quick")] {
             let p: [String: Value] = ["font": .text(font), "weight": 400, "size": 30], v = values(text, p), w = 320, h = 56, s = try shot(text, p, w, h)
             let f = CTFontCreateWithFontDescriptor(TextFonts.choose(font, weight: 400, width: 100, italic: false).descriptor, 30, nil)
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): f, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true]))
+            let set = NSMutableAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): f, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true])
+            // Our own font gets a little more between its words.
+            let gap = ClipProps.wordSpace(ours: font == "Archivo", weight: 400, width: 100, tracking: 0) * 0.3
+            for (i, unit) in text.utf16.enumerated() where unit == 0x20 { set.addAttribute(NSAttributedString.Key(kCTKernAttributeName as String), value: gap, range: NSRange(location: i, length: 1)) }
+            let line = CTLineCreateWithAttributedString(set)
             let k = 8, g = try #require(CGContext(data: nil, width: w * k, height: h * k, bitsPerComponent: 8, bytesPerRow: w * k, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
             let width = CTLineGetTypographicBounds(line, nil, nil, nil), first = try #require(TextLayout.of(v).lines.first)
             g.setFillColor(gray: 1, alpha: 1)
@@ -147,6 +151,26 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
             // Core Text rounds the places of letters to parts of its pixels, so a little is left; the larger it draws, the less.
             #expect(area > 100_000 && Double(sum) / Double(area) < 0.08, "\(font): \(sum) of \(area)")
         }
+    }
+
+    /// Heavy or tight letters don't run into the next word, and titles are measured just as they are set.
+    @Test func wordsStayApart() throws {
+        for (weight, width, tracking) in [(800.0, 100.0, -2.0), (900, 75, 0), (400, 100, 5), (700, 125, -4)] {
+            let p: [String: Value] = ["weight": .number(weight), "width": .number(width), "tracking": .number(tracking), "size": 100]
+            func wide(_ t: String) throws -> Double { try #require(TextLayout.of(values(t, p)).lines.first).width }
+            let gap = try wide("TOOK ME") - wide("TOOK") - wide("ME")
+            #expect(gap > 19, "\(Int(gap)) at weight \(Int(weight))")
+            let measured = Ruler("TOOK ME", Face(weight, width: width, tracking: tracking)).lines()[0], set = try wide("TOOK ME")
+            #expect(abs(measured - set) < 1, "\(measured) and \(set) at weight \(Int(weight))")
+        }
+    }
+
+    @Test func shadowsLieUnderTheLetters() throws {
+        let plain = try shot("Snow", ["size": 80]), soft = try shot("Snow", ["size": 80, "shadow": 60])
+        // Around the letters it is dark, the letters themselves are as they were.
+        #expect(soft.area > plain.area * 1.2)
+        #expect(soft.ink.width > plain.ink.width + 5)
+        #expect(TextDrawing.size(values("Snow", ["size": 80])) == TextDrawing.size(values("Snow", ["size": 80, "shadow": 60])))
     }
 
     @Test func nothingIsCutOff() throws {
@@ -253,8 +277,13 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         var worst = 0, empty = 0
         plain.each { if $2 == 255 { worst = max(worst, 255 - lined.at($0, $1)[1]); empty = max(empty, hollow.alpha($0, $1)) } }
         #expect(worst == 0 && empty == 0, "letters keep their thickness: \(worst), hollow ones are empty: \(empty)")
-        // Hollow without a thickness still shows.
-        #expect(try shot("HO", ["size": 100, "strokeOnly": .bool(true), "strokeColor": .text("#FF0000")]).area > 100)
+        // Hollow without a thickness still shows, and hollow letters have the letters' color, also one that fades into another.
+        let red = try shot("HO", ["size": 100, "strokeOnly": .bool(true), "color": .text("#FF0000")]), two = try shot("HO", ["size": 100, "strokeOnly": .bool(true), "strokeWidth": 4, "color": .text("#FF0000"), "fill2": .text("#0000FF")])
+        #expect(red.area > 100)
+        var other = 0, top = SIMD2<Int>.zero, bottom = SIMD2<Int>.zero
+        red.each { let c = red.at($0, $1); if $2 > 200, c[0] < 200 || c[1] > 10 || c[2] > 10 { other += 1 } }
+        two.each { let c = two.at($0, $1), t = SIMD2(c[0], c[2]); if $2 > 200 { if $1 < Int(two.ink.minY) + 6 { top &+= t } else if $1 > Int(two.ink.maxY) - 6 { bottom &+= t } } }
+        #expect(other == 0 && top.x > top.y * 4 && bottom.y > bottom.x * 4, "\(other) \(top) \(bottom)")
     }
 
     @Test func boxes() throws {

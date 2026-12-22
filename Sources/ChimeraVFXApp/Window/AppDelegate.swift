@@ -56,12 +56,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateNow
         }
         window?.window.makeKeyAndOrderFront(nil)
-        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else if let x = model.exports.running.first {
+        if !saved { model.askAboutSaving { NSApp.terminate(nil) } } else {
+            let all = model.exports.running + model.exports.waiting, one = all.count == 1
             model.panels.showExport = false
-            model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+            model.panels.question = Question(title: "Quit while \(one ? "“\(all[0].name)” is" : "\(all.count) files are") being exported?", text: one ? "The export stops, and the unfinished file is deleted." : "The exports stop, and what is unfinished is deleted.",
+                                             button: "Quit", cancel: "Keep Exporting", danger: true) { [weak self] in self?.leave() }
         }
         return .terminateCancel
     }
+
+    func applicationWillTerminate(_ n: Notification) { Exporter.clearAway() }
 
     /// Gives the export a moment to tidy up behind itself.
     private func leave(_ tries: Int = 20) {

@@ -54,6 +54,7 @@ enum Studio {
 
     /// Uncompressed, one row for each channel.
     static func wav(_ name: String, _ channels: [[Float]], rate: Double = 48_000, layout: AudioChannelLayoutTag? = nil) throws -> URL {
+        // (Made once: every sound needs a name of its own.)
         let url = folder.appendingPathComponent(name + ".wav")
         if FileManager.default.fileExists(atPath: url.path) { return url }
         let shape = try #require(AVAudioChannelLayout(layoutTag: layout ?? (channels.count == 1 ? kAudioChannelLayoutTag_Mono : kAudioChannelLayoutTag_Stereo)))

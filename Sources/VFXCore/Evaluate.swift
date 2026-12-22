@@ -111,7 +111,36 @@ public final class Evaluator: @unchecked Sendable {
 
     /// The moment of the source whose picture shows for the frame that begins `t` seconds into a clip.
     public func pictureTime(_ clip: Clip, at t: Double) -> Double {
-        clip.props["timeRemap"] == nil ? clip.pictureTime(at: t, frame: comp.frame) : Clip.picture(at: t, comp.frame) { sourceTime(clip, at: $0) }
+        let t = spread(clip, at: t) ?? t
+        return clip.props["timeRemap"] == nil ? clip.pictureTime(at: t, frame: comp.frame) : Clip.picture(at: t, comp.frame) { sourceTime(clip, at: $0) }
+    }
+
+    /// A transition can show a clip for longer than its file goes on beyond the cut. Its picture then doesn't stop there: from the start of
+    /// the transition on it slows down towards its last frame, or it gathers speed from its first one. This is the time in the clip that
+    /// it has got to; nil when there is no need for it.
+    public func spread(_ clip: Clip, at t: Double) -> Double? {
+        guard clip.kind.hasSourceTime else { return nil }
+        let has = Timeline.handles(clip, in: project), now = clip.start + t
+        guard has.before.isFinite || has.after.isFinite else { return nil }
+        for w in running(at: now) {
+            let long = w.end - w.start, x = ((now - w.start) / long).clamped(0, 1)
+            if w.from == clip.id, w.end - clip.end > has.after + comp.frame / 2 {
+                let first = w.start - clip.start, way = clip.end + has.after - comp.frame - w.start
+                return way > 1e-6 ? first + way * (1 - pow(1 - x, long / way)) : first + way
+            }
+            if w.to == clip.id, clip.start - w.start > has.before + comp.frame / 2 {
+                let last = w.end - clip.start, way = last + has.before
+                return way > 1e-6 ? last - way * (1 - pow(x, long / way)) : last - way
+            }
+        }
+        return nil
+    }
+
+    /// The transitions at work at a time, kept for the other clips of the same frame.
+    private var latest: (time: Double, list: [TransitionWindow]) = (.nan, [])
+    private func running(at time: Double) -> [TransitionWindow] {
+        if !(abs(latest.time - time) < 1e-9) { latest = (time, Timeline.transitions(comp, near: time).filter { $0.contains(time) }) }
+        return latest.list
     }
 
     /// A clip as it looks at a moment, for a still of it: every setting keeps what it is then, and the picture stands still too.

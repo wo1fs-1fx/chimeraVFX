@@ -47,6 +47,8 @@ final class TimelineState {
     var top = 0.0
     /// The size of the visible part, set by the timeline.
     var width = 1000.0
+    /// How long the composition is, set by the timeline.
+    var length = 0.0
     /// Clips whose keyframe rows are showing.
     var opened: Set<ID> = []
     /// Only these properties in the rows (after pressing P, S, R, T), or all animated ones.
@@ -77,10 +79,13 @@ final class TimelineState {
         perSecond = (max(100, width - 48) / len).clamped(TimelineState.zooms.lowerBound, TimelineState.zooms.upperBound)
         left = max(leftmost, a - 24 / perSecond)
     }
-    /// Scrolls just enough to show a time.
+    /// Shows a time: scrolls just enough for one nearby, and brings one from far away to the middle. No empty space shows after the end
+    /// while something is hidden at the left.
     func reveal(_ t: Double, margin: Double = 40) {
-        let x = x(t)
-        if x < margin { left = max(leftmost, t - margin / perSecond) } else if x > width - margin { left = max(leftmost, t - (width - margin) / perSecond) }
+        let x = x(t), far = abs(x - width / 2) > width * 1.5
+        guard x < margin || x > width - margin else { return }
+        let to = far ? width / 2 : (x < margin ? margin : width - margin), last = max(t, length) - (width - margin) / perSecond
+        left = max(leftmost, min(t - to / perSecond, last))
     }
 }
 
@@ -171,6 +176,8 @@ struct Question {
     var title: String
     var text: String
     var button: String
+    /// What the button says that changes nothing.
+    var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
     struct Other { let button: String; let action: @MainActor () -> Void }

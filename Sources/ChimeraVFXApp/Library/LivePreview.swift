@@ -51,7 +51,7 @@ final class LivePreview {
         switch manner {
         case .plays:
             began = CACurrentMediaTime()
-            let t = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
             RunLoop.main.add(t, forMode: .common)
             clock = t
         case .compares: before()
@@ -166,7 +166,7 @@ final class LivePreview {
         switch item {
         case .effect where item.def?.kind == .audio: break
         case .effect, .stack, .look:
-            let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null && !m.isLocked($0) }.map(\.id)), made = CardTrial.effects(item)
+            let clips = m.aimed.filter { $0.kind.isVisual && $0.kind != .null && !m.isLocked($0) }, ids = Set(clips.map(\.id)), made = CardTrial.effects(item)
             guard !ids.isEmpty, !made.isEmpty else { return }
             trying = true
             // Presets of an effect that was just added are tried on that one, not on top of it.
@@ -184,6 +184,7 @@ final class LivePreview {
                     } else { c.clips[i].effects += made }
                 }
             }
+            run(clips)
         case .motion, .transition, .title: play(item)
         case .generator, .element, .media: break
         }
@@ -193,11 +194,25 @@ final class LivePreview {
     private func play(_ item: LibraryItem) {
         guard let run = CardTrial.Run(item, state) else { return }
         trying = true
+        roll(run.length) { run.show($0, $1) }
+    }
+
+    /// An effect that moves is shown moving: the clip goes on from the playhead, over and over. One that the playhead isn't on shows itself, too.
+    private func run(_ clips: [Clip]) {
+        let c = state.model.comp, now = player.time
+        guard let k = clips.first(where: { $0.start <= now && now < $0.end }) ?? clips.first else { return }
+        let here = now.clamped(k.start, max(k.start, k.end - c.frame))
+        guard case .plays = manner, k.duration > 0.5 else { if here != now { player.peek(here) }; return }
+        let from = min(here, max(k.start, k.end - 2))
+        roll(min(4, k.end - from) - c.frame) { $0.peek(from + min($1, k.end - from - c.frame)) }
+    }
+
+    private func roll(_ length: Double, _ show: @escaping @MainActor (Player, Double) -> Void) {
         let start = CACurrentMediaTime()
-        run.show(player, 0)
+        show(player, 0)
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self, self.trying, !self.player.playing else { return }
-            run.show(self.player, (CACurrentMediaTime() - start).truncatingRemainder(dividingBy: run.length + 0.4))
+            show(self.player, (CACurrentMediaTime() - start).truncatingRemainder(dividingBy: length + 0.4))
         } }
         RunLoop.main.add(t, forMode: .common)
         film = t
@@ -250,14 +265,10 @@ enum CardTrial {
                 show = { $0.peek(from + $1) }
             case .transition(let id, let preset):
                 guard let def = EffectRegistry.shared[id], let r = m.transitionPlaces.first, let k = c.clip(r.clip), !m.isLocked(k) else { return nil }
-                let d = min(0.8, k.duration), cut = r.atStart ? k.start : k.end, from = max(0, cut - d / 2 - 0.35), to = min(cut + d / 2 + 0.35, c.duration - c.frame)
+                let t = Timeline.newTransition(id, on: k, atStart: r.atStart, params: def.presets.first { $0.id == preset }?.values.mapValues { Prop($0) } ?? [:], in: c), d = t.duration
+                let cut = r.atStart ? k.start : k.end, from = max(0, cut - d / 2 - 0.35), to = min(cut + d / 2 + 0.35, c.duration - c.frame)
                 guard to > from else { return nil }
-                let params = def.presets.first { $0.id == preset }?.values.mapValues { Prop($0) } ?? [:]
-                m.player.tryOut { c in
-                    guard let i = c.index(r.clip) else { return }
-                    let t = Transition(type: id, duration: d, params: params)
-                    if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
-                }
+                m.player.tryOut { c in if let i = c.index(r.clip) { if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t } } }
                 length = to - from
                 show = { $0.peek(from + $1) }
             case .title(let id):
