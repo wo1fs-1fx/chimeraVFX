@@ -110,6 +110,23 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// The name of a fade says at which end of a clip it is.
+    @Test func fadesAreAtTheEndTheyAreNamedFor() throws {
+        func got(_ name: String, _ clip: ID) throws -> String {
+            let b = try Bench.colors(), r = b.ok(["op": "add_transition", "clip": .string(clip), "transition": .string(name), "duration": 0.5])
+            return try b.comp.clips.flatMap { k in [k.transitionIn.map { "\($0.type) at the start of \(k.id)" }, k.transitionOut.map { "\($0.type) at the end of \(k.id)" }].compactMap { $0 } }.joined(separator: ", ") + (r.warnings.isEmpty ? "" : " \(r.warnings)")
+        }
+        for (name, clip, place) in [("fade to black", "c5", "dipToColor at the end of c5"), ("fade out", "c5", "dipToColor at the end of c5"), ("fade from black", "c1", "dipToColor at the start of c1"), ("fadeIn", "c1", "dipToColor at the start of c1"),
+                                 // Between two clips it is the cut at that side.
+                                 ("fade out", "c2", "dipToColor at the start of c3"), ("fade to black", "c2", "dipToColor at the start of c2"), ("fade from black", "c2", "dipToColor at the start of c2"), ("dip to black", "c2", "dipToColor at the start of c2"),
+                                 // Words over a picture just go.
+                                 ("fade out", "c6", "crossfade at the end of c6"), ("fade to black", "c6", "crossfade at the end of c6"), ("fade_in", "c6", "crossfade at the start of c6")] { #expect(try got(name, clip) == place, "\(name) on \(clip)") }
+        // As an effect it is the movement of that name.
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "set_effect", "clip": "c6", "effect": "fadeOut"]).message.contains("leaves with Fade Out"))
+        #expect(try b.clip("c6").transitionIn == nil)
+    }
+
     @Test func everySecondCut() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "every": 2, "transition": "glitch cut"])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
