@@ -78,6 +78,17 @@ import VFXCore
     }
 
     /// Values where times or effects belong.
+    /// Where a movement belongs can be said beside it.
+    @Test func arrivingAndLeaving() throws {
+        let b = try Bench.colors()
+        func said(_ more: [String: JSON]) -> String { b.ok(.object(more.merging(["op": "apply_motion", "clip": "c1"]) { a, _ in a })).message }
+        #expect(said(["motion": "fade", "when": "end"]).contains("leaves with Fade Out") && said(["motion": "fade out", "at": "end"]).contains("leaves with Fade Out"))
+        #expect(said(["motion": "fade", "at": "start"]).contains("arrives with Fade In") && said(["motion": "pop", "mode": "out"]).contains("leaves with Pop Out"))
+        let both = said(["motion": "fade", "at": "both"])
+        #expect(both.contains("arrives with Fade In") && both.contains("leaves with Fade Out") && said(["motion": "shake", "at": "end"]).contains("Shake ("))
+        b.no(["op": "freeze_frame", "clip": "c1", "at": 0.5], "is a solid clip")
+    }
+
     @Test func fromAndEnd() throws {
         let b = try Bench.colors()
         #expect(b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": "100", "end": "120"]).warnings.contains { $0.contains("120 was taken as “to”") })

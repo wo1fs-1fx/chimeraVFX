@@ -17,8 +17,8 @@ final class StageLook {
     var hint: String?
     /// The clip that a drawing tool could cut a mask into.
     var maskable: String?
-    /// The selected clip, when it has effects that could be left out.
-    var affected: ID?
+    /// What “Before” shows without effects, in words: “the selected clip”. Nil when there are none.
+    var affected: String?
 }
 
 /// Above the picture: what the pointer does on it, and how it is shown.
@@ -95,7 +95,10 @@ extension ViewerView {
     var hint: String? {
         let k = model.clip.flatMap { $0.kind.isVisual && !$0.locked ? $0 : nil }, name = k.map(short)
         if model.viewer.picking { return "Click a color, Esc to cancel" }
-        if let f = model.player.looking.flatMap({ i in model.gist.media.first { $0.id == i } }) { return "“\(f.name)”: " + (f.kind == .image ? "E puts it at the end, W at the playhead" : "I and O mark the part to use, E puts it at the end") }
+        if let f = model.player.looking.flatMap({ i in model.gist.media.first { $0.id == i } }) {
+            let n = model.library?.together(f.id) ?? 1, e = "E puts \(n > 2 ? "all \(n)" : n == 2 ? "both" : "it") at the end"
+            return "“\(f.name)”: " + (f.kind == .image ? "\(e), W at the playhead" : "I and O mark the part to use, \(e)")
+        }
         if model.viewer.typing != nil { return "⌘↩ or a click elsewhere when you are done" }
         switch model.viewer.tool {
         case .select:
@@ -124,7 +127,7 @@ private struct ProblemSign: View {
 
     var body: some View {
         if !model.problems.isEmpty {
-            IconButton("exclamationmark.triangle.fill", "Something couldn't be drawn as it should. Click to see what.", glyph: 11, tint: Theme.warn) { show() }.background(Anchor("problems"))
+            IconButton("exclamationmark.triangle.fill", "Something couldn’t be drawn as it should. Click to see what.", glyph: 11, tint: Theme.warn) { show() }.background(Anchor("problems"))
         }
     }
 
@@ -183,7 +186,7 @@ private struct ProblemList: View {
 
 // MARK: Before and after
 
-/// While it is held, the picture shows without the effects of the selected clip.
+/// While it is held, the picture shows without the effects of what is selected, or without any.
 private struct BeforeButton: View {
     let model: AppModel
     let look: StageLook
@@ -192,26 +195,24 @@ private struct BeforeButton: View {
     @State private var over = false
 
     var body: some View {
-        let id = look.affected
+        let on = look.affected != nil
         HStack(spacing: 5) {
             Image(systemName: "circle.lefthalf.filled").font(.system(size: 11, weight: .medium))
             if words { Text("Before").font(Theme.font(11, 540).ui) }
         }
-        .foregroundStyle((down ? Theme.accentBright : (over && id != nil ? Theme.text : Theme.text2)).ui)
+        .foregroundStyle((down ? Theme.accentBright : (over && on ? Theme.text : Theme.text2)).ui)
         .padding(.horizontal, 7).frame(height: 24)
-        .background(RoundedRectangle(cornerRadius: 6).fill((down ? Theme.wash : (over && id != nil ? Theme.hover.faded(0.7) : .clear)).ui))
+        .background(RoundedRectangle(cornerRadius: 6).fill((down ? Theme.wash : (over && on ? Theme.hover.faded(0.7) : .clear)).ui))
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .gesture(DragGesture(minimumDistance: 0).onChanged { _ in if !down, let id { down = true; hold(id) } }.onEnded { _ in down = false; hold(nil) })
-        .onDisappear { if down { hold(nil) } }
-        .opacity(id == nil ? 0.35 : 1)
-        .help(id == nil ? "Hold to see the selected clip without its effects (it has none)" : "Hold to see the selected clip without its effects")
+        .gesture(DragGesture(minimumDistance: 0).onChanged { _ in if !down, on { down = true; model.compare(true) } }.onEnded { _ in down = false; model.compare(false) })
+        .onDisappear { if down { model.compare(false) } }
+        .opacity(on ? 1 : 0.35)
+        .help(look.affected.map { "Hold to see \($0) without effects" } ?? "Hold to see clips without their effects (there are none)")
         // Where nothing can be held, it stays until the next press.
-        .accessibilityElement().accessibilityLabel("Before: without the effects of the selected clip").accessibilityAddTraits(down ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { down = !down && id != nil; hold(down ? id : nil) }
+        .accessibilityElement().accessibilityLabel("Before: \(look.affected ?? "clips") without effects").accessibilityAddTraits(down ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { down = !down && on; model.compare(down) }
     }
-
-    private func hold(_ id: ID?) { model.viewer.bypass = id; model.player.refresh() }
 }
 
 // MARK: How it is shown

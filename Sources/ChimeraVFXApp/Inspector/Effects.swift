@@ -96,7 +96,8 @@ struct EffectHead: View {
     var body: some View {
         if let k = desk.clip, let i = k.effects.firstIndex(where: { $0.id == id }) {
             let e = k.effects[i], limit = e.mask.map { m in k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone" }
-            HeadBody(desk: desk, columns: columns, effect: e, place: i, limit: limit, open: !desk.folded.contains(id)).equatable()
+            let all = desk.others.count + 1, own = all - desk.others.filter { $0.twin(of: e) == nil }.count
+            HeadBody(desk: desk, columns: columns, effect: e, place: i, limit: limit, share: own < all && desk.title == nil ? "\(own) of \(all) clips" : "", open: !desk.folded.contains(id)).equatable()
         }
     }
 }
@@ -109,13 +110,15 @@ struct HeadBody: View, Equatable {
     let place: Int
     /// What is said about the mask it is limited to.
     let limit: String?
+    /// How many of the selected clips have it, when not all do.
+    let share: String
     let open: Bool
     @State private var over = false
     /// Goes back by itself when the press ends, whatever ended it.
     @GestureState private var held = false
     private var id: ID { effect.id }
 
-    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.place == b.place && a.limit == b.limit && a.open == b.open && a.columns == b.columns }
+    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.place == b.place && a.limit == b.limit && a.share == b.share && a.open == b.open && a.columns == b.columns }
 
     var body: some View {
         let d = EffectRegistry.shared[effect.type]
@@ -148,14 +151,15 @@ struct HeadBody: View, Equatable {
             Tick(on: e.enabled, help: e.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editEffects(id, on ? "Switch On Effect" : "Switch Off Effect") { $0.enabled = on } }
                 .environment(\.controlName, d?.name ?? e.type)
             Text(d?.name ?? e.type).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
-                .help(d?.about ?? "This version doesn’t know this effect")
+                .help(d?.about.typeset ?? "This version doesn’t know this effect")
             if let p = d.flatMap({ desk.preset(of: e, $0) }) { Text(p).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6) }
+            if !share.isEmpty { Text(share).font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6).layoutPriority(0.5) }
             Spacer(minLength: 4)
             if let m = e.mask, let limit {
                 IconButton("circle.dashed.inset.filled", limit, size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
             }
             if d != nil {
-                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to \(d?.kind == .audio ? "hear" : "see") the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
+                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to \(d?.kind == .audio ? "hear" : "see") the clip without it") { down in desk.model.compare(down, effect: id) }
                 // Looks are chosen in the card itself.
                 if e.type != ChimeraFX.effect { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(effect: id) } }
             }
@@ -223,7 +227,7 @@ struct EffectNote: View {
                 let lacks = desk.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
                 if !lacks.isEmpty { Note(symbol: lacks.contains(.beats) ? "metronome" : "waveform", text: EffectNeed.tell(lacks), action: song == nil ? "" : listens ? "Listening…" : "Find Beats") { desk.model.findBeats(selected: false) } }
                 if e.type == "reverb", let s = Timeline.slowedSpeed(k) { Note(symbol: "tortoise.fill", text: "It is deeper, but as fast as before.", action: "Slow to \(Int((s * 100).rounded())) %") { desk.model.setSpeed(s) } }
-                if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about, action: "OK") { desk.explained.remove(id) } }
+                if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about.typeset, action: "OK") { desk.explained.remove(id) } }
                 if e.type == ChimeraFX.effect { LookCard(desk: desk, columns: columns, clip: k, effect: e) }
             }
             .padding(.horizontal, 14).padding(.bottom, 6)
@@ -403,7 +407,7 @@ extension Desk {
             out += [.act("Reset", enabled: !e.params.isEmpty) { m.apply(preset: nil, to: e.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
             if m.stackable != nil { out.append(.act("Save All as Stack…") { m.saveStack() }) }
             out += [.line,
-                    .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.panels.library = .effects; m.panels.showLibrary = true; m.panels.find() }]
+                    .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.browse(to: .effect(e.type, preset: nil), in: .effects) }]
         }
         return out + [.act("Copy for Agents") { self.copyForAgents(e, d, k) }, .line, .act("Remove") { m.removeEffects(e.id) }]
     }

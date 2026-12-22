@@ -16,7 +16,7 @@ public final class GPU: @unchecked Sendable {
     /// What an effect on trial is drawn with, by its version.
     private var trials: [Int: EffectProgram] = [:]
     /// Versions of effects from outside that the graphics processor gave up on.
-    private var stopped: Set<Int> = []
+    private var stopped: Set<Int> = [], blamed: [Int: Date] = [:]
     private let ahead = DispatchQueue(label: "vfx.shaders", qos: .userInitiated)
 
     private init() {
@@ -56,8 +56,8 @@ public final class GPU: @unchecked Sendable {
     /// An effect's shaders, compiled the first time it is used (about 30 ms) and when it was changed. Others who need them meanwhile wait.
     func program(_ def: EffectDef) throws -> EffectProgram {
         lock.lock()
-        if let p = trials[def.version] { lock.unlock(); return p }
         if stopped.contains(def.version) { lock.unlock(); throw CommandError("\(def.name) kept the graphics processor busy for too long. It is off until chimeraVFX starts again.") }
+        if let p = trials[def.version] { lock.unlock(); return p }
         while building.contains(def.id) { lock.wait() }
         if let p = programs[def.id], p.version == def.version { lock.unlock(); return try p.result.get() }
         building.insert(def.id)
@@ -79,9 +79,13 @@ public final class GPU: @unchecked Sendable {
         try work()
     }
 
-    /// The graphics processor gave up on a frame. It would do the same with the next one, and nothing else on the screen moves meanwhile: what
-    /// may be to blame isn't drawn again.
-    func stop(_ defs: [EffectDef]) { lock.withLock { stopped.formUnion(defs.map(\.version)) } }
+    /// The graphics processor gave up on a frame with these in it. Once it may have been another program. When it happens again soon they are off:
+    /// it would do the same with every frame, and nothing else on the screen moves meanwhile.
+    func blame(_ defs: [EffectDef]) {
+        lock.withLock { for v in defs.map(\.version) { if let t = blamed.updateValue(Date(), forKey: v), t.timeIntervalSinceNow > -60 { stopped.insert(v) } } }
+    }
+
+    func isOff(_ def: EffectDef) -> Bool { lock.withLock { stopped.contains(def.version) } }
 
     /// Compiles what a project uses in the background, so that playing doesn't stop where an effect shows for the first time.
     func prepare(_ project: Project) {

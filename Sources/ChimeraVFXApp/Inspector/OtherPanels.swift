@@ -134,7 +134,7 @@ struct TransitionPanel: View {
                 i.over = { tryOut { $0.type = d.id; $0.params = [:] } }
                 return i
             })
-        } + [.line, .act("Show All in the Library") { desk.model.panels.library = .transitions; desk.model.panels.showLibrary = true }]
+        } + [.line, .act("Show All in the Library") { desk.model.browse(.transitions) }]
     }
     private func presets(_ t: VFXCore.Transition, _ d: EffectDef) -> [Menus.Item] {
         let now = t.params.mapValues(\.value)

@@ -470,8 +470,9 @@ final class HeadsView: NSView {
         InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
-            guard let x = Calc.value(text, now: now), x != now else { return }
-            if Calc.isChange(text) { self.change(r, by: x - now, from: v, n, s) } else { self.model.set(r, self.adding(x - now, to: v, n, s), part: s.kind == .point && !s.isLinked ? n : nil) }
+            let typed = s.unit == .percent ? Calc.percents(text) : text
+            guard let x = Calc.value(typed, now: now), x != now else { return }
+            if Calc.isChange(typed) { self.change(r, by: x - now, from: v, n, s) } else { self.model.set(r, self.adding(x - now, to: v, n, s), part: s.kind == .point && !s.isLinked ? n : nil) }
         }
     }
 

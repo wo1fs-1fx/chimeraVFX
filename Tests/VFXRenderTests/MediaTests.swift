@@ -902,14 +902,20 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(names(MediaProbe.expand([stage.file("notes.txt"), stage.file("clip10.mp4"), stage.folder], depth: 0)) == ["notes.txt", "clip10.mp4", "Clip 1.mov", "clip9.MP4", "old.mkv", "real.ts"])
     }
 
-    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversion() async throws {
-        try await stage.film("in.mp4", times: beat(60), sound: true)
+    /// The film "in.mp4" as a file that macOS can't open.
+    private func foreign() throws -> URL {
         let mkv = stage.file("in.mkv"), p = Process()
         p.executableURL = MediaProbe.converter
         p.arguments = ["-v", "error", "-nostdin", "-i", stage.file("in.mp4").path, "-c:v", "mpeg4", "-q:v", "2", "-c:a", "copy", mkv.path]
         try p.run()
         p.waitUntilExit()
         #expect(MediaProbe.needsConversion(mkv))
+        return mkv
+    }
+
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversion() async throws {
+        try await stage.film("in.mp4", times: beat(60), sound: true)
+        let mkv = try foreign()
         try FileManager.default.createDirectory(at: stage.file("out"), withIntermediateDirectories: true)
         var steps: [Double] = []
         let out = try MediaProbe.convert(mkv, to: stage.file("out")) { steps.append($0); return true }
@@ -919,6 +925,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(throws: CommandError.self) { try MediaProbe.convert(mkv, to: out) }
         #expect(throws: CommandError.self) { try MediaProbe.convert(mkv, to: stage.file("no.mp4")) { _ in false } }
         #expect(try FileManager.default.contentsOfDirectory(atPath: stage.folder.path).sorted() == ["in.mkv", "in.mp4", "out"])
+    }
+
+    /// The video hardware takes only so many at a time. When ffmpeg may choose, some copies get the head of one kind of encoder and the pictures of another.
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversionsAtOnce() async throws {
+        try await stage.film("in.mp4", times: beat(20))
+        let mkv = try foreign(), problems = OSAllocatedUnfairLock(initialState: [String]())
+        DispatchQueue.concurrentPerform(iterations: 12) { i in
+            do { _ = try MediaProbe.inspect(try MediaProbe.convert(mkv, to: stage.file("\(i).mp4"))) } catch { problems.withLock { $0.append("\(i): \(error)") } }
+        }
+        #expect(problems.withLock { $0 } == [])
     }
 
     // MARK: Thumbnails

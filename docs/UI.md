@@ -32,6 +32,8 @@ Sources/ChimeraVFXApp/
   does the same after something was done to clips from elsewhere.
 - Files are chosen, saved and shown in the Finder through `Finder` only: in test runs no window may open on the person's display.
 - Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
+- `say(text, buttons)` shows a message at the bottom of the window. A button that means the project as it is now says for how long
+  (`fits`): `undoing` only until the next step, "Unlock" while something is still locked. When it doesn't fit any more the message goes away.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
@@ -80,6 +82,21 @@ What sticks sticks to the same things everywhere, in the lanes, the ruler and th
 and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
 Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
 
+### The inspector
+
+`Desk` is what the panel shows, worked out once for each change. Its sections are `Part`s and its lines `PanelLine`s, in one lazy list; `lines(k)` says
+which ones a clip gets. With several clips selected a field shows what they have in common, or "–", and what is typed, dragged, reset, keyframed or only
+tried out reaches all that have the setting (`targets(ref)`; `Clip.twin(of:)` is the same effect on another clip). A number replaces theirs, but one that is
+dragged, stepped or typed as "+10" or "*2" changes each from where it was (`Held.change`). Where kinds are mixed, a section says how many clips it is about.
+A setting that would do nothing isn't shown.
+
+### The picture
+
+`Rig` is how a clip lies in the frame at a moment, with the clips it follows and in perspective: its corners, its anchor, and what has to become of it so
+that a point of it lies somewhere else. `AppModel.place(from → to)` writes what is different, into keyframes where something is animated. Handles are
+`StageHandles`: they draw themselves and say what is under a point (`StageGrip`); `ViewerView.active` says which ones count now, the first ones on top.
+Where an outline is worked on, the clip itself can't be dragged by accident.
+
 ### Playing
 
 `Screen` draws up to five frames ahead on a thread of its own and puts each on the display when its time comes. When this Mac can't keep up (`adapt`),
@@ -95,6 +112,7 @@ tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect
 plays short pieces (`hear`). Whatever adds sound goes through `Mixer`, so that playing, exports, the meters and `mixer.measure` agree.
 The commands about sound (`Sound/AppModel+Sound.swift`: Duck Under Voice, Match Loudness, End with the Picture, Cut Out Pauses, captions) are the agents'
 commands, run by `Helper` as an edit of the person; so are their words. Speech recognition is only started from the sheet that explains it first.
+Beats know whether they begin a bar (`Marker.bar`): their lines are longer in the ruler and stronger over the lanes, and zoomed out only they are left.
 
 ## The look
 

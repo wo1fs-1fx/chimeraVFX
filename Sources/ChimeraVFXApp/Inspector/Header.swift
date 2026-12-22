@@ -25,7 +25,8 @@ struct Header: View, Equatable {
                     Text(desk.title?.preset.name ?? "\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
-                    flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
+                    // (For a sound that would be the same as muting it.)
+                    if all.contains(where: { $0.kind != .audio || !$0.enabled }) { flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true) }
                     if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", ("Mute", "Unmute"), "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
                     flag(\.solo, all, "headphones", "headphones", ("Solo", "End Solo"), "Solo: only this one plays (⌥S)", "Only solo clips play. Click to end it (⌥S)", rest: false)
                     flag(\.locked, all, "lock.open", "lock.fill", ("Lock", "Unlock"), "Lock it, so nothing changes it by accident (⌥⌘L)", "Locked. Click to unlock it (⌥⌘L)", rest: false)

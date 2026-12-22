@@ -67,9 +67,9 @@ public final class FrameContext {
             held = []
         }
         c.addCompletedHandler { [weak engine, foreign] b in
-            guard let e = b.error else { return }
+            guard let l = LostFrame([b]) else { return }
             engine?.failed.withLock { $0 = true }
-            if !e.isElsewhere { GPU.shared.stop(foreign) }
+            if !l.isElsewhere { GPU.shared.blame(foreign) }
         }
         c.commit()
         sent.append(c)
@@ -92,8 +92,8 @@ public final class FrameContext {
         if steps > 6000 || DispatchTime.now().uptimeNanoseconds - began > 60_000_000_000 { throw TooMuch() }
     }
 
-    /// Why the graphics processor gave up on something that was sent, once it is done with it.
-    var error: Error? { sent.lazy.compactMap(\.error).first }
+    /// What was sent and the graphics processor gave up on, once it is done with it.
+    var lost: LostFrame? { LostFrame(sent) }
 
     private final class Keep: @unchecked Sendable { let list: [Any]; init(_ l: [Any]) { list = l } }
     func hold(_ x: Any) { held.append(x) }

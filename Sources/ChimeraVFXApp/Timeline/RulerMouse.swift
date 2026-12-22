@@ -14,7 +14,7 @@ extension RulerView {
             if abs(p.x - b) < near { return .end }
             if p.y < 6, p.x > a, p.x < b { return .range }
         }
-        let flags = comp.markers.filter { $0.kind != .beat }.sorted { $0.t < $1.t }
+        let flags = pane.scene.flags
         // A later flag lies over the one before it.
         for i in flags.indices.reversed() {
             let x = CGFloat(t.x(flags[i].t)), room = i + 1 < flags.count ? CGFloat(t.x(flags[i + 1].t)) - x - 3 : .infinity
@@ -22,8 +22,8 @@ extension RulerView {
         }
         if p.y > bounds.height - 10 {
             let reach = 3.5 / t.perSecond, at = t.time(Double(p.x))
-            if let near = pane.scene.beats(per: t.perSecond).min(by: { abs($0 - at) < abs($1 - at) }), abs(near - at) < reach,
-               let b = comp.markers.first(where: { $0.kind == .beat && $0.t == near }) { return .beat(b.id) }
+            if let near = pane.scene.beats(from: at - reach, to: at + reach, per: t.perSecond).list.min(by: { abs($0.t - at) < abs($1.t - at) }),
+               let b = comp.markers.first(where: { $0.kind == .beat && $0.t == near.t }) { return .beat(b.id) }
         }
         return .time
     }
@@ -119,8 +119,11 @@ struct MarkerCard: View {
                 }
                 Segments(Binding(get: { m.kind }, set: { k in edit("Marker Kind") { $0.kind = k } }), [(.marker, "Marker"), (.beat, "Beat"), (.chapter, "Chapter"), (.todo, "To Do")], height: 22, fills: true)
                 HStack(spacing: 5) {
-                    ForEach([nil] + Palette.names.map { Optional($0) }, id: \.self) { n in
-                        dot(n, on: m.color == n)
+                    // The usual color of its kind comes first, and isn't there a second time.
+                    let usual = RulerView.color(Marker(id: "", t: 0, kind: m.kind)), now = RulerView.color(m)
+                    ForEach([String?.none] + Palette.names.filter { Theme.color(named: $0) != usual }, id: \.self) { n in
+                        let color = Theme.color(named: n) ?? usual
+                        dot(n, color, on: color == now)
                     }
                     Spacer()
                     IconButton("trash", "Remove the marker", size: 22, glyph: 11) { model.deleteMarker(id); close() }
@@ -134,12 +137,9 @@ struct MarkerCard: View {
         }
     }
 
-    private func dot(_ n: String?, on: Bool) -> some View {
-        let color = n.flatMap { Theme.color(named: $0) } ?? RulerView.color(Marker(id: "", t: 0, kind: marker?.kind ?? .marker))
-        return Button { edit("Marker Color") { $0.color = n } } label: {
-            Circle().fill(color.ui).frame(width: 12, height: 12)
-                .overlay { if n == nil { Circle().fill(Theme.panel.ui).frame(width: 5, height: 5) } }
-                .padding(3)
+    private func dot(_ n: String?, _ color: NSColor, on: Bool) -> some View {
+        Button { edit("Marker Color") { $0.color = n } } label: {
+            Circle().fill(color.ui).frame(width: 12, height: 12).padding(3)
                 .overlay(Circle().strokeBorder((on ? Theme.text : .clear).ui, lineWidth: 1.5))
                 .contentShape(Rectangle())
         }

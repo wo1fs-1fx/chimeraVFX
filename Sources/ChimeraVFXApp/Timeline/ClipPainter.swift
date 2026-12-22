@@ -240,9 +240,8 @@ struct ClipPainter {
         c.addPath(shape)
         c.strokePath()
         guard r.width >= 14 else { return }
-        let def = EffectRegistry.shared[w.transition.type]
         let sign = Ink.symbol("circle.lefthalf.filled", 9, ClipPainter.brightest)
-        let name = Ink.line(def?.name ?? w.transition.type, Theme.font(9.5, 600), ClipPainter.brightest)
+        let name = Ink.line(scene.name(w), Theme.font(9.5, 600), ClipPainter.brightest)
         let whole = 13 + name.width
         guard r.width >= whole + 14 else { Ink.draw(sign, around: CGPoint(x: r.midX, y: r.midY), in: c); return }
         let x = r.midX - whole / 2

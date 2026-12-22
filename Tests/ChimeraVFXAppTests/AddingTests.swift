@@ -79,6 +79,24 @@ struct AddingTests {
         #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
+    /// “Before” takes the effects off all that is selected, or off everything. The button of an effect takes that one off all selected clips.
+    @Test func beforeIsForAllOfThem() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("c", 6, 9)] }
+        m.select(["a", "b"])
+        m.use(.look(try #require(LookStore.shared.all.first).id))
+        m.addEffect("crt")
+        m.compare(true)
+        #expect(m.viewer.bypass == ["a", "b"])
+        let looks = m.clips.map(\.effects[0].id)
+        m.compare(true, effect: try #require(m.clip).effects[0].id)
+        #expect(m.viewer.bypass == Set(looks) && looks.count == 2)
+        m.select(nil)
+        m.compare(true)
+        #expect(m.viewer.bypass == ["a", "b", "c"])
+        m.compare(false)
+        #expect(m.viewer.bypass.isEmpty)
+    }
+
     /// Everything selected, a look is for the pictures. Titles and shapes keep their colors, unless there is nothing else.
     @Test func aLookIsForPictures() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("t", 1, 2, .text, lane: 1), .plain("s", 2, 4, .shape, lane: 2)] }
@@ -275,6 +293,41 @@ struct AddingTests {
         let up = try open(1080, 1920, [("tall", 1080, 1920)], [.plain("a", 0, 6, .video) { $0.media = "tall" }])
         up.resize(1920, 1080, scaleContents: true)
         #expect(up.comp.clip("a")?.fit == .fit && up.toast?.buttons.count == 2)
+    }
+
+    /// Wide videos in an upright frame: the first ones say what can be done about their bars, those that come later follow their example.
+    @Test func newClipsSitLikeTheOthers() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.width = 1080; p.mainComp.height = 1920
+            p.media = [("wide", 1920, 1080), ("other", 1280, 720), ("tall", 1080, 1920), ("thin", 720, 1600)].map { MediaItem(id: $0.0, name: $0.0, kind: .video, path: "/nowhere/\($0.0).mov", duration: 5, width: $0.1, height: $0.2) }
+        }
+        func last() -> Clip? { m.comp.clips.filter { $0.lane == 0 }.max { $0.start < $1.start } }
+        m.place(media: ["tall"], .append)
+        #expect(m.toast == nil)
+        m.place(media: ["wide", "other"], .append)
+        #expect(m.toast?.text == "2 clips have bars above and below." && m.toast?.buttons.map(\.title) == ["Fill the Frame", "Blurred Bars"])
+        m.endToast()
+        // Whoever leaves them isn't asked again.
+        m.place(media: ["wide"], .append)
+        #expect(m.toast == nil && last()?.fit == .fit)
+        m.undo(); m.undo()
+        m.endToast()
+        m.place(media: ["wide"], .append)
+        m.toast?.buttons.first?.run()
+        m.endToast()
+        #expect(last()?.fit == .fill)
+        m.place(media: ["other"], .append)
+        #expect(m.toast == nil && last()?.fit == .fill)
+        // Of another kind.
+        m.place(media: ["thin"], .append)
+        #expect(m.toast?.text == "“thin” has bars at the sides." && last()?.fit == .fit)
+        m.toast?.buttons.last?.run()
+        m.endToast()
+        m.use(.media("thin"), at: .lane(0, m.comp.duration, .append))
+        #expect(m.toast == nil && last()?.blursBars == true && Set(m.comp.clips.flatMap(\.effects).map(\.id)).count == 2)
+        // Above the others a clip is meant to be smaller.
+        m.use(.media("wide"), at: .lane(3, 0, .free))
+        #expect(m.toast == nil && m.clip?.lane == 3 && m.clip?.fit == .fit)
     }
 
     /// The lines of a ready-made title are typed one by one, whatever clips it is made of.
@@ -540,5 +593,6 @@ struct AddingTests {
         try FileManager.default.removeItem(at: v)
         #expect(Places.file(m.project!.media[0], project: m.project!.id) != nil && m.comp.clips.count == 1)
         #expect(try m.store.load(m.project!.id).media.map(\.path) == ["asset:Trip.png"])
+        #expect(m.toast?.text == "“Trip” has bars at the sides.")
     }
 }

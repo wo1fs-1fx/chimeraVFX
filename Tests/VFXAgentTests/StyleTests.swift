@@ -32,8 +32,10 @@ struct StyleTests {
         for (words, all) in [("make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it", ["Slow Push In", "VHS Tape"]), ("turn it upside down in black and white", ["upside down", "Black & White"]),
                              ("add snow", ["Snow"]), ("now make it a vertical video with falling leaves, 6 seconds", ["Autumn Leaves"]), ("my clip of leaves in the wind", []), ("with red snow and neon rain", ["Snow", "Neon Rain"]), ("a montage of my snow trip clips", []), ("a cool edit of my party", []), ("with snow and rain", ["Snow", "Rain"]), ("snow and rain in rome", []), ("a summer night party video", []), ("a slow pan left", ["Pan Left"]), ("the sound of rain in my old house", []), ("make a video of a warm summer night", []),
                              ("mirror it and add a VHS look", ["mirrored", "VHS Tape"])] as [(String, [String])] { #expect(names(words, exact: true) == all, "\(words): \(names(words, exact: true))") }
-        let r = Style.read("without the snow", exact: true)
-        #expect(r.parts.isEmpty && r.without.map(\.name) == ["Snow"])
+        for words in ["without the snow", "take the snow out", "get rid of the snow", "turn off the snow"] {
+            let r = Style.read(words, exact: true)
+            #expect(r.parts.isEmpty && r.without.map(\.name) == ["Snow"], "\(words)")
+        }
     }
 
     @Test func puttingItOnClips() throws {
@@ -52,7 +54,10 @@ struct StyleTests {
         let leaves = b.ok(["op": "list_effects", "kind": "generators", "query": "autumn leaves"])
         #expect(leaves.data["results"]?.strings?.first == "petals" && leaves.data["presets"]?.strings?.first == "Autumn Leaves" && leaves.data["overlays"]?.strings?.contains("petals") == true && leaves.message.contains("“Autumn Leaves” fits"))
         b.ok(["op": "style", "clip": "c3", "style": "falling leaves"])
-        #expect(try b.comp.clips.contains { $0.effects.first?.type == "petals" && $0.effects.first?.props["kind"]?.value == .text("leaf") })
+        #expect(try b.comp.clips.contains { $0.effects.first?.type == "petals" && $0.effects.first?.params["kind"]?.value.text == "leaf" })
+        // How fast a video runs is said like a style as well.
+        let was = try b.clip("c1").duration, slow = b.ok(["op": "style", "clip": "c1", "style": "slow motion"])
+        #expect(try slow.warnings.isEmpty && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05)
         b.no(["op": "style", "clip": "c3", "style": "flurb"], "Nothing in the library fits “flurb”")
         // The bars of the cinema would leave a strip of an upright picture.
         let tall = try Bench.trip(width: 360, height: 640)
