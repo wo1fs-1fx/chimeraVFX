@@ -162,8 +162,16 @@ private struct NothingHere: View {
     var body: some View {
         if state.searching {
             let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
-            EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
-                      text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+            VStack(spacing: 0) {
+                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
+                          text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+                    .fixedSize(horizontal: false, vertical: true)
+                if state.tab == .effects || state.tab == .transitions {
+                    TextButton("Ask an Agent to Make It", symbol: "sparkles") { state.askForIt() }
+                        .help("Copies a request for your AI agent. What it writes shows up here")
+                }
+            }
+            .frame(maxHeight: .infinity)
         } else {
             switch state.tab {
             case .looks: EmptyNote(symbol: "camera.filters", title: "No looks yet", text: "Make one in ChimeraFX Studio, or drop look files here.")

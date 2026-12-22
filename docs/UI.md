@@ -35,6 +35,8 @@ Sources/ChimeraVFXApp/
   the frame that shows, at its full size.
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
+- Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
+  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
 
 ## The look
 
@@ -69,6 +71,9 @@ The app can be worked from a script while its window stays out of sight. Nothing
 ```
 $SP/bin/drive <build folder> script.json        # see Debug/Driver.swift for the steps
 ```
+
+Only debug builds have the driver. To measure a Release build, make it with `swift build -c release -Xswiftc -DDEBUG` in a build folder of its
+own; one without that flag refuses `--drive`, because it would open a window in front of the person.
 
 ```json
 [{"size": [1512, 920]}, {"demo": "edit"}, {"wait": 0.5}, {"click": [300, 700]}, {"drag": [[300, 700], [420, 700]], "snap": "/…/while-dragging.png"},

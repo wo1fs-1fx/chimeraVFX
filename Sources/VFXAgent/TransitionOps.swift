@@ -13,7 +13,8 @@ extension Op {
             Arg("at", .time, "Or: the cut nearest to this time", aliases: ["time"]),
             Arg("duration", .time, "Seconds; 0.5 without it", aliases: ["length", "seconds"]), Arg("ease", .text, "easyEase without it", aliases: ["easing"]),
             Arg("align", .choice(["center", "start", "end"]), "Over the cut (center), after it (start) or before it (end); without it over the cut, or where there is footage for it"), .settings, .preset, .comp,
-        ], aliases: ["transition", "apply_transition", "add_fade", "crossfade", "add_transitions", "fade"], order: ["clip", "transition"], example: ["clip": "c2", "transition": "crossfade", "duration": 0.5], run: Transitions.add),
+        ], aliases: ["transition", "apply_transition", "add_fade", "crossfade", "add_transitions", "fade"], order: ["clip", "transition"], example: ["clip": "c2", "transition": "crossfade", "duration": 0.5],
+           reading: Transitions.pair, run: Transitions.add),
         Op("remove_transition", .transitions, .changes, "Takes transitions off", [
             .clips, Arg("side", .choice(["start", "end", "both"]), "Which side of the clip; both without it", aliases: ["edge", "position"]), .comp,
         ], aliases: ["delete_transition", "remove_transitions", "clear_transitions"], order: ["clip"], example: ["clip": "c2"], run: Transitions.remove),
@@ -36,6 +37,14 @@ enum Transitions {
     private static func missing(_ place: Transition.Align, _ a: Clip, _ b: Clip, _ duration: Double, _ p: Project) -> Double {
         let after = place == .start ? duration : place == .end ? 0 : duration / 2
         return max(after - Timeline.handles(a, in: p).after, duration - after - Timeline.handles(b, in: p).before)
+    }
+
+    /// "from_clip" and "to_clip" name the cut between them.
+    @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        func take(_ words: Set<String>) -> JSON? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
+        guard given["clip"] == nil else { return }
+        let a = take(["fromclip", "from", "firstclip", "clip1", "clipa", "leftclip", "outgoing", "outgoingclip", "fromclipid"]), b = take(["toclip", "secondclip", "clip2", "clipb", "rightclip", "incoming", "incomingclip", "toclipid"])
+        if let a, let b { given["clip"] = .array([a, b]) } else if let b { given["clip"] = b } else if let a { given["clip"] = a; given["side"] = given["side"] ?? "end" }
     }
 
     static func add(_ call: Call) throws -> CommandResult {

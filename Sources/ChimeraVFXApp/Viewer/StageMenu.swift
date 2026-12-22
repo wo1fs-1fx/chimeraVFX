@@ -25,7 +25,8 @@ extension ViewerView {
         return i
     }
 
-    private func clipMenu(_ hits: [ID]) -> NSMenu {
+    /// `hits` are the clips under the pointer; the menu is about the selected ones.
+    func clipMenu(_ hits: [ID]) -> NSMenu {
         let m = model, s = scene, menu = NSMenu(), free = !s.movable.isEmpty, lead = s.lead?.clip
         let can: @MainActor () -> Bool = { free }
         // Several clips lie here: each can be taken from this list.

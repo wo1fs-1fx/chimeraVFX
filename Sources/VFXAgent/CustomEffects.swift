@@ -10,6 +10,8 @@ public enum CustomEffects {
 
     /// True for effects made here rather than shipped with the app.
     public static func isMine(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return mine.contains(id) }
+    /// Where one of them is kept.
+    public static func file(_ id: String) -> URL { folder.appendingPathComponent("\(id).json") }
 
     private static func add(_ d: EffectDef) {
         lock.lock(); mine.insert(d.id); lock.unlock()
@@ -27,17 +29,20 @@ public enum CustomEffects {
     /// Checks an effect, saves it and makes it known.
     static func save(_ j: JSON) throws -> EffectDef {
         let def = try read(j)
-        if !isMine(def.id), let d = EffectRegistry.shared[def.id] { throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another name.") }
+        if !isMine(def.id), let d = EffectRegistry.shared.all.first(where: { $0.id == def.id }) { throw CommandError("“\(d.id)” is the built-in effect \(d.name). Give yours another name.") }
         try check(def)
-        try Files.write(j.data(pretty: true), to: folder.appendingPathComponent("\(def.id).json"))
+        try Files.write(j.data(pretty: true), to: file(def.id))
         add(def)
         return def
     }
 
-    static func delete(_ id: String) throws {
+    /// Moves one to the Trash. Clips that have it keep it until the app is started again. (What tests make doesn't go to the person's Trash.)
+    public static func delete(_ id: String) throws {
         guard isMine(id) else { throw CommandError("“\(id)” isn't one of your own effects.") }
-        try FileManager.default.removeItem(at: folder.appendingPathComponent("\(id).json"))
+        let fm = FileManager.default
+        if ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil { try fm.trashItem(at: file(id), resultingItemURL: nil) } else { try fm.removeItem(at: file(id)) }
         lock.lock(); mine.remove(id); lock.unlock()
+        EffectRegistry.shared.retire(id)
     }
 
     /// Compiles it. What comes out is kept for when it is used.

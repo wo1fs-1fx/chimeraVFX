@@ -174,7 +174,13 @@ public final class LookStore: @unchecked Sendable {
         }
     }()
 
-    private func forget() { lock.lock(); stamp = nil; lock.unlock(); Outside.changed() }
+    private func forget() {
+        lock.lock(); stamp = nil; lock.unlock()
+        Outside.changed()
+        NotificationCenter.default.post(name: LookStore.changed, object: nil)
+    }
+    /// Posted, on any thread, when a look was saved or deleted here.
+    public static let changed = Notification.Name("vfx.looks.changed")
 
     /// What there is now. Files are read again only when they changed.
     private func current() -> [Entry] {

@@ -35,6 +35,28 @@ enum Edits {
         return p.comp(comp)?.clip(k.id) ?? k
     }
 
+    /// Time on the main lane in which nothing is shown: a clear clip, so everything after it stays where it is.
+    static func gap(_ start: Double, _ duration: Double, in p: inout Project) -> Clip {
+        var k = Clip(id: p.newID("c"), kind: .solid, name: "Gap", start: start, duration: duration)
+        k.props["color"] = Prop(.color(.clear))
+        return k
+    }
+
+    /// Clear solids carry generators; on their own they are gaps.
+    static func isGap(_ k: Clip) -> Bool { k.kind == .solid && k.effects.isEmpty && k.prop("color").value.color.a <= 0.01 }
+
+    /// Gaps next to each other are one gap, and one at the very end is none.
+    static func joinGaps(_ comp: ID, in p: inout Project) {
+        p.edit(comp) { c in
+            var before: ID?
+            for k in Timeline.lane(0, of: c) {
+                guard isGap(k), k.name == "Gap" else { before = nil; continue }
+                if let b = before, let i = c.index(b) { c.clips[i].duration += k.duration; c.clips.removeAll { $0.id == k.id } } else { before = k.id }
+            }
+            if let b = before { c.clips.removeAll { $0.id == b } }
+        }
+    }
+
     /// Empties a part of a lane without closing the gap. Clips in `keep` stay whole.
     static func clear(_ lane: Int, _ a: Double, _ b: Double, _ comp: ID, in p: inout Project, keep: Set<ID> = []) {
         guard let c = p.comp(comp) else { return }

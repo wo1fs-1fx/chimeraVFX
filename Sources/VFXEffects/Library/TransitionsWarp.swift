@@ -17,7 +17,7 @@ enum TransitionsWarp {
         params: [
             .px("flow", "Flow", 320, 0...1500, "How far the pictures run", slider: 0...700),
             .px("size", "Shapes", 60, 8...400, "Small follows every detail, large moves whole areas", slider: 15...200),
-            .angle("turn", "Swirl", 25, "0 runs straight towards the light, 90 circles around it", -180...180),
+            .angle("turn", "Swirl", 25, "0 runs straight towards the light, 90 circles around it", -180...180).when("flow", over: 0),
             .percent("soft", "Softness", 55, 5...200, "Low values keep the pictures apart like oil and water, high values fade them"),
             .percent("gloss", "Gloss", 50, 0...200, "Light on the edge of the liquid"),
         ],

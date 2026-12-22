@@ -13,7 +13,7 @@ enum TransitionsScreen {
     static let glitchCut = EffectDef(
         "glitchCut", "Glitch Cut", .transition, kind: .transition,
         about: "The picture breaks into jumping slices, stuck lines and split colors, and when it recovers it is the next one, for tech, games and hard music cuts.",
-        tags: ["digital", "error", "rgb split", "slices", "data", "corrupt", "cyber"],
+        tags: ["digital", "error", "rgb split", "slices", "data", "corrupt", "cyber", "gaming", "broken"],
         params: [
             .percent("amount", "Damage", 100, 0...200, "How many slices and blocks jump, and how far"),
             .px("size", "Slice Height", 64, 6...600, "How tall the jumping slices are", slider: 10...200),
@@ -207,7 +207,7 @@ enum TransitionsScreen {
             .percent("back", "Step Back", 22, 0...150, "Shows the edges of the film while it runs"),
             .percent("line", "Frame Line", 7, 0...40, "Space between two frames"),
             .color("film", "Film", "#17120F"),
-            .color("light", "Light", "#FFF0D8", "Shines through the holes"),
+            .color("light", "Light", "#FFF0D8", "Shines through the holes").when("back", over: 0),
             TransitionKit.motionBlur(120),
         ],
         presets: [EffectPreset("One Frame", ["frames": 1, "back": 10]), EffectPreset("Slide Strip", ["way": "left", "frames": 3, "back": 40, "line": 14]), EffectPreset("Racing", ["frames": 14, "back": 30]), EffectPreset("Negative", ["film": "#7A3410", "light": "#FFFFFF", "back": 35])],

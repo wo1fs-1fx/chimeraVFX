@@ -17,7 +17,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
     let model: AppModel
     let window: Window
-    private let root = NSView()
+    private let root = RootView()
     private let start: NSView
     private let editor: EditorController
     private let toast: NSView
@@ -55,6 +55,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window.toolbarStyle = .unifiedCompact
 
         root.wantsLayer = true
+        root.model = model
         window.contentView = root
         for v in [start, editor.view, overlay, toast] {
             v.translatesAutoresizingMaskIntoConstraints = false

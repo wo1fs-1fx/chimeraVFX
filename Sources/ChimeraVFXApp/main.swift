@@ -4,8 +4,11 @@ MainActor.assumeIsolated {
     #if DEBUG
     let app = CommandLine.arguments.contains("--drive") ? DriverApplication.shared : NSApplication.shared
     #else
-    // Release builds have no test driver. One that is asked to follow a script must not open its window on someone's display instead.
-    if CommandLine.arguments.contains("--drive") { print("--drive needs a debug build, or a release build made with -Xswiftc -DDEBUG"); exit(2) }
+    // Only debug builds have the driver. Without it the script would be ignored, and a window would open in front of the person.
+    if CommandLine.arguments.contains("--drive") {
+        FileHandle.standardError.write(Data("This build has no driver: build it with -Xswiftc -DDEBUG.\n".utf8))
+        exit(2)
+    }
     let app = NSApplication.shared
     #endif
     let delegate = AppDelegate()

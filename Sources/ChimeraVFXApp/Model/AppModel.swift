@@ -121,6 +121,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -138,12 +139,13 @@ final class AppModel {
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
-        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
+        StudioWindow.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
-        trail = []
+        trail = []; doors = [:]
         breakGesture()
         undone = []; done = []
         clearSelection()
@@ -384,6 +386,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         prune()
         saveSoon()
         player.refresh()
@@ -414,21 +417,24 @@ final class AppModel {
         prune()
     }
 
-    /// Lets go of selected things that are gone.
+    /// Lets go of selected things that are gone, and of what is inside clips that are locked now.
     private func prune() {
         trail = trail.filter { project?.comp($0) != nil }
         let c = comp, ids = Set(c.clips.map(\.id))
+        for k in StudioWindow.windows.keys where project?.comps.contains(where: { $0.clip(k) != nil }) != true { StudioWindow.close(k) }
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
         if let l = lead, !ids.contains(l) { lead = selection.first }
-        if let k = clip {
-            if let e = effect, k.effect(e) == nil { effect = nil }
-            if let m = mask, k.mask(m) == nil { mask = nil }
-        } else { effect = nil; mask = nil }
-        if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
+        let free = { (id: ID?) in c.clip(id).flatMap { self.isLocked($0) ? nil : $0 } }
+        if effect != nil || mask != nil {
+            let k = free(lead)
+            if let e = effect, k?.effect(e) == nil { effect = nil }
+            if let m = mask, k?.mask(m) == nil { mask = nil }
+        }
+        if let t = transition { let k = free(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
         if !keys.isEmpty {
             var props: [PropRef: Prop] = [:]
-            for r in Set(keys.map(\.prop)) { props[r] = c.clip(r.clip)?.stored(r) }
+            for r in Set(keys.map(\.prop)) { props[r] = free(r.clip)?.stored(r) }
             let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
             if there.count < keys.count { keys = there }
         }

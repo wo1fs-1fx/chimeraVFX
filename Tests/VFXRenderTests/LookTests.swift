@@ -192,10 +192,10 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     ]
 
     @Test(arguments: ["whole", "see-through", "half size"]) func toolsMatchChimeraFX(_ kind: String) throws {
-        let small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
+        let small = Pixels.scene(192, 108, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
         for (type, params) in Self.spatial {
-            // The original takes a second for stars and streaks on a larger picture.
-            let p = kind == "whole" && !["starFilter", "shutterStreak"].contains(type) ? Pixels.opaque : small
+            // The original does these in JavaScript, which takes a second on a larger picture.
+            let p = kind == "whole" && !["starFilter", "shutterStreak", "lensDistortion", "chromaticAberration"].contains(type) ? Pixels.opaque : small
             let look = look([(type, params)]), right = try Reference.draw(look, on: p, scale: scale)
             let d = try draw(look, on: p, scale: scale).off(right), change = right.off(p)
             // Half floats, and one percent of what the tool does. Light can add up to several times white.
