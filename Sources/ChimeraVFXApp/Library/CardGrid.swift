@@ -109,9 +109,11 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; self.wasUsed() },
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },
         ]
+        s.reveal = { [weak self] in self?.reveal($0) }
+        s.takeKeys = { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
         s.focusGrid = { [weak self] in
             guard let self else { return }
-            self.window?.makeFirstResponder(self)
+            self.state.takeKeys()
             if let c = self.state.lead { self.reveal(c.id) } else if let first = self.slots.first(where: { $0.frame.minY >= self.view.minY }) { self.state.pick([first.card.id]) }
         }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
@@ -157,6 +159,8 @@ final class CardSheet: NSView, KeyTaker {
         scroll(NSPoint(x: 0, y: min(y, max(0, frame.height - (clip?.bounds.height ?? 0)))))
         tile()
         noteShelf()
+        // The rest of the tab comes when nothing else is to do. (Test runs share the Mac with others.)
+        if !Saved.testing, !p.searching { state.thumbs.stock(slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene) } }) }
     }
 
     /// Works out where everything goes.
@@ -307,9 +311,7 @@ final class CardSheet: NSView, KeyTaker {
                 if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil, !list.contains(w) { list.append(w) }
             }
         }
-        // Test runs share the Mac with others.
-        let later = Saved.testing ? [] : slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene) } }
-        state.thumbs.want(list, later: later)
+        state.thumbs.want(list)
         files.want(media)
     }
 

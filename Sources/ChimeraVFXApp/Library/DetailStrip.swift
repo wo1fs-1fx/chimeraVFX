@@ -10,9 +10,10 @@ struct DetailStrip: View {
     @State private var told: (card: String, text: String)?
 
     var body: some View {
+        let name = several.isEmpty ? card.name : "\(several.count) Files"
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
-                Text(card.name).font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).help(card.name)
+                Text(name).font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).help(name)
                 if !card.isFile {
                     let on = state.isFavorite(card.item)
                     IconButton(on ? "star.fill" : "star", on ? "Remove from Favorites" : "Add to Favorites", size: 22, glyph: 11, tint: on ? Theme.warn : Theme.text3) { state.favor(card.item) }
@@ -43,14 +44,22 @@ struct DetailStrip: View {
 
     private var about: String {
         if case .look = card.item { return told?.card == card.id ? told?.text ?? "" : " \n " }
+        if !several.isEmpty { return MediaWords.about(several) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
         let used = state.uses(m.id)
         return card.about + (used == 0 ? "" : " · used \(used == 1 ? "once" : "\(used) times")")
     }
 
+    /// The selected files, when there is more than one.
+    private var several: [MediaItem] {
+        let list = card.isFile ? state.pickedFiles.compactMap { state.model.project?.item($0) } : []
+        return list.count > 1 ? list : []
+    }
+
     @ViewBuilder private var extras: some View {
         switch card.item {
+        case .media where !several.isEmpty: ViewThatFits(in: .horizontal) { ways(named: true); ways(named: false) }
         case .media(let id):
             if let word = state.busy[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }

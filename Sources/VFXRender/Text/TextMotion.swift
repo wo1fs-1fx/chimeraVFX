@@ -94,8 +94,8 @@ struct TextMotion {
         }
         for k in out.indices {
             let list = out[k].clusters.map { t.clusters[$0] }
-            let x0 = list.map(\.x).min() ?? 0, x1 = list.map { $0.x + $0.width }.max() ?? 0
-            out[k].pivot = by == "all" ? Vec2(Double(t.extent.midX), Double(t.extent.midY)) : Vec2((x0 + x1 - t.style.tracking) / 2, t.lines[out[k].line].baseline)
+            let x0 = list.map(\.x).min() ?? 0, x1 = list.map(\.right).max() ?? 0
+            out[k].pivot = by == "all" ? Vec2(Double(t.extent.midX), Double(t.extent.midY)) : Vec2((x0 + x1) / 2, t.lines[out[k].line].baseline)
         }
         return out
     }

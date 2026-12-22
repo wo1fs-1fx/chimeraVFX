@@ -4,7 +4,7 @@ import Testing
 import VFXCore
 
 /// Project files: whole or not at all, never lost, never overwritten by accident.
-struct StoreTests {
+@Lane4 struct StoreTests {
     private func store() -> ProjectStore { ProjectStore(folder: Bench.home.appendingPathComponent(UUID().uuidString, isDirectory: true)) }
     private func project(_ id: ID, _ name: String = "A") -> Project { Project(id: id, name: name, width: 640, height: 360) }
 
@@ -216,10 +216,10 @@ struct StoreTests {
     }
 
     @Test func onlyOneOfManyMakesAProject() throws {
-        let folder = store().folder, lock = NSLock()
+        let folder = store().folder, lock = NSLock(), new = project("a")
         var made = 0
         DispatchQueue.concurrentPerform(iterations: 8) { _ in
-            if (try? ProjectStore(folder: folder).create(project("a"))) != nil { lock.lock(); made += 1; lock.unlock() }
+            if (try? ProjectStore(folder: folder).create(new)) != nil { lock.lock(); made += 1; lock.unlock() }
         }
         #expect(made == 1)
     }

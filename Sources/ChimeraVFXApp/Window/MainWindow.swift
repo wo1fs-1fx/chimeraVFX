@@ -100,7 +100,13 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     func windowDidChangeScreen(_ n: Notification) {
         if let d = window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID { model.player.screen.moved(to: d) }
     }
-    func windowShouldClose(_ w: NSWindow) -> Bool { model.saveNow(); return true }
+    /// Closing the window ends the app, which asks first while something is being exported.
+    func windowShouldClose(_ w: NSWindow) -> Bool {
+        model.saveNow()
+        guard model.exports.running != nil else { return true }
+        NSApp.terminate(nil)
+        return false
+    }
 
     // MARK: Sheets
 

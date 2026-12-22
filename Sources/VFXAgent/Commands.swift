@@ -117,6 +117,7 @@ public final class CommandEngine: @unchecked Sendable {
             call = c
             var r = try op.run(c)
             c.settle()
+            if draft == nil, let id = c.found { for m in host.remarks(id).prefix(5) { c.warn("In the project file: \(m).") } }
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             return r
