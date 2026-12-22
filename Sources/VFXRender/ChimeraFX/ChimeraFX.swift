@@ -68,11 +68,12 @@ public enum ChimeraFX {
     static let background = DispatchQueue(label: "ChimeraFX", qos: .utility)
     private static let calls = OSAllocatedUnfairLock(initialState: 0)
 
-    /// Gets the looks in a project ready in the background, and the list of looks to choose from, so that neither playback nor a menu has
-    /// to wait for them. For when a project was opened or changed; what is ready already costs nothing.
+    /// Gets the looks and the shaders of a project ready in the background, and the list of looks to choose from, so that neither playback
+    /// nor a menu has to wait for them. For when a project was opened or changed; what is ready already costs nothing.
     public static func prepare(_ project: Project) {
         let call = calls.withLock { n in n += 1; return n }
         background.async {
+            if call == calls.withLock({ $0 }) { GPU.shared.prepare(project) }
             let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
             let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
             // The first time after an installation, the shaders have to be compiled.

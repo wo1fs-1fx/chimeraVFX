@@ -319,8 +319,10 @@ final class Screen: @unchecked Sendable {
             slot.revision = p.revision
             let scale = p.scale * (p.adapts ? ease : 1)
             lock.unlock()
-            let start = CACurrentMediaTime()
-            _ = draw(Shot(project: p.project, comp: p.comp, revision: p.revision, time: p.rate.time(ofFrame: f), scale: scale, draft: true), into: slot)
+            let start = CACurrentMediaTime(), t = p.rate.time(ofFrame: f)
+            // Files that show within the next second are opened now, not at the cut.
+            (engine.media as? MediaPool)?.prepare(p.project, comp: p.comp, at: t, ahead: p.speed)
+            _ = draw(Shot(project: p.project, comp: p.comp, revision: p.revision, time: t, scale: scale, draft: true), into: slot)
             let took = CACurrentMediaTime() - start
             lock.lock()
             slot.ready = true
