@@ -58,7 +58,7 @@ extension Op {
             .clips, Arg("name", .text, "What the group is called", aliases: ["title"]), .comp,
         ], aliases: ["nest", "precompose", "group_clips", "compound", "make_composition"], order: ["clip"], example: ["clip": "c2, c3", "name": "Intro"], run: Editing.group),
         Op("ungroup", .clips, .changes, "Takes a group apart again", [.clip, .comp], aliases: ["unnest", "ungroup_clips", "decompose"], order: ["clip"], example: ["clip": "c7"], run: Editing.ungroup),
-        Op("detach_audio", .clips, .changes, "Puts the sound of videos on a lane of its own, to cut or move it apart from the picture", [.clips, .comp],
+        Op("detach_audio", .clips, .changes, "Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along", [.clips, .comp],
            aliases: ["separate_audio", "extract_audio", "unlink_audio"], order: ["clip"], example: ["clip": "c1"], run: Editing.detach),
         Op("freeze_frame", .clips, .changes, "Holds one frame of a video for a while; the rest plays on after it", [
             .clip, .need("at", .time, "The moment to hold, on the timeline", aliases: ["time", "t"]), Arg("duration", .time, "How long it stands still; 2 seconds without it", aliases: ["length", "seconds"]), .comp,
@@ -563,19 +563,29 @@ enum Editing {
     static func ungroup(_ call: Call) throws -> CommandResult {
         let (ids, comp, p): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
-            guard k.kind == .comp, let inner = p.comp(k.comp) else { throw CommandError("\(k.label) is \(k.kind.article) clip, not a group.") }
+            guard k.kind == .comp, var inner = p.comp(k.comp) else { throw CommandError("\(k.label) is \(k.kind.article) clip, not a group.") }
             guard k.speed == 1, !k.reversed, k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) plays at another speed. Set its speed to 1 first, or keep it as a group.") }
             if !k.props.isEmpty || !k.effects.isEmpty || !k.masks.isEmpty { call.warn("What was set on the group itself (\(Show.extras(k, c))) is gone.") }
-            var ids: [ID] = [], used = Set(p.comps.filter { $0.id != inner.id }.flatMap(\.clips).map(\.id)), names: [ID: ID] = [:]
-            for x in inner.clips { names[x.id] = used.contains(x.id) ? p.newID("c") : x.id; used.insert(names[x.id] ?? x.id) }
-            let from = k.sourceIn, to = k.sourceIn + k.duration, main = k.lane == 0 && c.magnetic
+            // (A group can play in several places, and then parts of it are out here already.)
+            let others = p.comps.filter { $0.id != inner.id }.flatMap(\.clips), links = Set(others.compactMap(\.link))
+            var ids: [ID] = [], used = Set(others.map(\.id)), names: [ID: ID] = [:], linked: [ID: ID] = [:]
+            for x in inner.clips {
+                names[x.id] = used.contains(x.id) ? p.newID("c") : x.id; used.insert(names[x.id] ?? x.id)
+                if let l = x.link, linked[l] == nil { linked[l] = links.contains(l) ? p.newID("l") : l }
+            }
+            if inner.rate != c.rate { inner.setRate(c.fps) }
+            let from = c.snapToFrame(k.sourceIn), to = from + k.duration, main = k.lane == 0 && c.magnetic
             var parts: [Clip] = inner.clips.compactMap { x in
                 let a = max(x.start, from), b = min(x.end, to)
                 guard b - a > c.frame * 0.51 else { return nil }
                 var n = Timeline.trimmed(x, start: a, end: b)
-                n.id = names[x.id] ?? x.id
-                n.start += k.start - from
+                n = names[x.id] == x.id ? n : Edits.fresh(n, id: names[x.id] ?? x.id, in: &p)
+                n.link = n.link.flatMap { linked[$0] }
+                n.start = c.snapToFrame(n.start + k.start - from); n.duration = c.snapToFrame(n.duration)
                 n.lane += k.lane
+                // What was off with its lane in there stays off.
+                if inner.lane(x.lane).hidden, !c.lane(n.lane).hidden { n.enabled = false }
+                if inner.lane(x.lane).muted, !c.lane(n.lane).muted { n.muted = true }
                 n.parent = n.parent.flatMap { names[$0] }
                 n.matte = n.matte.flatMap { m in names[m.clip].map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } }
                 return n

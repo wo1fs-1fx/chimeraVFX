@@ -342,7 +342,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?`, `comp?` | Names, hides, mutes or locks a whole lane |
 | `group` | `clip`, `name?`, `comp?` | Puts clips into one clip (a nested composition), to move, animate or grade them together |
 | `ungroup` | `clip`, `comp?` | Takes a group apart again |
-| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own, to cut or move it apart from the picture |
+| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?`, `comp?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?`, `comp?` | Plays clips backwards, or forwards again |
 | `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `comp?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again |

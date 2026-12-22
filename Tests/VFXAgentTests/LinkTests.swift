@@ -148,6 +148,33 @@ import VFXCore
         #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("m “Clip m” only gave its shape") })
     }
 
+    /// A group that plays twice can be taken apart twice. Everything has an id of its own then, and each picture its own sound.
+    @Test func groupsThatPlayTwice() throws {
+        let b = try film { p in
+            p.comps[0].clips[1].masks = [Mask(id: "k1", name: "M", shape: .ellipse)]
+            p.comps[0].clips[1].effects = [Effect(id: "e1", type: "gaussianBlur", mask: "k1")]
+        }
+        let g = b.ok(["op": "group", "clip": "b, s, t, u"]).clip, copy = b.ok(["op": "duplicate", "clip": .string(g)]).clip
+        for i in [g, copy] { b.ok(["op": "ungroup", "clip": .string(i)]) }
+        let c = try b.comp, ids = c.clips.flatMap { [$0.id] + $0.effects.map(\.id) + $0.masks.map(\.id) }, families = Dictionary(grouping: c.clips.filter { $0.link != nil }) { $0.link! }
+        #expect(c.clips.count == 10 && Set(ids).count == ids.count && families.count == 4 && families.values.allSatisfy { $0.count == 2 }, "\(ids), \(families.mapValues { $0.map(\.id) })")
+        #expect(c.clips.allSatisfy { k in k.effects.allSatisfy { e in k.masks.contains { $0.id == e.mask } } } && b.store.remarks(b.id) == [])
+        try check(b, pairs: 2, "both")
+    }
+
+    /// Taken apart in a timeline with another frame rate, the clips lie on its frames, and what was hidden or silent inside still is.
+    @Test func groupsFromElsewhere() throws {
+        let b = try film { $0.comps[0].clips.removeAll { $0.id == "a" || $0.id == "c" } }
+        let g = b.ok(["op": "group", "clip": "b, s, t, u"]), inner = try #require(b.project.comps.last).id
+        b.ok(["op": "set_project", "fps": 24])
+        b.ok(["op": "trim", "clip": .string(g.clip), "start": 0.5])
+        b.ok(["op": "set_lane", "comp": .string(inner), "lane": 1, "hidden": true])
+        b.ok(["op": "set_lane", "comp": .string(inner), "lane": -1, "muted": true])
+        b.ok(["op": "ungroup", "clip": .string(g.clip)])
+        try check(b, pairs: 1, "ungrouped")
+        #expect(try !b.clip("t").enabled && b.clip("u").enabled && b.clip("s").muted && b.clip("s").enabled && b.store.remarks(b.id) == [])
+    }
+
     /// In the row of the main lane clips go where they are sent, and what lies over them stays on its lane.
     @Test func nextToAnother() throws {
         let b = try film { $0.comps[0].clips[4].start = 4; $0.comps[0].clips[5].start = 4 }
