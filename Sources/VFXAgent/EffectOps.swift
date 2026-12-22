@@ -214,34 +214,6 @@ enum Effects {
         return b.min.x < 2 - c.size.x / 2 && b.min.y < 2 - c.size.y / 2 && b.max.x > c.size.x / 2 - 2 && b.max.y > c.size.y / 2 - 2
     }
 
-    /// What effects and expressions that came or changed since `old` wait for in vain: bars that should follow the music of a silent video look like
-    /// a mistake.
-    static func waiting(from old: Project?, to new: Project) -> [String] {
-        let before = Dictionary((old?.comps ?? []).flatMap(\.clips).map { ($0.id, $0) }) { a, _ in a }
-        // (A copy of what was there already is no news.)
-        lazy var known = before.values.flatMap(\.effects)
-        lazy var formulas = Set(before.values.flatMap { $0.props.values.compactMap(\.expression) })
-        var out: [(needs: Set<EffectNeed>, comp: Comp, names: [String])] = []
-        func wait(_ needs: Set<EffectNeed>, _ name: String, _ c: Comp) {
-            guard !needs.isEmpty else { return }
-            if let i = out.firstIndex(where: { $0.needs == needs && $0.comp.id == c.id }) { if !out[i].names.contains(name) { out[i].names.append(name) } } else { out.append((needs, c, [name])) }
-        }
-        for c in new.comps {
-            for k in c.clips where k.enabled && before[k.id] != k {
-                for e in k.effects where before[k.id]?.effects.contains(e) != true {
-                    let needs = new.missing(e, in: c)
-                    if !needs.isEmpty, !known.contains(where: { $0.type == e.type && $0.params == e.params }) { wait(needs, EffectRegistry.shared[e.type]?.name ?? e.type, c) }
-                }
-                for (n, q) in k.props { if let x = q.expression, x.contains("eat("), !formulas.contains(x), !c.markers.contains(where: { $0.kind == .beat }), !x.contains("audio(") || !new.isHeard(c) { wait(x.contains("audio(") ? [.beats, .sound] : [.beats], "The \(n) of \(k.id)", c) } }
-            }
-        }
-        return out.map { w in
-            let song = w.comp.clips.filter { k in k.enabled && !k.muted && k.media != nil && (k.kind == .audio || new.item(k.media)?.hasAudio == true) }.max { ($0.kind == .audio ? 1 : 0, $0.duration) < ($1.kind == .audio ? 1 : 0, $1.duration) }?.media
-            let mark = "analyze_media {\"media\": \"\(song ?? "…")\", \"find\": \"beats\", \"markers\": true}"
-            return "\(w.names.joined(separator: ", ")): \(EffectNeed.tell(w.needs)) " + (w.needs.contains(.sound) ? "Add music with add_clip." : song == nil ? "Add music with add_clip, then \(mark) marks its beats." : "\(mark) marks those of the sound.")
-        }
-    }
-
     static func add(_ call: Call) throws -> CommandResult {
         var list = try wanted(call), kinds: Set<EffectDef.Kind> = [.filter, .audio]
         let preset = try call.text("preset")
@@ -296,6 +268,7 @@ enum Effects {
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = used(ids, c)
         let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(given.isEmpty || d.count > 1 ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
+        look(for: ids, p, comp, call)
         // Its settings as they are now, so that they can be tweaked without asking first.
         let e = k.first?.effects.first { $0.id == ids.first }
         let more = d.count == 1 ? d[0].allParams.filter { !given.contains($0.id) }.map { s in "\(s.id) \(Show.value(e?.params[s.id]?.value ?? s.def, s))" } : []
@@ -309,6 +282,72 @@ enum Effects {
         let types = c?.clips.flatMap(\.effects).filter { ids.contains($0.id) }.map(\.type) ?? []
         return types.enumerated().filter { i, t in types.firstIndex(of: t) == i }.compactMap { EffectRegistry.shared[$0.element] }
     }
+
+    // MARK: What effects count on
+
+    static func needs(_ e: Effect) -> Set<EffectNeed> {
+        guard e.enabled, let d = EffectRegistry.shared[e.type] else { return [] }
+        return d.needs(d.values(e.params.mapValues(\.value)))
+    }
+
+    /// Effects, and properties with an expression, that wait in vain for beats or sound: bars that should follow the music of a silent video look like
+    /// a mistake.
+    struct Wait {
+        let needs: Set<EffectNeed>, comp: Comp
+        var names: [String] = [], clips: [Clip] = []
+
+        /// "Beat Pulse: It waits for beats, …", with the command that brings them when the project has something to play.
+        func item(_ p: Project, _ level: Check.Item.Level = .hint, clips named: Bool = false) -> Check.Item {
+            let fix = supply(p), how = fix != nil ? "" : needs.contains(.sound) ? " add_clip with a sound file brings music." : " Add music first, then analyze_media with \"markers\": true."
+            return Check.Item(level: level, text: "\(named ? "\(Finder.some(clips, 4)), " : "")\(names.joined(separator: ", ")): \(EffectNeed.tell(needs))\(how)", clips: clips.map(\.id), time: clips.first?.start, fix: fix)
+        }
+
+        /// Beats are marked in the song that plays; otherwise a song has to come first, or the sound of a video has some.
+        private func supply(_ p: Project) -> JSON? {
+            let songs = p.media.filter { $0.kind == .audio }, heard = comp.clips.filter { k in k.enabled && !k.muted && (p.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false) }
+            func mark(_ m: ID) -> JSON { ["op": "analyze_media", "project": .string(p.id), "media": .string(m), "find": "beats", "markers": true] }
+            if needs.contains(.beats), let s = songs.first(where: { s in heard.contains { $0.media == s.id } }) { return mark(s.id) }
+            if let s = songs.first { return ["op": "add_clip", "project": .string(p.id), "media": .string(s.id), "at": 0, "end": "end", "fadeOut": 2] }
+            return needs.contains(.sound) ? nil : heard.max { $0.duration < $1.duration }?.media.map(mark)
+        }
+    }
+
+    /// All that wait, or only what came or changed since `old` (a copy of what was there already is no news).
+    static func waiting(_ p: Project, since old: Project? = nil, where on: (Clip) -> Bool = { _ in true }) -> [Wait] {
+        let before = Dictionary((old?.comps ?? []).flatMap(\.clips).map { ($0.id, $0) }) { a, _ in a }
+        lazy var known = before.values.flatMap(\.effects)
+        lazy var formulas = Set(before.values.flatMap { $0.props.values.compactMap(\.expression) })
+        var out: [Wait] = []
+        for c in p.comps {
+            func add(_ needs: Set<EffectNeed>, _ name: String, _ k: Clip) {
+                let i = out.firstIndex { $0.needs == needs && $0.comp.id == c.id } ?? out.count
+                if i == out.count { out.append(Wait(needs: needs, comp: c)) }
+                if !out[i].names.contains(name) { out[i].names.append(name) }
+                if out[i].clips.last?.id != k.id { out[i].clips.append(k) }
+            }
+            for k in c.clips where k.enabled && before[k.id] != k && on(k) {
+                for e in k.effects where before[k.id]?.effects.contains(e) != true {
+                    let needs = p.missing(e, in: c)
+                    if !needs.isEmpty, !known.contains(where: { $0.type == e.type && $0.params == e.params }) { add(needs, EffectRegistry.shared[e.type]?.name ?? e.type, k) }
+                }
+                for (n, q) in k.props.sorted(by: { $0.key < $1.key }) {
+                    guard let x = q.expression, x.contains("eat("), !formulas.contains(x), !c.markers.contains(where: { $0.kind == .beat }) else { continue }
+                    if case let hears = x.contains("audio("), !hears || !p.isHeard(c) { add(hears ? [.beats, .sound] : [.beats], "The \(n) of \(k.id)", k) }
+                }
+            }
+        }
+        return out
+    }
+
+    /// Says when nobody and nothing stands out where effects that were just added or changed look for it. Only the picture tells that.
+    static func look(for ids: [ID], _ p: Project, _ comp: ID, _ call: Call) {
+        let list = (p.comp(comp)?.clips ?? []).flatMap { k in k.effects.filter { ids.contains($0.id) && needs($0).contains(.subject) }.map { (clip: k, effect: $0) } }
+        for (k, e) in list.prefix(3) {
+            let t = k.start + k.duration / 2
+            if let c = p.comp(comp), let n = (try? call.engine.tools.frame(p, comp, at: t, side: 1280))?.notes[e.id] { call.warn("\(Check.whose(e.id, c).name) at \(Show.time(t)): \(n)") }
+        }
+    }
+
 
     /// A generator over clips, for as long as they last.
     private static func over(_ on: [Clip], _ g: Words.Place, _ w: Wanted, _ settings: [String: JSON], _ preset: String?, _ call: Call) -> Detour {
@@ -369,6 +408,7 @@ enum Effects {
             if !without.isEmpty { call.warn("\(Finder.some(without)) \(without.count == 1 ? "doesn't" : "don't") have that effect.") }
             return ((done, ids, f.comp.id, p), "Change effect settings")
         }
+        look(for: ids, p, comp, call)
         return CommandResult(done.isEmpty ? "Nothing to change: it is like that already." : Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), ["effect": .str(ids.first)]))
     }
 
@@ -448,7 +488,7 @@ enum Effects {
             if !other.isEmpty { throw CommandError("There is no stack “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Words.meant(name, all.map(\.name))) Stacks: \(all.map(\.name).joined(separator: ", ")).")
         }
-        let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
+        let (text, ids, fx, comp, new): (String, [ID], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
             guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
             var fx: [ID] = []
@@ -460,8 +500,9 @@ enum Effects {
                 fx += new.map(\.id)
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects = (replace ? [] : x.effects) + new }
             }
-            return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx), "Apply “\(s.name)”")
+            return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx, f.comp.id, p), "Apply “\(s.name)”")
         }
+        look(for: fx, new, comp, call)
         return CommandResult(text, data: Editing.data(ids, ["effects": .list(fx)]))
     }
 

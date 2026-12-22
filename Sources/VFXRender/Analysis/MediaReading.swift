@@ -48,7 +48,7 @@ enum MediaReading {
     /// `use` returns false when it has heard enough.
     static func sound(_ item: MediaItem, project: ID, rate: Double, from: Double = 0, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws {
         let a = try open(item, project: project), t = tracks(a, .audio)
-        guard !t.isEmpty else { throw CommandError("“\(item.name)” has no sound.") }
+        guard !t.isEmpty else { throw without("sound", item, a, project) }
         let r = try AVAssetReader(asset: a)
         let o = AVAssetReaderAudioMixOutput(audioTracks: t, audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
@@ -91,6 +91,14 @@ enum MediaReading {
         return all
     }
 
+    /// Why there is nothing to read: a film without sound, or a file with nothing in it at all because it is damaged.
+    private static func without(_ what: String, _ item: MediaItem, _ a: AVAsset, _ project: ID) -> Error {
+        if ((a.now("tracks") ?? []) as [AVAssetTrack]).isEmpty, let u = Places.file(item, project: project) {
+            do { _ = try MediaProbe.inspect(u) } catch { return error }
+        }
+        return CommandError("“\(item.name)” has no \(what).")
+    }
+
     private static func broken(_ item: MediaItem, _ r: AVAssetReader) -> CommandError {
         CommandError("“\(item.name)” can't be read: \(r.error?.localizedDescription ?? "the file is damaged or of an unknown kind").")
     }
@@ -98,7 +106,7 @@ enum MediaReading {
     /// The frames of a video, small, with their times. `use` returns false to stop.
     static func pictures(_ item: MediaItem, project: ID, width: Int, height: Int, from: Double = 0, to: Double = .infinity, _ use: (CVPixelBuffer, Double) throws -> Bool) throws {
         let a = try open(item, project: project)
-        guard let t = tracks(a, .video).first else { throw CommandError("“\(item.name)” has no picture.") }
+        guard let t = tracks(a, .video).first else { throw without("picture", item, a, project) }
         let r = try AVAssetReader(asset: a)
         let o = AVAssetReaderTrackOutput(track: t, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,

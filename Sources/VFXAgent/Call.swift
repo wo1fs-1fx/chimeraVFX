@@ -200,6 +200,14 @@ final class Call {
         return handed(to: x.command, without: arg, more, "“\(x.name)” is \(x.what), so \(x.command) was used.")
     }
 
+    /// This call with another value for one argument.
+    func but(_ arg: String, _ value: JSON) throws -> Call {
+        var args = given.merging(rest) { a, _ in a }
+        args[arg] = value
+        args["project"] = ref.map { .string($0) }
+        return try Call(op, args, engine: engine, who: who, draft: draft, progress: progress)
+    }
+
     /// This call for another command, with something else in place of one argument.
     func handed(to name: String, without arg: String, _ more: [String: JSON], _ note: String) -> Detour? {
         guard let other = Op.find(name) else { return nil }
@@ -242,7 +250,7 @@ final class Call {
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
             edited = p
             // (A batch looks at the end: what is missing may still come.)
-            if draft == nil { Effects.waiting(from: old, to: p).forEach(warn) }
+            if draft == nil { Effects.waiting(p, since: old).forEach { warn($0.item(p).line) } }
             return r
         }
         if let draft { return try draft.edit(id, engine.host, changed) }
@@ -306,7 +314,7 @@ final class Draft {
     }
 
     /// What was put in and waits for beats or sound that no step brought.
-    var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(from: e.base, to: e.now) } }
+    var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.

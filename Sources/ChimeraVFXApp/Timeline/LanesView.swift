@@ -112,7 +112,7 @@ final class LanesView: NSView {
         for l in scene.lanes.keys where layout.band(l) == nil { for k in scene.blocks(l, a, b) where !scene.isAway(k) { clip(k, paint) } }
         for k in scene.gliding { if rect(k).intersects(dirty) { clip(k, paint) } }
         for w in scene.transitions where w.end > a && w.start < b && !scene.inHand(w) { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
-        if let e = state.edge { edge(e, c) }
+        for (b, start) in marked { mark(b, atStart: start, c) }
         for g in ghosts { ghost(g, c, dirty) }
         for t in targets { light(t, c) }
         inHand(c, paint)
@@ -164,7 +164,7 @@ final class LanesView: NSView {
         var l: ClipPainter.Look = []
         if incoming?.clips.contains(where: { $0.id == k.id }) ?? false { l.insert(.selected) }
         if state.selection.contains(k.id) { l.insert(.selected); if state.lead == k.id, state.selection.count > 1 { l.insert(.lead) } }
-        if !k.enabled || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
+        if !k.enabled || b.serves != nil || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
         if hover.clip == k.id { l.insert(.hovered) }
         if state.opened.contains(k.id) { l.insert(.open) }
         return l
@@ -176,16 +176,27 @@ final class LanesView: NSView {
         return l
     }
 
-    /// The edge that “,” and “.” move: a bracket around it, on both sides of a cut that rolls.
-    private func edge(_ e: ClipEdge, _ c: CGContext) {
-        guard let b = scene.blocks[e.clip], !scene.isAway(b) else { return }
+    /// The ends of clips that “,” and “.” move: one, or both sides of a cut that rolls.
+    var marked: [(block: Block, atStart: Bool)] {
+        guard let e = state.edge, let b = scene.blocks[e.clip], !scene.isAway(b) else { return [] }
         let other = e.rolls ? Timeline.neighbor(b.clip, after: !e.atStart, in: scene.comp).flatMap { scene.blocks[$0.id] } : nil
+        return [(b, e.atStart)] + (other.map { [($0, !e.atStart)] } ?? [])
+    }
+
+    /// A bracket along the outline of a clip.
+    private func mark(_ b: Block, atStart: Bool, _ c: CGContext) {
+        let r = rect(b), line = r.insetBy(dx: 1.5, dy: 1.5), arm = min(9, r.width / 2)
+        c.saveGState()
+        c.clip(to: CGRect(x: atStart ? r.minX : r.maxX - arm, y: r.minY, width: arm, height: r.height))
         c.setFillColor(ClipPainter.brightest.cgColor)
-        for (k, start) in [(b, e.atStart)] + (other.map { [($0, !e.atStart)] } ?? []) {
-            let r = rect(k), arm = min(8, r.width)
-            c.fill(CGRect(x: start ? r.minX : r.maxX - 3, y: r.minY, width: 3, height: r.height))
-            for y in [r.minY, r.maxY - 3] { c.fill(CGRect(x: start ? r.minX : r.maxX - arm, y: y, width: arm, height: 3)) }
-        }
+        c.setStrokeColor(ClipPainter.brightest.cgColor)
+        c.setLineWidth(3)
+        if r.width > 4 {
+            let round = min(3.5, line.width / 2)
+            c.addPath(CGPath(roundedRect: line, cornerWidth: round, cornerHeight: round, transform: nil))
+            c.strokePath()
+        } else { c.fill(r) }
+        c.restoreGState()
     }
 
     /// Clips that are being dragged float over the others.
