@@ -193,7 +193,7 @@ struct ColorPanel: View {
                 .background(Checkers(size: 4, light: true)).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.white.opacity(0.16))).frame(width: 40, height: 21)
                 hex
                 IconButton("eyedropper", "Pick from the picture", on: source.model?.viewer.picking ?? false, size: 21, glyph: 11) { pick() }
-                IconButton("display", "Pick from anywhere on the screen", size: 21, glyph: 11) { NSColorSampler().show { c in MainActor.assumeIsolated { if let c { take(RGBA(c)) } } } }
+                IconButton("display", "Pick from anywhere on the screen", size: 21, glyph: 11) { if !Saved.testing { NSColorSampler().show { c in MainActor.assumeIsolated { if let c { take(RGBA(c)) } } } } }
             }
             .padding(.top, 11)
             HStack(spacing: 5) {
