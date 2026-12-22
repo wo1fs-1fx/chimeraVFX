@@ -43,7 +43,7 @@ enum PaintKit {
     static let calm = """
     // Of eight sectors around a pixel, reaching further along the shapes, the calm ones count most. from is the (slightly blurred) picture, f the flow here.
     // Gives plain colors; w is how much of the surroundings was there at all.
-    static float4 calmColor(FX fx, int from, float4 f, float radius, float hard) {
+    static float4 calmColor(FX fx, texture2d<float> from, float4 f, float radius, float hard) {
       float2 d = halfAngle(f.xy);
       float a = radius * (1.0 + f.z), b = radius / (1.0 + f.z), all = 0.0;
       float3 m[8], s[8]; float w[8];
@@ -52,7 +52,7 @@ enum PaintKit {
         float2 q = float2(x, y) / 4.0; float r2 = dot(q, q);
         if (r2 > 1.1) continue;
         float2 o = d * q.x * a + float2(-d.y, d.x) * q.y * b;
-        float4 t = fx.pass(from, fx.uv + o / fx.size); float3 c = plain(t);
+        float4 t = fx.tap(from, fx.uv + o / fx.size); float3 c = plain(t);
         float g = exp(-3.0 * r2) * t.a, sum = 0.0, v[8];
         all += g;
         // Each sector's share: large in its own direction, with soft borders.
@@ -143,5 +143,18 @@ enum PaintKit {
       float flat_ = pow(from.z * 0.5 + 0.5, sharp * 0.5);
       return float2(dot(n, from) / from.z, max(0.0, pow(max(0.0, dot(n, normalize(from + float3(0, 0, 1)))), sharp) - flat_));
     }
+    """
+
+    /// Paper.
+    static let paper = """
+    // The tooth of rough paper (0..1, around 0.5): q in reference pixels. Never finer than about two pixels of the render, so it doesn't shimmer when small.
+    static float tooth(float2 q, float px) {
+      float s = max(3.2, 2.0 / px);
+      // Each layer is turned another way, or the bumps would line up in rows.
+      float n = 0.46 * vnoise(turn(q, 0.5) / s) + 0.30 * vnoise(turn(q, 1.3) / (s * 1.7) + 31.7) + 0.24 * vnoise(turn(q, 2.2) / (s * 5.3) + 7.3);
+      return clamp(0.5 + 1.35 * (n - 0.5), 0.0, 1.0);
+    }
+    // Uneven lines of a hand: pushes positions around by up to 1, slowly and with a little tremble. q in reference pixels.
+    static float2 hand(float2 q, float seed) { return noise2(float3(q / 110.0, seed)) * 0.75 + noise2(float3(q / 23.0, seed + 9.0)) * 0.25; }
     """
 }

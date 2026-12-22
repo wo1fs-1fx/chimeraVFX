@@ -48,7 +48,7 @@ extension PaintEffects {
         float4 colors(FX fx, P p) {
           float4 f = fx.prev();
           float r = p.size * mix(0.5, 0.22, p.detail) * mix(1.0, 0.4, smoothstep(0.1, 0.5, f.w));
-          float4 c = calmColor(fx, 3, f, max(r, 1.5 * fx.px), 300.0);
+          float4 c = calmColor(fx, fx.passT[3], f, max(r, 1.5 * fx.px), 300.0);
           return float4(c.rgb, c.a > 0.0 ? smoothstep(0.015, 0.16, f.w) : -1.0);
         }
 

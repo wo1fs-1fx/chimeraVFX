@@ -37,7 +37,7 @@ extension PaintEffects {
           return flowField(fx.pass(1, fx.uv).xyz, fx.pass(2, fx.uv).xyz, doubleAngle(-0.7 + 1.6 * (vnoise(fx.pos / fx.px / 500.0 + 5.1) - 0.5)), 0.9);
         }
         float4 colors(FX fx, P p) {
-          float4 f = fx.prev(), c = calmColor(fx, 3, f, max(p.size * mix(0.3, 0.12, p.detail), 1.5 * fx.px), 200.0);
+          float4 f = fx.prev(), c = calmColor(fx, fx.passT[3], f, max(p.size * mix(0.3, 0.12, p.detail), 1.5 * fx.px), 200.0);
           return float4(c.rgb, c.a > 0.0 ? smoothstep(0.02, 0.2, f.w) : -1.0);
         }
 
@@ -146,7 +146,7 @@ extension PaintEffects {
           return flowField(fx.pass(1, fx.uv).xyz, fx.pass(2, fx.uv).xyz, doubleAngle(-0.5 + 2.4 * (vnoise(fx.pos / fx.px / 420.0 + p.seed * 3.1) - 0.5)), 0.9);
         }
         float4 colors(FX fx, P p) {
-          float4 f = fx.prev(), c = calmColor(fx, 3, f, max(p.size * mix(0.3, 0.12, p.detail), 1.5 * fx.px), 200.0);
+          float4 f = fx.prev(), c = calmColor(fx, fx.passT[3], f, max(p.size * mix(0.3, 0.12, p.detail), 1.5 * fx.px), 200.0);
           return float4(c.rgb, c.a > 0.0 ? smoothstep(0.02, 0.2, f.w) : -1.0);
         }
 
