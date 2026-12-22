@@ -247,6 +247,9 @@ final class Finder {
 
     private func number(_ id: ID) -> Int { Int(id.drop { !$0.isNumber }) ?? -1 }
 
+    /// Whether an argument that a command doesn't have names a clip, for what is put over it.
+    static func isClip(_ arg: String) -> Bool { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key(arg)) }
+
     private func missing(_ w: String) -> String {
         let all = comp.clips
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }

@@ -50,7 +50,13 @@ enum Transitions {
 
     static func add(_ call: Call) throws -> CommandResult {
         let name = try call.text("transition")
-        if ["none", "no", "off", "nothing", "notransition", "cut", "hardcut", "plaincut", "straightcut", "simplecut", "jumpcut", "smashcut", "matchcut"].contains(Easing.key(name ?? "")), let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
+        if ["none", "no", "off", "nothing", "notransition", "cut", "hardcut", "plaincut", "straightcut", "simplecut", "jumpcut", "smashcut", "matchcut"].contains(Easing.key(name ?? "")) {
+            if try call.finder(try call.project()).comp.clips.allSatisfy({ $0.transitionIn == nil && $0.transitionOut == nil }) {
+                call.op.args.forEach { _ = call[$0.name] }
+                return CommandResult("Nothing to change: all cuts are plain ones.")
+            }
+            if let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
+        }
         let d = try call.detoured("transition") { try def(name, note: call.warn) }
         let curve = try call.text("ease").map { try Motion.curve($0, note: call.warn) }, align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
         // A curve that has no name in the project is kept in numbers.

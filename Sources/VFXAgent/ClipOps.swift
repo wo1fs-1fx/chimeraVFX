@@ -151,7 +151,7 @@ enum Adding {
         else if let k = rest.keys.first(where: { Easing.key($0) == "from" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
         else if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
         else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
-        else if let k = rest.keys.first(where: { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key($0)) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
+        else if let k = rest.keys.first(where: { Finder.isClip($0) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
             (given["at"], rest[k]) = (.string("start of \(v)"), nil)
             // (A file has a length of its own.)
             if given["duration"] == nil, given["end"] == nil, given["media"] == nil { given["end"] = .string("end of \(v)") }
@@ -162,7 +162,8 @@ enum Adding {
     @Sendable static func drawn(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         for (n, to) in [("at", "start_color"), ("end", "end_color")] { if let v = given[n], Settings.isColor(v) { (rest[to], given[n]) = (v, nil) } }
         if let v = rest.keys.first(where: { Easing.key($0) == "from" }), let c = rest[v], Settings.isColor(c) { (rest["start_color"], rest[v]) = (c, nil) }
-        timed(&given, &rest)
+        // (An effect that was asked for here goes on the clip and not over it.)
+        if given["generator"]?.text.map({ Words.known($0, [.generator]) != nil }) ?? true { timed(&given, &rest) }
     }
 
     /// Lines as drawing programs write them: x1, y1, x2, y2, or a start and an end that are places.
@@ -437,7 +438,7 @@ enum Adding {
         if Words.known(name, [.generator]) == nil {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // An effect needs a picture: without a clip it lies over all of them.
-            if !call.has("clip"), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
+            if !call.rest.keys.contains(where: { Finder.isClip($0) }), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
                let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
         }
         let def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }
