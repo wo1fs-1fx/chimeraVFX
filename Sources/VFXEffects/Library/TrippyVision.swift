@@ -49,7 +49,7 @@ extension TrippyEffects {
             .integer("views", "Views", 2, 2...6),
             .px("blur", "Blur", 14, 0...200, "How far each view goes out of focus, one after the other", slider: 0...60),
             .percent("color", "Color Split", 45, 0...100, "Tints the views in opposite colors; where they meet the colors are true"),
-            .angle("sway", "Tilt", 3, "How far the views tip over while they drift", 0...180),
+            .number("sway", "Tilt", 3, 0...180, .degrees, "How far the views tip over while they drift", slider: 0...30),
             .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),
             .choice("blend", "Blend", "mix", [("mix", "Mix"), ("lighten", "Lighten")], "Lighten keeps bright parts of every view"),
             .percent("beat", "Beat", 0, 0...100, "Views jump apart with beat markers and loud sound"),
@@ -196,7 +196,7 @@ extension TrippyEffects {
             // One picture with its eye; what falls into the pupil goes on to the next one.
             float2 q = (at - middle) / size; float px = shrink / (fx.size.y * size), x = q.x / half_, arch = max(1.0 - x * x, 0.0), curve = lids * arch * (0.75 + 0.25 * arch);
             float up = q.y + curve * 0.36, low = curve * 0.27 - q.y, slope = lids * 0.32 * abs(x) * (1.5 + arch) / half_, inside = min(up, low) * mix(1.0 / sqrt(1.0 + slope * slope), 1.0, smoothstep(0.7, 1.0, abs(x)));
-            float show = smoothstep(-0.75 * px, 0.75 * px, inside) * step(abs(x), 1.0), away = abs(x) < 1.0 ? max(-inside, 0.0) : length(float2((abs(x) - 1.0) * half_, q.y));
+            float show = smoothstep(-0.75 * px, 0.75 * px, inside) * step(abs(x), 1.0) * smoothstep(0.0, 0.02, lids), away = abs(x) < 1.0 ? max(-inside, 0.0) : length(float2((abs(x) - 1.0) * half_, q.y));
             // Outside, the picture is pushed apart by the lids. They glow, and beams of light come from behind them.
             float2 s = float2(q.x, sign(q.y) * max(abs(q.y) - curve * (q.y < 0.0 ? 0.36 : 0.27) * exp(-away * 2.2), 0.0));
             float4 c = far(fx, fx.uncentered(s * size + middle, float2(0.5)), shrink); float a = atan2(q.y, q.x);

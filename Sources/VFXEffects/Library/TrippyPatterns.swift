@@ -54,7 +54,7 @@ extension TrippyEffects {
             .percent("color", "Picture Colors", 0, 0...100, "Fills the light bands with the picture's own colors"),
         ],
         presets: [
-            EffectPreset("Pulsing Rings", ["pattern": "rings", "size": 44, "bend": 90, "speed": 1.5]), EffectPreset("Rolling Floor", ["pattern": "checks", "size": 90, "bend": 120, "shade": 35, "angle": 45]),
+            EffectPreset("Pulsing Rings", ["pattern": "rings", "size": 44, "bend": 90, "speed": 1.5]), EffectPreset("Rolling Floor", ["pattern": "checks", "size": 50, "bend": 120, "shade": 35, "angle": 45]),
             EffectPreset("Red Fever", ["pattern": "spiral", "dark": "#1C0B8F", "light": "#FF4326", "size": 50, "speed": 2]), EffectPreset("Fine Engraving", ["size": 14, "bend": 60, "shade": 100, "speed": 0.4, "angle": -20]),
             EffectPreset("Neon Stripes", ["size": 36, "color": 100, "shade": 60, "bend": 110, "dark": "#0A0420"]),
         ],
@@ -65,7 +65,7 @@ extension TrippyEffects {
           float d = share * 0.5 - abs(fract(x) - 0.5); return mix(clamp(d / max(w, 1e-4) + 0.5, 0.0, 1.0), share, smoothstep(0.4, 0.9, w));
         }
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(), fine = fx.pass(0, fx.uv); float2 q = turn(fx.pos - fx.size * 0.5, -p.angle) / max(p.size, 3.0); float r = length(q), t = fx.time * p.speed;
+          float4 c = fx.src(), fine = fx.pass(0, fx.uv); float2 q = turn(fx.pos - fx.size * 0.5, -p.angle) / max(p.size * (p.pattern == 3 ? 1.8 : 1.0), 3.0); float r = length(q), t = fx.time * p.speed;
           // The blurred picture is a landscape; bands are drawn on its hills. Roots make the hills in dark pictures as high as in bright
           // ones, and what stands out from its surroundings counts most.
           float wide = sqrt(luma(fx.pass(1, fx.uv).rgb)), near = sqrt(luma(fine.rgb)), high = p.bend * (3.2 * wide + 1.2 * near + 1.6 * (near - wide)), a = atan2(q.y, q.x) / TAU, b = atan2(-q.y, -q.x) / TAU + 0.5;

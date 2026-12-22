@@ -22,21 +22,25 @@ extension TrippyEffects {
         ],
         animated: true, margin: { min(1000, $0["amount"] * 0.01 * $0["size"] * (0.5 + 0.003 * $0["beat"])) },
         shader: kit + """
+        // Every layer is bent by the ones before it.
+        static float2 flow(P p, float2 q, float surge, float t) {
+          float f = 1.0;
+          for (int i = 0; i < p.layers; i++) { float k = float(i); q += 0.62 * surge / f * float2(sin(q.y * f + t * (1.0 + k * 0.17) + k * 1.9), cos(q.x * f * 0.93 - t * (0.8 + k * 0.23) + k * 2.7)); f *= 1.62; }
+          return q;
+        }
         float4 effect(FX fx, P p) {
-          float t = fx.time * p.speed * 0.45, surge = p.amount * (1.0 + 0.8 * p.beat * hit(fx));
-          float2 s = (fx.pos - fx.size * 0.5) / p.size * TAU * 0.5, q = s; float f = 1.0;
-          // Every layer is bent by the ones before it.
-          for (int i = 0; i < p.layers; i++) {
-            float k = float(i);
-            q += 0.62 * surge / f * float2(sin(q.y * f + t * (1.0 + k * 0.17) + k * 1.9), cos(q.x * f * 0.93 - t * (0.8 + k * 0.23) + k * 2.7)); f *= 1.62;
+          float t = fx.time * p.speed * 0.45, surge = p.amount * (1.0 + 0.8 * p.beat * hit(fx)), unit = TAU * 0.5 / p.size, split = p.split * 0.10;
+          // Straying off a little keeps small swirls from lining up like tiles.
+          float2 s = (fx.pos - fx.size * 0.5) * unit, stray = 2.6 * noise2(float3(s * 0.13, t * 0.1)); float4 c = float4(0.0), along = float4(0.0);
+          // Strong currents squeeze a lot of picture into one pixel, so four samples each.
+          for (int i = 0; i < 4; i++) {
+            float2 o = float2(float(i % 2), float(i / 2)) * 0.5 - 0.25, q = flow(p, s + o * unit + stray, surge, t), push = (q - s - stray) / unit, at = fx.uv + o / fx.size; push = (push - o) / fx.size;
+            float4 r = look(fx, at + push * (1.0 - split)), g = look(fx, at + push), b = look(fx, at + push * (1.0 + split));
+            c += 0.25 * float4(r.r, g.g, b.b, (r.a + g.a + b.a) / 3.0); along[i] = sin(q.x * 0.9 + t) + sin(q.y * 1.1 - t * 0.7);
           }
-          float2 push = (q - s) * p.size / (TAU * 0.5) / fx.size, base = fx.uv; float split = p.split * 0.10;
-          float4 r = look(fx, base + push * (1.0 - split)), g = look(fx, base + push), b = look(fx, base + push * (1.0 + split));
-          float4 c = float4(r.r, g.g, b.b, (r.a + g.a + b.a) / 3.0); float3 v = plain(c);
-          float along = sin(q.x * 0.9 + t) + sin(q.y * 1.1 - t * 0.7);
-          v = hueShift(v, p.color * 0.9 * along); v = saturateColor(v, 1.0 + 0.35 * min(p.color, 1.0));
+          float3 v = hueShift(plain(c), p.color * 0.9 * dot(along, float4(0.25))); v = saturateColor(v, 1.0 + 0.35 * min(p.color, 1.0));
           // The current as a wavy surface with light from above.
-          float2 slope = float2(dfdx(along), dfdy(along)) * p.size / TAU; float3 n = normalize(float3(-slope * 0.55 * min(surge * 2.0, 1.0), 1.0));
+          float2 slope = float2(along.y + along.w - along.x - along.z, along.z + along.w - along.x - along.y) * p.size / TAU; float3 n = normalize(float3(-slope * 0.55 * min(surge * 2.0, 1.0), 1.0));
           float lit = dot(n, normalize(float3(-0.4, -0.7, 0.8))) - 0.704, shine = pow(max(dot(n, normalize(float3(-0.3, -0.5, 1.0))), 0.0), 60.0) - 0.05;
           v = v * (1.0 + p.gloss * 0.7 * lit) + p.gloss * 0.22 * max(shine, 0.0) * smoothstep(0.0, 0.3, length(slope));
           return premul(v, c.a);
@@ -50,7 +54,7 @@ extension TrippyEffects {
         params: [
             .percent("amount", "Amount", 50, 0...100, "How far it has melted; at 0 the picture is untouched"),
             .px("length", "Drip Length", 620, 0...3000, "How far the longest drips reach", slider: 50...1080),
-            .px("width", "Drip Width", 56, 6...400, "", slider: 12...160),
+            .px("width", "Drip Width", 56, 6...240, "", slider: 12...160),
             .percent("sag", "Sag", 45, 0...100, "How much the whole picture slumps"),
             .percent("drips", "Drips", 70, 0...100, "How many there are"),
             .number("speed", "Creep", 1, 0...20, .times, "How fast new drips form; 0 holds still", slider: 0...4),
@@ -116,7 +120,7 @@ extension TrippyEffects {
         tags: ["iridescent", "rainbow", "petrol", "soap film", "holographic", "interference", "shimmer"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How strong the film shines"),
-            .number("bands", "Bands", 2, 0.2...12, .none, "How many rainbows fit between thin and thick film", slider: 0.5...6),
+            .number("bands", "Bands", 2, 0.2...12, .none, "How many rainbows fit between thin and thick film", slider: 1...6),
             .px("size", "Swirl Size", 520, 40...4000, "", slider: 120...1500),
             .percent("follow", "Follow Picture", 35, 0...100, "Bands run along the light and dark of the picture, or swirl on their own"),
             .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),

@@ -59,7 +59,7 @@ extension TrippyEffects {
         params: [
             .number("length", "Length", 1.2, 0.05...4, .seconds, "How long the trails are", slider: 0.1...3),
             .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")]),
-            .percent("threshold", "Threshold", 62, 0...100, "How bright, or how much in motion, something has to be; 0 takes everything"),
+            .percent("threshold", "Threshold", 57, 0...100, "How bright, or how much in motion, something has to be"),
             .px("drift", "Drift", 180, 0...4000, "How far trails are blown in a second, so still things have them too", slider: 0...800),
             .angle("direction", "Direction", -90, "Where they drift to"),
             .percent("spread", "Spread", 15, -90...300, "How much they grow away from the center in a second"),
@@ -92,8 +92,8 @@ extension TrippyEffects {
         static float strength(float s) { return (1.6 - sqrt(max(2.56 - 2.4 * s, 0.0))) / 1.2; }
         // Where trails start, which is also where the picture hides them. Titles and cutouts leave them as a whole. `then`: a frame ago.
         static float hides(FX fx, P p, float2 uv, bool then) {
-          float4 c = then ? fx.before(uv) : fx.src(uv); if (fx.margin || p.threshold <= 0.0) return c.a; if (p.source == 1) return 0.0;
-          float2 calm = fx.pass(2, uv).xy; return smoothstep(p.threshold - 0.08, p.threshold + 0.08, mix(then ? calm.y : calm.x, bright(c), 0.2));
+          float4 c = then ? fx.before(uv) : fx.src(uv); if (fx.margin) return c.a; if (p.source == 1) return 0.0;
+          float2 calm = fx.pass(2, uv).xy; float least = 0.12 + 0.88 * p.threshold; return smoothstep(least - 0.08, least + 0.08, mix(then ? calm.y : calm.x, bright(c), 0.2));
         }
         // The picture under the trails. What is bright stays bright.
         static float3 shown(FX fx, P p, float4 c, float hides) { return c.rgb * (fx.margin ? 1.0 : 1.0 - p.dim * (1.0 - max(hides, smoothstep(0.5, 1.0, bright(c))))); }
