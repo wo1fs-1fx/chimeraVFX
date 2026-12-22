@@ -62,7 +62,8 @@ public enum Lab {
     private static func run(_ args: [String]) throws -> Int32 {
         guard let verb = args.first else { print(help); return 0 }
         let o = Options(Array(args.dropFirst()))
-        let preview = EffectPreview(picture: try o["image"].map(load))
+        // (Somebody is looked for in a picture of yours only: the sample scene knows who is in it.)
+        let picture = try o["image"].map(load), preview = EffectPreview(engine: RenderEngine(subjects: picture == nil ? nil : SubjectFinder()), picture: picture)
         let t = o.number("time", 1.5)
         Fonts.register(Places.resources)
         preview.small = o["small"] != nil
