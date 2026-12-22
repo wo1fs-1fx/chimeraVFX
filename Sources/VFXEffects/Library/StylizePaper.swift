@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let paperLayers = EffectDef(
         "paperLayers", "Paper Layers", .stylize,
         about: "Cuts the picture out of sheets of colored paper and stacks them, with soft shadows between them, like a paper cut in a deep frame.",
-        tags: ["papercut", "cut", "craft", "collage", "origami", "layered", "shadow box", "3d", "illustration", "flat", "depth", "diorama"],
+        tags: ["paper cut", "papercut", "paper cutout", "craft", "collage", "origami", "layered", "shadow box", "3d", "illustration", "flat", "depth", "diorama"],
         params: [
             .integer("count", "Sheets", 7, 2...20, "How many sheets of paper lie on each other"),
             .px("smooth_", "Smoothness", 16, 1...120, "Rounder, simpler shapes", slider: 2...60),

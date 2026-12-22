@@ -65,6 +65,8 @@ public final class RenderEngine: @unchecked Sendable {
         public let texture: MTLTexture
         /// What went wrong, by clip or effect id: missing files, broken expressions.
         public let problems: [ID: String]
+        /// What isn't wrong and still surprises, by effect id.
+        public let notes: [ID: String]
         public let commands: MTLCommandBuffer
         /// Everything that was sent for the frame; `commands` are the last of them.
         fileprivate let sent: [MTLCommandBuffer]
@@ -92,7 +94,7 @@ public final class RenderEngine: @unchecked Sendable {
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
             if wait, let e = ctx.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
-            return Output(texture: out, problems: problems, commands: b, sent: ctx.sent)
+            return Output(texture: out, problems: problems, notes: ctx.notes, commands: b, sent: ctx.sent)
         }
     }
 
@@ -256,8 +258,8 @@ final class PictureCache: @unchecked Sendable {
     struct Entry {
         let key: Int
         let picture: Picture
-        /// What went wrong while it was drawn.
-        let problems: [ID: String]
+        /// What went wrong while it was drawn, and what surprises.
+        let problems: [ID: String], notes: [ID: String]
         /// Drawn quickly: not good enough for a still frame.
         let draft: Bool
         var used = 0

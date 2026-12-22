@@ -15,6 +15,8 @@ public final class FrameContext {
     public private(set) var commands: MTLCommandBuffer
     /// What went wrong, by clip or effect id, in words.
     public var problems: [ID: String] = [:]
+    /// What isn't wrong and still surprises, by effect id: nobody is in the picture that a portrait effect looks at.
+    public var notes: [ID: String] = [:]
     /// How many pictures within pictures are being drawn: clips, and what they looked like at other times.
     var depth = 0
     /// The clips that play the compositions we are in, from the outside in, and the compositions they are in.

@@ -90,7 +90,8 @@ final class CommandList {
                     on = mine.isOn
                     if !mine.ready { needs = missing[i.title] ?? missing[path[0]] ?? "Not possible right now" }
                 } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
-                guard title != "Command Palette…" else { continue }
+                // (The transition is in the library too, and that one is found by more words.)
+                guard title != "Command Palette…", title != "Cross Dissolve" else { continue }
                 let item = i
                 out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs, system: !(i is ActionItem)) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
@@ -129,15 +130,17 @@ final class CommandList {
 
     private func read() -> (count: Int, entries: [Entry], words: [(String, String)]) {
         var out: [Entry] = [], words: [(String, String)] = []
-        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = []) {
-            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol) { [weak model] in model?.use(item) })
+        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], keys: [String] = []) {
+            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys) { [weak model] in model?.use(item) })
             words.append((title, ([kind, detail] + tags).joined(separator: " ")))
         }
         let r = PresetRegistry.shared
         for d in EffectRegistry.shared.all {
             switch d.kind {
             case .filter, .audio: add(.effect(d.id, preset: nil), d.id, d.name, d.category.name, "Effect", d.category.symbol, d.tags)
-            case .transition: add(.transition(d.id, preset: nil), d.id, d.name, "", "Transition", d.category.symbol, d.tags)
+            case .transition:
+                let keys = d.id == "crossfade" ? Keycaps.of(MainMenu.item("Insert/Cross Dissolve")) : []
+                add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, keys: keys)
             case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags)
             }
         }
@@ -520,7 +523,7 @@ private struct PaletteList: View {
             var press: () -> Void = {}
             override func accessibilityPerformPress() -> Bool { press(); return true }
         }
-        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
+        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind == e.detail ? "" : e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
 
         override func accessibilityChildren() -> [Any]? {
             if parts.isEmpty {

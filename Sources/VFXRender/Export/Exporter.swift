@@ -221,7 +221,7 @@ public struct ExportPlan: Sendable {
 
         transparent = s.transparent && s.format.canBeTransparent
         if s.transparent, s.format.hasPicture, !transparent { said.append("This format has no transparency, so the background is in the picture. Use prores4444, png or gif for a see-through one.") }
-        audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || ExportPlan.hasSound(c, project))
+        audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || project.isHeard(c))
         notes = said
     }
 
@@ -237,15 +237,6 @@ public struct ExportPlan: Sendable {
         if r.value <= 20 { return r.value }
         let even = r.value / (r.value / 20).rounded(.up)
         return even >= 14 ? even : 15
-    }
-
-    /// True when a clip in it could be heard. (A track of silence would only make people think something is broken.)
-    private static func hasSound(_ c: Comp, _ p: Project, depth: Int = 0) -> Bool {
-        depth < 12 && c.clips.contains { k in
-            guard k.enabled, !k.muted, k.kind.hasAudio, !c.lane(k.lane).muted else { return false }
-            if k.kind == .comp { return p.comp(k.comp).map { hasSound($0, p, depth: depth + 1) } ?? false }
-            return p.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false
-        }
     }
 
     // MARK: How large the file gets

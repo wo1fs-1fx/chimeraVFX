@@ -210,13 +210,14 @@ extension FrameContext {
         let key = h.finalize(), slot = "\(path)\(comp.id)/\(clip.id)/\(depth)"
         if limit == nil, let hit = engine.pictures.get(slot, key, draft: draft) {
             problems.merge(hit.problems) { $1 }
+            notes.merge(hit.notes) { $1 }
             return (hit.picture, content.size)
         }
 
         // What goes wrong from here on is kept with the picture, to be told again when that is used again.
-        let others = problems, sure = guesses
-        problems = [:]
-        defer { problems = others.merging(problems) { $1 } }
+        let others = (problems, notes), sure = guesses
+        problems = [:]; notes = [:]
+        defer { problems = others.0.merging(problems) { $1 }; notes = others.1.merging(notes) { $1 } }
         func mask(_ margin: Int) -> Tex? { maskCoverage(masks, width: content.width, height: content.height, scale: content.density, margin: margin) }
         var pic: Picture
         do { pic = try content.draw(mask) } catch {
@@ -242,7 +243,7 @@ extension FrameContext {
                 }
             } catch { problems[fx.id] = "\(error)" }
         }
-        if limit == nil, guesses == sure { engine.pictures.put(slot, PictureCache.Entry(key: key, picture: pic, problems: problems, draft: draft)) }
+        if limit == nil, guesses == sure { engine.pictures.put(slot, PictureCache.Entry(key: key, picture: pic, problems: problems, notes: notes, draft: draft)) }
         return (pic, content.size)
     }
 

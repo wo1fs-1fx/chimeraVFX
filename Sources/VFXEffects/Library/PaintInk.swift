@@ -56,7 +56,7 @@ extension PaintEffects {
     static let penHatching = EffectDef(
         "penHatching", "Pen Hatching", .paint,
         about: "Shades the picture with rows of fine pen lines, crossing in up to four directions as it gets darker, like an old engraving or a technical pen drawing.",
-        tags: ["crosshatch", "engraving", "etching", "ink", "lines", "drawing", "shading"],
+        tags: ["cross hatching", "crosshatch", "engraving", "etching", "ink", "lines", "drawing", "shading"],
         params: [
             .px("gap", "Line Spacing", 8.5, 3...40, "How far apart the lines are", slider: 4...24),
             .percent("darkness", "Darkness", 50, 0...100, "How soon the next direction joins in"),

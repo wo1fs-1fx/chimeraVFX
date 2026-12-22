@@ -38,15 +38,23 @@ import VFXRender
         }
     }
 
-    /// The quick search finds what looking at every target would find.
+    /// The quick search finds what looking at every target would find, without those that lie too close together to aim at.
     @Test func sticksToTheNearest() {
         var g = Chance(3)
-        for _ in 0..<200 {
+        for _ in 0..<300 {
             let all = (0..<g.roll(60)).map { SnapTarget(Double(g.roll(300)) / 30, g.one(of: [.clipEdge, .beat, .marker, .keyframe]) ?? .beat, "t\($0)") }
-            let edges = (0...g.roll(4)).map { _ in g.roll(-1, 11) }, reach = g.roll(0.01, 0.6)
-            let a = Snapper(all).snap(edges, reach), b = Timeline.snap(edges, to: all, tolerance: reach)
+            let edges = (0...g.roll(4)).map { _ in g.roll(-1, 11) }, reach = g.roll(0.01, 0.9)
+            let usable = edges.flatMap { e in
+                let here = all.filter { abs($0.t - e) <= reach }
+                return here.filter { t in t.kind == .clipEdge || t.kind == .marker || Set(here.filter { $0.kind == t.kind }.map(\.t)).count <= 3 }
+            }
+            let a = Snapper(all).snap(edges, reach), b = Timeline.snap(edges, to: usable, tolerance: reach)
             #expect(a?.shift == b?.shift && a?.target.kind == b?.target.kind)
         }
+        // A cut 5 points away, and beats every 2 points: the cut. With beats every 20 points: the beat next to it.
+        let cut = SnapTarget(10.05, .clipEdge, "cut"), dense = (0..<1000).map { SnapTarget(Double($0) * 0.02, .beat, "") }, few = (0..<100).map { SnapTarget(Double($0) * 0.2, .beat, "") }
+        #expect(Snapper(dense + [cut]).snap([10.0], 0.08)?.target == cut)
+        #expect(Snapper(few + [cut]).snap([10.01], 0.08)?.target.kind == .beat)
     }
 
     /// Three clips on lanes of their own, with keyframes on whole frames, and some of those picked.
