@@ -6,7 +6,7 @@ import VFXCore
 import VideoToolbox
 
 /// Draws the frames of an export one after the other, without waiting for the GPU.
-final class FrameMaker {
+class FrameMaker {
     let project: Project
     let plan: ExportPlan
     let engine: RenderEngine
@@ -25,7 +25,7 @@ final class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame.reason($0, "frame \(n + 1)") }) }
+            c.addCompletedHandler { done(o.error ?? $0.error) }
             c.commit()
         }
     }
@@ -41,11 +41,22 @@ enum MovieExport {
         do {
             if plan.frames > 0 {
                 let converter = try FrameConverter(layout(plan), plan, frames.engine)
-                for n in 0..<plan.frames {
+                var n = 0, lost = (n: -1, times: 0)
+                while true {
                     let far = Double(n) / Double(plan.frames) * 0.97
                     try tick(far)
+                    // Another program can stop the GPU for a moment. The export goes back to there: what was drawn since may show parts of
+                    // the frame that was lost.
+                    if let l = try writer.lost(n == plan.frames, { try tick(far) }) {
+                        lost = (l.n, l.n == lost.n ? lost.times + 1 : 1)
+                        guard lost.times < 3 else { throw CommandError("The graphics processor gave up on frame \(l.n + 1): \(l.why.localizedDescription)") }
+                        frames.engine.forget()
+                        n = l.n
+                    }
+                    guard n < plan.frames else { break }
                     let shot = try writer.shot(n) { try tick(far) }
                     try frames.draw(n, { try converter.convert($0, into: shot.buffer, $1) }) { writer.put(shot, $0) }
+                    n += 1
                 }
             }
             try writer.finish { try tick(plan.frames > 0 ? 0.98 : writer.heard) }
@@ -159,6 +170,8 @@ final class MovieWriter: @unchecked Sendable {
     private let gate = Gate()
     private var ready: [Int: Shot] = [:]
     private var taken = 0, mixed = 0, busy = 0
+    /// Frames on the GPU, and the first one it gave up on.
+    private var away = 0, failed: (n: Int, why: Error)?
     /// There is more to come of the picture, of the sound.
     private var shows = false, sounds = false
 
@@ -228,6 +241,7 @@ final class MovieWriter: @unchecked Sendable {
             let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
             if r == kCVReturnSuccess, let b {
                 CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
+                gate.change { away += 1 }
                 return Shot(n: n, buffer: b)
             }
             guard r == kCVReturnWouldExceedAllocationThreshold else { throw trouble }
@@ -247,8 +261,22 @@ final class MovieWriter: @unchecked Sendable {
 
     /// Hands over a finished frame, or what went wrong with it.
     func put(_ s: Shot, _ error: Error?) {
-        if let error { gate.fail(error) }
-        gate.change { ready[s.n] = s }
+        gate.change {
+            away -= 1
+            if let error { if s.n < failed?.n ?? .max { failed = (s.n, error) } } else { ready[s.n] = s }
+        }
+    }
+
+    /// The first frame the GPU gave up on, if it did. From there on all have to be made again.
+    /// - Parameter all: waits until every frame is back.
+    func lost(_ all: Bool, _ tick: () throws -> Void) throws -> (n: Int, why: Error)? {
+        guard all || gate.look({ failed != nil }) else { return nil }
+        try gate.wait({ try check(tick) }) { away == 0 ? () : nil }
+        return gate.change {
+            defer { failed = nil }
+            if let f = failed { ready = ready.filter { $0.key < f.n } }
+            return failed
+        }
     }
 
     private func check(_ tick: () throws -> Void) throws {

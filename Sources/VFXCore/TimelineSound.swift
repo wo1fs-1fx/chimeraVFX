@@ -33,6 +33,13 @@ extension Timeline {
 
     private static func isForTheEar(_ e: Effect) -> Bool { EffectRegistry.shared[e.type]?.kind == .audio }
 
+    /// A song is only "slowed" when it is deeper and slower. This is the speed that goes with how far a reverb lowers it (its Pitch Drop), as long as
+    /// the clip plays as fast as before.
+    public static func slowedSpeed(_ k: Clip) -> Double? {
+        guard k.kind.hasSourceTime, k.keepPitch, !k.hasTimeCurve, k.speed > 0.97, let drop = k.effects.first(where: { $0.type == "reverb" && $0.enabled })?.params["drop"]?.value.number, drop >= 1 else { return nil }
+        return (100 * k.speed * pow(2, -drop / 12)).rounded() / 100
+    }
+
     /// Marks the beats of a file wherever it plays, also inside nested compositions. Each is on the frame it falls on: a flash is brightest
     /// there. Beats that were marked there before go. Returns how many there are now.
     @discardableResult

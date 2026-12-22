@@ -32,6 +32,34 @@ import VFXRender
         #expect(try b.project.log.count == n + 1)
     }
 
+    /// What went with a range and what comes after the cut, by its ids: the next command needs them.
+    @Test func rangesTellWhatTheyTook() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "delete_range", "from": 3, "to": 7]).message.hasPrefix("Took out 0:03.00–0:07.00 (4 s). c3 “Solid” was all in there, so it is gone. After the cut: c4 “Solid” 0:03.00–0:04.00, c5 “Solid” 0:04.00–0:06.00."))
+        b.ok(["op": "undo"])
+        #expect(b.ok(["op": "delete_range", "from": 2.5, "to": 3]).message.contains("(new) 0:02.50–0:03.50, c3 “Solid” 0:03.50–0:05.50"))
+        b.ok(["op": "undo"])
+        // A video that is too long: all of its clips can stay.
+        let r = b.ok(["op": "delete_range", "from": 5, "to": "end"])
+        #expect(r.warnings.contains { $0.contains("take this back with undo, then: trim {\"clip\": \"c1, c2, c3, c4, c5\", \"duration\": 1}") }, "\(r.all)")
+        b.ok(["op": "undo"]); b.ok(["op": "trim", "clip": "c1, c2, c3, c4, c5", "duration": 1])
+        #expect(try b.comp.duration == 5 && b.row() == "c1 0-1, c2 1-2, c3 2-3, c4 3-4, c5 4-5")
+        b.no(["op": "delete_range", "from": 3, "to": 1], "delete_range {\"from\": 1, \"to\": 3}")
+        b.no(["op": "trim", "in": "0:04", "out": "0:02"], "delete_range {\"from\": \"0:02\", \"to\": \"0:04\"}")
+    }
+
+    @Test func numbersThatAreNoIds() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "delete_clips", "clip": "c2"])
+        b.no(["op": "add_text", "text": "Hey", "at": "end of c2"], "There is no clip “c2”.", "Clip 2 of the main lane is c3 “Solid”.")
+    }
+
+    @Test func theSameWordsAgain() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "add_text", "text": "hello", "at": 5])
+        #expect(r.warnings.contains { $0.contains("c6 “Hello” said the same already, at 0:00.00–0:02.00") }, "\(r.all)")
+        #expect(!b.ok(["op": "add_text", "text": "Bye", "at": 8]).warnings.contains { $0.contains("said the same") })
+    }
+
     @Test func settingsAreTold() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_effect", "clip": "c1", "effect": "vhs", "settings": ["tracking": 90]])
         #expect(r.message.contains("tracking 90%") && r.message.contains("Presets: "), "\(r.message)")

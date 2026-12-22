@@ -3,7 +3,7 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let at = Arg("at", .time, "When it starts: seconds, \"beat 8\", \"end of c2\"", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
+    static let at = Arg("at", .time, "The second of the video at which it starts", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
     static let end = Arg("end", .time, "End on the timeline, instead of a duration", aliases: ["end_time", "until", "to"])
     static let duration = Arg("duration", .time, "Length in seconds", aliases: ["length", "dur", "seconds"])
     static let after = Arg("after", .clip, "Right after this clip", aliases: ["behind"])
@@ -29,6 +29,9 @@ extension Op {
             .motion, .effect, .comp,
         ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: { given, rest in
             Adding.placed(&given, &rest)
+            // "trim_to_video": true: music that stops with the picture.
+            let whole: Set<String> = ["trimtovideo", "fittovideo", "matchvideo", "matchvideolength", "matchvideoduration", "trimtotimeline", "fittotimeline", "fitduration", "matchduration", "endwithvideo", "endwithpicture", "untilend", "fulllength"]
+            if given["end"] == nil, given["duration"] == nil, let k = rest.keys.first(where: { whole.contains(Easing.key($0)) }), rest[k]?.bool == true { (given["end"], rest[k]) = ("end", nil) }
             // "from": 2, "to": 6 is a part of the file.
             if given["in"] != nil, given["at"] == nil, given["out"] == nil, given["duration"] == nil, let b = given["end"], Easing.key(b.text ?? "") != "end" { (given["out"], given["end"]) = (b, nil) }
             if let d = Adding.several(given, rest) { throw d }
@@ -280,10 +283,12 @@ public enum Adding {
             let parts = Titles.parts(first.id, c)
             text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, animates, trims or deletes all of it."
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
+        let twice = clips.filter { $0.kind == .audio }.flatMap { Check.doubles(of: $0, c) }.filter { !ids.contains($0.id) }
+        if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
         Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
-        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
+        if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : start > pictures - c.frame ? "To lay it over the last picture: \(Show.call("move", ["clip": .string(first.id), "to": .number(max(0, pictures - (end - start)).tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
         return CommandResult(text, data: .object(d))
@@ -321,7 +326,7 @@ public enum Adding {
                     Edits.change(placed.id, comp, in: &p) { $0.fit = .fill }
                     call.warn("\(ids.count == 1 ? "It fills" : "They fill") the frame like \(like) (“fit”: “fill”).")
                 }
-                bars(placed, m, f.comp, call)
+                bars(placed, m, before.comp(comp) ?? f.comp, p, call)
                 // What is laid on top hides what is below; people mean that less often than it happens.
                 if placed.lane > 0, m.kind != .audio, !more.contains(where: { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) }),
                    Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
@@ -377,8 +382,8 @@ public enum Adding {
     }
 
     /// Tells about bars at the sides, which few people want.
-    private static func bars(_ k: Clip, _ m: MediaItem, _ c: Comp, _ call: Call) {
-        guard !call.has("fit"), let s = barsNote(k, m, c) else { return }
+    private static func bars(_ k: Clip, _ m: MediaItem, _ c: Comp, _ p: Project, _ call: Call) {
+        guard !call.has("fit"), let s = barsNote(k, m, c, p) else { return }
         // In a batch a later step often takes care of it.
         if let d = call.draft { d.bars.append((c.id, k.id)) } else { call.warn(s) }
     }
@@ -394,9 +399,11 @@ public enum Adding {
     }
 
     /// What there is to say about a clip that leaves bars in the frame.
-    static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp) -> String? {
+    static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp, _ p: Project) -> String? {
         guard hasBars(k, m, c) else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
+        // (Said once. Who adds clip after clip needs to do something about it at the end.)
+        if Timeline.lane(0, of: c).contains(where: { o in o.id != k.id && [.video, .image].contains(o.kind) && Structure.hasBars(o, p, c) }) { return "\(k.label) has bars \(a > b ? "above and below" : "at the sides") like the others. For all at once, when the clips are there: fit_media {} puts blurred copies behind them, fit_media {\"style\": \"crop\"} fills the frame." }
         return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). To fill the frame: \(Show.call("set", ["clip": .string(k.id), "set": ["fit": "fill"]])). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id)]))."
     }
 
@@ -421,8 +428,15 @@ public enum Adding {
             if !placed { Titles.dodge([k.id], f.comp.id, call, in: &p) }
             return ((k.id, f.comp.id, p), "Add text “\(Clip.title(saying: words))”")
         }
-        if let c = new.comp(comp), let k = c.clip(id) { Check.overlaps(k, new, c).forEach(call.warn) }
+        if let c = new.comp(comp), let k = c.clip(id) { Check.overlaps(k, new, c).forEach(call.warn); again(k, words, c, call) }
         return report([id], call, comp, new)
+    }
+
+    /// Who writes what is there already may have meant that one.
+    private static func again(_ k: Clip, _ words: String, _ c: Comp, _ call: Call, except: Set<ID> = []) {
+        func plain(_ s: String) -> String { Easing.key(s) }
+        guard let o = c.clips.first(where: { $0.id != k.id && !except.contains($0.id) && $0.kind == .text && plain($0.prop("text").value.text) == plain(words) }), !plain(words).isEmpty else { return }
+        call.warn("\(o.label) said the same already, at \(Show.span(o)). If that one was meant, take this one back with undo and change \(o.id).")
     }
 
     /// Text that is wider than the frame gets smaller or breaks into lines, so nobody has to calculate.
@@ -564,15 +578,16 @@ public enum Adding {
 
     static func title(_ call: Call) throws -> CommandResult {
         let all = PresetRegistry.shared.titles, name = try call.text("title") ?? "Clean Title"
-        if !call.has("title") { call.warn("No design was named, so it is \(name). list_titles shows the others.") }
         guard let t = Words.title(name) else {
             if let d = call.detour("title", name) { throw d }
             let other = Words.elsewhere(name, except: "add_title")
             if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
-        let own = Set(t.fields.map { Easing.key($0.name) }), place = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
-        let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in
+        let own = Set(t.fields.map { Easing.key($0.name) }), given = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
+        var more: [(name: String, value: JSON)] = []
+        let texts = try lines(call["texts"], t, call, &more), place = given + more.filter { m in Titles.isCommon(m.name) && !given.contains { $0.name == m.name } }
+        let color = try (call["color"] ?? more.first { Easing.key($0.name) == "color" }?.value).map { j -> RGBA in
             guard let c = Read.color(j) else { throw CommandError("“color” is a color like gold or #FFCC00, not \(Read.quoted(j)).") }
             return c
         }
@@ -595,12 +610,14 @@ public enum Adding {
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
             return ((ids, f.comp.id, p), "Add title “\(texts.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? t.name)”")
         }
-        if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn) } }
+        if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn); if let s = texts.first(where: { !$0.isEmpty }), k.prop("text").value.text == s { again(k, s, c, call, except: Set(ids)) } } }
+        if !call.has("title") { call.warn("No design was named, so it is \(t.name). list_titles shows the others.") }
         return report(ids, call, comp, new, title: t.name)
     }
 
     /// The texts of a title, by the order or the names of its fields.
-    private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call) throws -> [String] {
+    /// `more` gets what else is said there, like {"text": "HELLO", "position": "top"}.
+    private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call, _ more: inout [(name: String, value: JSON)]) throws -> [String] {
         var out = t.fields.map { _ in "" }
         func field(_ k: String) -> Int? { (t.fields.firstIndex { Easing.key($0.name) == Easing.key(k) } ?? Int(k).map { $0 - 1 }).flatMap { out.indices.contains($0) ? $0 : nil } }
         /// {"Name": "Ada"}, but also {"Text": "Ada", "Field": "Name"}: what is the name of a field says where, the rest what.
@@ -609,8 +626,12 @@ public enum Adding {
             let named = o.filter { field($0.key) != nil && $0.value.text != nil }
             if !named.isEmpty { for (k, v) in named { if let i = field(k) { add(v.text ?? "", i) } } } else {
                 let said = o.sorted { $0.key < $1.key }.compactMap { k, v in v.text.map { (key: k, text: $0) } }, place = said.first { Int($0.text) == nil && field($0.text) != nil }
-                guard let s = said.first(where: { $0.key != place?.key }), let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) else { return }
+                let words = ["text", "content", "value", "string", "words", "caption", "label", "title", "headline"].compactMap { w in said.first { Easing.key($0.key) == w && $0.key != place?.key } }.first
+                guard let s = words ?? said.first(where: { $0.key != place?.key }), let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) else { return }
                 add(s.text, i)
+                for (k, v) in o.sorted(by: { $0.key < $1.key }) where k != s.key && k != place?.key {
+                    if Titles.isCommon(k) || Easing.key(k) == "color" { if !more.contains(where: { $0.name == k }) { more.append((k, v)) } } else if !["index", "order", "line", "id", "type", "field"].contains(Easing.key(k)) { call.warn("“\(k)” of a text is up to the design “\(t.name)”, so it was ignored.") }
+                }
             }
             for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
         }
@@ -633,7 +654,7 @@ public enum Adding {
         }
         // Some say something sensible without being told: 3, 2, 1, Go! A bar needs no words.
         if out.allSatisfy(\.isEmpty), let own = ["countdownNumber": t.fields.map(\.example), "followButton": t.fields.map(\.example), "progressBar": [" "]][t.id] { return own }
-        if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has these fields: \(t.fields.map { "\($0.name) (like “\($0.example)”)" }.joined(separator: ", ")). Give them in “texts”, in this order.") }
+        if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has the \(t.fields.count == 1 ? "field" : "fields") \(Read.list(t.fields.map(\.name))). Put your own words in this order: \(Show.call("add_title", ["project": call.found.map { .string($0) } ?? .null, "title": .string(t.name), "texts": .list(t.fields.map { "<\($0.name)>" }), "at": call["at"] ?? .null])).") }
         return out.map { $0.replacingOccurrences(of: "\\n", with: "\n") }
     }
 

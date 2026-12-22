@@ -1,4 +1,5 @@
 import Accelerate
+import Compression
 import CoreVideo
 import Foundation
 import Metal
@@ -6,7 +7,8 @@ import VFXCore
 import Vision
 
 /// Finds the person or main subject of a picture with Vision: a mask with soft edges that stays steady from frame to frame.
-/// A new frame takes about 20 ms, one it was told to expect a tenth of that, and one it knows nothing. Safe from every thread.
+/// A new frame takes about 20 ms, one it was told to expect a tenth of that, and one it has seen nearly nothing: it keeps the masks of about
+/// a minute, so that a part that is played again and again, or changed in other ways, is looked at once. Safe from every thread.
 public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     private struct Key: Hashable {
         let identity: Int, width: Int, height: Int
@@ -45,16 +47,25 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         var missing = 0
     }
 
+    /// What is known of a frame: its mask, or neither when it has no subject. The last few masks are ready to use, the others are packed: most
+    /// of a mask is all white or all black, so little is left of it.
+    private struct Known {
+        var ready: MTLTexture?, packed: Packed?
+        var bytes: Int { 100 + (ready.map { $0.width * $0.height } ?? 0) + (packed?.data.count ?? 0) }
+    }
+
     /// Longest side of the picture that is looked at, and of the mask.
     private static let longest = 1920
-    private static let memory = 96_000_000
+    private static let memory = 96_000_000, ready = 16
 
     /// `lock` for what is known; `work` for the masks, one frame after the other because each helps the next.
     private let lock = NSLock(), work = NSLock()
     /// Three at a time are twice as fast as one after the other, more bring nothing.
     private let ahead: OperationQueue = { let q = OperationQueue(); q.name = "vfx.subjects"; q.maxConcurrentOperationCount = 3; q.qualityOfService = .userInitiated; return q }()
     private var coming: [Coming] = []
-    private var known: [Key: MTLTexture?] = [:], order: [Key] = [], bytes = 0
+    /// `order`: the oldest first. `fresh`: those that are ready to use.
+    private var known: [Key: Known] = [:], order: [Key] = [], fresh: [Key] = [], bytes = 0
+    private let packer = DispatchQueue(label: "vfx.subjects.pack", qos: .utility)
     private var past: [Past] = []
     private var tools: Tools?
 
@@ -62,10 +73,10 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
 
     public func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? {
         let key = Key(frame)
-        if let m = remembered(key) { return m }
+        if let m = remembered(key, device) { return m }
         work.lock()
         defer { work.unlock() }
-        if let m = remembered(key) { return m }
+        if let m = remembered(key, device) { return m }
         do {
             let m = try autoreleasepool {
                 let t = try tools(device), c = take(key) ?? Coming(key)
@@ -105,21 +116,79 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     }
 
     /// True when the answer for this frame is known, so that asking for it takes no time.
-    public func knows(_ frame: SourceFrame) -> Bool { remembered(Key(frame)) != nil }
+    public func knows(_ frame: SourceFrame) -> Bool { lock.lock(); defer { lock.unlock() }; return known[Key(frame)] != nil }
 
     /// Nil when it is new, a mask or nil in it when it isn't.
-    private func remembered(_ k: Key) -> MTLTexture?? { lock.lock(); defer { lock.unlock() }; return known[k] }
+    private func remembered(_ k: Key, _ device: MTLDevice) -> MTLTexture?? {
+        lock.lock()
+        let there = known[k]
+        lock.unlock()
+        guard let there else { return nil }
+        guard there.ready == nil, let p = there.packed else { return .some(there.ready) }
+        guard let t = p.texture(device) else { return nil }
+        remember(t, k)
+        return t
+    }
 
     private func remember(_ m: MTLTexture?, _ k: Key) {
         lock.lock()
         defer { lock.unlock() }
-        func size(_ t: MTLTexture?) -> Int { t.map { $0.width * $0.height } ?? 100 }
-        known[k] = .some(m)
-        order.append(k)
-        bytes += size(m)
-        while bytes > Self.memory || order.count > 2000, let old = order.first, old != k {
+        if known[k] == nil { order.append(k) }
+        change(k) { $0.ready = m }
+        if m != nil {
+            fresh.append(k)
+            if fresh.count > Self.ready { pack(fresh.removeFirst()) }
+        }
+        while bytes > Self.memory || order.count > 20_000, let old = order.first, old != k {
             order.removeFirst()
-            if let t = known.removeValue(forKey: old) { bytes -= size(t) }
+            if let gone = known.removeValue(forKey: old) { bytes -= gone.bytes }
+        }
+    }
+
+    /// (With the lock, like `pack`.)
+    private func change(_ k: Key, _ edit: (inout Known) -> Void) {
+        var n = known[k] ?? Known()
+        bytes -= known[k]?.bytes ?? 0
+        edit(&n)
+        known[k] = n
+        bytes += n.bytes
+    }
+
+    private func pack(_ k: Key) {
+        guard let t = known[k]?.ready else { return }
+        guard known[k]?.packed == nil else { return change(k) { $0.ready = nil } }
+        packer.async { [weak self] in
+            guard let self, let p = Packed(t) else { return }
+            self.lock.lock()
+            if self.known[k] != nil { self.change(k) { $0.packed = p; if !self.fresh.contains(k) { $0.ready = nil } } }
+            self.lock.unlock()
+        }
+    }
+
+    private struct Packed {
+        let data: Data, width: Int, height: Int
+
+        init?(_ t: MTLTexture) {
+            width = t.width; height = t.height
+            let n = width * height, room = n + n / 100 + 4096
+            let from = UnsafeMutablePointer<UInt8>.allocate(capacity: n), to = UnsafeMutablePointer<UInt8>.allocate(capacity: room)
+            defer { from.deallocate(); to.deallocate() }
+            t.getBytes(from, bytesPerRow: width, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            let made = compression_encode_buffer(to, room, from, n, nil, COMPRESSION_LZ4)
+            guard made > 0 else { return nil }
+            data = Data(bytes: to, count: made)
+        }
+
+        func texture(_ device: MTLDevice) -> MTLTexture? {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false), n = width * height
+            d.usage = [.shaderRead, .shaderWrite]
+            d.storageMode = .shared
+            guard let t = device.makeTexture(descriptor: d) else { return nil }
+            let to = UnsafeMutablePointer<UInt8>.allocate(capacity: n)
+            defer { to.deallocate() }
+            guard data.withUnsafeBytes({ compression_decode_buffer(to, n, $0.bindMemory(to: UInt8.self).baseAddress!, data.count, nil, COMPRESSION_LZ4) }) == n else { return nil }
+            t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: to, bytesPerRow: width)
+            return t
         }
     }
 
@@ -261,14 +330,12 @@ private final class Tools: @unchecked Sendable {
     }
 
     private func run(_ work: (MTLComputeCommandEncoder) throws -> Void) throws {
-        try LostFrame.again {
-            guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
-            do { try work(e) } catch { e.endEncoding(); throw error }
-            e.endEncoding()
-            c.commit()
-            c.waitUntilCompleted()
-            if let e = c.error { throw LostFrame.reason(e, "finding the subject") }
-        }
+        guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
+        do { try work(e) } catch { e.endEncoding(); throw error }
+        e.endEncoding()
+        c.commit()
+        c.waitUntilCompleted()
+        if let error = c.error { throw error }
     }
 
     private func go(_ e: MTLComputeCommandEncoder, _ p: MTLComputePipelineState, _ t: MTLTexture) {
