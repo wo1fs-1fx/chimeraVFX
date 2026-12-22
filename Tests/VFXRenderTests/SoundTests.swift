@@ -340,6 +340,8 @@ enum Studio {
         store.clean(now: true)
         store.waitForCleaning()
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasSuffix("pcm") }.count == 2)
+        // On a disk that is nearly full there is less room for them.
+        #expect(SoundStore.room(4 << 30, free: 8 << 30, used: 0) == 1 << 30 && SoundStore.room(4 << 30, free: 400 << 30, used: 1) == 4 << 30)
     }
 }
 
@@ -365,6 +367,16 @@ extension SoundTests {
         var gone = try project([clip("a", url, 0, 1)])
         gone.media[0].path = "/nowhere/gone.wav"
         #expect(S.peak(mix(gone, 0, 1).l[...]) == 0)
+    }
+
+    /// Exported again under the same name, as long as before.
+    @Test func filesThatWereChanged() throws {
+        let url = try S.wav("changed", [S.tone(440, 2, 0.3)]), other = try S.wav("changed to", [S.tone(440, 2, 0.1)])
+        let p = try project([clip("a", url, 0, 2)])
+        #expect(abs(S.peak(mix(p, 0.5, 0.6).l[...]) - 0.3) < 0.01)
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: other)
+        mixer.forget()
+        #expect(abs(S.peak(mix(p, 0.5, 0.6).l[...]) - 0.1) < 0.01)
     }
 
     @Test func howItIsCutIntoBlocksDoesNotMatter() throws {

@@ -390,18 +390,27 @@ enum Motion {
         guard m.kinds.contains(k.kind) else { throw CommandError("“\(m.name)” is for \(Read.list(m.kinds.map(\.rawValue).sorted(), "or")) clips; \(k.label) is \(k.kind.article) clip.") }
         // Coming and going together take at most the whole clip.
         let long = m.whole ? duration ?? m.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
-        if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move is made with animate, like {\"op\": \"animate\", \"clip\": \"\(k.id)\", \"property\": \"scale\", \"to\": 110, \"duration\": \(duration.short)}.") }
+        if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
         if let duration, !m.whole, duration > long + 1e-6 { call.warn("“\(m.name)” takes \(Show.seconds(long)) instead of \(Show.seconds(duration)): \(k.id) is only \(Show.seconds(k.duration)) long.") }
         let size = Sizing.natural(k, p, c), t = at ?? max(0, k.duration / 2 - long / 2)
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
-        return "\(m.name)\(m.whole ? " over the whole clip\(m.timed ? ", at a pace of \(Show.seconds(long))" : "")" : " (\(Show.seconds(long))\(m.group == .emphasis ? " at \(Show.time(t))" : ""))")"
+        // “Zoom In” is a way to arrive. A slow zoom is something else.
+        if m.group == .enter, m.name.hasPrefix("Zoom"), k.kind != .text, k.duration > 2.5, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": m.name == "Zoom In" ? "Slow Push In" : "Slow Pull Out"])), or animate “scale”.") }
+        switch m.group {
+        case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
+        case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long)))"
+        case .emphasis: return "\(m.name) (\(Show.seconds(long)) at \(Show.time(t)))"
+        case .camera, .loop: return "\(m.name) over the whole clip\(m.timed ? " (\(Show.seconds(long)) a round)" : "")"
+        }
     }
 
     static func apply(_ call: Call) throws -> CommandResult {
         let names = try call.names("motion"), amount = try call.number("amount") ?? 1
         guard !names.isEmpty else { throw CommandError("Say which motion; list_motions shows them.") }
+        // Something else that is really called that goes before motions that only have to do with the word.
+        if names.count == 1, case let k = Easing.key(names[0]), !PresetRegistry.shared.motions.contains(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }), let d = call.detour("motion", names[0]) { throw d }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
             var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
