@@ -32,14 +32,24 @@ public enum Places {
         return nil
     }
 
+    /// The running program itself, also when it was started through a link.
+    private static let executable: URL = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments.first ?? "/")).resolvingSymlinksInPath()
+
+    /// The command line tool that belongs to this copy of the app: what agents are told to start.
+    public static let tool: URL = {
+        let folder = executable.deletingLastPathComponent()
+        let tries = [folder.appendingPathComponent("../Helpers/chimeravfx"), folder.appendingPathComponent("chimeravfx")].map(\.standardizedFileURL)
+        return tries.first { FileManager.default.isExecutableFile(atPath: $0.path) } ?? executable
+    }()
+
     /// The app's own files: fonts, the ChimeraFX engine. In the app bundle, next to the command line tool, or in the source folder while developing.
     public static let resources: URL = {
         let fm = FileManager.default
         var tries: [URL] = []
         if let h = ProcessInfo.processInfo.environment["CHIMERAVFX_RESOURCES"] { tries.append(URL(fileURLWithPath: h, isDirectory: true)) }
         if let r = Bundle.main.resourceURL { tries.append(r) }
-        let exe = URL(fileURLWithPath: CommandLine.arguments.first ?? "/").resolvingSymlinksInPath().deletingLastPathComponent()
-        tries += [exe.appendingPathComponent("../Resources"), exe.appendingPathComponent("../share/chimeravfx")]
+        let folder = executable.deletingLastPathComponent()
+        tries += [folder.appendingPathComponent("../Resources"), folder.appendingPathComponent("../share/chimeravfx")]
         tries.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources"))
         return (tries.first { fm.fileExists(atPath: $0.appendingPathComponent("Archivo.ttf").path) } ?? tries[tries.count - 1]).standardizedFileURL
     }()

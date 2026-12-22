@@ -1,0 +1,81 @@
+# The app's interface
+
+chimeraVFX is a native Mac app: AppKit for the canvases (timeline, curve editor, viewer), SwiftUI for the panels, Metal for the
+picture. It should feel like Final Cut Pro's timeline with After Effects' animation tools: simple to start with, deep when wanted.
+Everything a person can do here, an agent can do through commands (`docs/AGENTS.md`), on the same project, at the same time.
+
+## How it hangs together
+
+```
+Sources/ChimeraVFXApp/
+  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), Dragging
+  Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
+  Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar
+  Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
+  Debug/      Driver: works the app from a script, for tests
+```
+
+- `AppModel` is the only place where the project changes. It is `@MainActor @Observable`: SwiftUI views just read it; AppKit views
+  use `Watcher { … }`, which runs its closure again after anything it read has changed.
+- Every change is an undo step: `edit`, `editComp`, `editClip`. **A drag, a slider, a scrub is one step**: use the same `gesture`
+  name for all its changes and call `endGesture()` at mouse-up. `drag(name, gesture)` always starts from the project as it was when
+  the gesture began: work out the result from there, never from the last mouse move. Escape during a drag calls `cancelGesture()`.
+- `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
+  `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
+  that only your panel needs in an `AppModel+Something.swift` in your own folder.
+- A setting is named by a `PropRef(clip, id, owner)`; its `ParamSpec` (name, kind, range, slider range, unit, help, options, group,
+  `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
+  are `KeyRef(prop, t)`, `t` in seconds of the clip.
+- Times are seconds (Double). Snap to frames with `comp.snapToFrame`. The playhead is `player.time`; while playing it changes with every
+  refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
+- `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a
+  change that isn't made (an effect while the pointer is on its thumbnail); `viewer.bypass = id` shows the picture without an effect. Pass nil to end them.
+- `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
+- Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
+
+## The look
+
+Graphite with a breath of violet; one light: purple. Read `Theme.swift`, `Controls.swift` and `Fields.swift` and use them for everything. Never use system
+blue, default push buttons, default sliders, default pop-up buttons, group boxes or list styles.
+
+- Purple means *selected, active, or the main action*. If everything glows, nothing does.
+- Surfaces get darker the deeper they lie: `panel` for panels, `well` for fields, `canvas` for the timeline, `void` around the picture.
+- Text: Archivo (`Theme.font`), 10 for quiet capitals (`Label10`), 11 for rows, 12 for text, 13 for titles. Numbers that change: `Theme.digits`.
+- Corners 7 (fields, buttons), 6 (icon buttons), 5 (clips). Lines one point. Rows 22–26 high. Panels have 10–12 around the edge.
+- Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do.
+- Things move quickly (0.12–0.2 s, ease out) or not at all. Nothing animates while it is being dragged.
+- Right-click works wherever there is something to do. Empty places say in a sentence what goes there.
+- Words are plain and short, in the user's language: "Drop a video here", not "No media assets found". Buttons and menus in Title Case,
+  sentences as sentences. No jargon where a common word exists, but keep the names editors know (keyframe, ripple, matte, null).
+
+## What it has to feel like
+
+- It never makes you wait: no work over 8 ms on the main thread. Files, thumbnails, waveforms, analysis happen elsewhere and fade in.
+- 60 frames a second (120 on fast displays) while scrolling, zooming and dragging in a project with 300 clips and 3000 keyframes (`{"demo": "big"}`).
+  Draw only what is visible; keep the playhead in a layer of its own; cache text and pictures.
+- Dragging sticks to what matters (cuts, playhead, markers, beats, keyframes, the frame's edges and centers), shows a thin purple line and
+  says in words what it stuck to, and clicks softly in the trackpad (`NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)`).
+  Holding ⌘ turns sticking off for the moment.
+- Shift constrains, Option copies or does the other thing, Escape gives up. A click never does anything that can't be undone.
+- Values can always be typed as well as dragged (`NumberField` takes arithmetic: `1920/2`, `*2`, `50%`).
+
+## Trying it
+
+The app can be worked from a script while its window stays out of sight. Nothing appears on the person's screen, and nobody's focus is taken:
+
+```
+$SP/bin/drive <build folder> script.json        # see Debug/Driver.swift for the steps
+```
+
+```json
+[{"size": [1512, 920]}, {"demo": "edit"}, {"wait": 0.5}, {"click": [300, 700]}, {"drag": [[300, 700], [420, 700]], "snap": "/…/while-dragging.png"},
+ {"key": "z", "flags": ["command"]}, {"drop": {"effect": "glow"}, "path": [[80, 200], [300, 700]], "snap": "/…/drop.png"}, {"state": "/…/after.json"}, {"snap": "/…/after.png"}]
+```
+
+Pictures are twice as large as points (a 1512-point window is 3024 pixels wide). **Look at them**, at full size where details matter, the way
+a demanding designer would: alignment, spacing, clipped text, contrast, hover and pressed states, long names, narrow panels (inspector 270,
+library 250), an empty project, a vertical one, 300 clips. `state` writes the project, selection, undo steps, how playback went and
+`stallMs`, the longest the main thread was stuck since the last `state`. Drawing cost can be printed with `CACurrentMediaTime()` around it.
+
+Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraVFX` (the
+script sets `CHIMERAVFX_HOME`). For copying use `AppModel.clipboard`: in tests it isn't the person's.

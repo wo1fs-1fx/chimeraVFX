@@ -1,0 +1,73 @@
+import AppKit
+import VFXCore
+
+/// A view with keys of its own. While it has the focus it is asked before the window's shortcuts: arrow keys in a grid, Space in a list of files.
+@MainActor
+protocol KeyTaker: AnyObject {
+    /// True when the key was used.
+    func take(_ e: NSEvent) -> Bool
+}
+
+/// Single keys: tools, playing, the properties of a clip. They work wherever the focus is, except while typing.
+/// (Shortcuts with ⌘ and the ones shown in menus are the menus' own.)
+@MainActor
+enum Shortcuts {
+    /// For the shortcut sheet.
+    static let list: [(group: String, items: [(String, String)])] = [
+        ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards (again for faster)"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut")]),
+        ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
+        ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease"), (",  .", "Nudge a frame"), ("⇧,  ⇧.", "Nudge ten frames")]),
+        ("Marking", [("M", "Marker"), ("I  O", "Range start and end"), ("⌥X", "Clear the range")]),
+    ]
+
+    /// True when the key was used.
+    static func handle(_ e: NSEvent, _ m: AppModel) -> Bool {
+        guard m.project != nil, !(e.window?.firstResponder is NSText), e.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
+        if let v = e.window?.firstResponder as? KeyTaker, v.take(e) { return true }
+        let shift = e.modifierFlags.contains(.shift), option = e.modifierFlags.contains(.option)
+        switch Int(e.keyCode) {
+        case 123: if option { return false }; m.player.step(shift ? -10 : -1); return true
+        case 124: if option { return false }; m.player.step(shift ? 10 : 1); return true
+        case 49: if e.isARepeat { return true }; if option || shift { return false }; m.player.toggle(); return true
+        case 53: return escape(m)
+        case 51, 117: if option { return false }; m.deleteSelection(ripple: shift); return true
+        default: break
+        }
+        guard !option, let k = e.charactersIgnoringModifiers?.lowercased() else { return false }
+        switch k {
+        case "v", "a": m.timeline.tool = .select
+        case "b": m.timeline.tool = .blade
+        case "y": m.timeline.tool = .slip
+        case "h": if shift { return false }; m.timeline.tool = .hand
+        case "z": if shift { return false }; m.timeline.tool = .zoom
+        case "j": m.player.shuttle(-1)
+        case "k": if m.player.playing { m.player.pause() } else { m.jumpKey(nil, shift ? -1 : 1) }
+        case "l": m.player.shuttle(1)
+        case ",", "<": m.nudge(shift ? -10 : -1)
+        case ".", ">": m.nudge(shift ? 10 : 1)
+        case "p": show("position", m, adding: shift)
+        case "s": show("scale", m, adding: shift)
+        case "r": show("rotation", m, adding: shift)
+        case "t": show("opacity", m, adding: shift)
+        default: return false
+        }
+        return true
+    }
+
+    /// Shows a property's row under the selected clips; with Shift next to the ones that are there.
+    private static func show(_ id: String, _ m: AppModel, adding: Bool) {
+        let ids = Set(m.clips.filter { $0.spec(id) != nil }.map(\.id))
+        guard !ids.isEmpty else { m.say("Select a clip first."); return }
+        if adding, var s = m.timeline.shown { if s.contains(id) { s.remove(id) } else { s.insert(id) }; m.timeline.shown = s } else if m.timeline.shown == [id], ids.isSubset(of: m.timeline.opened) {
+            m.timeline.opened.subtract(ids); m.timeline.shown = nil
+            return
+        } else { m.timeline.shown = [id] }
+        m.timeline.opened.formUnion(ids)
+    }
+
+    /// Escape gives up what is going on, one thing at a time.
+    private static func escape(_ m: AppModel) -> Bool {
+        if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if !m.keys.isEmpty { m.keys = [] } else { m.clearSelection() }
+        return true
+    }
+}
