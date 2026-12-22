@@ -304,7 +304,7 @@ final class CurveGraph: NSView {
                 guard to > from else { continue }
                 out[r] = (0...n).map { i in
                     let t = from + (to - from) * Double(i) / Double(n) - k.start
-                    return (t, e.value(k.stored(r), s, clip: k, at: t, key: "\(r.clip).\(r.id)").components ?? [])
+                    return (t, e.value(k.stored(r), s, clip: k, at: t, key: k.key(r)).components ?? [])
                 }
             }
             DispatchQueue.main.async { [weak self, out] in

@@ -20,7 +20,7 @@ struct CurvePiece {
     init(_ p: Prop, _ i: Int, dims: Int, path: Bool) {
         value = (0..<dims).map { p.component(i, $0, path: path) }
         // (What jumps has no speed.)
-        speed = p.keys[i].v.blends ? (0..<(path ? 1 : dims)).map { p.curve(i, $0, path: path) } : value.compactMap { $0 }
+        speed = p.keys[i].v.blends(with: p.keys[i + 1].v) ? (0..<(path ? 1 : dims)).map { p.curve(i, $0, path: path) } : value.compactMap { $0 }
         let m = path ? MotionPath(p.keys[i], p.keys[i + 1]) : nil
         motion = m.flatMap { $0.isStraight ? nil : $0 }
         let along = speed[0], bent = motion
@@ -145,7 +145,7 @@ final class CurveTrack {
     func pace(_ i: Int, _ d: Int) -> Double {
         guard i + 1 < prop.keys.count else { return 0 }
         let dt = prop.keys[i + 1].t - prop.keys[i].t
-        guard dt > 1e-6 else { return 0 }
+        guard dt > 1e-6, nature == .numbers || prop.keys[i].v != prop.keys[i + 1].v else { return 0 }
         return (path ? hypot(value(i + 1, 0) - value(i, 0), value(i + 1, 1) - value(i, 1)) : value(i + 1, d) - value(i, d)) / dt
     }
 
