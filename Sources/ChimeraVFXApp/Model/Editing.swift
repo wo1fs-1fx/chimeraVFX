@@ -275,11 +275,12 @@ extension Prop {
 // MARK: - Clips
 
 extension AppModel {
-    /// Selected clips, or the ones under the playhead when nothing is selected (the main lane's first).
-    var aimed: [Clip] {
-        let s = clips
-        if !s.isEmpty { return s }
-        let here = comp.clips.filter { $0.contains(player.time) && !isLocked($0) }
+    /// Selected clips, or the one under the playhead when nothing is selected.
+    var aimed: [Clip] { let s = clips; return s.isEmpty ? under(player.time) : s }
+
+    /// The clip at a time: the main lane's, else the topmost. None that is locked.
+    func under(_ t: Double) -> [Clip] {
+        let here = comp.clips.filter { $0.contains(t) && !isLocked($0) }
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
     }
 
@@ -419,7 +420,11 @@ extension AppModel {
     func nudge(_ frames: Int) {
         let d = Double(frames) * comp.frame, id = compID
         if !keys.isEmpty { moveKeys(by: d, from: keys, gesture: "nudge keys"); endGesture(); return }
-        if let e = edge ?? transition.map({ ClipEdge($0.clip, atStart: $0.atStart, rolls: true) }), comp.clip(e.clip) != nil { nudge(e, by: d); return }
+        if let e = chosenEdge {
+            // The picture at the edge is what one looks at.
+            if let k = move(e, by: d) { player.seek(e.atStart ? k.start : k.end - comp.frame) }
+            return
+        }
         let free = unlocked(clips), before = comp
         guard !free.isEmpty else { return }
         if timeline.tool == .slip {
@@ -439,19 +444,33 @@ extension AppModel {
         if beside.isEmpty { say("The clip beside it has no spare frames to give way.") } else { _ = unlocked(beside) }
     }
 
-    private func nudge(_ e: ClipEdge, by d: Double) {
-        guard let k = comp.clip(e.clip), !unlocked([k]).isEmpty else { return }
+    /// The edge that was clicked last, or the cut under the transition that was.
+    var chosenEdge: ClipEdge? { (edge ?? transition.map { ClipEdge($0.clip, atStart: $0.atStart, rolls: true) }).flatMap { comp.clip($0.clip) == nil ? nil : $0 } }
+
+    /// It goes to where commands act: the clip gets longer or shorter there.
+    func moveEdgeToPlayhead() {
+        guard let e = chosenEdge, let k = comp.clip(e.clip) else { return }
+        let t = comp.snapToFrame(now), d = t - (e.atStart ? k.start : k.end)
+        guard e.atStart ? t < k.end - tolerance : t > k.start + tolerance else { say("The playhead is \(e.atStart ? "after the end" : "before the start") of this clip."); return }
+        guard abs(d) > tolerance, let n = move(e, by: d) else { return }
+        if abs(n.duration - k.duration) < abs(d) - tolerance { say("There are no more frames on that side.") }
+        // On the magnetic lane the start stays where it is, and the playhead on its picture. (Under the pointer it isn't what was meant.)
+        if e.atStart, timeline.skim == nil { player.seek(n.start) }
+    }
+
+    /// Moves an edge, or both at a cut, and gives back the clip as it is then. Nil when it is locked.
+    private func move(_ e: ClipEdge, by d: Double) -> Clip? {
+        guard let k = comp.clip(e.clip), !unlocked([k]).isEmpty else { return nil }
         let id = compID, before = comp, at = (e.atStart ? k.start : k.end) + d
         if e.rolls, let n = Timeline.neighbor(k, after: !e.atStart, in: comp) {
-            guard !unlocked([n]).isEmpty else { return }
+            guard !unlocked([n]).isEmpty else { return nil }
             edit("Roll Edit") { p in Timeline.roll(e.atStart ? n.id : k.id, e.atStart ? k.id : n.id, to: at, comp: id, in: &p) }
         } else {
             let ids = Set([k.id] + partners(k, atStart: e.atStart).map(\.id))
             edit(e.atStart ? "Trim Start" : "Trim End") { p in Timeline.trim(ids, atStart: e.atStart, to: at, comp: id, in: &p) }
         }
         if comp == before { say("There are no more frames on that side.") }
-        // The picture at the edge is what one looks at.
-        if let n = comp.clip(k.id) { player.seek(e.atStart ? n.start : n.end - comp.frame) }
+        return comp.clip(k.id)
     }
 
     /// Clips that are trimmed with one: selected ones, or what is linked to it, with the same edge at the same time. The sound that was taken off a

@@ -134,6 +134,50 @@ struct ClipEditTests {
         #expect(m.comp == was && m.done.last?.name == "Lock")
     }
 
+    /// The edge that was clicked last goes to the playhead, in both directions, and never past the other one.
+    @Test func edgeToThePlayhead() throws {
+        let m = try film(), was = m.comp
+        #expect(m.chosenEdge == nil)
+        m.select("b")
+        m.edge = ClipEdge("b", atStart: false)
+        m.player.seek(7)
+        m.moveEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.duration == 3 && m.comp.clip("c")!.start == 7 && m.player.time == 7)
+        // Again: it is there already.
+        m.moveEdgeToPlayhead()
+        #expect(m.done.count == 1)
+        m.player.seek(8.5)
+        m.moveEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.duration == 4.5 && m.comp.clip("c")!.start == 8.5)
+        m.undo(); m.undo()
+        #expect(m.comp == was)
+        // Its start: what is before the playhead goes, and that stays on its picture.
+        m.edge = ClipEdge("b", atStart: true)
+        m.player.seek(5)
+        m.moveEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.start == 4 && m.comp.clip("b")!.duration == 3 && m.player.time == 4)
+        m.undo()
+        // A cut is rolled, to the skimmer while there is one.
+        m.edge = ClipEdge("c", atStart: true, rolls: true)
+        m.timeline.skim = 7
+        m.moveEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.end == 7 && m.comp.clip("c")!.start == 7 && m.comp.duration == was.duration)
+        m.undo()
+        m.timeline.skim = nil
+        // Only as far as its file goes, and that is said.
+        m.edit("Shorter File") { $0.media[0].duration = 25 }
+        m.edge = ClipEdge("b", atStart: false)
+        m.player.seek(10)
+        m.moveEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.end == 9 && m.toast?.text == "There are no more frames on that side.")
+        m.undo(); m.undo()
+        // From somewhere else on the timeline it would leave a single frame of the clip.
+        m.edge = ClipEdge("b", atStart: false)
+        m.player.seek(1)
+        m.moveEdgeToPlayhead()
+        #expect(m.comp == was && m.toast?.text == "The playhead is before the start of this clip.")
+    }
+
     @Test func gapsAndRanges() throws {
         let m = try film(), whole = m.comp.duration
         m.player.seek(5)
