@@ -305,7 +305,6 @@ enum MainMenu {
             line,
             ActionItem("Play", " ", [], if: clips, label: { m.player.playing ? "Pause" : "Play" }) { m.player.toggle() },
             ActionItem("Loop", "l", on: { m.player.loop }) { m.player.loop.toggle() },
-            ActionItem("Sound While Scrubbing", on: { m.player.hearsScrubbing }) { m.player.hearsScrubbing.toggle() },
             sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, on: { m.player.quality == q }) { m.player.quality = q } }),
             line,
             ActionItem("Zoom In", "=") { m.zoom(by: 1.5) },
