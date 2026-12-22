@@ -13,6 +13,8 @@ struct PanelHost: NSViewRepresentable {
     let desk: Desk
     func makeNSView(context: Context) -> PanelBox { PanelBox(desk) }
     func updateNSView(_ v: PanelBox, context: Context) {}
+    // (It takes what it is given. Left out, AppKit would work its size out anew on every step of scrolling.)
+    func sizeThatFits(_ p: ProposedViewSize, nsView: PanelBox, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions() }
 }
 
 /// The panel's own view. It takes what is dropped anywhere on the panel, and tells menus and popovers where in the window they belong.
