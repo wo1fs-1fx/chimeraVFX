@@ -252,7 +252,7 @@ extension Tools {
     /// The faces in the picture a clip shows at a moment, the largest first, and where its main person or thing is, in parts of the picture from its upper left corner.
     func things(in k: Clip, at t: Double, _ e: Evaluator) throws -> (faces: [CGRect], subject: CGRect?)? {
         guard let m = e.project.item(k.media), let f = pool.frame(m, project: e.project.id, at: e.pictureTime(k, at: t - k.start), viewer: "track", longSide: 1920) else { return nil }
-        let faces = try subjects.faces(of: f, device: engine.gpu.device).map { CGRect(x: $0.x - $0.across, y: $0.y - $0.down, width: 2 * $0.across, height: 2 * $0.down) }
+        let faces: [CGRect] = try subjects.faces(of: f, film: nil, quick: false, device: engine.gpu.device).list.map { CGRect(x: $0.x - $0.across, y: $0.y - $0.down, width: 2 * $0.across, height: 2 * $0.down) }.sorted { $0.width * $0.height > $1.width * $1.height }
         guard faces.isEmpty, let mask = try subjects.subject(of: f, device: engine.gpu.device) else { return (faces, nil) }
         let w = mask.width, h = mask.height
         var bytes = [UInt8](repeating: 0, count: w * h)
