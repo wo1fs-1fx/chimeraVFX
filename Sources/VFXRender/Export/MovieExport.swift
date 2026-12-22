@@ -16,7 +16,7 @@ class FrameMaker {
     init(_ project: Project, _ plan: ExportPlan, _ engine: RenderEngine) { self.project = project; self.plan = plan; self.engine = engine }
 
     /// Draws a frame. `use` adds what happens to it on the GPU; `done` is called from another thread when that is finished.
-    func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
+    func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (LostFrame?) -> Void) throws {
         try autoreleasepool {
             // Files that show within the next second are opened now, not when it is their turn.
             (engine.media as? MediaPool)?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1)
@@ -25,7 +25,7 @@ class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done(o.error ?? $0.error) }
+            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame(why: $0, frame: n) }) }
             c.commit()
         }
     }
@@ -47,11 +47,11 @@ enum MovieExport {
                     try tick(far)
                     // Another program can stop the GPU for a moment. The export goes back to there: what was drawn since may show parts of
                     // the frame that was lost.
-                    if let l = try writer.lost(n == plan.frames, { try tick(far) }) {
-                        lost = (l.n, l.n == lost.n ? lost.times + 1 : 1)
-                        guard lost.times < 3 else { throw CommandError("The graphics processor gave up on frame \(l.n + 1): \(l.why.localizedDescription)") }
+                    if let (at, why) = try writer.lost(n == plan.frames, { try tick(far) }) {
+                        lost = (at, at == lost.n ? lost.times + 1 : 1)
+                        guard lost.times < 3 else { throw why }
                         frames.engine.forget()
-                        n = l.n
+                        n = at
                     }
                     guard n < plan.frames else { break }
                     let shot = try writer.shot(n) { try tick(far) }
@@ -171,7 +171,7 @@ final class MovieWriter: @unchecked Sendable {
     private var ready: [Int: Shot] = [:]
     private var taken = 0, mixed = 0, busy = 0
     /// Frames on the GPU, and the first one it gave up on.
-    private var away = 0, failed: (n: Int, why: Error)?
+    private var away = 0, failed: (n: Int, why: LostFrame)?
     /// There is more to come of the picture, of the sound.
     private var shows = false, sounds = false
 
@@ -254,7 +254,7 @@ final class MovieWriter: @unchecked Sendable {
     }
 
     /// Hands over a finished frame, or what went wrong with it.
-    func put(_ s: Shot, _ error: Error?) {
+    func put(_ s: Shot, _ error: LostFrame?) {
         gate.change {
             away -= 1
             if let error { if s.n < failed?.n ?? .max { failed = (s.n, error) } } else { ready[s.n] = s }
@@ -263,7 +263,7 @@ final class MovieWriter: @unchecked Sendable {
 
     /// The first frame the GPU gave up on, if it did. From there on all have to be made again.
     /// - Parameter all: waits until every frame is back.
-    func lost(_ all: Bool, _ tick: () throws -> Void) throws -> (n: Int, why: Error)? {
+    func lost(_ all: Bool, _ tick: () throws -> Void) throws -> (n: Int, why: LostFrame)? {
         guard all || gate.look({ failed != nil }) else { return nil }
         try gate.wait({ try check(tick) }) { away == 0 ? () : nil }
         return gate.change {

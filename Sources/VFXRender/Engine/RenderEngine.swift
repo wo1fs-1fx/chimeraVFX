@@ -92,12 +92,7 @@ public final class RenderEngine: @unchecked Sendable {
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, hurry: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
         func once() throws -> Output { try draw(project, comp, t, scale, draft, hurry, target, transparent, wait) }
         // Another program can stop the graphics processor for a moment, and with it whatever is being drawn.
-        do { return try once() } catch is GaveUp { return try once() }
-    }
-
-    private struct GaveUp: LocalizedError {
-        let why: Error
-        var errorDescription: String? { "The graphics processor gave up on this frame: \(why.localizedDescription)" }
+        do { return try once() } catch is LostFrame { return try once() }
     }
 
     private func draw(_ project: Project, _ comp: ID?, _ t: Double, _ scale: Double, _ draft: Bool, _ hurry: Bool, _ target: MTLTexture?, _ transparent: Bool, _ wait: Bool) throws -> Output {
@@ -112,7 +107,7 @@ public final class RenderEngine: @unchecked Sendable {
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
-            if wait, let e = ctx.error { throw GaveUp(why: e) }
+            if wait, let e = ctx.error { throw LostFrame(why: e) }
             return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
         }
     }
@@ -210,6 +205,14 @@ public final class RenderEngine: @unchecked Sendable {
         glyphCache[key] = t
         return t
     }
+}
+
+/// The graphics processor gave up on a frame. Usually another program is to blame, and drawn once more it is there.
+struct LostFrame: LocalizedError, CustomStringConvertible {
+    let why: Error
+    var frame: Int?
+    var description: String { "The graphics processor gave up on \(frame.map { "frame \($0 + 1)" } ?? "this frame"): \(why.localizedDescription)" }
+    var errorDescription: String? { description }
 }
 
 /// What feedback effects (trails, video feedback) made last: each frame of theirs builds on the one before.

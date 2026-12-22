@@ -115,10 +115,15 @@ public final class Exporter: @unchecked Sendable {
             let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.
-            let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
+            func tick(_ x: Double) throws { guard progress(min(x, 0.99)) else { throw stopped } }
+            // A movie goes on from a frame that was lost. These are short: they start again.
+            func again(_ work: () throws -> Void) throws {
+                for _ in 0..<2 { do { return try work() } catch is LostFrame { engine.forget(); try? FileManager.default.removeItem(at: target.temp) } }
+                try work()
+            }
             switch plan.format {
-            case .gif: try GIFExport.run(frames, to: target.temp, tick)
-            case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
+            case .gif: try again { try GIFExport.run(frames, to: target.temp, tick) }
+            case .png: try again { try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick) }
             default:
                 try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
                 // Encoders don't promise the rate they are given. A file that got too large is written again with less.

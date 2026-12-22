@@ -44,7 +44,7 @@ enum GIFExport {
                 }
             }
             drawn.enter()
-            try mapper.map(Array(pictures.prefix(count)), palettes) { if let e = $0 { gate.fail(e) }; drawn.leave() }
+            try mapper.map(Array(pictures.prefix(count)), palettes) { if let e = $0 { gate.fail(LostFrame(why: e, frame: start)) }; drawn.leave() }
             try wait(far + share * 0.7)
 
             // What changed, one after the other; then all of them are packed at the same time.
