@@ -59,7 +59,7 @@ final class Thumbs {
     /// Works through the wishes, two at a time: most of the wait is for shaders being compiled.
     private final class Shop: @unchecked Sendable {
         private final class Bench: @unchecked Sendable {
-            let queue = DispatchQueue(label: "vfx.library.thumbs", qos: .utility)
+            let queue = DispatchQueue(label: "vfx.library.thumbs")
             lazy var painter = CardPainter()
         }
         var done: (String, CGImage) -> Void = { _, _ in }
@@ -93,46 +93,41 @@ final class Thumbs {
 
         /// Puts the free ones to work. The lock is held.
         private func start() {
-            guard !resting else { return }
-            for _ in 0..<min(free.count, wishes.count + later.count) {
-                let b = free.removeLast()
-                b.queue.async { self.work(b) }
-            }
+            while !free.isEmpty, next(free[free.count - 1]) { free.removeLast() }
         }
 
-        private func next(_ b: Bench) -> (wish: Wish, now: Bool)? {
-            lock.lock(); defer { lock.unlock() }
-            guard !resting, !wishes.isEmpty || !later.isEmpty else { free.append(b); return nil }
+        /// Gives one its next picture. What is in view comes first, also among the Mac's other work; what is drawn ahead of time stays out of the way.
+        /// The lock is held.
+        private func next(_ b: Bench) -> Bool {
+            guard !resting, !wishes.isEmpty || !later.isEmpty else { return false }
             let now = !wishes.isEmpty, w = now ? wishes.removeFirst() : later.removeFirst()
             if now { underway.insert(w.key) } else { stocked.insert(w.key) }
-            return (w, now)
+            b.queue.async(qos: now ? .userInitiated : .utility, flags: .enforceQoS) {
+                let failed = autoreleasepool { self.draw(w, now, b.painter) }
+                self.lock.lock(); defer { self.lock.unlock() }
+                self.underway.remove(w.key)
+                if failed { self.broken.insert(w.key) }
+                if !self.next(b) { self.free.append(b) }
+            }
+            return true
         }
 
-        private func work(_ b: Bench) {
-            while let (w, now) = next(b) {
-                autoreleasepool {
-                    let file = folder.appendingPathComponent(Shop.name(w) + ".jpg")
-                    if !now, FileManager.default.fileExists(atPath: file.path) { return }
-                    var made = Shop.read(file), failed = false
-                    if made == nil {
-                        do {
-                            let i = try b.painter.still(w.item, on: w.backdrop)
-                            made = i
-                            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                            try? RenderEngine.write(i, to: file, quality: 0.88)
-                        } catch {
-                            failed = true
-                            #if DEBUG
-                            print("library: no picture for \(w.key): \(error)")
-                            #endif
-                        }
-                    }
-                    if now, let made { done(w.key, made) }
-                    lock.lock()
-                    underway.remove(w.key)
-                    if failed { broken.insert(w.key) }
-                    lock.unlock()
-                }
+        /// From the cache or new. True when it can't be drawn.
+        private func draw(_ w: Wish, _ now: Bool, _ painter: CardPainter) -> Bool {
+            let file = folder.appendingPathComponent(Shop.name(w) + ".jpg")
+            if !now, FileManager.default.fileExists(atPath: file.path) { return false }
+            if let i = Shop.read(file) { if now { done(w.key, i) }; return false }
+            do {
+                let i = try painter.still(w.item, on: w.backdrop)
+                if now { done(w.key, i) }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? RenderEngine.write(i, to: file, quality: 0.88)
+                return false
+            } catch {
+                #if DEBUG
+                print("library: no picture for \(w.key): \(error)")
+                #endif
+                return true
             }
         }
 

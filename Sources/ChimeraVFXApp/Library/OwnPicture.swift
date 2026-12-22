@@ -91,7 +91,7 @@ final class OwnPicture {
         let turn = turn, painter = painter
         queue.async {
             let picture = autoreleasepool { try? painter.picture(shot) }
-            let tiny = picture.map(CardPainter.sample) ?? [], key = picture.map(OwnPicture.name) ?? ""
+            let tiny = picture.map { CardPainter.sample($0) } ?? [], key = picture.map(OwnPicture.name) ?? ""
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, self.turn == turn, self.state.own else { return }
                 // Black frames and plain colors would show nothing.
