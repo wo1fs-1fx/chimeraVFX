@@ -415,6 +415,21 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// Twenty effects that take back what the one before did give the picture back. The GPU cuts numbers off when it stores halves as they
+    /// are, and every effect would make the picture a little darker.
+    @Test func manyEffectsDontDarken() throws {
+        func define(_ id: String, _ shader: String) { EffectRegistry.shared.register([EffectDef(id, id.uppercased(), .stylize, about: "", params: [.number("by", "By", 1, 0...10)], passes: [.run("effect")], shader: shader)]) }
+        define("round1", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
+        define("round2", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
+        // A tenth of the brightness for every 255th it is too bright or too dark.
+        define("round3", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "start", type: "round1")] + (0..<20).map { Effect(id: "e\($0)", type: "round2", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "round3")]
+        let s = try shot(project([k]))
+        let all = (0..<200).flatMap { x in (0..<100).map { y in Double(s.at(x, y)[0]) } }, off = (all.reduce(0, +) / Double(all.count) / 255 - 0.5) * 10
+        #expect(abs(off) < 0.1, "\(off) of 255 levels")
+    }
+
     @Test func shadersAreReadyBeforeTheyShow() throws {
         // Text that no Mac has compiled before.
         let d = EffectDef("t4", "T4", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return fx.src(); } // \(UUID())")
@@ -448,9 +463,9 @@ final class TestReel: MediaSource, @unchecked Sendable {
             func loudness(_ project: Project, comp: ID, at t: Double) -> Double { 0 }
             func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) { ([Float](repeating: level, count: 64), [Float](repeating: 0, count: 64)) }
         }
-        EffectRegistry.shared.register([EffectDef("t5", "T5", .stylize, about: "", params: [], passes: [.run("effect")], assets: [.sound], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.auxT[0].read(uint2(20, 0)).r), 1.0); }")])
+        EffectRegistry.shared.register([EffectDef("t7", "T7", .stylize, about: "", params: [], passes: [.run("effect")], assets: [.sound], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.auxT[0].read(uint2(20, 0)).r), 1.0); }")])
         var k = solid("a", "#FFFFFF")
-        k.effects = [Effect(id: "e", type: "t5")]
+        k.effects = [Effect(id: "e", type: "t7")]
         let ear = Ear(), hearing = RenderEngine(sound: ear), p = project([k])
         func gray() throws -> UInt8 { let o = try hearing.image(p, at: 1).image, d = try #require(o.dataProvider?.data as Data?); return d[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
         #expect(try gray() == 0)

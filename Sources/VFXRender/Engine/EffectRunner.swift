@@ -170,7 +170,7 @@ extension FrameContext {
         let number = Double(effect.id.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 9973 }) + values["seed"] * 17.13
         var beat = 1000.0, beats = 0
         for m in moment.comp.markers where m.kind == .beat && m.t <= time + 1e-6 { beat = min(beat, time - m.t); beats += 1 }
-        let loud = evaluator(moment.comp).loudness?(time) ?? 0
+        let loud = def.hears ? evaluator(moment.comp).loudness?(time) ?? 0 : 0
         let curves = try curveTexture(values, def)
         let lut = def.params.first { $0.kind == .lut }.flatMap { engine.luts.texture(values.text($0.id), problems: &problems, id: effect.id) }
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))

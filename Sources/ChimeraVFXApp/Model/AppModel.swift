@@ -119,6 +119,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -138,6 +139,7 @@ final class AppModel {
         viewer.endPick(nil)
         viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
+        StudioWindow.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
@@ -382,6 +384,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         prune()
         saveSoon()
         player.refresh()
@@ -416,6 +419,7 @@ final class AppModel {
     private func prune() {
         trail = trail.filter { project?.comp($0) != nil }
         let c = comp, ids = Set(c.clips.map(\.id))
+        for k in StudioWindow.windows.keys where project?.comps.contains(where: { $0.clip(k) != nil }) != true { StudioWindow.close(k) }
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
         if let l = lead, !ids.contains(l) { lead = selection.first }
         let free = { (id: ID?) in c.clip(id).flatMap { self.isLocked($0) ? nil : $0 } }

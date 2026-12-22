@@ -268,8 +268,9 @@ extension GenerateEffects {
         }
         // All points one after the other, then for each part of a stroke a circle around it, so that a pixel can skip what is far away.
         float4 trace(FX fx, P p) {
-          float across = round(fx.size.x * 0.5);
-          int n = int(fx.pos.y * 0.5) * int(across) + int(fx.uv.x * across), strokes = p.strokes * (p.layout == 0 ? 1 : p.count), first = strokes * DOTS;
+          // Counted along the rows of the texture, which has clear room around a title or a smaller clip.
+          float2 rows = max(floor(round(fx.size / fx.padS) * 0.5 + 0.5), 1.0), cell = floor(fx.map(fx.uv) * rows);
+          int n = int(cell.y) * int(rows.x) + int(cell.x), strokes = p.strokes * (p.layout == 0 ? 1 : p.count), first = strokes * DOTS;
           if (n < first) { int i = n / DOTS / p.strokes; return dot_(fx, p, mark(fx, p, i), i, n / DOTS % p.strokes, n % DOTS); }
           n -= first; if (n >= strokes * PARTS) return float4(0.0);
           int i = n / PARTS / p.strokes; Mark m = mark(fx, p, i); float2 lo = 1e9, hi = -1e9;

@@ -32,6 +32,8 @@ final class Player {
     private(set) var calm = 0.0
     /// Pixels per composition pixel that the viewer needs to look sharp. Set by the viewer.
     @ObservationIgnored var density = 1.0 { didSet { if abs(density - oldValue) > 1e-4 { refresh() } } }
+    /// Dragging the playhead and going frame by frame can be heard, to find a word or a beat.
+    var hearsScrubbing = Saved.bool("hearsScrubbing", true) { didSet { Saved.set("hearsScrubbing", hearsScrubbing) } }
     @ObservationIgnored private var scrubbing = false
     @ObservationIgnored private let gate = Gate()
 
@@ -90,13 +92,19 @@ final class Player {
         media.scrubbing = s
         time = to
         calm = to
-        if playing { play(speed) } else { refresh() }
+        if playing { play(speed) } else { refresh(); if s { hear() } }
+    }
+
+    /// A very short piece of the sound where the playhead is.
+    private func hear() {
+        if hearsScrubbing, let p = model?.project { sound.scrub(p, comp: comp.id, at: time) }
     }
 
     func step(_ frames: Int) {
         pause()
         let r = comp.rate
         seek(r.time(ofFrame: r.nearestFrame(time) + frames))
+        hear()
     }
 
     /// The next or previous cut, marker or keyframe-free edit point.
