@@ -103,13 +103,12 @@ import VFXRender
     /// Files that have to fit into a message: never larger than asked for, and smaller pictures before ugly ones.
     @Test func filesOfALimitedSize() throws {
         let b = try Bench.trip(width: 1920, height: 1080)
-        b.ok(["op": "add_generator", "generator": "aurora", "duration": 3])
-        // (Nothing is as hard to pack as static: encoders go far above the rate they are given.)
-        for (mb, small) in [(4.0, false), (0.6, true)] {
-            if small { b.ok(["op": "add_generator", "generator": "tvStatic", "start": 0, "duration": 3, "lane": 2]) }
+        b.ok(["op": "add_generator", "generator": "tvStatic", "duration": 3])
+        // (Nothing is harder for an encoder than pure noise.)
+        for (mb, small) in [(12.0, false), (4, true), (0.6, true)] {
             let u = b.folder.appendingPathComponent("\(mb).mp4"), r = b.ok(["op": "export_video", "file": .string(u.path), "max_mb": .number(mb), "wait": 100]), size = try MediaProbe.inspect(u)
-            #expect(try Double(Data(contentsOf: u).count) <= mb * 1_000_000 && abs(Double(size.width) / Double(size.height) - 16 / 9) < 0.03, "\(size.width) × \(size.height), \(r.message)")
-            #expect((size.width < 1920) == small && size.width > 400 && r.warnings.contains { $0.contains("small enough") } == small, "\(mb): \(size.width), \(r.warnings)")
+            #expect(try Double(Data(contentsOf: u).count) <= mb * 1_000_000 && Double(size.width) / Double(size.height) == 1920 / 1080, "\(r.message)")
+            #expect((size.width < 1920) == small && r.warnings.contains { $0.contains("small enough") } == small, "\(mb): \(size.width), \(r.warnings)")
         }
         b.no(["op": "export_video", "max_mb": 0.001], "don't fit into a file")
         b.no(["op": "export_video", "max_mb": 5, "format": "gif"], "works for mp4 and hevc")

@@ -129,13 +129,12 @@ public final class Exporter: @unchecked Sendable {
                 }
             }
             var problems = try write()
-            // Encoders don't promise the rate they are given. A file that got too large is written again with less, and with fewer pixels
-            // when it was far too large: snow and noise take what they need.
-            var less: ExportPlan.Less?
-            while let most = settings.most, plan.room != nil, target.written > most, less?.tries ?? 0 < 4 {
-                let k = Double(most) / Double(target.written) * 0.94
-                less = ExportPlan.Less(room: Double(plan.bitRate) * k, pixels: (less?.pixels ?? 1) * (less != nil || k < 0.88 ? k : 1), tries: (less?.tries ?? 0) + 1)
-                plan = try ExportPlan(project, comp: comp, settings, less: less)
+            // Encoders don't promise the rate they are given, and can't keep to it at all when a picture is nothing but noise. A file that got
+            // too large is written again with less room, and so with a smaller picture at some point.
+            var share = 1.0
+            while let most = settings.most, plan.room != nil, target.written > most {
+                share *= Double(most) / Double(target.written) * 0.94
+                plan = try ExportPlan(project, comp: comp, settings, share: share)
                 problems = try write()
             }
             try target.finish()
@@ -182,12 +181,8 @@ public struct ExportPlan: Sendable {
     let soundRate: Int
     private let first: Int
 
-    /// What is left for another try, when the file got too large: bits a second, and a share of the pixels.
-    struct Less { let room: Double, pixels: Double, tries: Int }
-
-    public init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings) throws { try self.init(project, comp: id, s, less: nil) }
-
-    init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings, less: Less?) throws {
+    /// - Parameter share: how much of the room in a file of limited size it may plan with.
+    public init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings, share: Double = 1) throws {
         guard let c = project.comp(id ?? project.main) else {
             throw CommandError("There is no composition “\(id ?? "")”. This project has: \(project.comps.map(\.id).joined(separator: ", ")).")
         }
@@ -225,13 +220,12 @@ public struct ExportPlan: Sendable {
         // What a limit for the file leaves for sound and pictures
         var bits = ExportPlan.soundRate, left: Double?
         if let most = s.most, [.h264, .hevc].contains(s.format) {
-            let all = Double(most) * 8 * 0.95 / seconds
+            let all = Double(most) * share * 8 * 0.95 / seconds
             if audio { bits = [192_000, 128_000, 96_000].first { Double($0) < all * 0.12 } ?? 64_000 }
-            let r = all - (audio ? Double(bits) : 0)
-            guard r > 60_000 else { throw CommandError("\(seconds.short) seconds don't fit into a file of \(ByteCountFormatter.string(fromByteCount: Int64(most), countStyle: .file)). Allow a larger one, or export a shorter part.") }
-            left = r
+            left = all - (audio ? Double(bits) : 0)
+            guard left ?? 0 > 60_000 else { throw CommandError("\(seconds.short) seconds don't fit into a file of \(ByteCountFormatter.string(fromByteCount: Int64(most), countStyle: .file)). Allow a larger one, or export a shorter part.") }
         }
-        soundRate = bits; room = less?.room ?? left
+        soundRate = bits; room = left
 
         // How large
         let even = [.h264, .hevc, .prores422].contains(s.format)
@@ -239,13 +233,15 @@ public struct ExportPlan: Sendable {
         var w = given(s.width), h = given(s.height)
         let cw = Double(max(1, c.width)), ch = Double(max(1, c.height))
         if s.format == .gif, w == nil, h == nil { if cw >= ch { w = min(640, cw) } else { h = min(640, ch) } }
-        if let left {
+        if let room {
             // Few pixels that are clean look better than many that are not.
             let fit = min(w.map { $0 / cw } ?? .infinity, h.map { $0 / ch } ?? .infinity), f = fit.isFinite ? fit : 1
-            let k = min(1, sqrt(pow(left / ExportPlan.rate(s.format == .h264 ? 4.5 : 2.8, pixels: cw * ch * f * f, fps: rate.value), 1.25))) * sqrt(less?.pixels ?? 1)
+            let k = sqrt(pow(room / ExportPlan.rate(s.format == .h264 ? 4.5 : 2.8, pixels: cw * ch * f * f, fps: rate.value), 1.25))
             if k < 1 {
-                if w == nil, h == nil { if cw >= ch { w = cw * k } else { h = ch * k } } else { w = w.map { $0 * k }; h = h.map { $0 * k } }
-                w = w.map { max(64, ($0 / 8).rounded() * 8) }; h = h.map { max(64, ($0 / 8).rounded() * 8) }
+                // Without a frame of its own the picture keeps its shape exactly: 16:9 goes in steps of 32 × 18.
+                let own = w == nil || h == nil, exact = stride(from: 2.0, through: 64, by: 2).first { ($0 * ch / cw).remainder(dividingBy: 2) == 0 }, step = own ? exact ?? 8 : 8
+                func less(_ v: Double) -> Double { max(64, (v * k / step).rounded(.down) * step) }
+                if own { w = less(cw * f); h = nil } else { w = w.map(less); h = h.map(less) }
             }
         }
         let fit = min(w.map { $0 / cw } ?? .infinity, h.map { $0 / ch } ?? .infinity)
@@ -256,7 +252,7 @@ public struct ExportPlan: Sendable {
         snug = width - pw <= 2 && height - ph <= 2
         x = (width - pw) / 2; y = (height - ph) / 2
         let asked = (s.width ?? (s.height == nil ? c.width : width), s.height ?? (s.width == nil ? c.height : height))
-        if left != nil, width < asked.0 - 1 || height < asked.1 - 1 { said.append("The picture is \(width) × \(height), so that the file stays small enough.") }
+        if room != nil, width < asked.0 - 1 || height < asked.1 - 1 { said.append("The picture is \(width) × \(height), so that the file stays small enough.") }
         else if s.format.hasPicture, even, asked != (width, height) { said.append("The size is \(width) × \(height) instead of \(asked.0) × \(asked.1): this format needs even numbers.") }
         if s.format.hasPicture {
             let long = max(width, height), short = min(width, height)
