@@ -167,6 +167,16 @@ import VFXRender
         b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")
     }
 
+    /// Who can't see the picture has to be told that a cutout has nothing to cut out.
+    @Test func nobodyToCutOut() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2, "effect": "cutout"])
+        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject looks for a person") && $0.contains("there is none") })
+        #expect(b.ok(["op": "check"]).message.contains("there is none"))
+        b.ok(["op": "remove_effect", "clip": "all", "effect": "cutout"])
+        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty)
+    }
+
     @Test func titlesThatNeedNoWords() throws {
         let b = try Bench.colors()
         let bar = b.ok(["op": "add_title", "title": "progress bar"])
