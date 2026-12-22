@@ -90,6 +90,8 @@ final class ViewerState {
     var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
     var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
+    /// Moved things stick to the frame's edges and middle, and to other clips.
+    var snapping = Saved.bool("viewerSnapping", true) { didSet { Saved.set("viewerSnapping", snapping) } }
     /// Only the picture, over everything.
     var fullScreen = false
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
