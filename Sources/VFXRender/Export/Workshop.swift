@@ -6,24 +6,31 @@ import os
 struct Workshop {
     let url: URL
     private static let ending = ".unfinished"
-    /// Those of this program.
-    private static let mine = OSAllocatedUnfairLock(initialState: Set<URL>())
+    /// Those of this program, with the program that works in one for it.
+    private static let mine = OSAllocatedUnfairLock(uncheckedState: [URL: Process?]())
 
     /// Makes one for a file.
     init(for file: URL) throws {
         let mark = "\(getpid())-\(String(UInt32.random(in: 0x1000...0xFFFF), radix: 16))"
         url = file.deletingLastPathComponent().appendingPathComponent("\(Workshop.short(file.lastPathComponent)).\(mark)\(Workshop.ending)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        _ = Workshop.mine.withLock { [url] in $0.insert(url) }
+        Workshop.mine.withLock { [url] in $0[url] = .some(nil) }
     }
+    /// When this program quits, that one ends too.
+    func uses(_ p: Process) { Workshop.mine.withLock { [url] in $0[url] = p } }
 
     func remove() {
         try? FileManager.default.removeItem(at: url)
-        _ = Workshop.mine.withLock { [url] in $0.remove(url) }
+        Workshop.mine.withLock { [url] in $0[url] = nil }
     }
 
     /// Clears away everything of this program, before it quits.
-    static func removeAll() { for u in mine.withLock({ $0 }) { try? FileManager.default.removeItem(at: u) } }
+    static func removeAll() {
+        for (u, p) in mine.withLockUnchecked({ $0 }) {
+            p?.terminate()
+            try? FileManager.default.removeItem(at: u)
+        }
+    }
 
     /// A name can have 255 bytes, and the rest needs room too.
     private static func short(_ name: String) -> String { var n = name; while n.utf8.count > 210 { n.removeLast() }; return n }
