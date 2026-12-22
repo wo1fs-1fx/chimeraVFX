@@ -400,15 +400,15 @@ struct Setter {
             call.warn(out ? "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): there is no more of its source. Slow it down (speed) or freeze its last frame to fill the time." : "\(k.id) could only become \(Show.seconds(n.duration)) long instead of \(Show.seconds(want)): the next clip on lane \(k.lane) is in the way.")
         }
         if abs(n.duration - k.duration) < 1e-6 { return nil }
-        // The words of a title design come and go by its length, any other movement goes along with the edge it is at.
+        // The words of a title design come and go by its length. (Any other movement went along with the edge it is at.)
         var carried = false
         for x in c.clips where x.id == k.id || more.contains(x.id) {
             guard let n = p.comp(comp)?.clip(x.id), case let head = atStart ? x.duration - n.duration : 0 else { continue }
             var y = n
-            if let d = Titles.designed([x], start: n.start, duration: n.duration, head: head, c)?[x.id] { y.props = d.props; y.effects = d.effects } else { Edits.carry(&y, from: x.duration, head: head, frame: c.frame) }
-            if y == n { continue }
-            Edits.change(x.id, comp, in: &p) { $0 = y }
-            if x.id == k.id { carried = true }
+            if let d = Titles.designed([x], start: n.start, duration: n.duration, head: head, c)?[x.id] { y.props = d.props; y.effects = d.effects }
+            if y != n { Edits.change(x.id, comp, in: &p) { $0 = y } }
+            let cut = Timeline.trimmed(x, start: x.start + head, end: x.start + head + n.duration)
+            if x.id == k.id { carried = y.props != cut.props || y.effects != cut.effects || y.masks != cut.masks }
         }
         return "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))\(carried ? ", its movement goes along" : "")"
     }
