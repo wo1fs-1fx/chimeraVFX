@@ -354,7 +354,7 @@ final class ViewerView: NSView, KeyTaker {
     /// A drag that starts on no handle: moves what is under the pointer, or draws a frame around clips to select them.
     private func take(_ q: StagePress, _ s: StageScene) -> StageDrag? {
         let hits = s.hits(q.at)
-        if hits.contains(where: { model.selection.contains($0) }) || s.rigs.contains(where: { $0.corners.map { BoxHandles.inside(q.point, $0.map(map.view)) } ?? false }) {
+        if hits.contains(where: { model.selection.contains($0) }) || s.onSelected(q.point) {
             isMoving = true
             return q.flags.contains(.option) ? copies(q, s) : box.move(q, s)
         }
