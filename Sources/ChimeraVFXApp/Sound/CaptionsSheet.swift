@@ -147,7 +147,7 @@ struct CaptionsSheet: View {
         case .languageUnknown: text = "Speech recognition doesn’t know this language. Choose the one that is spoken."
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: fine ? "lock.fill" : "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle((fine ? Theme.text3 : Theme.warn).ui)
+            Image(systemName: fine ? "lock.fill" : "exclamationmark.triangle.fill").accessibilityHidden(true).font(.system(size: 10)).foregroundStyle((fine ? Theme.text3 : Theme.warn).ui)
             Text(text).font(Theme.font(11.5, 460).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
         }
     }

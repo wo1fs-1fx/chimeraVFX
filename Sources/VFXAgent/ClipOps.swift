@@ -54,7 +54,7 @@ extension Op {
             Arg("title", .text, "Which design (list_titles); Clean Title without it"),
             Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
-            Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
+            Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own; where it has none, that of the words"), .lane, .comp,
         ], aliases: ["apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
             Adding.timed(&given, &rest)
             Adding.design(&given, &rest)
@@ -580,12 +580,24 @@ public enum Adding {
             let f = try call.finder(p), start = f.comp.snapToFrame(try f.moment("at") ?? 0), long = try length(call, f, usual: t.id == "progressBar" ? max(t.duration, f.comp.duration - start) : t.duration, start: start)
             let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call["lane"].flatMap { Setter.lane($0, f.comp) }, f.comp.id, in: &p)
             // First its size, because where it fits depends on that.
-            try Setter(call: call, comp: f.comp.id).apply(place.filter { $0.name == "scale" } + place.filter { $0.name != "scale" }, to: ids, in: &p)
+            let set = Setter(call: call, comp: f.comp.id), own = room(ids, f.comp.id, p)
+            try set.apply(place.filter { $0.name == "scale" }, to: ids, in: &p)
+            if own >= 1, case let k = room(ids, f.comp.id, p), k < 1, let c = p.comp(f.comp.id), case let parts = ids.compactMap({ c.clip($0) }), let b = Titles.box(parts, p, c) {
+                Titles.grow(parts, k, from: b, c, in: &p)
+                call.warn("With this “scale” the title would stick out of the frame, so it is as large as fits.")
+            }
+            try set.apply(place.filter { $0.name != "scale" }, to: ids, in: &p)
             if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
             return ((ids, f.comp.id, p), "Add title “\(texts.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? t.name)”")
         }
         if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn) } }
         return report(ids, call, comp, new, title: t.name)
+    }
+
+    /// How many times larger a title could be in the frame.
+    private static func room(_ ids: [ID], _ comp: ID, _ p: Project) -> Double {
+        guard let c = p.comp(comp), let b = Titles.box(ids.compactMap { c.clip($0) }, p, c), case let s = b.max - b.min, s.x > 0, s.y > 0 else { return 1 }
+        return min(c.size.x / s.x, c.size.y / s.y)
     }
 
     /// The texts of a title, by the order or the names of its fields.
@@ -629,7 +641,9 @@ public enum Adding {
     /// Places the clips of a title on free lanes above, all shifted together, with ids of their own.
     static func build(_ t: TitlePreset, _ texts: [String], start: Double, duration: Double, color: RGBA?, lane: Int?, _ comp: ID, in p: inout Project) throws -> [ID] {
         guard let c = p.comp(comp) else { return [] }
-        let made = t.build(texts, TitlePreset.Context(comp: c, start: start, duration: duration, color: color))
+        var made = t.build(texts, TitlePreset.Context(comp: c, start: start, duration: duration, color: color))
+        // Many designs are white and have no color of their own: there it is for the words.
+        if let color, !made.contains(where: { $0.props.values.contains { $0.value == .color(color) } }) { for i in made.indices where made[i].kind == .text { made[i].props["color"] = Prop(.color(color)) } }
         guard !made.isEmpty else { throw CommandError("“\(t.name)” made nothing out of these texts.") }
         var ids: [ID: ID] = [:]
         for k in made { ids[k.id] = p.newID("c") }

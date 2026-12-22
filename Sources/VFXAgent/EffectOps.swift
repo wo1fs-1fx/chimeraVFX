@@ -42,6 +42,12 @@ extension Op {
         Op("apply_stack", .effects, .changes, "Puts several effects that make one look together on clips (list_effects with kind stacks)", [
             .clips, .need("stack", .text, "Name of the stack", aliases: ["name", "preset", "type"]), Arg("replace", .flag, "Removes the effects they had first"), .comp,
         ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], run: Effects.stack),
+        Op("style", .effects, .changes, "Gives clips a look or a movement in plain words: puts on what fits in the library", [
+            .need("style", .text, "\"old camcorder\", \"dreamy, a bit warmer\", \"slow push in, VHS, snow\"", aliases: ["description", "words", "wish", "vibe", "like", "query"]),
+            Arg("clip", .clips, "Which clips. Without it you only hear what fits", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"]),
+            Arg("replace", .flag, "Removes the effects they had first"),
+            Arg("exact", .flag, "Only what the library has by that name; for a whole sentence with other things in it"), .comp,
+        ], aliases: ["restyle", "stylize", "apply_style", "add_style", "make_it_look"], order: ["clip", "style"], example: ["clip": "c1", "style": "old camcorder, slow push in"], run: Style.run),
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
         Op("apply_look", .effects, .changes, "Changes the colors of clips with a ChimeraFX look: by name, as JSON, or made from simple values. Filters like VHS: add_effect", [
@@ -630,16 +636,16 @@ enum Effects {
             return (c.json, c.name)
         }
         let word = u.text ?? ""
-        if LookStore.shared.find(word) == nil, Words.look(word) == nil {
+        if LookStore.shared.find(word) == nil, Words.look(word, loose: true) == nil {
             let other = Words.elsewhere(word, except: "apply_look")
             if !other.isEmpty { throw CommandError("There is no look called “\(word)”.\(other)") }
         }
-        let l = try Words.look(word) ?? LookStore.shared.get(word)
+        let l = try Words.look(word, loose: true) ?? LookStore.shared.get(word)
         return (l.json, l.name)
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n) == nil, let x = call.detour("look", n) { throw x }
+        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n, loose: true) == nil, let x = call.detour("look", n) { throw x }
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
         for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }

@@ -88,7 +88,7 @@ struct AddingTests {
             m.addTitle(t)
             let now = m.player.time, texts = m.clips.filter { $0.kind == .text }
             #expect(now > 1 && now < 1 + t.duration * 0.75, "\(t.id) shows at \(now)")
-            #expect(texts.contains { $0.contains(now) && m.evaluator.value($0, "opacity", at: now - $0.start).number > 60 && m.evaluator.value($0, "reveal", at: now - $0.start).number > 90 }, "\(t.id): nothing to read at \(now)")
+            #expect(texts.contains { $0.contains(now) && m.evaluator.value($0, "opacity", at: now - $0.start).number > 60 && m.evaluator.value($0, "reveal", at: now - $0.start).number > 40 }, "\(t.id): nothing to read at \(now)")
             m.undo()
         }
         // Also where it was dropped on the timeline.

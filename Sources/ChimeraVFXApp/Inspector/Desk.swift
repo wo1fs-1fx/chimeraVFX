@@ -311,6 +311,12 @@ enum Part: String, CaseIterable {
     /// Says where the clip is and which part of it shows.
     var places: Bool { self == .transform || self == .depth || self == .crop }
 
+    /// What the panel shows for a clip, in order. Together with clips of other kinds, what they have in common comes first: where they are.
+    static func of(_ k: ClipKind, mixed: Bool) -> [Part] {
+        let all = of(k)
+        return mixed && all.contains(.transform) ? [.transform] + all.filter { $0 != .transform } : all
+    }
+
     /// What a kind of clip shows: what it is made of, then where it is. Both are in sight together, and stay in their place however many
     /// effects come after them.
     static func of(_ k: ClipKind) -> [Part] {

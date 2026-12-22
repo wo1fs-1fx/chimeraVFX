@@ -179,6 +179,14 @@ already applied. At 0 the result must be exactly `from`, at 1 exactly `to`, at e
 `fx.from(uv)` is clear outside the frame; `fx.from(uv, 2)` mirrors there (1 stretch, 3 tile), so moving pictures don't leave holes unless showing
 what is behind is the point.
 
+`length: 0.7, curve: "smooth"` is how long it usually takes, and its curve ("smooth" lets what moves start and land softly; without one it runs evenly, for shaders that
+bring their own). What flies needs motion blur: `fx.shutter` is how much of the progress passes while a camera's shutter is open; average the picture over that much of the way.
+
+Where a film begins or ends there is only one picture. `fx.hasFrom()` and `fx.hasTo()` tell which there is, `fx.behind()` whether other clips show behind the two. Most need
+none of that; light that hides the cut has to come and go by itself there, and a dip to a color is only half of one. `TransitionKit.swift` has what most of them need:
+`within` (the progress, always 0…1), `filled` (does each picture fill the frame?), `fromFar`/`toFar` (edges mirrored only when it does), `behind` (the color behind them),
+`covered` (where light or color may lie).
+
 ## Generators
 
 `kind: .generator`, category `.generate` (or where it belongs). They draw a picture of their own. Return alpha so that overlays (rain, dust, light leaks) can lie over
