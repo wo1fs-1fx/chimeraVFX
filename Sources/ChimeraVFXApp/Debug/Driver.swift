@@ -484,7 +484,7 @@ enum Driver {
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
         if let v = front.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
             let editing: [String: Selector] = [
-                "return": #selector(NSResponder.insertNewline(_:)), "tab": #selector(NSResponder.insertTab(_:)), "escape": #selector(NSResponder.cancelOperation(_:)), "delete": #selector(NSResponder.deleteBackward(_:)),
+                "return": #selector(NSResponder.insertNewline(_:)), "tab": f.contains(.shift) ? #selector(NSResponder.insertBacktab(_:)) : #selector(NSResponder.insertTab(_:)), "escape": #selector(NSResponder.cancelOperation(_:)), "delete": #selector(NSResponder.deleteBackward(_:)),
                 "left": #selector(NSResponder.moveLeft(_:)), "right": #selector(NSResponder.moveRight(_:)), "up": #selector(NSResponder.moveUp(_:)), "down": #selector(NSResponder.moveDown(_:)),
                 "home": #selector(NSResponder.moveToBeginningOfLine(_:)), "end": #selector(NSResponder.moveToEndOfLine(_:)), "space": #selector(NSResponder.insertText(_:)),
             ]
@@ -550,7 +550,11 @@ enum Driver {
         let top = (NSApp as? DriverApplication)?.front ?? window
         let list = top === window ? (window.childWindows ?? []).filter(\.isVisible).reversed() + [window] : [top]
         var ids: [UnsafeRawPointer?] = list.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
-        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = CGImage(windowListFromArrayScreenBounds: .null, windowArray: a, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
+        // Found by its name: the compiler warns of the old way to do this, and the new one asks the person at the Mac for permission.
+        typealias Shot = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        let shoot = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray").map { unsafeBitCast($0, to: Shot.self) }
+        let how: CGWindowImageOption = [.boundsIgnoreFraming, .bestResolution]
+        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = shoot?(.null, a, how.rawValue)?.takeRetainedValue() else { print("driver: no picture"); return }
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }

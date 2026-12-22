@@ -39,6 +39,42 @@ struct PlayingTests {
         m.player.pause()
     }
 
+    /// Two seconds on both sides of a cut, and back to it.
+    @Test func aroundACut() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 0.5), .plain("b", 0.5, 1)] }
+        m.player.seek(0.9)
+        m.select("b")
+        m.edge = ClipEdge("b", atStart: true)
+        m.playAround()
+        #expect(m.player.playing && m.player.around == 0.5 && m.player.time < 0.3)
+        // Once more is from the start, not around where it has come to.
+        #expect(await ModelBench.until { m.player.time > 0.2 })
+        m.playAround()
+        #expect(await ModelBench.until { !m.player.playing } && m.player.time == 0.5 && m.player.around == nil)
+        // The playhead went somewhere since: that is what counts.
+        m.player.seek(0.2)
+        m.playAround()
+        #expect(m.player.around == 0.2)
+        m.player.pause()
+
+        m.edit("Longer") { p in p.edit("main") { $0.clips = [.plain("a", 0, 10), .plain("b", 10, 20)] } }
+        m.player.loop = true
+        defer { m.player.loop = false }
+        m.edge = ClipEdge("b", atStart: true, rolls: true)
+        m.playAround()
+        #expect(m.player.playing && abs(m.player.time - 8) < 0.3)
+        // The cut moves by frames while it is heard again and again.
+        m.nudge(-10)
+        let cut = try #require(m.comp.clip("b")?.start)
+        #expect(m.player.playing && cut < 9.8 && m.player.around == cut)
+        // What was around it is gone; and somewhere else it just plays on.
+        m.edit("Shorter") { p in p.edit("main") { $0.clips = [.plain("a", 0, 5)] } }
+        #expect(m.player.playing && (3...5).contains(m.player.time))
+        m.player.seek(1)
+        #expect(m.player.playing && m.player.around == nil)
+        m.player.pause()
+    }
+
     /// Nothing left to play, or another composition on the timeline (Undo leads there): it stops.
     @Test func stopsWhenThereIsNothingToPlay() async throws {
         let m = try ModelBench.open { p in

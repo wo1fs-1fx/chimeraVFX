@@ -66,6 +66,25 @@ enum Media {
         return out
     }
 
+    /// Files that are going to be in the project. Of what lies in a folder for temporary things it gets a copy of its own.
+    static func kept(_ list: [MediaItem], _ call: Call) throws -> [MediaItem] {
+        let p = try call.project(), stock = Dictionary(p.media.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        var copied: [String] = []
+        let out = try list.map { m -> MediaItem in
+            guard m.path.hasPrefix("/"), case let u = URL(fileURLWithPath: m.path), case let own = try Places.kept(u, project: p.id), own != u else { return m }
+            var n = try call.engine.tools.probe(own.path)
+            n.path = Places.path(own, project: p.id)
+            n.bookmark = nil
+            if stock[n.path] == nil { copied.append(u.lastPathComponent) }
+            if own.lastPathComponent != u.lastPathComponent, let old = stock["asset:" + u.lastPathComponent] {
+                call.warn("The project has another “\(u.lastPathComponent)” already, \(old.id). To put this one in its place, in all its clips: \(Show.call("relink_media", ["project": .string(p.id), "media": .string(old.id), "file": .string(m.path)])).")
+            }
+            return n
+        }
+        if let one = copied.first { call.warn("\(copied.count == 1 ? "“\(one)” is" : "\(copied.count) of the files are") in a folder for temporary things, so the project keeps \(copied.count == 1 ? "a copy" : "copies") of its own.") }
+        return out
+    }
+
     /// Copies that work, in the project's folder, in place of files macOS can't open.
     private static func converted(_ paths: [String], _ call: Call, project: ID) throws -> [String] {
         let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
@@ -97,8 +116,8 @@ enum Media {
     }
 
     /// What an argument names: media of the project, or files that aren't in it yet (looked at, but not added).
-    /// `clips`: those on the timeline stand for their files.
-    static func sources(_ j: JSON, _ call: Call, _ f: Finder, clips: Bool = false) throws -> [MediaItem] {
+    /// `clips`: those on the timeline stand for their files. `looks`: they are only looked at, and don't get into the project.
+    static func sources(_ j: JSON, _ call: Call, _ f: Finder, clips: Bool = false, looks: Bool = false) throws -> [MediaItem] {
         let words = j.text.map { s in FileManager.default.fileExists(atPath: (s as NSString).expandingTildeInPath) || !f.item(s).isEmpty ? [s] : j.strings ?? [s] } ?? j.strings ?? j.object?["id"]?.text.map { [$0] } ?? []
         if words.isEmpty { throw CommandError("Say which media. \(f.stock())") }
         return try words.flatMap { w -> [MediaItem] in
@@ -110,13 +129,14 @@ enum Media {
                 if clips, let m = f.project.item(old?.media) { return [m] }
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
-            return try probe(try Tools.files([w]).files, call)
+            let found = try probe(try Tools.files([w]).files, call)
+            return looks ? found : try kept(found, call)
         }
     }
 
     static func importFiles(_ call: Call) throws -> CommandResult {
         let id = try call.projectID(), paths = call["files"]?.strings ?? []
-        guard !paths.isEmpty else { throw CommandError("“files” is a list of full paths, like [\"/Users/me/Movies/beach.mov\"].") }
+        guard !paths.isEmpty else { throw CommandError("“files” takes the full paths of files or folders, as they were given to you.") }
         // A path can have a comma in it.
         let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
         // Models name what is there already by its file, wherever they think that is.
@@ -143,6 +163,7 @@ enum Media {
         var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
         // What lies in the project's own folder goes wherever the project goes.
         for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
+        items = try kept(items, call)
         let order = Dictionary(items.enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
         func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
         let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
@@ -168,9 +189,9 @@ enum Media {
     }
 
     /// One media item for commands that look at a file. It doesn't have to be in the project.
-    private static func one(_ call: Call, _ p: Project) throws -> MediaItem {
+    private static func one(_ call: Call, _ p: Project, looks: Bool) throws -> MediaItem {
         guard let j = call["media"] else { throw CommandError("Say which media.") }
-        let m = try sources(j, call, try call.finder(p))
+        let m = try sources(j, call, try call.finder(p), looks: looks)
         guard m.count == 1 else { throw CommandError("One at a time: \(Read.quoted(j)) is \(m.count) media items: \(m.prefix(12).map(\.label).joined(separator: ", ")).") }
         guard Places.file(m[0], project: p.id) != nil else { throw CommandError("The file of \(m[0].label) is gone: \(m[0].path). Say where it is now with relink_media.") }
         return m[0]
@@ -227,14 +248,14 @@ enum Media {
     /// The media a command names, when there are several.
     private static func several(_ call: Call, _ p: Project) throws -> [MediaItem]? {
         guard let j = call["media"] else { return nil }
-        let all = try sources(j, call, try call.finder(p))
+        let all = try sources(j, call, try call.finder(p), looks: true)
         return all.count > 1 ? all : nil
     }
 
     static func look(_ call: Call) throws -> CommandResult {
         let p = try call.project()
         if let all = try several(call, p) { return try rows(all, p, call) }
-        let m = try one(call, p), tools = call.engine.tools
+        let m = try one(call, p, looks: true), tools = call.engine.tools
         if m.kind == .audio {
             let e = try Energy(m, project: p.id)
             return CommandResult("\(Summary.line(m, uses: 1, gone: false)). It is sound, so there is no picture. How loud it is: \(e.text).", data: ["media": .string(m.id), "sections": e.json])
@@ -285,7 +306,7 @@ enum Media {
             }
             return CommandResult(said.joined(separator: "\n"), data: ["media": .array(data)])
         }
-        let m = try one(call, p), wantMarkers = try call.flag("markers") ?? call.names("find").contains { Easing.key($0).contains("marker") }
+        let m = try one(call, p, looks: false), wantMarkers = try call.flag("markers") ?? call.names("find").contains { Easing.key($0).contains("marker") }
         let asked = Set(try call.names("find").map { w -> String in
             let k = Easing.key(w)
             guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }
@@ -388,7 +409,7 @@ enum Media {
 
     static func relink(_ call: Call) throws -> CommandResult {
         guard let path = try call.text("file") else { throw CommandError("“file” is the full path of the file.") }
-        let new = try call.engine.tools.probe(path)
+        let new = try kept([call.engine.tools.probe(path)], call)[0]
         let text: String = try call.edit { p in
             let f = try call.finder(p), items = try f.media(call["media"] ?? .null)
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }

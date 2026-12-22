@@ -16,14 +16,15 @@ enum SampleFootage {
         presets: [EffectPreset("Teal Night", ["night": true, "mirror": true]), EffectPreset("Only the City", ["show": "city"]), EffectPreset("Person Cut Out", ["show": "person"])],
         passes: [.run("scene")], animated: true,
         shader: """
-        static float3 sky(float2 q, float time) { // q: x from -0.9 to 0.9, y from 0 (horizon) up
+        static float3 evening(float2 q) { // The light in the air. q: x from -0.9 to 0.9, y from 0 (horizon) up
           float h = clamp(q.y * 1.75, 0.0, 1.0);
           float3 c = mix(float3(1.0, 0.60, 0.33), float3(0.93, 0.33, 0.45), smoothstep(0.0, 0.26, h));
           c = mix(c, float3(0.45, 0.20, 0.55), smoothstep(0.18, 0.55, h));
           c = mix(c, float3(0.09, 0.09, 0.27), smoothstep(0.45, 1.0, h));
-          float2 s = q - float2(-0.34, 0.115); float d = length(s);
-          c += float3(1.0, 0.50, 0.22) * exp(-d * 5.5) * 0.55;
-          c = mix(c, float3(1.0, 0.93, 0.72), smoothstep(0.077, 0.073, d));
+          return c + float3(1.0, 0.50, 0.22) * exp(-length(q - float2(-0.34, 0.115)) * 5.5) * 0.55;
+        }
+        static float3 sky(float2 q, float time, float3 sun) {
+          float3 c = mix(evening(q), sun, smoothstep(0.077, 0.073, length(q - float2(-0.34, 0.115))));
           float n = fbm(float3(q.x * 2.4 + time * 0.012, q.y * 9.0, time * 0.02), 5);
           float k = smoothstep(0.50, 0.72, n) * smoothstep(0.02, 0.12, q.y) * smoothstep(0.62, 0.30, q.y);
           float3 lit = mix(float3(1.0, 0.55, 0.42), float3(0.36, 0.20, 0.44), smoothstep(0.08, 0.42, q.y));
@@ -36,8 +37,10 @@ enum SampleFootage {
         static float ridge(float x, float s, float seed) { return fbm(float2(x * s + seed, seed), 5); }
         static float3 city(float2 q, float3 c, float time) {
           float m1 = 0.02 + 0.20 * ridge(q.x, 2.2, 3.7), m2 = 0.00 + 0.15 * ridge(q.x, 3.6, 9.1);
-          c = mix(c, float3(0.56, 0.27, 0.47), smoothstep(0.003, -0.003, q.y - m1) * 0.85);
-          c = mix(c, float3(0.33, 0.17, 0.38), smoothstep(0.003, -0.003, q.y - m2) * 0.9);
+          // (Hazy, but the sun doesn't shine through them.)
+          float3 air = evening(q);
+          c = mix(c, mix(air, float3(0.56, 0.27, 0.47), 0.85), smoothstep(0.003, -0.003, q.y - m1));
+          c = mix(c, mix(air, float3(0.33, 0.17, 0.38), 0.9), smoothstep(0.003, -0.003, q.y - m2));
           for (int l = 0; l < 2; l++) {
             float w = l == 0 ? 0.042 : 0.066, x = q.x + float(l) * 0.37; float id = floor(x / w), f = fract(x / w);
             float r = hash11(id * 3.17 + float(l) * 91.0), side = smoothstep(-0.12, 0.5, (id + 0.5) * w - float(l) * 0.37);
@@ -57,7 +60,7 @@ enum SampleFootage {
           c += (float3(1.0, 0.20, 0.72) * (smoothstep(0.0055, 0.002, ring) + 0.0022 / (ring + 0.006)) + float3(0.25, 0.95, 1.0) * (smoothstep(0.0055, 0.002, tri) + 0.0012 / (tri + 0.006))) * hum;
           return c;
         }
-        static float3 view(float2 q, float time) { return city(q, sky(q, time), time); }
+        static float3 view(float2 q, float time, float3 sun) { return city(q, sky(q, time, sun), time); }
         // Someone from behind, in a hooded jacket, with headphones. Returns distance (negative inside) and what part it is.
         static float2 person(float2 q, float time) {
           q -= float2(0.24, 0.02 + 0.002 * sin(time * 1.6));
@@ -86,13 +89,13 @@ enum SampleFootage {
           float2 man = person(at, t); float inside = smoothstep(aa, -aa, man.x);
           if (p.show == 3) return float4(inside);
           float horizon = 0.12; float3 c;
-          if (q.y < horizon) c = view(float2(q.x, horizon - q.y), t);
+          if (q.y < horizon) c = view(float2(q.x, horizon - q.y), t, float3(1.0, 0.93, 0.72));
           else {
             float d = q.y - horizon, z = 0.10 / (d + 0.02);
             float2 w = float2(q.x * z * 6.0, z * 7.0 + t * 0.5);
             float2 n = float2(vnoise(float3(w * float2(1.0, 2.2), t * 0.7)) - 0.5, fbm(float3(w * float2(1.6, 4.0), t), 3) - 0.5);
             float2 r = float2(q.x + n.x * 0.05 * (0.3 + d * 3.0), abs(d * 0.92 + n.y * 0.10 * (0.15 + d)));
-            c = view(r, t) * float3(0.62, 0.55, 0.74) + float3(0.02, 0.02, 0.07);
+            c = view(r, t, float3(1.55, 0.98, 0.66)) * float3(0.62, 0.55, 0.74) + float3(0.02, 0.02, 0.07);
             float glit = smoothstep(0.60, 0.80, vnoise(float3(w * float2(2.6, 5.0), t * 1.4)));
             c += float3(1.0, 0.62, 0.34) * glit * exp(-abs(q.x + 0.34) * (9.0 - d * 14.0)) * 0.9;
             c *= 1.0 - 0.45 * smoothstep(0.12, 0.40, d);

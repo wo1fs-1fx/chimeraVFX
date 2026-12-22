@@ -451,11 +451,11 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     /// A decoder that doesn't answer with the video hardware until `works` says so, and always answers without it.
     private final class Deaf: Decoder, @unchecked Sendable {
-        /// Says that it is out of order instead of nothing.
-        var complains = false
+        /// Says that it is out of order, or that this is no picture, instead of nothing.
+        var complains = false, refuses = false
         var works: () -> Bool = { false }
         override func feed(_ job: Job) {
-            guard isSafe || works() else { if complains { failed(job) }; return }
+            guard isSafe || works() else { if refuses { arrived(job, nil) } else if complains { failed(job) }; return }
             var b: CVPixelBuffer?
             CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &b)
             arrived(job, b)
@@ -488,6 +488,22 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(took < 5 && !g.isHopeless)
         took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
         #expect(took < 0.1)
+    }
+
+    /// On a Mac that is short of memory a decoder can fail at good pictures. It takes two that say so before a film counts as one that macOS can't decode.
+    @Test func secondOpinion() async throws {
+        let t = FrameTable(stamps: (0..<60).map { Int64($0) }, scale: 30, starts: [0, 30])
+        func footage(_ seed: Int, all: Bool) -> Footage { Footage(table: t, colors: .ours, hasAlpha: false, seed: seed) { let d = Deaf($0, viewer: $1, isSafe: $2 && !all); d.refuses = true; return d } }
+        let good = footage(6, all: false), bad = footage(7, all: true)
+        #expect(good.frame(at: 1, viewer: "v", patience: 10) != nil && !good.isHopeless)
+        let took = seconds { #expect(bad.frame(at: 1, viewer: "v", patience: 10) == nil) }
+        #expect(took > 0.4 && took < 5 && bad.isHopeless, "\(took) s")
+        // Of a kind that nobody knows.
+        try await stage.film("odd.mp4", times: beat(20))
+        var d = try Data(contentsOf: stage.file("odd.mp4"))
+        d.replaceSubrange(try #require(d.range(of: Data("avc1".utf8), options: .backwards)), with: Data("DX50".utf8))
+        try d.write(to: stage.file("odd.mp4"))
+        #expect(MediaProbe.needsConversion(stage.file("odd.mp4")))
     }
 
     /// After the video hardware was stuck, playback goes back to it as soon as it answers again, and until then nobody notices the attempts.
@@ -902,14 +918,20 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(names(MediaProbe.expand([stage.file("notes.txt"), stage.file("clip10.mp4"), stage.folder], depth: 0)) == ["notes.txt", "clip10.mp4", "Clip 1.mov", "clip9.MP4", "old.mkv", "real.ts"])
     }
 
-    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversion() async throws {
-        try await stage.film("in.mp4", times: beat(60), sound: true)
+    /// The film "in.mp4" as a file that macOS can't open.
+    private func foreign() throws -> URL {
         let mkv = stage.file("in.mkv"), p = Process()
         p.executableURL = MediaProbe.converter
         p.arguments = ["-v", "error", "-nostdin", "-i", stage.file("in.mp4").path, "-c:v", "mpeg4", "-q:v", "2", "-c:a", "copy", mkv.path]
         try p.run()
         p.waitUntilExit()
         #expect(MediaProbe.needsConversion(mkv))
+        return mkv
+    }
+
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversion() async throws {
+        try await stage.film("in.mp4", times: beat(60), sound: true)
+        let mkv = try foreign()
         try FileManager.default.createDirectory(at: stage.file("out"), withIntermediateDirectories: true)
         var steps: [Double] = []
         let out = try MediaProbe.convert(mkv, to: stage.file("out")) { steps.append($0); return true }
@@ -919,6 +941,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(throws: CommandError.self) { try MediaProbe.convert(mkv, to: out) }
         #expect(throws: CommandError.self) { try MediaProbe.convert(mkv, to: stage.file("no.mp4")) { _ in false } }
         #expect(try FileManager.default.contentsOfDirectory(atPath: stage.folder.path).sorted() == ["in.mkv", "in.mp4", "out"])
+    }
+
+    /// The video hardware takes only so many at a time. When ffmpeg may choose, some copies get the head of one kind of encoder and the pictures of another.
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversionsAtOnce() async throws {
+        try await stage.film("in.mp4", times: beat(20))
+        let mkv = try foreign(), copies = (0..<12).map { stage.file("\($0).mp4") }, problems = OSAllocatedUnfairLock(initialState: [String]())
+        DispatchQueue.concurrentPerform(iterations: copies.count) { i in
+            do { _ = try MediaProbe.inspect(try MediaProbe.convert(mkv, to: copies[i])) } catch { problems.withLock { $0.append("\(i): \(error)") } }
+        }
+        #expect(problems.withLock { $0 } == [])
     }
 
     // MARK: Thumbnails

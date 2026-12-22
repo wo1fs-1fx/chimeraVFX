@@ -57,7 +57,12 @@ final class LanesView: NSView {
     var scene: LaneScene { pane.scene }
     private var state: Sight { pane.sight }
 
-    func keysChanged() { picked = PickedKeys(model.keys); redrawRows() }
+    func keysChanged() {
+        let now = PickedKeys(pane.selected.keys)
+        guard now != picked else { return }
+        picked = now
+        redrawRows()
+    }
 
     // MARK: Geometry
 
@@ -198,13 +203,11 @@ final class LanesView: NSView {
             if zero > dirty.minX { c.fill(CGRect(x: dirty.minX, y: dirty.minY, width: zero - dirty.minX, height: dirty.height)) }
         }
         // Beats run through all lanes when they aren't too close, those that begin a bar a little stronger.
-        let (beats, strong) = scene.beats(per: state.perSecond, apart: 9)
-        guard beats.count > 1, let first = beats.first, let last = beats.last else { return }
-        let weak = min(0.13, 0.04 + (last - first) / Double(beats.count - 1) * state.perSecond / 900)
-        for (list, alpha) in [(beats.filter { !strong.contains($0) }, weak), (beats.filter(strong.contains), weak * 2)] {
-            c.setFillColor(Theme.accent.withAlphaComponent(alpha).cgColor)
-            for t in list {
-                let x = Ink.snap(CGFloat(state.x(t)))
+        let (beats, room) = scene.beats(from: state.time(Double(dirty.minX) - 1), to: state.time(Double(dirty.maxX) + 1), per: state.perSecond, apart: 9), weak = min(0.13, 0.04 + room / 900)
+        for strong in [false, true] {
+            c.setFillColor(Theme.accent.withAlphaComponent(strong ? weak * 2 : weak).cgColor)
+            for b in beats where b.strong == strong {
+                let x = Ink.snap(CGFloat(state.x(b.t)))
                 if x >= dirty.minX, x <= dirty.maxX { c.fill(CGRect(x: x, y: dirty.minY, width: 1 / Ink.scale, height: dirty.height)) }
             }
         }

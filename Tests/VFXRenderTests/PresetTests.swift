@@ -293,7 +293,20 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
-    /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
+    /// What goes far from one picture to the next has motion blur: without it the first ones are a row of stills. (A glitch jumps, that is what it is.)
+    @Test func whatFliesIsBlurred() {
+        let size = Vec2(1920, 1080), c = Self.clip(.image, plain: true)
+        for m in PresetRegistry.shared.motions where m.kinds.contains(.image) && !["glitchIn", "glitchOut"].contains(m.id) {
+            let k = Self.comp(c), x = Self.apply(m, c, k, size: size), e = Evaluator(project: Project(id: "p", name: "P"), comp: k)
+            let seen: [[Vec2]] = (0..<Int(x.duration * 30)).map { i in
+                let t = Double(i) / 30
+                return e.value(x, "opacity", at: t).number > 20 ? Geometry.placement(x, size: size, e, time: x.start + t).corners ?? [] : []
+            }
+            let far = zip(seen, seen.dropFirst()).flatMap { zip($0, $1).map { ($0 - $1).length } }.max() ?? 0
+            #expect(far < 50 || x.motionBlur, "\(m.id) goes \(Int(far)) pixels from one picture to the next")
+        }
+    }
+
     /// A filled shape isn't there before its outline has drawn itself, whether it has one of its own or not. An open line stays as it is.
     @Test func shapesFillUpLast() throws {
         for (shape, line, fills) in [("star", 0.0, true), ("star", 12, true), ("arc", 24, false)] {
@@ -307,6 +320,7 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
+    /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
     @Test func keepsWhatIsThere() throws {
         var c = Self.clip(.image)
         var p = Prop(.point(Vec2(0, 0)), keys: [Keyframe(0.5, .point(Vec2(-300, 0))), Keyframe(1.6, .point(Vec2(100, 80))), Keyframe(3, .point(Vec2(400, -50)))])
@@ -437,6 +451,19 @@ private let library: Void = EffectLibrary.install()
                 }
             }
         }
+    }
+
+    /// A flowing hand is for words that begin with a capital. In nothing but capitals nobody can read it: they get other letters, also when they are typed later.
+    @Test func capitalsCanBeRead() throws {
+        for t in TitlePresets.all {
+            let comp = Self.comp(Self.formats[0]), loud = t.build(t.fields.map { $0.example.uppercased() }, .init(comp: comp, start: 0, duration: t.duration))
+            #expect(!loud.contains { $0.prop("font").value.text == "Snell Roundhand" }, "\(t.id)")
+        }
+        var p = try TitleUseTests.add(#require(TitlePresets.all.first { $0.id == "neonSign" }), ["Open Late"])
+        let fonts = { (p: Project) in Set(TitleUseTests.title(p).map { $0.prop("font").value.text }) }
+        #expect(fonts(p) == ["Snell Roundhand"])
+        try TitleUseTests.type("THE END", TitleUseTests.clip("Core", p), &p)
+        #expect(fonts(p) == ["Arial Rounded MT Bold"])
     }
 
     @Test func takesAnotherColor() {
@@ -984,6 +1011,38 @@ private let library: Void = EffectLibrary.install()
         Timeline.blade(Set(Self.title(p).map(\.id)), at: 4, comp: "main", in: &cut)
         let halves = cut
         #expect(TitleUse.follow(from: p, to: &cut, edges: true).isEmpty && cut == halves)
+    }
+
+    /// Cut in pieces, or with some of them gone, a title can't always follow. Then its clips don't come to lie over each other or before the start.
+    @Test(arguments: TitlePresets.all.map(\.id)) func piecesKeepApart(_ id: String) throws {
+        let t = try #require(PresetRegistry.shared.title(id))
+        var whole = try Self.add(t, [])
+        let c = whole.comps[0]
+        for at in [0.3, 0.7] { Timeline.blade(Set(Self.title(whole).map(\.id)), at: 2 + t.duration * at, comp: c.id, in: &whole) }
+        // What is left of it lies at the very start.
+        var rest = try Self.add(t, []), all = Self.title(rest).sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        if all.count > 1 { Timeline.remove([all.removeFirst().id], comp: c.id, in: &rest) }
+        Timeline.move(Set(all.map(\.id)), by: -10, lanes: 0, comp: c.id, in: &rest)
+        for p in [whole, rest] {
+            let some = Self.title(p), step = max(1, some.count / 3)
+            for (i, k) in some.enumerated() where i % step == 0 {
+                for (atStart, by) in [(true, -0.5), [(true, 0.4), (false, -0.4), (false, 0.5)][i % 3]] {
+                    var q = p
+                    Timeline.trim(k.id, atStart: atStart, to: (atStart ? k.start : k.end) + by, comp: c.id, in: &q)
+                    TitleUse.follow(from: p, to: &q, edges: true)
+                    #expect(Self.isSound(q), "\(k.name), its \(atStart ? "start" : "end") by \(by)")
+                }
+                guard k.kind == .text else { continue }
+                for text in ["", i % 2 == 0 ? "Many more words than there were before" : "A\nB\nC"] { var q = p; try Self.type(text, k, &q); #expect(Self.isSound(q), "\(k.name) says “\(text)”") }
+            }
+        }
+    }
+    static func isSound(_ p: Project) -> Bool {
+        let c = p.comps[0]
+        return Timeline.lanes(c).allSatisfy { l in
+            let row = Timeline.lane(l, of: c)
+            return (row.first?.start ?? 0) >= 0 && zip(row, row.dropFirst()).allSatisfy { $1.start > $0.end - c.frame / 2 }
+        }
     }
 
     /// It is asked after every step of every drag, and after every letter.

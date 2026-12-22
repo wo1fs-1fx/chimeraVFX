@@ -72,8 +72,11 @@ enum Show {
         return b >= 1e9 ? String(format: "%.1f GB", b / 1e9) : (b >= 1e6 ? String(format: "%.1f MB", b / 1e6) : "\(max(1, Int(b / 1000))) kB")
     }
 
-    /// A command to copy: trim {"clip": "c2", "duration": 3}. It works as a line, too.
-    static func call(_ op: String, _ args: JSON) -> String { "\(op) \(spaced(args))" }
+    /// A command to copy: trim {"clip": "c2", "duration": 3}. It works as a line, too. The arguments stand in the order they have in the command.
+    static func call(_ op: String, _ args: JSON) -> String {
+        let list = (args["project"].map { [("project", $0)] } ?? []) + (Op.find(op)?.pairs(args) ?? [])
+        return "\(op) {\(list.filter { $0.1 != .null }.map { "\"\($0.0)\": \(spaced($0.1))" }.joined(separator: ", "))}"
+    }
 
     /// How to go on while nothing is on the timeline: calls that only have to be filled in.
     /// - Parameter idle: also when some files of the project aren't on it.
@@ -85,7 +88,9 @@ enum Show {
             return "Not on the timeline yet: \(rest.prefix(8).map(\.label).joined(separator: ", "))\(rest.count > 8 ? "…" : ""). Next: \(call("add_clip", ["project": id, "media": .string(rest.prefix(12).map(\.id).joined(separator: ", "))]))."
         }
         if seen.isEmpty {
-            return "Next, with files: \(call("add_clip", ["project": id, "media": "/full/path/of/a/video.mp4"])). Without files: \(call("add_generator", ["project": id, "generator": "aurora", "duration": 5])) makes a moving background (gradient, starfield, synthHorizon, neonTunnel…), \(call("add_text", ["project": id, "text": "Hello", "duration": 3])) writes on it."
+            // In plain words: small models copy the path of an example instead of the one they were given, and take a list of calls for a plan of
+            // what is still to come, the project included.
+            return "Put something on its timeline now: add_clip for a file, add_generator for a background that needs no file (gradient, starfield, synthHorizon, neonTunnel…), add_title for words."
         }
         let song = p.media.first { $0.kind == .audio }
         var montage: [String: JSON] = ["project": id]

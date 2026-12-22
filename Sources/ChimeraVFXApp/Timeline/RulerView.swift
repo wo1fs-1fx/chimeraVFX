@@ -80,12 +80,11 @@ final class RulerView: NSView {
         let t = pane.sight, h = bounds.height
         // Beats are short lines, and longer where a bar begins.
         c.setFillColor(Theme.accent.withAlphaComponent(0.75).cgColor)
-        let beats = pane.scene.beats(per: t.perSecond)
-        for b in beats.all {
-            let x = Ink.snap(t.x(b)), tall: CGFloat = beats.strong.isEmpty ? 9 : beats.strong.contains(b) ? 12 : 7
-            if x > -2, x < bounds.width + 2 { c.fill(CGRect(x: x - 0.5, y: h - tall, width: 1, height: tall)) }
+        for b in pane.scene.beats(from: t.time(-2), to: t.time(Double(bounds.width) + 2), per: t.perSecond).list {
+            let tall: CGFloat = b.strong ? 12 : 7
+            c.fill(CGRect(x: Ink.snap(t.x(b.t)) - 0.5, y: h - tall, width: 1, height: tall))
         }
-        let flags = comp.markers.filter { $0.kind != .beat }.sorted { $0.t < $1.t }
+        let flags = pane.scene.flags
         for (i, m) in flags.enumerated() {
             let x = Ink.snap(t.x(m.t))
             guard x < bounds.width + 4 else { break }

@@ -197,16 +197,22 @@ final class LaneScene {
     private(set) var transitions: [TransitionWindow] = []
     /// Nothing lay in the composition the last time, apart from what was held over it.
     private var wasEmpty = false
-    /// The beats, and those that are known to begin a bar.
-    private(set) var beats: [Double] = [], bars: Set<Double> = []
-    /// The beats that lie at least so many points apart at a zoom, and which of them stand out: all beats and those that begin a bar, or only
-    /// these and every fourth of them, or only every fourth.
-    func beats(per: Double, apart: Double = 5) -> (all: [Double], strong: Set<Double>) {
-        func fit(_ x: [Double]) -> Bool { x.count < 2 || (x[x.count - 1] - x[0]) / Double(x.count - 1) * per >= apart }
-        func fourth(_ x: [Double]) -> [Double] { stride(from: 0, to: x.count, by: 4).map { x[$0] } }
-        if fit(beats) { return (beats, bars) }
-        let ones = bars.isEmpty ? fourth(beats) : beats.filter(bars.contains), few = fourth(ones)
-        return fit(ones) ? (ones, Set(few)) : (fit(few) ? few : [], [])
+    struct Beat { let t: Double, strong: Bool }
+    /// The beats in three densities, each in order: all of them, where those stand out that begin a bar; only these, where every fourth stands
+    /// out; and only every fourth.
+    private var beats: [[Beat]] = []
+    /// The other markers, in order.
+    private(set) var flags: [Marker] = []
+    /// The beats between two times, as many of them as lie at least so many points apart at a zoom, and how far apart these are.
+    func beats(from t0: Double, to t1: Double, per: Double, apart: Double = 5) -> (list: ArraySlice<Beat>, room: Double) {
+        for all in beats where !all.isEmpty {
+            let room = all.count < 2 ? Double.infinity : (all[all.count - 1].t - all[0].t) / Double(all.count - 1) * per
+            guard room >= apart else { continue }
+            var lo = 0, hi = all.count
+            while lo < hi { let m = (lo + hi) / 2; if all[m].t < t0 { lo = m + 1 } else { hi = m } }
+            return (all[lo...].prefix { $0.t <= t1 }, room)
+        }
+        return ([], 0)
     }
 
     /// The layout as it shows now, on its way to `goal`.
@@ -282,6 +288,12 @@ final class LaneScene {
         for (id, p) in from { if let b = blocks[id] { glides[id] = glide(b.clip, from: p) } }
     }
 
+    /// What a transition is called. Between two sounds all are the same.
+    func name(_ w: TransitionWindow) -> String {
+        let sides = [w.from, w.to].compactMap { $0.flatMap { blocks[$0]?.clip.kind } }
+        return sides.contains { $0 != .audio } ? EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type : "Crossfade"
+    }
+
     /// Seconds of a transition for which its clips have no source left: they slow down there.
     func missing(_ w: TransitionWindow) -> Double {
         guard let p = project, let a = blocks[w.from ?? ""]?.clip, let b = blocks[w.to ?? ""]?.clip else { return 0 }
@@ -305,7 +317,7 @@ final class LaneScene {
         let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
         // What was just put in, and is selected now, comes into view.
         let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) } : [], first = new.min { abs($0.lane) < abs($1.lane) }
-        let mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
+        let marked = c.markers != comp.markers, mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         // The clips that are new, gone, different or elsewhere, as long as nothing but clips is different: the end is where it was, too.
         var changed: [Block]? = next == nil && same && c.duration == comp.duration && LaneScene.bare(c) == LaneScene.bare(comp) ? [] : nil
@@ -350,8 +362,12 @@ final class LaneScene {
             (b.head, b.tail, b.serves) = now
             changed?.append(b)
         }
-        let marks = c.markers.filter { $0.kind == .beat }
-        (beats, bars) = (marks.map(\.t).sorted(), Set(marks.filter { $0.bar == true }.map(\.t)))
+        if marked {
+            let all = c.markers.sorted { $0.t < $1.t }, some = all.filter { $0.kind == .beat }, bars = Timeline.bars(some), ones = Set(bars)
+            let few = bars.enumerated().map { Beat(t: $0.element, strong: $0.offset % 4 == 0) }
+            beats = [some.map { Beat(t: $0.t, strong: ones.contains($0.t)) }, few, few.filter(\.strong).map { Beat(t: $0.t, strong: false) }]
+            flags = all.filter { $0.kind != .beat }
+        }
         // The first ones of all come into view as a whole.
         if next == nil {
             if m.timeline.length != c.duration { m.timeline.length = c.duration }

@@ -152,6 +152,50 @@ struct ClipEditTests {
         #expect(m.comp == was && m.done.last?.name == "Lock")
     }
 
+    /// The edge that was clicked last goes to the playhead, in both directions, and never past the other one.
+    @Test func edgeToThePlayhead() throws {
+        let m = try film(), was = m.comp
+        #expect(m.chosenEdge == nil)
+        m.select("b")
+        m.edge = ClipEdge("b", atStart: false)
+        m.player.seek(7)
+        m.trimEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.duration == 3 && m.comp.clip("c")!.start == 7 && m.player.time == 7)
+        // Again: it is there already.
+        m.trimEdgeToPlayhead()
+        #expect(m.done.count == 1)
+        m.player.seek(8.5)
+        m.trimEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.duration == 4.5 && m.comp.clip("c")!.start == 8.5)
+        m.undo(); m.undo()
+        #expect(m.comp == was)
+        // Its start: what is before the playhead goes, and that stays on its picture.
+        m.edge = ClipEdge("b", atStart: true)
+        m.player.seek(5)
+        m.trimEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.start == 4 && m.comp.clip("b")!.duration == 3 && m.player.time == 4)
+        m.undo()
+        // A cut is rolled, to the skimmer while there is one.
+        m.edge = ClipEdge("c", atStart: true, rolls: true)
+        m.timeline.skim = 7
+        m.trimEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.end == 7 && m.comp.clip("c")!.start == 7 && m.comp.duration == was.duration)
+        m.undo()
+        m.timeline.skim = nil
+        // Only as far as its file goes, and that is said.
+        m.edit("Shorter File") { $0.media[0].duration = 25 }
+        m.edge = ClipEdge("b", atStart: false)
+        m.player.seek(10)
+        m.trimEdgeToPlayhead()
+        #expect(m.comp.clip("b")!.end == 9 && m.toast?.text == "There are no more frames on that side.")
+        m.undo(); m.undo()
+        // From somewhere else on the timeline it would leave a single frame of the clip.
+        m.edge = ClipEdge("b", atStart: false)
+        m.player.seek(1)
+        m.trimEdgeToPlayhead()
+        #expect(m.comp == was && m.toast?.text == "The playhead is before the start of this clip.")
+    }
+
     /// Slipped by keys, a picture goes without its sound when that is locked.
     @Test func lockedSoundIsNotSlipped() throws {
         let m = try film { p in for i in p.mainComp.clips.indices where p.mainComp.clips[i].id == "s" { p.mainComp.clips[i].locked = true } }
@@ -278,8 +322,24 @@ struct ClipEditTests {
         #expect(starts(m) == ["b": 0, "s": 0, "c": 4, "t": 5])
         check(m, pairs: 1)
         m.edit("Remove") { Timeline.remove(["b", "s"], comp: "main", in: &$0) }
+        // Not while the lane is locked.
+        m.editComp("Lock Lane") { $0.lanes[0] = Lane(locked: true) }
+        m.closeGap(0, at: 1); m.closeGaps([0])
+        #expect(starts(m)["c"] == 4)
+        m.undo()
         m.closeGaps([0])
         #expect(starts(m)["c"] == 0 && !m.hasGaps(0))
+    }
+
+    /// Locked clips keep the links they have.
+    @Test func linkingLeavesLockedClips() throws {
+        let m = try film(magnetic: false) { $0.mainComp.clips[0].locked = true }
+        m.select(["a", "c", "t"])
+        m.setLinked(true)
+        #expect(m.comp.clip("a")?.link == nil && m.comp.clip("c")?.link != nil && m.comp.clip("c")?.link == m.comp.clip("t")?.link)
+        m.select("a")
+        m.setLinked(true)
+        #expect(m.done.count == 1 && m.toast != nil)
     }
 
     /// What follows a clip that is nested, or shows through it, can't do so any longer; neither can those in there.

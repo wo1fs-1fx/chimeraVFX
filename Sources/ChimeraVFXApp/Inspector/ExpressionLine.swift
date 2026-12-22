@@ -57,7 +57,7 @@ struct ExpressionLine: View {
     }
     private func fits(_ code: String, _ result: String) -> Bool {
         func width(_ s: String, _ f: NSFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
-        return width(code, TextBox.mono) + width(result, Theme.digits(10.5, .medium)) < columns.full - 40
+        return code.utf8.count < 200 && width(code, TextBox.mono) + width(result, Theme.digits(10.5, .medium)) < columns.full - 40
     }
 }
 

@@ -13,16 +13,20 @@ extension LanesView {
 
     /// What a click on a clip selects.
     func pick(_ id: ID, _ f: NSEvent.ModifierFlags) {
-        let all = family(id, f)
+        let all = family(id, f), was = model.selection
         if f.adds {
-            let on = model.selection.contains(id)
-            model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.edge != nil || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
+            let on = was.contains(id), now = on ? was.subtracting(all) : was.union(all)
+            select(now, lead: on ? model.leader(now) : id)
+        } else if pane.selected != .init(clips: all, lead: id) { select(all, lead: id) }
     }
+    private func select(_ clips: Set<ID>, lead: ID?) { pane.choose(.init(clips: clips, lead: lead)) { model.select(clips, lead: lead) } }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
-        if f.adds { if model.keys.contains(k) { model.keys.remove(k) } else { model.keys.insert(k) } } else { model.keys = [k] }
-        model.selectOwners()
+        let keys = f.adds ? model.keys.symmetricDifference([k]) : [k], own = model.owners(of: keys)
+        pane.choose(.init(clips: own.clips, lead: own.lead, keys: keys)) {
+            model.keys = keys
+            model.selectOwners()
+        }
     }
 
     // MARK: Pressing
@@ -55,7 +59,7 @@ extension LanesView {
         case .clip(let id):
             let on = model.selection.contains(id)
             // Dragging one of several selected clips takes them all; only letting go without a drag selects just this one.
-            if !on { pick(id, p.flags) } else if model.lead != id, !p.adds { model.select(model.selection, lead: id) }
+            if !on { pick(id, p.flags) } else if model.lead != id, !p.adds { select(model.selection, lead: id) }
             guard let b = scene.blocks[id] else { return nil }
             if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
             // In a drag Command only keeps things from sticking: a clip that wasn't selected goes by itself then.
@@ -72,7 +76,7 @@ extension LanesView {
             if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp) { return isLocked(n) ? LockedHold(pane, p, n) : RollHold(pane, p, start ? n : k, start ? k : n) }
             return TrimHold(pane, p, id, atStart: start)
         case .transition(let t), .transitionEnd(let t, _):
-            model.select(transition: t)
+            pane.choose(.init(transition: t)) { model.select(transition: t) }
             if case .transitionEnd(_, let start) = s { return TransitionHold(pane, p, t, atStart: start) }
             // By its middle the cut under it moves.
             return cut(under: t).map { RollHold(pane, p, $0, $1, under: t) }
@@ -267,8 +271,8 @@ extension LanesView {
         case .fade(_, let start): return start ? "Drag to fade the sound in" : "Drag to fade the sound out"
         case .transition(let t), .transitionEnd(let t, _):
             guard let w = window(t) else { return "" }
-            let name = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type, short = scene.missing(w) > 1e-3
-            return "\(name), \(c.clock(w.end - w.start)). Drag an end to change its length\(cut(under: t) == nil ? "" : ", the middle to move the cut")" + (short ? "\nThe clips have no spare frames beyond this cut, so they slow down in it. Trim them a little to keep them going" : "")
+            let short = scene.missing(w) > 1e-3
+            return "\(scene.name(w)), \(c.clock(w.end - w.start)). Drag an end to change its length\(cut(under: t) == nil ? "" : ", the middle to move the cut")" + (short ? "\nThe clips have no spare frames beyond this cut, so they slow down in it. Trim them a little to keep them going" : "")
         case .key(let r):
             guard let k = scene.blocks[r.prop.clip]?.clip, let s = k.spec(r.prop), let q = k.stored(r.prop), let i = q.keyIndex(at: r.t) else { return "" }
             return "\(k.title(r.prop)) \(s.describe(q.keys[i].v)) at \(c.clock(k.start + r.t))"

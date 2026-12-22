@@ -155,6 +155,9 @@ public final class MCPServer: @unchecked Sendable {
         // Who names no project goes on with the one of the last call, whatever is open in the app.
         let op = (command["op"]?.text).flatMap(Op.find), forgot = op.map { ($0.use != .none || $0.name == "batch") && !command.keys.contains { ["project", "projectid", "projectname"].contains(Easing.key($0)) } } ?? false
         if forgot, let p = echo.project { command["project"] = .string(p) }
+        if let op { command = echo.patient(op, command) }
+        // (Not in a batch: that is one step, and has its own order.)
+        let undone = op.map { echo.forgotUndo($0, command) } ?? false && takeBack("Trim", command["project"] ?? .str(echo.project), who)
         let told = Late<(at: Date, k: Double)>()
         told.value = (.distantPast, -1)
         var r = run(.object(command), who) { [self] k, text in
@@ -168,9 +171,18 @@ public final class MCPServer: @unchecked Sendable {
         }
         if let op {
             r = echo.hear(op, command, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
+            if undone { r.warnings.insert("The trim before was taken back first: it had kept only this part.", at: 0) }
             if forgot, !echo.told, r.ok, op.use == .changes, let p = command["project"]?.text { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
         }
         return MCPServer.content(r)
+    }
+
+    /// Undoes the last change if it is this one. Another agent may have done something since, which stays.
+    private func takeBack(_ what: String, _ project: JSON, _ who: String) -> Bool {
+        func send(_ op: JSON) -> CommandResult { run(["op": op, "project": project], who) { _, _ in } }
+        let r = send("undo")
+        if r.ok, !r.message.hasPrefix("Undid: \(what)") { _ = send("redo"); return false }
+        return r.ok
     }
 
     /// What the model gets to read: the message with its notes, and the picture.
