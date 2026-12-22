@@ -89,7 +89,10 @@ final class SoundPlan: @unchecked Sendable {
     func sounds(like o: SoundPlan) -> Bool {
         if self === o { return true }
         guard !hasExpressions, !o.hasExpressions, comp.id == o.comp.id, comp.fixedDuration == o.comp.fixedDuration, project.id == o.project.id, voices == o.voices, inner.count == o.inner.count else { return false }
-        for v in voices where project.item(v.clip.media)?.path != o.project.item(v.clip.media)?.path { return false }
+        for v in voices {
+            let a = project.item(v.clip.media), b = o.project.item(v.clip.media)
+            if a?.path != b?.path || a?.bytes != b?.bytes { return false }
+        }
         for (id, p) in inner { guard let q = o.inner[id], p.sounds(like: q) else { return false } }
         return true
     }

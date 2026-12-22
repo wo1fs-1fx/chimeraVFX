@@ -33,6 +33,7 @@ private struct ToastCard: View {
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
+                if toast.busy { ProgressView().controlSize(.small).scaleEffect(0.8).frame(width: 14, height: 14) }
                 if toast.bad { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.warn.ui) }
                 Text(toast.text.typeset).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).lineLimit(3).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
             }

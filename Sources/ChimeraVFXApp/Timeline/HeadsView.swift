@@ -123,6 +123,8 @@ final class HeadsView: NSView {
         case .number(let d):
             if s.kind == .toggle { return Texts(parts: [d != 0 ? "On" : "Off"]) }
             return Texts(parts: [n(d) + (s.unit == .percent || s.unit == .degrees ? s.unit.rawValue : "")])
+        // A scale that is the same both ways is one number.
+        case .point(let p) where s.isLinked && abs(p.x - p.y) < 1e-6: return Texts(parts: [n(p.x) + (s.unit == .percent ? "%" : "")])
         // Two of them have little room: whole pixels will do.
         case .point(let p): return Texts(parts: [p.x, p.y].map { s.unit == .px ? Calc.text($0, digits: 0) : n($0) })
         case .color(let c): return Texts(swatch: c.ns)
@@ -214,8 +216,11 @@ final class HeadsView: NSView {
         for i in b.rows.indices {
             let r = rowRect(b, i)
             guard r.maxY > 0, r.minY < bounds.height, let q = reading(b, i) else { continue }
-            let near = over?.row.map { $0.lane == b.lane && $0.index == i } ?? false
-            if near {
+            let near = over?.row.map { $0.lane == b.lane && $0.index == i } ?? false, chosen = picked.contains(q.ref)
+            if chosen {
+                c.setFillColor(Theme.accentDeep.withAlphaComponent(near ? 0.5 : 0.38).cgColor)
+                c.fill(r)
+            } else if near {
                 c.setFillColor(Theme.hover.withAlphaComponent(0.35).cgColor)
                 c.fill(r)
             } else if i > 0 {
@@ -272,7 +277,8 @@ final class HeadsView: NSView {
             if p.x > m - 20 { return .previous(b.lane, i) }
             if let t = reading(b, i)?.texts {
                 let rects = valueRects(t, rowRect(b, i))
-                if let n = rects.firstIndex(where: { $0.insetBy(dx: -4, dy: 0).contains(p) }) { return .value(b.lane, i, n) }
+                // (A short number is as easy to hit as a long one.)
+                if let n = rects.indices.first(where: { p.x <= rects[$0].maxX + 4 && p.x >= rects[$0].minX - 4 - ($0 == 0 ? max(0, 20 - rects[$0].width) : 0) }) { return .value(b.lane, i, n) }
                 if t.swatch != nil, p.x > HeadsView.valueEnd - 22 { return .value(b.lane, i, 0) }
             }
             return .name(b.lane, i)
@@ -288,7 +294,7 @@ final class HeadsView: NSView {
         case .eye(let l): return scene.comp.lane(l).hidden ? "Show this lane" : "Hide this lane"
         case .speaker(let l): return scene.comp.lane(l).muted ? "Unmute this lane" : "Mute this lane"
         case .lock(let l): return scene.comp.lane(l).locked ? "Unlock this lane" : "Lock this lane"
-        case .name(let l, let i): return ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to see its curve" } }
+        case .name(let l, let i): return ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to select its keyframes, double-click to see its curve" } }
         case .value: return "Drag to change it, click to type"
         case .previous: return "Previous keyframe"
         case .diamond(let l, let i): return ref(l, i).map { model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe" }
@@ -332,7 +338,7 @@ final class HeadsView: NSView {
         case .eye: return .init(name: "Hidden", value: lane.hidden)
         case .speaker: return .init(name: "Muted", value: lane.muted)
         case .lock: return .init(name: "Locked", value: lane.locked)
-        case .name: return .init(name: row?.title ?? "", selected: row.map { pane.sight.curves.contains($0.ref) } ?? false)
+        case .name: return .init(name: row?.title ?? "", selected: row.map { picked.contains($0.ref) } ?? false)
         case .value(_, _, let n):
             let parts = row?.texts.parts ?? []
             return .init(name: parts.count > 1 ? (n == 0 ? "X" : "Y") : "Value", value: parts.indices.contains(n) ? parts[n] : row?.texts.swatch.map { "\(RGBA($0).hex)" })
@@ -375,7 +381,7 @@ final class HeadsView: NSView {
         case .eye(let l): change(l, scene.comp.lane(l).hidden ? "Show Lane" : "Hide Lane") { $0.hidden.toggle() }
         case .speaker(let l): change(l, scene.comp.lane(l).muted ? "Unmute Lane" : "Mute Lane") { $0.muted.toggle() }
         case .lock(let l): change(l, scene.comp.lane(l).locked ? "Unlock Lane" : "Lock Lane") { $0.locked.toggle() }
-        case .name: if let r { showCurve(r, adding: adding) }
+        case .name: if let r { pick(r, adding: adding) }
         case .value(let l, let i, let n): if let r { type(r, l, i, n) }
         case .previous: if let r { model.jumpKey(r, -1) }
         case .diamond: if let r { model.toggleKey(r) }
@@ -392,7 +398,7 @@ final class HeadsView: NSView {
         down = d
         let q = s.slider ?? s.range ?? 0...100, length = q.upperBound - q.lowerBound
         let step = (length < 2000 ? length / 400 : 1) * (e.modifierFlags.contains(.shift) ? 10 : (e.modifierFlags.contains(.option) ? 0.1 : 1))
-        model.set(r, adding(Double(p.x - d.at.x) * step, to: d.value, n, s), gesture: "row value")
+        change(r, by: Double(p.x - d.at.x) * step, from: d.value, n, s, gesture: "row value")
         pane.sync()
     }
 
@@ -401,6 +407,7 @@ final class HeadsView: NSView {
         down = nil
         if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
+        case .name where e.clickCount == 2: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift)) }
         case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: !e.modifierFlags.isDisjoint(with: [.shift, .command])) }
         default: break
         }
@@ -411,11 +418,36 @@ final class HeadsView: NSView {
     private func adding(_ d: Double, to v: Value, _ n: Int, _ s: ParamSpec) -> Value {
         func tidy(_ x: Double) -> Double { s.integer ? x.rounded() : (x * 100).rounded() / 100 }
         guard case .point(let p) = v else { return .number(tidy(v.number + d)) }
+        if s.isLinked, abs(p.x - p.y) < 1e-6 { let v = tidy(p.x + d); return .point(Vec2(v, v)) }
         if s.isLinked, abs(p.x) > 1e-6, abs(p.y) > 1e-6 {
             let k = ((n == 0 ? p.x : p.y) + d) / (n == 0 ? p.x : p.y)
             return .point(Vec2(tidy(p.x * k), tidy(p.y * k)))
         }
         return .point(n == 0 ? Vec2(tidy(p.x + d), p.y) : Vec2(p.x, tidy(p.y + d)))
+    }
+
+    /// Changes a value from what it was; the other selected clips change by as much.
+    private func change(_ r: PropRef, by d: Double, from was: Value, _ n: Int, _ s: ParamSpec, gesture: String? = nil) {
+        let now = model.value(r), new = adding(d, to: was, n, s)
+        func part(_ v: Value) -> Double { v.components.map { $0[min(n, $0.count - 1)] } ?? 0 }
+        let step = part(new) - part(now)
+        Held.by({ $0 + step }) { model.set(r, new, part: s.kind == .point && !s.isLinked ? n : nil, gesture: gesture) }
+    }
+
+    /// Selects a property by its name: all its keyframes, to ease, copy or delete them. With Shift next to others. The curve editor shows it too.
+    private func pick(_ r: PropRef, adding: Bool) {
+        guard let k = scene.blocks[r.clip]?.clip else { return }
+        let mine = Set(k.prop(r).keys.map { KeyRef(r, $0.t) }), t = model.timeline
+        if mine.isEmpty { if !model.selection.contains(r.clip) { model.select([r.clip]) } } else if !adding { model.keys = mine } else if mine.isSubset(of: model.keys) { model.keys.subtract(mine) } else { model.keys.formUnion(mine) }
+        model.selectOwners()
+        if model.panels.showCurves, !t.curves.isEmpty, !t.curves.contains(r) { t.curves = adding ? t.curves.union([r]) : [r] }
+    }
+
+    /// Rows of which all keyframes are selected.
+    private var picked: Set<PropRef> = []
+    func keysChanged() {
+        let new = Set(model.keyGroups.filter { g in g.indexes.count == scene.blocks[g.prop.clip]?.clip.stored(g.prop)?.keys.count }.map(\.prop))
+        if new != picked { picked = new; needsDisplay = true }
     }
 
     /// Shows a property's curve; with Shift next to those that are there.
@@ -436,7 +468,7 @@ final class HeadsView: NSView {
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
             guard let x = Calc.value(text, now: now), x != now else { return }
-            self.model.set(r, self.adding(x - now, to: v, n, s))
+            if Calc.isChange(text) { self.change(r, by: x - now, from: v, n, s) } else { self.model.set(r, self.adding(x - now, to: v, n, s), part: s.kind == .point && !s.isLinked ? n : nil) }
         }
     }
 

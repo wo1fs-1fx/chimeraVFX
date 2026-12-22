@@ -60,6 +60,12 @@ enum Read {
         return "“\(s.count > 60 ? String(s.prefix(57)) + "…" : s)”"
     }
 
+    /// A list, also one that is written as text: "2, 4.5, end of c3".
+    static func several(_ j: JSON) -> [JSON] {
+        let u = Call.unpacked(j)
+        return u.array ?? u.text?.split(whereSeparator: { ",;".contains($0) }).map { .string($0.trimmingCharacters(in: .whitespaces)) } ?? [u]
+    }
+
     /// "a, b or c"
     static func list(_ items: [String], _ last: String = "and") -> String {
         guard items.count > 1 else { return items.first ?? "" }
@@ -73,7 +79,8 @@ enum Read {
         for n in notes {
             let all = NSRange(n.startIndex..., in: n)
             guard let r = one.firstMatch(in: n, range: all).flatMap({ Range($0.range, in: n) }) else { groups.append((n, [])); continue }
-            let name = String(n[r]), form = n.replacingOccurrences(of: name, with: "\u{1}")
+            // Also in the commands further on, where it is only the id.
+            let name = String(n[r]), form = n.replacingOccurrences(of: name, with: "\u{1}").replacingOccurrences(of: "\\b\(name.prefix { $0 != " " })\\b", with: "\u{1}", options: .regularExpression)
             if let i = groups.firstIndex(where: { $0.form == form }) { groups[i].names.append(name) } else { groups.append((form, [name])) }
         }
         return groups.map { g in
@@ -84,9 +91,11 @@ enum Read {
             if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
             for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
             s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another")
-            // Named once; an example command further on takes the first of them.
+            // Named once; a command further on takes all of them, or the first where it works on one clip.
             if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
-            return s.replacingOccurrences(of: "\u{1}", with: g.names[0].prefix { $0 != " " }.description)
+            let ids = g.names.map { String($0.prefix { $0 != " " }) }
+            for op in ["set", "fit_media"] { s = s.replacingOccurrences(of: "\(op) {\"clip\": \"\u{1}\"", with: "\(op) {\"clip\": \"\(ids.joined(separator: ", "))\"") }
+            return s.replacingOccurrences(of: "\u{1}", with: ids[0])
         }
     }
 
@@ -213,7 +222,13 @@ enum Read {
     /// Percent from 50, "50%", "0.5x", "-6 dB" or 0.5. Without a unit, numbers up to `most` are fractions.
     static func percent(_ n: (value: Double, unit: String), _ name: String, fractions most: Double, note: (String) -> Void) -> Double {
         if n.unit == "x" { return n.value * 100 }
-        if n.unit == "db" { return (pow(10, n.value / 20) * 1000).rounded() / 10 }
+        // Nothing is less than silent: a volume below 0 is meant in decibels.
+        let quiet = n.unit.isEmpty && n.value < 0 && Easing.key(name) == "volume"
+        if n.unit == "db" || quiet {
+            let v = (pow(10, n.value / 20) * 1000).rounded() / 10
+            if quiet { note("“\(name)” is in percent: \(n.value.short) was read as \(n.value.short) dB, which is \(v.short)%.") }
+            return v
+        }
         guard n.unit.isEmpty, n.value != 0, abs(n.value) <= most else { return n.value }
         note("“\(name)” is in percent: \(n.value.short) was read as \((n.value * 100).short)%. For \(n.value.short)% write \"\(n.value.short)%\".")
         return n.value * 100

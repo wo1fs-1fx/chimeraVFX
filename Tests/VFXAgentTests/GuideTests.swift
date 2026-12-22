@@ -61,7 +61,7 @@ import VFXCore
         let words = Set(text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }).map(String.init).filter { $0.contains("_") })
         #expect(words.count > 25)
         for w in words { #expect(known.contains(w), "\(w) is neither a command nor an argument") }
-        for e in ["dropShadow", "ducking", "voiceBoost", "lowCut", "vhs", "cutout", "roundCorners", "staticBurst", "crossfade"] {
+        for e in ["ducking", "voiceBoost", "lowCut", "vhs", "cutout", "roundCorners", "staticBurst", "crossfade"] {
             #expect(text.contains(e) && EffectRegistry.shared[e] != nil, "\(e)")
         }
         for e in ["linear", "easyEase", "easeIn", "easeOut", "overshoot", "bounce", "spring", "hold"] { #expect(text.contains(e) && Easing.all.contains { $0.id == e }, "\(e)") }

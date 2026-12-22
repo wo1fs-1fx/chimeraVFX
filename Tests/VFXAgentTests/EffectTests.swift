@@ -156,14 +156,30 @@ import VFXRender
 
     @Test func shortcutsPutEffectsOn() throws {
         let b = try Bench.colors()
-        b.ok(["op": "set", "clip": "c6", "set": ["shadow": true, "blur": 12]])
-        #expect(try b.clip("c6").effects.map(\.type).sorted() == ["dropShadow", "gaussianBlur"])
-        b.ok(["op": "set", "clip": "c6", "set": ["blur": 30]])
-        #expect(try b.clip("c6").effects.first { $0.type == "gaussianBlur" }?.params["radius"]?.value == .number(30))
-        b.ok(["op": "set", "clip": "c6", "set": ["shadow": false]])
-        #expect(try b.clip("c6").effects.map(\.type) == ["gaussianBlur"])
+        b.ok(["op": "set", "clip": "c2", "set": ["shadow": true, "blur": 12]])
+        #expect(try b.clip("c2").effects.map(\.type).sorted() == ["dropShadow", "gaussianBlur"])
+        b.ok(["op": "set", "clip": "c2", "set": ["blur": 30]])
+        #expect(try b.clip("c2").effects.first { $0.type == "gaussianBlur" }?.params["radius"]?.value == .number(30))
+        b.ok(["op": "set", "clip": "c2", "set": ["shadow": false]])
+        #expect(try b.clip("c2").effects.map(\.type) == ["gaussianBlur"])
         b.ok(["op": "set", "clip": "c1", "set": ["saturation": -40, "contrast": 20]])
         #expect(try b.clip("c1").effects.map(\.type) == ["colorAdjust"])
+    }
+
+    /// Texts have a soft shadow of their own. One with a color or a place is the effect.
+    @Test func shadowsOfTexts() throws {
+        let b = try Bench.colors()
+        func dark() throws -> Double { try b.clip("c6").prop("shadow").value.number }
+        for (say, is_) in [(true, 50), (80, 80), ("off", 0), (1, 50), ("30%", 30), (false, 0)] as [(JSON, Double)] {
+            b.ok(["op": "set", "clip": "c6", "set": ["shadow": say]])
+            #expect(try dark() == is_ && b.clip("c6").effects.isEmpty)
+        }
+        b.ok(["op": "set", "clip": "c6", "set": ["textShadow": 40]])
+        #expect(try dark() == 40)
+        b.ok(["op": "set", "clip": "c6", "set": ["shadow": ["color": "red", "distance": 12]]])
+        #expect(try b.clip("c6").effects.map(\.type) == ["dropShadow"] && dark() == 40)
+        b.ok(["op": "set", "clip": "c6", "set": ["shadow": false]])
+        #expect(try b.clip("c6").effects.isEmpty)
     }
 
     // MARK: Looks

@@ -74,6 +74,7 @@ public enum ClipProps {
         ParamSpec(id: "strokeWidth", name: "Outline", kind: .number, def: 0, range: 0...200, slider: 0...30, unit: .px, help: "Outline thickness", group: "Text"),
         ParamSpec(id: "strokeColor", name: "Outline Color", kind: .color, def: "#000000", group: "Text"),
         ParamSpec(id: "strokeOnly", name: "Hollow", kind: .toggle, def: false, help: "Draws only the outline, in the letters' color", group: "Text"),
+        ParamSpec(id: "shadow", name: "Shadow", kind: .number, def: 0, range: 0...100, unit: .percent, help: "A soft shadow that keeps the letters readable on any picture. The effect Drop Shadow has more to set", group: "Text"),
         ParamSpec(id: "boxColor", name: "Box Color", kind: .color, def: "#00000000", help: "A box behind the text; clear for none", group: "Box"),
         ParamSpec(id: "boxPadding", name: "Box Padding", kind: .number, def: 24, range: 0...1000, slider: 0...120, unit: .px, group: "Box"),
         ParamSpec(id: "boxRound", name: "Box Corners", kind: .number, def: 12, range: 0...1000, slider: 0...120, unit: .px, group: "Box"),
@@ -121,6 +122,13 @@ public enum ClipProps {
         ParamSpec(id: "gap", name: "Gap", kind: .number, def: 12, range: 0...2000, slider: 0...100, unit: .px, group: "Trim Outline"),
         ParamSpec(id: "roundCaps", name: "Round Ends", kind: .toggle, def: true, group: "Trim Outline"),
     ]
+
+    /// What stands between two words on top of the font's own space, in percent of the size. Letters that are set closer leave the words
+    /// apart. And the font that comes with the app has very little room there, the less the heavier it is: "TOOK ME" would read as one word.
+    public static func wordSpace(ours: Bool, weight: Double, width: Double, tracking: Double) -> Double {
+        let heavy = ((weight - 400) / 500).clamped(0, 1), narrow = ((125 - width) / 25).clamped(0, 1)
+        return max(0, tracking) + (ours ? (1.5 + 7.2 * pow(heavy, 1.7)) * (0.25 + 0.75 * narrow) : 0)
+    }
 
     /// What a new shape is made with, so it looks right at once. `unit` is the frame's scale (`Comp.unit`).
     public static func newShape(_ id: String, unit u: Double) -> [String: Prop] {

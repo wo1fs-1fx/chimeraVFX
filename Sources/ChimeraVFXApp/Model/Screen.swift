@@ -42,8 +42,8 @@ final class Screen: @unchecked Sendable {
 
     let layer = CAMetalLayer()
     let engine: RenderEngine
-    /// Called on the main thread after a still frame: what couldn't be drawn, by clip or effect.
-    var onProblems: (@MainActor @Sendable ([ID: String]) -> Void)?
+    /// Called on the main thread after a still frame: what couldn't be drawn, and what effects looked for and didn't find, by clip or effect.
+    var onReport: (@MainActor @Sendable (_ problems: [ID: String], _ notes: [ID: String]) -> Void)?
     /// Called for each refresh of the display while playing, on the display's thread.
     var onTick: (@Sendable (Double) -> Void)?
     /// Called on the main thread when playback reaches the end.
@@ -158,7 +158,7 @@ final class Screen: @unchecked Sendable {
             let slot = slots.first { $0 !== shown }!
             slot.ready = false
             lock.unlock()
-            let problems = draw(s, into: slot)
+            let report = draw(s, into: slot)
             lock.lock()
             slot.ready = true
             slot.revision = s.revision
@@ -172,12 +172,12 @@ final class Screen: @unchecked Sendable {
                 let took = CACurrentMediaTime() - s.asked
                 lock.lock(); stills.shown += 1; stills.seconds += took; stills.worst = max(stills.worst, took); lock.unlock()
             }
-            if let f = onProblems { DispatchQueue.main.async { MainActor.assumeIsolated { f(problems) } } }
+            if let f = onReport { DispatchQueue.main.async { MainActor.assumeIsolated { f(report.problems, report.notes) } } }
         }
     }
 
-    private func draw(_ s: Shot, into slot: Slot) -> [ID: String] {
-        guard let c = s.project.comp(s.comp) else { return [:] }
+    private func draw(_ s: Shot, into slot: Slot) -> (problems: [ID: String], notes: [ID: String]) {
+        guard let c = s.project.comp(s.comp) else { return ([:], [:]) }
         let w = max(1, Int((Double(c.width) * s.scale).rounded())), h = max(1, Int((Double(c.height) * s.scale).rounded()))
         if slot.texture?.width != w || slot.texture?.height != h {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
@@ -187,7 +187,10 @@ final class Screen: @unchecked Sendable {
         }
         slot.time = s.time
         slot.failed = false
-        do { return try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture, transparent: checker).problems } catch { slot.failed = true; return [s.comp: "\(error)"] }
+        do {
+            let out = try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture, transparent: checker)
+            return (out.problems, out.notes)
+        } catch { slot.failed = true; return ([s.comp: "\(error)"], [:]) }
     }
 
     private func present(_ slot: Slot?) {

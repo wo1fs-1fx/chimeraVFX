@@ -273,6 +273,23 @@ import Testing
         #expect(p.comps[0].clip("m").map { [$0.start, $0.end] } == [3, 8])
     }
 
+    /// A main clip that gives another one its shape stays where it is when things are pushed on that one's lane, and what it shapes stays with
+    /// it: the magnetic lane has no holes.
+    @Test func aMatteOnTheMainLaneStaysThere() {
+        func layers() -> Project {
+            var p = project()
+            p.comps[0].clips[3].matte = Matte(clip: "c2")
+            p.comps[0].clips.append(Clip(id: "z", kind: .solid, lane: 1, start: 9, duration: 1))
+            return p
+        }
+        var p = layers()
+        Timeline.place(Clip(id: "n", kind: .solid, lane: 1, start: 4, duration: 3), .insert, in: &p.comps[0])
+        #expect(starts(p) == ["c1": 0, "c2": 4, "c3": 8, "t1": 5, "n": 4, "z": 12] && Invariants.faults(p) == [])
+        p = layers()
+        Timeline.close(2...5, lane: 1, in: &p.comps[0])
+        #expect(starts(p) == ["c1": 0, "c2": 4, "c3": 8, "t1": 5, "z": 6] && Invariants.faults(p) == [])
+    }
+
     /// A held picture goes in between, and on both sides of it picture and sound go on as they were.
     @Test func aStillGoesInBetween() throws {
         for (fps, reversed) in [(30, false), (29.97, false), (29.97, true)] {

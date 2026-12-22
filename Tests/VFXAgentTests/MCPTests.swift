@@ -46,7 +46,7 @@ import VFXCore
 
     @Test func toolsAreWellFormed() throws {
         let b = try Bench.colors()
-        for (choice, n) in [(MCPServer.Choice.basic, 14...18), (.full, 30...42), (.all, 60...100), (.these(["add_text", "set"]), 2...2)] {
+        for (choice, n) in [(MCPServer.Choice.basic, 24...32), (.full, 38...46), (.all, 60...100), (.these(["add_text", "set"]), 2...2)] {
             let tools = Talk(b, tools: choice).ask("tools/list")["result"]?["tools"]?.array ?? []
             #expect(n.contains(tools.count), "\(tools.count)")
             #expect(Set(tools.compactMap { $0["name"]?.text }).count == tools.count)

@@ -2,7 +2,7 @@ import VFXCore
 
 enum GlitchEffects {
     static let all: [EffectDef] = [
-        rgbSplit, digitalGlitch, sliceShift, pixelSort, datamosh, badCompression, signalLoss, scanJitter, hologram, bitCrush, corruptFile, interference, terminalFeed,
+        digitalGlitch, rgbSplit, datamosh, pixelSort, badCompression, signalLoss, bitCrush, corruptFile, hologram, sliceShift, scanJitter, interference, terminalFeed,
     ]
 
     /// What most of these effects share.
@@ -26,7 +26,7 @@ enum GlitchEffects {
         about: "Pulls the red, green and blue parts of the picture apart, so edges get colored fringes. Use it for hits, tension and a cheap-lens or 3D-glasses look.",
         tags: ["chromatic aberration", "color fringe", "3d glasses", "anaglyph", "channel shift", "lens", "aberration", "chroma shift", "rgb shift", "color split", "separation"],
         params: [
-            .px("amount", "Amount", 16, 0...400, "How far the colors are pulled apart", slider: 0...100),
+            .px("amount", "Amount", 20, 0...400, "How far the colors are pulled apart", slider: 0...100),
             .choice("mode", "Direction", "straight", [("straight", "Straight"), ("center", "From the Center")], "All one way, or growing outward like a cheap lens"),
             .angle("angle", "Angle", 0, "0 pulls sideways, 90 up and down").when("mode", "straight"),
             .spot("center", "Center", 50, 50, "Stays sharp; the colors spread away from it").when("mode", "center"),
@@ -69,10 +69,10 @@ enum GlitchEffects {
         about: "Bursts of broken data: blocks and bars jump aside, colors come apart, pieces freeze into streaks. Works on titles as well as pictures.",
         tags: ["glitch", "error", "corrupted", "broken", "cyberpunk", "hack", "distortion", "datamosh", "hacked", "virus", "text glitch", "video glitch", "malfunction", "glitch effect"],
         params: [
-            .percent("amount", "Amount", 60, 0...100, "How much breaks in a burst, and how far it jumps"),
-            .percent("often", "How Often", 55, 0...100, "How much of the time it glitches; 100 never stops"),
-            .px("size", "Block Size", 48, 4...400, "Height of a typical block", slider: 12...160),
-            .percent("colors", "Color Shift", 60, 0...100, "Color fringes and pieces in wrong colors"),
+            .percent("amount", "Amount", 80, 0...100, "How much breaks in a burst, and how far it jumps"),
+            .percent("often", "How Often", 60, 0...100, "How much of the time it glitches; 100 never stops"),
+            .px("size", "Block Size", 72, 4...400, "Height of a typical block", slider: 12...160),
+            .percent("colors", "Color Shift", 75, 0...100, "Color fringes and pieces in wrong colors"),
             .percent("damage", "Damage", 35, 0...100, "Pieces that turn into streaks, big pixels and noise"),
             .number("speed", "Speed", 12, 1...60, .times, "New patterns per second", slider: 2...30),
             .seed(),
@@ -84,7 +84,7 @@ enum GlitchEffects {
             EffectPreset("Big Blocks", ["amount": 75, "often": 65, "size": 150, "damage": 30, "speed": 7]),
         ],
         animated: true,
-        margin: { ($0["size"] * 0.045 + 0.8) * $0["amount"] + 20 },
+        margin: { ($0["size"] * 0.045 + 0.8) * $0["amount"] + 20 }, poster: 1.13,
         shader: tools + """
         float4 effect(FX fx, P p) {
           float s = salt(fx, p.seed), k = floor(fx.time * p.speed), size = max(p.size, 2.0);
@@ -131,7 +131,7 @@ enum GlitchEffects {
         about: "Cuts the picture into strips and pushes them aside. Clean and graphic; keyframe the shift from high to 0 to assemble a picture or title.",
         tags: ["strips", "cut", "shred", "bars", "displace", "offset", "blinds", "slices", "cut up", "split"],
         params: [
-            .px("shift", "Shift", 90, 0...2000, "How far the strips move", slider: 0...600),
+            .px("shift", "Shift", 140, 0...2000, "How far the strips move", slider: 0...600),
             .px("size", "Strip Size", 54, 2...1000, "Thickness of a strip", slider: 6...300),
             .angle("angle", "Angle", 0, "0 cuts across, 90 cuts from top to bottom"),
             .choice("pattern", "Pattern", "random", [("random", "Random"), ("alternate", "Left & Right"), ("wave", "Wave"), ("stairs", "Stairs")], "How the strips are pushed"),
@@ -177,10 +177,10 @@ enum GlitchEffects {
         about: "The lines of the picture lose their place and shake sideways, as when a screen can't hold the signal. From a light tremble to a torn picture.",
         tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt", "screen tearing", "vertical sync", "distorted"],
         params: [
-            .px("amount", "Amount", 18, 0...600, "How far single lines are thrown", slider: 0...120),
+            .px("amount", "Amount", 28, 0...600, "How far single lines are thrown", slider: 0...120),
             .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16).when("amount", over: 0),
-            .px("sway", "Sway", 14, 0...600, "Slow waves that bend the whole picture", slider: 0...120),
-            .percent("tear", "Tearing", 45, 0...100, "Now and then a wide band breaks away"),
+            .px("sway", "Sway", 24, 0...600, "Slow waves that bend the whole picture", slider: 0...120),
+            .percent("tear", "Tearing", 75, 0...100, "Now and then a wide band breaks away"),
             .percent("roll", "Rolling", 0, 0...100, "The picture slips up or down and catches itself again"),
             .percent("fringe", "Color Fringe", 40, 0...100, "Colors come apart where lines are thrown far"),
             .number("speed", "Speed", 1, 0...5, .times, "How fast it all moves; 0 stands still"),

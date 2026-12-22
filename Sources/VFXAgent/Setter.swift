@@ -2,6 +2,12 @@ import Foundation
 import VFXCore
 import VFXRender
 
+/// A clip of this kind doesn't have what was asked for.
+struct NotFor: Error, CustomStringConvertible {
+    let description: String
+    init(_ s: String) { description = s }
+}
+
 /// Sets properties and flags of clips by name, however they are written, and says what changed.
 struct Setter {
     let call: Call
@@ -12,7 +18,9 @@ struct Setter {
     /// Applies settings to clips. Gives one line for each clip that changed.
     /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
     @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
-        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = []
+        var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = [], titles: Set<ID> = [], unfit: Error?
+        // Who says "all" means those it makes sense for.
+        let asked = Set((call["clip"]?.string() ?? "").split { !$0.isLetter && !$0.isNumber }.map(String.init)), vague = ids.count > 1 && !ids.contains(where: asked.contains)
         let all = Setter.ordered(settings), some = all.contains { Titles.isCommon($0.name) }, one = Setter(call: call, comp: comp, own: own.union(ids))
         // New words for "the title" are for its main line.
         let words = Easing.key(call["clip"]?.text ?? "").hasPrefix("title") ? Set(all.map(\.name).filter { ["text", "content", "words", "caption", "title"].contains(Easing.key($0)) }) : []
@@ -38,12 +46,13 @@ struct Setter {
                     if ids.count == 1 { throw error }
                     // (What moves a title has nothing else, and nobody meant it when all clips are named.)
                     if let k = p.comp(comp)?.clip(id), Carrier.isOne(k) { continue }
+                    if vague, error is UnknownProperty || error is NotFor { unfit = unfit ?? error; continue }
                     failures.append((id, error))
                 }
             }
             if let i = out.firstIndex(where: { $0.0 == id }) { out[i].1 += changes } else if !changes.isEmpty { out.append((id, changes)) }
         }
-        if out.isEmpty, let f = failures.first { throw f.error }
+        if out.isEmpty, let e = failures.first?.error ?? unfit { throw e }
         if !kept.isEmpty { call.warn("The new words are those of the main line. \(Finder.some(kept)) \(kept.count == 1 ? "stays" : "stay") as before; name \(kept[0].id) to change \(kept.count == 1 ? "it" : "that one").") }
         for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
@@ -168,10 +177,10 @@ struct Setter {
             return change("name", "“\(k.name)”", "“\(n)”") { $0.name = String(n.prefix(120)) }
         case "blend", "blendmode", "blending", "mode":
             let b = try word(BlendMode.self, also: ["none": .normal, "plus": .add, "lineardodge": .add, "burn": .colorBurn, "dodge": .colorDodge])
-            guard k.kind.isVisual else { throw CommandError("\(k.label) is sound: it has no blend mode.") }
+            guard k.kind.isVisual else { throw NotFor("\(k.label) is sound: it has no blend mode.") }
             return change("blend", k.blend.rawValue, b.rawValue) { $0.blend = b }
         case "fit", "fitmode", "objectfit":
-            guard [.video, .image, .comp].contains(k.kind) else { throw CommandError("\(k.label) is \(k.kind.article) clip: “fit” is for videos and pictures.") }
+            guard [.video, .image, .comp].contains(k.kind) else { throw NotFor("\(k.label) is \(k.kind.article) clip: “fit” is for videos and pictures.") }
             let m = try word(FitMode.self, also: ["cover": .fill, "crop": .fill, "contain": .fit, "original": .none, "actual": .none])
             return change("fit", k.fit.rawValue, m.rawValue) { $0.fit = m }
         case "label", "tag", "clipcolor", "labelcolor",
@@ -185,7 +194,7 @@ struct Setter {
         case "hidden", "disabled", "hide": return try toggle("enabled", k.enabled, inverted: true) { $0.enabled = $1 }
         case "locked", "lock": return try toggle("locked", k.locked) { $0.locked = $1 }
         case "muted", "mute":
-            guard k.kind.hasAudio else { throw CommandError("\(k.label) is \(k.kind.article) clip and has no sound.") }
+            guard k.kind.hasAudio else { throw NotFor("\(k.label) is \(k.kind.article) clip and has no sound.") }
             return try toggle("muted", k.muted) { $0.muted = $1 }
         case "solo": return try toggle("solo", k.solo) { $0.solo = $1 }
         case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
@@ -302,7 +311,13 @@ struct Setter {
             guard k.spec("position") != nil, v.bool != false else { return nil }
             return try set(k.id, "position", "center", in: &p) ?? ""
         case "bold" where k.kind == .text: return try set(k.id, "weight", v, in: &p) ?? ""
-        case _ where Setter.effects[key] != nil && k.kind.isVisual && k.spec(key) == nil: return try effect(k, key, v, f, in: &p)
+        // A text has a soft shadow of its own; one with a color or a place is an effect. "true" and 1 only say that there should be one.
+        case _ where ["shadow", "textshadow"].contains(key) && k.kind == .text && v.object == nil && Read.color(v) == nil && !k.effects.contains { $0.type == "dropShadow" }:
+            let word = v.text?.lowercased() ?? ""
+            if v == .bool(false) || ["none", "off", "no", "false"].contains(word) { return try set(k.id, "shadow", 0, in: &p) ?? "" }
+            if v == .bool(true) || v == .number(1) || ["soft", "on", "yes", "true", "1"].contains(word) { return try set(k.id, "shadow", 50, in: &p) ?? "" }
+            return key == "shadow" ? nil : try set(k.id, "shadow", v, in: &p) ?? ""
+        case _ where Setter.effects[key] != nil && k.kind.isVisual && (k.spec(key) == nil || key == "shadow"): return try effect(k, key, v, f, in: &p)
         default: return nil
         }
     }

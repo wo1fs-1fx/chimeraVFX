@@ -64,18 +64,10 @@ final class ExportQueue {
     var hasFailed: Bool { finished.contains { if case .failed = $0.state { return true }; return false } }
     var finished: [Job] { jobs.filter { switch $0.state { case .done, .failed: return true; default: return false } } }
 
-    /// A name nothing has yet, not even an export that is still to come.
-    func freeName(_ url: URL) -> URL {
-        func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
-        let coming = Set((waiting + running).map { key($0.url) })
-        let folder = url.deletingLastPathComponent(), ending = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)", base = String(url.lastPathComponent.dropLast(ending.count))
-        var u = url, n = 2
-        while FileManager.default.fileExists(atPath: u.path) || coming.contains(key(u)) { u = folder.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
-        return u
-    }
-
     func add(_ project: Project, comp: ID, _ settings: ExportSettings, to url: URL) {
         jobs.append(Job(project, comp, settings, url))
+        // No other export takes the name meanwhile.
+        Exporter.promise(url)
         next()
     }
 
@@ -83,7 +75,10 @@ final class ExportQueue {
         if j.who != nil { engine?.stopExport(j.id) }
         j.stop.set()
         j.isStopping = true
-        if case .waiting = j.state { j.state = .stopped; jobs.removeAll { $0.id == j.id } }
+        guard case .waiting = j.state else { return }
+        j.state = .stopped
+        jobs.removeAll { $0.id == j.id }
+        if j.who == nil { Exporter.release(j.url) }
     }
 
     func stopAll() { for j in jobs { stop(j) } }
@@ -155,6 +150,7 @@ final class ExportQueue {
 
     private func finish(_ j: Job, _ end: Job.State) {
         if !Saved.testing { NSApp.dockTile.badgeLabel = nil }
+        if j.who == nil { Exporter.release(j.url) }
         j.state = end
         switch end {
         case .done(let done):
@@ -207,7 +203,6 @@ private final class LiveFrame: @unchecked Sendable {
 }
 
 /// "12 s left", "3 min left".
-func leftText(_ s: Double?) -> String {
-    guard let s else { return "Starting…" }
-    return s < 1.5 ? "Almost done" : (s < 55 ? "\(Int(s.rounded(.up))) s left" : (s < 3570 ? "\(Int((s / 60).rounded(.up))) min left" : String(format: "%d h %02d min left", Int(s) / 3600, Int(s) / 60 % 60)))
+func leftText(_ s: Double) -> String {
+    s < 1.5 ? "Almost done" : (s < 55 ? "\(Int(s.rounded(.up))) s left" : (s < 3570 ? "\(Int((s / 60).rounded(.up))) min left" : String(format: "%d h %02d min left", Int(s) / 3600, Int(s) / 60 % 60)))
 }

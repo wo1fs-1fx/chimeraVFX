@@ -53,16 +53,16 @@ final class LibraryState {
     init(_ model: AppModel) {
         self.model = model
         page = Page(tab: model.panels.library)
+        model.library = self
         watchers = [
             Watcher { [weak self] in self?.build() },
-            Watcher { [weak self] in self?.lookForMissing() },
         ]
         let c = NotificationCenter.default
         ears = [
             // An agent wrote an effect, or a look was saved in the inspector.
             c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
-            // Files may have been moved in the Finder meanwhile, and looks made in the ChimeraFX app.
-            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAgain(); self?.storesChanged() },
+            // Looks may have been made in the ChimeraFX app meanwhile.
+            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.storesChanged() },
         ]
         LibraryIndex.prepare()
     }
@@ -161,9 +161,7 @@ final class LibraryState {
     // MARK: Files
 
     /// Files that aren't where they were.
-    private(set) var missing: Set<ID> = []
-    /// Files being analyzed, and for what.
-    var busy: [ID: String] = [:]
+    var missing: Set<ID> { model.files.missing }
 
     private var files: [Card] {
         var list = model.gist.media.filter { kind == nil || $0.kind == kind }
@@ -184,20 +182,6 @@ final class LibraryState {
     }
 
     func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.gist.media.first { $0.id == id } }; return nil }
-
-    /// Looks on disk, in the background: at the start, when files change and when the app comes back to the front.
-    func lookForMissing() {
-        guard let id = model.gist.id else { return }
-        let media = model.gist.media
-        guard media != looked else { return }
-        looked = media
-        DispatchQueue.global(qos: .utility).async {
-            let gone = Set(media.filter { Places.file($0, project: id) == nil }.map(\.id))
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in if self?.missing != gone { self?.missing = gone } } }
-        }
-    }
-    @ObservationIgnored private var looked: [MediaItem]?
-    func lookAgain() { looked = nil; lookForMissing() }
 
     // MARK: Selecting
 
@@ -243,14 +227,7 @@ final class LibraryState {
     func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
-        guard !d.needs(d.values(values)).isSubset(of: [.subject]), let p = model.project else { return [] }
-        return p.missing(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }), in: model.comp)
-    }
-
-    /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? {
-        let heard = model.comp.clips.filter { k in k.enabled && !k.muted && model.project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+        return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
     }
 
     // MARK: Using
@@ -301,6 +278,13 @@ final class LibraryState {
     func place(_ how: Timeline.Placement) {
         let before = model.revision
         model.place(media: pickedFiles, how)
+        if model.revision != before { used += 1 }
+    }
+
+    /// Puts the selected file into the selected clip.
+    func replace() {
+        let before = model.revision
+        if let id = pickedFiles.last { model.replace(with: id) }
         if model.revision != before { used += 1 }
     }
 
