@@ -355,6 +355,9 @@ struct SavingTests {
         #expect(!m.saveNow() && m.saveProblem?.contains("writing") == true && m.toast?.bad != true)
         #expect(await ModelBench.until { !m.unsaved })
         #expect(try ModelBench.file(id).mainComp.name == "Last" && m.saveProblem == nil)
+        // Emptied, and nobody changes anything here.
+        close(open(u.path, O_WRONLY | O_TRUNC))
+        #expect(await ModelBench.until { (try? ModelBench.file(id).mainComp.name) == "Last" })
     }
 
     /// A project that ends the app as soon as it is opened doesn't do so for ever.
