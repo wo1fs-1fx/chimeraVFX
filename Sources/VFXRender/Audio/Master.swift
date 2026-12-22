@@ -2,12 +2,13 @@ import Accelerate
 import Foundation
 import VFXCore
 
-/// Keeps the sum from clipping. Below -1 dB nothing is touched at all. It looks 5 ms ahead, so it is quiet enough before a peak arrives,
-/// and lets go slowly enough not to be heard.
+/// Keeps the sum from clipping. Below -2 dB nothing is touched at all, and nothing gets over -1 dB, also between the samples: video
+/// sites ask for that much room, because sound that is packed small swings a little higher. It looks 5 ms ahead, so it is quiet enough
+/// before a peak arrives, and lets go slowly enough not to be heard.
 final class Limiter {
     /// Samples it looks at together, and how many of these steps it sees ahead.
     private static let step = 64, ahead = 4
-    static let threshold: Float = 0.891, ceiling: Float = 0.977
+    static let threshold: Float = 0.78, ceiling: Float = 0.87
     /// Back up by 50 dB a second.
     private static let release = Float(pow(10, 50 * Double(step) / Mixer.rate / 20))
     /// Seconds after which it has forgotten what was before.
@@ -24,10 +25,24 @@ final class Limiter {
         return (threshold + room * tanhf((peak - threshold) / room)) / peak
     }
 
+    /// The wave half way between two samples.
+    private static let half = sincRow(fraction: 0.5, taps: 8, cutoff: 1, beta: 5)
+
+    /// The highest point of a step of a block, also between the samples.
+    private static func top(_ x: Samples, _ i: Int, _ count: Int) -> Float {
+        let most = (x + i * step).peak(step), a = max(i * step, 3), n = min((i + 1) * step, count - 4) - a
+        guard most > 0.5 else { return most }
+        return withUnsafeTemporaryAllocation(of: Float.self, capacity: step) { b in
+            guard let b = b.baseAddress else { return most }
+            vDSP_desamp(x + (a - 3), 1, half, b, vDSP_Length(n), 8)
+            return max(most, b.peak(n))
+        }
+    }
+
     /// Works on a block in place. `next` is the block after it.
     func run(_ now: Stereo, _ next: Stereo, _ count: Int) {
         let step = Limiter.step, ahead = Limiter.ahead, n = count / step
-        func need(_ s: Stereo, _ i: Int) -> Float { Limiter.gain(max((s.l + i * step).peak(step), (s.r + i * step).peak(step))) }
+        func need(_ s: Stereo, _ i: Int) -> Float { Limiter.gain(max(Limiter.top(s.l, i, count), Limiter.top(s.r, i, count))) }
         let needs = (0..<n).map { need(now, $0) } + (0..<ahead).map { need(next, $0) }
         if level == 1, past.allSatisfy({ $0 == 1 }), needs.allSatisfy({ $0 == 1 }) { return }
         // The mean of the last few gains is a ramp that is down in time, because each of them knows what comes.

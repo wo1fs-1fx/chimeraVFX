@@ -326,7 +326,7 @@ enum DistortEffects {
         params: [
             .choice("sides", "Mirror", "leftRight", [("leftRight", "Left and Right"), ("topBottom", "Top and Bottom"), ("both", "Both")], "Which way the picture is flipped"),
             .choice("keep", "Keep", "second", [("first", "Left or Top"), ("second", "Right or Bottom")], "The half that is shown twice"),
-            .spot("center", "Line at", 50, 50, "Where the two halves meet"),
+            .spot("center", "Line At", 50, 50, "Where the two halves meet"),
             .angle("angle", "Turn", 0, "Slants the line"),
         ],
         presets: [
@@ -812,7 +812,7 @@ enum DistortEffects {
         tags: ["smear", "drag", "stripes", "slit scan", "glitch", "speed", "streak", "stretch", "graphic"],
         params: [
             .percent("length", "Length", 100, 0...100, "How far the stripes reach; after that the picture goes on"),
-            .spot("center", "Line at", 62, 50, "Everything beyond this line is stretched out of it"),
+            .spot("center", "Line At", 62, 50, "Everything beyond this line is stretched out of it"),
             .angle("angle", "Direction", 0, "Where the stripes run: 0 is right, 90 is down"),
             .percent("bend", "Bend", 0, -200...200, "Lets the stripes flow away in a curve"),
             .choice("sides", "Sides", "one", [("one", "One"), ("both", "Both")], "Both stretches away from a part in the middle"),

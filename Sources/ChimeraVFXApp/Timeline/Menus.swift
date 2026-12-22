@@ -52,7 +52,12 @@ struct TimelineMenus {
     /// An empty place on a lane.
     func space(_ lane: Int, _ t: Double) -> NSMenu {
         let m = m, gap = m.gap(lane, at: t), after = m.comp.clips.filter { $0.start >= t && !pane.lanes.isLocked($0) }, empty = remove(lane)
-        func add(_ title: String, _ kind: String) -> NSMenuItem { ActionItem(title) { m.use(.element(kind), at: .lane(max(lane, 0), t, .free)) } }
+        func add(_ title: String, _ kind: String) -> NSMenuItem {
+            ActionItem(title) {
+                m.use(.element(kind), at: .lane(max(lane, 0), t, .free))
+                if m.clip?.kind == .text { m.viewer.typing = m.clip?.id }
+            }
+        }
         var list = [
             ActionItem("Paste Here", "v", if: { m.canPaste }) { m.player.seek(t); m.paste() },
             sub("Add", [add("Text", "text"), sub("Shape", ClipProps.shapes.filter { $0.id != "path" }.map { add($0.name, $0.id) }), add("Solid", "solid"), add("Adjustment Clip", "adjustment"), add("Null", "null")]),
@@ -123,7 +128,7 @@ struct TimelineMenus {
         let sides = [("Centered on the Cut", Transition.Align.center), ("Starts at the Cut", .start), ("Ends at the Cut", .end)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Position") { $0.align = a } } }
         let others = transitions { c in
             let type = c.item.def?.id ?? ""
-            return ActionItem(c.name, on: { now()?.type == type }) { m.editTransition(r, "Change Transition") { $0 = Transition(type: type, duration: $0.duration, align: $0.align, ease: $0.ease) } }
+            return ActionItem(c.name, on: { now()?.type == type }) { m.addTransition(type, at: [r]) }
         }
         // The shelf of the present one is marked too.
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }

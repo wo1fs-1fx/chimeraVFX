@@ -73,7 +73,7 @@ public enum ClipProps {
         ParamSpec(id: "fillAngle", name: "Gradient Angle", kind: .angle, def: 90, range: -360...360, unit: .degrees, help: "90 runs top to bottom, 0 left to right", group: "Text"),
         ParamSpec(id: "strokeWidth", name: "Outline", kind: .number, def: 0, range: 0...200, slider: 0...30, unit: .px, help: "Outline thickness", group: "Text"),
         ParamSpec(id: "strokeColor", name: "Outline Color", kind: .color, def: "#000000", group: "Text"),
-        ParamSpec(id: "strokeOnly", name: "Hollow", kind: .toggle, def: false, help: "Draws only the outline", group: "Text"),
+        ParamSpec(id: "strokeOnly", name: "Hollow", kind: .toggle, def: false, help: "Draws only the outline, in the letters' color", group: "Text"),
         ParamSpec(id: "boxColor", name: "Box Color", kind: .color, def: "#00000000", help: "A box behind the text; clear for none", group: "Box"),
         ParamSpec(id: "boxPadding", name: "Box Padding", kind: .number, def: 24, range: 0...1000, slider: 0...120, unit: .px, group: "Box"),
         ParamSpec(id: "boxRound", name: "Box Corners", kind: .number, def: 12, range: 0...1000, slider: 0...120, unit: .px, group: "Box"),

@@ -23,7 +23,7 @@ enum TransitionsWarp {
         ],
         presets: [EffectPreset("Gentle", ["flow": 140, "gloss": 0, "soft": 120]), EffectPreset("Whirlpools", ["turn": 90, "flow": 480]), EffectPreset("Oil and Water", ["size": 100, "gloss": 140, "flow": 420, "soft": 12]), EffectPreset("Fine Grain", ["size": 18, "flow": 200, "gloss": 20])],
         passes: [.run("tones", scale: 0.25), .blur(scale: 0.25) { $0["size"] }, .run("field", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 0.4 }, .run("effect")],
-        shader: kit + """
+        length: 1, shader: kit + """
         float4 tones(FX fx, P p) { return float4(luma(fx.from(fx.uv).rgb), luma(fx.to(fx.uv).rgb), 0.0, 1.0); }
         // xy: everything moves from where the old picture is bright to where the new one is. z: how much brighter the new one is, which parts come first.
         float4 field(FX fx, P p) {
@@ -54,7 +54,7 @@ enum TransitionsWarp {
             TransitionKit.center("Where the drop falls"),
         ],
         presets: [EffectPreset("Stone", ["height": 90, "length": 260, "rings": 5]), EffectPreset("Fine Rings", ["length": 80, "height": 22, "rings": 7]), EffectPreset("Single Wave", ["rings": 1, "length": 360, "height": 110]), EffectPreset("From the Corner", ["center": .point(Vec2(8, 90))])],
-        shader: kit + """
+        length: 1.2, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), len = p.length / fx.size.y, pack = len * p.rings; float2 full = filled(fx), q = fx.centered(p.center); float r = length(q), s = mix(-len * 0.1, corner(fx, p.center) + pack, t) - r;
           // s: how far the front has passed. Waves rise behind it and calm down after a few rings.
@@ -79,7 +79,7 @@ enum TransitionsWarp {
         ],
         presets: [EffectPreset("Down the Drain", ["turns": 2.2, "pull": 90]), EffectPreset("Lazy", ["turns": 0.5, "pull": 0, "blur": 0]), EffectPreset("Hypnosis", ["turns": -4, "radius": 140, "blur": 140])],
         passes: [.run("move"), .run("effect")],
-        shader: kit + """
+        length: 0.9, shader: kit + """
         // Where a point of the frame comes from while the middle has turned by a part of the way (0 none, 1 all, negative: still to go). At the change both are fully twisted.
         static float2 seen(FX fx, P p, float part) {
           float2 q = fx.centered(p.center); float k = max(1.0 - length(q) / (corner(fx, p.center) * p.radius), 0.0), a = p.turns * TAU * part * k * k; return fx.uncentered(turn(q, -a) * exp2(abs(part) * p.pull * 2.0 * k), p.center);
@@ -115,7 +115,7 @@ enum TransitionsWarp {
             TransitionKit.center(),
         ],
         presets: [EffectPreset("Triangles", ["mirrors": 3, "size": 18]), EffectPreset("Square Tunnel", ["mirrors": 4, "size": 12, "spin": 45, "glass": 100]), EffectPreset("Big Petals", ["size": 45, "spin": -60, "mirrors": 8]), EffectPreset("Tiny Tiles", ["size": 8, "spin": 200, "zoom": 80])],
-        shader: kit + """
+        length: 1, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), e = easeInOut(1.0 - abs(2.0 * t - 1.0)), far = corner(fx, p.center) * 1.001, o = far * pow(p.size * 0.5 / far, e), base = p.spin * (t - 0.5) * smoothstep(0.0, 0.3, e), seam = 1e3; float2 full = filled(fx), q = fx.centered(p.center); int hits = 0;
           // Each mirror stands at a distance o from the middle; what lies behind one is folded back, until it is in front of all.
@@ -144,7 +144,7 @@ enum TransitionsWarp {
         ],
         presets: [EffectPreset("Through the Stars", ["stars": 220, "flash": 110, "speed": 150]), EffectPreset("Only Speed", ["stars": 0, "flash": 0]), EffectPreset("Golden Tunnel", ["color": "#FFC46B", "flash": 140]), EffectPreset("Violet Tunnel", ["color": "#C46BFF", "speed": 200, "stars": 140])],
         passes: [.run("streaks"), .run("effect")],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         static float pace(FX fx) { return hump(fx.progress) * hump(fx.progress); }
         float4 streaks(FX fx, P p) {
           float2 full = filled(fx), q = fx.centered(p.center); float x = accent(fx.progress, 2.2), open = 1.5 * pace(fx) * p.speed, all = 0.0, k = smoothstep(0.42, 0.58, fx.progress); float4 sum = 0.0;
@@ -188,7 +188,7 @@ enum TransitionsWarp {
             .percent("glow", "Glow Strength", 25, 0...100, "How strongly the hot air lights up"),
         ],
         presets: [EffectPreset("Desert Road", ["size": 70, "strength": 20, "sweep": 140, "glow": 40]), EffectPreset("Daydream", ["strength": 80, "size": 320, "rise": 0.4, "sweep": 0, "color": "#FFFFFF", "glow": 20]), EffectPreset("Underwater", ["color": "#4FD0FF", "strength": 50, "size": 240, "rise": 0.5, "glow": 35])],
-        shader: kit + """
+        length: 1.2, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), u = clamp(t * (1.0 + p.sweep) - p.sweep * (1.0 - fx.uv.y), 0.0, 1.0), e = hump(u); float2 full = filled(fx), n = fx.pos / p.size; float lift = fx.time * p.rise * 540.0 * fx.px / p.size;
           // Two layers of air, stretched upwards, the finer one faster.
@@ -209,12 +209,12 @@ enum TransitionsWarp {
             .px("shake", "Shake", 26, 0...400, "How far the picture jumps about on the hit", slider: 0...120),
             .percent("flash", "Flash", 45, 0...100, "How bright the hit is"),
             .px("split", "Color Split", 14, 0...200, "Red and blue come apart at the hit", slider: 0...60),
-            .percent("when", "Cut At", 30, 0...90, "Where in the transition the cut and the hit are"),
+            .percent("when", "Hit At", 50, 0...90, "When the picture changes and everything hits; 50 is on the cut"),
             .number("settle", "Settle", 3, 1...8, .none, "High values calm down faster"),
             TransitionKit.motionBlur(150),
         ],
         presets: [EffectPreset("Soft Bump", ["zoom": 9, "shake": 0, "flash": 0, "split": 0]), EffectPreset("Earthquake", ["shake": 90, "zoom": 35, "split": 34, "settle": 2]), EffectPreset("Strobe Hit", ["flash": 100, "zoom": 12, "settle": 4]), EffectPreset("Pop Out", ["zoom": -22, "shake": 8])],
-        poster: 0.35, shader: kit + """
+        poster: 0.54, length: 0.7, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); bool hit = t >= p.when && t > 0.0; float2 full = filled(fx);
           // Before the cut the old picture leans in a little; after it everything dies away.

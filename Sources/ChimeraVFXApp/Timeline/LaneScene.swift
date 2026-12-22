@@ -129,6 +129,8 @@ final class LaneScene {
     private(set) var lanes: [Int: [Block]] = [:]
     private(set) var blocks: [ID: Block] = [:]
     private(set) var transitions: [TransitionWindow] = []
+    /// Nothing lay in the composition the last time, apart from what was held over it.
+    private var wasEmpty = false
     private(set) var beats: [Double] = []
     /// The beats that can be told apart at a zoom: all of them, every fourth, every sixteenth, or none.
     func beats(per: Double) -> [Double] {
@@ -151,7 +153,8 @@ final class LaneScene {
     var held: [ID: Place] = [:]
     private struct Glide { let time: Double; let y: CGFloat; let height: CGFloat; let began: Double }
     private var glides: [ID: Glide] = [:]
-    static let pace = 0.18
+    /// Seconds on the way to another place: next to none for people who have asked the system for less movement.
+    static var pace: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.001 : 0.18 }
 
     private static func eased(_ since: Double) -> CGFloat {
         let u = ((CACurrentMediaTime() - since) / pace).clamped(0, 1), v = 1 - u
@@ -208,7 +211,7 @@ final class LaneScene {
         for (id, p) in from { if let b = blocks[id] { glides[id] = glide(b.clip, from: p) } }
     }
 
-    /// Seconds of a transition for which its clips have no source left: their last picture stands still there.
+    /// Seconds of a transition for which its clips have no source left: they slow down there.
     func missing(_ w: TransitionWindow) -> Double {
         guard let p = project, let a = blocks[w.from ?? ""]?.clip, let b = blocks[w.to ?? ""]?.clip else { return 0 }
         return max(0, w.end - a.end - Timeline.handles(a, in: p).after) + max(0, b.start - w.start - Timeline.handles(b, in: p).before)
@@ -258,6 +261,12 @@ final class LaneScene {
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
+        // The first ones of all come into view as a whole.
+        if next == nil {
+            if m.timeline.length != c.duration { m.timeline.length = c.duration }
+            if soft, wasEmpty, c.duration > 0, s.x(c.duration) > s.width { m.timeline.fit(0, c.duration) }
+            wasEmpty = c.clips.isEmpty
+        }
         if let k = first, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
         if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
         return arrange(s, room: room, soft: soft, fresh: !same, seeing: LaneScene.span(new.map(\.lane)))
