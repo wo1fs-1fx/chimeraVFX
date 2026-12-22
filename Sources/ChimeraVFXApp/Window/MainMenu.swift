@@ -92,6 +92,8 @@ enum MainMenu {
             line,
             ActionItem("Select All", "a") { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
+            line,
+            ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
