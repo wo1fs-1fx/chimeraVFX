@@ -7,6 +7,9 @@ public struct ChimeraHead: Sendable {
     public enum State: Sendable { case missing, older, ready }
 
     private let chimera: URL, source: URL
+    /// What the Head keeps for itself: the projects of the last few videos, for changes, and the pictures that came with a message.
+    private var cache: URL { chimera.appendingPathComponent("plugin-cache/chimeravfx", isDirectory: true) }
+    private var kept: ProjectStore { ProjectStore(folder: cache.appendingPathComponent("home/Projects", isDirectory: true)) }
     /// Where Chimera finds it.
     public var folder: URL { chimera.appendingPathComponent("plugins/chimeravfx", isDirectory: true) }
     /// The folders it looks in for clips and songs, for the person to change.
@@ -48,7 +51,26 @@ public struct ChimeraHead: Sendable {
     public func remove() throws {
         guard ChimeraHead.exists(folder) else { return }
         try FileManager.default.removeItem(at: folder)
-        try? FileManager.default.removeItem(at: chimera.appendingPathComponent("plugin-cache/chimeravfx"))
+        try? FileManager.default.removeItem(at: cache)
+    }
+
+    // MARK: Going on by hand
+
+    /// The videos last made in chats, the newest first.
+    public var videos: [ProjectInfo] { kept.list() }
+
+    /// Makes one of them a project of the person's own. The pictures from the chat come along: the Head throws its copies away some day.
+    public func take(_ id: ID, into store: ProjectStore) throws -> Project {
+        var p = try store.take(kept.file(id))
+        let own = cache.standardizedFileURL.path + "/", assets = store.assets(p.id)
+        for i in p.media.indices where p.media[i].path.hasPrefix(own) {
+            let from = URL(fileURLWithPath: p.media[i].path), name = from.lastPathComponent, to = assets.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+            if !ChimeraHead.exists(to) { try FileManager.default.copyItem(at: from, to: to) }
+            p.media[i].path = "asset:" + name
+        }
+        try store.save(p)
+        return p
     }
 
     private func version(_ folder: URL) -> String? {
