@@ -80,7 +80,7 @@ enum ColorEffects {
     static let colorAdjust = EffectDef(
         "colorAdjust", "Color Adjust", .color,
         about: "The everyday correction for any clip: brighter or darker, warmer or cooler, richer or softer, with highlights that roll off gently instead of clipping.",
-        tags: ["exposure", "brightness", "contrast", "temperature", "warm", "cool", "vibrance", "grade", "correction", "fix"],
+        tags: ["exposure", "brightness", "contrast", "temperature", "warm", "cool", "vibrance", "grade", "correction", "fix", "brighten", "darken", "brighter", "darker", "saturation", "moody", "shadows", "highlights", "overexposed", "underexposed"],
         params: [
             .number("exposure", "Exposure", 0, -8...8, .none, "In stops: 1 is twice as much light, -1 half", slider: -3...3).in("Light"),
             .percent("contrast", "Contrast", 0, -100...100, "Pulls bright and dark apart, or together").in("Light"),
@@ -129,7 +129,7 @@ enum ColorEffects {
     static let colorWheels = EffectDef(
         "colorWheels", "Color Wheels", .color,
         about: "Colors the shadows, the middle and the highlights separately, the way films are graded, and sets how bright each of them is.",
-        tags: ["grade", "grading", "three-way", "lift gamma gain", "tint", "cinematic", "correction"],
+        tags: ["grade", "grading", "three-way", "lift gamma gain", "tint", "cinematic", "correction", "color grade", "shadows", "movie"],
         params: [
             .color("shadows", "Shadows", "#FFFFFF", "The color dark parts lean toward; white or gray changes nothing").in("Shadows"),
             .percent("shadowsAmount", "Shadows Amount", 50, 0...200, "How strongly").in("Shadows"),
@@ -222,7 +222,7 @@ enum ColorEffects {
     static let hueSaturation = EffectDef(
         "hueSaturation", "Hue & Saturation", .color,
         about: "Turns all colors around the color circle, makes them stronger or paler, or gives the whole picture a single hue; keyframe the hue for a color cycle.",
-        tags: ["color shift", "hue rotate", "vivid", "desaturate", "colorize", "tint", "correction"],
+        tags: ["color shift", "hue rotate", "vivid", "desaturate", "colorize", "tint", "correction", "change color", "rainbow", "vibrant", "faded"],
         params: [
             .angle("hue", "Hue", 0, "Turns every color by this much; 180° is the opposite color"),
             .percent("saturation", "Saturation", 0, -100...300, "-100 is black and white, 100 twice as strong"),
@@ -249,7 +249,7 @@ enum ColorEffects {
     static let whiteBalance = EffectDef(
         "whiteBalance", "White Balance", .color,
         about: "Removes a color cast: pick something in the picture that should be white or gray, and the light is corrected so that it is.",
-        tags: ["temperature", "color cast", "neutral", "eyedropper", "gray point", "correction"],
+        tags: ["temperature", "color cast", "neutral", "eyedropper", "gray point", "correction", "yellow light", "orange", "blue", "fix", "white", "indoor"],
         params: [
             .color("neutral", "Should Be Gray", "#F2CFA4", "Pick this from the picture: a wall, paper, a white shirt"),
             .percent("strength", "Strength", 100, 0...150, "100 makes the picked color fully neutral"),
@@ -288,7 +288,7 @@ enum ColorEffects {
     static let selectiveColor = EffectDef(
         "selectiveColor", "Selective Color", .color,
         about: "Changes one range of colors and leaves the rest alone: another hue for a dress, a deeper sky, calmer greens.",
-        tags: ["secondary", "color replace", "change color", "hue range", "qualifier", "sky"],
+        tags: ["secondary", "color replace", "change color", "hue range", "qualifier", "sky", "swap", "recolor", "replace", "shirt", "dress", "eyes", "paint"],
         params: [
             .color("color", "Color", "#E0427F", "Pick it from the picture: colors like this one are changed"),
             .angle("hue", "New Hue", -100, "Turns the chosen colors around the color circle", -360...360),
@@ -319,7 +319,7 @@ enum ColorEffects {
     static let colorPop = EffectDef(
         "colorPop", "Color Pop", .color,
         about: "Keeps one color and turns everything else gray, so a red coat or a yellow taxi stands out.",
-        tags: ["splash", "one color", "isolate", "leave color", "black and white", "selective"],
+        tags: ["splash", "one color", "isolate", "leave color", "black and white", "selective", "except", "red", "only", "keep color"],
         params: [
             .color("color", "Color to Keep", "#F0453C", "Pick it from the picture"),
             .number("range", "Range", 30, 0...180, .degrees, "How different a color may be and still stay"),

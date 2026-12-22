@@ -47,7 +47,7 @@ extension KeyEffects {
     static let cutout = EffectDef(
         "cutout", "Cut Out Subject", .key,
         about: "Finds the person or main thing by itself and removes, darkens or recolors everything behind it. No green screen needed.",
-        tags: ["background removal", "remove background", "isolate", "person", "portrait", "transparent", "rotoscope"],
+        tags: ["background removal", "remove background", "isolate", "person", "portrait", "transparent", "rotoscope", "remove", "background", "person cutout", "cut", "erase", "without green screen", "replace background"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "How much of the background goes"),
             .choice("background", "Background", "clear", [("clear", "Clear"), ("dark", "Dark"), ("gray", "Gray"), ("tint", "Tinted"), ("color", "Plain Color")], "Clear shows the clip below"),
@@ -81,7 +81,7 @@ extension KeyEffects {
     static let backgroundBlur = EffectDef(
         "backgroundBlur", "Blur Background", .key,
         about: "Keeps the person or main thing sharp and puts everything behind it out of focus, like an expensive lens.",
-        tags: ["bokeh", "portrait", "depth of field", "focus", "shallow", "lens blur", "background"],
+        tags: ["bokeh", "portrait", "depth of field", "focus", "shallow", "lens blur", "background", "blurry", "blurred", "portrait mode", "video call", "soft background", "field"],
         params: [
             .px("blur", "Blur", 34, 0...200, "How far the background is out of focus", slider: 0...100),
             .choice("style", "Style", "lens", [("lens", "Lens"), ("soft", "Soft")], "Lens turns small lights into round discs"),
@@ -157,7 +157,7 @@ extension KeyEffects {
     static let sticker = EffectDef(
         "sticker", "Sticker", .key,
         about: "Cuts out the person or main thing with a thick white outline and a small shadow, like a sticker stuck on the clip below. Move Shine to let light glide across it.",
-        tags: ["outline", "die cut", "cutout", "stroke", "white border", "scrapbook", "collage", "y2k", "holographic"],
+        tags: ["outline", "die cut", "cutout", "stroke", "white border", "scrapbook", "collage", "y2k", "holographic", "white outline", "person", "border", "around"],
         params: [
             .px("outline", "Outline", 18, 0...100, "How wide the border is", slider: 0...50),
             .color("color", "Outline Color", "#FFFFFF", "White looks like paper, black like a comic"),

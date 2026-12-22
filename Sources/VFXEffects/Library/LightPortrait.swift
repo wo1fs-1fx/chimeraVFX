@@ -4,7 +4,7 @@ enum LightPortrait {
     static let portraitLight = EffectDef(
         "portraitLight", "Portrait Light", .light,
         about: "Lights the person in the picture anew, as if a soft lamp stood beside the camera: one side gets bright, the other falls into shadow, and the background steps back.",
-        tags: ["relight", "light my face", "face", "studio", "softbox", "key light", "portrait", "person", "dramatic", "depth", "headshot", "ring light", "beauty"],
+        tags: ["relight", "light my face", "face", "studio", "softbox", "key light", "portrait", "person", "dramatic", "depth", "headshot", "ring light", "lighting", "brighten", "shadow on face", "person light"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the lamp is", slider: 0...200),
             .angle("angle", "Light From", -145, "Where the lamp stands: 0 right, 90 below, -90 above"),

@@ -38,7 +38,7 @@ extension ColorEffects {
     static let autoEnhance = EffectDef(
         "autoEnhance", "Auto Enhance", .color,
         about: "One click for a better picture: measures each frame, then sets light, contrast, white balance and colors to fit, like the magic wand of a photo app.",
-        tags: ["magic wand", "automatic", "one click", "improve", "better", "fix", "quality", "pop", "enhance", "hdr", "correct", "exposure", "dark footage", "phone"],
+        tags: ["magic wand", "automatic", "one click", "improve", "better", "fix", "quality", "pop", "enhance", "hdr", "correct", "exposure", "dark footage", "phone", "make it pop", "bad light", "dull", "brighten", "video quality", "hd", "overexposed", "underexposed"],
         params: [
             .percent("amount", "Amount", 100, 0...150, "Everything together: 0 is the original", slider: 0...100),
             .percent("light", "Light", 60, 0...150, "How far dark, dull and harsh pictures are brought to a good exposure", slider: 0...100).in("What It Does"),
@@ -95,7 +95,7 @@ extension ColorEffects {
     static let colorMatch = EffectDef(
         "colorMatch", "Color Match", .color,
         about: "Gives the clip the colors and the light of another image or video: copy the mood of a film still, or make two cameras look alike.",
-        tags: ["match", "copy", "transfer", "grade", "same", "reference", "mood", "steal", "look", "multicam", "consistent", "shot"],
+        tags: ["match", "copy", "transfer", "grade", "same", "reference", "mood", "steal", "look", "multicam", "consistent", "shot", "two clips", "clips", "cameras", "movie", "film"],
         params: [
             ParamSpec(id: "from", name: "Take Colors From", kind: .media, def: "", help: "An image or video from your media; nothing changes until you choose one"),
             .percent("amount", "Colors", 85, 0...100, "How much of its colors the clip takes on"),
@@ -135,7 +135,7 @@ extension ColorEffects {
     static let dehaze = EffectDef(
         "dehaze", "Dehaze", .color,
         about: "Sees through haze, mist, smog and dirty air: far things get back their contrast and color while near ones stay as they are. Turned down it makes the mist thicker.",
-        tags: ["haze", "fog", "mist", "smog", "clear", "drone", "landscape", "underwater", "milky", "washed out", "contrast", "remove"],
+        tags: ["haze", "fog", "mist", "smog", "clear", "drone", "landscape", "underwater", "milky", "washed out", "contrast", "remove", "foggy", "hazy", "misty", "smoky", "clean"],
         params: [
             .percent("amount", "Amount", 65, -100...100, "Above 0 clears the air, below 0 adds more of the mist that is there"),
             .percent("sky", "Protect Sky", 50, 0...100, "Keeps skies and thick clouds from getting dark and blotchy"),
@@ -152,8 +152,9 @@ extension ColorEffects {
         passes: [.run("veil", scale: 0.25), .blur(scale: 0.25) { _ in 70 }, .run("trace", scale: 0.25), .blur(scale: 0.25) { _ in 40 }, .run("air", scale: 0.125), .run("effect", input: 3)],
         shader: tools + measuring + """
         float4 veil(FX fx, P p) {
-          float low_ = 1.0; for (int k = 0; k < 25; k++) { float4 c = fx.src(fx.uv + (float2(k % 5, k / 5) - 2.0) * 5.0 * fx.unit()); if (c.a > 0.5) low_ = min(low_, min3(c.r, c.g, c.b) / c.a); }
-          float2 d = fx.texel(); float y = luma(plain(0.25 * (fx.src(fx.uv + d) + fx.src(fx.uv - d) + fx.src(fx.uv + float2(d.x, -d.y)) + fx.src(fx.uv - float2(d.x, -d.y))))); return float4(y, low_, y * y, y * low_);
+          float2 d = fx.texel(), uv = clamp(fx.uv, 1.5 * d, 1.0 - 1.5 * d); // the room around a smaller clip is like its border
+          float low_ = 9.0; for (int k = 0; k < 25; k++) { float4 c = fx.src(uv + (float2(k % 5, k / 5) - 2.0) * 5.0 * fx.unit()); if (c.a > 0.5) low_ = min(low_, min3(c.r, c.g, c.b) / c.a); } if (low_ > 1.0) low_ = 0.0;
+          float y = luma(plain(0.25 * (fx.src(uv + d) + fx.src(uv - d) + fx.src(uv + float2(d.x, -d.y)) + fx.src(uv - float2(d.x, -d.y))))); return float4(y, low_, y * y, y * low_);
         }
         float4 trace(FX fx, P p) { float4 m = fx.prev(); float a = (m.w - m.x * m.y) / (max(m.z - m.x * m.x, 0.0) + 0.004); return float4(a, m.y - a * m.x, 0.0, 1.0); }
         // The color of the haze itself: that of the spots with the most of it.

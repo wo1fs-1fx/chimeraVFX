@@ -6,7 +6,7 @@ enum BlurEffects {
     static let gaussian = EffectDef(
         "gaussianBlur", "Gaussian Blur", .blur,
         about: "Softens the whole picture evenly, to pull focus with keyframes or to calm a background behind text.",
-        tags: ["soft", "defocus", "smooth", "background", "focus pull"],
+        tags: ["soft", "defocus", "smooth", "background", "focus pull", "blurry", "blurred", "hide"],
         params: [
             .px("radius", "Radius", 24, 0...600, "How far each point spreads", slider: 0...150),
             .choice("direction", "Direction", "both", [("both", "Both"), ("horizontal", "Horizontal"), ("vertical", "Vertical")], "Spread every way, or only sideways or up and down"),
@@ -48,7 +48,7 @@ enum BlurEffects {
     static let directional = EffectDef(
         "directionalBlur", "Directional Blur", .blur,
         about: "Smears the picture along a straight line, like a fast move or a pan in which highlights leave bright streaks.",
-        tags: ["motion blur", "speed", "whip", "pan", "smear", "movement"],
+        tags: ["motion blur", "speed", "whip", "pan", "smear", "movement", "horizontal", "fast", "streaks"],
         params: [
             .px("length", "Length", 130, 0...3000, "How far each point is smeared", slider: 0...600),
             .angle("angle", "Angle", 0, "0 is sideways, 90 up and down"),
@@ -127,7 +127,7 @@ enum BlurEffects {
     static let softFocus = EffectDef(
         "softFocus", "Soft Focus", .blur,
         about: "A dreamy veil of light melts over the picture while the details underneath stay visible, for romance, memories and beauty shots.",
-        tags: ["dreamy", "diffusion", "romantic", "mist", "memory", "beauty", "veil", "glow"],
+        tags: ["dreamy", "diffusion", "romantic", "mist", "memory", "beauty", "veil", "glow", "soft glow", "aesthetic", "heavenly", "angelic", "flashback", "dream"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How much of the veil lies over the picture"),
             .px("radius", "Spread", 46, 2...300, "How far the light melts", slider: 2...150),

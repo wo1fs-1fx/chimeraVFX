@@ -13,7 +13,7 @@ extension TimeEffects {
     static let echo = EffectDef(
         "motionEcho", "Motion Echo", .time,
         about: "Up to 8 earlier copies of what moves stand behind it, like a sports photo that shows a whole jump in one picture; the copies can fade, grow, wander off and take on colors.",
-        tags: ["multiple exposure", "clones", "copies", "repeat", "sequence", "delay", "stroboscopic", "dance", "tunnel"],
+        tags: ["multiple exposure", "clones", "copies", "repeat", "sequence", "delay", "stroboscopic", "dance", "tunnel", "clone", "trail", "duplicate", "ghost", "afterimage", "sports"],
         params: [
             .integer("copies", "Copies", 5, 1...8, "How many earlier moments are shown"),
             .number("delay", "Delay", 0.15, 0.02...3, .seconds, "Time from one copy to the next", slider: 0.03...0.6),
@@ -165,7 +165,7 @@ extension TimeEffects {
     static let slitScan = EffectDef(
         "slitScan", "Slit Scan", .time,
         about: "Different parts of the picture show different moments, so whatever moves bends, twists and stretches like rubber while still things stay as they are.",
-        tags: ["time displacement", "time warp", "rolling shutter", "twist", "corkscrew", "stretch", "delay", "wave", "bars", "surreal"],
+        tags: ["time displacement", "time warp", "rolling shutter", "twist", "corkscrew", "stretch", "delay", "wave", "bars", "surreal", "warp", "scan", "melt", "glitchy", "funny"],
         params: [
             .number("time", "Time Span", 0.8, 0.05...8, .seconds, "How long ago the oldest part of the picture is", slider: 0.1...3),
             .choice("shape", "Shape", "lines", [("lines", "Lines"), ("rings", "Rings"), ("fan", "Fan"), ("light", "By Brightness"), ("clouds", "Clouds")], "How the moments are spread over the picture; with By Brightness dark places lag behind"),
@@ -260,9 +260,9 @@ extension TimeEffects {
         """)
 
     static let ghostFrames = EffectDef(
-        "ghostFrames", "Color Ghosts", .time,
+        "ghostFrames", "Double Exposure", .time,
         about: "Lays a moment ago over now in another color: whatever stands still looks normal, whatever moves splits into two or three colors.",
-        tags: ["time split", "color split", "anaglyph", "red cyan", "rgb delay", "ghost", "overlay", "music video"],
+        tags: ["time split", "color split", "anaglyph", "red cyan", "rgb delay", "ghost", "overlay", "music video", "double exposure", "color ghosts", "ghosts", "rgb split", "echo", "blend"],
         params: [
             .percent("amount", "Color", 100, 0...100, "At 0 both moments keep their natural colors"),
             .number("delay", "Delay", 0.16, 0.02...3, .seconds, "How long ago the other moment was", slider: 0.03...0.6),
