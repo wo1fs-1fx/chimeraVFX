@@ -6,7 +6,7 @@ enum BlurDetail {
 
     static let smoothSkin = EffectDef(
         "smoothSkin", "Smooth Skin", .blur,
-        about: "Evens out skin the way makeup does and leaves eyes, hair, lips and everything else sharp. For faces and close-ups.",
+        about: "Evens out skin on faces and in close-ups the way makeup does, and leaves eyes, hair, lips and everything else sharp.",
         tags: ["beauty", "retouch", "face", "blemish", "makeup", "portrait", "soften skin"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How much spots and wrinkles are evened out"),
@@ -17,7 +17,10 @@ enum BlurDetail {
             .percent("range", "Range", 50, 0...100, "How different from the skin tone a color may be"),
             .toggle("show", "Show Treated Parts", false, "Shows in white what counts as skin"),
         ],
-        presets: [EffectPreset("Natural", ["amount": 45, "texture": 60, "even": 25]), EffectPreset("Glamour", ["amount": 90, "size": 24, "texture": 15, "even": 65])],
+        presets: [
+            EffectPreset("Natural", ["amount": 45, "texture": 60, "even": 25]),
+            EffectPreset("Glamour", ["amount": 90, "size": 24, "texture": 15, "even": 65]),
+        ],
         passes: [.blur(scale: 0.5) { $0["size"] }, .run("squares", scale: 0.5), .blur(scale: 0.5) { $0["size"] }, .run("fit", scale: 0.5), .blur(scale: 0.5) { $0["size"] },
                  .run("tones", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 8 }, .run("effect")],
         shader: """
@@ -63,7 +66,11 @@ enum BlurDetail {
             .px("size", "Grain Size", 2, 0.5...12, "The size of the specks", slider: 0.5...6),
             .percent("detail", "Keep Detail", 35, 0...100, "Leaves more of the fine texture in busy parts"),
         ],
-        presets: [EffectPreset("Light", ["amount": 25, "color": 45]), EffectPreset("Night Shot", ["amount": 70, "color": 90, "size": 3, "detail": 20]), EffectPreset("Color Only", ["amount": 0, "color": 80])],
+        presets: [
+            EffectPreset("Light", ["amount": 25, "color": 45]),
+            EffectPreset("Night Shot", ["amount": 70, "color": 90, "size": 3, "detail": 20]),
+            EffectPreset("Color Only", ["amount": 0, "color": 80]),
+        ],
         passes: [.blur { $0["size"] * 1.5 }, .run("tint", scale: 0.5), .run("effect")],
         shader: """
         // Neighbors are averaged when they look alike in a slightly blurred copy, where the noise can't fool the comparison.
@@ -74,7 +81,8 @@ enum BlurDetail {
         float4 tint(FX fx, P p) {
           float3 g = ycc(plain(fx.pass(0, fx.uv))); float2 sum = 0.0; float n = 0.0, s = 0.03 + 0.17 * p.color;
           for (int i = 0; i < 40; i++) {
-            float2 o = spiral(i, 40) * p.size * (3.0 + 7.0 * p.color) / fx.size; float4 q = fx.pass(0, fx.uv + o); float3 h = ycc(plain(q)), d = (h - g) * float3(1.0, 0.7, 0.7);
+            float2 o = spiral(i, 40) * p.size * (3.0 + 7.0 * p.color) / fx.size;
+            float4 q = fx.pass(0, fx.uv + o); float3 h = ycc(plain(q)), d = (h - g) * float3(1.0, 0.7, 0.7);
             float w = exp(-dot(d, d) / (s * s)) * q.a; sum += h.yz * w; n += w;
           }
           return float4(n > 0.0 ? sum / n : g.yz, 0.0, 1.0);
@@ -95,7 +103,7 @@ enum BlurDetail {
 
     static let sharpen = EffectDef(
         "sharpen", "Sharpen", .blur,
-        about: "Makes edges and fine detail crisper, without bright outlines and without sharpening noise. Good after resizing or for soft footage.",
+        about: "Makes edges and fine detail in soft or enlarged footage crisper, without bright outlines and without sharpening noise.",
         tags: ["crisp", "detail", "unsharp mask", "focus", "clear"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How much crisper"),
@@ -103,7 +111,11 @@ enum BlurDetail {
             .percent("threshold", "Threshold", 6, 0...100, "Leaves differences smaller than this alone, so noise stays calm"),
             .percent("halo", "Allow Outlines", 0, 0...100, "Lets edges overshoot into bright and dark outlines, for a hard video look"),
         ],
-        presets: [EffectPreset("Soft Footage", ["amount": 160, "radius": 5]), EffectPreset("Fine Detail", ["amount": 130, "radius": 1.2, "threshold": 3]), EffectPreset("Cheap Camcorder", ["amount": 260, "radius": 3.5, "halo": 100])],
+        presets: [
+            EffectPreset("Soft Footage", ["amount": 160, "radius": 5]),
+            EffectPreset("Fine Detail", ["amount": 130, "radius": 1.2, "threshold": 3]),
+            EffectPreset("Cheap Camcorder", ["amount": 260, "radius": 3.5, "halo": 100]),
+        ],
         passes: [.blur { $0["radius"] }, .run("effect")],
         shader: """
         float4 effect(FX fx, P p) {
@@ -111,7 +123,10 @@ enum BlurDetail {
           d *= smoothstep(0.0, 1.0, abs(d) / (p.threshold * 0.12 + 1e-4) - 0.3);
           // The darkest and brightest neighbors: an edge may get steeper between them, but hardly go beyond.
           float lo = y, hi = y; float2 r = max(p.radius * 0.6, 1.0) / fx.size;
-          for (int i = 0; i < 8; i++) { float a = float(i) * TAU / 8.0; float4 q = fx.src(fx.uv + float2(cos(a), sin(a)) * r); if (q.a > 0.5) { float k = luma(plain(q)); lo = min(lo, k); hi = max(hi, k); } }
+          for (int i = 0; i < 8; i++) {
+            float a = float(i) * TAU / 8.0; float4 q = fx.src(fx.uv + float2(cos(a), sin(a)) * r); if (q.a <= 0.5) continue;
+            float k = luma(plain(q)); lo = min(lo, k); hi = max(hi, k);
+          }
           float room = min((hi - lo) * 0.35, 0.045) + p.halo * p.halo;
           return premul(max(v + clamp(y + d * p.amount * 1.6, lo - room, hi + room) - y, 0.0), c.a);
         }
@@ -128,8 +143,13 @@ enum BlurDetail {
             .percent("protect", "Protect Lights and Darks", 60, 0...100, "Works mostly on middle tones, so highlights and shadows keep their detail"),
             .percent("color", "Color", 20, -100...100, "More or less color along with it"),
         ],
-        presets: [EffectPreset("Gritty", ["amount": 100, "texture": 80, "protect": 30, "color": -45]), EffectPreset("Creamy", ["amount": -70, "texture": -45, "color": 5]), EffectPreset("Landscape", ["amount": 75, "texture": 35, "color": 40])],
-        passes: [.run("stats", scale: 0.5), .blur(scale: 0.25) { $0["radius"] }, .run("fit", scale: 0.25), .blur(scale: 0.25) { $0["radius"] * 0.6 }, .blur(scale: 0.5, input: 0) { _ in 7 }, .run("effect")],
+        presets: [
+            EffectPreset("Gritty", ["amount": 100, "texture": 80, "protect": 30, "color": -45]),
+            EffectPreset("Creamy", ["amount": -70, "texture": -45, "color": 5]),
+            EffectPreset("Landscape", ["amount": 75, "texture": 35, "color": 40]),
+        ],
+        passes: [.run("stats", scale: 0.5), .blur(scale: 0.25) { $0["radius"] }, .run("fit", scale: 0.25),
+                 .blur(scale: 0.25) { $0["radius"] * 0.6 }, .blur(scale: 0.5, input: 0) { _ in 7 }, .run("effect")],
         shader: """
         // The large shapes of the picture with their edges intact (a guided filter): what differs from them is the local contrast.
         float4 stats(FX fx, P p) { float4 c = fx.src(); float y = luma(plain(c)); return float4(y, y * y, 1.0, 1.0) * c.a; }

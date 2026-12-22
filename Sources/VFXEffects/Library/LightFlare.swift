@@ -27,12 +27,18 @@ enum LightFlare {
         margin: { _ in 340 },
         shader: LightKit.light + """
         // How bright the picture is where the light stands. A light outside the picture can't be covered by anything in it.
-        static float seen(FX fx, float2 at) { float2 out = max(abs(at - 0.5) - 0.5, 0.0); return max(glare(plain(fx.pass(0, clamp(at, 0.02, 0.98)))), smoothstep(0.0, 0.08, max(out.x, out.y))); }
+        static float seen(FX fx, float2 at) {
+          float2 out = max(abs(at - 0.5) - 0.5, 0.0);
+          return max(glare(plain(fx.pass(0, clamp(at, 0.02, 0.98)))), smoothstep(0.0, 0.08, max(out.x, out.y)));
+        }
         // A ghost: a disc or polygon, `hollow` ones with a bright rim. Red, green and blue are bent differently, so the edge is colored.
         static float3 ghost(float2 d, float r, float corners, float spin, float hollow) {
           float3 v; float a = atan2(d.y, d.x) + spin, s = TAU / max(corners, 1.0);
           float k = corners > 0.5 ? cos(fmod(abs(a) + s * 0.5, s) - s * 0.5) / cos(s * 0.5) : 1.0, soft = max(0.06, 0.003 / r);
-          for (int i = 0; i < 3; i++) { float x = length(d) * k / (r * (1.0 + 0.07 * float(1 - i))); v[i] = smoothstep(1.0 + soft, 1.0 - soft, x) * mix(0.55 + 0.45 * exp(-3.0 * x * x), 0.22 + 0.78 * pow(x, 5.0), hollow); }
+          for (int i = 0; i < 3; i++) {
+            float x = length(d) * k / (r * (1.0 + 0.07 * float(1 - i)));
+            v[i] = smoothstep(1.0 + soft, 1.0 - soft, x) * mix(0.55 + 0.45 * exp(-3.0 * x * x), 0.22 + 0.78 * pow(x, 5.0), hollow);
+          }
           return v;
         }
         float4 effect(FX fx, P p) {
@@ -66,12 +72,16 @@ enum LightFlare {
           }
           if (p.ghosts > 0.0) {
             // Along the line from the light (0) through the center (1) to the other side (2): where, how large, how strong, corners.
-            constexpr array<float4, 13> g = { float4(0.30, 0.030, 0.50, 6), float4(0.52, 0.075, 0.16, 6), float4(0.68, 0.014, 0.80, 0), float4(0.86, 0.040, 0.34, 6), float4(1.16, 0.022, 0.70, 0), float4(1.30, 0.110, 0.13, 6), float4(1.46, 0.034, 0.44, 6),
-                                              float4(1.63, 0.016, 0.90, 0), float4(1.80, 0.150, 0.11, 0), float4(1.96, 0.060, 0.30, 6), float4(2.16, 0.230, 0.10, 0), float4(2.42, 0.045, 0.38, 6), float4(-0.35, 0.095, 0.13, 6) };
-            constexpr array<float3, 5> hues = { float3(1.0, 0.42, 0.10), float3(0.10, 0.75, 0.62), float3(1.0, 0.22, 0.38), float3(0.34, 0.30, 1.0), float3(0.42, 0.85, 0.20) };
+            constexpr array<float4, 13> g = {
+              float4(0.30, 0.030, 0.50, 6), float4(0.52, 0.075, 0.16, 6), float4(0.68, 0.014, 0.80, 0), float4(0.86, 0.040, 0.34, 6), float4(1.16, 0.022, 0.70, 0),
+              float4(1.30, 0.110, 0.13, 6), float4(1.46, 0.034, 0.44, 6), float4(1.63, 0.016, 0.90, 0), float4(1.80, 0.150, 0.11, 0), float4(1.96, 0.060, 0.30, 6),
+              float4(2.16, 0.230, 0.10, 0), float4(2.42, 0.045, 0.38, 6), float4(-0.35, 0.095, 0.13, 6) };
+            constexpr array<float3, 5> hues = {
+              float3(1.0, 0.42, 0.10), float3(0.10, 0.75, 0.62), float3(1.0, 0.22, 0.38), float3(0.34, 0.30, 1.0), float3(0.42, 0.85, 0.20) };
             float2 z = fx.centered(); float spread = 0.75 + 0.6 * length(middle);
             for (int i = 0; i < 13; i++)
-              light += ghost(z - middle * (g[i].x - 1.0), g[i].y * p.size * spread, g[i].w, 0.5 + at.y, float(i % 3 != 0)) * mix(hues[(i * 3 + i / 5) % 5], tint, 0.35) * g[i].z * 0.55 * p.ghosts;
+              light += ghost(z - middle * (g[i].x - 1.0), g[i].y * p.size * spread, g[i].w, 0.5 + at.y, float(i % 3 != 0))
+                * mix(hues[(i * 3 + i / 5) % 5], tint, 0.35) * g[i].z * 0.55 * p.ghosts;
           }
           return addLight(fx.src(), light * k * room(fx));
         }

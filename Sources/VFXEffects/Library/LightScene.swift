@@ -18,9 +18,12 @@ enum LightScene {
             .seed(),
         ],
         presets: [
-            EffectPreset("Summer Film", ["amount": 130, "size": 120]), EffectPreset("Magenta Haze", ["color": "#E0127A", "core": "#FF8A5C", "angle": 180, "size": 140]),
-            EffectPreset("Passing Bands", ["type": "bands", "amount": 120, "speed": 1.6]), EffectPreset("Dreamy Spots", ["type": "spots", "amount": 80, "flicker": 0]),
-            EffectPreset("End of the Roll", ["type": "burn", "amount": 150, "flicker": 60, "speed": 1.5]), EffectPreset("Glass Prism", ["type": "prism", "amount": 110, "flicker": 0]),
+            EffectPreset("Summer Film", ["amount": 130, "size": 120]),
+            EffectPreset("Magenta Haze", ["color": "#E0127A", "core": "#FF8A5C", "angle": 180, "size": 140]),
+            EffectPreset("Passing Bands", ["type": "bands", "amount": 120, "speed": 1.6]),
+            EffectPreset("Dreamy Spots", ["type": "spots", "amount": 80, "flicker": 0]),
+            EffectPreset("End of the Roll", ["type": "burn", "amount": 150, "flicker": 60, "speed": 1.5]),
+            EffectPreset("Glass Prism", ["type": "prism", "amount": 110, "flicker": 0]),
         ],
         animated: true,
         shader: LightKit.light + """
@@ -32,7 +35,8 @@ enum LightScene {
           float s = dot(q, dir) + deep + bend.x, y = dot(q, float2(-dir.y, dir.x)) + bend.y, d = 0.0; float3 light = 0.0;
           if (p.type == 0) {
             float a = reach * (0.10 + 0.55 * vnoise(float2(y * 1.3 + o.x, t))), b = reach * (0.04 + 0.34 * vnoise(float2(y * 1.6 + o.y, t * 1.3 + 9.0)));
-            d = exp(-pow(max(s, 0.0) / a, 1.4)) * (0.55 + 0.75 * vnoise(float2(t * 2.3, o.x))) + exp(-max(2.0 * deep - s, 0.0) / b) * 0.7 * vnoise(float2(t * 1.9, o.y + 5.0));
+            d = exp(-pow(max(s, 0.0) / a, 1.4)) * (0.55 + 0.75 * vnoise(float2(t * 2.3, o.x)))
+              + exp(-max(2.0 * deep - s, 0.0) / b) * 0.7 * vnoise(float2(t * 1.9, o.y + 5.0));
           } else if (p.type == 1) {
             for (int i = 0; i < 4; i++) {
               float h = hash11(o.x + float(i) * 3.7), at = fract(h + t * (0.35 + 0.5 * h)) * (2.0 * deep + 1.2) - 0.6, w = reach * (0.06 + 0.20 * hash11(o.y + float(i)));
@@ -52,7 +56,8 @@ enum LightScene {
           } else {
             // Sunlight split by glass: thin curved bands, crisp on one side, red on one end and violet on the other.
             for (int i = 0; i < 4; i++) {
-              float h = hash11(o.x + float(i) * 2.9), at = deep * (0.2 + 1.6 * fract(h + t * 0.16)), w = reach * (0.05 + 0.13 * hash11(h * 91.0)), x = (s + y * (h - 0.5) + y * y * 0.35 - at) / w;
+              float h = hash11(o.x + float(i) * 2.9), at = deep * (0.2 + 1.6 * fract(h + t * 0.16)),
+                    w = reach * (0.05 + 0.13 * hash11(h * 91.0)), x = (s + y * (h - 0.5) + y * y * 0.35 - at) / w;
               float3 bow = exp(-pow((x - float3(0.62, 0.0, -0.62)) * float3(1.35, 1.6, 1.35), 2.0)) + float3(0.22, 0.0, 0.0) * exp(-pow((x + 1.05) * 2.2, 2.0));
               light += bow * smoothstep(-1.7, -0.7, x) * (0.15 + 0.85 * smoothstep(0.2, 0.8, vnoise(float2(y * 1.4 + h * 50.0, t * 2.0)))) * 0.55;
             }
@@ -69,7 +74,7 @@ enum LightScene {
 
     static let spotlight = EffectDef(
         "spotlight", "Spotlight", .light,
-        about: "A stage lamp picks out one place and leaves the rest of the picture in the dark. It can stand still, sway or search.",
+        about: "A stage lamp, standing still, swaying or searching, picks out one place and leaves the rest of the picture in the dark.",
         tags: ["stage", "theater", "beam", "follow spot", "focus", "drama", "concert", "searchlight", "vignette"],
         params: [
             .percent("darkness", "Darkness Around", 85, 0...100, "How dark the picture gets outside the light"),
@@ -83,13 +88,18 @@ enum LightScene {
             .number("speed", "Speed", 1, 0...10, .times, "How fast it moves", slider: 0...4).when("movement", "sway", "circle", "search"),
         ],
         presets: [
-            EffectPreset("Theater", ["softness": 12, "darkness": 94, "beam": 70, "size": 330]), EffectPreset("Searchlight", ["movement": "search", "size": 230, "softness": 8, "beam": 110, "color": "#DCE8FF", "darkness": 92]),
-            EffectPreset("Soft Focus on You", ["softness": 100, "darkness": 70, "size": 520, "beam": 0]), EffectPreset("Blue Stage", ["color": "#5C8DFF", "beam": 140, "brightness": 190, "movement": "sway", "darkness": 90]),
+            EffectPreset("Theater", ["softness": 12, "darkness": 94, "beam": 70, "size": 330]),
+            EffectPreset("Searchlight", ["movement": "search", "size": 230, "softness": 8, "beam": 110, "color": "#DCE8FF", "darkness": 92]),
+            EffectPreset("Soft Focus on You", ["softness": 100, "darkness": 70, "size": 520, "beam": 0]),
+            EffectPreset("Blue Stage", ["color": "#5C8DFF", "beam": 140, "brightness": 190, "movement": "sway", "darkness": 90]),
         ],
         animated: true,
         shader: LightKit.light + """
         float4 effect(FX fx, P p) {
-          float t = fx.time * p.speed; float2 go = p.movement == 0 ? float2(0.0) : (p.movement == 1 ? float2(sin(t * 1.3), 0.12 * cos(t * 2.6)) : (p.movement == 2 ? float2(sin(t * 1.5), 0.7 * cos(t * 1.5)) : noise2(float3(t * 0.45, 3.0, 8.0)) * float2(2.0, 1.3)));
+          float t = fx.time * p.speed; float2 go = 0.0;
+          if (p.movement == 1) go = float2(sin(t * 1.3), 0.12 * cos(t * 2.6));
+          if (p.movement == 2) go = float2(sin(t * 1.5), 0.7 * cos(t * 1.5));
+          if (p.movement == 3) go = noise2(float3(t * 0.45, 3.0, 8.0)) * float2(2.0, 1.3);
           float2 q = fx.centered(), base = fx.centered() - fx.centered(p.position), at = base + go * 0.26, lamp = float2(base.x * 0.3, -0.95);
           // Seen from the lamp the spot is a circle; on the scene it is a little flatter.
           float r = p.size / fx.size.y, d = length((q - at) * float2(1.0, 1.08)) / r, w = 0.03 + 0.85 * p.softness;
@@ -100,8 +110,10 @@ enum LightScene {
           // The beam: a cone from the lamp that touches the spot from both sides and ends there. Dust drifts through it, and the lens of the lamp draws fine rays.
           float2 axis = at - lamp, from = q - lamp; float far = max(length(axis), r * 1.15), sine = r / far, ends = 1.0 - sine * sine;
           float along = dot(from, axis) / (far * far), side = (from.x * axis.y - from.y * axis.x) / (far * far * max(along, 0.02) * sine / sqrt(ends)), off = abs(side);
-          float dust = 0.35 + 1.3 * fbm(float3(from * 3.5 - float2(0.0, fx.time * 0.06), fx.time * 0.15), 4), rays = 0.65 + 0.7 * vnoise(float2(side * 5.0, 3.0)) * vnoise(float2(side * 13.0, fx.time * 0.2)) * 2.0;
-          float air = dust * rays * smoothstep(1.0 + w * 0.3, 0.8 - w * 0.8, off) * (1.25 - 0.6 * off * off) * smoothstep(ends + 0.10, ends - 0.25, along) * step(0.0, along) * (1.0 - 0.8 * spot.g);
+          float dust = 0.35 + 1.3 * fbm(float3(from * 3.5 - float2(0.0, fx.time * 0.06), fx.time * 0.15), 4),
+                rays = 0.65 + 0.7 * vnoise(float2(side * 5.0, 3.0)) * vnoise(float2(side * 13.0, fx.time * 0.2)) * 2.0;
+          float air = dust * rays * smoothstep(1.0 + w * 0.3, 0.8 - w * 0.8, off) * (1.25 - 0.6 * off * off)
+            * smoothstep(ends + 0.10, ends - 0.25, along) * step(0.0, along) * (1.0 - 0.8 * spot.g);
           return lightOn(premul(toGamma(v), c.a), lamplight * air * p.beam * 0.13 / pow(0.12 + max(along, 0.0), 1.25));
         }
         """)
@@ -121,8 +133,10 @@ enum LightScene {
             .color("color", "Sun Color", "#FF9A3D", "The color of the sun"),
         ],
         presets: [
-            EffectPreset("Late Summer", ["amount": 120, "haze": 60, "warmth": 70]), EffectPreset("Pink Dusk", ["color": "#FF6F7D", "sun": .point(Vec2(104, 40)), "shadows": 70, "haze": 50]),
-            EffectPreset("Hazy Backlight", ["sun": .point(Vec2(50, -8)), "haze": 90, "glow": 80, "reach": 130]), EffectPreset("Subtle Warmth", ["amount": 50, "haze": 20, "warmth": 50, "glow": 25]),
+            EffectPreset("Late Summer", ["amount": 120, "haze": 60, "warmth": 70]),
+            EffectPreset("Pink Dusk", ["color": "#FF6F7D", "sun": .point(Vec2(104, 40)), "shadows": 70, "haze": 50]),
+            EffectPreset("Hazy Backlight", ["sun": .point(Vec2(50, -8)), "haze": 90, "glow": 80, "reach": 130]),
+            EffectPreset("Subtle Warmth", ["amount": 50, "haze": 20, "warmth": 50, "glow": 25]),
         ],
         passes: [.blur(scale: 0.5) { _ in 9 }, .blur(scale: 0.25, linear: true) { _ in 90 }, .run("effect")],
         shader: LightKit.light + """
@@ -146,7 +160,7 @@ enum LightScene {
 
     static let haze = EffectDef(
         "haze", "Haze", .light,
-        about: "Fog and hazy air over the scene, with drifting wisps. Lights glow in it, and it takes on their color.",
+        about: "Fog and hazy air with drifting wisps lie over the scene, glow around its lights and take on their color.",
         tags: ["fog", "mist", "smoke", "atmosphere", "depth", "clouds", "morning", "mystery", "horror"],
         params: [
             .percent("amount", "Density", 55, 0...100, "How thick the fog is"),
@@ -160,8 +174,10 @@ enum LightScene {
             .number("speed", "Speed", 1, 0...10, .times, "How fast the fog drifts", slider: 0...4),
         ],
         presets: [
-            EffectPreset("Morning Mist", ["place": "horizon", "height": 50, "amount": 65, "wisps": 40, "color": "#E6E4E0", "scatter": 70]), EffectPreset("Creepy Fog", ["amount": 90, "height": 42, "wisps": 90, "color": "#9FB4B8", "scatter": 20, "size": 520]),
-            EffectPreset("City Smog", ["place": "horizon", "amount": 80, "color": "#C79A6B", "wisps": 25, "scatter": 80, "softness": 80]), EffectPreset("Smoke Machine", ["place": "everywhere", "amount": 55, "wisps": 100, "size": 300, "scatter": 90, "color": "#FFFFFF", "speed": 1.6]),
+            EffectPreset("Morning Mist", ["place": "horizon", "height": 50, "amount": 65, "wisps": 40, "color": "#E6E4E0", "scatter": 70]),
+            EffectPreset("Creepy Fog", ["amount": 90, "height": 42, "wisps": 90, "color": "#9FB4B8", "scatter": 20, "size": 520]),
+            EffectPreset("City Smog", ["place": "horizon", "amount": 80, "color": "#C79A6B", "wisps": 25, "scatter": 80, "softness": 80]),
+            EffectPreset("Smoke Machine", ["place": "everywhere", "amount": 55, "wisps": 100, "size": 300, "scatter": 90, "color": "#FFFFFF", "speed": 1.6]),
         ],
         passes: [.blur(scale: 0.5, linear: true) { _ in 14 }, .blur(scale: 0.25, linear: true) { _ in 170 }, .run("wisps", scale: 0.5), .run("effect")],
         animated: true,
@@ -169,7 +185,8 @@ enum LightScene {
         // Clouds that drift sideways and slowly change: noise pushed around by slower noise. Flatter on the ground than in the air.
         float4 wisps(FX fx, P p) {
           float t = fx.time * p.speed; float2 q = fx.pos / p.size * float2(1.0, p.place == 2 ? 1.0 : 1.9);
-          float2 w = noise2(float3(q * 0.7, t * 0.10)) * 0.55; float a = fbm(float3(q + w + float2(-t * 0.10, 0.0), t * 0.09), 5), b = fbm(float3(q * 2.1 - w + float2(-t * 0.17, 3.0), t * 0.13), 4);
+          float2 w = noise2(float3(q * 0.7, t * 0.10)) * 0.55;
+          float a = fbm(float3(q + w + float2(-t * 0.10, 0.0), t * 0.09), 5), b = fbm(float3(q * 2.1 - w + float2(-t * 0.17, 3.0), t * 0.13), 4);
           return float4(smoothstep(0.24, 0.78, a * 0.68 + b * 0.32), a, 0.0, 1.0);
         }
         float4 effect(FX fx, P p) {
@@ -181,7 +198,8 @@ enum LightScene {
           float thick = p.amount * p.amount * 4.5 * k * mix(1.0, 0.12 + 1.75 * n.x, p.wisps), clear = exp(-thick);
           float3 v = toLinear(plain(c)), near = plain(fx.pass(0, fx.uv)), wide = plain(fx.pass(1, fx.uv)), fog = toLinear(p.color.rgb);
           // Fog has no light of its own: it is as bright as what surrounds it, and lamps make bright clouds in it.
-          float level = max(luma(wide), 0.02); float3 lit = mix(fog * mix(0.55, level, 0.55), wide * (0.55 + 0.6 * fog / max(luma(fog), 0.05)) + near * near * 0.8, p.scatter) + fog * 0.05;
+          float level = max(luma(wide), 0.02);
+          float3 lit = mix(fog * mix(0.55, level, 0.55), wide * (0.55 + 0.6 * fog / max(luma(fog), 0.05)) + near * near * 0.8, p.scatter) + fog * 0.05;
           lit = 0.85 * (1.0 - exp(-lit * 1.35)); // even in front of the sun it never gets quite white
           v = mix(v, near, saturate(thick * 0.4) * (p.place == 0 ? 0.45 : 0.7)); // what lies far inside gets blurry
           return premul(toGamma(v * clear + lit * (0.85 + 0.3 * n.x) * (1.0 - clear)), c.a);

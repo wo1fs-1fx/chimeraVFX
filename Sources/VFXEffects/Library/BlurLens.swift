@@ -7,7 +7,8 @@ enum BlurLens {
     /// The steps they share. The effect adds `NET` (points from the middle to the edge of the opening), `CHANGES` (whether the blur differs from place
     /// to place), `wide(fx, p)` (0…1, how far out of focus a place is) and `opening(p, q)` (the distance to the edge of the opening, negative inside; its radius is 1).
     private static let passes: [Pass] = [
-        .run("spots", scale: 0.25), .blur(scale: 0.25) { max($0["radius"], 12) }, .run("lights", scale: 0.5), .run("net", scale: 0.5), .run("across", scale: 0.5), .run("down", scale: 0.5), .run("effect")]
+        .run("spots", scale: 0.25), .blur(scale: 0.25) { max($0["radius"], 12) }, .run("lights", scale: 0.5), .run("net", scale: 0.5),
+        .run("across", scale: 0.5), .run("down", scale: 0.5), .run("effect")]
 
     private static let shared = LightKit.light + """
     float wide(FX fx, P p);
@@ -16,13 +17,20 @@ enum BlurLens {
     static float spot(float3 v) { float k = smoothstep(0.4, 1.0, glare(v)); return k * k; }
     float4 spots(FX fx, P p) {
       float e = 0.0;
-      for (int i = 0; i < 4; i++) { float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) * 2.0 - 1.0) * fx.texel()); float3 v = plain(s); e += spot(v) * toLinear(glare(v)) * s.a; }
+      for (int i = 0; i < 4; i++) {
+        float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) * 2.0 - 1.0) * fx.texel()); float3 v = plain(s);
+        e += spot(v) * toLinear(glare(v)) * s.a;
+      }
       return float4(e * 0.25);
     }
     // Light at half size. Bright spots get back what the camera clipped, enough to light up a whole shape: one alone a lot, many side by side less, a bright sky not at all.
     float4 lights(FX fx, P p) {
-      float4 c = 0.0; float e = max(fx.prev().r, 0.0), few = max(1.0 - sqrt(e), 0.0), gain = 110.0 * p.highlights * p.highlights * few * few / (1.0 + 90.0 * p.highlights * e);
-      for (int i = 0; i < 4; i++) { float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) - 0.5) * fx.texel()); float3 v = plain(s); c += float4(toLinear(v) * (1.0 + gain * spot(v)), 1.0) * s.a; }
+      float4 c = 0.0;
+      float e = max(fx.prev().r, 0.0), few = max(1.0 - sqrt(e), 0.0), gain = 110.0 * p.highlights * p.highlights * few * few / (1.0 + 90.0 * p.highlights * e);
+      for (int i = 0; i < 4; i++) {
+        float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) - 0.5) * fx.texel()); float3 v = plain(s);
+        c += float4(toLinear(v) * (1.0 + gain * spot(v)), 1.0) * s.a;
+      }
       return c * 0.25;
     }
     // The opening as a net of points a few whole pixels apart, then two short smears exactly as wide as the net's gaps.
@@ -65,9 +73,13 @@ enum BlurLens {
             .angle("rotation", "Rotation", 0, "Turns the shapes"),
             .percent("squeeze", "Squeeze", 0, 0...100, "Makes the shapes tall and narrow, like a widescreen movie lens"),
         ],
-        presets: [EffectPreset("City Discs", ["radius": 60, "highlights": 80, "ring": 35]), EffectPreset("Hexagons", ["radius": 46, "shape": "hexagon", "highlights": 75, "ring": 40, "rotation": 12]),
-                  EffectPreset("Hearts", ["radius": 50, "shape": "heart", "highlights": 85, "ring": 0]), EffectPreset("Stars", ["radius": 54, "shape": "star", "highlights": 90, "ring": 0]),
-                  EffectPreset("Movie Ovals", ["radius": 48, "highlights": 75, "ring": 30, "squeeze": 70])],
+        presets: [
+            EffectPreset("City Discs", ["radius": 60, "highlights": 80, "ring": 35]),
+            EffectPreset("Hexagons", ["radius": 46, "shape": "hexagon", "highlights": 75, "ring": 40, "rotation": 12]),
+            EffectPreset("Hearts", ["radius": 50, "shape": "heart", "highlights": 85, "ring": 0]),
+            EffectPreset("Stars", ["radius": 54, "shape": "star", "highlights": 90, "ring": 0]),
+            EffectPreset("Movie Ovals", ["radius": 48, "highlights": 75, "ring": 30, "squeeze": 70]),
+        ],
         passes: passes, margin: { $0["radius"] * 1.2 },
         shader: "constant int NET = 9;\nconstant bool CHANGES = false;\n#define RING p.ring\n" + shared + """
         float wide(FX fx, P p) { return 1.0; }
@@ -95,8 +107,11 @@ enum BlurLens {
             .percent("highlights", "Highlights", 45, 0...100, "How brightly small lights shine in the soft parts"),
             .percent("color", "Color", 30, 0...100, "Stronger color, like painted models"),
         ],
-        presets: [EffectPreset("Toy Town", ["radius": 46, "width": 8, "softness": 26, "color": 60]), EffectPreset("Subtle", ["radius": 18, "width": 24, "softness": 60, "color": 10]),
-                  EffectPreset("Standing Band", ["angle": 90, "width": 26, "softness": 30, "color": 0])],
+        presets: [
+            EffectPreset("Toy Town", ["radius": 46, "width": 8, "softness": 26, "color": 60]),
+            EffectPreset("Subtle", ["radius": 18, "width": 24, "softness": 60, "color": 10]),
+            EffectPreset("Standing Band", ["angle": 90, "width": 26, "softness": 30, "color": 0]),
+        ],
         passes: passes, margin: { $0["radius"] },
         shader: "constant int NET = 8;\nconstant bool CHANGES = true;\n#define RING 0.12\n" + shared + """
         float wide(FX fx, P p) {
@@ -125,8 +140,11 @@ enum BlurLens {
             .percent("highlights", "Highlights", 45, 0...100, "How brightly small lights shine in the soft part"),
             .percent("darken", "Darken Outside", 20, 0...100, "Dims what is out of focus"),
         ],
-        presets: [EffectPreset("Portrait", ["size": 70, "stretch": 75, "softness": 80, "center": .point(Vec2(50, 42))]), EffectPreset("Peephole", ["radius": 60, "size": 30, "softness": 25, "darken": 65]),
-                  EffectPreset("Wide Focus", ["size": 50, "stretch": 260, "softness": 90, "darken": 0])],
+        presets: [
+            EffectPreset("Portrait", ["size": 70, "stretch": 75, "softness": 80, "center": .point(Vec2(50, 42))]),
+            EffectPreset("Peephole", ["radius": 60, "size": 30, "softness": 25, "darken": 65]),
+            EffectPreset("Wide Focus", ["size": 50, "stretch": 260, "softness": 90, "darken": 0]),
+        ],
         passes: passes, margin: { $0["radius"] },
         shader: "constant int NET = 8;\nconstant bool CHANGES = true;\n#define RING 0.12\n" + shared + """
         float wide(FX fx, P p) {
@@ -149,8 +167,11 @@ enum BlurLens {
             .percent("highlights", "Highlights", 40, 0...100, "How brightly small lights shine in the soft part"),
             .percent("darken", "Darken", 0, 0...100, "Dims the soft side, so white text stands out"),
         ],
-        presets: [EffectPreset("Caption Ground", ["start": 55, "end": 85, "radius": 60, "darken": 45]), EffectPreset("Soft Sky", ["angle": -90, "start": 35, "end": 95]),
-                  EffectPreset("Melt Right", ["angle": 0, "start": 25, "end": 100, "radius": 90])],
+        presets: [
+            EffectPreset("Caption Ground", ["start": 55, "end": 85, "radius": 60, "darken": 45]),
+            EffectPreset("Soft Sky", ["angle": -90, "start": 35, "end": 95]),
+            EffectPreset("Melt Right", ["angle": 0, "start": 25, "end": 100, "radius": 90]),
+        ],
         passes: passes, margin: { $0["radius"] },
         shader: "constant int NET = 8;\nconstant bool CHANGES = true;\n#define RING 0.12\n" + shared + """
         float wide(FX fx, P p) {

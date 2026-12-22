@@ -5,15 +5,19 @@ enum BlurEffects {
 
     static let gaussian = EffectDef(
         "gaussianBlur", "Gaussian Blur", .blur,
-        about: "Softens the whole picture evenly. Keyframe the radius to pull focus or to calm a background behind text.",
+        about: "Softens the whole picture evenly, to pull focus with keyframes or to calm a background behind text.",
         tags: ["soft", "defocus", "smooth", "background", "focus pull"],
         params: [
             .px("radius", "Radius", 24, 0...600, "How far each point spreads", slider: 0...150),
             .choice("direction", "Direction", "both", [("both", "Both"), ("horizontal", "Horizontal"), ("vertical", "Vertical")], "Spread every way, or only sideways or up and down"),
             .toggle("lights", "Keep Lights Bright", false, "Blurs like a lens, so lamps and highlights stay bright instead of turning gray"),
         ],
-        presets: [EffectPreset("Light", ["radius": 8]), EffectPreset("Heavy", ["radius": 90]), EffectPreset("City Lights", ["radius": 40, "lights": true]),
-                  EffectPreset("Sideways", ["radius": 60, "direction": "horizontal"])],
+        presets: [
+            EffectPreset("Light", ["radius": 8]),
+            EffectPreset("Heavy", ["radius": 90]),
+            EffectPreset("City Lights", ["radius": 40, "lights": true]),
+            EffectPreset("Sideways", ["radius": 60, "direction": "horizontal"]),
+        ],
         passes: [.run("prepare"), .blur { $0.text("direction") == "both" ? $0["radius"] : 0 }, .run("finish")],
         margin: { $0["radius"] * 1.5 },
         shader: LightKit.light + """
@@ -24,7 +28,10 @@ enum BlurEffects {
           float gain = p.lights ? 6.0 * smoothstep(0.0, 6.0 * fx.px, p.radius) : 0.0;
           if (p.direction == 0) return p.lights ? asLight(fx.src(), gain) : fx.src();
           float4 c = 0.0;
-          for (int i = -8; i <= 8; i++) { float x = float(i) / 9.0; float4 s = around(fx, fx.uv + line(fx, p) * x * gap(p)); c += (p.lights ? asLight(s, gain) : s) * (1.0 - abs(x)); }
+          for (int i = -8; i <= 8; i++) {
+            float x = float(i) / 9.0; float4 s = around(fx, fx.uv + line(fx, p) * x * gap(p));
+            c += (p.lights ? asLight(s, gain) : s) * (1.0 - abs(x));
+          }
           return c / 9.0;
         }
         float4 finish(FX fx, P p) {
@@ -40,7 +47,7 @@ enum BlurEffects {
 
     static let directional = EffectDef(
         "directionalBlur", "Directional Blur", .blur,
-        about: "Smears the picture along a straight line, like a fast move or a pan. Highlights leave bright streaks.",
+        about: "Smears the picture along a straight line, like a fast move or a pan in which highlights leave bright streaks.",
         tags: ["motion blur", "speed", "whip", "pan", "smear", "movement"],
         params: [
             .px("length", "Length", 130, 0...3000, "How far each point is smeared", slider: 0...600),
@@ -49,8 +56,12 @@ enum BlurEffects {
             .percent("fade", "Fade Out", 0, 0...100, "Lets the smear run out softly instead of ending suddenly"),
             .percent("highlights", "Highlights", 35, 0...100, "How brightly lamps and reflections streak"),
         ],
-        presets: [EffectPreset("Speed", ["length": 320, "direction": "back", "fade": 100, "highlights": 60]), EffectPreset("Falling", ["length": 260, "angle": 90, "direction": "back", "fade": 80]),
-                  EffectPreset("Shaky Hand", ["length": 26, "angle": 35, "highlights": 60]), EffectPreset("Light Curtain", ["length": 900, "angle": 90, "highlights": 100])],
+        presets: [
+            EffectPreset("Speed", ["length": 320, "direction": "back", "fade": 100, "highlights": 60]),
+            EffectPreset("Falling", ["length": 260, "angle": 90, "direction": "back", "fade": 80]),
+            EffectPreset("Shaky Hand", ["length": 26, "angle": 35, "highlights": 60]),
+            EffectPreset("Light Curtain", ["length": 900, "angle": 90, "highlights": 100]),
+        ],
         passes: LightKit.smearPasses,
         margin: { $0["length"] },
         shader: LightKit.smear + """
@@ -60,7 +71,7 @@ enum BlurEffects {
 
     static let zoom = EffectDef(
         "zoomBlur", "Zoom Blur", .blur,
-        about: "Streaks race out of a point, as if the camera zoomed during the shot. Good for hits, reveals and speed.",
+        about: "Streaks race out of a point as if the camera zoomed during the shot, for hits, reveals and speed.",
         tags: ["radial blur", "speed", "impact", "rush", "warp", "hyperspace"],
         params: [
             .percent("amount", "Amount", 35, 0...400, "How far the picture stretches towards the edges"),
@@ -70,8 +81,11 @@ enum BlurEffects {
             .percent("highlights", "Highlights", 50, 0...100, "How brightly lamps and reflections streak"),
             .percent("sharp", "Sharp Center", 10, 0...100, "The size of the part around the center that stays sharp"),
         ],
-        presets: [EffectPreset("Hyper Jump", ["amount": 200, "highlights": 100, "fade": 80, "sharp": 0]), EffectPreset("Gentle Push", ["amount": 12, "sharp": 30]),
-                  EffectPreset("Pulled In", ["amount": 70, "direction": "in", "fade": 90])],
+        presets: [
+            EffectPreset("Hyper Jump", ["amount": 200, "highlights": 100, "fade": 80, "sharp": 0]),
+            EffectPreset("Gentle Push", ["amount": 12, "sharp": 30]),
+            EffectPreset("Pulled In", ["amount": 70, "direction": "in", "fade": 90]),
+        ],
         passes: LightKit.smearPasses,
         margin: { $0["amount"] * 4 },
         shader: LightKit.smear + """
@@ -95,7 +109,11 @@ enum BlurEffects {
             .percent("highlights", "Highlights", 50, 0...100, "How brightly lamps and reflections streak"),
             .percent("sharp", "Sharp Center", 0, 0...100, "The size of the part around the center that stays sharp"),
         ],
-        presets: [EffectPreset("Star Trails", ["turn": 70, "highlights": 100, "fade": 0]), EffectPreset("Dizzy", ["turn": 30, "sharp": 35]), EffectPreset("Slight Turn", ["turn": 5])],
+        presets: [
+            EffectPreset("Star Trails", ["turn": 70, "highlights": 100, "fade": 0]),
+            EffectPreset("Dizzy", ["turn": 30, "sharp": 35]),
+            EffectPreset("Slight Turn", ["turn": 5]),
+        ],
         passes: LightKit.smearPasses,
         margin: { $0["turn"] * 4 },
         shader: LightKit.smear + """
@@ -108,7 +126,7 @@ enum BlurEffects {
 
     static let softFocus = EffectDef(
         "softFocus", "Soft Focus", .blur,
-        about: "A dreamy veil: light melts over the picture while the details underneath stay visible. For romance, memories and beauty shots.",
+        about: "A dreamy veil of light melts over the picture while the details underneath stay visible, for romance, memories and beauty shots.",
         tags: ["dreamy", "diffusion", "romantic", "mist", "memory", "beauty", "veil", "glow"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How much of the veil lies over the picture"),
@@ -117,8 +135,11 @@ enum BlurEffects {
             .percent("veil", "Pale Shadows", 20, 0...100, "Lifts dark parts, like mist in front of the lens"),
             .percent("warmth", "Warmth", 15, -100...100, "Tints the veil golden, or blue below 0"),
         ],
-        presets: [EffectPreset("First Love", ["amount": 80, "radius": 70, "glow": 60, "veil": 35, "warmth": 45]), EffectPreset("Morning Mist", ["amount": 75, "radius": 120, "glow": 30, "veil": 80, "warmth": -25]),
-                  EffectPreset("Just a Touch", ["amount": 35, "radius": 30, "glow": 30, "veil": 5, "warmth": 5])],
+        presets: [
+            EffectPreset("First Love", ["amount": 80, "radius": 70, "glow": 60, "veil": 35, "warmth": 45]),
+            EffectPreset("Morning Mist", ["amount": 75, "radius": 120, "glow": 30, "veil": 80, "warmth": -25]),
+            EffectPreset("Just a Touch", ["amount": 35, "radius": 30, "glow": 30, "veil": 5, "warmth": 5]),
+        ],
         passes: [.run("lit", scale: 0.5), .blur(scale: 0.5) { $0["radius"] * 0.5 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 2 }, .run("effect")],
         margin: { $0["radius"] * 1.5 },
         shader: LightKit.light + """
@@ -137,7 +158,7 @@ enum BlurEffects {
 
     static let prism = EffectDef(
         "prismBlur", "Prism Blur", .blur,
-        about: "The blur falls apart into rainbow colors, as if you looked through cut glass. Dreamy on lights, titles and faces.",
+        about: "The blur falls apart into rainbow colors as if you looked through cut glass, which is dreamy on lights, titles and faces.",
         tags: ["rainbow", "spectrum", "chromatic", "glass", "crystal", "dispersion", "aberration"],
         params: [
             .px("length", "Length", 110, 0...1500, "How far the colors are spread", slider: 0...400),
@@ -148,8 +169,12 @@ enum BlurEffects {
             .percent("sharp", "Keep Sharp", 35, 0...100, "How much of the sharp picture shows through"),
             .percent("highlights", "Highlights", 60, 0...100, "How brightly lamps and reflections spread into colors"),
         ],
-        presets: [EffectPreset("Crystal", ["length": 260, "sharp": 45, "highlights": 100]), EffectPreset("Rainbow Slide", ["style": "line", "length": 220, "sharp": 20]),
-                  EffectPreset("Halo Turn", ["style": "round", "length": 240, "sharp": 40, "highlights": 80]), EffectPreset("Fine Fringe", ["length": 36, "sharp": 0])],
+        presets: [
+            EffectPreset("Crystal", ["length": 260, "sharp": 45, "highlights": 100]),
+            EffectPreset("Rainbow Slide", ["style": "line", "length": 220, "sharp": 20]),
+            EffectPreset("Halo Turn", ["style": "round", "length": 240, "sharp": 40, "highlights": 80]),
+            EffectPreset("Fine Fringe", ["length": 36, "sharp": 0]),
+        ],
         passes: LightKit.smearPasses, margin: { $0["length"] * 0.6 },
         shader: LightKit.light + """
         constant int LONG = 48;

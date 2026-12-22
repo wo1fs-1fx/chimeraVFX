@@ -1,8 +1,11 @@
 import VFXCore
 
 enum LightEffects {
-    static let all: [EffectDef] = [glow, bloom, halation, neonEdges, lightRays, streaks, starGlints, LightFlare.lensFlare, LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightScene.goldenHour,
-                                    LightShadows.windowShadows, LightShadows.waterLight, LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash, LightScene.haze]
+    static let all: [EffectDef] = [
+        glow, bloom, halation, neonEdges, lightRays, LightFlare.lensFlare, streaks, starGlints,
+        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
+        LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash, LightScene.haze,
+    ]
 
     /// The bright parts of the picture as light, for steps drawn at half size.
     private static let bright = LightKit.light + """
@@ -20,7 +23,7 @@ enum LightEffects {
 
     static let glow = EffectDef(
         "glow", "Glow", .light,
-        about: "Bright parts spill light around them. Good on titles, neon signs, screens and skies.",
+        about: "Bright parts spill light around them, which suits titles, neon signs, screens and skies.",
         tags: ["bloom", "neon", "shine", "halo", "luminous", "aura"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How strong the light is"),
@@ -29,9 +32,14 @@ enum LightEffects {
             .color("tint", "Tint", "#FFFFFF", "Colors the light"),
             .percent("outside", "Only Around", 40, 0...100, "Keeps the bright parts themselves as they are and lights up just their surroundings"),
         ],
-        presets: [EffectPreset("Dreamy", ["amount": 130, "radius": 110, "threshold": 40]), EffectPreset("Neon Violet", ["amount": 230, "radius": 70, "threshold": 45, "tint": "#A97CFF", "outside": 70]),
-                  EffectPreset("Golden", ["amount": 160, "radius": 80, "threshold": 55, "tint": "#FFC36B"]), EffectPreset("Tight", ["amount": 180, "radius": 12, "outside": 20])],
-        passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.35 }, .blur(scale: 0.25, input: 0) { $0["radius"] }, .blur(scale: 0.25, input: 0) { $0["radius"] * 2.4 }, .run("effect")],
+        presets: [
+            EffectPreset("Dreamy", ["amount": 130, "radius": 110, "threshold": 40]),
+            EffectPreset("Neon Violet", ["amount": 230, "radius": 70, "threshold": 45, "tint": "#A97CFF", "outside": 70]),
+            EffectPreset("Golden", ["amount": 160, "radius": 80, "threshold": 55, "tint": "#FFC36B"]),
+            EffectPreset("Tight", ["amount": 180, "radius": 12, "outside": 20]),
+        ],
+        passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.35 }, .blur(scale: 0.25, input: 0) { $0["radius"] },
+                 .blur(scale: 0.25, input: 0) { $0["radius"] * 2.4 }, .run("effect")],
         margin: { $0["radius"] * 2.5 },
         shader: bright + """
         float4 bright(FX fx, P p) { return brightPart(fx, p.threshold, 0.6); }
@@ -54,9 +62,14 @@ enum LightEffects {
             .percent("warmth", "Warmth", 0, -100...100, "Warmer or colder light"),
             .percent("dust", "Lens Dust", 0, 0...100, "Specks and smudges on the lens that light up in the glow"),
         ],
-        presets: [EffectPreset("Night City", ["amount": 110, "radius": 260, "focus": 85]), EffectPreset("Heaven", ["amount": 150, "radius": 320, "focus": 20, "warmth": 15]),
-                  EffectPreset("Dusty Lens", ["amount": 140, "radius": 360, "focus": 70, "dust": 100, "warmth": 20]), EffectPreset("Subtle", ["amount": 25, "radius": 120])],
-        passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.05 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 0.18 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 0.55 },
+        presets: [
+            EffectPreset("Night City", ["amount": 110, "radius": 260, "focus": 85]),
+            EffectPreset("Heaven", ["amount": 150, "radius": 320, "focus": 20, "warmth": 15]),
+            EffectPreset("Dusty Lens", ["amount": 140, "radius": 360, "focus": 70, "dust": 100, "warmth": 20]),
+            EffectPreset("Subtle", ["amount": 25, "radius": 120]),
+        ],
+        passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.05 },
+                 .blur(scale: 0.25, input: 0) { $0["radius"] * 0.18 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 0.55 },
                  .blur(scale: 0.25, input: 0) { $0["radius"] * 1.6 }, .run("effect")],
         margin: { $0["radius"] * 1.6 },
         shader: bright + """
@@ -66,12 +79,14 @@ enum LightEffects {
           float d = 0.0;
           for (int i = 0; i < 3; i++) {
             float2 g = q * (3.0 + 4.0 * float(i)) + float(i) * 7.3, id = floor(g); float2 at = hash22(id + float(i) * 31.0); float r = 0.10 + 0.24 * at.x * at.y;
-            float e = length(fract(g) - 0.5 + (at - 0.5) * 0.5); d += hash12(id + 3.7) * step(0.45, hash12(id)) * smoothstep(r, r * 0.75, e) * (0.45 + 0.55 * smoothstep(0.2 * r, r, e)) * (0.8 - 0.2 * float(i));
+            float e = length(fract(g) - 0.5 + (at - 0.5) * 0.5);
+            d += hash12(id + 3.7) * step(0.45, hash12(id)) * smoothstep(r, r * 0.75, e) * (0.45 + 0.55 * smoothstep(0.2 * r, r, e)) * (0.8 - 0.2 * float(i));
           }
           return d + 0.35 * smoothstep(0.5, 0.9, fbm(turn(q, 0.5) * float2(2.0, 9.0), 4));
         }
         float4 effect(FX fx, P p) {
-          float3 near = fx.pass(1, fx.uv).rgb * 0.40 + fx.pass(2, fx.uv).rgb * 0.38, far = saturateColor(fx.pass(3, fx.uv).rgb * 0.30 + fx.pass(4, fx.uv).rgb * 0.34, 1.35);
+          float3 near = fx.pass(1, fx.uv).rgb * 0.40 + fx.pass(2, fx.uv).rgb * 0.38,
+                 far = saturateColor(fx.pass(3, fx.uv).rgb * 0.30 + fx.pass(4, fx.uv).rgb * 0.34, 1.35);
           float3 warm = mix(float3(1.0), p.warmth > 0.0 ? float3(1.25, 0.95, 0.60) : float3(0.62, 0.95, 1.30), abs(p.warmth));
           float3 light = near + far * warm; if (p.dust > 0.0) light += far * warm * dirt(fx.centered()) * p.dust * 4.0;
           return addLight(fx.src(), light * p.amount * 1.2);
@@ -80,7 +95,7 @@ enum LightEffects {
 
     static let halation = EffectDef(
         "halation", "Halation", .light,
-        about: "A red-orange fringe around bright edges, as when light bounces back inside film. Makes digital video look like it was shot on film.",
+        about: "A red-orange fringe around bright edges, as when light bounces back inside film, makes digital video look like it was shot on film.",
         tags: ["film", "analog", "red glow", "cinema", "vintage", "fringe"],
         params: [
             .percent("amount", "Amount", 60, 0...300, "How strong the fringe is"),
@@ -89,8 +104,11 @@ enum LightEffects {
             .color("color", "Color", "#FF4A16", "Film gives red to orange"),
             .percent("soften", "Soften Lights", 30, 0...100, "Takes the hard video edge off highlights"),
         ],
-        presets: [EffectPreset("Subtle Film", ["amount": 30, "radius": 14, "threshold": 70, "soften": 20]), EffectPreset("Night Film", ["amount": 160, "radius": 34, "threshold": 50, "soften": 55]),
-                  EffectPreset("Expired Roll", ["amount": 200, "radius": 60, "threshold": 45, "color": "#FF2E3A", "soften": 80])],
+        presets: [
+            EffectPreset("Subtle Film", ["amount": 30, "radius": 14, "threshold": 70, "soften": 20]),
+            EffectPreset("Night Film", ["amount": 160, "radius": 34, "threshold": 50, "soften": 55]),
+            EffectPreset("Expired Roll", ["amount": 200, "radius": 60, "threshold": 45, "color": "#FF2E3A", "soften": 80]),
+        ],
         passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.6 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 2 }, .run("effect")],
         margin: { $0["radius"] * 2 },
         shader: bright + """
@@ -109,7 +127,7 @@ enum LightEffects {
     static let neonEdges = EffectDef(
         "neonEdges", "Neon Edges", .light,
         about: "Everything turns dark and its outlines light up as glowing neon tubes.",
-        tags: ["outline", "tubes", "tron", "sign", "night", "edge glow", "line art"],
+        tags: ["outline", "tubes", "sign", "night", "edge glow", "line art"],
         params: [
             .percent("glow", "Glow", 100, 0...300, "How much light the tubes give off"),
             .px("thickness", "Thickness", 3, 1...20, "How thick the tubes are", slider: 1...10),
@@ -120,15 +138,22 @@ enum LightEffects {
             .color("color2", "Second Color", "#29D8FF").when("coloring", "two"),
             .number("speed", "Color Speed", 0.15, 0...4, .times, "How fast the rainbow travels", slider: 0...1).when("coloring", "rainbow"),
         ],
-        presets: [EffectPreset("Pink and Blue", ["coloring": "two", "darken": 92, "glow": 130]), EffectPreset("Rainbow", ["coloring": "rainbow", "darken": 90]), EffectPreset("Blueprint Light", ["coloring": "one", "color": "#59C8FF", "thickness": 1.5, "detail": 75, "darken": 95, "glow": 60]),
-                  EffectPreset("Over the Picture", ["darken": 25, "glow": 140, "thickness": 4, "detail": 40])],
-        passes: [.blur { 2.5 + $0["thickness"] * 0.6 + (100 - $0["detail"]) * 0.05 }, .run("bends"), .run("tubes"), .blur(scale: 0.5) { 5 + $0["thickness"] * 2 }, .blur(scale: 0.25, input: 2) { 40 + $0["thickness"] * 8 }, .run("effect")],
+        presets: [
+            EffectPreset("Pink and Blue", ["coloring": "two", "darken": 92, "glow": 130]),
+            EffectPreset("Rainbow", ["coloring": "rainbow", "darken": 90]),
+            EffectPreset("Blueprint Light", ["coloring": "one", "color": "#59C8FF", "thickness": 1.5, "detail": 75, "darken": 95, "glow": 60]),
+            EffectPreset("Over the Picture", ["darken": 25, "glow": 140, "thickness": 4, "detail": 40]),
+        ],
+        passes: [.blur { 2.5 + $0["thickness"] * 0.6 + (100 - $0["detail"]) * 0.05 }, .run("bends"), .run("tubes"),
+                 .blur(scale: 0.5) { 5 + $0["thickness"] * 2 }, .blur(scale: 0.25, input: 2) { 40 + $0["thickness"] * 8 }, .run("effect")],
         animated: true, margin: { _ in 60 },
         shader: LightKit.light + """
         static float tone(FX fx, float2 uv) { float4 c = fx.pass(0, uv); float3 v = c.rgb; return 0.6 * luma(v) + 0.4 * max3(v.r, v.g, v.b) + 0.35 * c.a; }
         // How the brightness bends at each point, and its slope. An outline runs where the bend changes sign, exactly in the middle of an edge.
         float4 bends(FX fx, P p) {
-          float2 e = max(fx.px * 1.5, 1.0) / fx.size; float c = tone(fx, fx.uv), l = tone(fx, fx.uv - float2(e.x, 0)), r = tone(fx, fx.uv + float2(e.x, 0)), u = tone(fx, fx.uv - float2(0, e.y)), d = tone(fx, fx.uv + float2(0, e.y));
+          float2 e = max(fx.px * 1.5, 1.0) / fx.size;
+          float c = tone(fx, fx.uv), l = tone(fx, fx.uv - float2(e.x, 0)), r = tone(fx, fx.uv + float2(e.x, 0)),
+          u = tone(fx, fx.uv - float2(0, e.y)), d = tone(fx, fx.uv + float2(0, e.y));
           return float4(l + r + u + d - 4.0 * c, r - l, d - u, 1.0);
         }
         static float3 paint(FX fx, P p, float2 slope) {
@@ -140,7 +165,8 @@ enum LightEffects {
         }
         float4 tubes(FX fx, P p) {
           float2 e = max(fx.px * 1.0, 1.0) / fx.size; float4 b = fx.prev();
-          float2 g = float2(fx.prev(fx.uv + float2(e.x, 0)).x - fx.prev(fx.uv - float2(e.x, 0)).x, fx.prev(fx.uv + float2(0, e.y)).x - fx.prev(fx.uv - float2(0, e.y)).x) / (2.0 * e * fx.size);
+          float2 g = float2(fx.prev(fx.uv + float2(e.x, 0)).x - fx.prev(fx.uv - float2(e.x, 0)).x,
+                            fx.prev(fx.uv + float2(0, e.y)).x - fx.prev(fx.uv - float2(0, e.y)).x) / (2.0 * e * fx.size);
           float far = abs(b.x) / max(length(g), 1e-6), slope = length(b.yz), from = mix(0.10, 0.012, sqrt(p.detail));
           float on = smoothstep(from * 0.6, from * 3.2, slope), w = max(p.thickness * 0.5, 0.6);
           float line = smoothstep(w + 0.8, max(w - 0.8, 0.0), far) * on;
@@ -167,8 +193,11 @@ enum LightEffects {
             .number("speed", "Speed", 0.4, 0...5, .times, "How fast the beams shimmer; 0 stands still", slider: 0...2),
             .color("tint", "Tint", "#FFE2B8", "Colors the beams"),
         ],
-        presets: [EffectPreset("Sun Through Clouds", ["amount": 160, "source": .point(Vec2(50, -20)), "length": 85, "threshold": 45, "beams": 80]), EffectPreset("Shining Title", ["amount": 180, "source": .point(Vec2(50, 50)), "length": 45, "threshold": 30, "beams": 30, "tint": "#FFFFFF"]),
-                  EffectPreset("Blue Stage", ["amount": 200, "source": .point(Vec2(50, -10)), "length": 90, "threshold": 40, "beams": 100, "tint": "#7FB2FF", "speed": 1])],
+        presets: [
+            EffectPreset("Sun Through Clouds", ["amount": 160, "source": .point(Vec2(50, -20)), "length": 85, "threshold": 45, "beams": 80]),
+            EffectPreset("Shining Title", ["amount": 180, "source": .point(Vec2(50, 50)), "length": 45, "threshold": 30, "beams": 30, "tint": "#FFFFFF"]),
+            EffectPreset("Blue Stage", ["amount": 200, "source": .point(Vec2(50, -10)), "length": 90, "threshold": 40, "beams": 100, "tint": "#7FB2FF", "speed": 1]),
+        ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .run("effect")],
         animated: true, margin: { $0["length"] * 5 },
         shader: bright + """
@@ -207,8 +236,12 @@ enum LightEffects {
             .percent("colorize", "Colorize", 70, 0...100, "From the light's own color to the chosen one"),
             .px("softness", "Thickness", 2, 0...40, "Makes the streaks thicker and softer", slider: 0...20),
         ],
-        presets: [EffectPreset("Blue Movie", ["amount": 160, "length": 1100]), EffectPreset("Golden", ["color": "#FFA63D", "length": 700, "amount": 130]), EffectPreset("Own Colors", ["colorize": 0, "amount": 140, "length": 500]),
-                  EffectPreset("Pillars of Light", ["angle": 90, "length": 500, "colorize": 20, "softness": 6, "amount": 130])],
+        presets: [
+            EffectPreset("Blue Movie", ["amount": 160, "length": 1100]),
+            EffectPreset("Golden", ["color": "#FFA63D", "length": 700, "amount": 130]),
+            EffectPreset("Own Colors", ["colorize": 0, "amount": 140, "length": 500]),
+            EffectPreset("Pillars of Light", ["angle": 90, "length": 500, "colorize": 20, "softness": 6, "amount": 130]),
+        ],
         passes: [.run("bright", scale: 0.5), .blur(scale: 0.5) { $0["softness"] * 2 }, .run("steps", scale: 0.5), .run("fill", scale: 0.5), .run("effect")],
         margin: { $0["length"] * 0.7 },
         shader: bright + """
@@ -223,7 +256,10 @@ enum LightEffects {
         }
         float4 steps(FX fx, P p) {
           float4 c = 0.0;
-          for (int i = -LONG; i <= LONG; i++) { float t = float(i) / float(LONG), a = 1.0 - abs(t); c += fx.prev(way(fx, p, t)) * (exp(-9.0 * abs(t)) * 1.6 + exp(-2.5 * abs(t)) * 0.45) * a; }
+          for (int i = -LONG; i <= LONG; i++) {
+            float t = float(i) / float(LONG), a = 1.0 - abs(t);
+            c += fx.prev(way(fx, p, t)) * (exp(-9.0 * abs(t)) * 1.6 + exp(-2.5 * abs(t)) * 0.45) * a;
+          }
           return c / float(LONG);
         }
         float4 fill(FX fx, P p) {
@@ -241,7 +277,7 @@ enum LightEffects {
 
     static let starGlints = EffectDef(
         "starGlints", "Star Glints", .light,
-        about: "Small lights sparkle as stars with 4, 6 or 8 points, as with a star filter on the lens. For jewelry, water, city lights and Christmas.",
+        about: "Small lights sparkle as stars with 4, 6 or 8 points, as with a star filter on the lens, for jewelry, water, city lights and Christmas.",
         tags: ["sparkle", "cross filter", "twinkle", "glitter", "diamond", "bling", "y2k", "starburst"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the stars are"),
@@ -253,8 +289,11 @@ enum LightEffects {
             .number("speed", "Twinkle Speed", 1, 0...10, .times, "How fast they flicker", slider: 0...4),
             .percent("rainbow", "Rainbow Tips", 35, 0...100, "Splits the ends of the rays into colors"),
         ],
-        presets: [EffectPreset("Diamonds", ["points": "8", "length": 140, "amount": 150, "rainbow": 80]), EffectPreset("Pop Star", ["points": "4", "rotation": 0, "length": 200, "amount": 170, "twinkle": 70, "rainbow": 0]),
-                  EffectPreset("Christmas", ["points": "6", "rotation": 30, "length": 110, "twinkle": 80, "speed": 1.6])],
+        presets: [
+            EffectPreset("Diamonds", ["points": "8", "length": 140, "amount": 150, "rainbow": 80]),
+            EffectPreset("Pop Star", ["points": "4", "rotation": 0, "length": 200, "amount": 170, "twinkle": 70, "rainbow": 0]),
+            EffectPreset("Christmas", ["points": "6", "rotation": 30, "length": 110, "twinkle": 80, "speed": 1.6]),
+        ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { $0["length"] * 0.8 }, .run("effect")],
         animated: true, margin: { $0["length"] },
         shader: bright + """
@@ -273,7 +312,10 @@ enum LightEffects {
           float rank = vnoise(q * 0.8 + 31.0); // some lights are always stronger than others
           return c * (0.05 + 3.2 * smoothstep(0.45, 0.85, rank)) * mix(1.0, 0.1 + 2.4 * smoothstep(0.3, 0.8, beat), p.twinkle);
         }
-        static float2 ray(P p, int i) { int n = p.points == 0 ? 2 : (p.points == 1 ? 3 : 4); float a = p.rotation + PI * float(i) / float(n); return i < n ? float2(cos(a), sin(a)) : float2(0.0); }
+        static float2 ray(P p, int i) {
+          int n = p.points == 0 ? 2 : (p.points == 1 ? 3 : 4); float a = p.rotation + PI * float(i) / float(n);
+          return i < n ? float2(cos(a), sin(a)) : float2(0.0);
+        }
         // Each channel holds one line through the stars, so all of them fit into one picture.
         float4 steps(FX fx, P p) {
           float4 c = 0.0;

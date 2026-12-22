@@ -16,14 +16,15 @@ enum LightEdge {
             .angle("angle", "Angle", 22, "Leans the band; 180 lets it come from the right"),
             .color("color", "Color", "#FFF4E0", "The color of the light"),
             .percent("edges", "Catch Edges", 60, 0...200, "Edges and details flash up most, like on polished metal"),
-            .percent("spill", "Spill", 45, 0...200, "How much the light shines out past the edges"),
         ],
         presets: [
-            EffectPreset("Metal", ["edges": 160, "width": 70, "amount": 130, "spill": 30]), EffectPreset("Soft Shimmer", ["width": 420, "amount": 60, "edges": 20, "takes": 2.6, "every": 4]),
-            EffectPreset("Thin Blade", ["width": 16, "amount": 220, "edges": 40, "spill": 90, "takes": 0.9, "every": 2.4]), EffectPreset("Gold", ["color": "#FFB43A", "amount": 150, "width": 150, "edges": 120]),
+            EffectPreset("Metal", ["edges": 160, "width": 70, "amount": 130]),
+            EffectPreset("Soft Shimmer", ["width": 420, "amount": 60, "edges": 20, "takes": 2.6, "every": 4]),
+            EffectPreset("Thin Blade", ["width": 16, "amount": 220, "edges": 40, "takes": 0.9, "every": 2.4]),
+            EffectPreset("Gold", ["color": "#FFB43A", "amount": 150, "width": 150, "edges": 120]),
         ],
         passes: [.blur { _ in 5 }, .run("extent", scale: 0.004), .run("lit", scale: 0.5), .blur(scale: 0.25) { _ in 80 }, .run("effect")],
-        animated: true, margin: { min($0["spill"], 1) * 110 }, stage: .cutout,
+        animated: true, margin: { _ in 70 }, stage: .cutout,
         shader: LightKit.light + """
         // Where the visible part of the picture begins and ends along the way of the light, in picture heights. A small title gets the whole sweep.
         float4 extent(FX fx, P p) {
@@ -36,7 +37,8 @@ enum LightEdge {
         }
         // Distance in pixels to the middle of the band.
         static float band(FX fx, P p) {
-          float period = max(p.every, p.takes), x = p.timing == 0 ? (fract(fx.time / period) * period - min(0.2 * period, period - p.takes)) / p.takes : (p.timing == 1 ? fx.time / p.takes : p.progress);
+          float period = max(p.every, p.takes), x = p.timing == 1 ? fx.time / p.takes : p.progress;
+          if (p.timing == 0) x = (fract(fx.time / period) * period - min(0.2 * period, period - p.takes)) / p.takes;
           x = saturate(x); x = mix(x, x * x * (3.0 - 2.0 * x), 0.5);
           float2 ends = fx.pass(1, float2(0.5)).xy * fx.size.y + float2(-2.6, 2.6) * p.width;
           return dot(fx.pos - 0.5 * fx.size, float2(cos(p.angle), sin(p.angle))) - mix(ends.x, ends.y, x);
@@ -44,7 +46,8 @@ enum LightEdge {
         // The band and a thin second line behind it, as glass with two surfaces throws them. Edges that look towards the light catch it a little earlier and longer.
         static float3 shine(FX fx, P p, float d) {
           float w = p.width * 0.5, a = d / w, b = (d + w * 2.4) / (w * 0.30), main = exp(-a * a) + 0.35 * exp(-b * b), wide = exp(-a * a * 0.35);
-          float2 e = float2(cos(p.angle), sin(p.angle)) * 2.5 * fx.px / fx.size, side = min(fx.pos, fx.size - fx.pos) / fx.px; float4 u = fx.pass(0, fx.uv + e), v = fx.pass(0, fx.uv - e);
+          float2 e = float2(cos(p.angle), sin(p.angle)) * 2.5 * fx.px / fx.size, side = min(fx.pos, fx.size - fx.pos) / fx.px;
+          float4 u = fx.pass(0, fx.uv + e), v = fx.pass(0, fx.uv - e);
           float edge = 0.7 * max(luma(v.rgb) - luma(u.rgb), 0.0) + 0.5 * max(luma(u.rgb) - luma(v.rgb), 0.0) + max(v.a - u.a, 0.0);
           return toLinear(p.color.rgb) * (main * 0.85 + wide * min(edge * 7.0, 2.5) * smoothstep(2.0, 12.0, min(side.x, side.y)) * p.edges) * p.amount;
         }
@@ -55,7 +58,7 @@ enum LightEdge {
           c.rgb *= 1.0 - 0.45 * min(p.amount, 1.0) * smoothstep(0.55, 1.0, y) * exp(-a * a * 0.8) * (1.0 - exp(-a * a * 6.0));
           // Most of the light brings out the color that is there; only a little lies on top like a reflection.
           float3 s = shine(fx, p, d); c = premul(toGamma(expose(toLinear(plain(c)), 1.0 + 3.0 * s)), c.a);
-          return addLight(lightOn(c, s * (0.10 + 0.5 * y)), fx.pass(3, fx.uv).rgb * p.spill * 1.5 * room(fx));
+          return addLight(lightOn(c, s * (0.10 + 0.5 * y)), fx.pass(3, fx.uv).rgb * 0.75 * room(fx));
         }
         """)
 
@@ -75,10 +78,13 @@ enum LightEdge {
             .choice("shape", "Edge Of", "auto", [("auto", "Automatic"), ("clip", "The Clip"), ("subject", "The Person or Subject")], "Which outline is lit; on clips that fill the frame, the main person or thing is found by itself"),
         ],
         presets: [
-            EffectPreset("Sunset Behind", ["color": "#FF9A4A", "other": 0, "width": 40, "wrap": 60, "glow": 90, "angle": -90]), EffectPreset("Club Lights", ["color": "#FF2FA8", "color2": "#1FD5FF", "other": 130, "amount": 170, "width": 34, "angle": 0, "glow": 80]),
-            EffectPreset("Studio Hairline", ["width": 9, "amount": 160, "other": 25, "glow": 15, "color": "#FFFFFF", "color2": "#FFFFFF"]), EffectPreset("Halo", ["wrap": 100, "color": "#CFE4FF", "color2": "#CFE4FF", "other": 100, "glow": 170, "width": 20]),
+            EffectPreset("Sunset Behind", ["color": "#FF9A4A", "other": 0, "width": 40, "wrap": 60, "glow": 90, "angle": -90]),
+            EffectPreset("Club Lights", ["color": "#FF2FA8", "color2": "#1FD5FF", "other": 130, "amount": 170, "width": 34, "angle": 0, "glow": 80]),
+            EffectPreset("Studio Hairline", ["width": 9, "amount": 160, "other": 25, "glow": 15, "color": "#FFFFFF", "color2": "#FFFFFF"]),
+            EffectPreset("Halo", ["wrap": 100, "color": "#CFE4FF", "color2": "#CFE4FF", "other": 100, "glow": 170, "width": 20]),
         ],
-        passes: [.run("found", scale: 0.004), .run("mask", scale: 0.5), .blur(scale: 0.5) { $0["width"] }, .blur(scale: 0.5, input: 1) { $0["width"] * 0.3 + 1 }, .run("lit"),
+        passes: [.run("found", scale: 0.004), .run("mask", scale: 0.5), .blur(scale: 0.5) { $0["width"] },
+                 .blur(scale: 0.5, input: 1) { $0["width"] * 0.3 + 1 }, .run("lit"),
                  .blur(scale: 0.25) { 24 + $0["width"] * 1.6 }, .run("effect")],
         assets: [.subject], margin: { 40 + $0["width"] * 2 }, stage: .cutout,
         shader: LightKit.light + """
@@ -92,10 +98,12 @@ enum LightEdge {
         // The light on the shape itself. A blurred shape is like a rounded one: its slope says which way the surface looks, its height how close the edge is.
         float4 lit(FX fx, P p) {
           float m = fx.pass(1, fx.uv).x, soft = fx.pass(2, fx.uv).x, fine = fx.pass(3, fx.uv).x; float2 e = max(p.width * 0.35, fx.px * 1.5) / fx.size;
-          float2 slope = float2(fx.pass(2, fx.uv - float2(e.x, 0)).x - fx.pass(2, fx.uv + float2(e.x, 0)).x, fx.pass(2, fx.uv - float2(0, e.y)).x - fx.pass(2, fx.uv + float2(0, e.y)).x);
+          float2 slope = float2(fx.pass(2, fx.uv - float2(e.x, 0)).x - fx.pass(2, fx.uv + float2(e.x, 0)).x,
+                                fx.pass(2, fx.uv - float2(0, e.y)).x - fx.pass(2, fx.uv + float2(0, e.y)).x);
           float face = dot(slope / max(length(slope), 1e-4), float2(cos(p.angle), sin(p.angle))), w = 1.0 - 1.9 * p.wrap;
-          float rim = pow(saturate(2.0 * (1.0 - soft)), 2.2) * 0.55 + pow(saturate(2.0 * (1.0 - fine)), 1.5) * 1.1, solid = smoothstep(0.15, 0.85, m); float4 c = fx.src(); float key = smoothstep(w - 0.55, w + 0.35, face + 0.45), back = smoothstep(w - 0.55, w + 0.35, -face + 0.45) * p.other;
-          float3 l = (toLinear(p.color.rgb) * key + toLinear(p.color2.rgb) * back) * rim * solid * (0.45 + 0.9 * luma(plain(c))) * p.amount * 2.0;
+          float rim = pow(saturate(2.0 * (1.0 - soft)), 2.2) * 0.55 + pow(saturate(2.0 * (1.0 - fine)), 1.5) * 1.1, solid = smoothstep(0.15, 0.85, m);
+          float key = smoothstep(w - 0.55, w + 0.35, face + 0.45), back = smoothstep(w - 0.55, w + 0.35, -face + 0.45) * p.other;
+          float3 l = (toLinear(p.color.rgb) * key + toLinear(p.color2.rgb) * back) * rim * solid * (0.45 + 0.9 * luma(plain(fx.src()))) * p.amount * 2.0;
           return float4(l / (1.0 + 0.15 * l), 1.0);
         }
         float4 effect(FX fx, P p) { return addLight(lightOn(fx.src(), fx.pass(4, fx.uv).rgb), fx.pass(5, fx.uv).rgb * p.glow * 1.5 * room(fx)); }
@@ -103,7 +111,7 @@ enum LightEdge {
 
     static let innerGlow = EffectDef(
         "innerGlow", "Inner Glow", .light,
-        about: "The inside of a title or cutout glows, from its edge inwards or from its middle outwards. On a clip that fills the frame, the edges of the frame glow.",
+        about: "The inside of a title or cutout glows, from its edge inwards or from its middle outwards; on a clip that fills the frame, the edges of the frame glow.",
         tags: ["neon", "inside", "edge glow", "title", "text", "aura", "energy", "contour"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How strong the glow is"),
@@ -115,8 +123,10 @@ enum LightEdge {
             .number("speed", "Pulse Speed", 0.6, 0...10, .times, "Breaths per second", slider: 0...3),
         ],
         presets: [
-            EffectPreset("Hot Edge", ["color": "#FF5A1F", "size": 60, "amount": 150]), EffectPreset("Neon Fill", ["color": "#FF3DBB", "size": 24, "firm": 60, "amount": 160]),
-            EffectPreset("From Within", ["from": "middle", "color": "#FFE08A", "size": 90, "amount": 130]), EffectPreset("Breathing", ["pulse": 80, "color": "#7DFFB0", "size": 80]),
+            EffectPreset("Hot Edge", ["color": "#FF5A1F", "size": 60, "amount": 150]),
+            EffectPreset("Neon Fill", ["color": "#FF3DBB", "size": 24, "firm": 60, "amount": 160]),
+            EffectPreset("From Within", ["from": "middle", "color": "#FFE08A", "size": 90, "amount": 130]),
+            EffectPreset("Breathing", ["pulse": 80, "color": "#7DFFB0", "size": 80]),
         ],
         passes: [.run("solid", scale: 0.5), .blur(scale: 0.5) { $0["size"] }, .blur(scale: 0.5, input: 0) { $0["size"] * 0.3 }, .run("effect")],
         animated: true, margin: { $0["size"] }, stage: .cutout,
