@@ -185,7 +185,7 @@ extension CurveGraph {
     }
 
     /// Escape while the button is down: everything as it was.
-    private func giveUp() {
+    func giveUp() {
         guard let g = gesture else { return }
         edgeTimer?.invalidate(); edgeTimer = nil
         gesture = nil

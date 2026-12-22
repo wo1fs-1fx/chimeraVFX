@@ -97,6 +97,14 @@ final class CurveGraph: NSView {
     }
     private var laid = NSSize.zero
 
+    /// While the editor is closed it isn't in the window. When it comes back there is nothing to glide from.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { giveUp(); stopGlide(); return }
+        snapScale = true
+        refresh()
+    }
+
     /// The scale each property is drawn in, and the one it is on its way to.
     private var fits: [PropRef: GraphScale] = [:], goals: [PropRef: GraphScale] = [:]
     private var wasNormal = false
