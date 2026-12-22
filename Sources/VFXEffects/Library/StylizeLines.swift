@@ -55,7 +55,7 @@ extension StylizeEffects {
     static let findEdges = EffectDef(
         "findEdges", "Find Edges", .stylize,
         about: "Traces the outlines of everything in the picture as clean lines, thin or thick, on black, white or over the picture.",
-        tags: ["outline", "contour", "lines", "neon", "sketch", "trace", "blueprint", "wire", "coloring", "book", "line art"],
+        tags: ["edge detection", "outline", "line drawing", "contour", "lines", "line art", "glowing edges", "neon", "sketch", "trace", "blueprint", "wire", "coloring book"],
         params: [
             .px("thickness", "Thickness", 3, 0.5...30, "How thick the lines are", slider: 1...14),
             .percent("detail", "Detail", 62, 0...100, "How faint an edge still gets a line"),
@@ -130,7 +130,7 @@ extension StylizeEffects {
     static let cartoon = EffectDef(
         "cartoon", "Cartoon", .stylize,
         about: "Turns the picture into a cartoon: clean areas of flat, bright color with a few steps of shading and dark ink outlines.",
-        tags: ["toon", "cel", "anime", "animation", "flat", "outline", "illustration", "vector", "comic", "drawn", "rotoscope"],
+        tags: ["toon", "cel shading", "anime", "animation", "flat", "outline", "illustration", "vector", "comic", "drawn", "rotoscope"],
         params: [
             .percent("lines_", "Outlines", 70, 0...100, "How many edges get a line"),
             .px("weight", "Line Weight", 4, 0.8...20, "How thick the outlines are", slider: 1...12).when("lines_", over: 0),
@@ -196,7 +196,7 @@ extension StylizeEffects {
     static let comicBook = EffectDef(
         "comicBook", "Comic Book", .stylize,
         about: "Prints the picture as a comic page: black ink lines and shadows, flat colors made of dots, cheap paper and colors that don't quite line up.",
-        tags: ["halftone", "pop art", "print", "dots", "ink", "retro", "newspaper", "superhero", "pulp", "pop", "art"],
+        tags: ["pop art", "comics", "halftone", "print", "dots", "ink", "retro", "newspaper", "superhero", "pulp"],
         params: [
             .px("dots", "Dot Size", 8, 3...60, "How big the printed dots are", slider: 4...24),
             .percent("shadows", "Black Shadows", 50, 0...100, "How much of the dark parts is black ink and black dots"),
@@ -250,7 +250,7 @@ extension StylizeEffects {
     static let contourLines = EffectDef(
         "contourLines", "Contour Lines", .stylize,
         about: "Draws the brightness of the picture as height lines, like a hiking map of its light and shadow.",
-        tags: ["map", "topographic", "isolines", "terrain", "elevation", "lines", "height", "levels"],
+        tags: ["topographic", "map", "isolines", "terrain", "elevation", "lines", "height", "levels"],
         params: [
             .integer("count", "Lines", 18, 2...100, "How many heights from black to white"),
             .px("weight", "Line Weight", 1.8, 0.5...20, "How thick the lines are; every fifth is bolder", slider: 0.8...6),

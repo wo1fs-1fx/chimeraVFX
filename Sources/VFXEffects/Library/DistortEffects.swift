@@ -83,7 +83,7 @@ enum DistortEffects {
     static let wave = EffectDef(
         "wave", "Wave", .distort,
         about: "Sends waves through the picture: a gentle sway, a flag in the wind or hard zigzags.",
-        tags: ["flag", "wobble", "sway", "cloth", "warp", "zigzag", "wavy", "sine"],
+        tags: ["wavy", "flag", "wobble", "sway", "cloth", "warp", "zigzag", "sine", "jelly"],
         params: [
             .px("height", "Height", 38, 0...1000, "How far the picture is pushed", slider: 0...150),
             .px("length", "Length", 480, 4...8000, "From one crest to the next", slider: 40...1600),
@@ -133,7 +133,7 @@ enum DistortEffects {
     static let ripple = EffectDef(
         "ripple", "Ripple", .distort,
         about: "Rings spread from a point and fade, as if something fell into water. They can run all the time, once, or on every beat.",
-        tags: ["water", "drop", "rings", "pond", "pool", "shockwave", "beat"],
+        tags: ["water", "drop", "rings", "pond", "pool", "shockwave", "dream sequence", "flashback", "beat"],
         params: [
             .px("height", "Height", 30, 0...500, "How far the rings push the picture", slider: 0...120),
             .px("length", "Ring Width", 210, 4...4000, "From one ring to the next", slider: 20...600),
@@ -177,7 +177,7 @@ enum DistortEffects {
     static let twirl = EffectDef(
         "twirl", "Twirl", .distort,
         about: "Turns the middle of the picture into a whirlpool. Keyframe the angle to wind it up.",
-        tags: ["swirl", "whirl", "spiral", "vortex", "twist", "spin"],
+        tags: ["swirl", "whirl", "spiral", "vortex", "whirlpool", "twist", "spin"],
         params: [
             .angle("angle", "Angle", 210, "How far the middle is turned; negative goes the other way"),
             .percent("size", "Size", 150, 1...1000, "Across, compared with the picture's shorter side"),
@@ -201,7 +201,7 @@ enum DistortEffects {
     static let bulge = EffectDef(
         "bulge", "Bulge", .distort,
         about: "Blows a round part of the picture up like a balloon, or pinches it together with a negative amount.",
-        tags: ["pinch", "inflate", "balloon", "sphere", "fat", "squeeze", "punch", "lens"],
+        tags: ["pinch", "inflate", "balloon", "sphere", "big eyes", "big head", "fat face", "squeeze", "punch", "lens", "funny face", "squish"],
         params: [
             .percent("amount", "Amount", 60, -100...100, "Above 0 it swells, below 0 it shrinks"),
             .percent("size", "Size", 130, 1...1000, "Across, compared with the picture's shorter side"),
@@ -234,7 +234,7 @@ enum DistortEffects {
     static let fisheye = EffectDef(
         "fisheye", "Fisheye", .distort,
         about: "The look of an extremely wide lens: the middle comes close, lines bow outwards and the corners can fall into the dark.",
-        tags: ["wide angle", "skate", "action camera", "lens", "barrel", "door", "peephole", "round"],
+        tags: ["wide angle", "skate video", "skateboard", "action camera", "lens", "barrel", "peephole", "door", "round"],
         params: [
             .percent("amount", "Amount", 80, 0...100, "How wide the lens is"),
             .choice("corners", "Corners", "dark", [("filled", "Filled"), ("dark", "Dark"), ("clear", "Clear")], "Filled stretches the picture into them; otherwise the lens is round"),
@@ -350,7 +350,7 @@ enum DistortEffects {
     static let turbulence = EffectDef(
         "turbulence", "Turbulent Displace", .distort,
         about: "Pushes the picture around with slowly changing noise: melting, smoke, liquid edges, hand-drawn wobble. Great on titles.",
-        tags: ["melt", "liquid", "smoke", "organic", "noise", "wobble", "warp", "fire", "distort", "acid"],
+        tags: ["distort", "liquid", "smoke", "organic", "noise", "wobble", "rough edges", "wiggle", "warp", "fire", "melt", "acid"],
         params: [
             .px("amount", "Amount", 70, 0...2000, "How far the picture is pushed", slider: 0...300),
             .px("size", "Size", 360, 4...8000, "How large the bends are", slider: 20...1200),
@@ -538,7 +538,7 @@ enum DistortEffects {
     static let bend = EffectDef(
         "bend", "Bend", .distort,
         about: "Bends the whole picture along a curve: titles on an arc, a rising wave, a narrow waist, or wrapped around a column.",
-        tags: ["arc", "arch", "curve", "warp", "cylinder", "text on a curve", "squeeze", "rainbow", "roll", "funhouse", "mirror", "carnival"],
+        tags: ["arc", "arch", "curve", "curved text", "text on a curve", "warp", "cylinder", "squeeze", "rainbow", "roll", "funhouse mirror", "carnival", "funny"],
         params: [
             .angle("amount", "Bend", 70, "How far it is bent: 360 closes an arc to a circle. Negative goes the other way", -360...360),
             .choice("style", "Style", "arc", [("arc", "Arc"), ("arch", "Arch"), ("fan", "Fan"), ("rise", "Rise"), ("waist", "Waist"), ("column", "Column")],
@@ -589,7 +589,7 @@ enum DistortEffects {
     static let shake = EffectDef(
         "shake", "Camera Shake", .distort,
         about: "Makes the camera move as if someone held it, the ground shook or something exploded. No edges show.",
-        tags: ["handheld", "earthquake", "impact", "wiggle", "jitter", "tremble", "explosion", "hit", "beat", "documentary"],
+        tags: ["handheld", "shaky", "earthquake", "impact", "wiggle", "jitter", "tremble", "explosion", "hit", "beat", "documentary"],
         params: [
             .percent("amount", "Amount", 100, 0...500, "Strength of everything together; keyframe this one"),
             .px("move", "Movement", 26, 0...1000, "How far the picture moves", slider: 0...150),
@@ -654,7 +654,7 @@ enum DistortEffects {
     static let beatPulse = EffectDef(
         "beatPulse", "Beat Pulse", .distort,
         about: "Punches in on every beat and settles again, with a smear of split colors. The quickest way to make a cut dance to the music.",
-        tags: ["zoom", "punch", "music", "bounce", "bass", "rgb split", "bpm", "rhythm", "pump", "sound reactive"],
+        tags: ["zoom", "punch", "music", "bounce", "bass drop", "bass", "rgb split", "bpm", "rhythm", "pump", "sound reactive"],
         params: [
             .percent("amount", "Punch", 14, -50...200, "How far it zooms in; negative zooms out"),
             .number("fade", "Settle", 0.35, 0.02...5, .seconds, "How long it takes to settle", slider: 0.05...1.5),
@@ -700,7 +700,7 @@ enum DistortEffects {
     static let heatHaze = EffectDef(
         "heatHaze", "Heat Haze", .distort,
         about: "Air shimmering over a hot road, a fire or a jet engine. It rises from the bottom or fills the picture.",
-        tags: ["hot", "desert", "mirage", "shimmer", "fire", "summer", "air", "road", "wave"],
+        tags: ["hot air", "hot", "desert", "mirage", "shimmer", "fire", "summer", "air", "road", "wave"],
         params: [
             .px("amount", "Amount", 24, 0...300, "How far the air bends the picture", slider: 0...80),
             .px("size", "Size", 80, 4...2000, "How large the shimmering is", slider: 20...400),
@@ -735,7 +735,7 @@ enum DistortEffects {
     static let underwater = EffectDef(
         "underwater", "Underwater", .distort,
         about: "Sinks the picture into the sea: slow refraction, blue-green depth, shafts of light from the surface and drifting specks.",
-        tags: ["sea", "ocean", "dive", "aquarium", "deep", "water", "god rays", "caustics", "blue"],
+        tags: ["sea", "ocean", "dive", "aquarium", "deep", "water", "swimming", "god rays", "caustics", "blue"],
         params: [
             .percent("depth", "Depth", 55, 0...100, "How much water is in between: reds go first, then the light"),
             .px("sway", "Refraction", 20, 0...300, "How far the water bends the picture", slider: 0...80),
@@ -806,7 +806,7 @@ enum DistortEffects {
     static let pixelStretch = EffectDef(
         "pixelStretch", "Pixel Stretch", .distort,
         about: "Pulls the pixels along a line out into long stripes of color. Looks great on people and cars; keyframe the line to wipe it in.",
-        tags: ["smear", "drag", "stripes", "slit scan", "speed", "streak", "stretch", "graphic"],
+        tags: ["smear", "drag", "stripes", "slit scan", "glitch", "speed", "streak", "stretch", "graphic"],
         params: [
             .percent("length", "Length", 100, 0...100, "How far the stripes reach; after that the picture goes on"),
             .spot("center", "Line at", 62, 50, "Everything beyond this line is stretched out of it"),
@@ -841,7 +841,7 @@ enum DistortEffects {
     static let offset = EffectDef(
         "offset", "Offset", .distort,
         about: "Slides the picture sideways or up and lets it come back in on the other side, once or endlessly.",
-        tags: ["scroll", "loop", "wrap", "shift", "slide", "endless", "conveyor", "pan"],
+        tags: ["scroll", "scrolling background", "loop", "wrap", "shift", "slide", "endless", "conveyor", "pan"],
         params: [
             .number("speed", "Speed", 20, -2000...2000, .percent, "How much of the picture goes by each second; 0 stands still", slider: -200...200),
             .angle("angle", "Direction", 180, "Where it moves: 180 is left, 270 is up").when("speed", over: 0),
@@ -870,7 +870,7 @@ enum DistortEffects {
     static let motionTile = EffectDef(
         "motionTile", "Tile", .distort,
         about: "Repeats the picture over the whole frame, smaller, like wallpaper. Mirrored tiles join without seams.",
-        tags: ["repeat", "wallpaper", "pattern", "motion tile", "copies", "mosaic", "loop"],
+        tags: ["repeat", "wallpaper", "pattern", "motion tile", "tiles", "copies", "grid", "mosaic", "loop", "duplicate"],
         params: [
             .percent("size", "Size", 40, 2...400, "How large each copy is"),
             .toggle("mirror", "Mirrored", true, "Every other copy is flipped, so the edges fit"),

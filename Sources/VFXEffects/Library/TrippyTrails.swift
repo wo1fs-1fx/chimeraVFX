@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let videoFeedback = EffectDef(
         "videoFeedback", "Video Feedback", .trippy,
         about: "A camera pointed at its own screen: the picture holds itself again and again in turning, color-shifting tunnels and streaming trails.",
-        tags: ["loop", "recursive", "tunnel", "screen", "camera", "trail", "droste", "hall of mirrors", "analog"],
+        tags: ["infinity mirror", "hall of mirrors", "loop", "recursive", "trippy", "tunnel", "screen", "camera", "trail", "droste", "analog"],
         params: [
             .number("length", "Length", 2.5, 0.05...4, .seconds, "How long the copies live", slider: 0.1...4),
             .choice("live", "Live Picture", "front", [("front", "In Front of a Screen"), ("screen", "Around a Screen"), ("lights", "Its Bright Parts"), ("darks", "Its Dark Parts"), ("window", "In a Window")], "How the picture is fed into the loop"),
@@ -55,7 +55,7 @@ extension TrippyEffects {
     static let rainbowTrails = EffectDef(
         "rainbowTrails", "Rainbow Trails", .trippy,
         about: "Bright or moving things pull trails of light behind them that run through all colors of the rainbow.",
-        tags: ["tracer", "light painting", "comet", "motion", "ghost", "extrude", "retro", "seventies", "70s"],
+        tags: ["tracer", "light trails", "light painting", "trippy", "comet", "motion", "ghost", "extrude", "retro", "seventies", "70s"],
         params: [
             .number("length", "Length", 1.2, 0.05...4, .seconds, "How long the trails are", slider: 0.1...3),
             .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")], "What leaves a trail behind"),

@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let blocks3d = EffectDef(
         "blocks3d", "3D Blocks", .stylize,
         about: "Builds the picture from hundreds of blocks or pins that rise where it is bright, seen from the side in real space. They can roll in waves and jump to the beat.",
-        tags: ["voxel", "isometric", "cubes", "towers", "pins", "pin art", "art", "city", "columns", "skyline", "relief", "3d", "music", "bars", "game"],
+        tags: ["voxel", "isometric", "cubes", "towers", "pin art", "pins", "city", "columns", "skyline", "relief", "3d", "music", "bars", "game"],
         params: [
             .px("cell", "Block Size", 26, 6...400, "How wide a block is", slider: 8...80),
             .percent("height", "Height", 100, -400...400, "How high the bright parts rise; below 0 the dark parts rise instead", slider: -100...200),

@@ -5,7 +5,7 @@ extension PaintEffects {
     static let oneLine = EffectDef(
         "oneLine", "One-Line Drawing", .paint,
         about: "Draws the whole picture with a single line that never leaves the paper: a spiral or rows that get thicker, or wiggle, where it is dark. Keyframe Drawn to watch it appear.",
-        tags: ["spiral", "line", "single", "continuous", "plotter", "squiggle", "scribble", "doodle", "portrait", "pen", "minimal", "reveal", "drawing", "vinyl"],
+        tags: ["line drawing", "single line", "continuous line", "spiral", "plotter", "squiggle", "scribble", "doodle", "portrait", "pen", "minimal", "reveal", "vinyl"],
         params: [
             .choice("path", "Path", "spiral", [("spiral", "Spiral"), ("rows", "Back and Forth")], "The way the line takes"),
             .choice("dark", "Shadows", "thick", [("thick", "Thicker Line"), ("wiggle", "Wiggling Line")], "What the line does where the picture is dark"),

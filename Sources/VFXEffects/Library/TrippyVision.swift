@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let vertigo = EffectDef(
         "vertigo", "Vertigo", .trippy,
         about: "The center holds still while everything around it stretches, turns and blurs, as if the ground gave way.",
-        tags: ["dizzy", "spin", "zoom", "warp", "faint", "panic", "fisheye"],
+        tags: ["dolly zoom", "dizzy", "spin", "zoom", "warp", "faint", "panic", "fisheye"],
         params: [
             .percent("amount", "Stretch", 70, -100...300, "How far the edges are pulled; negative sucks them in"),
             .angle("twist", "Turn", 35, "How far the edges turn around the center"),
@@ -43,7 +43,7 @@ extension TrippyEffects {
     static let doubleVision = EffectDef(
         "doubleVision", "Double Vision", .trippy,
         about: "Two or more views of the picture drift over each other, losing focus and splitting into colors, like after one drink too many.",
-        tags: ["drunk", "dizzy", "ghost", "overlap", "blur", "woozy", "concussion"],
+        tags: ["drunk", "dizzy", "hangover", "tipsy", "ghost", "overlap", "blur", "woozy", "concussion", "stoned", "out of body"],
         params: [
             .px("distance", "Distance", 70, 0...1000, "How far the views drift apart", slider: 0...300),
             .integer("views", "Views", 2, 2...6, "How many pictures float over each other"),
@@ -80,7 +80,7 @@ extension TrippyEffects {
     static let breathing = EffectDef(
         "breathing", "Breathing", .trippy,
         about: "Surfaces swell and sink gently as if the picture were alive, following its own shapes.",
-        tags: ["alive", "swell", "pulse", "organic", "psilocybin", "hallucination", "subtle", "shrooms", "mushrooms", "walls"],
+        tags: ["hallucination", "trippy", "alive", "swell", "pulse", "organic", "mushrooms", "shrooms", "psilocybin", "subtle", "walls", "stoned"],
         params: [
             .px("amount", "Amount", 40, 0...300, "How far surfaces move", slider: 0...100),
             .px("size", "Shape Size", 60, 8...400, "Fine skin or large bodies", slider: 15...200),
@@ -117,7 +117,7 @@ extension TrippyEffects {
     static let closedEyes = EffectDef(
         "closedEyes", "Closed-Eye Patterns", .trippy,
         about: "The glowing honeycombs, spirals and tunnels people see behind closed eyelids pulse softly and weave themselves around the picture.",
-        tags: ["phosphene", "hallucination", "honeycomb", "spiral", "tunnel", "meditation", "dream", "dmt"],
+        tags: ["hallucination", "phosphene", "trippy", "honeycomb", "spiral", "tunnel", "meditation", "dream", "dmt"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How far the eyes are closed: the picture darkens, the patterns glow"),
             .choice("pattern", "Pattern", "changing", [("changing", "Changing"), ("honeycomb", "Honeycomb"), ("spiral", "Spiral"), ("tunnel", "Tunnel"), ("web", "Web")], "What glows behind the eyelids"),
@@ -164,7 +164,7 @@ extension TrippyEffects {
     static let thirdEye = EffectDef(
         "thirdEye", "Third Eye", .trippy,
         about: "An eye opens in the middle of the picture; its iris is woven from the picture, and inside its pupil the picture and the eye go on forever.",
-        tags: ["eye", "recursive", "vision", "mystic", "all-seeing", "awakening", "portal"],
+        tags: ["eye", "recursive", "vision", "mystic", "all-seeing", "awakening", "trippy", "portal", "surreal", "weird"],
         params: [
             .percent("open", "Open", 85, 0...100, "How far the lids are open; keyframe it from 0 to let it awaken"),
             .number("size", "Size", 1, 0.1...5, .times, "How large the eye is", slider: 0.3...2),

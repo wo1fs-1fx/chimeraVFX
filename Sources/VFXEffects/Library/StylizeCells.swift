@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let tileMosaic = EffectDef(
         "tileMosaic", "Tile Mosaic", .stylize,
         about: "Lays the picture in small ceramic tiles with grout between them. The rows of tiles bend along the shapes, like an old floor or a church wall.",
-        tags: ["ceramic", "roman", "byzantine", "floor", "wall", "grout", "stone", "bathroom", "tesserae"],
+        tags: ["tiles", "ceramic", "roman", "byzantine", "floor", "wall", "grout", "stone", "bathroom", "tesserae"],
         params: [
             .px("size", "Tile Size", 24, 8...200, "How big the tiles are", slider: 12...80),
             .percent("grout", "Grout", 12, 2...50, "How wide the gaps between the tiles are"),
@@ -141,7 +141,7 @@ extension StylizeEffects {
     static let crystallize = EffectDef(
         "crystallize", "Crystallize", .stylize,
         about: "Breaks the picture into cut crystals that catch the light, each showing the color behind it.",
-        tags: ["crystals", "gems", "facets", "diamond", "ice", "frost", "voronoi", "cells", "glass"],
+        tags: ["crystals", "gems", "facets", "diamond", "ice", "frost", "voronoi", "cells", "glass", "gemstone"],
         params: [
             .px("size", "Crystal Size", 64, 6...500, "How big the crystals are", slider: 12...180),
             .percent("facets", "Facets", 55, 0...100, "How strongly the cut sides catch the light; none leaves flat cells"),

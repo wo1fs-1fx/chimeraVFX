@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let hueCycle = EffectDef(
         "hueCycle", "Hue Cycle", .trippy,
         about: "Colors travel around the color wheel, all at once or flowing through light and shadow, across the picture or in rings.",
-        tags: ["rainbow", "color shift", "spectrum", "psychedelic", "lsd", "color wheel", "disco"],
+        tags: ["rainbow", "color shift", "changing colors", "spectrum", "psychedelic", "lsd", "color wheel", "disco", "colorful"],
         params: [
             .number("speed", "Speed", 0.2, -20...20, .none, "Trips around the color wheel per second; 0 stands still", slider: -2...2),
             .choice("by", "Flows Through", "light", [("all", "Everything at Once"), ("light", "Light and Shadow"), ("sweep", "Across the Picture"), ("rings", "Rings"), ("shapes", "Outlines")], "Which way the colors run"),
@@ -41,7 +41,7 @@ extension TrippyEffects {
     static let opArt = EffectDef(
         "opArt", "Op Art", .trippy,
         about: "The picture turns into bold two-color bands that bulge and bend over its forms and never stop moving.",
-        tags: ["optical illusion", "stripes", "black and white", "lines", "checkerboard", "hypnotic", "sixties", "bands", "60s", "illusion"],
+        tags: ["hypnotic", "optical illusion", "hypnosis", "spiral", "trippy", "stripes", "black and white", "lines", "checkerboard", "sixties", "60s", "bands", "hypnotize"],
         params: [
             .choice("pattern", "Pattern", "lines", [("lines", "Lines"), ("rings", "Rings"), ("spiral", "Spiral"), ("checks", "Checks")], "What the picture is drawn with"),
             .px("size", "Band Width", 30, 4...400, "One dark and one light band together", slider: 10...140),
@@ -127,7 +127,7 @@ extension TrippyEffects {
     static let psychedelicPoster = EffectDef(
         "psychedelicPoster", "Psychedelic Poster", .trippy,
         about: "The picture becomes a concert poster of the late sixties: flat vibrating colors, soft rounded shapes and contour bands that flow around them.",
-        tags: ["sixties", "seventies", "poster", "posterize", "flat", "complementary", "groovy", "print", "hippie", "60s", "70s", "festival"],
+        tags: ["trippy", "sixties", "60s", "seventies", "70s", "poster", "posterize", "flat", "complementary", "groovy", "hippie", "acid", "festival", "colorful"],
         params: [
             .choice("palette", "Colors", "ballroom", [("ballroom", "Ballroom"), ("acid", "Acid"), ("garden", "Red and Green"), ("ocean", "Electric Blue"), ("sunset", "Orange and Teal")], "The inks of the poster"),
             .integer("levels", "Levels", 5, 2...6, "How many flat colors the picture is made of"),
