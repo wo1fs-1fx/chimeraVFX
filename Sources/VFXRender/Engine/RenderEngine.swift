@@ -30,10 +30,10 @@ public final class RenderEngine: @unchecked Sendable {
     var lineCache: [Int: Tex] = [:]
     private var glyphCache: [String: MTLTexture] = [:]
     /// One clear pixel, and a LUT that changes nothing: what empty slots are filled with.
-    let clear: MTLTexture
+    var clear: MTLTexture { Blank.clear }
+    var noLUT: MTLTexture { Blank.lut }
     /// What effects that follow the sound get when there is none.
-    let silence: MTLTexture
-    let noLUT: MTLTexture
+    var silence: MTLTexture { Blank.silence }
     private let turn = NSRecursiveLock()
     /// The graphics processor gave up on something, and nobody waited for it.
     let failed = OSAllocatedUnfairLock(initialState: false)
@@ -48,20 +48,25 @@ public final class RenderEngine: @unchecked Sendable {
         self.subjects = subjects
         // (It takes 40 ms the first time: the first frame that needs it doesn't have to wait then.)
         DispatchQueue.global(qos: .utility).async { _ = BlueNoise.tile }
-        let d = GPU.shared.device
-        queue = d.makeCommandQueue()!
-        pool = TexturePool(d)
-        let one = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
-        one.usage = .shaderRead
-        one.storageMode = .shared
-        clear = d.makeTexture(descriptor: one)!
-        let line = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 64, height: 2, mipmapped: false)
-        line.usage = .shaderRead
-        line.storageMode = .shared
-        silence = d.makeTexture(descriptor: line)!
-        silence.replace(region: MTLRegionMake2D(0, 0, 64, 2), mipmapLevel: 0, withBytes: [Float](repeating: 0, count: 64) + [Float](repeating: 0.5, count: 64), bytesPerRow: 256)
-        clear.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 4), bytesPerRow: 4)
-        noLUT = LUTStore.texture(size: 2, [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(1, 1, 0), SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(0, 1, 1), SIMD3(1, 1, 1)])!
+        queue = gpu.device.makeCommandQueue() ?? Blank.queue
+        pool = TexturePool(gpu.device)
+    }
+
+    /// What all engines share. It is made once, with the first of them: later the graphics processor may have nothing left to give.
+    private enum Blank {
+        static let queue = GPU.shared.device.makeCommandQueue()!
+        static let clear = picture(.rgba8Unorm, 1, 1, [UInt8](repeating: 0, count: 4))
+        static let silence = picture(.r32Float, 64, 2, [Float](repeating: 0, count: 64) + [Float](repeating: 0.5, count: 64))
+        static let lut = LUTStore.texture(size: 2, [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(1, 1, 0), SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(0, 1, 1), SIMD3(1, 1, 1)])!
+
+        private static func picture<T>(_ f: MTLPixelFormat, _ w: Int, _ h: Int, _ data: [T]) -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: false)
+            d.usage = .shaderRead
+            d.storageMode = .shared
+            let t = GPU.shared.device.makeTexture(descriptor: d)!
+            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
+            return t
+        }
     }
 
     // MARK: Drawing frames

@@ -27,7 +27,7 @@ struct Header: View, Equatable {
                 HStack(spacing: 0) {
                     // (For a sound that would be the same as muting it.)
                     if all.contains(where: { $0.kind != .audio || !$0.enabled }) { flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true) }
-                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", ("Mute", "Unmute"), "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
+                    if all.contains(where: { desk.hasSound($0) || $0.muted }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", ("Mute", "Unmute"), "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
                     flag(\.solo, all, "headphones", "headphones", ("Solo", "End Solo"), "Solo: only this one plays (⌥S)", "Only solo clips play. Click to end it (⌥S)", rest: false)
                     flag(\.locked, all, "lock.open", "lock.fill", ("Lock", "Unlock"), "Lock it, so nothing changes it by accident (⌥⌘L)", "Locked. Click to unlock it (⌥⌘L)", rest: false)
                 }
