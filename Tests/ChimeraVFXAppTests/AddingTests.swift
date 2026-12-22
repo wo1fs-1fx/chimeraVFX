@@ -79,6 +79,24 @@ struct AddingTests {
         #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
+    /// “Before” takes the effects off all that is selected, or off everything. The button of an effect takes that one off all selected clips.
+    @Test func beforeIsForAllOfThem() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("c", 6, 9)] }
+        m.select(["a", "b"])
+        m.use(.look(try #require(LookStore.shared.all.first).id))
+        m.addEffect("crt")
+        m.compare(true)
+        #expect(m.viewer.bypass == ["a", "b"])
+        let looks = m.clips.map(\.effects[0].id)
+        m.compare(true, effect: try #require(m.clip).effects[0].id)
+        #expect(m.viewer.bypass == Set(looks) && looks.count == 2)
+        m.select(nil)
+        m.compare(true)
+        #expect(m.viewer.bypass == ["a", "b", "c"])
+        m.compare(false)
+        #expect(m.viewer.bypass.isEmpty)
+    }
+
     /// Everything selected, a look is for the pictures. Titles and shapes keep their colors, unless there is nothing else.
     @Test func aLookIsForPictures() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("t", 1, 2, .text, lane: 1), .plain("s", 2, 4, .shape, lane: 2)] }
