@@ -308,6 +308,31 @@ final class InkPainter: @unchecked Sendable {
         return t
     }
 
+    /// Coverage over a whole picture, one texture for each of these; nil where there is nothing to draw. Contexts have
+    /// (0, 0) at the top left, y down, and draw white. Every one of them is one strip of the picture, and strips are drawn at the same time.
+    func masks(_ w: Int, _ h: Int, _ draw: [((CGContext) -> Void)?]) throws -> [MTLTexture?] {
+        let step = device.minimumLinearTextureAlignment(for: .r8Unorm), row = (w + step - 1) / step * step
+        let memory = try draw.map { d -> InkSheet.Memory? in
+            guard d != nil else { return nil }
+            guard let b = device.makeBuffer(length: row * h, options: .storageModeShared) else { throw InkPainter.full }
+            return InkSheet.Memory(buffer: b, row: row, size: SIMD2(w, h), format: .r8Unorm)
+        }
+        let strips = max(1, min(8, min(h / 16, w * h / 100_000)))
+        func run(_ i: Int) {
+            guard let d = draw[i % draw.count], let m = memory[i % draw.count] else { return }
+            let top = h * (i / draw.count) / strips, bottom = h * (i / draw.count + 1) / strips
+            guard let g = CGContext(data: m.buffer.contents() + top * row, width: w, height: bottom - top, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            g.translateBy(x: 0, y: CGFloat(bottom))
+            g.scaleBy(x: 1, y: -1)
+            g.setFillColor(gray: 1, alpha: 1)
+            g.setStrokeColor(gray: 1, alpha: 1)
+            d(g)
+        }
+        let jobs = strips * draw.count
+        if strips == 1 { (0..<jobs).forEach(run) } else { DispatchQueue.concurrentPerform(iterations: jobs, execute: run) }
+        return try memory.map { try $0.map(texture) }
+    }
+
     /// Blurred copies. They are finished when this returns, so any queue can use them.
     func blurred(_ list: [InkSheet.Memory], sigma: Double) throws -> [MTLTexture] {
         guard !list.isEmpty else { return [] }
