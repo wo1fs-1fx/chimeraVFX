@@ -581,10 +581,12 @@ MONTAGE = r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|ma
 def several(text, start):
     """The names in “beach, the city and my old harbour”, each with its place."""
     at = 0
-    for m in [*re.finditer(r"(?i)\s*(?:,|&|\+|\b(?:and|plus)\b)[\s,]*(?:(?:and|plus|also|my|our|the|some)\s+)*", text), None]:
+    for m in [*re.finditer(r"(?i)\s*(?:,|&|\+|\b(?:and|plus)\b)", text), None]:
         end = m.start() if m else len(text)
-        if text[at:end].strip():
-            yield text[at:end].strip(), start + at, start + end
+        at += re.match(r"(?i)\s*(?:(?:and|plus|also|my|our|the|some)\s+)*", text[at:end]).end()
+        name = text[at:end].rstrip()
+        if name:
+            yield name, start + at, start + at + len(name)
         at = m.end() if m else end
 
 
@@ -1485,14 +1487,16 @@ def prune(cache, history):
 
 # ------------------------------------------------------------------------------------------------------- one job
 
-def lost_text(lost, folders):
-    """Names that nothing answers to, and what to do. (Without the clips the song doesn't matter.)"""
+def lost_text(lost, folders=None):
+    """Names that nothing answers to, and what to do. `folders`: there is no video without them, so it matters where they were looked for."""
     what = "clip" if any(w == "clip" for w, _ in lost) else "song"
-    names = ["“%s”" % n[:60] for w, n in lost if w == what][:4]
-    where = listed([tilde(f) for f in folders]) or "any of the folders in media-folders.txt"
-    if len(names) == 1:
-        return "There is no %s called %s in %s. Write its name as the file is called, or add its folder to media-folders.txt in this Head's folder." % (what, names[0], where)
-    return "There are no %ss called %s in %s. Write their names as the files are called, or add their folder to media-folders.txt in this Head's folder." % (what, listed(names, "or"), where)
+    names, one = ["“%s”" % n[:60] for w, n in lost if w == what][:4], sum(w == what for w, _ in lost) == 1
+    text = "%s called %s" % ("no " + what if one else "no %ss" % what, listed(names, "or"))
+    if folders is None:
+        text = "I found " + text
+    else:
+        text = "There %s %s in %s" % ("is" if one else "are", text, listed([tilde(f) for f in folders]) or "any of the folders in media-folders.txt")
+    return text + (". Write its name as the file is called, or add its folder" if one else ". Write their names as the files are called, or add their folder") + " to media-folders.txt in this Head's folder."
 
 
 HELP = "Attach a picture and say what should happen with it (“make this a 6 second vertical clip with a slow push in”), name a clip or folder of yours (“a 20 second montage of my Iceland clips”), or ask for a title (“an intro that says CHIMERA in chrome letters”)."
@@ -1645,8 +1649,8 @@ def summary_of(plan, maker, wish):
         said.append("No song was named, so I took your newest, “%s”." % wish["took"])
     if wish.get("silent"):
         said.append("I found no song, so there is no music.")
-    for what, name in wish.get("lost", []):
-        said.append("I found no %s called “%s”: write its name as the file is called, or add its folder to media-folders.txt in this Head's folder." % (what, name[:60]))
+    if wish.get("lost"):
+        said.append(lost_text(wish["lost"]))
     if wish.get("unknown"):
         said.append("I know no look like “%s”." % wish["unknown"][0])
     if wish.get("no_design"):
