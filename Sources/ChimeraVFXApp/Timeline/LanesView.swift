@@ -185,16 +185,17 @@ final class LanesView: NSView {
 
     /// A bracket along the outline of a clip.
     private func mark(_ b: Block, atStart: Bool, _ c: CGContext) {
-        let r = rect(b), narrow = r.width < 12, wide: CGFloat = narrow ? min(3, r.width) : 9
-        let end = CGRect(x: atStart ? r.minX : r.maxX - wide, y: r.minY, width: wide, height: r.height)
-        c.setFillColor(ClipPainter.brightest.cgColor)
-        guard !narrow else { c.fill(end); return }
+        let r = rect(b), line = r.insetBy(dx: 1.5, dy: 1.5), arm = min(9, r.width / 2)
         c.saveGState()
-        c.clip(to: end)
+        c.clip(to: CGRect(x: atStart ? r.minX : r.maxX - arm, y: r.minY, width: arm, height: r.height))
+        c.setFillColor(ClipPainter.brightest.cgColor)
         c.setStrokeColor(ClipPainter.brightest.cgColor)
         c.setLineWidth(3)
-        c.addPath(CGPath(roundedRect: r.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
-        c.strokePath()
+        if r.width > 4 {
+            let round = min(3.5, line.width / 2)
+            c.addPath(CGPath(roundedRect: line, cornerWidth: round, cornerHeight: round, transform: nil))
+            c.strokePath()
+        } else { c.fill(r) }
         c.restoreGState()
     }
 
