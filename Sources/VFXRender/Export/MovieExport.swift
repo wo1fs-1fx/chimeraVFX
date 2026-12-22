@@ -86,6 +86,8 @@ enum MovieExport {
                 AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / 4).rounded()),
                 AVVideoMaxKeyFrameIntervalKey: max(1, Int((2 * p.rate.value).rounded())),
                 AVVideoMaxKeyFrameIntervalDurationKey: 2,
+                // The best picture for the size, however long it takes. (See `expectsMediaDataInRealTime`.)
+                kVTCompressionPropertyKey_RealTime as String: false,
             ]
             if hevc {
                 c[AVVideoProfileLevelKey] = (p.quality == .best ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
@@ -126,6 +128,8 @@ final class MovieWriter: @unchecked Sendable {
     private var most: Int
     /// Samples mixed at a time.
     private static let block = 12_000
+    /// Picture and sound go into the file side by side, neither more than so many seconds ahead of the other: a player reads both at once.
+    private static let lead = 0.5
 
     private let writer: AVAssetWriter
     private var video: AVAssetWriterInput?
@@ -140,6 +144,8 @@ final class MovieWriter: @unchecked Sendable {
     private let gate = Gate()
     private var ready: [Int: Shot] = [:]
     private var taken = 0, mixed = 0, busy = 0
+    /// There is more to come of the picture, of the sound.
+    private var shows = false, sounds = false
 
     init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, title: String, mix: @escaping (Int, Int) -> [Float]) throws {
         self.plan = plan
@@ -160,7 +166,10 @@ final class MovieWriter: @unchecked Sendable {
             let settings = MovieExport.videoSettings(plan), format = MovieExport.layout(plan).pixelFormat
             guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw CommandError("This Mac can't write \(plan.format.rawValue) at \(plan.width) × \(plan.height). Try another format or a smaller size.") }
             let i = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-            i.expectsMediaDataInRealTime = false
+            // Said for its other effect: the writer then takes what comes, instead of a little at a time with a rest after each. The encoder
+            // is up to four times as fast (230 pictures a second instead of 60), and what it makes of them is the same. But it writes them
+            // down as they come, too: `inStep` sees to it that picture and sound come together.
+            i.expectsMediaDataInRealTime = true
             i.mediaTimeScale = CMTimeScale(plan.rate.num * plan.ticks)
             adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: i, sourcePixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferWidthKey as String: plan.width, kCVPixelBufferHeightKey as String: plan.height,
@@ -179,7 +188,7 @@ final class MovieWriter: @unchecked Sendable {
             let settings = MovieExport.soundSettings(plan)
             guard writer.canApply(outputSettings: settings, forMediaType: .audio) else { throw CommandError("This Mac can't write \(plan.format.rawValue) sound.") }
             let i = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
-            i.expectsMediaDataInRealTime = false
+            i.expectsMediaDataInRealTime = plan.frames > 0
             writer.add(i)
             audio = i
         }
@@ -230,11 +239,12 @@ final class MovieWriter: @unchecked Sendable {
     // MARK: The writing side
 
     private func feed() {
-        busy = (video == nil ? 0 : 1) + (audio == nil ? 0 : 1)
+        shows = video != nil; sounds = audio != nil
+        busy = (shows ? 1 : 0) + (sounds ? 1 : 0)
         if let i = video, let a = adaptor {
             i.requestMediaDataWhenReady(on: videoQueue) { [self] in
                 while i.isReadyForMoreMediaData {
-                    guard let s = next() else { return close(i) }
+                    guard let s = next() else { return close(i, \.shows) }
                     let at = CMTime(value: Int64(s.n * plan.rate.den * plan.ticks), timescale: CMTimeScale(plan.rate.num * plan.ticks))
                     if !a.append(s.buffer, withPresentationTime: at) { gate.fail(writer.error ?? CommandError("The encoder gave up.")) }
                 }
@@ -246,13 +256,14 @@ final class MovieWriter: @unchecked Sendable {
             i.requestMediaDataWhenReady(on: audioQueue) { [self] in
                 while i.isReadyForMoreMediaData {
                     let count = min(MovieWriter.block, total - at)
-                    guard count > 0, !gate.hasFailed else { return close(i) }
+                    guard count > 0, !gate.hasFailed else { return close(i, \.sounds) }
+                    inStep { !shows || Double(at) / Mixer.rate <= Double(taken) / plan.rate.value + MovieWriter.lead }
                     guard let format, let s = MovieWriter.sound(tidy(mix(at, count), at, count), at: at, format), i.append(s) else {
                         gate.fail(writer.error ?? CommandError("The sound couldn't be encoded."))
                         continue
                     }
                     at += count
-                    gate.look { mixed = at }
+                    gate.change { mixed = at }
                 }
             }
         }
@@ -261,6 +272,7 @@ final class MovieWriter: @unchecked Sendable {
     /// The next frame in order, once it is there; nil after the last one or when the export stops.
     private func next() -> Shot? {
         guard taken < plan.frames else { return nil }
+        inStep { !sounds || Double(taken) / plan.rate.value <= Double(mixed) / Mixer.rate + MovieWriter.lead }
         return try? gate.wait({}) {
             guard let s = ready.removeValue(forKey: taken) else { return nil }
             taken += 1
@@ -268,9 +280,15 @@ final class MovieWriter: @unchecked Sendable {
         }
     }
 
-    private func close(_ i: AVAssetWriterInput) {
+    /// Lets the other side catch up. Not for ever: it may be the writer that keeps it waiting, to see more of this one first.
+    private func inStep(_ near: () -> Bool) {
+        var left = 20
+        try? gate.wait({ left -= 1 }) { near() || left <= 0 ? () : nil }
+    }
+
+    private func close(_ i: AVAssetWriterInput, _ side: ReferenceWritableKeyPath<MovieWriter, Bool>) {
         if writer.status == .writing { i.markAsFinished() }
-        gate.change { busy -= 1 }
+        gate.change { busy -= 1; self[keyPath: side] = false }
     }
 
     /// How much of the sound is done, 0…1.
