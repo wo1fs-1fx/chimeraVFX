@@ -25,7 +25,7 @@ struct TimelineMenus {
         guard let k = m.comp.clip(id) else { return NSMenu() }
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
                     bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line,
-                    bar("Clip/Speed"), bar("Insert/Transition", "Add Transition")]
+                    bar("Clip/Speed"), sub("Add Transition", [bar("Insert/Crossfade", "Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })]
         if m.selection.count > 1 { list.append(ActionItem("Link Clips") { m.setLinked(true) }) }
         if m.clips.contains(where: { $0.link != nil }) { list.append(ActionItem("Unlink Clips") { m.setLinked(false) }) }
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
@@ -104,14 +104,23 @@ struct TimelineMenus {
 
     // MARK: Transitions, markers, the ruler
 
+    /// All transitions there are, on the shelves of the library.
+    private func transitions(_ item: (Card) -> NSMenuItem) -> [NSMenuItem] { Catalog.shelves(.transitions).map { s in sub(s.title, s.cards.map(item)) } }
+
     func transition(_ r: TransitionRef) -> NSMenu {
-        let m = m, all = EffectRegistry.shared.all.filter { $0.kind == .transition }.sorted { $0.name < $1.name }
+        let m = m
         func now() -> Transition? { m.comp.clip(r.clip).flatMap { r.atStart ? $0.transitionIn : $0.transitionOut } }
         let w = pane.lanes.window(r), cut = w?.from != nil && w?.to != nil
         let lengths = [0.25, 0.5, 1, 1.5, 2].map { d in ActionItem("\(Calc.text(d, digits: 2)) s", on: { now().map { abs($0.duration - d) < 1e-3 } ?? false }) { m.editTransition(r, "Transition Length") { $0.duration = d } } }
         let sides = [("Centered on the Cut", Transition.Align.center), ("Starts at the Cut", .start), ("Ends at the Cut", .end)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Position") { $0.align = a } } }
+        let others = transitions { c in
+            let type = c.item.def?.id ?? ""
+            return ActionItem(c.name, on: { now()?.type == type }) { m.editTransition(r, "Change Transition") { $0 = Transition(type: type, duration: $0.duration, align: $0.align, ease: $0.ease) } }
+        }
+        // The shelf of the present one is marked too.
+        for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
         return menu([
-            sub("Change To", all.map { d in ActionItem(d.name, on: { now()?.type == d.id }) { m.editTransition(r, "Change Transition") { $0 = Transition(type: d.id, duration: $0.duration, align: $0.align, ease: $0.ease) } } }),
+            sub("Change To", others),
             sub("Length", lengths), sub("Position", sides), line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])

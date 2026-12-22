@@ -20,7 +20,7 @@ extension PrintEffects {
     static let textArt = EffectDef(
         "textArt", "Text Art", .print,
         about: "Builds the picture from typed characters, each picked for its shape as well as its weight, so edges come out in slashes, brackets and dashes.",
-        tags: ["ascii", "characters", "letters", "terminal", "code", "typewriter", "code rain", "hacker", "text mode", "words"],
+        tags: ["ascii", "characters", "letters", "terminal", "code", "typewriter", "code rain", "text mode", "words", "ascii art", "text", "typed", "symbols", "code art", "numbers"],
         params: [
             .px("size", "Letter size", 22, 6...300, "How tall a line of text is", slider: 8...60),
             .choice("set", "Characters", "keyboard", [

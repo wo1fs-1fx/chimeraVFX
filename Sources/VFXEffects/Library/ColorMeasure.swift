@@ -150,6 +150,7 @@ extension ColorEffects {
         ],
         // Haze lifts even the darkest color of every spot. How far it does tells how much haze there is, and following the edges of the picture (a guided filter) gives it clean outlines.
         passes: [.run("veil", scale: 0.25), .blur(scale: 0.25) { _ in 70 }, .run("trace", scale: 0.25), .blur(scale: 0.25) { _ in 40 }, .run("air", scale: 0.125), .run("effect", input: 3)],
+        showcase: ["amount": 100, "sky": 20, "color": 45],
         shader: tools + measuring + """
         float4 veil(FX fx, P p) {
           float2 d = fx.texel(), uv = clamp(fx.uv, 1.5 * d, 1.0 - 1.5 * d); // the room around a smaller clip is like its border

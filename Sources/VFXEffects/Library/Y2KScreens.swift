@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let pixelStars = EffectDef(
         "pixelStars", "Pixel Stars", .y2k,
         about: "Tiny pixel-art stars and hearts trail behind a mouse pointer, rain down or twinkle all over the picture, like the decorations of personal web pages around 2000.",
-        tags: ["cursor", "mouse trail", "web page", "homepage", "pixel art", "8 bit", "hearts", "gif", "blog", "y2k", "2000s"],
+        tags: ["cursor", "mouse trail", "web page", "homepage", "pixel art", "8 bit", "hearts", "blog", "y2k", "2000s", "mouse", "old website", "website", "cute", "twinkle", "sparkles", "web page stars", "graphics"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How many there are"),
             .px("pixel", "Pixel Size", 7, 1...40, "Size of one pixel of the drawings", slider: 3...20),
@@ -79,7 +79,7 @@ extension Y2KEffects {
     static let cdShine = EffectDef(
         "cdShine", "Disc Shine", .y2k,
         about: "Rainbow light from the back of a compact disc: bright arcs in all colors turn around the middle and sweep over the picture. Can also press the picture onto a disc.",
-        tags: ["compact disc", "cd", "dvd", "rainbow", "spectrum", "iridescent", "prism", "light", "reflection", "y2k", "2000s"],
+        tags: ["compact disc", "cd", "dvd", "rainbow", "spectrum", "iridescent", "prism", "reflection", "y2k", "2000s", "burned disc", "compact discs", "rainbow light", "album", "shiny", "light rays"],
         params: [
             .percent("amount", "Brightness", 80, 0...200, "How strong the colored light is"),
             .spot("center", "Middle", 50, 50, "The middle of the disc"),

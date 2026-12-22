@@ -279,9 +279,12 @@ enum Motion {
                     if s.spec.id == "timeRemap", s.owner == .clip {
                         // Without its ramp the clip plays on from where it started, as long as there is footage.
                         let from = s.prop(k).keys.first?.v.number ?? k.sourceIn, room = (Timeline.sourceLength(k, in: p) ?? .infinity) - from
-                        Edits.change(k.id, f.comp.id, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = from }
-                        if k.duration > room { Edits.stretch(k.id, to: max(f.comp.frame, f.comp.rate.time(ofFrame: f.comp.rate.frame(at: room))), f.comp.id, in: &p) }
-                        said.append("plays at normal speed again")
+                        let twins = Edits.twins(k, f.comp).map(\.id)
+                        for i in [k.id] + twins {
+                            Edits.change(i, f.comp.id, in: &p) { $0.props["timeRemap"] = nil; $0.sourceIn = from }
+                            if k.duration > room { Timeline.setLength(i, f.comp.rate.time(ofFrame: f.comp.rate.frame(at: room)), comp: f.comp.id, in: &p) }
+                        }
+                        said.append("plays at normal speed again\(Edits.with(twins))")
                         continue
                     }
                     let v = now(s, k, at: k.duration / 2)

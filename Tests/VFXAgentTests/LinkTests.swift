@@ -1,0 +1,155 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+
+/// Agents name one clip, and what is linked to it goes along: a picture's sound stays in step, a title stays whole. Sound that was taken off
+/// can still be edited on its own.
+@Suite struct LinkTests {
+    /// Three takes a, b and c. The sound of the second one, s, has a lane of its own, and a title of two parts, t and u, lies over it.
+    private func film(fps: Double = 30, _ more: (inout Project) -> Void = { _ in }) throws -> Bench {
+        let b = Bench()
+        var p = Project(id: "trip", name: "Trip", width: 640, height: 360, fps: fps)
+        p.media = [MediaItem(id: "m1", name: "take.mov", kind: .video, path: "/nowhere/take.mov", duration: 60, width: 1280, height: 720, fps: fps, hasAudio: true)]
+        let at = p.comps[0].snapToFrame
+        func clip(_ id: ID, _ kind: ClipKind, _ a: Double, _ z: Double, lane: Int = 0, from: Double = 0, link: ID? = nil) -> Clip {
+            var k = Clip(id: id, kind: kind, name: "Clip \(id)", lane: lane, start: at(a), duration: at(z) - at(a))
+            if kind.hasSourceTime { k.media = "m1"; k.sourceIn = from }
+            k.link = link
+            return k
+        }
+        p.comps[0].clips = [clip("a", .video, 0, 4, from: 10), clip("b", .video, 4, 8, from: 20, link: "l1"), clip("c", .video, 8, 12, from: 30), clip("s", .audio, 4, 8, lane: -1, from: 20, link: "l1"),
+                            clip("t", .text, 5, 7, lane: 1, link: "l2"), clip("u", .shape, 5.5, 7, lane: 2, link: "l2")]
+        p.comps[0].clips[1].muted = true
+        p.counter = 100
+        more(&p)
+        try b.store.create(p)
+        return b
+    }
+
+    /// Clips that are linked play the same moment of their file, and everything lies on whole frames.
+    private func check(_ b: Bench, pairs: Int, _ what: String, at place: SourceLocation = #_sourceLocation) throws {
+        let c = try b.comp
+        var n = 0
+        for k in c.clips {
+            // (Files keep six decimals.)
+            #expect(abs(c.snapToFrame(k.start) - k.start) < 1e-5 && abs(c.snapToFrame(k.duration) - k.duration) < 1e-5, "\(what): \(k.id) \(k.start), \(k.duration) long", sourceLocation: place)
+            guard k.kind == .audio, let v = c.clips.first(where: { $0.kind == .video && $0.link == k.link && k.link != nil && $0.start < k.end - 0.01 && $0.end > k.start + 0.01 }) else { continue }
+            n += 1
+            for t in [0, 0.5, 0.99] { #expect(abs(k.sourceTime(at: v.start - k.start + t) - v.sourceTime(at: t)) < 1e-4, "\(what): \(v.id) and \(k.id) after \(t) s", sourceLocation: place) }
+            #expect(abs(k.end - v.end) < 1e-4, "\(what): \(v.id) ends at \(v.end), \(k.id) at \(k.end)", sourceLocation: place)
+        }
+        #expect(n == pairs, "\(what)", sourceLocation: place)
+    }
+
+    @Test func pictureAndSoundStayInStep() throws {
+        for fps in [30, 29.97] {
+            let b = try film(fps: fps)
+            for (json, pairs) in [
+                (["op": "split", "at": 6], 2), (["op": "split", "clip": "b", "at": "5, 7"], 3),
+                (["op": "trim", "clip": "b", "duration": 3], 1), (["op": "trim", "clip": "b", "start": 5], 1), (["op": "trim", "clip": "b", "in": 21, "out": 23.5], 1), (["op": "trim", "clip": "b", "end": "+2"], 1),
+                (["op": "move", "clip": "b", "after": "c"], 1), (["op": "move", "clip": "b", "to": 0], 1), (["op": "move", "clip": "b", "lane": 3, "to": 20], 1), (["op": "move", "clip": "b, a", "after": "c"], 1),
+                (["op": "set", "clip": "b", "set": ["speed": 2]], 1), (["op": "set", "clip": "b", "set": ["speed": 0.7, "in": 25]], 1), (["op": "set", "clip": "b", "set": ["duration": 2.5]], 1), (["op": "set", "clip": "b", "set": ["start": 30, "lane": 2]], 1),
+                (["op": "set", "clip": "b", "set": ["reversed": true]], 1), (["op": "reverse", "clip": "b"], 1),
+                (["op": "slip", "clip": "b", "by": -1.5], 1), (["op": "slip", "clip": "b", "by": 100], 1),
+                (["op": "speed_ramp", "clip": "b", "style": "hero"], 1),
+                (["op": "freeze_frame", "clip": "b", "at": 6, "duration": 1], 2),
+                (["op": "duplicate", "clip": "b"], 2), (["op": "duplicate", "clip": "b", "count": 3, "to": 1], 4), (["op": "duplicate", "clip": "b", "lane": 3], 1),
+                (["op": "delete_range", "from": 5, "to": 6.5], 2), (["op": "delete_range", "from": 3, "to": 5], 1),
+                (["op": "delete_clips", "clip": "a"], 1),
+                (["op": "set_project", "fps": 24], 1),
+            ] as [(JSON, Int)] {
+                b.ok(json)
+                try check(b, pairs: pairs, "\(json) at \(fps)")
+                b.ok(["op": "undo"])
+            }
+            // One after the other.
+            for json in [["op": "speed_ramp", "clip": "b", "style": "pulse"], ["op": "reverse", "clip": "b"], ["op": "clear_animation", "clip": "b", "property": "timeRemap"], ["op": "set", "clip": "b", "set": ["speed": 1.5]], ["op": "trim", "clip": "b", "start": "+0.4"]] as [JSON] {
+                b.ok(json)
+                try check(b, pairs: 1, "then \(json) at \(fps)")
+            }
+        }
+    }
+
+    /// Cut at the same time they are linked on each side, not across the cut, and the answer says what else was cut.
+    @Test func bothSidesOfACut() throws {
+        for json in [["op": "split", "clip": "b", "at": "5, 7"], ["op": "split", "clip": "b, s", "at": "5, 7"], ["op": "delete_range", "from": 5, "to": 6]] as [JSON] {
+            let b = try film(), r = b.ok(json), c = try b.comp
+            let groups = Dictionary(grouping: c.clips.filter { $0.media != nil && $0.link != nil }) { $0.link! }
+            #expect(groups.count == (r.message.contains("Took out") ? 2 : 3) && groups.values.allSatisfy { $0.count == 2 && abs($0[0].start - $0[1].start) < 1e-6 }, "\(json): \(groups.mapValues { $0.map(\.id) })")
+        }
+        let b = try film(), r = b.ok(["op": "split", "at": 6])
+        #expect(r.clips.count == 2 && r.message.contains("linked to it was cut there too"))
+        // The same command gives the same ids.
+        let cuts = try (0..<4).map { _ in let b = try film(); b.ok(["op": "delete_range", "from": 5, "to": 6]); return try b.comp.clips.map(\.id) }
+        #expect(Set(cuts).count == 1)
+    }
+
+    /// Named together, each is changed once.
+    @Test func bothNamed() throws {
+        let b = try film()
+        b.ok(["op": "trim", "clip": "b, s", "end": "-0.5"])
+        #expect(try b.clip("b").duration == 3.5 && b.clip("s").duration == 3.5)
+        b.ok(["op": "set", "clip": "b, s", "set": ["speed": 2]])
+        b.ok(["op": "reverse", "clip": "b, s"])
+        #expect(try b.clip("b").reversed && b.clip("s").reversed && b.clip("b").duration == b.clip("s").duration)
+        try check(b, pairs: 1, "both")
+    }
+
+    /// Sound was taken off to be cut and moved apart from its picture.
+    @Test func soundOnItsOwn() throws {
+        let b = try film()
+        b.ok(["op": "trim", "clip": "s", "start": 3])
+        b.ok(["op": "trim", "clip": "s", "end": 9])
+        #expect(try b.clip("s").start == 3 && b.clip("s").end == 9 && b.clip("b").start == 4 && b.clip("b").duration == 4)
+        // (Times that aren't in the clip are still seconds of its file.)
+        #expect(b.ok(["op": "trim", "clip": "c", "start": 31, "end": 33]).warnings.contains { $0.contains("seconds of its file") })
+        #expect(try b.clip("c").sourceIn == 31 && b.clip("c").duration == 2)
+        // It keeps its lead when the picture is trimmed or moved.
+        b.ok(["op": "trim", "clip": "b", "end": 7])
+        #expect(try b.clip("s").start == 3 && b.clip("s").end == 9)
+        b.ok(["op": "move", "clip": "s", "by": 0.5])
+        #expect(try b.clip("s").start == 3.5 && b.clip("b").start == 4)
+        let gone = b.ok(["op": "delete_clips", "clip": "b"])
+        let left = try b.comp.clips.map(\.id)
+        #expect(gone.warnings.contains { $0.contains("s “Clip s” was linked") } && left.contains("s"))
+        #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.isEmpty)
+    }
+
+    @Test func titlesStayWhole() throws {
+        let b = try film()
+        // Times are those of the whole title, whichever part is named: an outline shows only those.
+        b.ok(["op": "move", "clip": "u", "to": 1.5])
+        #expect(try b.clip("t").start == 1.5 && b.clip("u").start == 2)
+        b.ok(["op": "set", "clip": "t", "set": ["duration": 3]])
+        #expect(try b.clip("t").end == 4.5 && b.clip("u").end == 4.5)
+        let r = b.ok(["op": "duplicate", "clip": "t", "to": 8]), c = try b.comp, copy = try #require(c.clip(r.clip)), other = try #require(c.clips.first { $0.link == copy.link && $0.id != copy.id })
+        #expect(r.clips.count == 2 && copy.start == 8 && other.start == 8.5 && copy.link != "l2" && other.kind == .shape && other.lane > copy.lane)
+        // A part that is locked stays, whatever happens to the rest.
+        b.ok(["op": "set", "clip": "u", "set": ["locked": true]])
+        #expect(b.ok(["op": "move", "clip": "t", "to": 0]).warnings.contains { $0.contains("u “Clip u” is locked") })
+        #expect(try b.clip("t").start == 0 && b.clip("u").start == 2)
+    }
+
+    /// In the row of the main lane clips go where they are sent, and what lies over them stays on its lane.
+    @Test func nextToAnother() throws {
+        let b = try film { $0.comps[0].clips[4].start = 4; $0.comps[0].clips[5].start = 4 }
+        b.ok(["op": "move", "clip": "b, t", "after": "c"])
+        #expect(try b.row() == "a 0-4, c 4-8, b 8-12" && b.row(1) == "t 8-10")
+        b.ok(["op": "move", "clip": "b", "before": "a"])
+        #expect(try b.row() == "b 0-4, a 4-8, c 8-12" && b.row(1) == "t 0-2")
+        b.no(["op": "move", "clip": "b", "after": "s"], "linked")
+        // Several copies in a row, wherever the first one could go in.
+        let r = b.ok(["op": "duplicate", "clip": "b", "count": 3, "to": 5])
+        #expect(try b.row() == "b 0-4, \(r.clips[0]) 4-8, \(r.clips[1]) 8-12, \(r.clips[2]) 12-16, a 16-20, c 20-24")
+    }
+
+    /// Nothing new goes to a lane where it can't be seen or heard.
+    @Test func lanesThatAreOff() throws {
+        let b = try film { p in p.comps[0].lanes = [1: Lane(), -1: Lane(), 2: Lane()]; p.comps[0].lanes[-1]?.muted = true; p.comps[0].lanes[1]?.hidden = true; p.comps[0].clips.removeAll { $0.lane != 0 }; p.comps[0].clips[1].link = nil }
+        let d = b.ok(["op": "detach_audio", "clip": "a"])
+        #expect(try b.clip(d.clip).lane == -2)
+        let s = b.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "Hello"], ["start": 2, "end": 3, "text": "there"]]])
+        #expect(try s.clips.allSatisfy { try b.clip($0).lane == 2 })
+    }
+}

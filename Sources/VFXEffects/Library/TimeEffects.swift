@@ -35,6 +35,7 @@ enum TimeEffects {
         float4 votes(FX fx, P p) {
           float4 is = fx.src(), was = fx.before(fx.uv), d = was - is; float w = most(d), light = d.a > 0.02 ? w : dot(d.rgb, float3(0.40, 0.45, 0.15));
           float left = odd(fx, was) - 0.7 * odd(fx, is); if (p.blend == 1) left = min(left, 3.0 * light - 0.1 * w); if (p.blend == 2) left = min(left, d.a > 0.02 ? w : -3.0 * light - 0.1 * w);
+          if (d.a < -0.02) left = -w; // where there was nothing, something arrived
           return float4(left * w, w * w, 0.0, 1.0);
         }
         // The trail: what the last result shows on top of the picture it was made from.
@@ -56,7 +57,8 @@ enum TimeEffects {
           if (p.soft > 0.0) { float a = fmod(fx.frame, 1000.0) * 2.4; float2 r = turn(float2(p.soft * (0.9 + fract(a)) / sqrt(n), 0.0), a), s = float2(-r.y, r.x) / fx.size; r /= fx.size; t = 0.5 * t + 0.125 * (trail(fx, p, at + r) + trail(fx, p, at - r) + trail(fx, p, at + s) + trail(fx, p, at - s)); }
           float4 more = max(t, 0.0), less = max(-t, 0.0); float a = more.a - less.a;
           float3 v = dye(more.rgb, p.tint.rgb, p.hue, 1.0 / n) - dye(less.rgb, 1.0 - p.tint.rgb, p.hue, 1.0 / n);
-          return max(fx.src() + float4(v, a) * exp(-2.6 / n), 0.0);
+          float4 o = fx.src(), add = float4(v, a) * exp(-2.6 / n); if (add.a > 0.002) add *= clamp((1.0 - o.a) / add.a, 0.0, 1.0); // behind titles and cutouts
+          return max(o + add, 0.0);
         }
         """)
 

@@ -170,9 +170,7 @@ extension Op {
                 var c = p.mainComp
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
                     said.append("\(c.rate.name) → \(FrameRate(r).name) fps")
-                    c.fps = r
-                    for i in c.clips.indices { let a = c.snapToFrame(c.clips[i].start), b = c.snapToFrame(c.clips[i].end); c.clips[i].start = a; c.clips[i].duration = max(c.frame, b - a) }
-                    Timeline.pack(&c)
+                    c.setRate(r)
                 }
                 if let b = call["background"] {
                     guard let x = Read.color(b) else { throw CommandError("“background” is a color like navy or #101820, not \(Read.quoted(b)).") }

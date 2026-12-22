@@ -419,15 +419,47 @@ final class TestReel: MediaSource, @unchecked Sendable {
     /// are, and every effect would make the picture a little darker.
     @Test func manyEffectsDontDarken() throws {
         func define(_ id: String, _ shader: String) { EffectRegistry.shared.register([EffectDef(id, id.uppercased(), .stylize, about: "", params: [.number("by", "By", 1, 0...10)], passes: [.run("effect")], shader: shader)]) }
-        define("t4", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
-        define("t5", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
+        define("round1", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
+        define("round2", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
         // A tenth of the brightness for every 255th it is too bright or too dark.
-        define("t6", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
+        define("round3", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
         var k = solid("a", "#FFFFFF")
-        k.effects = [Effect(id: "start", type: "t4")] + (0..<20).map { Effect(id: "e\($0)", type: "t5", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "t6")]
+        k.effects = [Effect(id: "start", type: "round1")] + (0..<20).map { Effect(id: "e\($0)", type: "round2", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "round3")]
         let s = try shot(project([k]))
         let all = (0..<200).flatMap { x in (0..<100).map { y in Double(s.at(x, y)[0]) } }, off = (all.reduce(0, +) / Double(all.count) / 255 - 0.5) * 10
         #expect(abs(off) < 0.1, "\(off) of 255 levels")
+    }
+
+    @Test func shadersAreReadyBeforeTheyShow() throws {
+        // Text that no Mac has compiled before.
+        let d = EffectDef("t4", "T4", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return fx.src(); } // \(UUID())")
+        EffectRegistry.shared.register([d])
+        let now = try #require(EffectRegistry.shared["t4"])
+        var late = solid("b", "#FFFFFF", start: 2, duration: 2)
+        late.effects = [Effect(id: "e", type: "t4")]
+        let p = project([solid("a", "#FF0000", duration: 2), late])
+        _ = try engine.render(p, at: 0)
+        #expect(!GPU.shared.isReady(now))
+        // It is played.
+        _ = try engine.render(p, at: 0, draft: true)
+        func soon(_ d: EffectDef) -> Bool { let end = Date() + 30; while !GPU.shared.isReady(d), Date() < end { usleep(5000) }; return GPU.shared.isReady(d) }
+        #expect(soon(now))
+        // Or it is opened in the app.
+        EffectRegistry.shared.register([EffectDef("t4", "T4", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return fx.src(); } // \(UUID())")])
+        let next = try #require(EffectRegistry.shared["t4"])
+        #expect(!GPU.shared.isReady(next))
+        ChimeraFX.prepare(p)
+        #expect(soon(next))
+    }
+
+    @Test func dissolvedClipsDontHideEachOther() throws {
+        // Half of the points of each: a quarter of the frame is left for the lower one, a quarter for the background.
+        var low = solid("a", "#FF0000", ["opacity": 50]), top = solid("b", "#00FF00", lane: 1, ["opacity": 50])
+        low.blend = .dissolve; top.blend = .dissolve
+        let s = try shot(project([low, top]))
+        var red = 0.0, green = 0.0
+        for y in 0..<100 { for x in 0..<200 { let c = s.at(x, y); if c[1] > 128 { green += 1 } else if c[0] > 128 { red += 1 } } }
+        #expect(abs(green / 20000 - 0.5) < 0.03 && abs(red / 20000 - 0.25) < 0.03, "\(green / 200) % and \(red / 200) %")
     }
 
     @Test func effectsKnowHowLongTheirClipIs() throws {
@@ -437,6 +469,23 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(project([k])).near(100, 50, [128, 128, 128, 255]))
         k.duration = 8
         #expect(try shot(project([k])).near(100, 50, [255, 255, 255, 255]))
+    }
+
+    @Test func picturesFollowTheSoundTheyHear() throws {
+        // Sound may still be on its way when a frame is drawn: the picture without it isn't the one to show later.
+        final class Ear: SoundSource, @unchecked Sendable {
+            var level: Float = 0
+            func loudness(_ project: Project, comp: ID, at t: Double) -> Double { 0 }
+            func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) { ([Float](repeating: level, count: 64), [Float](repeating: 0, count: 64)) }
+        }
+        EffectRegistry.shared.register([EffectDef("t7", "T7", .stylize, about: "", params: [], passes: [.run("effect")], assets: [.sound], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.auxT[0].read(uint2(20, 0)).r), 1.0); }")])
+        var k = solid("a", "#FFFFFF")
+        k.effects = [Effect(id: "e", type: "t7")]
+        let ear = Ear(), hearing = RenderEngine(sound: ear), p = project([k])
+        func gray() throws -> UInt8 { let o = try hearing.image(p, at: 1).image, d = try #require(o.dataProvider?.data as Data?); return d[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
+        #expect(try gray() == 0)
+        ear.level = 1
+        #expect(try gray() == 255)
     }
 
     @Test func aFrameThatFailsLeavesNothingBehind() throws {
@@ -590,6 +639,52 @@ final class TestReel: MediaSource, @unchecked Sendable {
         reel.forget()
         _ = try engine.render(p, at: 62.0 / 30)
         #expect(reel.asked.count < 10, "\(reel.asked.count)")
+    }
+
+    @Test func trailsStayBehindCutouts() throws {
+        // A gray box that goes over nothing to the right and back.
+        var box = Clip(id: "b", kind: .shape, duration: 4), k = Clip(id: "k", kind: .comp, duration: 4), p = project([])
+        box.props = ["shapeSize": Prop(.point(Vec2(60, 60))), "fill": "#404040", "position": Prop(.point(Vec2(0, 0)), keys: [Keyframe(0, .point(Vec2(-60, 0))), Keyframe(0.5, .point(Vec2(60, 0))), Keyframe(1, .point(Vec2(-60, 0)))])]
+        var inner = p.mainComp
+        inner.id = "in"; inner.clips = [box]
+        p.comps.append(inner)
+        k.comp = "in"
+        k.effects = [Effect(id: "e", type: "trails", params: ["drift": 60, "angle": 90])]
+        p.edit("main") { $0.clips = [k]; $0.background = RGBA(1, 1, 1) }
+        let s = try shot(p, 0.75)
+        // It is in the middle now, and all of it is as gray as without the trail.
+        for (x, y) in [(75, 25), (75, 50), (75, 75), (100, 25), (100, 75), (125, 25), (125, 50), (125, 75)] { #expect(s.near(x, y, [64, 64, 64, 255], 3), "\(x), \(y): \(s.at(x, y))") }
+        #expect(s.at(150, 50)[0] < 235, "\(s.at(150, 50))")
+    }
+
+    @Test func previewsDontMixUpTheirPictures() throws {
+        // One picture after the other, each at the place in memory where the one before was.
+        let def = try #require(EffectRegistry.shared["trails"]), engine = RenderEngine()
+        for n in 0..<12 {
+            try autoreleasepool {
+                let c = try #require(CGContext(data: nil, width: 64, height: 36, bitsPerComponent: 8, bytesPerRow: 0, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)), v = n % 2 == 0 ? 0.2 : 0.8
+                c.setFillColor(CGColor(colorSpace: RenderEngine.colorSpace, components: [v, v, v, 1]) ?? CGColor(gray: v, alpha: 1))
+                c.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+                let p = EffectPreview(engine: engine, picture: try #require(c.makeImage()))
+                p.draft = true
+                let target = RenderEngine.target(engine.gpu.device, 64, 36)
+                try p.draw(def, into: target, at: 1)
+                #expect(abs(Shot(target).at(32, 18)[0] - Int(v * 255)) < 4, "\(n)")
+            }
+        }
+    }
+
+    @Test func largePicturesDontGoOnFromTinyOnes() throws {
+        // The library draws an effect tiny first, to see whether it changes anything, and then its thumbnail.
+        let def = try #require(EffectRegistry.shared["trails"]), used = EffectPreview(), new = EffectPreview()
+        used.draft = true; new.draft = true
+        func picture(_ p: EffectPreview, _ w: Int, _ h: Int, _ t: Double) throws -> [UInt8] {
+            let target = RenderEngine.target(GPU.shared.device, w, h)
+            try p.draw(def, into: target, at: t)
+            return Shot(target).data
+        }
+        _ = try picture(used, 64, 36, 1)
+        for t in [1, 1 + 1.0 / 30] { #expect(try zip(picture(used, 352, 198, t), picture(new, 352, 198, t)).allSatisfy { abs(Int($0) - Int($1)) <= 3 }, "\(t)") }
     }
 
     @Test func memoryStaysSmall() throws {

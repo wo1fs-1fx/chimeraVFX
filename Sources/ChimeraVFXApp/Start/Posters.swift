@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import SwiftUI
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -20,6 +21,8 @@ final class Posters {
     /// Cards that are on the screen without a picture. The newest project comes first.
     @ObservationIgnored private var bare: [(modified: Date, get: @Sendable () throws -> Project)] = []
     @ObservationIgnored private var busy = false
+    /// What was just read from the disk and isn't on the screen yet.
+    @ObservationIgnored private var arrived: [(id: ID, image: NSImage?, note: Note?)] = []
     @ObservationIgnored private var rest: DispatchWorkItem?
     @ObservationIgnored private var watcher: Watcher?
     @ObservationIgnored private var open: Project?
@@ -65,13 +68,28 @@ final class Posters {
             nonisolated(unsafe) let image = picture
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
-                if let image { self.images[id] = image }
-                if let note { self.notes[id] = note; self.agents[id] = note.agent }
+                if let note { self.notes[id] = note }
+                self.show(id, image, note)
                 guard !self.same(note?.modified, p.modified) else { return }
                 self.bare.append((p.modified, { try store.load(id) }))
                 self.next()
             } }
         }
+    }
+
+    /// Pictures that come at about the same time go to the screen together: every time, all the cards look for theirs.
+    private func show(_ id: ID, _ image: NSImage?, _ note: Note?) {
+        if arrived.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                var pictures = self.images, who = self.agents
+                for a in self.arrived { if let i = a.image { pictures[a.id] = i }; if let n = a.note { who[a.id] = n.agent } }
+                self.arrived = []
+                self.images = pictures
+                if who != self.agents { self.agents = who }
+            } }
+        }
+        arrived.append((id, image, note))
     }
 
     private func next() {
@@ -99,9 +117,9 @@ final class Posters {
             if let d = try? JSONEncoder().encode(note) { try? d.write(to: Posters.file(id, "json"), options: .atomic) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
-                self.images[id] = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width / 2, height: $0.height / 2)) }
+                withAnimation(.easeOut(duration: 0.18)) { self.images[id] = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width / 2, height: $0.height / 2)) } }
                 self.notes[id] = note
-                self.agents[id] = note.agent
+                if self.agents[id] != note.agent { self.agents[id] = note.agent }
                 // The engine and its open files go when nothing was drawn for a while.
                 let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.painter = nil } }
                 self.rest?.cancel()

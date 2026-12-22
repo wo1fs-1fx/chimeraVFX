@@ -75,7 +75,7 @@ extension FrameContext {
         case .previousFrame:
             before = try earlier?(-frame).map { resized($0, like: pic) } ?? pic
         case .frames(let f):
-            for dt in f(values, moment.comp.rate.value, moment.t).prefix(8) { echoes.append(try earlier?(dt).map { resized($0, like: pic) } ?? pic) }
+            for dt in f(values, moment.comp.rate.value, moment.t + effect.ahead).prefix(8) { echoes.append(try earlier?(dt).map { resized($0, like: pic) } ?? pic) }
         case .feedback(let warmup):
             if let earlier {
                 return try feedback(effect, def, program, values, pic, moment, covers: covers, mix: mix, warmup: max(1, min(120, warmup(values))), earlier: earlier)
@@ -114,25 +114,29 @@ extension FrameContext {
     private func feedback(_ effect: Effect, _ def: EffectDef, _ program: EffectProgram, _ values: ParamValues, _ pic: Picture, _ moment: EffectMoment, covers: Bool, mix: Double, warmup: Int,
                           earlier: (Double) throws -> Picture?) throws -> Picture {
         let rate = moment.comp.rate, now = rate.frame(at: moment.t), t = moment.t
+        // Right after a cut it goes on from what was before the cut.
+        let first = max(-rate.frame(at: effect.ahead), now - warmup)
         let key = "\(path)\(moment.comp.id)/\(moment.clip.id)/\(effect.id)"
         var h = Hasher()
         h.combine(fingerprint); h.combine(def.version)
         let mark = h.finalize()
         /// The time a frame before this one was drawn for, when frames are drawn at an even pace.
         func time(_ n: Int) -> Double { t + Double(n - now) / rate.value }
-        // While playing, a state of another size or from between two frames will do.
+        // While playing, a state of nearly the same size (playback changes its resolution) or from between two frames will do.
         func fits(_ s: FeedbackMemory.State) -> Bool {
-            s.mark == mark && (draft || (!s.rough && abs(s.t - time(s.frame)) < .sameTime && s.picture.width == pic.width && s.picture.height == pic.height))
+            guard s.mark == mark else { return false }
+            if draft { return (0.6...1.7).contains(Double(s.picture.width) / Double(max(1, pic.width))) }
+            return !s.rough && abs(s.t - time(s.frame)) < .sameTime && s.picture.width == pic.width && s.picture.height == pic.height
         }
         let full: Picture
         if let s = engine.memory.find(key, near: t, { $0.frame == now && abs($0.t - t) < .sameTime && fits($0) }) { full = resized(s.picture, like: pic) } else {
-            let old = engine.memory.find(key, near: time(now - 1)) { (max(0, now - warmup)..<max(1, now)).contains($0.frame) && $0.frame < now && fits($0) }
+            let old = engine.memory.find(key, near: time(now - 1)) { (first..<max(first + 1, now)).contains($0.frame) && $0.frame < now && fits($0) }
             var state = old.map { resized($0.picture, like: pic) }
             /// What it was made from one frame before.
             var prior = old.flatMap { abs($0.t - time($0.frame)) < .sameTime ? resized($0.input, like: pic) : nil }
             func before(_ dt: Double) throws -> Picture? { try prior ?? earlier(dt - 1 / rate.value).map { resized($0, like: pic) } }
             let e = evaluator(moment.comp)
-            var n = old.map { $0.frame + 1 } ?? max(0, now - warmup)
+            var n = old.map { $0.frame + 1 } ?? first
             while n < now {
                 let dt = Double(n - now) / rate.value
                 let at = EffectMoment(clip: moment.clip, comp: moment.comp, t: t + dt, progress: ((t + dt) / max(moment.duration, 1e-6)).clamped(0, 1), duration: moment.duration, zero: moment.zero)
@@ -164,8 +168,10 @@ extension FrameContext {
         var u = EngineUniforms()
         u.size = SIMD4(Float(pic.width), Float(pic.height), Float(px), Float(pic.width) / Float(max(1, pic.height)))
         u.pad = pic.pad
-        u.clock = SIMD4(Float(moment.t), Float(rate.frame(at: max(0, moment.t))), Float(rate.value), Float(moment.duration))
-        let number = Double(effect.id.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 9973 }) + values["seed"] * 17.13
+        // Its own clock: where the clip was cut, it runs on.
+        let on = moment.t + effect.ahead
+        u.clock = SIMD4(Float(on), Float(rate.frame(at: max(0, on))), Float(rate.value), Float(moment.duration + effect.ahead))
+        let number = Double((effect.seed ?? effect.id).unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 9973 }) + values["seed"] * 17.13
         var beat = 1000.0, beats = 0
         for m in moment.comp.markers where m.kind == .beat && m.t <= time + 1e-6 { beat = min(beat, time - m.t); beats += 1 }
         let loud = def.hears ? evaluator(moment.comp).loudness?(time) ?? 0 : 0
@@ -174,7 +180,7 @@ extension FrameContext {
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
         u.beat = SIMD4(Float(beat), Float(pic.slack), 0, Float(beats))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
-        let assets = try def.assets.map { try asset($0, values, pic, moment, source, px: px) }
+        let assets = try def.assets.map { try asset($0, values, pic, moment, at: on, source, px: px) }
         let aux = zip(assets, def.assets).map { t, a -> MTLTexture in
             // Silence is a flat line in the middle, not one at the bottom.
             if t == nil, case .sound = a { return engine.silence }
@@ -287,19 +293,19 @@ extension FrameContext {
         return tex
     }
 
-    private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, _ source: SourceFrame?, px: Double) throws -> Tex? {
+    private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
         switch a {
         case .blueNoise: return Tex(engine.blueNoise)
-        case .when(let needed, let a): return needed(v) ? try asset(a, v, pic, moment, source, px: px) : nil
-        case .lines(let f): return linesPicture(f(v, moment.t), width: pic.width, height: pic.height, px: px)
+        case .when(let needed, let a): return needed(v) ? try asset(a, v, pic, moment, at: t, source, px: px) : nil
+        case .lines(let f): return linesPicture(f(v, t), width: pic.width, height: pic.height, px: px)
         case .linesAt(let f):
-            let now = EffectAsset.Moment(time: moment.t, duration: moment.duration, progress: moment.progress, aspect: Double(pic.width) / Double(max(1, pic.height)))
+            let now = EffectAsset.Moment(time: t, duration: moment.duration + t - moment.t, progress: moment.progress, aspect: Double(pic.width) / Double(max(1, pic.height)))
             return linesPicture(f(v, now), width: pic.width, height: pic.height, px: px)
         case .glyphs(let f): let g = f(v); return engine.glyphs(g.letters, font: g.font).map { Tex($0) }
         case .media(let id):
             if let s = samples?.media { return s }
             guard let item = project.item(v.text(id)) else { return nil }
-            guard let f = engine.media?.frame(item, project: project.id, at: moment.t, viewer: "\(moment.clip.id).\(id)", longSide: max(pic.width, pic.height)) else { guesses += 1; return nil }
+            guard let f = engine.media?.frame(item, project: project.id, at: t, viewer: "\(moment.clip.id).\(id)", longSide: max(pic.width, pic.height)) else { guesses += 1; return nil }
             if f.isStandIn { guesses += 1 }
             return try sourcePicture(f, width: pic.width, height: pic.height, scale: pic.scale, crop: nil, mask: nil).tex
         case .subject:

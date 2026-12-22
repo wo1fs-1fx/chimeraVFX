@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let musicVideo = EffectDef(
         "musicVideo", "Music Video 2001", .y2k,
         about: "The glossy look of pop and hip hop videos around 2001: a wide lens close up, cold steel or amber color, light that burns out, long flares and a hard, stuttering shutter.",
-        tags: ["2000s", "music video", "hip hop", "pop", "fisheye", "blue", "flare", "bleach bypass", "glossy", "y2k"],
+        tags: ["2000s", "hip hop", "pop", "fisheye", "blue", "flare", "bleach bypass", "glossy", "y2k", "rap", "rnb", "fish-eye", "car", "club", "early 2000s"],
         params: [
             .percent("amount", "Strength", 85, 0...100, "How far the color goes"),
             .choice("look", "Look", "steel", [("steel", "Steel Blue"), ("amber", "Warm Amber"), ("silver", "Silver"), ("acid", "Acid Green")], "The color of the whole video"),

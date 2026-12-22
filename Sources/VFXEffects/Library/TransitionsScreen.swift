@@ -137,7 +137,7 @@ enum TransitionsScreen {
         tags: ["tv", "crt", "power off", "switch", "retro", "shut down", "turn on"],
         params: [
             .percent("glow", "Glow", 100, 0...300, "How bright the line and the dot shine"),
-            .color("color", "Glow Color", "#CFE6FF"),
+            .color("color", "Glow Color", "#CFE6FF", "The last light of the tube"),
             .percent("dark", "Dark Pause", 12, 0...60, "How long the screen stays black in between").when("order", "both"),
             .percent("width", "Line Width", 100, 10...100, "How much of the width the line keeps before it shrinks to a dot"),
             .choice("order", "What Happens", "both", [("both", "Off and On"), ("off", "Off, the Next Is Behind"), ("on", "On over the Old One")], "Off and on again, or only one of them"),
@@ -206,7 +206,7 @@ enum TransitionsScreen {
             .choice("way", "Direction", "up", [("up", "Up"), ("down", "Down"), ("left", "Left"), ("right", "Right")], "Which way the film runs"),
             .percent("back", "Step Back", 22, 0...150, "Shows the edges of the film while it runs"),
             .percent("line", "Frame Line", 7, 0...40, "Space between two frames"),
-            .color("film", "Film", "#17120F"),
+            .color("film", "Film", "#17120F", "The film around the pictures"),
             .color("light", "Light", "#FFF0D8", "Shines through the holes").when("back", over: 0),
             TransitionKit.motionBlur(120),
         ],

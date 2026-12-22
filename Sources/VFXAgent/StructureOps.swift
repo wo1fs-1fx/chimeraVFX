@@ -183,12 +183,12 @@ enum Structure {
         }
         let more = call.takeRest()
         let (ids, comp, new, gone): ([ID], ID, Project, Int) = try call.edit { p in
-            let f = try call.finder(p), gone = replace ? f.comp.clips.filter { $0.notes == note }.count : 0
-            if gone > 0 { p.edit(f.comp.id) { $0.clips.removeAll { $0.notes == note } } }
+            let f = try call.finder(p), old = replace ? Set(f.comp.clips.filter { $0.notes == note }.map(\.id)) : [], gone = old.count
+            if gone > 0 { Timeline.remove(old, comp: f.comp.id, in: &p) }
             guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = 1
-            while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked { lane += 1 }
+            while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked || c.lane(lane).hidden { lane += 1 }
             var ids: [ID] = [], each: [[ID]] = []
             for t in list {
                 let start = c.snapToFrame(t.start), d = max(c.frame, c.snapToFrame(t.end) - start)

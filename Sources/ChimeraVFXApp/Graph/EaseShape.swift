@@ -75,6 +75,7 @@ struct SavedEase: Identifiable, Equatable {
     var name: String
     let code: String
     let id: Int
+    var tile: String { "yours \(id)" }
 
     var curve: EaseCurve? { Easing.named(code).map { EaseCurve(id: code, name: name, about: "", shape: $0.shape) } }
 

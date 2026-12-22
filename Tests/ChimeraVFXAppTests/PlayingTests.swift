@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import IOKit.pwr_mgt
 import Testing
 import VFXCore
 @testable import ChimeraVFXApp
@@ -71,5 +72,23 @@ struct PlayingTests {
         m.player.screen.setVisible(true)
         #expect(await ModelBench.until { m.player.screen.stats.shown > 3 })
         m.player.pause()
+    }
+
+    /// While it plays the display doesn't go to sleep, and when the Mac does, it stops.
+    @Test func theDisplayStaysOn() throws {
+        func held() throws -> Bool {
+            var all: Unmanaged<CFDictionary>?
+            try #require(IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess)
+            let mine = (all?.takeRetainedValue() as? [NSNumber: [[String: Any]]])?[NSNumber(value: getpid())] ?? []
+            return mine.contains { $0[kIOPMAssertionTypeKey] as? String == kIOPMAssertPreventUserIdleDisplaySleep }
+        }
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 20)] }
+        #expect(try !held())
+        m.player.play()
+        m.player.shuttle(1)
+        #expect(try held())
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+        #expect(!m.player.playing)
+        #expect(try !held())
     }
 }

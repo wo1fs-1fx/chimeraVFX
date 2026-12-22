@@ -4,8 +4,8 @@ import VFXCore
 /// Plays a composition's sound and keeps the time while doing so: `time` is what comes out of the speakers now, and drives the picture.
 ///
 /// A thread of its own mixes about 0.15 seconds ahead (`Score`) onto a `Reel`, from which the sound device takes it (`Speaker`).
-/// No call here waits. Sound that isn't decoded yet is silent and comes in as soon as it is there. Without a sound device a clock
-/// takes its place, so the time goes on all the same. It goes on after the end of the composition, too: whoever shows it decides when to stop.
+/// No call here waits. Sound that isn't decoded yet is silent and comes in as soon as it is there. Without a sound device, and while one
+/// is slow to open, a clock takes its place, so the time goes on all the same. It goes on after the end of the composition, too: whoever shows it decides when to stop.
 public final class SoundPlayer: @unchecked Sendable {
     private struct Wish { var project: Project; let comp: ID, time: Double, rate: Double, loop: ClosedRange<Double>? }
 
@@ -26,11 +26,11 @@ public final class SoundPlayer: @unchecked Sendable {
     private(set) var lead = 0.15
     private var lastGrain: Reel?, idle = 0.0
 
-    public convenience init(mixer: Mixer = Mixer()) { self.init(mixer: mixer, useDevice: true) }
-    /// Without the device it runs by the clock and nothing is heard.
-    init(mixer: Mixer, useDevice: Bool) {
+    public convenience init(mixer: Mixer = Mixer()) { self.init(mixer: mixer, device: SoundDevice.open) }
+    /// Without a device it runs by the clock and nothing is heard.
+    init(mixer: Mixer, device: ((@escaping SoundDevice.Play, @escaping @Sendable () -> Void) -> SoundDevice?)?) {
         self.mixer = mixer
-        speaker = Speaker(useDevice: useDevice)
+        speaker = Speaker(device)
         speaker.changed = { [weak self] in self?.wake() }
     }
     deinit { speaker.close() }
@@ -167,8 +167,10 @@ public final class SoundPlayer: @unchecked Sendable {
                 usleep(10_000)
             }
         }
+        let moment = Speaker.now + 0.12
         speaker.open()
         let s = ready.value
+        speaker.wait(until: moment)
         lock.lock(); defer { lock.unlock() }
         // Something else may be wished for by now.
         guard isOn, wish == nil else { return }
@@ -193,6 +195,7 @@ public final class SoundPlayer: @unchecked Sendable {
         lock.unlock()
         guard let g = wished, let plan = mixer.pool.plan(g.project, g.comp), !plan.voices.isEmpty else { return }
         speaker.open()
+        speaker.wait(until: Speaker.now + 0.12)
         let count = 2880, s = Stereo(count), first = Int((g.time * Mixer.rate).rounded())
         for _ in 0..<5 {
             if MasterSession(plan, at: first, mixer.pool, waits: false).read(count, s.l, s.r) { break }

@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let stickerBooth = EffectDef(
         "stickerBooth", "Photo Booth Stickers", .y2k,
         about: "A sticker photo booth from the mall: bright, soft skin, a pastel frame full of hearts and stars, wiggling stickers, pen doodles and a handwritten line.",
-        tags: ["purikura", "photo booth", "kawaii", "cute", "frame", "stickers", "beauty", "pastel", "friends", "y2k", "2000s"],
+        tags: ["purikura", "photo booth", "kawaii", "cute", "frame", "stickers", "beauty", "pastel", "friends", "y2k", "2000s", "photo", "booth", "hearts", "decorated", "cute frame", "best friends"],
         params: [
             .choice("style", "Frame", "hearts", [("hearts", "Hearts"), ("stars", "Starry"), ("clouds", "Clouds"), ("bubbles", "Bubbles"), ("checks", "Pink Checks")], "The paper around the picture").when("width", over: 0),
             .percent("soft", "Soft Skin", 60, 0...100, "Smooths skin but keeps eyes and hair sharp"),
@@ -100,7 +100,7 @@ extension Y2KEffects {
           // In square pictures the caption is as low as the corner stickers, so it gets smaller to fit between them.
           float2 w = mix(float2(0.5, 0.84), fx.uv, 1.0 + 0.22 * smoothstep(1300.0, 1080.0, full.x) * smoothstep(1500.0, 1250.0, full.y));
           float ink_ = fx.aux(0, w).a, rim = ink_; for (int i = 0; i < 16; i++) { float a = float(i) / 16.0 * TAU; float2 o = float2(cos(a), sin(a)) * fx.unit(); rim = max(rim, max(fx.aux(0, w + o * 9.0).a, fx.aux(0, w + o * 4.5).a)); }
-          r = over(premul(float3(1.0, 0.30, 0.62), rim), r); return over(float4(1.0) * ink_, r);
+          r = over(premul(float3(1.0, 0.30, 0.62), rim), r); return over(float4(1.0) * ink_, r) * (fx.margin ? fx.inside(fx.uv) : 1.0);
         }
         """)
 }

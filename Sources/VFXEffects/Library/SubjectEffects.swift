@@ -165,7 +165,7 @@ extension KeyEffects {
             .percent("shadow", "Shadow", 55, 0...100, "How dark the shadow is"),
             .px("lift", "Lift", 10, 0...100, "How far it hovers over the clip below", slider: 0...40),
             .percent("shine", "Shine", 0, 0...100, "A band of light, as on a glossy sticker that bends"),
-            .percent("at", "Shine Position", 45, 0...100, "Keyframe it from 0 to 100 to let the light pass"),
+            .percent("at", "Shine Position", 45, 0...100, "Keyframe it from 0 to 100 to let the light pass").when("shine", over: 0),
             .percent("foil", "Rainbow Foil", 0, 0...100, "Turns the border into holographic foil"),
             .choice("shape", "Cut Out", "auto", [("auto", "Automatic"), ("subject", "Subject"), ("clip", "The Clip's Own Shape")],
                     "Automatic keeps the own shape of titles, logos and keyed people, and finds the subject in other clips"),
@@ -177,15 +177,24 @@ extension KeyEffects {
         ],
         // The outline is the shape (1) grown (2), then blurred (3) and cut again half way, which rounds its corners. The shadow is a softer copy (4).
         // The shape's own blur (5) tells the paper which colors are next to it.
-        passes: [.run("solid", scale: 0.02), .run("shape"), .run("grown", scale: 0.5) { max(1, Int(($0["outline"] / 7).rounded(.up))) },
+        passes: [.run("solid", scale: 0.004), .run("shape"), .run("grown", scale: 0.5) { max(1, Int(($0["outline"] / 7).rounded(.up))) },
                  .blur(scale: 0.5) { 2 + $0["round"] * 0.004 * (20 + $0["outline"] * 2) }, .blur(scale: 0.5) { 3 + $0["lift"] * 1.2 }, .blur(scale: 0.5, input: 1) { _ in 9 }, .run("finish")],
         assets: [.subject], margin: { $0["outline"] + $0["round"] * 0.1 + $0["lift"] * 2.2 + 6 }, stage: .dark,
         shader: subjectTools + """
-        // How much of the clip is filled.
-        float4 solid(FX fx, P p) { float a = 0.0; for (int i = 0; i < 144; i++) a += fx.src((float2(i % 12, i / 12) + 0.5) / 12.0).a; return float4(a / 144.0); }
+        constant float2 ACROSS = float2(0.906, 0.423);
+        // How much of the clip is filled, and where what is cut out begins and ends along the way of the shine, in picture heights.
+        float4 solid(FX fx, P p) {
+          float a = 0.0; float2 own = float2(1e3, -1e3), who = own;
+          for (int y = 0; y < 27; y++) for (int x = 0; x < 48; x++) {
+            float2 uv = (float2(x, y) + 0.5) / float2(48.0, 27.0); float s = dot((uv - 0.5) * float2(fx.aspect, 1.0), ACROSS), c = fx.src(uv).a; a += c / 1296.0;
+            if (c > 0.5) { own = float2(min(own.x, s), max(own.y, s)); if (maskAt(fx, uv) > 0.6) who = float2(min(who.x, s), max(who.y, s)); }
+          }
+          bool all_ = p.shape == 2 || (p.shape == 0 && a < 0.94) || !found(fx); if (who.x > who.y) who = own;
+          return float4(all_ ? 1.0 : 0.0, all_ ? own : who, 1.0);
+        }
         float4 shape(FX fx, P p) {
-          float4 c = fx.src(); bool own = p.shape == 2 || (p.shape == 0 && fx.prev().r < 0.94);
-          return own || !found(fx) ? c : c * smoothstep(0.6, 0.9, evened(fx, 3.5 * fx.px));
+          float4 c = fx.src();
+          return fx.prev().r > 0.5 ? c : c * smoothstep(0.6, 0.9, evened(fx, 3.5 * fx.px));
         }
         float4 grown(FX fx, P p) {
           float r = p.outline / float(fx.iters), a = fx.prev().a; if (r < 0.01) return float4(a);
@@ -195,7 +204,9 @@ extension KeyEffects {
         // Cut half way: sharp however soft it was.
         static float cutAt(float v, float level) { return clamp((v - level) / max(fwidth(v), 0.004) + 0.5, 0.0, 1.0); }
         float4 finish(FX fx, P p) {
-          float2 dir = float2(0.906, 0.423), q = fx.centered(); float reach = 0.5 * (fx.aspect * abs(dir.x) + abs(dir.y)), d = dot(q, dir) - mix(-1.25, 1.25, p.at) * reach;
+          float2 dir = ACROSS, q = fx.centered(), ends = fx.pass(0, float2(0.5)).yz; if (ends.x > ends.y) ends = 0.0;
+          // The shine crosses what is cut out, not the whole picture. On something small it is narrower.
+          float reach = 0.5 * (ends.y - ends.x), size = clamp(reach / 0.7, 0.45, 1.0), d = (dot(q, dir) - 0.5 * (ends.x + ends.y) - mix(-1.0, 1.0, p.at) * (reach + 0.25 * size)) / size;
           // Under the light the sticker bends a little, which shifts what is on it.
           float w = 0.085, bump = exp(-d * d / (w * w)); float2 uv = fx.uv + dir * d / w * bump * p.shine * 7.0 * fx.px / fx.size;
           float edge_ = cutAt(fx.pass(3, uv).r, 0.5); float4 c = fx.pass(1, uv);

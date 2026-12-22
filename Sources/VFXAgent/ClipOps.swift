@@ -504,7 +504,7 @@ enum Adding {
         var ids: [ID: ID] = [:]
         for k in made { ids[k.id] = p.newID("c") }
         var up = max(1, lane ?? 1) - 1
-        while made.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c) || c.lane($0.lane + up).locked }) { up += 1 }
+        while made.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c) || c.lane($0.lane + up).locked || c.lane($0.lane + up).hidden }) { up += 1 }
         for m in made {
             var k = Edits.fresh(m, id: ids[m.id] ?? p.newID("c"), in: &p)
             k.lane += up

@@ -31,6 +31,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private var hasEnded = false
     /// Seconds without any answer after which a decoder counts as stuck. The ones that replace it get twice as long each time.
     var silence = 4.0
+    /// How often in a row the video hardware was tried again in vain.
+    private var trials = 0
     /// Colors as the decoder reports them, for files that don't say.
     private var found: ColorInfo?
     private var used = CACurrentMediaTime()
@@ -175,7 +177,43 @@ final class Footage: FrameOwner, @unchecked Sendable {
         }
         d.viewer = viewer
         d.look(at: picture, now)
+        return d.isSafe ? tryHardware(insteadOf: d, picture, now) : d
+    }
+
+    /// Without the video hardware, many layers at once can be too much for a busy Mac. So after a while another decoder tries it alongside,
+    /// and goes on from here when it keeps up. Nothing is lost when it doesn't.
+    private func tryHardware(insteadOf d: Decoder, _ picture: Int, _ now: Double) -> Decoder {
+        guard let r = d.rival else {
+            // One at a time, and not for ever: it can be this very file that brings the hardware to a halt.
+            guard now >= store.nextTrial, trials < 5 else { return d }
+            store.nextTrial = now + 2 * silence
+            trials += 1
+            let r = make(self, d.viewer, false)
+            d.rival = r
+            r.look(at: picture, now)
+            return d
+        }
+        if r.keepsUp, let i = decoders.firstIndex(where: { $0 === d }) {
+            d.rival = nil
+            d.close()
+            decoders[i] = r
+            r.viewer = d.viewer
+            r.look(at: picture, now)
+            trials = 0
+            store.hardwareRests = 0
+            store.nextTrial = 0
+            return r
+        }
+        if r.effort > silence { endTrial(d, now) } else { r.look(at: picture, now) }
         return d
+    }
+
+    /// It didn't keep up. The next one waits longer each time: 15 seconds, 30, 60, 120.
+    private func endTrial(_ d: Decoder, _ now: Double) {
+        d.rival?.close()
+        d.rival = nil
+        store.hardwareRests = now + 60
+        store.nextTrial = now + 7.5 * Double(1 << trials)
     }
 
     /// The decoded picture closest to another one, at most some seconds away.
@@ -221,12 +259,18 @@ final class Footage: FrameOwner, @unchecked Sendable {
     var isClosed: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hasEnded }
 
     /// A decoder doesn't answer any more or keeps breaking down. Goes on with another one, by turns with and without the video hardware.
-    func replace(_ d: Decoder) {
-        guard let i = decoders.firstIndex(where: { $0 === d }) else { return }
+    /// - Parameter hopeless: it will never work.
+    func replace(_ d: Decoder, hopeless: Bool = false) {
+        let now = CACurrentMediaTime()
+        guard let i = decoders.firstIndex(where: { $0 === d }) else {
+            if let other = decoders.first(where: { $0.rival === d }) { endTrial(other, now) }
+            return
+        }
+        if hopeless { return giveUp() }
         d.close()
         decoders.remove(at: i)
-        let now = CACurrentMediaTime(), tries = d.arrivals > 0 ? 1 : d.tries + 1
-        if !d.isSafe { store.hardwareRests = now + 60 }
+        let tries = d.arrivals > 0 ? 1 : d.tries + 1
+        if !d.isSafe { store.hardwareRests = now + 60; store.nextTrial = now + 5 }
         // After a minute it is time to say that it can't be read. Not for ever: it may work again in a while.
         if tries > 3 { hopelessUntil = now + pause; pause = min(600, pause * 6); return }
         let new = make(self, d.viewer, !d.isSafe)
