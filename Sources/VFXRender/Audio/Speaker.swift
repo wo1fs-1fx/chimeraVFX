@@ -199,9 +199,8 @@ final class Speaker: @unchecked Sendable {
         number += 1
         desk.needsLook = false
         let n = number, desk = desk
-        coming = Later { [weak self] in
-            opener({ desk.play($0, $1, $2, $3, by: n) }, { desk.needsLook = true; self?.changed() })
-        }
+        let look: @Sendable () -> Void = { [weak self] in desk.needsLook = true; self?.changed() }
+        coming = Later { opener({ desk.play($0, $1, $2, $3, by: n) }, look) }
     }
 
     /// Waits for it, but not beyond that moment. Most are there at once, and then not a single sample is lost.
