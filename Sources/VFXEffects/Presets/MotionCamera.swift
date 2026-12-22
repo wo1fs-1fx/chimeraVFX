@@ -106,10 +106,10 @@ private extension Stage {
 enum MotionLoops {
     static let all: [Move] = [
         loop("float", "Float", 5, "Rises and sinks slowly, like something on calm water.", ["hover", "bob", "gentle"]) { s in
-            [("position", "var every = \(s.every), far = \((18 * s.u * s.amount).tidy);\nvalue = add(value, [0, -Math.sin(time / every * 2 * Math.PI) * far]);")]
+            [("position", "var every = \(s.every), far = \((18 * s.u * s.amount).tidy);\nvalue = add(value, [0, -Math.sin(time / every * 2 * Math.PI) * far]);")] + s.larger(s.room { $0.position.y += 18 * s.u * s.amount * $1 })
         },
         loop("sway", "Sway", 4, "Leans left and right, slowly.", ["rotate", "pendulum", "gentle", "wind"]) { s in
-            [("rotation", "var every = \(s.every), turn = \((3 * s.amount).tidy);\nvalue = value + Math.sin(time / every * 2 * Math.PI) * turn;")]
+            [("rotation", "var every = \(s.every), turn = \((3 * s.amount).tidy);\nvalue = value + Math.sin(time / every * 2 * Math.PI) * turn;")] + s.larger(s.room { $0.rotation += 3 * s.amount * $1 })
         },
         loop("breathe", "Breathe", 4.5, "Grows and shrinks a little, at the pace of a calm breath.", ["scale", "pulse", "gentle", "living"]) { s in
             [("scale", "var every = \(s.every), far = \((0.04 * s.amount).tidy);\nvalue = mul(value, 1 + (1 - Math.cos(time / every * 2 * Math.PI)) / 2 * far);")]
@@ -118,8 +118,9 @@ enum MotionLoops {
             [("rotation", "var every = \(s.every);\nvalue = value + time / every * \(s.amount < 0 ? -360 : 360);")]
         },
         loop("wobble", "Wobble", 1.1, "Quivers like jelly: wide and flat, then narrow and tall.", ["squash", "stretch", "jelly", "cartoon"]) { s in
-            [("scale", "var every = \(s.every), far = \((0.045 * s.amount).tidy);\nvar bend = Math.sin(time / every * 2 * Math.PI) * far;\nvalue = [value[0] * (1 + bend), value[1] * (1 - bend)];"),
-             ("rotation", "var every = \(s.every), turn = \((1.6 * s.amount).tidy);\nvalue = value + Math.sin(time / every * Math.PI) * turn;")]
+            let far = 0.045 * s.amount, turn = 1.6 * s.amount, k = s.room { $0.scale = Vec2($0.scale.x * (1 + far * $1), $0.scale.y * (1 - far * $1)); $0.rotation += turn }
+            return [("scale", "var every = \(s.every), far = \(far.tidy), size = \(k.tidy);\nvar bend = Math.sin(time / every * 2 * Math.PI) * far;\nvalue = [value[0] * size * (1 + bend), value[1] * size * (1 - bend)];"),
+             ("rotation", "var every = \(s.every), turn = \(turn.tidy);\nvalue = value + Math.sin(time / every * Math.PI) * turn;")]
         },
         loop("beatPulse", "Beat Pulse", 0.2, "Jumps with the music: with the beat markers, or the loudness of the sound where there are none. The duration is how long each jump takes to settle.",
              ["music", "audio", "scale", "bass", "reactive"]) { s in
@@ -142,4 +143,12 @@ enum MotionLoops {
 
 private extension Stage {
     var every: Double { duration.tidy }
+
+    /// How much larger a picture that fills the frame has to be all the time so no edge comes in; `way` takes it to one end, -1 or 1.
+    func room(_ way: (inout Pose, Double) -> Void) -> Double {
+        guard fills else { return 1 }
+        let ends = [-1.0, 1].map { side in var p = pose; way(&p, side); return p }
+        return (Pose.cover(ends, size, comp) * 1000 - 1e-6).rounded(.up) / 1000
+    }
+    func larger(_ k: Double) -> [(String, String)] { k > 1 ? [("scale", "value = mul(value, \(k.tidy));")] : [] }
 }

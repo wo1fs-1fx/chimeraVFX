@@ -2,7 +2,7 @@ import VFXCore
 
 /// Making parts of a picture clear: by color, by brightness, by cleaning up an edge. What finds people and things by itself is in SubjectEffects.swift.
 enum KeyEffects {
-    static let all: [EffectDef] = [greenScreen, colorKey, lumaKey, removeBlack, matteCleanup]
+    static let all: [EffectDef] = [greenScreen, colorKey, lumaKey, removeBlack, matteCleanup, cutout, backgroundBlur, sticker, keepSubjectColor]
 
     /// How many rounds `moved` takes: short steps keep corners and thin parts clean.
     @Sendable static func rounds(_ v: ParamValues) -> Int { max(1, Int((abs(v["shrink"]) / 7).rounded(.up))) }
@@ -55,6 +55,7 @@ enum KeyEffects {
         // The person's own colors are spread outward the same way (2 and 3). At the edge every pixel is then a mix of two known colors.
         passes: [.run("screen", scale: 0.25), .blur(scale: 0.25) { _ in 48 }, .run("solid", scale: 0.25), .blur(scale: 0.25) { _ in 70 },
                  .run("cut"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")],
+        stage: .greenScreen,
         shader: tools + """
         static float hiOf(float3 c) { return max3(c.r, c.g, c.b); }
         static float3 channel(P p) { float3 k = p.key.rgb; return k.g >= max(k.r, k.b) ? float3(0, 1, 0) : (k.b >= k.r ? float3(0, 0, 1) : float3(1, 0, 0)); }
@@ -97,16 +98,19 @@ enum KeyEffects {
           // screen is judged as the eye does: a white shirt lit by the screen must stay solid.
           float calm; float3 full = cleaned(fx, plain(c), calm), g = max(full + calm, 0.0), sg = screenAt(fx, p), v = toLinear(g), s = toLinear(sg), own = toLinear(f.rgb / max(f.a, 1e-5));
           float t = screenIn(chroma(g), chroma(sg)); t += (screenIn(chroma(v), chroma(s)) - t) * smoothstep(0.15, 0.6, t);
-          float same = min(t * hiOf(s) / max(hiOf(v), 0.01), 1.1), x = mix(max(same, t), t, p.dark * (2.0 - p.dark)), near = fx.pass(1, fx.uv).a, known = smoothstep(0.0001, 0.002, f.a) * smoothstep(0.0, 0.05, near);
+          float same = min(t * hiOf(s) / max(hiOf(v), 0.01), 1.1), x = mix(max(same, t), t, p.dark * (2.0 - p.dark)), near = fx.pass(1, fx.uv).a;
+          float known = smoothstep(0.0001, 0.002, f.a) * smoothstep(0.0, 0.05, near);
           // Far from any screen something a little green is probably just that: eyes, a print on a shirt.
           x *= mix(0.6, 1.0, max(smoothstep(0.0, 0.05, near), smoothstep(0.3, 0.55, x)));
           // How far along from the screen's color to the person's? Trusted where the pixel really lies on that way, and near the screen only.
-          float3 way = own - s; float along = clamp(dot(v - s, way) / max(dot(way, way), 1e-5), 0.0, 1.0), off = length(v - s - way * along) / max(hiOf(s), 0.5 * length(way)), sure = known * exp(-off * off * 25.0);
+          float3 way = own - s; float along = clamp(dot(v - s, way) / max(dot(way, way), 1e-5), 0.0, 1.0);
+          float off = length(v - s - way * along) / max(hiOf(s), 0.5 * length(way)), sure = known * exp(-off * off * 25.0);
           x = mix(x, 1.0 - along, sure);
           float hi = mix(1.0, 0.4, p.tolerance), lo = hi * (1.0 - 0.97 * p.softness), a = 1.0 - clamp((x - lo) / max(hi - lo, 0.01), 0.0, 1.0);
           // The screen's light is taken out of the color: what shines through, and what fell on the person, seen by more green than their own
           // colors nearby have. Far from the screen that is less strict, so green eyes stay green.
-          float at = clamp(place(own, p), min(usual(p) * 0.67, usual(p) * 2.0), 1.2), rim = smoothstep(0.0, 0.02, near), to = mix(max(at, 1.0), at, rim * p.spill), lit = max(above(v, p, to), 0.0) / max(above(s, p, to), 0.02);
+          float at = clamp(place(own, p), min(usual(p) * 0.67, usual(p) * 2.0), 1.2), rim = smoothstep(0.0, 0.02, near);
+          float to = mix(max(at, 1.0), at, rim * p.spill), lit = max(above(v, p, to), 0.0) / max(above(s, p, to), 0.02);
           float through = min(min(mix(1.0 - a, 1.0, sure * p.spill), x), 0.97), gone = max(through, lit * mix(p.spill * p.spill, min(p.spill * 1.25, 1.0), rim));
           float3 rest = toGamma(max(toLinear(max(full, 0.0)) - s * gone, 0.0) / (1.0 - through));
           rest = max(rest, rest - channel(p) * above(rest, p, usual(p)) * smoothstep(0.0, 0.3, gone));
@@ -139,7 +143,8 @@ enum KeyEffects {
             .choice("view", "View", "result", [("result", "Result"), ("matte", "Matte")], "Matte: white stays, black is clear"),
         ],
         presets: [
-            EffectPreset("White Paper", ["color": "#FFFFFF", "tolerance": 18, "softness": 40, "brightness": 100]), EffectPreset("Black Paper", ["color": "#000000", "tolerance": 22, "softness": 40, "brightness": 100]),
+            EffectPreset("White Paper", ["color": "#FFFFFF", "tolerance": 18, "softness": 40, "brightness": 100]),
+            EffectPreset("Black Paper", ["color": "#000000", "tolerance": 22, "softness": 40, "brightness": 100]),
             EffectPreset("Blue Sky", ["color": "#5B93D6", "tolerance": 30, "softness": 35, "brightness": 25]),
         ],
         passes: [.run("cut"), .run("shrunk", times: rounds), .run("finish")], stage: .cutout,
@@ -170,7 +175,9 @@ enum KeyEffects {
             .choice("view", "View", "result", [("result", "Result"), ("matte", "Matte")], "Matte: white stays, black is clear"),
         ],
         presets: [
-            EffectPreset("Ink on Paper", ["remove": "bright", "level": 45, "softness": 45]), EffectPreset("Lights in the Dark", ["remove": "dark", "level": 25, "softness": 50]), EffectPreset("Silhouette", ["remove": "bright", "level": 25, "softness": 5, "smooth": 3]),
+            EffectPreset("Ink on Paper", ["remove": "bright", "level": 45, "softness": 45]),
+            EffectPreset("Lights in the Dark", ["remove": "dark", "level": 25, "softness": 50]),
+            EffectPreset("Silhouette", ["remove": "bright", "level": 25, "softness": 5, "smooth": 3]),
         ],
         passes: [.blur { $0["smooth"] }, .run("cut"), .run("shrunk", times: rounds), .run("finish")],
         shader: tools + """
@@ -216,7 +223,10 @@ enum KeyEffects {
             .percent("solid", "Fill Solid Parts", 0, 0...100, "Closes thin spots inside"),
             .choice("view", "View", "result", [("result", "Result"), ("matte", "Matte")], "Matte: white stays, black is clear"),
         ],
-        presets: [EffectPreset("Smooth Outline", ["shrink": 0, "soften": 14, "contrast": 85]), EffectPreset("Feather", ["shrink": 10, "soften": 24]), EffectPreset("Thicker", ["shrink": -6, "soften": 1]), EffectPreset("Tidy Key", ["shrink": 1, "soften": 1.5, "clear": 12, "solid": 15])],
+        presets: [
+            EffectPreset("Smooth Outline", ["shrink": 0, "soften": 14, "contrast": 85]), EffectPreset("Feather", ["shrink": 10, "soften": 24]),
+            EffectPreset("Thicker", ["shrink": -6, "soften": 1]), EffectPreset("Tidy Key", ["shrink": 1, "soften": 1.5, "clear": 12, "solid": 15]),
+        ],
         passes: [.run("levels"), .run("shrunk", times: rounds), .blur { $0["soften"] }, .run("finish")], margin: { max(0, -$0["shrink"]) + $0["soften"] }, stage: .cutout,
         shader: tools + """
         float4 levels(FX fx, P p) {

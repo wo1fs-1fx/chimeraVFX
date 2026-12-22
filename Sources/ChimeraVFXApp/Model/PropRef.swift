@@ -67,6 +67,16 @@ extension Clip {
         }
     }
 
+    /// What the evaluator calls a property: random expressions start from this name, and their errors are kept under it.
+    func key(_ r: PropRef) -> String {
+        switch r.owner {
+        case .clip: return "\(id).\(r.id)"
+        case .effect(let o), .mask(let o): return "\(id).\(o).\(r.id)"
+        case .transitionIn: return "\(id).\(id).in.\(r.id)"
+        case .transitionOut: return "\(id).\(id).out.\(r.id)"
+        }
+    }
+
     /// True for a position that moves along a path with one speed.
     func followsPath(_ r: PropRef) -> Bool { prop(r).followsPath(spec(r)) }
 

@@ -8,6 +8,9 @@
   var VFX = root.ChimeraVFX = { version: LS.VERSION };
 
   function clip(s) { s = String(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
+  function fail(why) { return new Error('This is not a ChimeraFX look: ' + why + '.'); }
+
+  function ownTables() { return LS.lutLibrary.list().map(function (e) { return e.id; }); }
 
   /** The tools of a pass or of the Top group, in either of the forms the format allows. */
   function toolsOf(part) { return Array.isArray(part) ? part : part && Array.isArray(part.tools) ? part.tools : []; }
@@ -18,11 +21,11 @@
    */
   function read(text) {
     var data;
-    try { data = JSON.parse(String(text)); } catch (e) { throw new Error('it is not JSON (' + (e && e.message || e) + ')'); }
+    try { data = JSON.parse(String(text)); } catch (e) { throw fail('it is not JSON (' + (e && e.message || e) + ')'); }
     if (data && data.look && !data.passes && !data.tools) data = data.look;   // a session file
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('a look is a JSON object with passes and tools');
-    if (data.format !== undefined && !K.isKnownFormat(data.format)) throw new Error('its format is “' + clip(data.format) + '”, not “' + K.FORMAT + '”');
-    if (!Array.isArray(data.passes) && !Array.isArray(data.tools) && !data.top) throw new Error('it has no passes or tools');
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail('a look is a JSON object with passes and tools');
+    if (data.format !== undefined && !K.isKnownFormat(data.format)) throw fail('its format is “' + clip(data.format) + '”, not “' + K.FORMAT + '”');
+    if (!Array.isArray(data.passes) && !Array.isArray(data.tools) && !data.top) throw fail('it has no passes or tools');
 
     var passes = Array.isArray(data.passes) && data.passes.length ? data.passes : [data];
     var tools = passes.reduce(function (list, p) { return list.concat(toolsOf(p)); }, []).concat(toolsOf(data.top));
@@ -45,14 +48,21 @@
       var def = t && LS.getTool(t.type);
       if (!def) return;
       known++;
-      if (!t.params || typeof t.params !== 'object' || typeof def.upgrade === 'function') return;
+      if (!t.params || typeof t.params !== 'object') return;
+      // One of ChimeraFX's own tables can be given by its name alone.
+      if (t.type === 'lut' && typeof t.params.lut === 'string') {
+        var id = t.params.lut;
+        t.params.lut = LS.lutLibrary.ref(id.toLowerCase().trim().replace(/[ _]+/g, '-'));
+        if (!t.params.lut) notes.push('there is no table “' + clip(id) + '” (there are ' + ownTables().join(', ') + ')');
+      }
+      if (typeof def.upgrade === 'function') return;
       var keys = def.params.map(function (s) { return s.key; });
       Object.keys(t.params).forEach(function (k) {
         if (keys.indexOf(k) < 0) notes.push(t.type + ' has no setting “' + clip(k) + '” (it has ' + keys.join(', ') + ')');
       });
     });
     if (tools.length && !known) {
-      throw new Error('none of its tools exist (' + clip(tools.map(function (t) { return t && t.type; }).join(', ')) + '); the tools are ' +
+      throw fail('none of its tools exist (' + clip(tools.map(function (t) { return t && t.type; }).join(', ')) + '); the tools are ' +
         LS.listTools().map(function (d) { return d.type; }).join(', '));
     }
     var n = K.normalize(data);
@@ -75,9 +85,10 @@
     return look.strength < 1 ? text + ' at ' + Math.round(look.strength * 100) + '%' : text;
   }
 
-  /** The look as ChimeraFX writes it, a line about it, and what was ignored. */
-  VFX.check = function (text) {
+  /** The look as ChimeraFX writes it (renamed, if a name is given), a line about it, and what was ignored. */
+  VFX.check = function (text, name) {
     var r = read(text);
+    if (name) r.look.name = name;
     return JSON.stringify({ json: K.stringify(r.look, false), name: r.look.name, category: r.look.category, about: line(r.look), warnings: r.warnings });
   };
 
@@ -87,7 +98,7 @@
       return {
         type: d.type, name: d.name, group: d.group, about: d.description, stages: d.stages,
         settings: d.params.map(function (s) {
-          return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.options && s.options.map(function (o) { return o.value; }), help: s.hint };
+          return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.type === 'lut' ? ownTables() : s.options && s.options.map(function (o) { return o.value; }), help: s.hint };
         })
       };
     }));

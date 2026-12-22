@@ -30,32 +30,54 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         DispatchQueue.global(qos: .utility).async { VTDecompressionSessionInvalidate(s) }
     }
 
-    override func feed(_ sample: Int, run: Int, jump: Bool) {
-        if let plain { return arrived(sample, plain.picture(sample), run: run) }
-        guard let data = read(sample), let format = CMSampleBufferGetFormatDescription(data) else { return arrived(sample, nil, run: run) }
-        let status = open(format)
+    override func feed(_ job: Job) {
+        if let plain { return arrived(job, plain.picture(job.sample)) }
+        guard let data = read(job.sample), let format = CMSampleBufferGetFormatDescription(data) else { return arrived(job, nil) }
+        if job.onTheWay, file.codec == kCMVideoCodecType_H264, isSpare(data, format) { return skipped(job) }
+        let status = file.isPlain ? kVTCouldNotFindVideoDecoderErr : open(format)
         guard status == noErr, let session else {
-            guard status == kVTCouldNotFindVideoDecoderErr else { return failed(run: run, hopeless: true) }
+            guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: true) }
             // Uncompressed video has no decoder; AVAssetReader knows how to unpack it.
             let p = PlainReader(file)
             plain = p
-            return arrived(sample, p.picture(sample), run: run)
+            return arrived(job, p.picture(job.sample))
         }
         // Otherwise pictures from before the jump could be mixed in: many cameras write groups that don't clear the decoder's memory.
-        if jump, file.table.longestGroup > 1 { CMSetAttachment(data, key: kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, value: kCFBooleanTrue, attachmentMode: kCMAttachmentMode_ShouldPropagate) }
+        if job.jump, file.table.longestGroup > 1 { CMSetAttachment(data, key: kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, value: kCFBooleanTrue, attachmentMode: kCMAttachmentMode_ShouldPropagate) }
         let sent = VTDecompressionSessionDecodeFrame(session, sampleBuffer: data, flags: ._EnableAsynchronousDecompression, infoFlagsOut: nil) { [self] status, _, image, _, _ in
-            finished(sample, status, image, run)
+            finished(job, status, image)
         }
-        if sent != noErr { finished(sample, sent, nil, run) }
+        if sent != noErr { finished(job, sent, nil) }
     }
 
-    private func finished(_ sample: Int, _ status: OSStatus, _ image: CVPixelBuffer?, _ run: Int) {
+    private func finished(_ job: Job, _ status: OSStatus, _ image: CVPixelBuffer?) {
         switch status {
-        case kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr: failed(run: run)
+        case kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr: failed(job)
         default:
             if let image, file.hasAlpha { Alpha.multiply(image) }
-            arrived(sample, image, run: run)
+            arrived(job, image)
         }
+    }
+
+    /// Whether no other picture is made from this one. H.264 says so in the first byte of each part, but most files don't repeat it where
+    /// it could be seen without reading them. Leaving these out makes jumps in long groups about twice as fast.
+    private func isSpare(_ data: CMSampleBuffer, _ format: CMFormatDescription) -> Bool {
+        guard let block = CMSampleBufferGetDataBuffer(data) else { return false }
+        var head: Int32 = 4
+        CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: nil, nalUnitHeaderLengthOut: &head)
+        let size = CMBlockBufferGetDataLength(block), n = Int(head)
+        var at = 0, found = false
+        var bytes = [UInt8](repeating: 0, count: n + 1)
+        while at + n < size {
+            guard CMBlockBufferCopyDataBytes(block, atOffset: at, dataLength: n + 1, destination: &bytes) == noErr else { return false }
+            let length = bytes[0..<n].reduce(0) { $0 << 8 | Int($1) }, kind = bytes[n] & 31
+            if (1...5).contains(kind) {
+                if bytes[n] >> 5 & 3 != 0 { return false }
+                found = true
+            }
+            at += n + length
+        }
+        return found
     }
 
     /// The stored data of a sample.
@@ -122,7 +144,9 @@ private final class PlainReader {
             reader?.cancelReading()
             output = nil
             guard let r = try? AVAssetReader(asset: file.asset) else { return nil }
-            let o = AVAssetReaderTrackOutput(track: file.track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
+            let isYUV = [kCMPixelFormat_422YpCbCr10, kCMPixelFormat_422YpCbCr8, kCMPixelFormat_422YpCbCr8_yuvs, kCMPixelFormat_422YpCbCr16].contains(file.codec)
+            let format = isYUV ? kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_64RGBAHalf
+            let o = AVAssetReaderTrackOutput(track: file.track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
             o.alwaysCopiesSampleData = false
             guard r.canAdd(o) else { return nil }
             r.add(o)
@@ -133,7 +157,11 @@ private final class PlainReader {
             output = o
         }
         next = p + 1
-        while let s = output?.copyNextSampleBuffer() { if let image = CMSampleBufferGetImageBuffer(s) { return image } }
+        while let s = output?.copyNextSampleBuffer() {
+            guard let image = CMSampleBufferGetImageBuffer(s) else { continue }
+            if file.hasAlpha { Alpha.multiply(image) }
+            return image
+        }
         next = -1
         return nil
     }

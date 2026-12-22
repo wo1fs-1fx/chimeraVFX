@@ -1,7 +1,7 @@
 import VFXCore
 
-/// Letters made of square pixels, as on early cameras and phones. `.lines` draws them once into the corner of a clear picture
-/// (one block character for every two pixels), and shaders read single pixels from there: sharp at any size, anywhere.
+/// Letters made of square pixels, as on early cameras and phones. On a `.glyphs` sheet each letter becomes twelve quarter block
+/// characters that hold two by two of its pixels, so shaders read them exactly at every size of the picture and draw them anywhere.
 extension Y2KEffects {
     /// Letters are 5 wide and 7 high: a letter, then seven rows of five bits as two hex digits each.
     private static let pixelLetters: [Character: [UInt8]] = {
@@ -21,31 +21,26 @@ extension Y2KEffects {
         return all
     }()
 
-    /// Rows of pixel text, each `columns` letters long; those in `right` end at the right. `ink` below reads them.
-    static func pixelText(_ rows: [String], columns: Int, right: Set<Int> = []) -> EffectAsset.Line {
-        var out: [String] = []
-        for (n, row) in rows.enumerated() {
-            let cut = String(row.uppercased().prefix(columns)), space = String(repeating: " ", count: columns - cut.count)
-            let letters = (right.contains(n) ? space + cut : cut + space).map { pixelLetters[$0] ?? [] }
-            for pair in 0..<4 {
-                var line = ""
-                for l in letters {
-                    let above = pair * 2 < l.count ? l[pair * 2] : 0, below = pair * 2 + 1 < l.count ? l[pair * 2 + 1] : 0
-                    for bit in (0..<5).reversed() {
-                        let a = above >> UInt8(bit) & 1, b = below >> UInt8(bit) & 1
-                        line += a == 1 ? (b == 1 ? "\u{2588}" : "\u{2580}") : (b == 1 ? "\u{2584}" : " ")
-                    }
-                    line += " "
-                }
-                out.append(line)
-            }
+    /// The sheet for up to twenty letters. `ink` below reads it.
+    static func pixelText(_ text: String) -> (letters: String, font: String) {
+        // In the order of four bits: top left, top right, bottom left, bottom right.
+        let quarters = Array(" ▗▖▄▝▐▞▟▘▚▌▙▀▜▛█")
+        var out = ""
+        for letter in text.uppercased().prefix(20) {
+            let rows = (pixelLetters[letter] ?? [0, 0, 0, 0, 0, 0, 0]).map { Int($0) << 1 } + [0]
+            for y in 0..<4 { for x in [4, 2, 0] { out.append(quarters[(rows[y * 2] >> x & 3) * 4 + (rows[y * 2 + 1] >> x & 3)]) } }
         }
-        return .init(out.joined(separator: "\n"), at: Vec2(0, 0), size: 8.6 / 0.60205, font: "Menlo", weight: 400)
+        return (out, "Menlo")
     }
 
-    /// ink: is there ink at a pixel of the text in asset i? Letters stand 6 apart, rows 8 apart.
+    /// ink: is there ink at pixel q of the text in asset i? Letters are 5 wide and 7 high and stand 6 apart. letters: how many there are.
     static let ink = """
-    static float ink(FX fx, int i, float2 q) { return step(0.5, fx.aux(i, (floor(q) + 0.5) * float2(8.6, 8.571) * fx.px / fx.size).a); }
+    static float letters(FX fx, int i) { return float(fx.auxT[i].get_width() / 768); }
+    static float ink(FX fx, int i, float2 q) {
+      int2 b = int2(floor(q)); int n = b.x / 6; b.x -= n * 6; if (any(q < 0.0) || b.y > 6 || float(n) >= letters(fx, i)) return 0.0;
+      // Characters stand in squares of 64 pixels; their quarters meet in the middle.
+      return step(0.5, fx.auxT[i].read(uint2((n * 12 + b.y / 2 * 3 + b.x / 2) * 64 + (b.x % 2 == 0 ? 23 : 41), b.y % 2 == 0 ? 22 : 50)).a);
+    }
 
     """
 }

@@ -1,13 +1,18 @@
 #if DEBUG
 import AppKit
+import VFXAgent
 import VFXCore
 import VFXRender
 
 /// Believes it has the focus, so clicks and keys work in a window that never really gets it.
 final class DriverApplication: NSApplication {
     weak var stage: NSWindow?
+    /// The window in front: a sheet, the settings, or the main one.
+    var front: NSWindow? { stage?.attachedSheet ?? windows.first { $0 !== stage && $0 !== popup && $0.isVisible && $0.styleMask.contains(.closable) } ?? stage }
     override var isActive: Bool { true }
-    override var keyWindow: NSWindow? { stage?.attachedSheet ?? stage ?? super.keyWindow }
+    /// The popover that is open: a window attached to the main one.
+    var popup: NSWindow? { stage?.childWindows?.last { $0.isVisible && $0.canBecomeKey } }
+    override var keyWindow: NSWindow? { stage?.attachedSheet ?? popup ?? front ?? super.keyWindow }
     override var mainWindow: NSWindow? { stage ?? super.mainWindow }
 }
 
@@ -17,7 +22,8 @@ final class DriverApplication: NSApplication {
 ///
 /// The script is a list of steps, run one after another. Points are window coordinates from the top left.
 ///   {"size": [1512, 920]}                      the window's size
-///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes)
+///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes),
+///                                              or one from a file: "/path/project.json"
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
@@ -29,14 +35,23 @@ final class DriverApplication: NSApplication {
 ///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
 ///                                              the window and lets go at the last point; "snap" is taken just before
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
+///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
+///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
 ///                                              longest the interface was stuck since the last "state")
-/// The app quits after the last step.
+///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
+///                                              makes that clip a little darker, as an undo step of the agent
+///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port
+///   {"start": "rename", "project": "id"}       what the start screen's context menu does: rename, duplicate, trash
+/// Points belong to the window in front: a sheet or the settings while one is open. The app quits after the last step.
 @MainActor
 enum Driver {
     private static var model: AppModel!
     private static var host: MainWindow!
     private static var window: NSWindow { host.window }
+    /// The popover a step works in.
+    private static weak var aim: NSWindow?
+    private static var front: NSWindow { aim ?? (NSApp as? DriverApplication)?.front ?? window }
 
     static func start(_ path: String, _ m: AppModel, _ w: MainWindow) {
         model = m; host = w
@@ -50,6 +65,7 @@ enum Driver {
         w.window.setFrame(NSRect(x: -20000, y: -20000, width: 1512, height: 920), display: true)
         w.window.orderFrontRegardless()
         m.player.screen.setVisible(true)
+        DriverMenus.install()
         Task { @MainActor in
             await pause(0.4)
             pulse.start()
@@ -65,13 +81,35 @@ enum Driver {
         for n in s["flags"]?.strings ?? [] { f.insert(["shift": .shift, "command": .command, "option": .option, "control": .control][n] ?? []) }
         return f
     }
-    private static func point(_ j: JSON?) -> NSPoint { let a = j?.array?.compactMap(\.double) ?? [0, 0]; return NSPoint(x: a[0], y: window.frame.height - a[1]) }
+    private static func point(_ j: JSON?) -> NSPoint { let a = j?.array?.compactMap(\.double) ?? [0, 0]; return NSPoint(x: a[0], y: front.frame.height - a[1]) }
 
     private static func mouse(_ type: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags = [], count: Int = 1) {
-        if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+        if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+    }
+
+    /// SwiftUI hears of the pointer through tracking areas, which only the real one sets off: their owners are told directly.
+    private static func hover(_ p: NSPoint) {
+        let now = ProcessInfo.processInfo.systemUptime, w = front
+        guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+        func tell(_ v: NSView) {
+            for a in v.trackingAreas where a.options.contains(.mouseMoved) {
+                // (The event names its area by address.)
+                let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
+                guard let o = a.owner as? NSView, let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
+                o.mouseEntered(with: enter)
+                o.mouseMoved(with: move)
+            }
+            for s in v.subviews where !s.isHidden { tell(s) }
+        }
+        w.contentView.map(tell)
+        for i in w.toolbar?.items ?? [] { i.view.map(tell) }
     }
 
     private static func run(_ s: JSON, _ index: Int) async {
+        let popup = (NSApp as? DriverApplication)?.popup
+        aim = s["in"]?.text == "popup" || s["key"] != nil || s["type"] != nil ? popup : nil
+        if s["in"]?.text == "popup", popup == nil { print("driver: step \(index): no popover is open") }
+        DriverMenus.choice = s["choose"]?.text
         if let a = s["size"]?.array?.compactMap(\.double), a.count == 2 {
             window.setFrame(NSRect(x: -20000, y: -20000, width: a[0], height: a[1]), display: true)
             window.contentView?.layoutSubtreeIfNeeded()
@@ -89,6 +127,16 @@ enum Driver {
             await pause(0.2)
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
+        if let a = s["agents"]?.text { model.agents.pretend(a == "on" ? nil : a) }
+        if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
+        if let what = s["start"]?.text, let id = s["project"]?.text {
+            switch what {
+            case "rename": model.start.picked = id; model.start.renaming = id
+            case "duplicate": model.start.duplicate(id)
+            default: model.start.askToTrash(id)
+            }
+            await pause(0.4)
+        }
         if let d = s["drop"]?.object?.first, let path = s["path"]?.array?.map({ point($0) }), !path.isEmpty { await drop(d.key, d.value, path, s); return }
         if s["click"] != nil {
             let p = point(s["click"]), f = flags(s)
@@ -112,20 +160,31 @@ enum Driver {
             await pause(0.2)
             return
         }
-        if s["move"] != nil { mouse(.mouseMoved, point(s["move"])); await pause(0.15) }
+        if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
+        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 { let p = point(s["pinch"]); hit(p)?.magnify(with: Pinch(p, a[2])); await pause(0.15) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
-            if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: window.frame.height - a[1]))?.scrollWheel(with: e) }
+            if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
             await pause(0.15)
         }
         if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
         if let t = s["type"]?.text {
-            if let v = window.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
+            if let v = front.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
             await pause(0.15)
         }
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
         if let p = s["state"]?.text { state(p) }
+    }
+
+    private static func agent(_ who: String, _ s: JSON) {
+        let op = s["op"]?.text ?? "set", text = s["message"]?.text ?? "Changed something"
+        if let id = s["change"]?.text, var p = model.project {
+            for i in p.comps.indices { if let k = p.comps[i].index(id) { p.comps[i].clips[k].props["opacity"] = Prop(.number(80)) } }
+            p.note(who, text)
+            model.received(from: who, text, p)
+        }
+        model.agents.add(who, op, CommandResult(ok: s["ok"]?.bool ?? true, text, project: model.project?.id))
     }
 
     private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
@@ -182,6 +241,17 @@ enum Driver {
         func resetSpringLoading() {}
     }
 
+    /// Two fingers moving apart: AppKit has no way to make such an event.
+    private final class Pinch: NSEvent {
+        private let place: NSPoint, amount: CGFloat
+        init(_ p: NSPoint, _ a: Double) { place = p; amount = CGFloat(a); super.init() }
+        required init?(coder: NSCoder) { nil }
+        override var type: NSEvent.EventType { .magnify }
+        override var magnification: CGFloat { amount }
+        override var locationInWindow: NSPoint { place }
+        override var modifierFlags: NSEvent.ModifierFlags { [] }
+    }
+
     /// Notices when the main thread is stuck.
     private final class Pulse: @unchecked Sendable {
         private let lock = NSLock()
@@ -201,7 +271,11 @@ enum Driver {
     }
     private static let pulse = Pulse()
 
-    private static func hit(_ p: NSPoint) -> NSView? { window.contentView?.hitTest(window.contentView!.convert(p, from: nil)) }
+    private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
+
+    private static func event(_ t: NSEvent.EventType, _ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent? {
+        NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+    }
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
         let special: [String: (String, UInt16)] = [
@@ -209,8 +283,10 @@ enum Driver {
             "tab": ("\t", 48), "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119), "f9": ("\u{F70C}", 101),
         ]
         let (c, code) = special[name] ?? (name, 0xFFF)
+        // What lies over the window takes its keys before text does, as in the real app.
+        if front === window, f.isEmpty, code != 0xFFF, let e = event(.keyDown, c, code, f), OverlayHost.handle(e, model) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
-        if let v = window.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
+        if let v = front.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
             let editing: [String: Selector] = [
                 "return": #selector(NSResponder.insertNewline(_:)), "tab": #selector(NSResponder.insertTab(_:)), "escape": #selector(NSResponder.cancelOperation(_:)), "delete": #selector(NSResponder.deleteBackward(_:)),
                 "left": #selector(NSResponder.moveLeft(_:)), "right": #selector(NSResponder.moveRight(_:)), "up": #selector(NSResponder.moveUp(_:)), "down": #selector(NSResponder.moveDown(_:)),
@@ -221,7 +297,7 @@ enum Driver {
             if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
         }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
-            guard let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) else { continue }
+            guard let e = event(t, c, code, f) else { continue }
             if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
@@ -241,7 +317,7 @@ enum Driver {
 
     /// A right-click menu would open on the person's display, so it is only read here.
     private static func context(_ p: NSPoint, choose path: String?) {
-        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
         var v = hit(p), menu: NSMenu?
         while let x = v, menu == nil { menu = x.menu(for: e); v = x.superview }
         guard let menu else { print("driver: no menu there"); return }
@@ -255,10 +331,13 @@ enum Driver {
 
     /// The window as it would look on the display.
     private static func snap(_ path: String) {
-        window.displayIfNeeded()
+        front.displayIfNeeded()
         CATransaction.flush()
-        let list = [window] + (window.attachedSheet.map { [$0] } ?? [])
-        guard let i = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(list.last!.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
+        // With a popover both show, as they lie over each other. A sheet covers the window and is pictured alone, and so are the settings.
+        let top = (NSApp as? DriverApplication)?.front ?? window
+        let list = top === window ? (window.childWindows ?? []).filter(\.isVisible).reversed() + [window] : [top]
+        var ids: [UnsafeRawPointer?] = list.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
+        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = CGImage(windowListFromArrayScreenBounds: .null, windowArray: a, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
@@ -270,7 +349,18 @@ enum Driver {
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)
         o["left"] = .number(model.timeline.left)
-        o["toast"] = model.toast.map { .string($0.text) } ?? .null
+        o["lead"] = model.lead.map { .string($0) } ?? .null
+        let v = model.viewer
+        o["viewer"] = .object(["tool": .string(v.tool.rawValue), "zoom": v.zoom.map { .number($0) } ?? .null, "pan": .array([.number(v.pan.x), .number(v.pan.y)]), "typing": v.typing.map { .string($0) } ?? .null, "picking": .bool(v.picking)])
+        o["mask"] = model.mask.map { .string($0) } ?? .null
+        o["effect"] = model.effect.map { .string($0) } ?? .null
+        o["toast"] = model.toast.map { .string(([$0.text] + $0.buttons.map { "[\($0.title)]" }).joined(separator: " ")) } ?? .null
+        o["over"] = model.panels.over.map { .string($0.rawValue) } ?? .null
+        o["question"] = model.panels.question.map { .string($0.title) } ?? .null
+        o["project"] = model.project.map { .string("\($0.id): \($0.name), \($0.mainComp.width) × \($0.mainComp.height), \($0.mainComp.rate.name) fps") } ?? .null
+        o["projects"] = .array((model.start.all ?? []).map { .string("\($0.id): \($0.name)" + ($0.id == model.start.picked ? " (picked)" : "")) })
+        o["exports"] = .array(model.exports.jobs.map { .string("\($0.url.path) \($0.state) \(Int($0.progress * 100)) %") })
+        o["found"] = .array(model.panels.over == .palette ? model.palette.hits.prefix(12).enumerated().map { i, h in .string("\(i == model.palette.picked ? "> " : "")\(h.entry.title) | \(h.entry.detail) | \(h.entry.kind)") } : [])
         o["problems"] = .object(model.problems.mapValues { .string($0) })
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
@@ -311,6 +401,10 @@ enum Demo {
     }
 
     static func project(_ name: String) -> Project {
+        if name.hasPrefix("inspector") { return inspector(name) }
+        if name.hasPrefix("/") {
+            do { return try JSONDecoder().decode(Project.self, from: Data(contentsOf: URL(fileURLWithPath: name))) } catch { print("driver: can't read \(name): \(error)") }
+        }
         var p = Project(id: "demo", name: "Harbor Nights", width: name == "vertical" ? 1080 : 1920, height: name == "vertical" ? 1920 : 1080, fps: 30)
         if name == "empty" { return p }
         if name == "big" { return big(p) }

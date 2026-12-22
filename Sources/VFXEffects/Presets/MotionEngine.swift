@@ -33,7 +33,7 @@ enum Motion {
             let start = arriving ? 0 : whole - length
             lay(m, at: start, length: length, on: &clip, ctx)
             if crowded, let o = other { lay(o, on: &clip) }
-            if let s = m.letters { text.set(arriving, s(Stage(clip, ctx, duration: length, restsAt: start)), from: start) }
+            if let s = m.letters { text.set(arriving, s(Stage(clip, ctx, duration: length, restsAt: start)), from: start, to: start + length) }
             text.write(&clip)
         case .emphasis:
             // Near the end it gets shorter; too short to be seen, it starts earlier instead.
@@ -85,7 +85,8 @@ enum Motion {
 
     private static func lay(_ m: Move, at start: Double, length: Double, amount: Double? = nil, on clip: inout Clip, _ ctx: Context) {
         let stage = Stage(clip, ctx, duration: length, restsAt: m.group == .enter ? start + length : start)
-        lay(Layer(move: m, start: start, length: length, tracks: m.tracks(stage).map { $0.scaled(amount ?? stage.amount).placed(at: start, length: length, ctx.comp.rate) }), on: &clip)
+        let list = m.all(stage).map { $0.scaled(amount ?? stage.amount).placed(at: start, length: length, ctx.comp.rate) }
+        lay(Layer(move: m, start: start, length: length, tracks: m.group == .emphasis ? stage.filling(list) : list), on: &clip)
     }
 
     private static func lay(_ l: Layer, on clip: inout Clip) {
@@ -142,7 +143,7 @@ enum Motion {
     private static func take(_ l: Layer, from clip: inout Clip, _ ctx: Context, keep: Bool = false) -> Layer {
         var out = l, steps: [(want: Double, has: Double)] = []
         out.tracks = []
-        for (n, t) in l.move.tracks(Stage(clip, ctx, duration: l.length, restsAt: l.move.group == .enter ? l.end : l.start)).enumerated() where l.parts.contains(n) {
+        for (n, t) in l.move.all(Stage(clip, ctx, duration: l.length, restsAt: l.move.group == .enter ? l.end : l.start), looking: true).enumerated() where l.parts.contains(n) {
             guard var p = prop(t.target, clip), let from = t.keys.keys.first?.t else { continue }
             let begin = l.start + from * l.length, count = t.keys.keys.count
             guard let i = p.keys.indices.min(by: { abs(p.keys[$0].t - begin) < abs(p.keys[$1].t - begin) }), i + count <= p.keys.count else { continue }
@@ -176,7 +177,7 @@ enum Motion {
             part.keys[count - 1].out = .linear; part.keys[count - 1].outEase = []; part.keys[count - 1].pathOut = nil
             let own = part.without(base, slope: slope(base), times: t.times, path: path)
             out.tracks.append(Track(target: t.target, times: t.times, fixed: true, keys: own, with: t.with))
-            if !t.fixed { steps += t.steps(own) }
+            if !t.fixed { steps += t.steps(own.keys) }
             if l.move.group != .camera { base.dropIdle(at: b, path: path); base.dropIdle(at: a, path: path) }
             base.collapse()
             if spec?.isPosition == true { base.joinDimensions() }
@@ -214,7 +215,7 @@ enum Motion {
         guard still.covers(ctx.comp, size) || (m.cover == .fill && spans) else { return 1 }
         let poses = m.reach?(stage) ?? (0...16).map { Pose(clip, at: clip.duration * Double($0) / 16) }
         let k = Pose.cover(poses, size, ctx.comp)
-        return k > 1 ? (k * 1000 + 1).rounded(.up) / 1000 : 1
+        return k > 1 ? ((k * 1000 - 1e-6).rounded(.up) + 1) / 1000 : 1
     }
 
     private static func enlarge(_ clip: inout Clip, _ k: Double) {
@@ -324,33 +325,40 @@ extension Layer {
 private struct Letters {
     static let ids = ["animBy", "revealSoft", "revealOrder", "revealEase", "animOffset", "animScale", "animRotation", "animOpacity", "animBlur", "animTracking", "cursor"]
     var enter: [String: Value]?, leave: [String: Value]?
-    private var turn: Double, touched = false
+    /// When all letters are there, and when they start to go.
+    private var here = 0.0, turn: Double, touched = false
 
     init(_ clip: Clip, _ end: Double) {
-        turn = clip.props["conceal"]?.keys.first?.t ?? end
+        turn = end
         guard clip.kind == .text else { return }
         func all(_ t: Double) -> [String: Value] { Dictionary(uniqueKeysWithValues: Letters.ids.map { ($0, clip.prop($0).keyed(at: t, path: false)) }) }
-        if clip.props["reveal"]?.keys.isEmpty == false { enter = all(-1e6) }
-        if clip.props["conceal"]?.keys.isEmpty == false { leave = all(1e6) }
+        let shown = clip.props["reveal"]?.keys.map { (t: $0.t, x: $0.v.number) } ?? [], most = shown.map(\.x).max() ?? 0
+        if let a = shown.first, a.x < most { enter = all(-1e6); here = shown.first { $0.x >= most }?.t ?? 0 }
+        if let b = shown.last, b.x < most { leave = all(1e6); turn = shown.last { $0.x >= most }?.t ?? end }
+        if let c = clip.props["conceal"]?.keys.first { leave = all(1e6); turn = min(turn, c.t) }
     }
 
     mutating func drop(_ arriving: Bool) { if arriving { enter = nil } else { leave = nil }; touched = true }
 
-    mutating func set(_ arriving: Bool, _ s: [String: Value], from start: Double) {
+    mutating func set(_ arriving: Bool, _ s: [String: Value], from start: Double, to end: Double) {
         // Without a word about it, nothing moves, turns or grows.
         var all: [String: Value] = [:]
         for id in Letters.ids { all[id] = s[id] ?? (id == "animOffset" ? .point(.zero) : ClipProps.spec(id, .text)?.def) }
-        if arriving { enter = all } else { leave = all; turn = start }
+        if arriving { enter = all; here = end } else { leave = all; turn = start }
         touched = true
     }
 
     func write(_ clip: inout Clip) {
         guard touched else { return }
         for id in Letters.ids {
-            let a = enter?[id] ?? leave?[id], b = leave?[id] ?? enter?[id]
-            guard let a, let b else { clip.props[id] = nil; continue }
-            if a == b { clip.props[id] = a == clip.spec(id)?.def ? nil : Prop(a); continue }
-            clip.props[id] = Prop(b, keys: [Keyframe(0, a, out: .hold), Keyframe(turn, b, out: .hold)])
+            var keys: [(t: Double, v: Value)] = []
+            if let a = enter?[id] { keys.append((0, a)) }
+            // The cursor waits a moment behind the last letter, then it is gone.
+            if id == "cursor", let a = enter?[id], a.text != "", here + 0.5 < turn { keys.append((here + 0.5, .text(""))) }
+            if let b = leave?[id], b != keys.last?.v { keys.append((id == "cursor" || enter != nil ? turn : 0, b)) }
+            guard let first = keys.first, let last = keys.last else { clip.props[id] = nil; continue }
+            if id == "cursor", enter == nil, last.v.text != "", last.t > 0 { keys.insert((0, .text("")), at: 0) }
+            clip.props[id] = keys.count == 1 ? (first.v == clip.spec(id)?.def ? nil : Prop(first.v)) : Prop(last.v, keys: keys.map { Keyframe($0.t, $0.v, out: .hold) })
         }
     }
 }

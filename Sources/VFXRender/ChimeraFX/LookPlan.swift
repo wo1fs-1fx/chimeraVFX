@@ -33,9 +33,9 @@ final class LookPlan: @unchecked Sendable {
         let title = j["name"]?.text ?? "Look", count = j["tables"]?.int ?? 0
         let tables = try LookPlan.textures(LookScript.bake(look, tables: count, size: size), count, size)
         func steps(_ list: JSON?) throws -> [Step] {
-            try (list?.array ?? []).map { s in
+            try (list?.array ?? []).compactMap { s in
                 if let i = s["table"]?.int, tables.indices.contains(i) { return .color(tables[i]) }
-                if let k = s["flatten"]?.double { return .flatten(k) }
+                if let k = s["flatten"]?.double { return k < 1 ? .flatten(k) : nil }
                 guard let tool = s["tool"]?.text else { throw CommandError("The look “\(title)” has a step this version doesn't know.") }
                 return .tool(tool, s["params"]?.object ?? [:], seed: UInt32(truncatingIfNeeded: s["seed"]?.int ?? 0))
             }

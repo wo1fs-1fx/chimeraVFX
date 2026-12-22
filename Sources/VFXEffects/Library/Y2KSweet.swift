@@ -21,7 +21,7 @@ extension Y2KEffects {
 
     static let bubblegum = EffectDef(
         "bubblegum", "Bubblegum", .y2k,
-        about: "Dips the picture in pink and lilac: soft glowing light, milky shadows, floating stars out of focus and tiny sparkles. Dreamy, girly and sweet, like a 2003 pop single.",
+        about: "Dips the picture in pink and lilac: soft glowing light, milky shadows, floating stars out of focus and tiny sparkles. Dreamy and sweet, like a pop single of 2003.",
         tags: ["pink", "dreamy", "soft glow", "pastel", "kawaii", "cute", "bokeh", "sparkle", "grade", "y2k", "2000s"],
         params: [
             .percent("amount", "Color", 80, 0...100, "How far everything turns sweet"),
@@ -35,7 +35,7 @@ extension Y2KEffects {
         presets: [
             EffectPreset("Lilac Dream", ["flavor": "lilac", "glow": 100, "shape": "circle"]),
             EffectPreset("Peach Fuzz", ["flavor": "peach", "bokeh": 35, "shape": "flower", "sparkle": 30]),
-            EffectPreset("Ice Princess", ["flavor": "ice", "sparkle": 100, "shape": "butterfly", "glow": 80]),
+            EffectPreset("Frosted Blue", ["flavor": "ice", "sparkle": 100, "shape": "butterfly", "glow": 80]),
             EffectPreset("Only the Color", ["bokeh": 0, "sparkle": 0, "glow": 45]),
         ],
         passes: [.blur(scale: 0.5) { _ in 8 }, .blur(scale: 0.25, input: -1) { _ in 38 }, .run("sweet")], animated: true,
@@ -91,7 +91,7 @@ extension Y2KEffects {
             .number("speed", "Speed", 1, 0...6, .times, "Speed of the floating shapes", slider: 0...3),
         ],
         presets: [
-            EffectPreset("City of Stars", ["shape": "star", "color": "#FFD36B", "size": 70, "floating": 20]),
+            EffectPreset("Starry City", ["shape": "star", "color": "#FFD36B", "size": 70, "floating": 20]),
             EffectPreset("Butterfly Garden", ["shape": "butterfly", "color": "#B48CFF", "size": 120, "tint": 70, "floating": 70]),
             EffectPreset("Big Crush", ["size": 170, "tint": 80, "soften": 80, "amount": 95]),
             EffectPreset("Only Lights", ["floating": 0, "tint": 0, "soften": 25]),

@@ -11,6 +11,8 @@ enum LookEffects {
                       ParamSpec(id: "look", name: "Look", kind: .look, def: .text(""), help: "A look made in ChimeraFX Studio, or the name of one"),
                       .percent("strength", "Strength", 100, 0...100, "How much of the look shows"),
                   ],
+                  presets: ["Honey Hour", "North Light", "Golden Reel", "Long Take", "Midnight Blue", "Old Postcard", "Silver", "Teal Punch", "Cloud Nine", "Party Flash"]
+                      .map { EffectPreset($0, ["look": .text($0)]) },
                   animated: true, custom: true),
     ]
 }
