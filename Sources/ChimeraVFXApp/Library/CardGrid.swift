@@ -188,7 +188,8 @@ final class CardSheet: NSView, KeyTaker {
             let across: Int, size: CGSize, gap: CGFloat, down: CGFloat
             switch s.shape {
             case .cards:
-                across = columns; gap = CardSheet.gap; down = 6
+                // Grades are compared with each other: more of them at once, and a mood of three is one row.
+                across = shown.tab == .looks ? columns + 1 : columns; gap = CardSheet.gap; down = 6
                 let w = ((room - gap * CGFloat(across - 1)) / CGFloat(across)).rounded(.down)
                 size = CGSize(width: w, height: (w * 9 / 16).rounded() + CardFace.caption)
             case .tiles:

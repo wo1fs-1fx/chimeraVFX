@@ -30,6 +30,8 @@ struct FrameTable: Sendable {
     private(set) var rate = 30.0
     /// Every picture lies on the beat of that rate.
     private(set) var steady = false
+    /// The file ends before its last pictures, like a download that broke off. Only those that are there count.
+    private(set) var isCut = false
     /// A picture counts as shown this much before its time, because times in projects are rounded too.
     private(set) var tolerance = 1e-5
 
@@ -75,12 +77,14 @@ struct FrameTable: Sendable {
     /// - Parameters:
     ///   - trustsSpare: whether what the file says about samples nothing is made from is true for this codec.
     ///   - group: treat this many pictures as a group although each stands alone, where starting to read is slow.
-    init(_ track: AVAssetTrack, trustsSpare: Bool = true, group: Int = 1) {
+    ///   - size: how many bytes the file has.
+    init(_ track: AVAssetTrack, trustsSpare: Bool = true, group: Int = 1, size: Int = .max) {
         guard let c = track.makeSampleCursorAtFirstSampleInDecodeOrder() else { self.init(stamps: [], scale: 1, starts: []); return }
-        var stamps: [Int64] = [], spare: [Bool] = [], starts: [Int32] = [], empty: Set<Int> = [], scale: Int32 = 0
+        var stamps: [Int64] = [], spare: [Bool] = [], starts: [Int32] = [], empty: Set<Int> = [], scale: Int32 = 0, isCut = false
         repeat {
             let t = c.presentationTimeStamp, info = c.currentSampleSyncInfo, place = c.currentSampleStorageRange
             let i = stamps.count
+            if place.offset > 0, place.offset + place.length > Int64(size) { isCut = true; break }
             if scale == 0 { scale = max(1, t.timescale) }
             stamps.append(t.timescale == scale ? t.value : CMTimeConvertScale(t, timescale: scale, method: .default).value)
             spare.append(trustsSpare && info.sampleIsDroppable.boolValue)
@@ -94,6 +98,7 @@ struct FrameTable: Sendable {
             return Edit(source: from.start.seconds, length: from.duration.seconds, start: to.start.seconds, speed: k.isFinite && k > 0 ? k : 1)
         }
         self.init(stamps: stamps, scale: Double(scale), starts: starts, spare: spare, empty: empty, edits: edits)
+        if isCut, let last = times.last { self.isCut = true; end = min(end, last + 1 / rate) }
     }
 
     /// - Parameters:

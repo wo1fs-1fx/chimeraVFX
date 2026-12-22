@@ -131,11 +131,13 @@ public struct TitleUse: Sendable {
         var changed: [ID] = []
         for now in after.comps {
             guard let old = before.comp(now.id), old.clips != now.clips || old.size != now.size else { continue }
-            let at = Dictionary(now.clips.enumerated().map { ($1.id, $0) }) { a, _ in a }, framed = old.size != now.size
+            // (This runs with every step of a drag. Nearly always a clip is where it was in the list, and the same.)
+            lazy var at = Dictionary(now.clips.enumerated().map { ($1.id, $0) }) { a, _ in a }
+            let framed = old.size != now.size
             var done: Set<ID> = []
-            for k in old.clips where k.kind == .text && !done.contains(k.id) {
-                let i = at[k.id]
-                guard framed || i.map({ now.clips[$0].says(after: k) != k.says }) ?? (k.link != nil), let use = find(k.id, in: old) else { continue }
+            for (n, k) in old.clips.enumerated() where k.kind == .text && !done.contains(k.id) {
+                let i = n < now.clips.count && now.clips[n].id == k.id ? n : at[k.id]
+                guard framed || i.map({ now.clips[$0].props != k.props && now.clips[$0].says(after: k) != k.says }) ?? (k.link != nil), let use = find(k.id, in: old) else { continue }
                 done.formUnion(use.clips)
                 let left = use.was.compactMapValues { c in at[c.id].map { now.clips[$0] } }, texts = use.plan.read(left, use.texts.count, over: use.was)
                 guard framed || texts != use.texts, texts.contains(where: { $0 != nil }) else { continue }

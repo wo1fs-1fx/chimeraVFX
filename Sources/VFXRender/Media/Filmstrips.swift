@@ -257,7 +257,7 @@ public final class Filmstrips: @unchecked Sendable {
             }
             return
         }
-        let asset = AVURLAsset(url: url), step = step(item.duration)
+        let asset = AVAsset.opened(url), step = step(item.duration)
         let g = AVAssetImageGenerator(asset: asset)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: 0, height: height)

@@ -365,6 +365,20 @@ import VFXRender
         b.no(["op": "apply_motion", "clip": "c1", "motion": "typewriter"], "text")
     }
 
+    /// A blink of a second takes a second on a long clip as on a short one. A push in goes with its clip, whatever it is told, and says so.
+    @Test func loopsKeepTheirPace() throws {
+        let b = try Bench.colors()
+        func code(_ p: String) throws -> String { try b.clip("c6").props[p]?.expression ?? "" }
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "blink"])
+        #expect(try code("opacity").contains("every = 1.0"))
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "spin"])
+        #expect(try code("rotation").contains("every = 8.0"))
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "spin", "duration": 3])
+        #expect(try code("rotation").contains("every = 3.0"))
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slow push in", "duration": 1]).warnings.contains { $0.contains("as long as its clip") && $0.contains("animate") })
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slow push in"]).warnings.isEmpty)
+    }
+
     // MARK: Transitions
 
     @Test func transitions() throws {
