@@ -173,7 +173,7 @@ private struct CurveKeyFields: View {
     var body: some View {
         if let f = state.numbers {
             // The widths of the parts below.
-            let sides: CGFloat = (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, (f.title as NSString).size(withAttributes: [.font: Theme.font(11.5, 600)]).width + 2)
+            let sides: CGFloat = (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, Ink.line(f.title, Theme.font(11.5, 600), Theme.text).width + 2)
             let base = name + 104 + CGFloat(f.values.count) * 80 + 8, places = base + sides + (sides > 0 ? 172 : 0)
             HStack(spacing: 10) {
                 Text(f.title).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).frame(width: name, alignment: .leading).help(f.title)

@@ -203,7 +203,7 @@ enum Adding {
         var text: String
         if let title, clips.count > 1 {
             let parts = Titles.parts(first.id, c)
-            text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, moves, trims or deletes all of it."
+            text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, animates, trims or deletes all of it."
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
@@ -358,16 +358,14 @@ enum Adding {
         let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
         var more = call.takeRest()
         // A line has no inside: its color is the one of its outline.
-        let bare = ["line", "arrow"].contains(kind)
+        let bare = ["line", "arrow", "arc"].contains(kind)
         for a in ["size", "fill", "stroke", "strokeWidth", "position"] { if let v = call[a] { more.append((bare && a == "fill" && !call.has("stroke") ? "stroke" : a, v)) } }
         if let n = ["triangle": 3, "pentagon": 5, "hexagon": 6][said], !more.contains(where: { ["points", "sides"].contains(Easing.key($0.name)) }) { more.append(("points", .num(n))) }
         if said == "roundedrectangle", !more.contains(where: { ["round", "cornerradius", "radius"].contains(Easing.key($0.name)) }) { more.append(("round", 40)) }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = try f.moment("at") ?? 0
             var k = Clip(id: p.newID("c"), kind: .shape, name: ClipProps.shapes.first { $0.id == kind }?.name ?? kind, duration: try length(call, f, usual: 4, start: start))
-            if kind != "rectangle" { k.props["shape"] = Prop(.text(kind)) }
-            // Lines and arrows are nothing but their outline.
-            if kind == "line" || kind == "arrow" { k.props["shapeSize"] = Prop(.point(Vec2(600, 0) * f.comp.unit)); k.props["strokeWidth"] = Prop(.number((8 * f.comp.unit).rounded())) } else if f.comp.unit != 1 { k.props["shapeSize"] = Prop(.point(Vec2(400, 400) * f.comp.unit)) }
+            k.props = ClipProps.newShape(kind, unit: f.comp.unit)
             if said == "square", let s = call["size"].flatMap(Read.numbers), s.count == 1 { more.removeAll { $0.name == "size" }; more.append(("size", .string("\(s[0].value), \(s[0].value)"))) }
             try stretch(&k, call, f)
             k = try Spot.place(k, .above, call, f, in: &p)
@@ -458,7 +456,7 @@ enum Adding {
             let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call["lane"].flatMap { Setter.lane($0, f.comp) }, f.comp.id, in: &p)
             // First its size, because where it fits depends on that.
             try Setter(call: call, comp: f.comp.id).apply(place.filter { $0.name == "scale" } + place.filter { $0.name != "scale" }, to: ids, in: &p)
-            if !place.contains(where: { $0.name != "scale" }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
+            if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
             return ((ids, f.comp.id, p), "Add title “\(texts.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? t.name)”")
         }
         if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn) } }

@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let sacredGeometry = EffectDef(
         "sacredGeometry", "Sacred Geometry", .trippy,
         about: "Fine glowing figures of circles and stars unfold over the picture, turn slowly and take their light from it.",
-        tags: ["flower of life", "star", "hexagram", "mandala", "meditation", "mystic", "lines", "astral", "yoga"],
+        tags: ["flower of life", "star", "hexagram", "mandala", "meditation", "mystic", "lines", "astral", "yoga", "spiritual"],
         params: [
             .percent("unfold", "Unfold", 100, 0...100, "How much of the figure is drawn; keyframe it from 0 to let it draw itself"),
             .choice("figure", "Figure", "flower", [("flower", "Flower"), ("stars", "Nested Stars"), ("cube", "Circles and Lines"), ("rings", "Turning Rings"), ("all", "One After the Other")], "What is drawn"),

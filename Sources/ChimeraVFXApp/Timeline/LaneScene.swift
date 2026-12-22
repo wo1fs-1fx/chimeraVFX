@@ -22,6 +22,17 @@ final class Block {
     /// Seconds at its start and end that lie under a transition.
     fileprivate(set) var head = 0.0, tail = 0.0
 
+    private static var narrow: [String: (bar: CGColor, body: CGColor)] = [:]
+    /// Its colors when it is too narrow for a shape: with the light in them that the outline would add.
+    var narrow: (bar: CGColor, body: CGColor) {
+        let key = clip.color ?? clip.kind.rawValue
+        if let n = Block.narrow[key] { return n }
+        func lit(_ c: NSColor) -> CGColor { (c.blended(withFraction: 0.32, of: tint.edge) ?? c).cgColor }
+        let n = (lit(tint.bar), lit(tint.body))
+        Block.narrow[key] = n
+        return n
+    }
+
     init(_ k: Clip, _ p: Project) {
         clip = k
         item = p.item(k.media)
@@ -119,6 +130,13 @@ final class LaneScene {
     private(set) var blocks: [ID: Block] = [:]
     private(set) var transitions: [TransitionWindow] = []
     private(set) var beats: [Double] = []
+    /// The beats that can be told apart at a zoom: all of them, every fourth, every sixteenth, or none.
+    func beats(per: Double) -> [Double] {
+        guard let a = beats.first, let b = beats.last, b > a else { return beats }
+        let room = (b - a) / Double(beats.count - 1) * per
+        guard let n = [1, 4, 16].first(where: { room * Double($0) >= 5 }) else { return [] }
+        return n == 1 ? beats : stride(from: 0, to: beats.count, by: n).map { beats[$0] }
+    }
 
     /// The layout as it shows now, on its way to `goal`.
     private(set) var layout = LaneLayout()

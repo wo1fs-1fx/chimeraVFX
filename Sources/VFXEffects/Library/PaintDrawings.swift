@@ -4,7 +4,7 @@ extension PaintEffects {
     static let pencilSketch = EffectDef(
         "pencilSketch", "Pencil Sketch", .paint,
         about: "A graphite drawing on paper: searching outlines, hatched shadows, the grain of the sheet. The lines can tremble as if drawn anew for every frame.",
-        tags: ["graphite", "drawing", "hand drawn", "sketch", "lines", "hatching", "rotoscope", "scribble", "portrait"],
+        tags: ["drawing", "sketch", "hand drawn", "graphite", "lines", "hatching", "rotoscope", "scribble", "portrait"],
         params: [
             .percent("lines", "Outlines", 65, 0...100, "How dark and complete the contours are"),
             .percent("shading", "Shading", 60, 0...100, "How much graphite goes into the shadows"),
@@ -71,7 +71,7 @@ extension PaintEffects {
     static let coloredPencil = EffectDef(
         "coloredPencil", "Colored Pencil", .paint,
         about: "Layers of colored pencil strokes that follow the shapes, with the white of the paper's grain shining through. Warm and handmade, like a book for children.",
-        tags: ["crayon", "drawing", "hand drawn", "illustration", "strokes", "paper"],
+        tags: ["drawing", "crayon", "hand drawn", "coloured", "illustration", "strokes", "paper", "children's book"],
         params: [
             .px("weight", "Pencil Width", 5, 1.5...24, "How wide each stroke is", slider: 2...16),
             .percent("pressure", "Pressure", 60, 0...100, "Lightly tinted paper or heavy, waxy color"),

@@ -122,6 +122,22 @@ public enum ClipProps {
         ParamSpec(id: "roundCaps", name: "Round Ends", kind: .toggle, def: true, group: "Trim Outline"),
     ]
 
+    /// What a new shape is made with, so it looks right at once. `unit` is the frame's scale (`Comp.unit`).
+    public static func newShape(_ id: String, unit u: Double) -> [String: Prop] {
+        func px(_ n: Double) -> Prop { Prop(.number((n * u).rounded())) }
+        func size(_ w: Double, _ h: Double) -> Prop { Prop(.point(Vec2((w * u).rounded(), (h * u).rounded()))) }
+        var p = ["shape": Prop(.text(id)), "shapeSize": size(400, 400)]
+        switch id {
+        // Those are nothing but their outline.
+        case "line", "arrow": p["shapeSize"] = size(600, 0); p["strokeWidth"] = px(14)
+        case "arc": p["strokeWidth"] = px(24)
+        case "bubble": p["shapeSize"] = size(560, 380); p["round"] = px(48)
+        case "burst": p["points"] = 12; p["inner"] = 68
+        default: break
+        }
+        return p
+    }
+
     public static let solid: [ParamSpec] = [
         ParamSpec(id: "color", name: "Color", kind: .color, def: "#17191C", group: "Solid"),
     ]

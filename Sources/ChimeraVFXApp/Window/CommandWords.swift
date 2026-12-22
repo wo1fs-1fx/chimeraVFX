@@ -1,0 +1,120 @@
+import Foundation
+
+/// What commands are called in After Effects, Final Cut Pro and Premiere, and by people in a hurry: the command palette and the
+/// shortcut sheet find them by these words too, the first ones best. In front of the colon stands a command, a tool, or a menu for
+/// everything in it.
+enum CommandWords {
+    static func of(_ titles: [String]) -> String { titles.compactMap { all[$0] }.joined(separator: " ") }
+
+    static let all: [String: String] = Dictionary(list.split(separator: "\n").map { l in
+        let p = l.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        return (p[0], p[1])
+    }, uniquingKeysWith: { a, _ in a })
+
+    private static let list = """
+        About chimeraVFX: version license credits
+        Settings…: preferences prefs options
+        New Project: create sequence composition
+        New Project from Files…: create import open
+        Projects…: home open start screen recent browse
+        Save: store
+        Import Media…: add files footage photos videos music open
+        Export…: render share output movie publish save send
+        Recent Exports: render queue
+        Rename Project…: name
+        Duplicate Project: save as copy version
+        Show Project in Finder: reveal folder file
+        Undo: back revert
+        Redo: again forward
+        History: undo steps back versions
+        Paste Effects: attributes copy
+        Paste Effects and Motion: attributes copy keyframes
+        Duplicate: copy clone
+        Delete: remove erase lift
+        Delete and Close Gap: ripple remove extract
+        Select All: everything
+        Deselect All: none unselect
+        Find in Library: search browser
+        Split at Playhead: cut blade razor slice divide
+        Split All Lanes: blade razor cut slice divide
+        Trim Start to Playhead: top head cut left before
+        Trim End to Playhead: tail end cut right after
+        Speed: speed retime slow fast motion timelapse
+        Reverse: backwards rewind
+        Freeze Frame: still hold pause
+        Time Remap: speed ramp velocity
+        Blend Mode: blending composite
+        Label Color: tag
+        Motion Blur: shutter
+        Enabled: hide disable show visible visibility eye
+        Muted: silence sound
+        Solo: only
+        Locked: protect unlock
+        Move to Lane Above: bring forward front up arrange order
+        Move to Lane Below: send backward back behind down arrange order
+        Detach Audio: separate extract unlink sound
+        Nest Clips: precompose pre-compose precomp compound group composition combine
+        Open Nested Clip: precomp compound composition enter
+        Leave Nested Clip: precomp compound composition exit parent
+        Rename…: name
+        Show Keyframes: reveal animated properties
+        Curve Editor: graph speed value velocity bezier
+        Easy Ease: smooth bezier
+        Smooth: bezier auto continuous
+        Linear: straight
+        Hold: toggle step
+        Curve: easing interpolation
+        Reverse Keyframes: time backwards flip
+        Next Keyframe: jump
+        Previous Keyframe: jump
+        Text: layer caption
+        Shape: vector layer
+        Ellipse: circle oval
+        Rectangle: square box
+        Solid: layer
+        Adjustment Clip: layer
+        Null: object layer
+        Add Marker: flag note bookmark
+        Add Beat: music rhythm
+        Range Start: in point mark set work area
+        Range End: out point mark set work area
+        Clear Range: in out points work area
+        Next Edit: jump cut
+        Previous Edit: jump cut
+        Go to Start: home beginning
+        Go to End: last
+        Play: pause preview
+        Loop: repeat cycle
+        Playback Quality: resolution preview proxy performance
+        Zoom In: closer
+        Zoom to Fit: whole timeline
+        Snapping: magnet
+        Skimming: hover scrub
+        Magnetic Main Lane: storyline ripple position
+        Library: browser effects panel sidebar
+        Inspector: properties effect controls panel sidebar
+        Agent Activity: log ai
+        Handles on the Picture: overlays transform controls
+        Safe Areas: margins guides action title
+        Grid: guides thirds
+        Checkerboard: alpha transparency background
+        Picture Only: full screen fullscreen theater
+        Enter Full Screen: fullscreen
+        Keyboard Shortcuts: hotkeys keys
+        Show Me Around: tour tutorial guide intro
+        Connect an Agent…: ai claude mcp assistant codex llm
+        Select Tool: selection pointer arrow
+        Blade Tool: razor cut split knife
+        Slip Tool: slide
+        Pan Tool: hand scroll
+        Zoom Tool: magnify
+        Rectangle Tool: draw mask square box shape
+        Ellipse Tool: draw mask circle oval shape
+        Pen Tool: draw mask path shape
+        Text Tool: type
+        Position: move place
+        Scale: size resize zoom bigger smaller
+        Rotation: rotate turn angle spin
+        Opacity: transparency transparent fade alpha
+        """
+}

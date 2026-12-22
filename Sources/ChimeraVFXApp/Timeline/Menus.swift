@@ -26,7 +26,7 @@ struct TimelineMenus {
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
                     bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line]
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
-        if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Crossfade", "Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
+        if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if m.selection.count > 1 { list.append(ActionItem("Link Clips") { m.setLinked(true) }) }
         if m.clips.contains(where: { $0.link != nil }) { list.append(ActionItem("Unlink Clips") { m.setLinked(false) }) }
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false

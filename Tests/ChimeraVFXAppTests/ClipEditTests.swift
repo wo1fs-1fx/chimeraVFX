@@ -118,6 +118,31 @@ struct ClipEditTests {
         #expect(m.comp.clip("b")!.duration == 4 && m.comp.clip("b")!.speed == 1 && m.done.count == 4)
     }
 
+    /// The length typed for a picture is where its sound ends too, whether they begin together or not. Sound that goes on longer stays.
+    @Test func lengths() throws {
+        for lead in [0, -1.0] {
+            let m = try film { p in p.mainComp.clips[3] = .plain("s", 4 + lead, 8, .audio, lane: -1) { $0.media = "m1"; $0.sourceIn = 20 + lead; $0.link = "l1" } }
+            m.select(["b", "s"], lead: "b")
+            m.setLength(2.5, gesture: "length")
+            #expect(m.comp.clip("b")!.duration == 2.5 && starts(m)["s"] == 4 + lead && starts(m)["c"] == 6.5)
+            check(m, pairs: 1, "\(lead)")
+        }
+        let m = try film { p in p.mainComp.clips[3].duration = 5 }
+        m.select(["b", "s"], lead: "b")
+        m.setLength(2.5, gesture: "length")
+        #expect(m.comp.clip("b")!.duration == 2.5 && m.comp.clip("s")!.duration == 5)
+    }
+
+    /// Sound that is taken off can still be heard, and goes along with its picture.
+    @Test func takingTheSoundOff() throws {
+        let m = try film { p in p.mainComp.lanes[-1] = Lane(muted: true); p.mainComp.clips.removeAll { $0.id == "s" } }
+        m.select(["b"], lead: "b")
+        m.detachAudio()
+        let s = try #require(m.comp.clips.first { $0.kind == .audio })
+        #expect(s.lane == -2 && !s.muted && m.comp.clip("b")!.muted && s.link == m.comp.clip("b")!.link && m.done.count == 1)
+        check(m, pairs: 1)
+    }
+
     @Test func otherFrameRates() throws {
         let m = try film(fps: 29.97)
         for fps in [25, 23.976, 60] {
@@ -193,6 +218,18 @@ struct ClipEditTests {
             #expect(abs(m.comp.clip("b")!.duration - 3) < 1e-6 && m.comp.clip("b")!.end == (magnetic ? 7 : 6))
             check(m, pairs: 1, "from the start")
         }
+    }
+
+    /// Picture and sound show another part of their file together, as far as both of them can. What is locked stays.
+    @Test func slipping() throws {
+        for (to, moved) in [(5.0, -1.0), (16, -12), (-50, 36)] {
+            let m = try film { p in p.media[0].duration = 60; p.mainComp.clips[1].sourceIn = 12; p.mainComp.clips[3].sourceIn = 12; p.mainComp.clips[3].duration = 12 }
+            drag(m, from: (4, 0), to: (to, 0)) { SlipHold($0, $1, "b") }
+            #expect(abs(m.comp.clip("b")!.sourceIn - 12 - moved) < 1e-6 && abs(m.comp.clip("s")!.sourceIn - 12 - moved) < 1e-6 && starts(m) == ["a": 0, "b": 4, "c": 8, "s": 4, "t": 5], "to \(to)")
+        }
+        let m = try film { p in p.mainComp.clips[3].locked = true }
+        drag(m, from: (5, 0), to: (4, 0)) { SlipHold($0, $1, "b") }
+        #expect(abs(m.comp.clip("b")!.sourceIn - 21) < 1e-6 && m.comp.clip("s")!.sourceIn == 20)
     }
 
     /// Copies are linked to each other, not to the originals, and leave those and the titles over them alone.

@@ -467,8 +467,12 @@ final class AppModel {
 
     // MARK: Selecting
 
+    /// Called before something else is selected (by an agent, too): a value that is being typed goes to what it was typed for.
+    @ObservationIgnored var leaving: @MainActor () -> Void = {}
+
     /// Clips are selected by themselves: an effect, a mask or a marker that was worked on isn't meant any more.
     func select(_ id: ID?, extending: Bool = false) {
+        leaving()
         transition = nil; marker = nil; keys = []; effect = nil; mask = nil
         guard let id else { if !extending { clearSelection() }; return }
         if extending {
@@ -479,6 +483,7 @@ final class AppModel {
     }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
+        leaving()
         transition = nil; marker = nil; keys = []; effect = nil; mask = nil
         selection = ids
         lead = l ?? (lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
@@ -489,6 +494,7 @@ final class AppModel {
     func select(marker m: ID?) { clearSelection(); marker = m }
 
     func clearSelection() {
+        leaving()
         if !selection.isEmpty { selection = [] }
         lead = nil; keys = []; transition = nil; marker = nil; effect = nil; mask = nil
     }
@@ -516,6 +522,7 @@ final class AppModel {
     /// Back out, to the `level`th composition (0 is the main one). The playhead stays on the same picture, and the clip that shows it is selected.
     func leave(to level: Int) {
         guard level < trail.count else { return }
+        leaving()
         player.pause()
         var t = player.time, door: Clip?
         while trail.count > level {

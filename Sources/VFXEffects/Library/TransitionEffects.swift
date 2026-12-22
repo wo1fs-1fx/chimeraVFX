@@ -29,7 +29,7 @@ enum TransitionEffects {
             .percent("linger", "Lingering Light", 40, 0...100, "Parts unlike the color stay longest, so lights glow on while the rest goes dark, as on film"),
         ],
         presets: [EffectPreset("White", ["color": "#FFFFFF"]), EffectPreset("Long Black", ["hold": 45, "linger": 70]), EffectPreset("Violet", ["color": "#2A1458", "linger": 60])],
-        poster: 0.32, shader: kit + """
+        stage: .moments, poster: 0.32, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), k = min(t, 1.0 - t) / (0.5 - 0.5 * p.hold);
           float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.46, 0.54, t));

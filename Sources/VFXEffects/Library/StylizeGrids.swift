@@ -21,7 +21,7 @@ extension StylizeEffects {
     static let pixelate = EffectDef(
         "pixelate", "Pixelate", .stylize,
         about: "Builds the picture from big crisp cells of one color each: squares, hexagons, triangles, diamonds or dots. For a pixel look, or to hide something.",
-        tags: ["mosaic", "censor", "blocks", "8-bit", "hexagon", "low resolution", "hide", "pixels", "art", "game"],
+        tags: ["pixel art", "mosaic", "censor", "8-bit", "blocks", "pixels", "hexagon", "low resolution", "hide", "game"],
         params: [
             .px("size", "Cell Size", 28, 2...400, "How big each cell is", slider: 4...120),
             .choice("shape", "Shape", "squares", [("squares", "Squares"), ("hexagons", "Hexagons"), ("triangles", "Triangles"), ("diamonds", "Diamonds"), ("dots", "Dots")], "The shape of the cells"),
@@ -80,7 +80,7 @@ extension StylizeEffects {
     static let ledWall = EffectDef(
         "ledWall", "LED Wall", .stylize,
         about: "Shows the picture on a giant stage screen seen from close up: round lamps, dark gaps, a glow around bright spots and the seams between panels.",
-        tags: ["screen", "stage", "concert", "display", "lamps", "billboard", "dots", "jumbotron"],
+        tags: ["led screen", "stage", "concert", "stadium", "display", "lamps", "billboard", "dots", "scoreboard"],
         params: [
             .px("pitch", "Lamp Spacing", 14, 4...120, "How far apart the lamps are; bigger is closer", slider: 5...50),
             .percent("lamp", "Lamp Size", 72, 35...100, "How much of its place each lamp fills; small ones shine brighter"),
@@ -250,7 +250,7 @@ extension StylizeEffects {
     static let toyBricks = EffectDef(
         "toyBricks", "Toy Bricks", .stylize,
         about: "Builds the picture from plastic toy bricks with round studs in a few bright colors. Plain areas get bigger bricks.",
-        tags: ["blocks", "building", "studs", "plastic", "toy", "kids", "game", "plates"],
+        tags: ["building blocks", "blocks", "studs", "plastic", "toy", "kids", "game", "plates"],
         params: [
             .px("size", "Stud Spacing", 32, 8...240, "How big a brick with one stud is", slider: 14...100),
             .choice("colors", "Colors", "toy", [("toy", "Toy Colors"), ("own", "The Picture's"), ("gray", "Grays")], "A box of bright bricks, or bricks in every color"),
