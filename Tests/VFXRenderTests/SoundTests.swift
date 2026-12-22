@@ -480,7 +480,7 @@ extension SoundTests {
     /// As loud in the middle as before, whatever the two have to spare: with nothing on either side it is a plain cut. A clip that was
     /// only cut in two goes on as if nothing had happened.
     @Test func transitionsKeepTheLoudness() throws {
-        let a = try S.wav("noise", [S.noise(6)]), b = try S.wav("noise2", [S.noise(6, seed: 7)]), dissolve = Transition(type: "dissolve", duration: 1)
+        let a = try S.wav("rustle", [S.noise(6)]), b = try S.wav("rustle2", [S.noise(6, seed: 7)]), dissolve = Transition(type: "dissolve", duration: 1)
         func loudness(_ x: Clip, _ y: Clip) throws -> [Double] {
             var y = y
             y.transitionIn = dissolve
@@ -873,7 +873,8 @@ extension SoundTests {
                 let p = try project([clip("a", url, 0, 1.2, in: 0.3) { $0.effects = [try! effect(d.id, preset: name)] }]), y = mix(p, 0, 1.2)
                 let change = S.dB(S.rms(y.l[4800..<52_800]) / level), what = "\(d.id) \(name ?? "")"
                 #expect(S.rms(y.l[...]).isFinite && S.rms(y.r[...]).isFinite && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
-                #expect(change > -14 && change < 6, "\(what): \(change) dB")
+                // (This is no voice.)
+                if d.id == "voiceIsolation", name != "Without the Voice" { #expect(change < -10, "\(what): \(change) dB") } else { #expect(change > -14 && change < 6, "\(what): \(change) dB") }
                 // Another mixer that starts in the middle gets the same.
                 let late = Mixer(store: S.store).mix(p, comp: "main", from: 0.7, count: 4800)
                 #expect(S.apart(S.side(0, of: late)[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
