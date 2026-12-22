@@ -222,7 +222,7 @@ enum Guide {
     static let values = """
     # Commands
 
-    Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. What isn't understood is told, never dropped.
+    Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. Effects, motions and transitions work as commands too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told, never dropped.
 
     - Times: 3.5, "3.5", "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "start of c3", "end of c3", the name of a marker.
     - Clips: an id (c3), a name, several with commas, or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
@@ -232,7 +232,8 @@ enum Guide {
     - Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
     - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
-    - Places: "center", "top left", "bottom", or "x, y" in pixels from the middle; y goes down.
+    - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
+    - Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%", "stroke": "gold", "at": 2, "duration": 3}.
     """
 
     // MARK: Shaders

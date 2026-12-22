@@ -60,10 +60,18 @@ extension Op {
             Arg("size", .value, "Width and height, like \"40%, 60%\"", aliases: ["scale", "radius"]), Arg("feather", .number, "Soft edge in pixels", aliases: ["softness", "blur"]), Arg("rotation", .number, "Degrees"), Arg("round", .number, "Rounded corners of a rectangle, 0 to 100 %"),
             Arg("inverted", .flag, "Hides the inside instead", aliases: ["invert", "inverse"]), Arg("mode", .choice(Mask.Mode.allCases.map(\.rawValue)), "How it adds to other masks"),
             Arg("effect", .text, "Limits this effect of the clip to the mask; the picture stays whole", aliases: ["for_effect"]), Arg("path", .value, "Corners for a path, like [[10, 10], [90, 20], [50, 90]]", aliases: ["points", "outline"]), .comp,
-        ], aliases: ["mask", "create_mask", "add_masks"], order: ["clip", "shape"], example: ["clip": "c1", "shape": "ellipse", "size": "60%, 80%", "feather": 80], run: Effects.addMask),
+        ], aliases: ["mask", "create_mask", "add_masks"], order: ["clip", "shape"], example: ["clip": "c1", "shape": "ellipse", "size": "60%, 80%", "feather": 80], reading: { given, rest in
+            guard let b = Effects.box(&rest) else { return }
+            (given["center"], given["size"], given["shape"]) = (b.center, b.size, given["shape"] ?? "rectangle")
+        }, run: Effects.addMask),
         Op("set_mask", .effects, .changes, "Changes a mask: center, size, feather, rotation, round, expansion, opacity, inverted, mode, enabled", [
             .clip, Arg("mask", .text, "Its id or name; the first one without it", aliases: ["name", "id_of_mask", "mask_id"]), Arg("set", .object, "What to change, like {\"feather\": 120}", aliases: ["settings", "values", "props"]), .comp,
-        ], aliases: ["update_mask", "edit_mask"], order: ["clip", "mask"], example: ["clip": "c1", "set": ["feather": 120, "inverted": true]], run: Effects.setMask),
+        ], aliases: ["update_mask", "edit_mask"], order: ["clip", "mask"], example: ["clip": "c1", "set": ["feather": 120, "inverted": true]], reading: { given, rest in
+            var set = given["set"].map { Call.unpacked($0) }?.object ?? [:]
+            guard let b = Effects.box(&rest) ?? Effects.box(&set) else { return }
+            (set["center"], set["size"]) = (b.center, b.size)
+            given["set"] = .object(set)
+        }, run: Effects.setMask),
         Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id"]), .comp],
            aliases: ["delete_mask", "clear_masks", "remove_masks"], order: ["clip", "mask"], example: ["clip": "c1"], run: Effects.removeMask),
         Op("set_matte", .effects, .changes, "Shows a clip only where another one is, like video inside letters. The other clip isn't drawn itself", [
@@ -94,6 +102,36 @@ enum Effects {
         throw CommandError(d.presets.isEmpty ? "“\(d.name)” has no presets. Change its settings instead: \(d.allParams.map(\.id).joined(separator: ", "))." : "“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
     }
 
+    /// An effect as it was asked for.
+    struct Wanted { let name: String; var settings: [String: JSON] = [:], preset: String? }
+
+    /// "glow, vignette", ["glow", "vignette"], [{"type": "glow", "settings": {"amount": 40}}] or {"glow": {"amount": 40}}.
+    static func wanted(_ call: Call, _ name: String = "effect") throws -> [Wanted] {
+        func fail(_ j: JSON) -> CommandError { CommandError("“\(name)” takes names of effects, or objects like {\"type\": \"glow\", \"settings\": {\"amount\": 40}}, not \(Read.quoted(j)).") }
+        func read(_ j: JSON) throws -> [Wanted] {
+            guard var o = j.object else { if let n = j.text { return [Wanted(name: n)] }; throw fail(j) }
+            guard let key = ["type", "effect", "name", "id", "filter"].compactMap({ w in o.keys.first { Easing.key($0) == w && o[$0]?.text != nil } }).first else {
+                // Named by the effect, with its settings or how much of it.
+                guard !o.isEmpty else { throw fail(j) }
+                return try o.sorted { $0.key < $1.key }.map { k, v in
+                    if let s = v.object { return Wanted(name: k, settings: s) }
+                    guard Read.number(v) != nil else { throw fail(j) }
+                    if case .bool = v { return Wanted(name: k) }
+                    return Wanted(name: k, settings: ["amount": v])
+                }
+            }
+            var w = Wanted(name: o.removeValue(forKey: key)?.text ?? "")
+            for (k, v) in o {
+                if ["settings", "params", "parameters", "values", "options", "props", "properties"].contains(Easing.key(k)), let s = Call.unpacked(v).object { w.settings.merge(s) { a, _ in a } }
+                else if Easing.key(k) == "preset" { w.preset = v.text } else { w.settings[k] = v }
+            }
+            return [w]
+        }
+        guard let g = call[name] else { return [] }
+        let j = Call.unpacked(g)
+        return try j.array?.flatMap(read) ?? (j.object != nil ? read(j) : (j.strings ?? []).map { Wanted(name: $0) })
+    }
+
     /// Adds an effect to a clip. Says which settings it has.
     @discardableResult
     static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, kinds: Set<EffectDef.Kind> = [.filter, .audio], to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
@@ -111,7 +149,11 @@ enum Effects {
 
     /// Sets settings of an effect that isn't on a clip yet. Unknown ones are told, with what there is.
     private static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, _ call: Call) throws -> [String] {
-        var said: [String] = []
+        var said: [String] = [], settings = settings
+        // "x" and "y" are the place it has.
+        if let spot = Finder.place(d), settings[spot.id] == nil, let x = settings.keys.first(where: { Easing.key($0) == "x" }), let y = settings.keys.first(where: { Easing.key($0) == "y" }), let a = settings.removeValue(forKey: x), let b = settings.removeValue(forKey: y) {
+            settings[spot.id] = .array([a, b])
+        }
         for (n, v) in settings.sorted(by: { $0.key < $1.key }) {
             if ["preset"].contains(Easing.key(n)) { for (a, b) in try preset(v.text ?? "", d).values where e.params[a] == nil { e.params[a] = Prop(b) }; continue }
             if ["enabled", "on"].contains(Easing.key(n)), let b = v.bool { e.enabled = b; continue }
@@ -129,7 +171,7 @@ enum Effects {
     }
 
     static func add(_ call: Call) throws -> CommandResult {
-        let names = call["effect"]?.strings ?? [], preset = try call.text("preset")
+        let list = try wanted(call), names = list.map(\.name), preset = try call.text("preset")
         guard !names.isEmpty else { throw CommandError("Say which effect; list_effects finds one.") }
         var settings = call["settings"]?.object ?? [:]
         if call.has("settings"), call["settings"]?.object == nil { throw CommandError("“settings” is an object like {\"amount\": 40}.") }
@@ -140,15 +182,15 @@ enum Effects {
             var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], odd: [Clip] = []
             for k in clips {
                 var said: [String] = []
-                for n in names {
-                    let d = try def(n, [.filter, .audio], "effect")
+                for w in list {
+                    let d = try def(w.name, [.filter, .audio], "effect")
                     // With "all" the ones it can't work on are left out.
                     if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append(k); continue }
                     let m = try mask.map { m -> ID in
                         guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
                         return x.id
                     }
-                    let r = try add(n, settings, preset: preset, mask: m, to: k.id, f.comp.id, call, in: &p)
+                    let r = try add(w.name, w.settings.merging(settings) { a, _ in a }, preset: w.preset ?? preset, mask: m, to: k.id, f.comp.id, call, in: &p)
                     said.append(r.text)
                     ids.append(r.id)
                 }
@@ -159,9 +201,10 @@ enum Effects {
             return ((done, ids, f.comp.id, p), "Add \(names.map { Words.find($0, kinds: [.filter, .audio])?.name ?? $0 }.joined(separator: ", "))")
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = names.compactMap { Words.find($0, kinds: [.filter, .audio]) }
-        let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(settings.isEmpty ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
-        let more = d.count == 1 ? d[0].allParams.map(\.id).filter { s in !settings.keys.contains { Easing.key($0) == Easing.key(s) } } : []
-        return CommandResult("Added \(what) to \(Finder.some(k)).\(more.isEmpty ? "" : " \(settings.isEmpty ? "Settings" : "Other settings"): \(more.joined(separator: ", ")).")",
+        let set = Set((Array(settings.keys) + list.flatMap { Array($0.settings.keys) }).map(Easing.key))
+        let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(set.isEmpty || d.count > 1 ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
+        let more = d.count == 1 ? d[0].allParams.map(\.id).filter { !set.contains(Easing.key($0)) } : []
+        return CommandResult("Added \(what) to \(Finder.some(k)).\(more.isEmpty ? "" : " \(set.isEmpty ? "Settings" : "Other settings"): \(more.joined(separator: ", ")).")",
                              data: Editing.data(done.map(\.clip), ["effect": .str(ids.first), "effects": .list(ids)]))
     }
 
@@ -199,7 +242,10 @@ enum Effects {
                     said.append(m.map { "only inside mask \($0.id)" } ?? "everywhere")
                 }
                 var known: [(name: String, value: JSON)] = []
-                for (n, v) in settings.sorted(by: { $0.key < $1.key }) { if let x = Finder.setting(n, d, note: call.warn) { known.append(("\(e.id).\(x.id)", v)) } else { call.warn(unknown(n, d)) } }
+                for (n, v) in settings.sorted(by: { $0.key < $1.key }) {
+                    if ["x", "y"].contains(Easing.key(n)), let spot = Finder.place(d) { known.append(("\(e.id).\(spot.id).\(Easing.key(n))", v)); continue }
+                    if let x = Finder.setting(n, d, note: call.warn) { known.append(("\(e.id).\(x.id)", v)) } else { call.warn(unknown(n, d)) }
+                }
                 if let at = call["at"] { for x in try Motion.key(known, at: at, [k], f, call, in: &p) { said += x.changes } } else { for x in known { if let t = try s.set(k.id, x.name, x.value, in: &p) { said.append(t) } } }
                 if !said.isEmpty { done.append((k.id, ["\(d.name) (\(e.id)): \(said.map { $0.replacingOccurrences(of: "\(d.id).", with: "") }.joined(separator: ", "))"])) }
                 ids.append(e.id)
@@ -212,7 +258,7 @@ enum Effects {
     }
 
     static func remove(_ call: Call) throws -> CommandResult {
-        let names = call["effect"]?.strings ?? [], all = names.contains { ["all", "everything", "*"].contains($0.lowercased()) }
+        let names = try call.names("effect"), all = names.contains { ["all", "everything", "*"].contains($0.lowercased()) }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = []
@@ -251,7 +297,7 @@ enum Effects {
     }
 
     static func copy(_ call: Call) throws -> CommandResult {
-        let only = call["effects"]?.strings?.filter { $0.lowercased() != "all" } ?? [], replace = try call.flag("replace") ?? false, props = try call.flag("properties") ?? false
+        let only = try call.names("effects").filter { $0.lowercased() != "all" }, replace = try call.flag("replace") ?? false, props = try call.flag("properties") ?? false
         let (text, ids): (String, [ID]) = try call.edit { p in
             let f = try call.finder(p), from = try f.clip("from"), to = try f.editable("to").filter { $0.id != from.id }
             guard !to.isEmpty else { throw CommandError("“to” only names the clip the effects come from.") }
@@ -347,7 +393,7 @@ enum Effects {
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength").map { $0 > 0 && $0 <= 1 ? $0 * 100 : $0 }
+        let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
         for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }
         for r in call.takeRest() { values[r.name] = r.value }
@@ -414,17 +460,38 @@ enum Effects {
                 m.shape = x; said.append("shape \(x.rawValue)"); continue
             default: break
             }
-            guard let s = Finder.pick(also[k] ?? n, ClipProps.mask) else { call.warn("Masks have no “\(n)”, so it was ignored. They have: \(ClipProps.mask.map(\.id).joined(separator: ", ")), inverted, mode, enabled, name."); continue }
-            var j = v
-            // A part of 1 is meant as a part, not as one percent.
-            if s.kind == .point, let x = Read.numbers(v), x.allSatisfy({ $0.unit.isEmpty && abs($0.value) <= 1 }), x.contains(where: { $0.value != 0 }) { j = .array(x.map { .number($0.value * 100) }); call.warn("“\(s.id)” of a mask is in percent of the picture, so \(Read.quoted(v)) was read as \(Read.quoted(j)).") }
-            let q = m.props[s.id] ?? Prop(s.def), new = try Read.value(j, s, old: q.value, name: "mask.\(s.id)", scene, note: call.warn)
+            // One side alone leaves the other as it is.
+            let side: (of: String, part: Int)? = ["x": ("center", 0), "centerx": ("center", 0), "y": ("center", 1), "centery": ("center", 1), "width": ("size", 0), "w": ("size", 0), "height": ("size", 1), "h": ("size", 1)][k]
+            guard let s = Finder.pick(side?.of ?? also[k] ?? n, ClipProps.mask) else { call.warn("Masks have no “\(n)”, so it was ignored. They have: \(ClipProps.mask.map(\.id).joined(separator: ", ")), inverted, mode, enabled, name."); continue }
+            let q = m.props[s.id] ?? Prop(s.def), was = q.value.point
+            let j: JSON = side.map { .array($0.part == 0 ? [v, .string("\(was.y)%")] : [.string("\(was.x)%"), v]) } ?? v
+            let new = try Read.value(j, s, old: q.value, name: "mask.\(s.id)", scene, note: call.warn)
             if !q.keys.isEmpty { call.warn("The keyframes of the mask's \(s.id) were removed.") }
             m.props[s.id] = new == s.def ? nil : Prop(new)
             if s.id == "path" { m.shape = .path }
             said.append("\(s.id) \(s.describe(new))")
         }
         return said
+    }
+
+    /// x, y, width and height, or left, top, right and bottom, as the middle and the size of a mask.
+    static func box(_ o: inout [String: JSON]) -> (center: JSON, size: JSON)? {
+        func find(_ names: String...) -> (key: String, value: Double, unit: String)? {
+            for k in o.keys.sorted() where names.contains(Easing.key(k)) { if let n = o[k].flatMap(Read.number), ["", "%", "px"].contains(n.unit) { return (k, n.value, n.unit) } }
+            return nil
+        }
+        let wide = find("width", "w"), high = find("height", "h")
+        guard let x = find("x", "left"), let y = find("y", "top"), let a = wide ?? find("right"), let b = high ?? find("bottom") else { return nil }
+        let all = [x, y, a, b], plain = all.allSatisfy(\.unit.isEmpty)
+        // Parts of 1, percent, or pixels of the clip's picture.
+        let px = all.contains { $0.unit == "px" } || (plain && all.contains { $0.value > 200 }), part = plain && all.allSatisfy { abs($0.value) <= 1 }
+        let v = all.map { part ? $0.value * 100 : $0.value }, w = wide == nil ? v[2] - v[0] : v[2], h = high == nil ? v[3] - v[1] : v[3]
+        guard w > 0, h > 0 else { return nil }
+        // x and y are the top left corner, as nearly everywhere, unless the box would leave the picture or they name its middle.
+        let middle = wide != nil && high != nil && !px && (v[0] + w > 100.5 || v[1] + h > 100.5 || (v[0] == 50 && v[1] == 50))
+        for k in all { o[k.key] = nil }
+        func pair(_ a: Double, _ b: Double) -> JSON { .list([a, b].map { "\(($0 * 100).rounded() / 100)\(px ? "px" : "%")" }) }
+        return (middle ? pair(v[0], v[1]) : pair(v[0] + w / 2, v[1] + h / 2), pair(w, h))
     }
 
     static func addMask(_ call: Call) throws -> CommandResult {

@@ -148,7 +148,7 @@ extension Op {
         Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,
             Arg("fps", .number, "Frames per second", aliases: ["frame_rate"]),
-            Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg"]),
+            Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg", "color"]),
             Arg("range", .text, "Part to export, like \"2-10\"; \"all\" for everything", aliases: ["export_range", "in_out"]),
             Arg("notes", .text, "What the video is about, for you and others who work on it", aliases: ["description", "brief"]),
             Arg("magnetic", .flag, "true (default): the main lane closes its gaps by itself"),
@@ -209,6 +209,10 @@ extension Op {
             let id = try call.projectID(), name = try call.project().name
             try call.engine.host.remove(id)
             return CommandResult("Moved “\(name)” to \(ProjectStore().trash.path). To get it back, move its files up into the Projects folder.", project: id)
+        },
+        Op("save", .projects, .reads, "Not needed: every change is saved at once and can be undone", aliases: ["save_project", "save_changes", "commit"], example: ["project": "trip"]) { call in
+            let p = try call.project()
+            return CommandResult("“\(p.name)” is saved: every change is, at once.", project: p.id)
         },
         Op("undo", .projects, .changes, "Takes back the last change (or several)", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: false) },
         Op("redo", .projects, .changes, "Brings back what was undone", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: true) },

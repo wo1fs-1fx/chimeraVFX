@@ -64,7 +64,7 @@ final class Exports: @unchecked Sendable {
                 }
                 change(id) { $0.state = .done; $0.progress = 1; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() }
             } catch {
-                change(id) { if self.stop.contains(id) { $0.state = .cancelled } else { $0.state = .failed; $0.problems = ["\(error)"] } }
+                change(id) { if self.stop.contains(id) { $0.state = .cancelled } else { $0.state = .failed; $0.problems = [Show.error(error)] } }
             }
             change(id) { $0.ended = Date() }
         }
