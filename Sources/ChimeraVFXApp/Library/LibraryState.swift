@@ -113,7 +113,8 @@ final class LibraryState {
         return out
     }
 
-    /// What the words find in each tab: only what has the most of them in it, so "soft glow" doesn't bring everything that is soft.
+    /// What the words find in each tab: what has the most of them in it, and what has one of them in its name. "Soft glow" brings the glow,
+    /// but not everything that is soft.
     private func search(_ words: [String]) -> [Tab: [LibraryItem]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
         let files = (model.project?.media ?? []).map { m -> (item: LibraryItem, text: SearchText) in
@@ -122,7 +123,7 @@ final class LibraryState {
         }
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
         let most = all.values.joined().map(\.found).max() ?? 0
-        return all.mapValues { $0.filter { $0.found == most }.map(\.item) }
+        return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 }.map(\.item) }
     }
 
     private func shelf(found list: [LibraryItem]) -> [CardShelf] {
