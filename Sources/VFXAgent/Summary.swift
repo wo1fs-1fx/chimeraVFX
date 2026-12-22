@@ -8,8 +8,17 @@ extension ClipKind {
 }
 
 extension Clip {
-    /// c3 “beach.mov”
-    var label: String { name.isEmpty ? "\(id) (\(kind.rawValue))" : "\(id) “\(name.count > 32 ? String(name.prefix(30)) + "…" : name)”" }
+    /// c3 “beach.mov”. A text goes by what it says: in a video with many of them all are called “Caption”.
+    var label: String {
+        let n = kind == .text && !says.isEmpty ? says : name
+        return n.isEmpty ? "\(id) (\(kind.rawValue))" : "\(id) “\(n.count > 32 ? String(n.prefix(30)) + "…" : n)”"
+    }
+
+    /// The words of a text, at its start, on one line.
+    var says: String {
+        guard let p = props["text"] else { return "" }
+        return (p.keys.first?.v ?? p.value).text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " / ")
+    }
 }
 
 extension MediaItem {
@@ -118,7 +127,7 @@ enum Show {
     /// One line for a clip: "c3 video “beach.mov” 0:02.00–0:05.50 [effects: …] {…}".
     static func line(_ c: Clip, _ comp: Comp, full: Bool = false) -> String {
         var s = "\(c.id) \(c.kind.rawValue)"
-        if c.kind == .text { s += " “\((c.props["text"]?.value.text ?? "Title").replacingOccurrences(of: "\n", with: " / ").prefix(full ? 300 : 60))”" } else if !c.name.isEmpty { s += " “\(c.name)”" }
+        if c.kind == .text { s += " “\(c.props["text"] == nil ? "Title" : c.says.prefix(full ? 300 : 60))”" } else if !c.name.isEmpty { s += " “\(c.name)”" }
         s += " \(span(c))"
         if full, c.kind.hasSourceTime { s += " (source from \(time(c.sourceIn)))" }
         if let m = c.media, full { s += " media \(m)" }
@@ -157,16 +166,21 @@ struct Summary {
         var out: [String] = []
         if c.clips.isEmpty { out.append("  empty timeline") }
         let windows = Timeline.transitions(c)
+        // A title is one line, on the lowest of its lanes.
+        var titles: [ID: [Clip]] = [:], parts: Set<ID> = []
+        if !full { for t in Titles.all(c) { titles[t[0].id] = t; parts.formUnion(t.dropFirst().map(\.id)) } }
+        func end(_ k: Clip) -> Double { titles[k.id]?.map(\.end).max() ?? k.end }
         for l in c.clips.isEmpty ? [] : Timeline.lanes(c) {
-            let all = Timeline.lane(l, of: c), list = all.filter { ($0.end > from ?? -1) && ($0.start < to ?? .infinity) }
-            if all.isEmpty { continue }
+            let all = Timeline.lane(l, of: c).filter { !parts.contains($0.id) }, list = all.filter { (end($0) > from ?? -1) && ($0.start < to ?? .infinity) }
             let s = c.lane(l)
             let marks = [s.name.map { "“\($0)”" }, s.hidden ? "hidden" : nil, s.muted ? "muted" : nil, s.locked ? "locked" : nil].compactMap { $0 }.joined(separator: ", ")
+            if all.isEmpty, marks.isEmpty || Timeline.lane(l, of: c).isEmpty { continue }
             out.append("  \(l == 0 ? "main lane" : "lane \(l)")\(marks.isEmpty ? "" : " (\(marks))"):\(list.count < all.count ? " (\(list.count) of \(all.count) clips)" : "")")
             var last = l == 0 ? from ?? 0 : nil
             for k in list.prefix(limit) {
                 if let t = last, k.start > t + c.frame * 0.6 { out.append("    gap \(Show.span(t, k.start))") }
                 if l == 0 { last = max(last ?? 0, k.end) }
+                if let t = titles[k.id] { out.append("    " + Titles.line(t)); continue }
                 var s = "    " + Show.line(k, c, full: full)
                 for w in windows where w.owner == k.id {
                     let n = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type

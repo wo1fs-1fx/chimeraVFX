@@ -186,13 +186,14 @@ enum Structure {
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = 1
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked { lane += 1 }
-            var ids: [ID] = []
+            var ids: [ID] = [], each: [[ID]] = []
             for t in list {
                 let start = c.snapToFrame(t.start), d = max(c.frame, c.snapToFrame(t.end) - start)
                 if let title {
                     let made = try Adding.build(title, [t.text], start: start, duration: d, color: nil, lane: lane, c.id, in: &p)
                     for id in made { Edits.change(id, c.id, in: &p) { $0.notes = note } }
                     ids += made
+                    each.append(made)
                     continue
                 }
                 var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(t.text), lane: lane, start: start, duration: d)
@@ -207,8 +208,10 @@ enum Structure {
                 k.props["boxPerLine"] = Prop(.bool(true))
                 p.edit(c.id) { $0.clips.append(k) }
                 ids.append(k.id)
+                each.append([k.id])
             }
             if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
+            if !more.contains(where: { ["position", "pos", "xy", "location", "place", "x", "y"].contains(Easing.key($0.name)) }) { Titles.dodge(captions: each, c.id, call, in: &p) }
             return ((ids, c.id, p, gone), "Add \(Read.count(list.count, "caption"))")
         }
         let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0

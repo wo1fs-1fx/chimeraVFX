@@ -101,6 +101,8 @@ enum Read {
         var frame: Vec2
         /// The clip's picture as it is shown, for places like "top right".
         var size: Vec2 = .zero
+        /// Where the middle of what can be seen of it is, from the clip's own middle.
+        var off = 0.0
         var rate = FrameRate(30)
         /// The clip's length.
         var length = 0.0
@@ -273,16 +275,21 @@ enum Read {
         return v
     }
 
-    /// Where the middle of a picture goes so that it sits at a side or corner, inside the margins that players and phone apps leave free.
+    /// What players and phone apps leave free of their own buttons begins this far from the edges.
+    static func margins(_ frame: Vec2) -> (side: Double, top: Double, bottom: Double) {
+        let tall = frame.y > frame.x * 1.3
+        return (frame.x * 0.06, frame.y * (tall ? 0.1 : 0.08), frame.y * (tall ? 0.17 : 0.09))
+    }
+
+    /// Where the middle of a picture goes so that it sits at a side or corner, inside the margins.
     static func place(_ spot: Vec2, _ s: Scene) -> Vec2 {
-        let tall = s.frame.y > s.frame.x * 1.3
-        let side = s.frame.x * 0.06, top = s.frame.y * (tall ? 0.1 : 0.08), bottom = s.frame.y * (tall ? 0.17 : 0.09)
+        let (side, top, bottom) = margins(s.frame)
         func along(_ k: Double, _ frame: Double, _ size: Double, _ a: Double, _ b: Double) -> Double {
             let lo = -frame / 2 + a + size / 2, hi = frame / 2 - b - size / 2
             guard lo < hi else { return 0 }
             return k == 50 ? 0 : (k < 50 ? lo : hi)
         }
-        return Vec2(along(spot.x, s.frame.x, s.size.x, side, side).rounded(), along(spot.y, s.frame.y, s.size.y, top, bottom).rounded())
+        return Vec2((along(spot.x, s.frame.x, s.size.x, side, side) - s.off).rounded(), along(spot.y, s.frame.y, s.size.y, top, bottom).rounded())
     }
 
     /// A color from its name, "#F80", "rgb(…)", [255, 136, 0] or {"r": …, "g": …, "b": …}.

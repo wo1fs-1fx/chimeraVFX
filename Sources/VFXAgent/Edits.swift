@@ -158,6 +158,26 @@ enum Edits {
         }
     }
 
+    /// After an edge of a clip was moved: what moves at its start still does it at its start, and what moves at its end at its end. Else a title that
+    /// fades out, made longer, would be gone for the rest of its time. A movement over the whole clip goes on to last all of it, and everything else
+    /// stays at its moment. `from` is how long the clip was, `head` how much of its start is gone. True when that changed something.
+    @discardableResult static func carry(_ id: ID, from old: Double, head: Double, _ comp: ID, in p: inout Project) -> Bool {
+        guard let c = p.comp(comp), let k = c.clip(id) else { return false }
+        var x = k
+        carry(&x, from: old, head: head, frame: c.frame)
+        if x == k { return false }
+        change(id, comp, in: &p) { $0 = x }
+        return true
+    }
+
+    /// The same for a clip that isn't on the timeline yet, and only for some of its properties.
+    static func carry(_ k: inout Clip, from old: Double, head: Double, frame: Double, _ which: (String) -> Bool = { _ in true }) {
+        // Many movements stop a moment before the end: that is at the end, too.
+        let new = k.duration, near = max(frame * 1.5, min(0.35, old * 0.1)), place = "\(k.id).position"
+        if abs(new - old) < 1e-6 { return }
+        k.eachProp { key, q in if !key.hasSuffix(".timeRemap"), which(key) { q.carry(from: old, to: new, head: head, near: near, path: key == place && !q.split) } }
+    }
+
     /// A media item of the project for a file: the one that is there, or a new one.
     static func media(_ m: MediaItem, in p: inout Project) -> MediaItem {
         if !m.id.isEmpty, let known = p.item(m.id) { return known }
@@ -234,5 +254,37 @@ enum Edits {
         b.blend = a.blend
         b.fit = a.fit
         b.motionBlur = a.motionBlur
+    }
+}
+
+extension Prop {
+    /// Other times for all keyframes; the curves between them keep their shape.
+    mutating func retime(_ to: [Double], path: Bool) {
+        guard to.count == keys.count else { return }
+        // In an order in which none has to pass another one.
+        for i in keys.indices.reversed() where to[i] > keys[i].t + 1e-9 { moveKey(i, to: to[i], path: path) }
+        for i in keys.indices where to[i] < keys[i].t - 1e-9 { moveKey(i, to: to[i], path: path) }
+    }
+
+    fileprivate mutating func carry(from old: Double, to new: Double, head: Double, near: Double, path: Bool) {
+        guard keys.count > 1 else { return }
+        let t = keys.map { $0.t + head }, n = keys.count
+        func still(_ i: Int) -> Bool {
+            if keys[i].v == keys[i + 1].v { return true }
+            guard let a = keys[i].v.components, let b = keys[i + 1].v.components, a.count == b.count else { return false }
+            return zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 }
+        }
+        // What lies between the two: the longest rest, or the one movement that takes most of the clip.
+        let gaps = (0..<n - 1).map { (i: $0, long: t[$0 + 1] - t[$0]) }
+        guard let m = gaps.filter({ still($0.i) }).max(by: { $0.long < $1.long })?.i ?? gaps.first(where: { $0.long > old * 0.6 })?.i else { return }
+        let atStart = t[0] < near, atEnd = t[n - 1] > old - near
+        guard atStart || atEnd else { return }
+        // When both don't fit any more they get quicker.
+        let long = (atStart ? t[m] : 0) + (atEnd ? old - t[m + 1] : 0), k = long > new ? new / long : 1
+        let to = t.indices.map { i -> Double in
+            if i <= m { return atStart ? t[i] * k : t[i] - head }
+            return atEnd ? new - (old - t[i]) * k : t[i] - head
+        }
+        if zip(to, to.dropFirst()).allSatisfy({ $0 < $1 + 1e-9 }) { retime(to, path: path) }
     }
 }
