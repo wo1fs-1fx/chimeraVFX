@@ -294,7 +294,7 @@ extension AppModel {
             if splits, comp.magnetic, !comp.lane(0).locked, let t = clips.filter({ $0.lane == 0 }).map(\.start).min() { Timeline.part(0, at: t, comp: compID, in: &p) }
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
-        if loops { say("A composition can’t play inside itself.") }
+        if loops { say("A nested clip can’t play inside itself.") }
         // (Of a title its words lead: the inspector shows them to be typed. Its lowest clip is often a line or a box.)
         if !made.isEmpty { select(Set(made), lead: linked ? made.first { comp.clip($0)?.kind == .text } : nil) }
     }
@@ -362,7 +362,7 @@ extension AppModel {
         var made: [ID] = []
         importFiles(files, step: AppModel.adding(files)) { [weak self] _ in
             guard let self else { return }
-            if made.isEmpty { self.say("The files are in the library now, but not on the timeline: it shows another composition.") }
+            if made.isEmpty { self.say("The files are in the library now, but not on the timeline: another one is open.") }
             // (Someone who is dragging or typing goes on with that.)
             if !made.isEmpty, self.gesture == nil { self.select(Set(made)); self.visit(self.clips.filter { $0.kind.isVisual }) }
             self.tellBars(Set(made))
