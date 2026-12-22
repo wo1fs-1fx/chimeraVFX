@@ -38,8 +38,13 @@ private struct FileGround: View {
                 }
                 .background((look?.body ?? Theme.raised).ui)
                 .task(id: file) {
-                    let file = file, project = project
-                    peaks = await Task.detached { (Waveforms.shared.cached(file, project: project) ?? (try? Waveforms.shared.load(file, project: project)))?.peaks ?? [] }.value
+                    // (Files that are only passed on the way to another aren't worked out.)
+                    if Waveforms.shared.cached(file, project: project) == nil {
+                        peaks = []
+                        guard (try? await Task.sleep(for: .milliseconds(120))) != nil else { return }
+                    }
+                    let w = await Waveforms.shared.made(file, project: project)
+                    if !Task.isCancelled { peaks = w?.peaks ?? [] }
                 }
             } else {
                 let w = (g.size.height * min(2.4, max(0.5, Double(max(1, file.width)) / Double(max(1, file.height))))).rounded(), n = max(1, Int((g.size.width / w).rounded(.up)))

@@ -88,7 +88,14 @@ public final class Waveforms: @unchecked Sendable {
         }
     }
 
-    /// Works it out now.
+    /// The same for a task. It may not `load` it: that waits for decoders, and those need one of the few threads that all tasks share.
+    public func made(_ item: MediaItem, project: ID) async -> Waveform? {
+        if let w = cached(item, project: project) { return w }
+        await withCheckedContinuation { c in request(item, project: project) { c.resume() } }
+        return cached(item, project: project)
+    }
+
+    /// Works it out now. Not in a task.
     public func load(_ item: MediaItem, project: ID) throws -> Waveform {
         guard let url = Places.file(item, project: project) else { throw CommandError("“\(item.name)” is missing (\(item.path)). Put the file back or relink it.") }
         let name = name(item, project), key = try SoundStore.key(url)
