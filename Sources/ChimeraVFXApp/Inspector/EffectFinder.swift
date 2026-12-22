@@ -32,7 +32,10 @@ struct EffectFinder: View {
 
     private var groups: [Group] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if !q.isEmpty { return [Group(title: "", list: EffectRegistry.shared.search(q, kinds: kinds).map { Entry(id: "found " + $0.id, def: $0, preset: $0.preset(meant: q)) })] }
+        if !q.isEmpty {
+            let preset = EffectDef.presets(meant: q)
+            return [Group(title: "", list: EffectRegistry.shared.search(q, kinds: kinds).map { Entry(id: "found " + $0.id, def: $0, preset: preset($0)) })]
+        }
         let all = EffectRegistry.shared.all.filter { kinds.contains($0.kind) }
         let recent = Recent.effects.list.compactMap { id in all.first { $0.id == id } }.map { Entry(id: "recent " + $0.id, def: $0) }
         let byCategory = Dictionary(grouping: all, by: \.category)
