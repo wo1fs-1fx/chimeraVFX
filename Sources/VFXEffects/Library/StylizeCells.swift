@@ -13,7 +13,7 @@ extension StylizeEffects {
             .percent("variety", "Variety", 45, 0...100, "How much the color changes from tile to tile"),
             .percent("shine", "Shine", 50, 0...100, "Uneven tiles that catch the light"),
             .angle("light", "Light", -125, "Where the light comes from; -90 is above"),
-            .color("filler", "Grout Color", "#A69D90", "What the gaps are filled with"),
+            .color("filler", "Grout Color", "#8E867B", "What the gaps are filled with"),
         ],
         presets: [
             EffectPreset("Roman Floor", ["size": 20, "grout": 18, "shine": 12, "variety": 60, "filler": "#B9AD98"]),
@@ -25,6 +25,7 @@ extension StylizeEffects {
             .run("turns", scale: 0.5), .blur(scale: 0.25) { $0["size"] * 1.8 + 6 }, .blur(scale: 0.25, input: 0) { $0["size"] * 8 + 60 },
             .run("anchors", scale: 0.25), .run("lay", scale: 0.25, times: { _ in 18 }), .run("settle", scale: 0.25, times: { _ in 3 }), .blur(scale: 0.5, input: -1) { $0["size"] * 0.4 }, .run("tiles"),
         ],
+        showcase: ["size": 46],
         shader: PaintKit.flow + grid + """
         // Every spot of the picture has a square grid of its own, turned like the outlines near it. Neighbors shift their grids step by step until they agree,
         // so that whole rows of tiles line up and bend. (A square turned by a quarter is the same square: turns are kept as four times the angle.)
@@ -119,10 +120,11 @@ extension StylizeEffects {
           // Each tile sits a little askew, so one is brighter than the next, and some flash.
           float2 tilt = float2(rnd.z, rnd.x) * 2.0; float facing = dot(tilt, light), across = dot(l, light);
           rgb *= 1.0 + p.shine * fine * (0.45 * facing + 0.30 * across);
-          rgb += p.shine * fine * (0.35 * pow(clamp(0.5 + facing + 0.5 * across, 0.0, 1.0), 6.0) + 0.03);
+          // Tiles too small to show all that are as bright as they would be together.
+          rgb += p.shine * mix(0.07, 0.35 * pow(clamp(0.5 + facing + 0.5 * across, 0.0, 1.0), 6.0) + 0.03, fine);
           float rim = smoothstep(0.10, 0.0, deep) * fine, turned = dot(out, light);
           rgb = turned > 0.0 ? mix(rgb, float3(1.0), rim * turned * (0.12 + 0.4 * p.shine)) : rgb * (1.0 + rim * turned * 0.5);
-          float3 fill = p.filler.rgb * (0.80 + 0.3 * vnoise(fx.pos / max(1.6 * fx.px, 1.0))) * (1.0 - 0.45 * fine * smoothstep(0.05, -0.02, deep + 0.05 * turned + 0.03));
+          float3 fill = p.filler.rgb * (0.80 + 0.3 * vnoise(fx.pos / max(1.6 * fx.px, 1.0))) * (1.0 - 0.45 * mix(0.8, smoothstep(0.05, -0.02, deep + 0.05 * turned + 0.03), fine));
           return premul(clamp(mix(fill, rgb, clamp(deep * s + 0.5, 0.0, 1.0)), 0.0, 1.0), fx.src().a);
         }
         """)
@@ -261,7 +263,7 @@ extension StylizeEffects {
           float2 e = float2(max(1.0, 0.8 * fx.px), 0.0); float2 slope = float2(leadAt(fx, p, (fx.pos + e.xy) / fx.size) - leadAt(fx, p, (fx.pos - e.xy) / fx.size), leadAt(fx, p, (fx.pos + e.yx) / fx.size) - leadAt(fx, p, (fx.pos - e.yx) / fx.size)) * p.lead / (4.0 * e.x);
           float3 n = normalize(float3(-slope, 1.3)), from = normalize(float3(-0.5, -0.75, 0.7)); float shine = pow(max(0.0, dot(n, normalize(from + float3(0, 0, 1)))), 22.0);
           float3 halo = toLinear(plain(fx.pass(6, fx.uv))), metal = toLinear(p.metal.rgb) * (0.35 + 0.9 * max(0.0, dot(n, from))) * (0.75 + 0.5 * vnoise(q / 5.0)) + shine * (0.10 + 0.35 * toLinear(p.metal.rgb)) + halo * p.glow * 0.10 * (0.4 + day);
-          float pixel = clamp(0.5 * max(p.lead, 1.8) * (1.0 - sqrt(max(0.0, 1.0 - high))) + 0.5, 0.0, 1.0);
+          float pixel = clamp(0.5 * max(p.lead, 1.8) * (1.0 - sqrt(max(0.0, 1.0 - high))) + 0.5, 0.0, 1.0) * min(1.0, p.lead / 1.8);
           c = mix(c, metal, pixel) + halo * p.glow * 0.10 * day;
           c = c / (1.0 + 0.5 * max(0.0, max3(c.r, c.g, c.b) - 0.5)) + 0.10 * max(0.0, max3(c.r, c.g, c.b) - 0.9);
           return premul(clamp(toGamma(c), 0.0, 1.0), a);
@@ -277,9 +279,9 @@ extension StylizeEffects {
             .percent("follow", "Follow Shapes", 85, 0...100, "How far the corners move onto outlines"),
             .percent("relief", "Shading", 40, 0...100, "Light on the folds"),
             .percent("blend", "Soft Color", 0, 0...100, "Lets the color change inside each triangle"),
-            .percent("lines", "Lines", 0, 0...100, "Shows the edges"),
-            .color("ink", "Line Color", "#FFFFFF"),
-            .angle("light", "Light", -125, "Where the light comes from; -90 is above"),
+            .percent("lines", "Lines", 0, 0...100, "Draws the edges of the triangles"),
+            .color("ink", "Line Color", "#FFFFFF").when("lines", over: 0),
+            .angle("light", "Light", -125, "Where the light comes from; -90 is above").when("relief", over: 0),
             .seed(),
         ],
         presets: [
@@ -342,7 +344,7 @@ extension StylizeEffects {
           float2 e[3] = { f.b - f.a, f.c - f.b, f.a - f.c }, v[3] = { f.a, f.b, f.c }; float side = 1e9; float2 out = 0.0;
           for (int i = 0; i < 3; i++) { float d = cross_(e[i], q - v[i]) / length(e[i]); if (d < side) { side = d; out = float2(e[i].y, -e[i].x) / length(e[i]); } }
           if (side * size < 0.75) { float2 there = q + out * (side + 0.75 / size); c = mix(paint(fx, foldAt(fx, there, size), there, p, size), c, clamp(0.5 + side * size * 0.67, 0.0, 1.0)); }
-          float w = max(1.1 * fx.px, 0.8) * (0.6 + 0.8 * p.lines); c.rgb = mix(c.rgb, p.ink.rgb, p.lines * p.ink.a * smoothstep(w + 0.5, w - 0.5, side * size));
+          float w = max(1.1 * fx.px, 0.8) * (0.6 + 0.8 * p.lines); c.rgb = mix(c.rgb, p.ink.rgb, p.lines * p.ink.a * min(1.0, 1.1 * fx.px / 0.8) * smoothstep(w + 0.5, w - 0.5, side * size));
           return c * fx.src().a;
         }
         """)

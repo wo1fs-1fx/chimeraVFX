@@ -810,6 +810,32 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
     }
 
+    @Test func filesThatDontAnswer() async throws {
+        // Opening a pipe waits until somebody writes to it: like files on a server that is gone.
+        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov"].map { stage.file($0) }
+        strips.patience = 0.1
+        for p in pipes {
+            #expect(mkfifo(p.path, 0o600) == 0)
+            strips.request(MediaItem(id: "x", name: "x", kind: .video, path: p.path), project: "p", at: 0, height: 90) {}
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        strips.request(m, project: "p", at: 0, height: 90) {}
+        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil })
+        for p in pipes {
+            #expect(try await soon(10) {
+                // Works as soon as somebody waits at the other end, and lets him go on.
+                let f = open(p.path, O_WRONLY | O_NONBLOCK)
+                guard f >= 0 else { return false }
+                unlink(p.path)
+                close(f)
+                return true
+            })
+        }
+        // Things go on as usual after that.
+        strips.request(m, project: "p", at: 0.75, height: 90) {}
+        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) })
+    }
+
     @Test func posters() async throws {
         // Black for two seconds, then something to see.
         let m = try await stage.film("fade.mp4", times: beat(180)) { b, i in

@@ -78,7 +78,7 @@ extension GenerateEffects {
             .number("speed", "Speed", 1, 0...10, .times, "0 stands still", slider: 0...4),
             .angle("angle", "Angle", -28, "Which way the folds run"),
             .color("color", "Cloth", "#B3123E"),
-            .color("shine", "Shine", "#FFC9C2", "The color of the highlights"),
+            .color("shine", "Shine", "#FFC9C2", "The color of the highlights").when("sheen", over: 0),
             .seed(),
         ],
         presets: [

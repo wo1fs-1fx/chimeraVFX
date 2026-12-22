@@ -93,9 +93,11 @@ extension PrintEffects {
               wave = (vnoise(q * 0.0028) - 0.5) * 70.0 * fx.px / size * p.follow;
           float2 a = float2(-sin(p.angle), cos(p.angle)), b = turn(a, 1.02), e = turn(a, -0.80);
           dark = max(dark, 0.13 * smoothstep(0.0, 0.05, dark)); // even bright parts keep a hairline
-          float ink = lines(dot(c, a) / size + push + wave, 0.86 * smoothstep(-0.05, 1.05, dark), q, 0.0);
-          ink = max(ink, lines(dot(c, b) / size - push * 0.6 + wave, smoothstep(0.52, 1.10, dark) * 0.74 * p.cross, q, 1.0));
-          ink = max(ink, lines(dot(c, e) / (size * 0.9) + push * 0.5, smoothstep(0.78, 1.15, dark) * 0.7 * p.cross, q, 2.0));
+          // What the sets leave free is multiplied, which also holds for tints of lines too fine to be drawn.
+          float open_ = 1.0 - lines(dot(c, a) / size + push + wave, 0.86 * smoothstep(-0.05, 1.05, dark), q, 0.0);
+          open_ *= 1.0 - lines(dot(c, b) / size - push * 0.6 + wave, smoothstep(0.52, 1.10, dark) * 0.74 * p.cross, q, 1.0);
+          open_ *= 1.0 - lines(dot(c, e) / (size * 0.9) + push * 0.5, smoothstep(0.78, 1.15, dark) * 0.7 * p.cross, q, 2.0);
+          float ink = 1.0 - open_;
           float3 color = plain(s),
               tone = p.color == 1 ? saturateColor(color, 1.35) * (0.35 + 0.35 * smoothstep(0.0, 0.7, luma(color)))
                   / max(luma(color) * 0.6 + 0.35, 0.3) : p.ink.rgb;

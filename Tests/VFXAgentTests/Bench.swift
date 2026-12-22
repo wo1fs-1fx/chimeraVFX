@@ -157,6 +157,8 @@ enum Material {
     /// Someone who talks into the camera: a second of words, a second of silence, and so on.
     static let talk: URL = made("talk.mov") { try movie($0, seconds: 12, hue: 0.2) { t in Int(t) % 2 == 0 ? 0.4 * sin(2 * .pi * 220 * t) * (0.7 + 0.3 * sin(2 * .pi * 5 * t)) : 0 } }
     static let sunset: URL = made("sunset.jpg") { try picture($0, 640, 360, hue: 0.08) }
+    /// Nothing but a color.
+    static let wall: URL = made("wall.png") { try picture($0, 320, 180, hue: 0.4, empty: true) }
     static let tower: URL = made("tower.png") { try picture($0, 240, 480, hue: 0.6) }
     static let srt: URL = made("words.srt") { try "1\n00:00:00,500 --> 00:00:01,900\nThis is <i>Rome</i>\n\n2\n00:00:02,000 --> 00:00:03,500\nin the summer\nof 1962\n".write(to: $0, atomically: true, encoding: .utf8) }
 
@@ -186,9 +188,9 @@ enum Material {
         g.setFillColor(CGColor(gray: 0.95, alpha: 1)); g.fillEllipse(in: CGRect(x: Double(w) * 0.6, y: Double(h) * 0.7, width: Double(h) * 0.15, height: Double(h) * 0.15))
     }
 
-    static func picture(_ url: URL, _ w: Int, _ h: Int, hue: Double) throws {
+    static func picture(_ url: URL, _ w: Int, _ h: Int, hue: Double, empty: Bool = false) throws {
         guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CommandError("no context") }
-        draw(g, w, h, hue: hue, k: 0.3)
+        if empty { g.setFillColor(color(hue)); g.fill(CGRect(x: 0, y: 0, width: w, height: h)) } else { draw(g, w, h, hue: hue, k: 0.3) }
         let type = url.pathExtension == "png" ? UTType.png : UTType.jpeg
         guard let i = g.makeImage(), let d = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw CommandError("no image") }
         CGImageDestinationAddImage(d, i, nil)

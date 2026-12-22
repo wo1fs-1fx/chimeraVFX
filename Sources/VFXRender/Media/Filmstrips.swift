@@ -43,8 +43,10 @@ public final class Filmstrips: @unchecked Sendable {
         /// Nothing came of it: wait a while before trying again.
         var failed = -100.0
         /// Somebody makes pictures of it right now.
-        var isBusy = false
+        var turn: Turn?
     }
+    /// A worker at a file.
+    private final class Turn { var isSlow = false }
 
     private let folder: URL
     private let memoryLimit: Int
@@ -55,7 +57,10 @@ public final class Filmstrips: @unchecked Sendable {
     private var bytes = 0
     /// Newest last: those are made first.
     private var wishes: [Wish] = []
-    private var workers = 0
+    /// Those who get on with it, and those who are held up by a file.
+    private var workers = 0, stuck = 0
+    /// How many seconds a file may take before the others don't wait for it any more.
+    var patience = 3.0
     private var news: [@MainActor @Sendable () -> Void] = []
     private var told = -100.0
     private var willTell = false
@@ -118,9 +123,7 @@ public final class Filmstrips: @unchecked Sendable {
             let moments = wishes.indices.filter { wishes[$0].isMoment }
             if moments.count > 300 { wishes.remove(at: moments[0]) }
         }
-        guard workers < 2 else { return }
-        workers += 1
-        DispatchQueue.global(qos: .utility).async { [self] in while let (strip, batch) = next() { make(batch, strip) } }
+        hire()
     }
 
     /// One good picture of a file, not a black one from a fade. Can take a moment, so not on the main thread; for drawing, use
@@ -155,15 +158,40 @@ public final class Filmstrips: @unchecked Sendable {
 
     // MARK: Making them
 
+    /// Two at a time are quick enough and leave room for playback.
+    private func hire() {
+        guard workers < 2 else { return }
+        workers += 1
+        DispatchQueue.global(qos: .utility).async { [self] in
+            while let (strip, batch) = next() {
+                make(batch, strip)
+                lock.lock()
+                if strip.turn?.isSlow == true { stuck -= 1; workers += 1 }
+                strip.turn = nil
+                lock.unlock()
+            }
+        }
+    }
+
     /// The newest request, and others of the same file and height: together they take much less time.
     private func next() -> (Strip, [Wish])? {
         lock.lock(); defer { lock.unlock() }
-        guard let first = wishes.last(where: { strips[$0.key]?.isBusy == false }), let strip = strips[first.key] else { workers -= 1; return nil }
+        guard workers <= 2, let first = wishes.last(where: { strips[$0.key]?.turn == nil }), let strip = strips[first.key] else { workers -= 1; return nil }
         var batch: [Wish] = []
         for i in wishes.indices.reversed() where batch.count < 12 && wishes[i].key == first.key && wishes[i].spot.height == first.spot.height {
             batch.append(wishes.remove(at: i))
         }
-        strip.isBusy = true
+        let turn = Turn()
+        strip.turn = turn
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + patience) { [self, weak turn] in
+            // A disk that has to wake up, or a server that doesn't answer: somebody else takes care of the other files.
+            lock.lock(); defer { lock.unlock() }
+            guard let turn, stuck < 4 else { return }
+            turn.isSlow = true
+            stuck += 1
+            workers -= 1
+            hire()
+        }
         return (strip, batch)
     }
 
@@ -199,7 +227,6 @@ public final class Filmstrips: @unchecked Sendable {
             }
         }
         lock.lock()
-        strip.isBusy = false
         if made == 0, !open.isEmpty { strip.failed = CACurrentMediaTime() }
         lock.unlock()
     }
@@ -300,7 +327,7 @@ public final class Filmstrips: @unchecked Sendable {
             strip.pictures[spot] = nil
             bytes -= p.bytes
         }
-        for (k, s) in strips where s.pictures.isEmpty && !s.isBusy && !wishes.contains(where: { $0.key == k }) { strips[k] = nil }
+        for (k, s) in strips where s.pictures.isEmpty && s.turn == nil && !wishes.contains(where: { $0.key == k }) { strips[k] = nil }
     }
 
     /// Calls back on the main thread, at most twenty times a second however many pictures come.

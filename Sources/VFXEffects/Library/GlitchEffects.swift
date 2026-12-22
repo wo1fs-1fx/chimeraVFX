@@ -101,9 +101,9 @@ enum GlitchEffects {
             if (r.x < amount * (i == 2 ? 0.16 : 0.34)) { at.x += (r.y - 0.5) * (size * 3.0 + 70.0 * fx.px) * amount * (r.z < 0.3 ? 2.6 : 1.2); hit = max(hit, 0.3 + 0.7 * r.z); }
           }
           // Damage comes in patches of whole blocks, in three sizes, that take their picture from somewhere near.
-          float2 cell = size * float2(4.0, 2.0), shift = hash22(float2(k, s)) * cell * 4.0, id = 0.0;
-          for (int i = 0; i < 3; i++) { id = floor((pos + shift) / cell); if (i == 2 || hash13(float3(id, k + s + float(i))) < 0.4) break; cell *= 0.5; }
-          float4 r = float4(hash33(float3(id, k + s + cell.x)), hash13(float3(id.yx, k + s + 4.0)));
+          float2 cell = size * float2(4.0, 2.0), shift = hash22(float2(k, s)) * cell * 4.0, id = 0.0; float of = 0.0; // which of the three
+          for (; of < 3.0; of += 1.0) { id = floor((pos + shift) / cell); if (of > 1.5 || hash13(float3(id, k + s + of)) < 0.4) break; cell *= 0.5; }
+          float4 r = float4(hash33(float3(id, k + s + 7.3 * of)), hash13(float3(id.yx, k + s + 4.0)));
           float zone = vnoise(float3(((id + 0.5) * cell - shift) / (size * float2(2.0, 0.8) + float2(230.0, 80.0) * fx.px), k * 5.7 + s));
           float3 tint = 0.0; bool bits = false;
           if (zone > 1.0 - amount * 0.62 && r.x < 0.75) {

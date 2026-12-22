@@ -11,7 +11,7 @@ struct Pointer {
     /// From the top of all lanes.
     let y: CGFloat
 
-    init(_ p: CGPoint, _ flags: NSEvent.ModifierFlags, _ t: TimelineState) {
+    init(_ p: CGPoint, _ flags: NSEvent.ModifierFlags, _ t: Sight) {
         self.p = p
         self.flags = flags
         time = t.time(Double(p.x))

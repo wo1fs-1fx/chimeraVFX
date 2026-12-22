@@ -8,7 +8,10 @@ import Vision
 /// Finds the person or main subject of a picture with Vision: a mask with soft edges that stays steady from frame to frame.
 /// A new frame takes about 20 ms, one it knows nothing. Safe from every thread.
 public final class SubjectFinder: SubjectSource, @unchecked Sendable {
-    private struct Key: Hashable { let identity: Int, width: Int, height: Int }
+    private struct Key: Hashable {
+        let identity: Int, width: Int, height: Int
+        init(_ f: SourceFrame) { identity = f.identity; width = f.width; height = f.height }
+    }
 
     /// The last frame of a clip: what is still in the same place keeps its mask.
     private struct Past {
@@ -32,17 +35,22 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     public init() {}
 
     public func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? {
-        let key = Key(identity: frame.identity, width: frame.width, height: frame.height)
+        let key = Key(frame)
         if let m = remembered(key) { return m }
         work.lock()
         defer { work.unlock() }
         if let m = remembered(key) { return m }
-        // What failed is tried again next time.
-        guard let m = try? autoreleasepool(invoking: { try find(frame, device) }) else { return nil }
-        remember(m, key)
-        return m
+        do {
+            let m = try autoreleasepool { try find(frame, device) }
+            remember(m, key)
+            return m
+        } catch { return nil } // Not remembered: the next time it may work.
     }
 
+    /// True when the answer for this frame is known, so that asking for it takes no time.
+    public func knows(_ frame: SourceFrame) -> Bool { remembered(Key(frame)) != nil }
+
+    /// Nil when it is new, a mask or nil in it when it isn't.
     private func remembered(_ k: Key) -> MTLTexture?? { lock.lock(); defer { lock.unlock() }; return known[k] }
 
     private func remember(_ m: MTLTexture?, _ k: Key) {
@@ -76,8 +84,8 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         try handler.perform([things])
         var raw: MTLTexture?, place = [Bool](repeating: false, count: Self.grid * Self.grid)
         if let found = things.results?.first {
-            let (main, where_) = Self.main(found, before?.place)
-            if !main.isEmpty { raw = try t.texture(try found.generateScaledMaskForImage(forInstances: main, from: handler)); place = where_ }
+            let (main, spot) = Self.main(found, before?.place)
+            if !main.isEmpty { raw = try t.texture(try found.generateScaledMaskForImage(forInstances: main, from: handler)); place = spot }
         }
         if raw == nil { raw = try people(handler, t) }
         // It can be missed for a moment: where nothing changed the mask then goes away softly, or not at all.
