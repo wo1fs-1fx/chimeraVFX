@@ -29,7 +29,7 @@ enum Prelude {
       float4 state;   // progress, seed, iter, iters
       float4 end;     // is the last step, mix, has a margin, has an effect mask
       float4 extra;   // curve rows, lut size, echo count, loudness
-      float4 room;    // texture width, texture height, how wide its ends fade out, which assets there are (bits)
+      float4 room;    // texture width, texture height, how wide its ends fade out, which assets and which sides of a transition there are (bits)
       float4 beat;    // seconds since the last beat, how much of the texture's ends is unused, shutter, beats so far
       float4 frame;   // the whole frame's width and height, and its middle (uv)
     };
@@ -82,6 +82,10 @@ enum Prelude {
       // Transitions: from is the outgoing picture, to the incoming one. Clear outside the frame.
       float4 from(float2 p) const { return srcT.sample(smpZero, map(p)); }
       float4 to(float2 p) const { return toT.sample(smpZero, map(p)); }
+      // False where a clip comes out of nothing, or goes away to nothing: at the start and the end of a film, or over other clips (behind).
+      bool hasFrom() const { return has(8); }
+      bool hasTo() const { return has(9); }
+      bool behind() const { return has(10); }
       // The same with edge rules (1 stretch, 2 mirror, 3 tile), so moving pictures don't leave holes.
       float4 from(float2 p, int edges) const { return srcT.sample(smpClamp, map(wrap(p, edges))) * (edges == 0 ? inside(p) : 1.0); }
       float4 to(float2 p, int edges) const { return toT.sample(smpClamp, map(wrap(p, edges))) * (edges == 0 ? inside(p) : 1.0); }

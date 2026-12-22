@@ -161,7 +161,7 @@ enum TransitionsWarp {
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(p.center); float r = length(q), e = pace(fx), open = 1.5 * e * p.speed / 30.0, t = within(fx); float4 sum = 0.0;
           for (int i = 0; i < 10; i++) sum += fx.prev(fx.uncentered(q * exp2(-open * ((float(i) + 0.5) / 10.0 - 0.5)), p.center), 2);
-          sum /= 10.0; float body = max(max(sum.a, filled(fx).x), 0.0); float3 tint = p.color.rgb * p.color.rgb, light = 0.0;
+          sum /= 10.0; float2 full = filled(fx); float body = max(sum.a, max(full.x, full.y)); float3 tint = p.color.rgb * p.color.rgb, light = 0.0;
           // Stars in rings around the middle. Seen in the logarithm of the distance they all move alike.
           float a = atan2(q.y, q.x) / TAU + 0.5, depth = log2(max(r, 0.004)), sharp = 1.0 / (fx.size.y * max(r, 0.004) * TAU);
           for (int i = 0; i < 3; i++) {
@@ -171,7 +171,9 @@ enum TransitionsWarp {
             light += mix(tint, float3(1.0), 0.35 + 0.5 * h.z) * s * smoothstep(0.02, 0.35, r);
           }
           light *= p.stars * e * 1.7; float core = exp(-r * r * 26.0) * 1.8 + exp(-r * 4.0) * 0.7; light += mix(tint, float3(1.0), 0.6) * core * p.flash * pow(e, 3.0);
-          sum.rgb = mix(sum.rgb, sum.rgb * mix(float3(1.0), tint * 1.6, 0.5), e); sum.rgb += light * body; return fromLight(float4(sum.rgb, sum.a));
+          sum.rgb = mix(sum.rgb, sum.rgb * mix(float3(1.0), tint * 1.6, 0.5), e); 
+          // Over nothing the light shines by itself.
+          float4 c = fromLight(float4(sum.rgb + light * sum.a, sum.a)); c.rgb += sqrt(max(light, 0.0)) * max(body - sum.a, 0.0); return c;
         }
         """)
 

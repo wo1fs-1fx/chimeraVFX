@@ -156,7 +156,7 @@ enum TransitionsScreen {
           c *= 0.25;
           // All its light ends up in a smaller and smaller place.
           float hot = pow(1.0 - s.y, 3.0), d = length(max(abs(q) - half_, 0.0)); c.rgb = mix(c.rgb, p.color.rgb * c.a * 1.6, clamp(hot * 1.1 - 0.1, 0.0, 1.0)) * (1.0 + 0.6 * hot);
-          float shine = (0.9 * exp(-d * 60.0) + 0.45 * exp(-d * 11.0) + 0.12 * exp(-d * 3.0)) * hot * p.glow * step(1e-5, d) * max(solid, smoothstep(0.3, 0.05, s.y));
+          float shine = (0.9 * exp(-d * 60.0) + 0.45 * exp(-d * 11.0) + 0.12 * exp(-d * 3.0)) * hot * p.glow * step(1e-5, d) * max(solid, smoothstep(0.3, 0.05, s.y)) * float(next ? fx.hasTo() : fx.hasFrom());
           return (c + float4(p.color.rgb * shine, 0.0)) * s.z;
         }
         float4 effect(FX fx, P p) {
@@ -193,7 +193,7 @@ enum TransitionsScreen {
           float2 cell = float2(floor(fx.pos.x / max(p.grain * 1.8, 1.0) + hash12(float2(line, tick * 0.31)) * 9.0), line); float3 h = hash33(float3(cell, tick)); float n = h.x * h.x * (3.0 - 2.0 * h.x);
           float roll = 0.8 + 0.35 * vnoise(float2(fx.uv.y * 2.2 - fx.time * 5.0, 3.0)); float3 snow = mix(float3(n), hash33(float3(cell, tick + 0.5)), p.color * 0.8) * roll * p.light;
           float cover = clamp(k * 1.7 - 0.7 * mix(h.y, vnoise(float2(fx.uv.y * 11.0, tick * 1.9)), 0.6), 0.0, 1.0) * p.amount;
-          float4 c = mix(a, b, step(h.z * 0.3 + 0.35, t)); return float4(mix(c.rgb, snow * c.a, cover), c.a);
+          float4 c = mix(a, b, step(h.z * 0.3 + 0.35, t)); float place = max(a.a, b.a); return float4(mix(c.rgb, snow * place, cover), mix(c.a, place, cover));
         }
         """)
 
