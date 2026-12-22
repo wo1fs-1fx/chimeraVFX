@@ -41,7 +41,7 @@ final class LibraryBox: NSView {
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
         let list = files(s)
         state.dropping = nil
-        if !list.isEmpty { state.model.bring(list, state) }
+        if !list.isEmpty { state.model.bring(list) }
         return !list.isEmpty
     }
     private func files(_ s: NSDraggingInfo) -> [URL] { s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
@@ -110,13 +110,13 @@ private struct DropNote: View {
             Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 22, weight: .light)).foregroundStyle((over ? Theme.accent : Theme.text2).ui).padding(.bottom, 2)
             Text("Start with your files").font(Theme.font(13, 620).ui).foregroundStyle(Theme.text.ui)
             Text("Drop videos, pictures and sound here,\nor a whole folder.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).multilineTextAlignment(.center).lineSpacing(2)
-            TextButton("Import Files…", style: .accent) { state.model.chooseMedia(state) }.padding(.top, 6)
+            TextButton("Import Files…", style: .accent) { state.model.chooseFiles() }.padding(.top, 6)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 20)
         .background(RoundedRectangle(cornerRadius: 9).fill(Theme.well.faded(over ? 0.8 : 0.5).ui))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder((over ? Theme.accent.faded(0.6) : Theme.edge).ui, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { state.model.chooseMedia(state) }
+        .onTapGesture(count: 2) { state.model.chooseFiles() }
         .onHover { over = $0 }
         .padding(10)
     }
