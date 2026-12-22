@@ -69,11 +69,12 @@ final class MoveHold: Hold {
 
         copies = [:]
         let list = Set(moving.map(\.id)), comp = base.id
-        model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MoveHold.gesture) { [moving] q in
+        let went: Void? = model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MoveHold.gesture) { [moving] q in
             guard copying else { Timeline.move(list, by: dt, lanes: dl, comp: comp, in: &q); return }
             for k in moving { copies[k.id] = q.copy(k, in: comp) }
             Timeline.move(Set(copies.values), by: dt, lanes: dl, comp: comp, in: &q)
         }
+        guard went != nil else { return }
         let now = copying ? Set(moving.compactMap { copies[$0.id] }) : list
         if model.selection != now { model.select(now, lead: copying ? copies[held.id] : held.id) }
         pane.sync()

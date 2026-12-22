@@ -138,7 +138,8 @@ final class AppModel {
         unsaved = false; saveProblem = nil
         project = nil
         trail = []
-        undone = []; done = []; endGesture()
+        breakGesture()
+        undone = []; done = []
         clearSelection()
         problems = [:]
         timeline.opened = []
@@ -230,40 +231,92 @@ final class AppModel {
 
     // MARK: Changing things
 
-    struct Step { let name: String; let who: String?; let before: Project; let selection: Set<ID>; let lead: ID?; let keys: Set<KeyRef>; let trail: [ID]; let playhead: Double }
+    /// A version of the project to go back to, with what was selected then.
+    struct Step {
+        fileprivate(set) var name: String, who: String?, before: Project
+        let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?
+        let trail: [ID], playhead: Double
+    }
     private(set) var done: [Step] = []
     private(set) var undone: [Step] = []
     /// A drag or slider move in progress: its many small changes become one undo step.
     @ObservationIgnored private(set) var gesture: String?
     /// The project as it was when the gesture began. Drags work out their result from this, not from the last small step.
     @ObservationIgnored private(set) var base: Project?
+    /// What could be redone when it began.
+    @ObservationIgnored private var redoable: [Step] = []
+    /// A gesture that another change put an end to, and when it was last heard of.
+    @ObservationIgnored private var broken: (name: String, at: Double)?
 
-    /// Every change goes through here. Changes with the same `gesture` are one undo step until `endGesture()`.
+    private func step(_ name: String, _ who: String?, _ before: Project) -> Step {
+        Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, transition: transition, marker: marker, effect: effect, mask: mask, trail: trail, playhead: player.time)
+    }
+    private func record(_ s: Step) {
+        done.append(s)
+        if done.count > 300 { done.removeFirst(done.count - 300) }
+        undone = []
+    }
+
+    /// Every change goes through here. Changes with the same `gesture` are one undo step until `endGesture()`. What changes nothing leaves none.
     @discardableResult
     func edit<R>(_ name: String, gesture g: String? = nil, who: String? = nil, _ change: (inout Project) throws -> R) rethrows -> R? {
         guard let before = project else { return nil }
         var p = before
         let r = try change(&p)
-        guard p != before else { return r }
+        guard !p.same(as: before) else { return r }
         if g == nil || g != gesture {
-            done.append(Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, trail: trail, playhead: player.time))
-            if done.count > 300 { done.removeFirst(done.count - 300) }
-            gesture = g
-            base = g == nil ? nil : before
+            breakGesture()
+            let ahead = undone
+            record(step(name, who, before))
+            if let g { gesture = g; base = before; redoable = ahead }
         }
-        undone = []
         take(p)
         return r
     }
 
-    /// Like `edit`, for drags: `change` always starts from the project as it was before the gesture.
+    /// Like `edit`, for drags: `change` always starts from the project as it was before the gesture. nil when nothing happened,
+    /// because another change came in between: what is left of the drag then would start from the wrong place.
     @discardableResult
     func drag<R>(_ name: String, _ g: String, _ change: (inout Project) throws -> R) rethrows -> R? {
+        // (Some drags always have the same name. After a rest it is a new one.)
+        if let b = broken, b.name == g, CACurrentMediaTime() - b.at < 2 { broken?.at = CACurrentMediaTime(); return nil }
         let from = gesture == g ? base : nil
         return try edit(name, gesture: g) { p in
             if let from { p = from }
             return try change(&p)
         }
+    }
+
+    /// A change that the person's hand didn't make: a file is ready, an agent did something. In the middle of a drag it goes in before
+    /// the drag, which goes on as if it had always been there. `change` runs twice then, so it must not add up anything outside.
+    /// It also says what it did, for the Undo menu.
+    @discardableResult
+    func meanwhile<R>(who: String? = nil, _ change: (inout Project) throws -> (R, String)) rethrows -> R? {
+        guard let before = project else { return nil }
+        var p = before
+        let (r, name) = try change(&p)
+        guard !p.same(as: before) else { return r }
+        if let who { p.note(who, name); glow(from: before, to: p) }
+        if let start = base, var own = done.last {
+            var b = start
+            // Both times it gives out the same ids.
+            b.counter = before.counter
+            if (try? change(&b)) != nil, !b.same(as: start) {
+                if let who { b.note(who, name) }
+                own.name = name; own.who = who
+                done[done.count - 1].before = b
+                done.insert(own, at: done.count - 1)
+                base = b
+                redoable = []
+                take(p)
+                return r
+            }
+        }
+        // It has to do with what is being dragged: that ends here.
+        breakGesture()
+        record(step(name, who, before))
+        take(p)
+        return r
     }
 
     /// Changes the composition on the timeline.
@@ -281,21 +334,36 @@ final class AppModel {
     /// What Escape gives up before anything else: set by a view while something is dragged there.
     @ObservationIgnored var giveUp: (@MainActor () -> Void)?
 
-    func endGesture() { gesture = nil; base = nil }
+    func endGesture() {
+        // Back where it began: as if nothing had happened.
+        if let b = base, let p = project, p.same(as: b), !done.isEmpty { done.removeLast(); undone = redoable }
+        gesture = nil; base = nil; redoable = []; broken = nil
+    }
+    /// Another change comes in between: what was dragged so far stays, and what is left of the drag does nothing.
+    private func breakGesture() {
+        guard let g = gesture else { return }
+        endGesture()
+        broken = (g, CACurrentMediaTime())
+    }
     /// Counts the gestures that were given up, so that the rest of such a drag does nothing.
     @ObservationIgnored private(set) var givenUp = 0
     /// Gives a gesture up: everything is as it was before it (Escape during a drag).
     func cancelGesture() {
+        broken = nil
         guard gesture != nil, let b = base else { return }
         givenUp += 1
-        endGesture()
-        if !done.isEmpty { done.removeLast() }
+        undone = redoable
+        gesture = nil; base = nil; redoable = []
+        let s = done.popLast()
         take(b)
+        if let s { reselect(s) }
     }
 
     private func take(_ p: Project) {
         var p = p
         p.modified = Date()
+        // An id that was given out is never given out again, or an agent could take a new clip for the one it made before Undo.
+        p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
         prune()
@@ -307,16 +375,20 @@ final class AppModel {
     func redo() { step(from: \.undone, to: \.done, "Redid") }
 
     private func step(from: ReferenceWritableKeyPath<AppModel, [Step]>, to: ReferenceWritableKeyPath<AppModel, [Step]>, _ word: String) {
-        endGesture()
+        breakGesture()
         guard let now = project, let s = self[keyPath: from].popLast() else { return }
-        self[keyPath: to].append(Step(name: s.name, who: s.who, before: now, selection: selection, lead: lead, keys: keys, trail: trail, playhead: player.time))
+        self[keyPath: to].append(step(s.name, s.who, now))
         trail = s.trail
         take(s.before)
-        selection = s.selection
-        lead = s.lead
-        keys = s.keys
-        prune()
+        reselect(s)
         say(s.who.map { "\(word) \(s.name) by \($0)" } ?? "\(word) \(s.name)")
+    }
+
+    /// What was selected at a step is selected again.
+    private func reselect(_ s: Step) {
+        selection = s.selection; lead = s.lead; keys = s.keys
+        transition = s.transition; marker = s.marker; effect = s.effect; mask = s.mask
+        prune()
     }
 
     /// Lets go of selected things that are gone.
@@ -332,38 +404,41 @@ final class AppModel {
         if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
         if !keys.isEmpty { keys = keys.filter { r in c.clip(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
-        if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(ids) }
+        // (Clips of the other compositions stay open for when one comes back to them.)
+        if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
     }
 
-    /// Shows a change an agent made: keeps it as an undo step with the agent's name, and lets the clips glow for a moment.
+    /// Takes over a whole new version that someone else made, as an undo step with their name.
     func received(from who: String, _ name: String, _ p: Project) {
-        guard let before = project, before.id == p.id, p != before else { return }
-        endGesture()
-        done.append(Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, trail: trail, playhead: player.time))
-        undone = []
-        let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let changed = p.comps.flatMap(\.clips).filter { old[$0.id] != $0 }.map(\.id)
+        guard let before = project, before.id == p.id, !p.same(as: before) else { return }
+        breakGesture()
+        record(step(name, who, before))
         take(p)
-        let now = Date()
-        for id in changed { glowing[id] = now }
+        glow(from: before, to: p)
+    }
+
+    /// Clips that someone else changed glow for a moment.
+    private func glow(from before: Project, to p: Project) {
+        let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now = Date()
+        for k in p.comps.flatMap(\.clips) where old[k.id] != k { glowing[k.id] = now }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in MainActor.assumeIsolated { self?.glowing = self?.glowing.filter { $0.value > now } ?? [:] } }
     }
 
     // MARK: Selecting
 
+    /// Clips are selected by themselves: an effect, a mask or a marker that was worked on isn't meant any more.
     func select(_ id: ID?, extending: Bool = false) {
-        transition = nil; marker = nil; keys = []
+        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
         guard let id else { if !extending { clearSelection() }; return }
         if extending {
             if selection.contains(id) { selection.remove(id); if lead == id { lead = selection.first } } else { selection.insert(id); lead = id }
         } else {
             selection = [id]; lead = id
         }
-        if effect != nil || mask != nil { prune() }
     }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
-        transition = nil; marker = nil; keys = []
+        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
         selection = ids
         lead = l ?? (lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
         prune()

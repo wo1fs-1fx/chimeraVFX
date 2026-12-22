@@ -25,11 +25,8 @@ extension AppModel {
 
     /// Another program saved this project while it is open here: its version shows, and Undo brings back the one from here.
     func takeOver(_ p: Project) {
-        guard let mine = project, mine.id == p.id else { return }
-        var theirs = p
-        theirs.modified = mine.modified
-        guard theirs != mine else { return }
-        received(from: "another program", "Changes From Outside", theirs)
+        guard let mine = project, mine.id == p.id, !p.same(as: mine) else { return }
+        received(from: "another program", "Changes From Outside", p)
         say("Another program changed “\(p.name)”. This is the new version.", [.init(title: "Keep Mine") { [weak self] in self?.undo() }])
     }
 
