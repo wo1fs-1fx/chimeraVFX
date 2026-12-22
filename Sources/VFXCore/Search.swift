@@ -16,6 +16,7 @@ public struct SearchWords: Sendable {
     }
 
     public var isEmpty: Bool { parts.isEmpty }
+    public var count: Int { parts.count }
     public var list: [String] { parts.map(\.word) }
 
     private static let filler: Set<String> = [

@@ -92,6 +92,7 @@ STOP = r"""(?ix)(?:\s*(?:[,;|\n]|[.!?](?=\s|$)|$)
  |for\s+(?:the\s+)?(?:first|last|\d|a\s+few|a\s+couple|two|three|four|five|six|ten|tiktok|instagram|youtube|my)\b
  |and\s+(?:make|add|put|then|have|animate|export|zoom|use|give|turn|set|slow|play|cut|apply|keep|crop|show|let|with|fade|pan|write|a|the|it)\b
  |as\s+(?:a|an|the)\b|(?:while|then|please|during|instead|that|which)\b|set\s+to\b|to\s+(?:the\s+)?(?:beat|music|song|rhythm)\b
+ |to\s+(?:my|the|this|that|our)\s+(?:[\w'-]+\s+){0,4}?(?:clips?|videos?|photos?|pictures?|images?|footage)\b
  |(?:into|like|using|from|until|vertical|vertically|backwards?|reversed?|slowed|sped|faster|slower|looks?|should)\b))"""
 
 # Words that name nothing: a file called “video” is not meant by “make a video”.
@@ -272,6 +273,10 @@ def read_speed(req, wish):
         wish["change"] = wish.get("change", []) + ["slower"]
     if req.take(r"\b(?:play(?:ed|ing|s)?\s+)?(?:backwards?|in\s+reverse|reversed?|rewinding)\b"):
         wish["reverse"] = True
+    m = re.search(r"\b(?:rotate|turn)d?\b([^|,.;]{0,40}?)\b(?:by\s+)?(?:(90|180|270)\s*(?:°|deg\w*|clockwise|to\b|$)|(?:to\s+the\s+)?(left|right|clockwise|sideways)\b)(?:[^|,.;]{0,12}?\b(left|counter\S*|anti\S*))?", req.left, re.I)
+    if m:
+        wish["turn"] = (-1 if "left" in (m.group(3) or "").lower() or m.group(4) else 1) * int(m.group(2) or 90)
+        req.left = req.left[:m.start()] + " | " + m.group(1) + " | " + req.left[m.end():]
 
 
 def read_transition(req, wish):
@@ -323,6 +328,14 @@ def read_title(req, wish, alone):
         lead = re.search(SAYS + r"$", req.left[:a])
         req.cut(lead.start() if lead else a, b)
     lines = [t for _, _, t in lines]
+    m = None if lines else re.search(r"(?i)\b(?:lower\s+third|name\s?tag)\b(?:\s+(?:with|for|that\s+says|saying))?\s*:?\s+(?:the\s+name\s+)?(?=[A-Z])", req.left)
+    if m:
+        # “lower third: Ada Lovelace, Mathematician”
+        name, a = phrase(req.left[m.end():])
+        role = re.match(r"\s*(?:,|and|as)\s+(?:an?\s+|the\s+)?(?:(?:role|job|title)\s+)?(?=[A-Z])", req.left[m.end() + a:])
+        text, b = phrase(req.left[m.end() + a + role.end():]) if role else ("", 0)
+        lines, wish["design"] = [name] + ([text] if text else []), "lower third"
+        req.cut(m.start(), m.end() + a + (role.end() if role else 0) + b)
     loud = len(re.findall("[A-Z]", req.text)) > 0.6 * max(1, len(re.findall("[A-Za-z]", req.text)))
     if not lines:
         for pattern in (SAYS, INTRO):
@@ -385,7 +398,9 @@ def read_title_style(req, wish, has_title):
             size = re.search(r"(?i)\b(?:(big|large|huge|giant)|(small|tiny|little))\b", m.group(1))
             if own or size:
                 kinds += own
-                if size:
+                if size and size.group(1) and all(w.lower() in COLORS for w in own):
+                    wish["design"] = "big headline"
+                elif size:
                     wish["title_scale"] = 1.35 if size.group(1) else 0.7
                 req.cut(*m.span())
                 break
@@ -398,7 +413,7 @@ def read_title_style(req, wish, has_title):
     colors = [k.lower() for k in kinds if k.lower() in COLORS]
     if colors:
         wish["title_color"] = colors[0]
-    kinds = [k for k in kinds if k.lower() not in COLORS or k.lower() in ("gold", "silver")]
+    kinds = [k for k in kinds if k.lower() not in COLORS]
     if not kinds and req.option("title_style"):
         # (Not the words that say how the picture looks.)
         kinds = [w for w in req.option("title_style").split() if w.lower() not in PLAIN and w.lower() not in COLORS and re.search(r"\b%s\w*\s+(?:letters|text|title|font|writing)" % re.escape(w), req.text, re.I)]
@@ -1025,7 +1040,7 @@ def apply_wish(plan, wish, follow):
                 plan["title"][key] = wish["title_" + key]
         if "design" in wish:
             plan["title"]["design"] = wish["design"]
-    for key in ("shape", "size", "whole", "part", "each", "pace", "transition", "mute", "reverse", "ramp", "backdrop", "output"):
+    for key in ("shape", "size", "whole", "part", "each", "pace", "transition", "mute", "reverse", "ramp", "turn", "backdrop", "output"):
         if key in wish:
             plan[key] = wish[key]
     if follow and "reverse" in wish and re.search(r'"reverse": true', before):
@@ -1113,17 +1128,23 @@ class Maker:
     # ---- the pieces
 
     def put(self, parts, clip):
-        return [dict(o, clip=clip) for p in parts for o in p["ops"]]
+        ops = [dict(o, clip=clip) for p in parts for o in p["ops"]]
+        titled = self.plan["kind"] == "scene" and self.plan.get("title") and (self.plan["title"].get("where") or "bottom") != "center"
+        if any(o.get("stack") in ("Matinee", "Neon Noir") for o in ops) and (titled or self.width * 2 < self.height * 3):
+            # The bars of the cinema would hide the title, or leave little of a picture that isn't wide.
+            ops.append({"op": "remove_effect", "clip": clip, "effect": "cinemaBars"})
+        return ops
 
     def build(self, info):
         """The commands that build the video in its project; `info` is what is known about the files."""
         plan, kind = self.plan, self.plan["kind"]
-        self.width, self.height = info["width"], info["height"]
-        ops = {"scene": self.scene, "montage": self.montage, "title": self.backdrop, "project": self.project}[kind](info)
+        self.width, self.height = self.frame(info)
+        ops = [{"op": "update_project", "width": self.width, "height": self.height}] if (self.width, self.height) != (info["width"], info["height"]) else []
+        ops += {"scene": self.scene, "montage": self.montage, "title": self.backdrop, "project": self.project}[kind](info)
         # What a screen or a tape does to the picture it does to the title, too. Other looks leave the title clean: paint is on the picture
         # itself, colors are on all that lies under the title.
         screens = [p for p in plan["looks"] if p["screen"] or kind in ("title", "project")]
-        rest = [p for p in plan["looks"] if p not in screens]
+        rest = [p for p in plan["looks"] if p not in screens and p["kind"] != "turn"]
         colors = [p for p in rest if kind == "montage" or plan["overlays"] and p["category"] in ("color", "look", "grade")]
         ops += self.put([p for p in rest if p not in colors], "$main.clip")
         for p in plan["overlays"]:
@@ -1133,16 +1154,23 @@ class Maker:
             ops += self.music(info)
         return ops
 
+    def frame(self, info):
+        """The size of the frame. A picture comes back as large as it was, up to what screens show. One that is turned lies on its side."""
+        w, h = info["width"], info["height"]
+        if self.plan["kind"] == "scene" and not self.plan.get("shape"):
+            wide, high = info["media"][0]["width"], info["media"][0]["height"]
+            if self.is_picture and max(wide, high) > max(w, h):
+                k = min(1, 2560 / max(wide, high))
+                w, h = max(64, round(wide * k / 2) * 2), max(64, round(high * k / 2) * 2)
+            if (self.plan.get("turn") or 0) % 180:
+                w, h = h, w
+        return w, h
+
     def over(self, parts, name):
         """Looks on everything that is there so far."""
         if not parts:
             return []
-        ops = [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": name}] + self.put(parts, "$%s.clip" % name)
-        titled = self.plan["kind"] == "scene" and self.plan.get("title") and (self.plan["title"].get("where") or "bottom") != "center"
-        if any(o.get("stack") in ("Matinee", "Neon Noir") for o in ops) and (titled or self.width * 2 < self.height * 3):
-            # The bars of the cinema would hide the title, or leave little of a picture that isn't wide.
-            ops.append({"op": "remove_effect", "clip": "$%s.clip" % name, "effect": "cinemaBars"})
-        return ops
+        return [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": name}] + self.put(parts, "$%s.clip" % name)
 
     def scene(self, info):
         """One picture or clip."""
@@ -1169,7 +1197,7 @@ class Maker:
                 if not plan.get("seconds"):
                     self.notes.append("It is the first %d seconds; name a part, like “from 3:00 to 5:00”, for another." % LONGEST)
                 elif not plan.get("part"):
-                    self.notes.append("It is the beginning of the clip; for another part say “from 0:20 to 0:%02d”." % min(59, 20 + most))
+                    self.notes.append("It is the beginning of the clip; for another part say, for example, “from %d:%02d on”." % divmod(whole / 2, 60))
                 b, length = a + most * speed, most
             elif plan.get("seconds") and plan.get("seconds") > length + 0.5:
                 self.notes.append("The clip has no more than %s seconds." % short(length))
@@ -1185,13 +1213,22 @@ class Maker:
                 ops.append({"op": "reverse", "clip": "$main.clip", "on": True})
             if plan.get("ramp"):
                 ops.append({"op": "speed_ramp", "clip": "$main.clip", "style": "hero"})
-        own, frame = m["width"] / max(1, m["height"]), self.width / self.height
+        wide, high, turn = m["width"], max(1, m["height"]), plan.get("turn")
+        if turn:
+            ops.append({"op": "set", "clip": "$main.clip", "set": {"rotation": turn}})
+        if turn and turn % 180:
+            # chimeravfx sizes it for the frame as it was before it was turned.
+            choose = min if plan.get("whole") else max
+            now = choose(self.width / wide, self.height / high)
+            ops[-1]["set"]["scale"] = round(100 * choose(self.width / high / now, self.height / wide / now), 2)
+            wide, high = high, wide
+        own, frame = wide / high, self.width / self.height
         if abs(own / frame - 1) > 0.03:
-            if plan.get("whole"):
+            if plan.get("whole") and not turn:
                 ops.append({"op": "fit_media", "clip": "$main.clip", "style": "blur"})
             elif abs(own / frame - 1) > 0.25:
                 self.notes.append("It is cropped to fill the frame; say “the whole picture” to see all of it.")
-        return ops + self.put(moves, "$main.clip")
+        return ops + self.put([p for p in plan["looks"] if p["kind"] == "turn"] + moves, "$main.clip")
 
     def montage(self, info):
         plan = self.plan
@@ -1310,7 +1347,7 @@ class Maker:
             if self.length > 8:
                 self.notes.append("A GIF gets large fast, so it has the first 8 seconds.")
             k = wide / max(self.width, self.height)
-            ops.append({"op": "export_video", "file": path, "format": "gif", "size": "%dx%d" % (round(self.width * k), round(self.height * k)), "fps": 15, "to": long, "quality": "good"})
+            ops.append({"op": "export_video", "file": path, "format": "gif", "size": "%dx%d" % (round(self.width * k), round(self.height * k)), "fps": 15 if long <= 4 else 12, "to": long, "quality": "good"})
             self.files.append(path)
         elif plan.get("output") != "picture":
             path = self.file("mp4")
@@ -1494,11 +1531,12 @@ def summary_of(plan, maker, wish):
         if plan["output"] != "picture":
             text += " as %s%s" % (a, "GIF" if plan["output"] == "gif" else "video")
         text += {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2)) + (", backwards" if plan.get("reverse") else "")
-    how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]]
+    how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]] + (["turned by %d°" % abs(plan["turn"])] if plan.get("turn") else [])
     if title:
         how.insert(0 if kind == "title" else len(how), "“%s” in %s%s" % (" / ".join(title["lines"]), maker.design(), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
     if kind == "title" and plan.get("backdrop"):
-        how.append(("“%s” behind it" if title else "“%s”") % plan["backdrop"].get("name", plan["backdrop"].get("color")))
+        b = plan["backdrop"]
+        how.append("on " + b["color"] if b.get("color") else ("“%s” behind it" if title else "“%s”") % b["name"])
     if plan.get("music") and kind != "montage":
         how.append("“%s” under it" % plan["music"]["name"])
     if plan.get("mute"):
@@ -1567,17 +1605,9 @@ def work_on(request, attachment, out, cache, work):
     note("plan " + json.dumps(plan, ensure_ascii=False)[:4000])
     maker = Maker(tool, plan, out, library)
     info = open_project(tool, maker, plan) if plan["kind"] == "project" else media_info(tool, maker, plan)
-    ops = maker.build(info)
+    ops = maker.build(info) + maker.exports()
     plan["length"] = maker.length
-    if plan["output"] == "picture" and plan["kind"] == "scene":
-        # A picture comes back as large as it was, up to what screens show.
-        m = info["media"][0]
-        if not plan.get("shape") and max(m["width"], m["height"]) > max(maker.width, maker.height):
-            k = min(1, 2560 / max(m["width"], m["height"]))
-            ops.insert(0, {"op": "update_project", "width": round(m["width"] * k / 2) * 2, "height": round(m["height"] * k / 2) * 2})
-    for o in ops:
-        o.setdefault("project", info["project"])
-    answer = tool.run(ops + [dict(o, project=info["project"]) for o in maker.exports()], 0.12, 0.97, "Building the video" if plan["output"] != "picture" else "Making the picture")
+    answer = tool.run([dict(o, project=info["project"]) for o in ops], 0.12, 0.97, "Building the video" if plan["output"] != "picture" else "Making the picture")
     files = finish(maker, answer, out)
     summary = summary_of(plan, maker, wish)
     history.add(plan, [hashlib.sha256(open(f, "rb").read()).hexdigest() for f in files], base["id"] if base else None)

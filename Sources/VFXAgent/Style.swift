@@ -5,7 +5,7 @@ import VFXRender
 /// A style in plain words, turned into what the library has for it: "old camcorder, slow push in, a bit warmer, snow". So nobody has to
 /// know the library's names to give a picture a look, small models above all.
 enum Style {
-    enum Kind: String { case effect, stack, look, grade, motion, overlay }
+    enum Kind: String { case effect, stack, look, grade, motion, overlay, turn }
 
     /// One thing that was asked for, and the commands that do it.
     struct Part {
@@ -114,12 +114,14 @@ enum Style {
         overlay fog: fog, foggy, mist, misty, smoke, smoky
         overlay dust: dust, dust particles, floating dust, dusty
         overlay bokehLights: bokeh lights
-        overlay lightning: lightning
+        overlay lightning: lightning, thunder
         overlay fireworks: fireworks, new year, new years eve
         overlay laserBeams: lasers, laser beams, laser show
         overlay speedLines: speed lines, anime lines
         overlay discoLights: disco, disco ball, disco lights
         overlay codeRain: matrix, digital rain, code rain
+        turn upside down: upside down, turned around, flip vertically
+        turn mirrored: mirrored, mirror it, mirror this, flip, flipped, flip horizontally, mirror image
         grade exposure 30: brighter, lighter, bright, more light
         grade exposure -30: darker, dark, dimmer, less bright, less light
         grade temperature 35: warmer
@@ -200,6 +202,7 @@ enum Style {
         case .stack: return PresetRegistry.shared.stack(w[1]).map(stack)
         case .look: return Words.look(w[1]).map(look)
         case .motion: return PresetRegistry.shared.motion(w[1]).map(motion)
+        case .turn: return Part(words: "", kind: .turn, name: w[1], ops: [["op": "set", "set": w[1] == "mirrored" ? ["flip": true] : ["rotation": 180]]])
         case .grade:
             let v = w[1].split(separator: " ").map(String.init)
             guard v.count == 2, let n = Double(v[1]) else { return nil }
@@ -236,7 +239,8 @@ enum Style {
         if let h = EffectRegistry.shared.ranked(words, kinds: [.filter]).first { hits.append((effect(h.def), h.score)) }
         if let h = SearchText.ranked(r.stacks.map { ($0, SearchText($0)) }, q).first { hits.append((stack(h.item), h.fit.score)) }
         if let h = SearchText.ranked(LookStore.shared.all.map { ($0, SearchText($0.name, id: $0.id, groups: [$0.category])) }, q).first { hits.append((look(h.item), h.fit.score)) }
-        if let h = SearchText.ranked(r.motions.filter { [.camera, .loop].contains($0.group) }.map { ($0, SearchText($0)) }, q).first { hits.append((motion(h.item), h.fit.score)) }
+        // (“Upside down” is no pan down: a movement has to have all of the words.)
+        if let h = SearchText.ranked(r.motions.filter { [.camera, .loop].contains($0.group) }.map { ($0, SearchText($0)) }, q).first, h.fit.found == q.count { hits.append((motion(h.item), h.fit.score)) }
         // At least one of the words is a name or a tag; a word somewhere in a description is not enough.
         return hits.filter { $0.score >= 8 }.max { $0.score < $1.score }?.part
     }
@@ -257,7 +261,8 @@ enum Style {
                     // “a soft glow” is a glow: a word for how much is no style of its own in front of one.
                     n > 1 ? named(w[i..<i + n].joined()) != nil : !((few.contains(w[i]) || many.contains(w[i])) && i + 1 < w.count && named(w[i + 1]) != nil) && named(w[i]) != nil
                 }
-                guard let n, var p = named(w[i..<i + n].joined()) else { rest.append(w[i]); i += 1; continue }
+                // “A cool edit” isn't about colors.
+                guard let n, n > 1 || w[i] != "cool", var p = named(w[i..<i + n].joined()) else { rest.append(w[i]); i += 1; continue }
                 let lead = Array(w[from..<i].suffix(5)), next = i + n < w.count ? w[i + n] : ""
                 // “It looks old” is a style, an old camcorder is a camcorder.
                 if n == 1, w[i] == "old" && !next.isEmpty && !after.contains(next) || found && lead.isEmpty && kinds.contains(w[i]) { i += 1; from = i; continue }
@@ -313,7 +318,7 @@ enum Style {
         let text = try call.text("style") ?? "", (parts, without, unknown) = read(text, exact: try call.flag("exact") ?? false), replace = try call.flag("replace") ?? false
         if !unknown.isEmpty { call.warn("Nothing in the library fits \(Read.list(unknown.map { "“\($0)”" }, "or")). list_effects without a query shows all names.") }
         let data: [String: JSON] = ["parts": .array(parts.map(\.json)), "without": .array(without.map(\.json)), "unknown": .list(unknown)]
-        func what(_ p: Part) -> String { "\(p.words) → \(p.kind == .grade ? p.name : "the \(p.kind == .stack ? "effects" : (p.kind == .motion ? "movement" : p.kind.rawValue)) \(p.name)")" }
+        func what(_ p: Part) -> String { "\(p.words) → \([.grade, .turn].contains(p.kind) ? p.name : "the \(p.kind == .stack ? "effects" : (p.kind == .motion ? "movement" : p.kind.rawValue)) \(p.name)")" }
         guard call.has("clip") else {
             guard !parts.isEmpty else { return CommandResult("Nothing in “\(text)” is a style the library knows.", data: .object(data)) }
             return CommandResult("This fits: \(parts.map(what).joined(separator: "; ")). With “clip” it is put on.", data: .object(data))
