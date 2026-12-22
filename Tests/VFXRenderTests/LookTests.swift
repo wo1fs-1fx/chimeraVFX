@@ -118,6 +118,11 @@ struct Pixels {
         ("starFilter", [:]), ("starFilter", ["points": "6", "length": 0.4, "intensity": 1.5]), ("starFilter", ["points": "8", "angle": 0]),
         ("shutterStreak", ["intensity": 1.5]), ("shutterStreak", ["intensity": 1, "angle": 35, "length": 0.8]),
         ("grain", ["amount": 1]), ("grain", ["amount": 0.8, "size": 6, "color": 0, "response": "flat"]), ("grain", ["amount": 0.6, "size": 3, "color": 1, "response": "shadows"]), ("grain", ["amount": 0.6, "size": 0.5, "response": "highlights"]),
+        ("edgeSoftness", ["amount": 0.03]), ("edgeSoftness", ["amount": 0.01, "size": 0.2, "roundness": 1]),
+        ("swingTilt", ["blur": 0.03, "angle": 20]), ("swingTilt", ["blur": 0.004, "focus": 0, "center": ["x": 0.5, "y": 0.7]]),
+        ("clarity", ["amount": 0.8]), ("clarity", ["amount": -0.8, "radius": 0.05]), ("clarity", ["amount": 0.5, "radius": 0.004, "midtones": 0]),
+        ("skinSmooth", ["amount": 1]), ("skinSmooth", ["amount": 0.7, "detail": 0.012, "range": 1.6]),
+        ("sharpen", ["amount": 1]), ("sharpen", ["amount": 2, "radius": 3, "threshold": 0]),
     ]
 
     @Test func toolsMatch() throws {

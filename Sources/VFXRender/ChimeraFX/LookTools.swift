@@ -12,6 +12,7 @@ enum LookTools {
         "vignette": vignette, "spotExposure": spot, "gradient": gradient, "lightLeak": leak, "letterbox": bars,
         "chromaticAberration": fringe, "lensDistortion": bend,
         "halation": halation, "glow": glow, "diffusion": diffusion, "starFilter": stars, "shutterStreak": streaks, "grain": grain,
+        "edgeSoftness": edges, "swingTilt": tilt, "clarity": clarity, "skinSmooth": skin, "sharpen": sharpen,
     ]
 
     private static func floats(_ v: Double...) -> [Float] { v.map(Float.init) }
@@ -115,7 +116,7 @@ enum LookTools {
 
     /// Half of a bell curve sampled at whole pixels, its middle first. All of it adds up to 1.
     static func bell(_ sigma: Double, reach: Int) -> [Double] {
-        let k = (0...max(1, reach)).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }
+        let k: [Double] = (0...max(1, reach)).map { i in exp(-Double(i * i) / (2 * sigma * sigma)) }
         let sum = k[0] + 2 * k.dropFirst().reduce(0, +)
         return k.map { $0 / sum }
     }
@@ -131,16 +132,16 @@ enum LookTools {
     }
 
     /// Blurs both ways with half a kernel.
-    static func blur(_ l: LookPainter, _ t: Tex, _ half: [Double]) -> Tex {
+    static func blur(_ l: LookPainter, _ t: Tex, _ half: [Double], mirrored: Bool = false) -> Tex {
         // Neighbors are read two at a time, from the point between them.
         var w = [SIMD2<Float>(0, Float(half[0]))]
         for i in stride(from: 1, to: half.count, by: 2) {
             let a = half[i], b = i + 1 < half.count ? half[i + 1] : 0
             if a + b > 1e-9 { w.append(SIMD2(Float(Double(i) + b / (a + b)), Float(a + b))) }
         }
-        let format = t.mtl.pixelFormat
-        let across = l.pass("look_blur", [t], [1, 0, Float(w.count)], weights: w, format)
-        return l.pass("look_blur", [across], [0, 1, Float(w.count)], weights: w, format)
+        let format = t.mtl.pixelFormat, edge: Float = mirrored ? 1 : 0
+        let across = l.pass("look_blur", [t], [1, 0, Float(w.count), edge], weights: w, format)
+        return l.pass("look_blur", [across], [0, 1, Float(w.count), edge], weights: w, format)
     }
 
     /// A blur of any width. Wide ones are made on a smaller copy, and stay that small.
@@ -271,7 +272,7 @@ enum LookTools {
             var rows = along(false)
             if soft * unit > 0.35 {
                 let k = bell(soft * unit, reach: Int((2.5 * soft * unit).rounded(.up)))
-                rows = l.pass("look_blur", [rows], [0, 1, Float(k.count)], weights: k.enumerated().map { SIMD2(Float($0.offset), Float($0.element)) })
+                rows = l.pass("look_blur", [rows], [0, 1, Float(k.count), 0], weights: k.enumerated().map { SIMD2(Float($0.offset), Float($0.element)) })
             }
             let columns = arm.crossed ? along(true) : rows
             sum = l.pass("look_return", [rows, columns, sum ?? light], turn + [arm.crossed ? 1 : 0, sum == nil ? 0 : 1], width: light.width, height: light.height)
@@ -359,5 +360,123 @@ enum LookTools {
         let grains = layer(size / 2, [fine, fine, fine])
         let tones = ["film", "flat", "shadows", "highlights"].firstIndex(of: p.word("response")) ?? 0
         return l.pass("look_grain", [t, clumps.0, grains.0], floats(p["amount"] * 0.12, color, Double(tones), 0) + clumps.1 + grains.1)
+    }
+
+    // MARK: Lens softness
+
+    /// A bell curve as narrow as asked for even below a pixel, where sampling it would make it wider.
+    private static func narrow(_ sigma: Double) -> [Double] {
+        if sigma >= 0.8 { return bell(sigma, reach: Int((3 * sigma).rounded(.up))) }
+        var low = 0.05, high = 1.2
+        for _ in 0..<40 {
+            let middle = (low + high) / 2
+            let spread = bell(middle, reach: 3).enumerated().reduce(0.0) { $0 + 2 * Double($1.offset * $1.offset) * $1.element }
+            if spread < sigma * sigma { low = middle } else { high = middle }
+        }
+        return bell((low + high) / 2, reach: 3)
+    }
+
+    /// A blur that is `amount` (of the unit) at most and differs from place to place, mixed from a few ready-made ones.
+    private static func softened(_ l: LookPainter, _ t: Tex, _ amount: Double, _ place: [Float]) -> Tex {
+        let widest = amount * l.unit, full = widest / l.pic.scale
+        guard full >= 0.3 else { return t }
+        var sigmas = [widest], next = full / 2
+        while sigmas.count < 6, next >= 3 { sigmas.insert(sigmas[0] / 2, at: 0); next /= 2 }
+        var sizes = [l.pass("look_premul", [t])], soft: [Tex] = [], each: [Float] = []
+        for (i, sigma) in sigmas.enumerated() {
+            func level(_ least: Double) -> Int {
+                var j = 0
+                while sigma / Double(1 << (j + 1)) >= least, t.width >> (j + 1) >= 4, t.height >> (j + 1) >= 4 { j += 1 }
+                return j
+            }
+            var j = level(1.25)
+            if i == sigmas.count - 1, j > 0 { j = max(1, level(2)) }
+            while sizes.count <= j { let u = sizes[sizes.count - 1]; sizes.append(l.pass("look_down", [u], width: (u.width + 1) / 2, height: (u.height + 1) / 2)) }
+            // Making it smaller, and reading it back smoothly, has blurred it a little already.
+            let s = sigma / Double(1 << j), already = 0.25 * (1 - pow(4, -Double(j))) + (j > 0 ? 1.0 / 6 : 0)
+            let rest = max(0, s * s - already).squareRoot()
+            soft.append(rest > 0.05 ? blur(l, sizes[j], narrow(rest), mirrored: true) : sizes[j])
+            each += [Float(1 << j), Float(sigma / widest)]
+        }
+        while soft.count < 6 { soft.append(soft[0]) }
+        return l.pass("look_lens", [t] + soft, [Float(sigmas.count)] + place + each)
+    }
+
+    @Sendable private static func edges(_ l: LookPainter, _ t: Tex, _ p: LookNumbers, _ seed: UInt32) -> Tex {
+        let c = p.point("center")
+        return softened(l, t, p["amount"], floats(0, c.x, c.y, p["size"], p["softness"], p["roundness"], 0))
+    }
+
+    @Sendable private static func tilt(_ l: LookPainter, _ t: Tex, _ p: LookNumbers, _ seed: UInt32) -> Tex {
+        let c = p.point("center"), a = p["angle"] * .pi / 180, sharp = max(0, p["focus"])
+        return softened(l, t, p["blur"], floats(1, c.x, c.y, sin(a), cos(a), sharp, sharp + max(1e-4, p["falloff"])))
+    }
+
+    // MARK: Detail
+
+    /// Half of a bell curve averaged over each pixel.
+    private static func averaged(_ sigma: Double) -> [Double] {
+        let s = max(1e-3, sigma), k = 1 / (2.0.squareRoot() * s)
+        let reach = max(1, Int((3 * s + 0.5).rounded(.up)))
+        let half: [Double] = (0...reach).map { i in
+            let from = erf((Double(i) - 0.5) * k), to = erf((Double(i) + 0.5) * k)
+            return (to - from) / 2
+        }
+        let sum = half[0] + 2 * half.dropFirst().reduce(0, +)
+        return half.map { $0 / sum }
+    }
+
+    /// The edge-aware blur behind clarity and skin smoothing: a line for each block of pixels, and the size of the blocks.
+    private static func lines(_ l: LookPainter, _ t: Tex, _ tones: Tex, sigma: Double, edge: Double, extra: ((Int) -> Tex)?) -> (Tex, Int) {
+        var s = 1
+        while sigma >= 2.5 * Double(s), t.width >= 16 * s, t.height >= 16 * s { s *= 2 }
+        if s == 1, t.width * t.height > 1 << 22 { s = 2 }
+        let k = averaged(sigma / Double(s)), w = k.enumerated().map { SIMD2<Float>(Float($0.offset), Float($0.element)) }
+        func blurred(_ u: Tex) -> Tex {
+            let across = l.pass("look_exact", [u], [1, 0, Float(k.count)], weights: w, .rgba32Float)
+            return l.pass("look_exact", [across], [0, 1, Float(k.count)], weights: w, .rgba32Float)
+        }
+        let blocks = blurred(l.pass("look_blocks", [tones, t], [Float(s)], width: (t.width + s - 1) / s, height: (t.height + s - 1) / s, .rgba32Float))
+        let more = extra?(s)
+        return (blurred(l.pass("look_lines", [blocks, more ?? blocks], [Float(edge), more == nil ? 0 : 1], .rgba32Float)), s)
+    }
+
+    @Sendable private static func clarity(_ l: LookPainter, _ t: Tex, _ p: LookNumbers, _ seed: UInt32) -> Tex {
+        let amount = p["amount"]
+        guard amount != 0 else { return t }
+        // On a small preview the picture is smooth already.
+        let near = 0.25 * pow(min(1, l.pic.scale), 2)
+        let tones = l.pass("look_tone", [t], floats(near), .r32Float)
+        let (q, s) = lines(l, t, tones, sigma: p["radius"] * l.unit, edge: amount > 0 ? 0.25 : 0.06, extra: nil)
+        return l.pass("look_clarity", [t, tones, q], floats(Double(s), amount * (amount > 0 ? 2 : 1), amount > 0 ? 0 : -amount / 2, p["midtones"]))
+    }
+
+    @Sendable private static func skin(_ l: LookPainter, _ t: Tex, _ p: LookNumbers, _ seed: UInt32) -> Tex {
+        guard p["amount"] > 0 else { return t }
+        let tones = l.pass("look_tone", [t], [0], .r32Float)
+        let (q, s) = lines(l, t, tones, sigma: p["detail"] * l.unit, edge: 0.06) { s in
+            l.pass("look_skin", [t], floats(Double(s), p["range"]), width: (t.width + s - 1) / s, height: (t.height + s - 1) / s, .r16Float)
+        }
+        return l.pass("look_smooth", [t, q], floats(Double(s), p["amount"]))
+    }
+
+    @Sendable private static func sharpen(_ l: LookPainter, _ t: Tex, _ p: LookNumbers, _ seed: UInt32) -> Tex {
+        guard p["amount"] > 0 else { return t }
+        // The radius is in pixels of the full-size picture. A smaller preview is made to look as sharp as that will.
+        let scale = l.pic.scale, radius = p["radius"]
+        var sigma = radius * scale, gain = 1.0, detail = 1.0
+        if scale < 0.999 {
+            sigma = max(sigma, 0.3)
+            func passes(_ k: [Double], _ frequency: Double) -> Double {
+                var kept = k[0]
+                for i in 1..<k.count { kept += 2 * k[i] * cos(Double(i) * frequency) }
+                return 1 - kept
+            }
+            let here = averaged(sigma), there = averaged(radius)
+            gain = passes(there, 0.75 * .pi * scale) / passes(here, 0.75 * .pi)
+            detail = (1 - there[0]) / (1 - here[0])
+        }
+        let root = l.pass("look_root", [t], [], .rg16Float)
+        return l.pass("look_sharpen", [t, blur(l, root, averaged(sigma))], floats(p["amount"] * gain / detail, detail, p["threshold"]))
     }
 }

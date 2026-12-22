@@ -4,11 +4,13 @@ extension LookShaders {
     // ---- blurs
 
     // One direction of a blur. w holds (distance, weight); each distance is read on both sides, between two pixels where that saves a read.
-    // p: direction x, y, how many.
+    // p: direction x, y, how many, and whether the picture is mirrored at its edges instead of stretched.
     fragment float4 look_blur(VOut in [[stage_in]], constant float *p [[buffer(1)]], constant float2 *w [[buffer(2)]], texture2d<float> t [[texture(0)]]) {
+      constexpr sampler mirror(filter::linear, address::mirrored_repeat);
       float2 px = 1.0 / float2(t.get_width(), t.get_height()), uv = in.position.xy * px, along = float2(p[0], p[1]) * px;
-      float4 s = t.sample(smpClamp, uv) * w[0].y;
-      for (int i = 1; i < int(p[2]); i++) s += (t.sample(smpClamp, uv + along * w[i].x) + t.sample(smpClamp, uv - along * w[i].x)) * w[i].y;
+      float4 s = t.read(uint2(in.position.xy)) * w[0].y;
+      if (p[3] > 0.5) for (int i = 1; i < int(p[2]); i++) s += (t.sample(mirror, uv + along * w[i].x) + t.sample(mirror, uv - along * w[i].x)) * w[i].y;
+      else for (int i = 1; i < int(p[2]); i++) s += (t.sample(smpClamp, uv + along * w[i].x) + t.sample(smpClamp, uv - along * w[i].x)) * w[i].y;
       return s;
     }
 
