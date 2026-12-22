@@ -199,9 +199,11 @@ final class ViewerView: NSView, KeyTaker {
         let start = CACurrentMediaTime()
         var ink = StageInk(k: Double(window?.backingScaleFactor ?? 2), size: bounds.size)
         aids(&ink)
-        if showsHandles {
+        // (What is dragged in from outside has the picture to itself.)
+        if showsHandles, drop == nil {
             let s = scene
-            if let id = over, drag == nil, !model.selection.contains(id), let k = s.comp.clip(id), let c = Rig(k, s.e, time: s.time)?.corners?.map(map.view) {
+            if let id = over, drag == nil, !model.selection.contains(id), let k = s.comp.clip(id), let r = Rig(k, s.e, time: s.time), !covers(r, s), let c = r.corners?.map(map.view) {
+                // (An outline around all of the picture says nothing.)
                 ink.path(c, closed: true, StageInk.accent, width: 1, rim: 0.4, ends: .square)
             }
             for h in active(s).reversed() { h.draw(&ink, s) }
