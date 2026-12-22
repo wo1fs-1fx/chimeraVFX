@@ -242,6 +242,16 @@ struct Track: Sendable {
         return t
     }
 
+    /// From keyframe to keyframe: how far this goes, and how far `other` does.
+    func steps(_ other: Prop) -> [(want: Double, has: Double)] {
+        var out: [(want: Double, has: Double)] = []
+        for i in keys.keys.indices.dropLast() where i + 1 < other.keys.count {
+            guard let a = keys.keys[i].v.components, let b = keys.keys[i + 1].v.components, let x = other.keys[i].v.components, let y = other.keys[i + 1].v.components, a.count == x.count else { continue }
+            for d in a.indices { out.append((b[d] - a[d], y[d] - x[d])) }
+        }
+        return out
+    }
+
     /// Puts it at its place in the clip. Keyframes go to whole frames as long as each has one of its own.
     func placed(at start: Double, length: Double, _ rate: FrameRate) -> Track {
         var t = self
@@ -303,13 +313,27 @@ struct Layer: Sendable {
     let move: Move
     var start: Double
     var length: Double
+    /// How strong it was made, and how far its values are from what that gives (0: nobody changed them).
+    var amount = 1.0, off = 0.0
+    /// Which of the movement's tracks the clip has.
+    var parts: [Int] = []
+    /// Its keyframes, once it was taken off a clip.
     var tracks: [Track] = []
     var end: Double { start + length }
+
+    /// Finds out how strong it was made and how true its values still are, from the steps between keyframes.
+    mutating func measure(_ steps: [(want: Double, has: Double)]) {
+        var square = 0.0, both = 0.0, way = 1e-9, gap = 0.0
+        for s in steps { square += s.want * s.want; both += s.want * s.has; way += abs(s.want) }
+        amount = square > 0 ? both / square : 1
+        for s in steps { gap += abs(s.want * amount - s.has) }
+        off = gap / way
+    }
 
     /// Movements of a group whose keyframes on the clip still are as a preset made them. Values may have been changed since;
     /// times and curves may not.
     static func find(_ group: Move.Group, in clip: Clip, _ ctx: MotionPreset.Context) -> [Layer] {
-        var found: [(layer: Layer, score: Int, off: Double)] = []
+        var found: [(layer: Layer, score: Int)] = []
         for m in Motion.moves where m.group == group && m.kinds.contains(clip.kind) && m.code == nil {
             guard let lead = m.tracks(Stage(clip, ctx, duration: m.duration, restsAt: 0)).first, let p = Motion.prop(lead.target, clip), p.keys.count > 1 else { continue }
             let last = p.keys.count - 1
@@ -320,65 +344,67 @@ struct Layer: Sendable {
             case .camera: spans = [(0, last)]
             default: spans = (0..<last).flatMap { a in (a + 1...min(last, a + 110)).map { (a, $0) } }
             }
-            for (a, b) in spans {
-                let start = p.keys[a].t, length = p.keys[b].t - start
-                if let (score, off) = m.fits(clip, ctx, from: a, count: b - a + 1, start: start, length: length) { found.append((Layer(move: m, start: start, length: length), score, off)) }
-            }
+            for (a, b) in spans { if let f = m.fits(clip, ctx, from: a, count: b - a + 1) { found.append(f) } }
         }
-        // One movement can look like a part of another: the one that explains most is the right one.
+        // One movement can look like a part of another: the one that explains most is the right one, then the one with the values it would make.
         var out: [Layer] = []
-        for f in found.sorted(by: { ($0.score, -$0.off) > ($1.score, -$1.off) }) where !out.contains(where: { f.layer.start < $0.end - 1e-6 && f.layer.end > $0.start + 1e-6 }) { out.append(f.layer) }
+        for f in found.sorted(by: { ($0.score, -$0.layer.off) > ($1.score, -$1.layer.off) }) where !out.contains(where: { f.layer.start < $0.end - 1e-6 && f.layer.end > $0.start + 1e-6 }) { out.append(f.layer) }
         return out.sorted { $0.start < $1.start }
     }
 }
 
 private extension Move {
-    /// How many keyframes of the clip this movement explains at a place, and how far they are from what it would make; nil when it can't have made them.
-    func fits(_ clip: Clip, _ ctx: MotionPreset.Context, from first: Int, count: Int, start: Double, length: Double) -> (score: Int, off: Double)? {
-        guard length > 1e-6 else { return nil }
-        let stage = Stage(clip, ctx, duration: length, restsAt: group == .enter ? start + length : start), slack = ctx.comp.frame * 0.52
-        let list = tracks(stage)
-        guard list.first?.keys.keys.count == count else { return nil }
-        var score = 0, off = 0.0
-        for (n, t) in list.enumerated() {
-            guard let p = Motion.prop(t.target, clip), !p.keys.isEmpty else { if n == 0 { return nil }; continue }
-            let want = t.keys.keys, begin = start + (want.first?.t ?? 0) * length
-            guard let i = n == 0 ? first : p.keys.firstIndex(where: { abs($0.t - begin) <= slack }), i + want.count <= p.keys.count else { return nil }
-            let have = Array(p.keys[i..<(i + want.count)])
-            if zip(have, want).contains(where: { abs($0.t - start - $1.t * length) > slack }) { return nil }
-            for j in want.indices.dropLast() where !Move.alike(have[j], have[j + 1], want[j], want[j + 1]) { return nil }
-            guard let d = distance(p, i, t) else { return nil }
+    /// This movement where the keyframes of its main track lie, if it can have made them, and how many keyframes it explains.
+    func fits(_ clip: Clip, _ ctx: MotionPreset.Context, from first: Int, count: Int) -> (layer: Layer, score: Int)? {
+        guard let main = tracks(Stage(clip, ctx, duration: duration, restsAt: 0)).first, let p = Motion.prop(main.target, clip) else { return nil }
+        var out = Layer(move: self, start: p.keys[first].t, length: p.keys[first + count - 1].t - p.keys[first].t)
+        guard out.length > 1e-6 else { return nil }
+        let stage = Stage(clip, ctx, duration: out.length, restsAt: group == .enter ? out.end : out.start), slack = ctx.comp.frame * 0.52
+        var score = 0, found: [(want: Double, has: Double)] = []
+        for (n, t) in tracks(stage).enumerated() {
+            let want = t.keys.keys, begin = out.start + (want.first?.t ?? 0) * out.length
+            guard let p = Motion.prop(t.target, clip), let i = n == 0 ? first : p.keys.firstIndex(where: { abs($0.t - begin) <= slack }), i + want.count <= p.keys.count, n > 0 || want.count == count,
+                  let steps = same(Array(p.keys[i..<(i + want.count)]), t, out, slack) else {
+                // The main one has to be there; others may have been taken away or changed.
+                if n == 0 { return nil }
+                continue
+            }
             score += want.count
-            off += d
+            out.parts.append(n)
+            if !t.fixed { found += steps }
         }
+        out.measure(found)
         if let s = letters?(stage) {
-            // They all sweep over the text the same way; what tells them apart is what the letters do.
+            // These all sweep over the text the same way; what tells them apart is what the letters do.
             let t = group == .enter ? -1e6 : 1e6
-            off += Double(s.filter { clip.prop($0.key).keyed(at: t, path: false) != $0.value }.count)
+            out.off += Double(s.filter { clip.prop($0.key).keyed(at: t, path: false) != $0.value }.count)
         }
-        return (score, off)
+        return (out, score)
+    }
+
+    /// The steps a track wants and the ones these keyframes make, or nil when they were not made by it: other times, other curves, the other way around.
+    func same(_ have: [Keyframe], _ t: Track, _ at: Layer, _ slack: Double) -> [(want: Double, has: Double)]? {
+        let want = t.keys.keys
+        if zip(have, want).contains(where: { abs($0.t - at.start - $1.t * at.length) > slack }) { return nil }
+        guard let rest = (group == .enter ? have.last : have.first)?.v.components else { return [] }
+        var steps: [(want: Double, has: Double)] = [], most = 0.0, main = 0.0
+        for j in want.indices.dropLast() {
+            guard let a = want[j].v.components, let b = want[j + 1].v.components, let x = have[j].v.components, let y = have[j + 1].v.components, a.count == x.count else { return nil }
+            // While nothing moves, the curve is that of what lies below.
+            if a != b, !Move.alike(have[j], have[j + 1], want[j], want[j + 1]) { return nil }
+            for d in a.indices {
+                // Factors are measured against the size it rests at.
+                let step = b[d] - a[d], should = step * (t.times ? rest[d] : 1), does = y[d] - x[d]
+                if abs(step) > most { most = abs(step); main = should * does }
+                steps.append((should, does))
+            }
+        }
+        return main > 0 ? steps : nil
     }
 
     static func alike(_ a: Keyframe, _ b: Keyframe, _ x: Keyframe, _ y: Keyframe) -> Bool {
         if x.out == .hold { return a.out == .hold }
         func near(_ p: [Ease], _ q: [Ease]) -> Bool { !p.isEmpty && zip(p, q).allSatisfy { abs($0.influence - $1.influence) < 0.2 } }
         return a.curve == nil && a.out == .bezier && b.into == .bezier && near(a.outEase, x.outEase) && near(b.intoEase, y.intoEase)
-    }
-
-    /// How differently the values go from what the movement makes, 0 for the same. nil when its main step goes the other way.
-    func distance(_ p: Prop, _ i: Int, _ t: Track) -> Double? {
-        let want = t.keys.keys, have = Array(p.keys[i..<(i + want.count)])
-        guard let rest = (group == .enter ? have.last : have.first)?.v.components else { return 0 }
-        var most = 0.0, main = 0.0, gap = 0.0, all = 1e-9
-        for j in want.indices.dropLast() {
-            guard let a = want[j].v.components, let b = want[j + 1].v.components, let x = have[j].v.components, let y = have[j + 1].v.components, a.count == x.count else { return nil }
-            for d in a.indices {
-                // Factors are measured against the size it rests at.
-                let step = b[d] - a[d], should = step * (t.times ? rest[d] : 1), does = y[d] - x[d]
-                if abs(step) > most { most = abs(step); main = should * does }
-                gap += abs(should - does); all += abs(should)
-            }
-        }
-        return most == 0 || main > 0 ? gap / all : nil
     }
 }

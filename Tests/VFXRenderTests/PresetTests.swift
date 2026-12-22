@@ -197,4 +197,111 @@ import Testing
             }
         }
     }
+
+    /// Camera moves lie under the rest: what comes and goes on top of them leaves them as they are, in any order.
+    @Test func cameraUnderEverything() {
+        let c = Self.clip(.image, plain: true), k = Self.comp(c), frame = k.size
+        func named(_ ids: String) -> [MotionPreset] { ids.split(separator: " ").compactMap { PresetRegistry.shared.motion(String($0)) } }
+        let cameras = named("slowPullOut panLeft kenBurns dollyTilt handheld")
+        for cam in cameras {
+            let moving = Self.apply(cam, c, k, size: frame)
+            #expect(Self.problems(moving).isEmpty, "\(cam.id): \(Self.problems(moving))")
+            for m in named("riseIn popIn whipIn swingIn spinIn glitchIn stretchOut foldUp fall blurOut shake jump lookHere spin360 flash") {
+                let x = Self.apply(m, moving, k, at: 1.5, size: frame), y = Self.apply(cam, Self.apply(m, c, k, at: 1.5, size: frame), k, size: frame)
+                #expect(Self.problems(x).isEmpty, "\(m.id) over \(cam.id): \(Self.problems(x))")
+                let rest: [Double] = m.group == .enter ? [1.3, 2, 4] : (m.group == .leave ? [0, 1, 2.8] : [0, 0.8, 1.5, 2.6, 4])
+                for t in rest {
+                    for (z, what) in [(x, "\(m.id) over \(cam.id)"), (y, "\(cam.id) under \(m.id)")] {
+                        let d = Self.far(Self.look(z, k, at: t), Self.look(moving, k, at: t))
+                        #expect(d < 0.02, "\(what) is \(d) off at \(t)")
+                    }
+                }
+                // Another camera move takes the place of the first, under everything else.
+                for other in cameras where other.id != cam.id {
+                    var z = Self.apply(other, x, k, size: frame)
+                    MotionPreset.remove(m.group, from: &z, comp: k, size: frame)
+                    let d = Self.difference(z, Self.apply(other, c, k, size: frame))
+                    #expect(d == nil, "\(other.id) after \(cam.id) under \(m.id): \(d ?? "")")
+                }
+            }
+        }
+    }
+
+    /// The frame stays covered while the camera moves, for photos that fill it and photos that don't, in any format.
+    @Test func cameraKeepsTheFrameCovered() {
+        for (w, h) in [(1920, 1080), (1080, 1920), (1080, 1080)] {
+            for photo in [Vec2(4000, 3000), Vec2(3000, 4000), Vec2(1920, 1080), Vec2(5000, 1200)] {
+                for d in [0.8, 4, 20.0] {
+                    for cam in Self.moves(.camera, .image) {
+                        var c = Self.clip(.image, duration: d, plain: true)
+                        let k = Self.comp(c, w, h), fills = !cam.id.hasPrefix("pan") && cam.id != "kenBurns"
+                        c.fit = fills ? .fill : .fit
+                        let size = Geometry.fitted(photo.x, photo.y, c.fit, in: k.size)
+                        let x = Self.apply(cam, c, k, size: size), twice = Self.apply(cam, x, k, size: size)
+                        #expect(Self.difference(x, twice) == nil, "\(cam.id) again: \(Self.difference(x, twice) ?? "")")
+                        var comp = k
+                        comp.clips = [x]
+                        let e = Evaluator(project: Project(id: "p", name: "P"), comp: comp)
+                        for i in 0...12 {
+                            let t = d * Double(i) / 12
+                            #expect(Geometry.placement(x, size: size, e, time: x.start + t).covers(k.size), "\(cam.id), \(photo) in \(w)×\(h) for \(d) s: an edge shows at \(t)")
+                        }
+                        #expect(e.errors.isEmpty)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
+    @Test func keepsWhatIsThere() {
+        var c = Self.clip(.image)
+        var p = Prop(.point(Vec2(0, 0)), keys: [Keyframe(0.5, .point(Vec2(-300, 0))), Keyframe(1.6, .point(Vec2(100, 80))), Keyframe(3, .point(Vec2(400, -50)))])
+        for i in p.keys.indices { p.easyEase(i) }
+        p.keys[1].pathOut = Vec2(120, 90); p.keys[2].pathIn = Vec2(-60, 100)
+        c.props["position"] = p
+        var s = Prop(.point(Vec2(50, 50)), keys: [Keyframe(1, .point(Vec2(50, 50))), Keyframe(2.5, .point(Vec2(80, 80)))])
+        s.keys[0].curve = "bounce"
+        c.props["scale"] = s
+        c.props["rotation"] = Prop(4, expression: "wiggle(2, 3)")
+        let k = Self.comp(c)
+        for m in Self.moves(.emphasis, .image) {
+            let x = Self.apply(m, c, k, at: 1.2)
+            #expect(Self.problems(x).isEmpty, "\(m.id): \(Self.problems(x))")
+            for t in [0, 0.7, 1.2, 1.2 + m.duration + k.frame, 3, 3.9] {
+                let d = Self.far(Self.look(x, k, at: t), Self.look(c, k, at: t))
+                // On top of a bent path x and y get curves of their own, less than half a pixel off. A bounce that is cut in two carries on without its last hops.
+                #expect(d < (x.prop("scale").keys.count == 2 ? 0.5 : 40), "\(m.id) changes the rest at \(t) by \(d)")
+            }
+        }
+        for m in Self.moves(.loop, .image) {
+            let x = Self.apply(m, c, k)
+            #expect(x.props["position"]?.keys == c.props["position"]?.keys && x.props["scale"]?.keys == c.props["scale"]?.keys)
+            var gone = x
+            MotionPreset.remove(.loop, from: &gone, comp: k, size: Self.size)
+            #expect(gone == c, "\(m.id) leaves something behind: \(Self.difference(gone, c) ?? "")")
+        }
+    }
+
+    @Test func loopsStartAtRestAndRepeat() {
+        for m in PresetRegistry.shared.motions where m.group == .loop && m.id != "beatPulse" {
+            let c = Self.clip(.image, duration: 30), k = Self.comp(c), x = Self.apply(m, c, k)
+            #expect(Self.far(Self.look(x, k, at: 0), Self.look(c, k, at: 0)) < 1e-6, "\(m.id) jumps at its start")
+            let round = m.id == "wobble" ? 2 * m.duration : m.duration
+            #expect(Self.far(Self.look(x, k, at: round * 0.31), Self.look(x, k, at: round * 1.31)) < 1e-6, "\(m.id) doesn't repeat")
+            #expect(stride(from: 0, to: round, by: round / 16).contains { Self.far(Self.look(x, k, at: $0), Self.look(c, k, at: $0)) > 1 }, "\(m.id) can't be seen")
+        }
+        // With beat markers it jumps on them; with sound it follows the loudness.
+        let m = PresetRegistry.shared.motion("beatPulse")!, c = Self.clip(.image)
+        var k = Self.comp(c), x = Self.apply(m, c, k)
+        k.clips = [x]
+        let quiet = Evaluator(project: Project(id: "p", name: "P"), comp: k), loud = Evaluator(project: Project(id: "p", name: "P"), comp: k, loudness: { _ in 0.5 })
+        #expect(quiet.value(x, "scale", at: 2).point == Vec2(50, 60))
+        #expect(loud.value(x, "scale", at: 2).point.x > 54)
+        k.markers = [Marker(id: "b1", t: 3, kind: .beat)]
+        x = Self.apply(m, c, k)
+        k.clips = [x]
+        let beats = Evaluator(project: Project(id: "p", name: "P"), comp: k)
+        #expect(beats.value(x, "scale", at: 1.95).point.x == 50 && beats.value(x, "scale", at: 2).point.x > 55 && beats.value(x, "scale", at: 3.5).point.x < 50.1)
+    }
 }

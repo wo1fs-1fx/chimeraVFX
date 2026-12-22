@@ -50,7 +50,8 @@ enum Motion {
             lay(m, at: 0, length: whole, on: &clip, ctx)
             let k = growth(m, clip, ctx)
             if k > 1 { enlarge(&clip, k) }
-            for l in over.reversed() { lay(l, on: &clip) }
+            // The size may be another one now, and with it the way out of the frame. What nobody changed is made anew for it.
+            for l in over.reversed() { if l.off < 0.01 { lay(l.move, at: l.start, length: l.length, amount: l.amount, on: &clip, ctx) } else { lay(l, on: &clip) } }
         case .loop:
             stop(.loop, &clip, ctx)
         }
@@ -82,9 +83,9 @@ enum Motion {
         }
     }
 
-    private static func lay(_ m: Move, at start: Double, length: Double, on clip: inout Clip, _ ctx: Context) {
+    private static func lay(_ m: Move, at start: Double, length: Double, amount: Double? = nil, on clip: inout Clip, _ ctx: Context) {
         let stage = Stage(clip, ctx, duration: length, restsAt: m.group == .enter ? start + length : start)
-        lay(Layer(move: m, start: start, length: length, tracks: m.tracks(stage).map { $0.scaled(stage.amount).placed(at: start, length: length, ctx.comp.rate) }), on: &clip)
+        lay(Layer(move: m, start: start, length: length, tracks: m.tracks(stage).map { $0.scaled(amount ?? stage.amount).placed(at: start, length: length, ctx.comp.rate) }), on: &clip)
     }
 
     private static func lay(_ l: Layer, on clip: inout Clip) {
@@ -139,12 +140,12 @@ enum Motion {
     /// Takes a movement off a clip and returns its keyframes, to put them back somewhere else. `keep` leaves an effect it brought along where it is.
     @discardableResult
     private static func take(_ l: Layer, from clip: inout Clip, _ ctx: Context, keep: Bool = false) -> Layer {
-        var out = l
+        var out = l, steps: [(want: Double, has: Double)] = []
         out.tracks = []
-        for t in l.move.tracks(Stage(clip, ctx, duration: l.length, restsAt: l.move.group == .enter ? l.end : l.start)) {
-            guard var p = prop(t.target, clip), let from = t.keys.keys.first?.t, let last = p.keys.last?.t else { continue }
+        for (n, t) in l.move.tracks(Stage(clip, ctx, duration: l.length, restsAt: l.move.group == .enter ? l.end : l.start)).enumerated() where l.parts.contains(n) {
+            guard var p = prop(t.target, clip), let from = t.keys.keys.first?.t else { continue }
             let begin = l.start + from * l.length, count = t.keys.keys.count
-            guard begin <= last + 1e-6, let i = p.keys.indices.min(by: { abs(p.keys[$0].t - begin) < abs(p.keys[$1].t - begin) }), i + count <= p.keys.count else { continue }
+            guard let i = p.keys.indices.min(by: { abs(p.keys[$0].t - begin) < abs(p.keys[$1].t - begin) }), i + count <= p.keys.count else { continue }
             let j = i + count - 1, a = p.keys[i].t, b = p.keys[j].t
             var spec: ParamSpec?
             if case .clip(let id) = t.target { spec = clip.spec(id) }
@@ -173,9 +174,12 @@ enum Motion {
             var part = Prop(p.value, keys: Array(p.keys[i...j]), split: p.split)
             part.keys[0].into = .linear; part.keys[0].intoEase = []; part.keys[0].pathIn = nil
             part.keys[count - 1].out = .linear; part.keys[count - 1].outEase = []; part.keys[count - 1].pathOut = nil
-            out.tracks.append(Track(target: t.target, times: t.times, fixed: true, keys: part.without(base, slope: slope(base), times: t.times, path: path), with: t.with))
+            let own = part.without(base, slope: slope(base), times: t.times, path: path)
+            out.tracks.append(Track(target: t.target, times: t.times, fixed: true, keys: own, with: t.with))
+            if !t.fixed { steps += t.steps(own) }
             if l.move.group != .camera { base.dropIdle(at: b, path: path); base.dropIdle(at: a, path: path) }
             base.collapse()
+            if spec?.isPosition == true { base.joinDimensions() }
 
             switch t.target {
             case .clip(let id): clip.props[id] = base.expression == nil && base.keys.isEmpty && base.value == spec?.def ? nil : base
@@ -184,6 +188,8 @@ enum Motion {
                 if !keep, base.keys.isEmpty, base.value.number == 0 { clip.effects.remove(at: k) } else { clip.effects[k].params[param] = base }
             }
         }
+        // Now that it is apart from what lies below, it shows whether somebody changed it.
+        if !steps.isEmpty { out.measure(steps) }
         return out
     }
 

@@ -202,8 +202,11 @@ extension Prop {
         if keys.count == 1 { value = keys[0].v; keys = []; return }
         var plain = self
         plain.keys.remove(at: i)
-        var tries = [plain]
+        var tries: [Prop] = []
         if i > 0, i + 1 < keys.count, keys[i - 1].out == .bezier || keys[i].out == .bezier {
+            var even = plain
+            even.shape(i - 1, .even, path: path)
+            tries.append(even)
             let k = keys[i], left = k.t - keys[i - 1].t, right = keys[i + 1].t - k.t, whole = left + right
             if keys[i - 1].out == .bezier, k.into == .bezier, k.out == .bezier, keys[i + 1].into == .bezier, k.intoEase.count == k.outEase.count,
                keys[i - 1].outEase.count == k.intoEase.count, keys[i + 1].intoEase.count == k.outEase.count {
@@ -216,10 +219,8 @@ extension Prop {
                 }
                 tries.append(uncut)
             }
-            var even = plain
-            even.shape(i - 1, .even, path: path)
-            tries.append(even)
         }
+        tries.append(plain)
         let a = i > 0 ? keys[i - 1].t : t - 1, b = i + 1 < keys.count ? keys[i + 1].t : t + 1
         func same(_ p: Prop) -> Bool {
             (0...16).allSatisfy { n in
@@ -231,20 +232,66 @@ extension Prop {
         if let p = tries.first(where: same) { self = p }
     }
 
-    /// Gives x and y curves of their own. Straight ways look exactly as before; bent ones keep their ends and their speed there.
+    /// Gives x and y curves of their own. Straight ways stay exactly as they are; bent ones get keyframes in between until nobody can see a difference.
     mutating func splitDimensions() {
         guard !split else { return }
-        var k = keys
+        var done = 0
+        while true {
+            let p = divided()
+            let off = keys.indices.dropLast().first { i in
+                guard keys[i].out != .hold, keys[i].pathOut != nil || keys[i + 1].pathIn != nil else { return false }
+                return [0.25, 0.5, 0.75].contains { f in
+                    let t = keys[i].t + (keys[i + 1].t - keys[i].t) * f
+                    return (keyed(at: t, path: true).point - p.keyed(at: t, path: false).point).length > 0.3
+                }
+            }
+            guard let i = off, done < 40 else { self = p; return }
+            cut(at: (keys[i].t + keys[i + 1].t) / 2, path: true)
+            done += 1
+        }
+    }
+
+    private func divided() -> Prop {
+        var p = self
         for i in keys.indices {
             func eases(_ side: Keyframe.Side, _ list: [Ease], after: Bool) -> [Ease] {
                 side == .bezier ? velocity(i, after: after, path: true).map { Ease(speed: $0, influence: list.first?.influence ?? 100.0 / 3) } : []
             }
-            k[i].intoEase = eases(keys[i].into, keys[i].intoEase, after: false)
-            k[i].outEase = eases(keys[i].out, keys[i].outEase, after: true)
-            k[i].pathIn = nil; k[i].pathOut = nil
+            // An automatic speed along a bend is another one for x and y.
+            for after in [false, true] {
+                let bent = after ? (i + 1 < keys.count && (keys[i].pathOut != nil || keys[i + 1].pathIn != nil)) : (i > 0 && (keys[i].pathIn != nil || keys[i - 1].pathOut != nil))
+                let side = after ? keys[i].out : keys[i].into, eased = bent && (side == .auto || side == .linear), list = eased ? eases(.bezier, side == .linear ? [Ease(influence: 100.0 / 6)] : [], after: after) : eases(side, after ? keys[i].outEase : keys[i].intoEase, after: after)
+                if after { p.keys[i].outEase = list; if eased { p.keys[i].out = .bezier } } else { p.keys[i].intoEase = list; if eased { p.keys[i].into = .bezier } }
+            }
+            p.keys[i].pathIn = nil; p.keys[i].pathOut = nil
         }
-        keys = k
-        split = true
+        p.split = true
+        return p
+    }
+
+    /// The opposite, where x and y do the same all the time: one way with one speed.
+    mutating func joinDimensions() {
+        guard split else { return }
+        var p = self
+        p.split = false
+        for i in keys.indices.dropLast() where keys[i].out != .hold {
+            let way = keys[i + 1].v.point - keys[i].v.point, far = way.length
+            guard far > 1e-9 else {
+                p.keys[i].outEase = Array(keys[i].outEase.prefix(1)); p.keys[i + 1].intoEase = Array(keys[i + 1].intoEase.prefix(1))
+                continue
+            }
+            let d = abs(way.x) > abs(way.y) ? 0 : 1, k = far / abs(d == 0 ? way.x : way.y) * ((d == 0 ? way.x : way.y) < 0 ? -1 : 1)
+            func along(_ e: [Ease]) -> [Ease] { e.isEmpty ? [] : [Ease(speed: e[min(d, e.count - 1)].speed * k, influence: e[min(d, e.count - 1)].influence)] }
+            p.keys[i].outEase = along(keys[i].outEase)
+            p.keys[i + 1].intoEase = along(keys[i + 1].intoEase)
+        }
+        guard let first = keys.first, let last = keys.last else { split = false; return }
+        let n = keys.count * 8
+        for i in 0...n {
+            let t = first.t + (last.t - first.t) * Double(i) / Double(n)
+            if (keyed(at: t, path: false).point - p.keyed(at: t, path: true).point).length > 0.01 { return }
+        }
+        self = p
     }
 }
 
@@ -291,16 +338,20 @@ struct Bezier {
 extension Prop {
     /// This property with a movement on top: added to it, or multiplied when the movement's numbers are factors.
     func with(_ movement: Prop, times: Bool, path follows: Bool) -> Prop {
-        var base = self, over = movement, path = follows
-        var marks: [Double] = []
-        for t in (base.keys + over.keys).map(\.t).sorted() where t - (marks.last ?? -.infinity) > 1e-5 { marks.append(t) }
-        for t in marks { base.cut(at: t, path: path); over.cut(at: t, path: path) }
-        let spans = marks.indices.dropLast()
-        if path, spans.contains(where: { base.moves($0, path: true) && over.moves($0, path: true) }) {
+        var base = self, over = movement, path = follows, marks: [Double] = []
+        func align() {
+            marks = []
+            for t in (base.keys + over.keys).map(\.t).sorted() where t - (marks.last ?? -.infinity) > 1e-5 { marks.append(t) }
+            for t in marks { base.cut(at: t, path: path); over.cut(at: t, path: path) }
+        }
+        align()
+        if path, marks.indices.dropLast().contains(where: { base.moves($0, path: true) && over.moves($0, path: true) }) {
             // Two ways at once have no speed in common: x and y get curves of their own.
             base.splitDimensions(); over.splitDimensions()
             path = false
+            align()
         }
+        let spans = marks.indices.dropLast()
         var out = self
         out.split = base.split
         out.keys = marks.indices.map { i in
