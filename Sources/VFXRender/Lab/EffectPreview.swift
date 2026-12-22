@@ -15,6 +15,8 @@ public final class EffectPreview: @unchecked Sendable {
     public var small = false
     /// What effects are shown on, whatever they ask for.
     public var stage: EffectDef.Stage?
+    /// Quick rather than exact. Looks take a second otherwise; at this size nobody sees a difference.
+    public var draft = false
     private var pictureTexture: MTLTexture?
     private let project = Project(id: "preview", name: "Preview")
 
@@ -57,16 +59,17 @@ public final class EffectPreview: @unchecked Sendable {
         let w = target.width, h = target.height
         var last: MTLCommandBuffer?
         cost = 0
-        try engine.draw(project) { ctx in
+        try engine.draw(project, draft: draft) { ctx in
             let scale = Double(min(w, h)) / 1080
             var comp = Comp(id: "preview", name: "Preview", width: Int((Double(w) / scale).rounded()), height: Int((Double(h) / scale).rounded()))
             comp.fixedDuration = 10
             comp.markers = stride(from: 0.0, to: 20, by: 0.5).map { Marker(id: "b\($0)", t: $0, kind: .beat) }
             var clip = Clip(id: "preview", kind: .video, duration: 10)
-            // Trails, echoes and held frames need something that moves: a picture sways for them, and in the scene someone walks.
-            var sways = false
+            // Trails, echoes and held frames need something that moves: a picture sways for them, fastest at the moment of the poster,
+            // and in the scene someone walks.
+            var sways: Double?
             if let def {
-                if case .none = def.memory {} else { sways = true }
+                if case .none = def.memory {} else { sways = def.poster }
                 // Effects that build on their last frame remember it by clip, so every one of them needs its own.
                 var h = Hasher()
                 h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.picture.map { ObjectIdentifier($0) })
@@ -78,7 +81,7 @@ public final class EffectPreview: @unchecked Sendable {
                 for a in def.assets {
                     var a = a
                     while case .when(_, let b) = a { a = b }
-                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways).tex }
+                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways != nil).tex }
                     if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex }
                 }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })
@@ -124,7 +127,9 @@ public final class EffectPreview: @unchecked Sendable {
         return out
     }
 
-    private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, on stage: EffectDef.Stage = .picture, sways: Bool = false) throws -> Picture {
+    /// - Parameter sways: moves the picture from side to side, passing the middle at this time.
+    private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, on stage: EffectDef.Stage = .picture, sways: Double? = nil) throws -> Picture {
+        let sway = sways.map { sin((t - $0) * 2.8) * 0.9 } ?? 0
         if let i = picture {
             if pictureTexture == nil, let c = Drawing.canvas(i.width, i.height) {
                 c.saveGState()
@@ -137,28 +142,32 @@ public final class EffectPreview: @unchecked Sendable {
                 var f = SourceFrame(planes: .rgba(p), width: p.width, height: p.height, identity: 1)
                 f.hasAlpha = true
                 // Fills the preview, cutting what doesn't fit.
-                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height)) * (sways ? 1.25 : 1), sway = sways ? sin((t - 1) * 2.2) * 0.8 : 0
-                let full = try ctx.sourcePicture(f, width: Int((Double(p.width) * k).rounded(.up)), height: Int((Double(p.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil)
-                var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080)
-                let ox = Float(full.width - w) / 2 / Float(full.width) * Float(1 + sway), oy = Float(full.height - h) / 2 / Float(full.height)
-                var u = (SIMD4<Float>(ox, oy, Float(w) / Float(full.width), Float(h) / Float(full.height)), SIMD4<Float>(0, 0, 1, 1))
-                ctx.draw(engine.gpu.pipeline("fs_copy"), into: out.tex.mtl) { e in
-                    e.setFragmentBytes(&u, length: 32, index: 0)
-                    e.setFragmentTexture(full.tex.mtl, index: 0)
-                }
-                out.margin = 0
-                return out
+                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height)) * (sways == nil ? 1 : 1.35)
+                return part(ctx, of: try ctx.sourcePicture(f, width: Int((Double(p.width) * k).rounded(.up)), height: Int((Double(p.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil), w, h, sway)
             }
         }
-        let all = try SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways)
+        let all = try SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
         guard stage != .picture else { return all }
-        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways)
+        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways != nil)
         var out = all
         out.tex = ctx.pool.take(w, h)
         ctx.draw(engine.gpu.pipeline(stage == .greenScreen ? "fs_greenScreen" : "fs_times"), into: out.tex.mtl) { e in
             e.setFragmentTexture(all.tex.mtl, index: 0)
             e.setFragmentTexture(man.tex.mtl, index: 1)
         }
+        return out
+    }
+
+    /// The middle of a larger picture, or a part to the left (-1) or right (1) of it.
+    private func part(_ ctx: FrameContext, of full: Picture, _ w: Int, _ h: Int, _ side: Double) -> Picture {
+        var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080)
+        let ox = Float(full.width - w) / 2 / Float(full.width) * Float(1 + side), oy = Float(full.height - h) / 2 / Float(full.height)
+        var u = (SIMD4<Float>(ox, oy, Float(w) / Float(full.width), Float(h) / Float(full.height)), SIMD4<Float>(0, 0, 1, 1))
+        ctx.draw(engine.gpu.pipeline("fs_copy"), into: out.tex.mtl) { e in
+            e.setFragmentBytes(&u, length: 32, index: 0)
+            e.setFragmentTexture(full.tex.mtl, index: 0)
+        }
+        out.margin = 0
         return out
     }
 

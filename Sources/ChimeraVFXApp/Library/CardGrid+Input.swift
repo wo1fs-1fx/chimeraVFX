@@ -158,12 +158,11 @@ extension CardSheet {
         }
         out.append(ActionItem(word) { state.use(c) })
         if case .look(let id) = c.item, let look = LookStore.shared.find(id) {
-            out += [.separator(), ActionItem(look.origin == .mine ? "Edit in ChimeraFX Studio…" : "Edit a Copy in ChimeraFX Studio…") { state.openStudio(look) }]
-            if look.origin == .mine {
-                out.append(ActionItem("Rename") { [weak self] in self?.rename(c) })
-                if let u = m.lookFile(look) { out.append(ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }) }
-                out.append(ActionItem("Delete Look…") { state.delete(look) })
-            }
+            let mine = LookStore.shared.canDelete(id)
+            out += [.separator(), ActionItem(mine ? "Edit in ChimeraFX Studio…" : "Edit a Copy in ChimeraFX Studio…") { state.openStudio(look) }]
+            if mine { out.append(ActionItem("Rename") { [weak self] in self?.rename(c) }) }
+            if let u = LookStore.shared.file(id) { out.append(ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }) }
+            if mine { out.append(ActionItem("Delete Look…") { state.delete(look) }) }
         }
         if !c.item.presets.isEmpty {
             let i = NSMenuItem(title: "Preset", action: nil, keyEquivalent: ""), sub = NSMenu(title: "Preset")
