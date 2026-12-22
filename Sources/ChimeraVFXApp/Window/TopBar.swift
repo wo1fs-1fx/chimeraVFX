@@ -9,7 +9,7 @@ struct TopLeft: View {
     var body: some View {
         HStack(spacing: 4) {
             // (The toolbar complains about items without a size.)
-            Color.clear.frame(width: 1, height: 24)
+            Color.clear.frame(width: 1, height: 24).accessibilityHidden(true)
             if model.gist.id != nil {
                 IconButton("square.grid.2x2", "All projects (⌘O)") { model.close() }
                 IconButton("sidebar.left", "Library (⌥⌘1)", on: model.panels.showLibrary) { model.panels.showLibrary.toggle() }
@@ -102,7 +102,7 @@ struct TopTitle: View {
                 if let why = model.saveProblem {
                     LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
-                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityHidden(!model.unsaved)
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityAddTraits(.isStaticText).accessibilityHidden(!model.unsaved)
                 }
                 ProjectName(model: model, name: g.name)
                 ForEach(Array(g.path.enumerated()), id: \.offset) { i, name in
@@ -112,7 +112,7 @@ struct TopTitle: View {
                 FormatNote(text: "\(g.width) × \(g.height)  ·  \(g.rate.name) fps") { model.showFormat() }.padding(.leading, 9)
             }
             .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
-        } else { Color.clear.frame(width: 1, height: 24) }
+        } else { Color.clear.frame(width: 1, height: 24).accessibilityHidden(true) }
     }
 }
 
@@ -198,7 +198,7 @@ struct TopRight: View {
     var body: some View {
         let panels = model.panels, dim = panels.dimmed
         HStack(spacing: 8) {
-            Color.clear.frame(width: 1, height: 24)
+            Color.clear.frame(width: 1, height: 24).accessibilityHidden(true)
             if model.gist.id != nil {
                 // (The tour points at it.)
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))

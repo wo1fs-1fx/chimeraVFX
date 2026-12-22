@@ -87,6 +87,7 @@ final class DecodedFrame: @unchecked Sendable {
         f.fullRange = layout.fullRange
         f.tenBit = layout.tenBit
         f.colorOffset = DecodedFrame.colorOffset(pixels)
+        f.isInterlaced = CVBufferCopyAttachment(pixels, kCVImageBufferFieldCountKey, nil) as? Int == 2
         f.owner = self
         f.pixels = pixels
         return f

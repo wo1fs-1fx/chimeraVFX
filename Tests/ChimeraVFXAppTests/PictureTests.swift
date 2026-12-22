@@ -58,6 +58,36 @@ struct PictureTests {
         #expect(await ModelBench.until { m.toast?.bad == true })
     }
 
+    /// Clips that play at the same time share the frame, for as long as they do; a small picture lies in the corner.
+    @Test func severalPicturesInOneFrame() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("below", 0, 10, .video), .plain("above", 3, 6, .video, lane: 1)] }
+        m.player.seek(4)
+        func box(_ id: ID) -> StageBox? { m.comp.clip(id).flatMap { Rig($0, m.evaluator, time: 4)?.corners }.flatMap { StageBox($0) } }
+        func isClose(_ b: StageBox?, _ low: Vec2, _ high: Vec2) -> Bool { b.map { ($0.low - low).length < 0.01 && ($0.high - high).length < 0.01 } ?? false }
+        m.select("above")
+        m.splitScreen()
+        let main = m.comp.clips.filter { $0.lane == 0 }.sorted { $0.start < $1.start }
+        #expect(main.map(\.start) == [0, 3, 6] && m.selection == [main[1].id, "above"])
+        #expect(isClose(box(main[1].id), Vec2(-640, -360), Vec2(0, 360)) && isClose(box("above"), Vec2(0, -360), Vec2(640, 360)))
+        #expect(main[0].props.isEmpty && main[2].props.isEmpty)
+        m.undo()
+        #expect(m.comp.clips.count == 2)
+
+        m.editComp("Upright") { $0.width = 720; $0.height = 1280 }
+        m.select(["above", "below"])
+        m.splitScreen()
+        #expect(isClose(box("above"), Vec2(-360, 0), Vec2(360, 640)))
+        m.undo(); m.undo()
+
+        m.select("above")
+        m.pictureInPicture()
+        let small = try #require(box("above"))
+        #expect(small.low.x > 100 && small.low.y > 50 && small.high.x < 630 && small.high.y < 350)
+        m.select("below")
+        m.pictureInPicture()
+        #expect(m.comp.clip("below")?.props.isEmpty == true && m.toast != nil)
+    }
+
     /// What VoiceOver finds on the picture.
     @Test func theClipsAreFoundWithoutLooking() async throws {
         let m = try model()

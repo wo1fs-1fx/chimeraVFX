@@ -33,6 +33,7 @@ enum CommandWords {
         Earlier Versions…: history backup backups restore recover revert autosave time machine
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
+        Save Effects as Stack…: preset keep own favorite look combination
         Duplicate: copy clone
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract
@@ -47,6 +48,8 @@ enum CommandWords {
         Speed: slow motion fast up down slower faster retime timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
+        Picture in Picture: pip small corner inset overlay facecam webcam reaction floating
+        Split Screen: side by side splitscreen collage grid duet dual two half halves both layout
         Center in Frame: align middle position
         Flip Horizontally: mirror horizontal
         Flip Vertically: mirror vertical upside
@@ -109,8 +112,8 @@ enum CommandWords {
         Range Around Selected Clips: mark in out clip selection work area
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
-        Find Beats: detect detection music rhythm tempo bpm sync
-        Fit Cuts to Beats: sync align snap edit music rhythm automatic auto beat
+        Find Beats: detect detection music rhythm tempo bpm sync metronome
+        Fit Cuts to Beats: cut to the beat sync align snap edit music rhythm montage automatic auto move
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area

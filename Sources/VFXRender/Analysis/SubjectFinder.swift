@@ -258,21 +258,22 @@ private final class Tools {
         return (b, small)
     }
 
-    /// A mask of Vision as a texture.
+    /// A mask of Vision as a texture. It lies on a buffer that the mask is written to directly: putting it into an ordinary texture takes 4 ms.
     func texture(_ b: CVPixelBuffer) throws -> MTLTexture {
         CVPixelBufferLockBaseAddress(b, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
         let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b)
         guard let p = CVPixelBufferGetBaseAddress(b) else { throw CommandError("The mask can't be read.") }
-        let t = try make(.r8Unorm, w, h), all = MTLRegionMake2D(0, 0, w, h)
-        if CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_OneComponent8 { t.replace(region: all, mipmapLevel: 0, withBytes: p, bytesPerRow: row); return t }
-        var bytes = [UInt8](repeating: 0, count: w * h)
-        bytes.withUnsafeMutableBytes { m in
-            var s = vImage_Buffer(data: p, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: row)
-            var d = vImage_Buffer(data: m.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w)
-            vImageConvert_PlanarFtoPlanar8(&s, &d, 1, 0, vImage_Flags(kvImageNoFlags))
+        let step = max(1, device.minimumLinearTextureAlignment(for: .r8Unorm)), wide = (w + step - 1) / step * step
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let memory = device.makeBuffer(length: wide * h, options: .storageModeShared), let t = memory.makeTexture(descriptor: d, offset: 0, bytesPerRow: wide) else { throw CommandError("There is no video memory left.") }
+        var from = vImage_Buffer(data: p, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: row)
+        var to = vImage_Buffer(data: memory.contents(), height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: wide)
+        if CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_OneComponent8 { vImageCopyBuffer(&from, &to, 1, vImage_Flags(kvImageNoFlags)) } else {
+            vImageConvert_PlanarFtoPlanar8(&from, &to, 1, 0, vImage_Flags(kvImageNoFlags))
         }
-        t.replace(region: all, mipmapLevel: 0, withBytes: bytes, bytesPerRow: w)
         return t
     }
 

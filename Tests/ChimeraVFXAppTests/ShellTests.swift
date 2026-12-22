@@ -84,7 +84,7 @@ struct ShellTests {
         }
         #expect(found("effect").prefix(20).contains("Glow") && found("background").prefix(3).contains("Gradient") && found("overlays").contains("Snow") && found("elements").contains("Star"))
         // The name of a submenu leads to what is in it.
-        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Picture in Picture"])
         // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
         m.clearSelection()
         p.open()
