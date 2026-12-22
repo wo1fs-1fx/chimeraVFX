@@ -513,7 +513,7 @@ enum Driver {
         guard let menu else { print("driver: no menu there"); return }
         func words(_ m: NSMenu) -> String {
             m.update()
-            return m.items.map { i in i.isSeparatorItem ? "|" : (i.state == .on ? "✓" : "") + i.title + (i.isEnabled ? "" : " (off)") + (i.submenu.map { " [" + words($0) + "]" } ?? "") }.joined(separator: ", ")
+            return m.items.filter { !$0.isHidden }.map { i in i.isSeparatorItem ? "|" : (i.state == .on ? "✓" : "") + i.title + (i.isEnabled ? "" : " (off)") + (i.submenu.map { " [" + words($0) + "]" } ?? "") }.joined(separator: ", ")
         }
         print("driver: menu: \(words(menu))")
         if let path { choose(path, in: menu) }
