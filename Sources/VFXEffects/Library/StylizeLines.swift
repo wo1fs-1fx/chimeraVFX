@@ -140,7 +140,7 @@ extension StylizeEffects {
             EffectPreset("Bold Shapes", ["smooth_": 48, "tones": 3, "weight": 6.5, "lines_": 60]),
             EffectPreset("No Lines", ["lines_": 0, "tones": 5, "smooth_": 24]),
         ],
-        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: 0) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("draw")],
+        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("draw")],
         shader: PaintKit.flow + PaintKit.calm + PaintKit.lines + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
@@ -194,7 +194,7 @@ extension StylizeEffects {
             EffectPreset("Black and White", ["color": -100, "off": 0, "paper": 25, "shadows": 65]),
             EffectPreset("Big Dots", ["dots": 20, "color": 85, "off": 4, "weight": 6, "paper": 15]),
         ],
-        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: 0) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("print")],
+        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("print")],
         shader: PaintKit.flow + PaintKit.calm + PaintKit.lines + PaintKit.paper + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
@@ -220,7 +220,7 @@ extension StylizeEffects {
           // Real inks are not quite pure: cyan swallows some green, magenta some blue.
           float3 ink = 1.0 - rgb; rgb = (1.0 - ink.x * float3(0.96, 0.32, 0.10)) * (1.0 - ink.y * float3(0.07, 0.90, 0.38)) * (1.0 - ink.z * float3(0.0, 0.07, 0.88));
           // The black plate: outlines, solid shadows, and dots where it is only half dark.
-          float4 t = fx.pass(6, fx.uv); float dark = mix(t.x, fx.pass(3, fx.uv).w, 0.4) + 0.35 * (fx.pass(2, fx.uv).w - 0.45), edge_ = mix(1.25, 0.62, p.shadows), soft = max(fwidth(dark) * 0.7, 0.015);
+          float4 t = fx.pass(6, fx.uv); float dark = mix(t.x, fx.pass(3, fx.uv).w, 0.4) + 0.35 * (around(fx) - 0.45), edge_ = mix(1.25, 0.62, p.shadows), soft = max(fwidth(dark) * 0.7, 0.015);
           float black = p.shadows > 0.0 ? smoothstep(edge_ - soft, edge_ + soft, dark) : 0.0, half_ = max(p.shadows > 0.0 ? clamp((dark - edge_ + 0.34) / 0.34, 0.0, 1.0) * 0.62 : 0.0, 1.02 * pow(clamp((gray - 0.12) / 0.66, 0.0, 1.0), 1.15));
           black = max(max(black, screen(fx.pos, 0.785, size, half_)), outline(t, p.lines_));
           black *= 1.0 - p.paper * 0.22 * smoothstep(0.55, 0.95, fibers + 0.4 * blots);

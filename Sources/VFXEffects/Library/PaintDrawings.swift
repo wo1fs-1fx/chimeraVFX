@@ -19,7 +19,6 @@ extension PaintEffects {
         presets: [
             EffectPreset("Quick Sketch", ["lines": 85, "shading": 30, "weight": 3.6, "loose": 90, "follow": 15]),
             EffectPreset("Fine Study", ["lines": 55, "shading": 75, "weight": 2, "loose": 15, "follow": 90, "grain": 40]),
-            EffectPreset("Soft Pencil", ["lines": 60, "shading": 85, "weight": 7, "loose": 40, "grain": 90, "pencil": "#141416"]),
             EffectPreset("Blue Pencil", ["lines": 80, "shading": 45, "loose": 70, "pencil": "#2F63C8", "paper": "#FBFBF7"]),
             EffectPreset("White on Black", ["lines": 75, "shading": 65, "weight": 3.6, "pencil": "#F2F0EA", "paper": "#1B1C20"]),
             EffectPreset("Trembling", ["lines": 90, "shading": 45, "loose": 75, "shake": 70]),
@@ -116,7 +115,7 @@ extension PaintEffects {
           float2 q = fx.pos / fx.px;
           float2 shaken = tremble(fx, p.shake);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.5 + 10.0 * fx.px;
+          float w = max(p.weight, 2.0), reach = p.weight * 4.5 + 7.5 * fx.px;
           Pencils k;
           k.colors = fx.passT[6]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.was = -1e6; k.sum = 0.0; k.variety = p.variety;
           float press = mix(0.30, 1.1, p.pressure);
@@ -188,7 +187,7 @@ extension PaintEffects {
           // What the finger spread: even, over the edges, with a trace of its movement.
           float2 way = flowAt(fx, 3, at.pos), swept = at.pos + float2(-way.y, way.x) * (vnoise(q / 9.0) - 0.5) * 14.0 * fx.px;
           float4 t = fx.pass(5, (at.pos + hand(q, 2.0) * 4.0 * fx.px) / fx.size); float dark = fx.pass(3, swept / fx.size).w, cloud = vnoise(q / 60.0) * 0.5 + vnoise(q / 17.0) * 0.5;
-          float mass = shadow(dark) * p.darkness, rubbed = p.smudge * (0.9 * mass + 0.22 * p.darkness * fx.pass(2, fx.uv).w) * (0.55 + 0.9 * cloud);
+          float mass = shadow(dark) * p.darkness, rubbed = p.smudge * (0.9 * mass + 0.22 * p.darkness * around(fx)) * (0.55 + 0.9 * cloud);
           float line = smoothstep(mix(0.05, 0.006, p.lines), mix(0.16, 0.05, p.lines), t.y) * smoothstep(0.0, 0.2, p.lines) * (0.4 + 1.2 * vnoise(q / 55.0 + 9.0));
           float high = tooth(q, fx.px), density = grip(s.sum + 2.4 * line, high, p.grain) + rubbed * (0.8 + 0.4 * high);
           // Under the strokes, the shadows laid in with the flat of the stick.
