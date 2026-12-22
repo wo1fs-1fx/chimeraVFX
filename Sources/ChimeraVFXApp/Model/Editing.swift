@@ -282,6 +282,9 @@ extension AppModel {
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
     }
 
+    /// It has something to hear, also when it is muted. (Not every video has.)
+    func hasSound(_ k: Clip) -> Bool { k.kind == .audio || k.kind == .comp || (k.kind == .video && project?.item(k.media)?.hasAudio ?? false) }
+
     /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first.
     func visit(_ list: [Clip]) {
         if let k = list.first, !player.playing, !list.contains(where: { $0.contains(player.time) }) { player.seek(k.showing) }
@@ -608,7 +611,7 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? hasSound($0) : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
         guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }
