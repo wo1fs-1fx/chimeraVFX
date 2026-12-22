@@ -47,9 +47,11 @@ extension AppModel {
         guard !rest.isEmpty else { return }
         // The new files will be selected, and E or Q puts them on the timeline.
         s.takeKeys()
+        s.gathering += 1
         DispatchQueue.global(qos: .userInitiated).async {
             let list = MediaProbe.expand(rest)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                s.gathering -= 1
                 guard let self else { return }
                 guard !list.isEmpty else { self.say("There are no videos, pictures or sounds in there."); return }
                 self.panels.library = .media
@@ -60,7 +62,7 @@ extension AppModel {
     }
 
     func chooseMedia(_ s: LibraryState) {
-        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", [.movie, .image, .audio, .folder], several: true)
+        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)
         if !list.isEmpty { bring(list, s) }
     }
 
@@ -97,7 +99,7 @@ extension AppModel {
 
     /// Another file in place of this one: clips that use it show the new one.
     func replace(_ id: ID, _ s: LibraryState) {
-        guard let u = choose("Clips that use the old file will show the new one.", "Replace", [.movie, .image, .audio]).first else { return }
+        guard let u = choose("Clips that use the old file will show the new one.", "Replace", AppModel.importable).first else { return }
         swap([id: u], "Replace File", s) { _ in "Replaced" }
     }
 
@@ -105,7 +107,7 @@ extension AppModel {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
-            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(try AppModel.kept(u, in: project)) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
+            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(try AppModel.kept(u, in: project)) } catch { problem = MediaWords.why(error, u) } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 // (The same ids are other files in another project.)

@@ -62,7 +62,7 @@ struct LibraryRoot: View {
                 if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
                 if tab == .looks, !state.searching { LookMaker(state: state) }
                 Line()
-                if model.importing > 0 { ImportNote(count: model.importing) }
+                if model.importing + state.gathering + model.conversions.count > 0 { WorkNote(state: state) }
                 if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
                 ZStack {
                     CardGridHost(state: state)
@@ -78,16 +78,26 @@ struct LibraryRoot: View {
     }
 }
 
-/// Files that are being looked at.
-private struct ImportNote: View {
-    let count: Int
+/// What is being done with new files. What is over in a moment isn't worth moving everything down for.
+private struct WorkNote: View {
+    let state: LibraryState
+    @State private var lasts = false
+
     var body: some View {
-        HStack(spacing: 7) {
-            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
-            Text("Looking at \(count) file\(count == 1 ? "" : "s")…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui)
-            Spacer()
-        }
-        .padding(.horizontal, 12).frame(height: 28).background(Theme.wash.ui)
+        let m = state.model, c = m.conversions.first, n = m.importing
+        if lasts || c != nil {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                Text(c?.words ?? (n == 0 ? "Looking for files…" : "Looking at \(n) file\(n == 1 ? "" : "s")…")).font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if let c {
+                    Text(c.percent).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text2.ui)
+                    IconButton("xmark", "Stop Converting", size: 20, glyph: 9) { c.stop() }.padding(.trailing, -5)
+                }
+            }
+            .padding(.horizontal, 12).frame(height: 28).background(Theme.wash.ui)
+            .overlay(alignment: .bottomLeading) { if let c { GeometryReader { g in Theme.accent.ui.frame(width: g.size.width * c.whole) }.frame(height: 2) } }
+        } else { Color.clear.frame(height: 0).task { try? await Task.sleep(nanoseconds: 350_000_000); lasts = true } }
     }
 }
 

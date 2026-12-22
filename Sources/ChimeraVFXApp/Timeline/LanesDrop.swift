@@ -31,23 +31,28 @@ final class Incoming {
             if !clips.isEmpty { kind = .clips } else if case .transition? = list.first { kind = .transition } else { kind = .onClip }
         case .files(let urls):
             kind = .clips
-            let usable = urls.filter { u in UTType(filenameExtension: u.pathExtension).map { t in t.conforms(to: .audiovisualContent) || t.conforms(to: .audio) || t.conforms(to: .image) } ?? false }
+            // (macOS has no name for some kinds that can be converted.)
+            let usable = urls.filter { u in
+                MediaProbe.convertible.contains(u.pathExtension.lowercased()) || UTType(filenameExtension: u.pathExtension).map { t in t.conforms(to: .audiovisualContent) || t.conforms(to: .audio) || t.conforms(to: .image) } ?? false
+            }
             guard !usable.isEmpty else { return nil }
             set(usable.map { u in m.project?.media.first { $0.path == u.path } ?? Incoming.guess(u) }, m)
             let known = Set(m.project?.media.map(\.path) ?? [])
             guard usable.contains(where: { !known.contains($0.path) }) else { return }
             // How long they really are is read in the background; the ghosts grow or shrink when it is known.
             DispatchQueue.global(qos: .userInitiated).async {
-                let found = usable.map { u in try? MediaProbe.inspect(u) }
+                let found = usable.map { u in (try? MediaProbe.inspect(u)) ?? (MediaProbe.needsConversion(u) ? Incoming.guess(u) : nil) }
                 DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                    self?.set(zip(usable, found).compactMap { u, i in m.project?.media.first { $0.path == u.path } ?? i }, m)
+                    let good = zip(usable, found).compactMap { u, i in m.project?.media.first { $0.path == u.path } ?? i }
+                    // When none of them can be read, letting go says why.
+                    if !good.isEmpty { self?.set(good, m) }
                     changed()
                 } }
             }
         }
     }
 
-    private static func guess(_ u: URL) -> MediaItem {
+    private nonisolated static func guess(_ u: URL) -> MediaItem {
         let t = UTType(filenameExtension: u.pathExtension), kind: MediaKind = t?.conforms(to: .image) ?? false ? .image : (t?.conforms(to: .audio) ?? false ? .audio : .video)
         return MediaItem(id: "drop", name: u.deletingPathExtension().lastPathComponent, kind: kind, path: u.path)
     }

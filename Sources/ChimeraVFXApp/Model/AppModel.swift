@@ -85,6 +85,8 @@ final class AppModel {
     @ObservationIgnored private var toasts = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
+    /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
+    var conversions: [Conversion] = []
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
     func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
