@@ -19,7 +19,8 @@ final class DriverApplication: NSApplication {
 ///
 /// The script is a list of steps, run one after another. Points are window coordinates from the top left.
 ///   {"size": [1512, 920]}                      the window's size
-///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes)
+///   {"demo": "edit"}                           opens a made-up project in memory: "edit", "vertical", "empty", "big" (300 clips, 3000 keyframes),
+///                                              or one from a file: "/path/project.json"
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
@@ -123,7 +124,8 @@ enum Driver {
             await pause(0.2)
             return
         }
-        if s["move"] != nil { mouse(.mouseMoved, point(s["move"])); await pause(0.15) }
+        if s["move"] != nil { mouse(.mouseMoved, point(s["move"]), flags(s)); await pause(0.15) }
+        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 { let p = point(s["pinch"]); hit(p)?.magnify(with: Pinch(p, a[2])); await pause(0.15) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: window.frame.height - a[1]))?.scrollWheel(with: e) }
@@ -191,6 +193,17 @@ enum Driver {
         func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
         var springLoadingHighlight: NSSpringLoadingHighlight { .none }
         func resetSpringLoading() {}
+    }
+
+    /// Two fingers moving apart: AppKit has no way to make such an event.
+    private final class Pinch: NSEvent {
+        private let place: NSPoint, amount: CGFloat
+        init(_ p: NSPoint, _ a: Double) { place = p; amount = CGFloat(a); super.init() }
+        required init?(coder: NSCoder) { nil }
+        override var type: NSEvent.EventType { .magnify }
+        override var magnification: CGFloat { amount }
+        override var locationInWindow: NSPoint { place }
+        override var modifierFlags: NSEvent.ModifierFlags { [] }
     }
 
     /// Notices when the main thread is stuck.
@@ -284,6 +297,11 @@ enum Driver {
         o["zoom"] = .number(model.timeline.perSecond)
         o["left"] = .number(model.timeline.left)
         o["toast"] = model.toast.map { .string($0.text) } ?? .null
+        o["lead"] = model.lead.map { .string($0) } ?? .null
+        let v = model.viewer
+        o["viewer"] = .object(["tool": .string(v.tool.rawValue), "zoom": v.zoom.map { .number($0) } ?? .null, "pan": .array([.number(v.pan.x), .number(v.pan.y)]), "typing": v.typing.map { .string($0) } ?? .null, "picking": .bool(v.picking)])
+        o["mask"] = model.mask.map { .string($0) } ?? .null
+        o["effect"] = model.effect.map { .string($0) } ?? .null
         o["problems"] = .object(model.problems.mapValues { .string($0) })
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
@@ -325,6 +343,9 @@ enum Demo {
 
     static func project(_ name: String) -> Project {
         if name.hasPrefix("inspector") { return inspector(name) }
+        if name.hasPrefix("/") {
+            do { return try JSONDecoder().decode(Project.self, from: Data(contentsOf: URL(fileURLWithPath: name))) } catch { print("driver: can't read \(name): \(error)") }
+        }
         var p = Project(id: "demo", name: "Harbor Nights", width: name == "vertical" ? 1080 : 1920, height: name == "vertical" ? 1920 : 1080, fps: 30)
         if name == "empty" { return p }
         if name == "big" { return big(p) }
