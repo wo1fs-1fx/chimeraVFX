@@ -63,7 +63,7 @@ private final class DrivenGrid: CardGrid {
 final class CardSheet: NSView, KeyTaker {
     struct Slot { let card: Card; let shelf: Int; let frame: CGRect }
     private struct Head { let shelf: Int; let layer: CALayer; let y: CGFloat }
-    static let edge: CGFloat = 10, gap: CGFloat = 8, head: CGFloat = 28
+    nonisolated static let edge: CGFloat = 10, gap: CGFloat = 8, head: CGFloat = 28
 
     let state: LibraryState
     let own: OwnPicture
@@ -85,6 +85,8 @@ final class CardSheet: NSView, KeyTaker {
     /// The card under the pointer.
     private(set) var over: String?
     var field: RenameField?
+    /// What VoiceOver found, until something changes. (CardGrid+Spoken.swift)
+    var spoken: [NSAccessibilityElement]?
 
     init(_ s: LibraryState) {
         state = s
@@ -100,7 +102,7 @@ final class CardSheet: NSView, KeyTaker {
         files.arrived = { [weak self] id in self?.fileArrived(id) }
         watchers = [
             Watcher { [weak self] in guard let self else { return }; self.show(self.state.page) },
-            Watcher { [weak self] in guard let self else { return }; _ = self.state.picked; self.dressAll() },
+            Watcher { [weak self] in guard let self else { return }; _ = self.state.picked; self.dressAll(); NSAccessibility.post(element: self, notification: .selectedChildrenChanged) },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.favorites; self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.busy; self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
@@ -118,8 +120,6 @@ final class CardSheet: NSView, KeyTaker {
             if let c = self.state.lead { self.reveal(c.id) } else if let first = self.slots.first(where: { $0.frame.minY >= self.view.minY }) { self.state.pick([first.card.id]) }
         }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-        setAccessibilityRole(.list)
-        setAccessibilityLabel("Library")
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
@@ -169,7 +169,7 @@ final class CardSheet: NSView, KeyTaker {
         guard width > 40 else { return }
         let room = width - CardSheet.edge * 2
         columns = min(max(Int((room / 150).rounded()), 2), 4)
-        slots = []; starts = []; places = [:]
+        slots = []; starts = []; places = [:]; spoken = nil
         for h in heads { h.layer.removeFromSuperlayer() }
         heads = []
         // A title brings its own air.
