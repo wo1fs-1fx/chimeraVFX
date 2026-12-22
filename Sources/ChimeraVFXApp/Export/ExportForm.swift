@@ -252,7 +252,8 @@ final class ExportForm {
         var texts: [String] = [], first: Hint.Place?, seen: Set<ID> = []
         func walk(_ c: Comp, _ part: ClosedRange<Double>?) {
             guard seen.insert(c.id).inserted else { return }
-            for k in c.clips.sorted(by: { ($0.start, $1.lane) < ($1.start, $0.lane) }) where k.enabled && part.map({ k.start < $0.upperBound && k.end > $0.lowerBound }) ?? true {
+            let solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+            for k in c.clips.sorted(by: { ($0.start, $1.lane) < ($1.start, $0.lane) }) where k.enabled && !c.lane(k.lane).hidden && (!solo || k.solo) && part.map({ k.start < $0.upperBound && k.end > $0.lowerBound }) ?? true {
                 if k.kind == .comp, let inner = p.comp(k.comp) { walk(inner, nil) }
                 guard k.kind == .text, case let says = k.prop("text").value.text, sampleTexts.contains(bare(sample: says)) else { continue }
                 texts.append(says.split(whereSeparator: \.isNewline).first.map(String.init) ?? says)

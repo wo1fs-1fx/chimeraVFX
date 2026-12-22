@@ -434,27 +434,27 @@ import VideoToolbox
     @Test func subject() throws {
         let finder = SubjectFinder(), device = GPU.shared.device
         let upright = try Self.picture(640, 360) { Self.ball($0, 200, 200, 110) }, f = try frame(upright, identity: 1)
-        let m = try #require(finder.subject(of: f, device: device))
+        let m = try #require(try finder.subject(of: f, device: device))
         #expect(m.width == 640 && m.height == 360 && fit(m, 200, 160, 110) > 0.93, "\(fit(m, 200, 160, 110))")
         // Known pictures cost nothing, from any thread.
         let same = Lock()
-        DispatchQueue.concurrentPerform(iterations: 8) { i in if finder.subject(of: f, device: device) === m { same.add() } }
+        DispatchQueue.concurrentPerform(iterations: 8) { i in if (try? finder.subject(of: f, device: device)) === m { same.add() } }
         #expect(same.count == 8)
 
         // Stored lying on its side, as phones do: a quarter turn clockwise shows it upright.
         let lying = try Self.picture(360, 640) { c in c.translateBy(x: 360, y: 0); c.rotate(by: .pi / 2); c.draw(upright, in: CGRect(x: 0, y: 0, width: 640, height: 360)) }
         var turned = try frame(lying, identity: 2)
         turned.turns = 1
-        let t = try #require(finder.subject(of: turned, device: device))
+        let t = try #require(try finder.subject(of: turned, device: device))
         #expect(t.width == 640 && t.height == 360 && fit(t, 200, 160, 110) > 0.93, "\(fit(t, 200, 160, 110))")
         var mirrored = try frame(upright, identity: 3)
         mirrored.mirrored = true
-        let r = try #require(SubjectFinder().subject(of: mirrored, device: device))
+        let r = try #require(try SubjectFinder().subject(of: mirrored, device: device))
         #expect(fit(r, 440, 160, 110) > 0.93, "\(fit(r, 440, 160, 110))")
 
         // An empty wall has no subject, and that is remembered too.
         let empty = SubjectFinder(), wall = try frame(try Self.picture(640, 360) { Self.ball($0, -900, 0, 10) }, identity: 4)
-        #expect(!empty.knows(wall) && empty.subject(of: wall, device: device) == nil && empty.knows(wall))
+        #expect(try !empty.knows(wall) && empty.subject(of: wall, device: device) == nil && empty.knows(wall))
     }
 
     /// Frames that were looked at ahead get the same masks as those that weren't.
@@ -469,7 +469,7 @@ import VideoToolbox
         }
         for (i, f) in frames.enumerated() {
             for g in frames[(i + 1)...].prefix(3) { other.expect(g, device: device) }
-            let a = bytes(one.subject(of: f, device: device)), b = bytes(other.subject(of: f, device: device))
+            let a = try bytes(one.subject(of: f, device: device)), b = try bytes(other.subject(of: f, device: device))
             #expect(!a.isEmpty && a == b, "frame \(i)")
         }
     }
@@ -484,11 +484,11 @@ import VideoToolbox
             t.getBytes(&b, bytesPerRow: t.width, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
             return b
         }
-        let first = frames.map { bytes(finder.subject(of: $0, device: device)) }
+        let first = try frames.map { try bytes(finder.subject(of: $0, device: device)) }
         // Those that aren't among the last few are packed by now.
         try await Task.sleep(for: .milliseconds(300))
         for _ in 0..<2 {
-            for (i, f) in frames.enumerated() { #expect(finder.knows(f) && !first[i].isEmpty && bytes(finder.subject(of: f, device: device)) == first[i], "frame \(i)") }
+            for (i, f) in frames.enumerated() { #expect(try finder.knows(f) && !first[i].isEmpty && bytes(finder.subject(of: f, device: device)) == first[i], "frame \(i)") }
         }
     }
 
