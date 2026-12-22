@@ -199,6 +199,8 @@ extension Desk {
             out += [.line, .act(here ? "Remove Keyframe" : "Add Keyframe") { self.model.toggleKey(ref) }]
             if here || r.mark == .elsewhere {
                 out += [.act("Remove All Keyframes") { self.model.toggleAnimation(ref) }, .act("Select Its Keyframes") { self.selectKeys(ref) }, .act("Show in Curve Editor") { self.showCurves([ref]) }]
+                // As in After Effects: x and y each with an ease of their own, instead of one along the path.
+                if s.isPosition, let k = clip, others.isEmpty { let split = k.prop(ref).split; out.append(.act(split ? "Join X and Y" : "Separate X and Y") { self.model.separate(ref, !split) }) }
             }
             out += [.line, .act(r.code == nil ? "Add Expression" : (expressions.contains(ref) ? "Hide Expression" : "Edit Expression")) { self.toggleExpression(ref) }]
             if r.code != nil { out.append(.act("Remove Expression") { self.expressions.remove(ref); self.model.setExpression(ref, nil) }) }
