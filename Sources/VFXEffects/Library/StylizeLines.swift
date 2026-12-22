@@ -146,7 +146,7 @@ extension StylizeEffects {
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
         float4 flat_(FX fx, P p) { float4 c = calmColor(fx, fx.prevT, fx.pass(3, fx.uv), max(p.smooth_ * 0.6, 1.5 * fx.px), 200.0); return premul(c.rgb, step(0.0001, c.a)); }
         float4 draw(FX fx, P p) {
-          float3 rgb = stepped(plain(fx.pass(4, fx.uv)), float(p.tones), 0.02, p.color);
+          float3 rgb = stepped(areas(fx, fx.uv), float(p.tones), 0.02, p.color);
           rgb = mix(rgb, p.ink.rgb, p.ink.a * outline(fx.pass(6, fx.uv), p.lines_));
           return premul(rgb, fx.src().a);
         }
@@ -154,6 +154,11 @@ extension StylizeEffects {
 
     /// Flat colors and outlines, for `cartoon` and `comicBook`. Needs `flow` and `lines`.
     static let flat = """
+    // The flat areas (pass 4), a touch softened, so that the steps between two tones don't run along single pixels.
+    static float3 areas(FX fx, float2 uv) {
+      float2 e = max(2.0, 3.0 * fx.px) / fx.size, f = float2(e.x, -e.y);
+      return plain(fx.pass(4, uv) * 2.0 + fx.pass(4, uv + e) + fx.pass(4, uv - e) + fx.pass(4, uv + f) + fx.pass(4, uv - f));
+    }
     // A few even steps from dark to light, with clean edges between them.
     static float3 stepped(float3 c, float n, float soft, float color) {
       float3 lab = rgb2oklab(c); float level = pow(clamp(lab.x, 0.0, 1.0), 0.9) * n, k = clamp(max(fwidth(level) * 0.8, 0.02) + 0.5 * soft, 0.02, 0.5);
@@ -202,12 +207,13 @@ extension StylizeEffects {
         float4 print(FX fx, P p) {
           float2 q = fx.pos / fx.px; float size = max(p.dots, 2.0), fibers = tooth(q, fx.px), blots = fbm(q / 210.0, 3) - 0.5;
           float3 rgb = 0.0, sheet = mix(float3(0.99, 0.985, 0.97), float3(0.94, 0.875, 0.74), p.paper) * (1.0 + p.paper * (0.10 * (fibers - 0.5) + 0.16 * blots));
-          // One plate for each ink: cyan, magenta and yellow, each a little off in its own direction. Every ink comes in five strengths.
+          // One plate for each ink: cyan, magenta and yellow, each a little off in its own direction. Every ink comes in five strengths,
+          // and dark pictures are printed brighter than they are.
           // What all three have in common would only be mud: black takes most of it.
           float gray = 0.0;
           for (int i = 0; i < 3; i++) {
             float2 d = i == 0 ? float2(-0.9, 0.35) : i == 1 ? float2(0.75, 0.55) : float2(0.1, -0.8);
-            float3 c = 1.0 - stepped(pow(plain(fx.pass(4, fx.uv + d * p.off / fx.size)), 0.9), 6.0, 0.02, max(p.color, -1.0)); float low = min3(c.r, c.g, c.b); gray = i == 2 ? low : gray;
+            float3 c = 1.0 - stepped(pow(areas(fx, fx.uv + d * p.off / fx.size), 0.7), 6.0, 0.02, p.color); float low = min3(c.r, c.g, c.b); gray = i == 2 ? low : gray;
             float v = p.color < -0.98 ? 0.0 : clamp((c[i] - 0.75 * low - 0.05) * 1.08, 0.0, 1.0), five = (floor(v * 4.0) + smoothstep(0.42, 0.58, fract(v * 4.0))) / 4.0;
             rgb[i] = 1.0 - screen(fx.pos + d * p.off, i == 0 ? 0.262 : i == 1 ? 1.309 : 0.0, size, five) * (1.0 - p.paper * (0.10 + 0.25 * (fibers - 0.35)));
           }
