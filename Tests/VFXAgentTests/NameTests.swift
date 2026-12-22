@@ -254,6 +254,11 @@ import VFXRender
         // Half of it is half of what is usual.
         let top = try #require(EffectRegistry.shared["gaussianBlur"]?.param("radius")?.slider?.upperBound)
         #expect(close(value("blur", ["strength": 0.5], "radius"), top / 2) && close(value("blur", ["radius": "50%"], "radius"), top / 2) && close(value("blur", ["radius": 0.5], "radius"), 0.5))
+        // Words for how much: more or less than usual, or a part of the most where 0 is usual.
+        #expect(value("glow", ["strength": "high"], "amount").map { $0 == 150 } == true && close(value("contrast", ["amount": "low"], "contrast"), 20) && b.ok(["op": "add_effect", "clip": "c3", "effect": "vignette", "amount": "medium"]).all.contains("“medium” was read as"))
+        #expect(b.ok(["op": "set", "clip": "c6", "size": "large"]).all.contains("“large” was read as 48 px") && b.ok(["op": "set", "clip": "c1", "opacity": "low"]).all.contains("read as 60%"))
+        // Where the strength is a length in seconds, 40 is a part of the most; a tunnel isn't stronger because it is faster.
+        #expect(close(value("trails", ["strength": 40], "length"), 0.8) && close(value("tunnel", ["strength": 40], "mix"), 40) && close(value("digicam", ["strength": 50], "mix"), 50))
         #expect(close(value("sharpen", ["amount": 1.5], "amount"), 150) && close(value("sharpen", ["amount": 15], "amount"), 15))
         #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "brightness", "settings": ["amount": 20]]).all.contains("in stops"))
     }

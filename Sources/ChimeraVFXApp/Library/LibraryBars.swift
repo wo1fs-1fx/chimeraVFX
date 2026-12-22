@@ -12,7 +12,7 @@ struct LibraryTabs: View {
         HStack(spacing: 1) {
             ForEach(PanelState.Library.allCases, id: \.self) { t in
                 // While searching, tabs without a hit step back.
-                LibraryTab(tab: t, on: state.tab == t, named: named, quiet: state.searching && state.hits[t] ?? 0 == 0) { state.model.panels.library = t }
+                LibraryTab(tab: t, on: state.tab == t, named: named, quiet: state.searching && state.hits[t] ?? 0 == 0) { state.model.browse(t) }
             }
         }
         .padding(.horizontal, 7).padding(.top, 6).padding(.bottom, 7)
@@ -270,7 +270,7 @@ struct LibraryChips: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
                 if here > 0 { Text("\(here) found").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).padding(.trailing, 3) }
-                ForEach(others, id: \.self) { t in Chip("\(state.hits[t] ?? 0)\(here > 0 ? " more" : "") in \(t.name)", symbol: t.symbol) { state.model.panels.library = t } }
+                ForEach(others, id: \.self) { t in Chip("\(state.hits[t] ?? 0)\(here > 0 ? " more" : "") in \(t.name)", symbol: t.symbol) { state.model.browse(t) } }
             }
             .frame(height: 21).padding(.horizontal, 10)
         }

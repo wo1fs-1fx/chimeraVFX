@@ -121,6 +121,18 @@ import VFXRender
         }
     }
 
+    /// Bars are counted like beats, whether they are marked yet or not.
+    @Test func cutsOnBars() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_solid", "color": "teal", "duration": 24, "at": 0, "lane": 1, "name": "Wall"])
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0])
+        b.ok(["op": "split_clip", "clip": "Wall", "at": "bars"])
+        let cuts = try b.comp.clips.filter { $0.name == "Wall" }.map(\.start).sorted()
+        #expect(cuts.count > 9 && zip(cuts.dropFirst(2), cuts.dropFirst()).allSatisfy { abs($0 - $1 - 2) < 0.05 }, "\(cuts)")
+        let k = b.ok(["op": "add_text", "text": "Hey", "at": "bar 3", "duration": 1]).clip
+        #expect(try cuts.contains { abs($0 - (try b.clip(k).start)) < 1e-6 })
+    }
+
     /// A reverb can only make a song deeper. That "slowed" also means slower is said once, with the speed that fits.
     @Test func slowedMeansSlowerToo() throws {
         let b = try Bench.trip(), id = try add(b, Self.tone("tune", -10, 1000), at: 0, lane: -1, spoken: false), r = b.ok(["op": "add_effect", "clip": .string(id), "effect": "slowed + reverb"])

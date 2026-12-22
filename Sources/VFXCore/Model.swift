@@ -185,16 +185,18 @@ public struct Marker: Codable, Hashable, Sendable, Identifiable {
     public var kind: Kind
     /// A name from Palette, or nil for the theme's.
     public var color: String?
+    /// True for a beat that begins a bar.
+    public var bar: Bool?
 
-    public init(id: ID, t: Double, name: String = "", kind: Kind = .marker, color: String? = nil) {
-        self.id = id; self.t = t; self.name = name; self.kind = kind; self.color = color
+    public init(id: ID, t: Double, name: String = "", kind: Kind = .marker, color: String? = nil, bar: Bool? = nil) {
+        self.id = id; self.t = t; self.name = name; self.kind = kind; self.color = color; self.bar = bar
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, t, name, kind, color }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, t, name, kind, color, bar }
     /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder)
-        self.init(id: f.opt(ID.self, .id) ?? "", t: max(0, try f.need(Double.self, .t)).asTime, name: f.opt(String.self, .name) ?? "", kind: f.opt(Kind.self, .kind) ?? .marker, color: f.opt(String.self, .color))
+        self.init(id: f.opt(ID.self, .id) ?? "", t: max(0, try f.need(Double.self, .t)).asTime, name: f.opt(String.self, .name) ?? "", kind: f.opt(Kind.self, .kind) ?? .marker, color: f.opt(String.self, .color), bar: f.opt(Bool.self, .bar))
     }
 }
 
@@ -546,6 +548,8 @@ public struct Comp: Hashable, Sendable, Identifiable {
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
+    /// By itself, or with all of its lane.
+    public func isLocked(_ k: Clip) -> Bool { k.locked || lane(k.lane).locked }
     /// The first lane from there on downwards that isn't muted.
     public func audible(_ i: Int) -> Int { var l = i; while lane(l).muted { l -= 1 }; return l }
 }

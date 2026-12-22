@@ -22,6 +22,22 @@ struct UndoTests {
         #expect(m.lead != made)
     }
 
+    /// A message goes away when its button would do something else by now: "Undo" with the next step, "Unlock" when nothing is locked any more.
+    @Test func messagesGoWhenTheirButtonDoesNotFitAnyMore() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4) { $0.locked = true }, .plain("b", 4, 8)] }
+        m.select("a")
+        m.deleteSelection()
+        #expect(m.toast?.buttons.first?.title == "Unlock")
+        m.editClip("b", "Rename") { $0.name = "One" }
+        #expect(m.toast != nil)
+        m.toggle(\.locked, "Lock", "Unlock")
+        #expect(m.toast == nil && m.done.last?.name == "Unlock")
+        m.say("Unlocked.", [m.undoing])
+        #expect(m.toast != nil)
+        m.editClip("b", "Rename") { $0.name = "Two" }
+        #expect(m.toast == nil)
+    }
+
     @Test func deleteTakesTheClipThatWasClicked() throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4), .plain("b", 4, 8)] }
         m.select("a")
