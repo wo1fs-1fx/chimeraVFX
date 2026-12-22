@@ -194,6 +194,14 @@ enum Studio {
         return f + off / (2 * .pi) * 48_000 / Double(half)
     }
 
+    /// The loudest 10 ms of what is above 3 kHz, in decibels: where a low tone crackles.
+    static func crackle(_ x: ArraySlice<Float>) -> Double {
+        let a = exp(-2 * Double.pi * 3000 / 48_000), section = [a, -a, 0, -a, 0]
+        guard var high = vDSP.Biquad(coefficients: section + section + section + section, channelCount: 1, sectionCount: 4, ofType: Float.self) else { return .infinity }
+        let y = high.apply(input: Array(x))
+        return dB(stride(from: 480, to: y.count - 480, by: 240).map { rms(y[$0..<($0 + 480)]) }.max() ?? 0)
+    }
+
     /// Every second sample: the left ones (0) or the right ones (1) of pairs.
     static func side(_ k: Int, of x: [Float]) -> [Float] {
         let n = x.count / 2
@@ -837,10 +845,15 @@ extension SoundTests {
         #expect(S.level(body, 1320) > 0.03 && S.level(body, 2200) > 0.01 && S.level(body, 880) < 0.001)
         let high = try through(try effect("distortion", ["kind": "hard", "drive": 70, "tone": 20_000]), try S.wav("eleven", [S.tone(11_000, 2)]), 2).l
         #expect(S.level(high[24_000..<90_000], 15_000) < S.level(high[24_000..<90_000], 11_000) / 1000)
-        // Three bits are steps of a quarter, and at 8 kHz each value stays for six samples.
-        let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), tone, 1).l[4800..<43_200]
-        #expect(Set(crushed) == [-0.25, 0, 0.25])
-        #expect(zip(crushed, crushed.dropFirst()).filter { $0 != $1 }.count <= 38_400 / 6)
+        // Three bits are steps of a quarter of the loudest, and at 8 kHz each value stays for six samples. What is quiet isn't gone.
+        for (file, loud) in [(tone, Float(0.3)), (try S.wav("faint tone", [S.tone(440, 2, 0.02)]), 0.06)] {
+            let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), file, 1).l[4800..<43_200], steps = Set(crushed.map { ($0 / loud * 40).rounded() / 10 })
+            #expect(steps.count > 2 && steps.allSatisfy { $0 == $0.rounded() }, "\(steps)")
+            #expect(zip(crushed, crushed.dropFirst()).filter { abs($0 - $1) > 1e-3 }.count <= 38_400 / 6)
+        }
+        // From muffled to clear in one step, as when the beat drops: nothing cracks. (Above 5 kHz is nothing in this tone.)
+        let drop = Prop(0, keys: [Keyframe(0, 100, out: .hold), Keyframe(0.5, 0, out: .hold), Keyframe(1, 100)]), x = try through(try effect("muffled", ["amount": drop]), tone, 1.5).l
+        for f in [5000.0, 9000] { for at in [24_000, 48_000] { #expect(S.dB(S.level(x[(at - 480)..<(at + 2400)], f)) < -75, "\(f) \(at)") } }
         // The pitch of a tape strays, but not far, and comes back.
         let tape = try through(try effect("tapeWobble", ["wow": 60, "flutter": 30, "age": 0, "hiss": 0]), tone, 6).l
         let pitches = stride(from: 4800, to: 280_000, by: 2400).map { S.frequency(tape[$0..<($0 + 2400)], near: 440) / 440 - 1 }
@@ -873,6 +886,21 @@ extension SoundTests {
         // Copies that waver, different on both sides.
         let choir = try through(try effect("chorus", preset: "Eighties"), one, 2)
         #expect(S.apart(choir.l[...], choir.r[...]) > 0.05 && abs(S.dB(S.rms(choir.l[...]) / S.rms(S.noise(4)[...]))) < 3)
+    }
+
+    /// Every slider of every sound effect can be animated from one end to the other: nothing crackles, whistles or breaks.
+    @Test func everySettingCanBeSwept() throws {
+        let tone = try S.wav("low", [S.tone(220, 2)])
+        // (Not of those that add noise or overtones themselves, and isolation takes a tone away.)
+        for d in EffectRegistry.shared.all where d.kind == .audio && !["voiceIsolation", "telephone", "distortion", "bitCrusher", "tapeWobble", "vinyl", "robot"].contains(d.id) {
+            for p in d.params where p.kind == .number || p.kind == .angle {
+                let ends = try #require(p.slider ?? p.range), there = Prop(.number(ends.lowerBound), keys: [Keyframe(0.15, .number(ends.lowerBound)), Keyframe(0.5, .number(ends.upperBound))])
+                var all = [p.id: there]
+                if ["threshold", "ratio"].contains(p.id), d.id == "compressor" { all["manual"] = Prop(true) }
+                let y = try through(try effect(d.id, all), tone, 0.6), noise = max(S.crackle(y.l[4800..<28_000]), S.crackle(y.r[4800..<28_000]))
+                #expect(noise < -76 && S.peak(y.l[...]) < 0.98, "\(d.id) \(p.id): \(noise) dB, \(S.peak(y.l[...]))")
+            }
+        }
     }
 
     /// Each effect with each of its presets, on something like music.
