@@ -160,7 +160,7 @@ struct StageInk {
 final class StageGlass: @unchecked Sendable {
     let layer = CAMetalLayer()
     private let device = GPU.shared.device
-    private let queue: MTLCommandQueue?
+    private let queue = GPUQueue()
     private let work = DispatchQueue(label: "vfx.glass", qos: .userInteractive)
     private let lock = NSLock()
     private var wanted: StageInk?
@@ -172,7 +172,6 @@ final class StageGlass: @unchecked Sendable {
     private var failed = 0
 
     init() {
-        queue = device.makeCommandQueue()
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
@@ -302,7 +301,7 @@ final class StageGlass: @unchecked Sendable {
         guard let pipes, w >= 1, h >= 1 else { return true }
         let pixels = CGSize(width: w.rounded(), height: h.rounded())
         if layer.drawableSize != pixels { layer.drawableSize = pixels }
-        guard let d = layer.nextDrawable(), let b = queue?.makeCommandBuffer() else { return false }
+        guard let d = layer.nextDrawable(), let b = queue.commands() else { return false }
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = d.texture
         p.colorAttachments[0].loadAction = .clear

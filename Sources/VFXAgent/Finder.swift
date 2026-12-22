@@ -92,6 +92,8 @@ final class Finder {
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
         let named = try words(j)
+        // Who has found nothing to change doesn't mean everything.
+        guard !named.isEmpty else { throw CommandError("\(Read.quoted(j)) names no clip. \(roster())") }
         // "all, lane 1": more than all there isn't.
         for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
             let r = try find(w)
@@ -107,6 +109,9 @@ final class Finder {
         }
         return out
     }
+
+    /// The clips that are to stay as they are, if any.
+    func kept() throws -> Set<ID> { Set(try call["keep"].map { $0 == .array([]) ? [] : try clips($0).map(\.id) } ?? []) }
 
     /// Clips that can be changed: people lock what is finished.
     func editable(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] { try unlocked(try clips(arg, strict: strict)) }
@@ -252,8 +257,16 @@ final class Finder {
     /// Whether an argument that a command doesn't have names a clip, for what is put over it.
     static func isClip(_ arg: String) -> Bool { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key(arg)) }
 
+    /// "texts" is no name: there are just none of them.
+    func none(_ w: String) -> String? {
+        let k = Easing.key(w), one = k.hasSuffix("s") ? String(k.dropLast()) : k, made = ["generator", "caption", "subtitle"].contains(one)
+        guard made || Finder.kinds[one] != nil, (try? find(w))?.clips.isEmpty ?? true else { return nil }
+        return Finder.kinds[one] == .audio ? "There is no sound on the timeline." : "There are no \(one == "adjustmentlayer" ? "adjustment layer" : one == "null" ? "null object" : one)s on the timeline."
+    }
+
     private func missing(_ w: String) -> String {
         let all = comp.clips
+        if !all.isEmpty, let n = none(w) { return "\(n) \(roster())" }
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
         let near = Words.near(w, all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
         // Ids count everything in a project; "c2" is often meant to be the second clip.

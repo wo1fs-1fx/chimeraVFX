@@ -5,7 +5,7 @@ import VFXRender
 
 // Controls only the inspector needs.
 
-/// Text that grows with its lines. It changes what it belongs to while you type; a click elsewhere ends typing.
+/// Text that grows with its first dozen lines; more of them move in it, so that a page of credits leaves the settings below within reach. It changes what it belongs to while you type; a click elsewhere ends typing.
 /// In `code`, and in text of a single line, Return ends it too (⌥Return starts a new line) and Escape gives up; text of several lines keeps what was typed.
 /// Until someone types in it, it is only drawn: a real text view takes long to make, and most texts are just passed by.
 struct TextBox: NSViewRepresentable {
@@ -41,6 +41,8 @@ struct TextBox: NSViewRepresentable {
     }
 
     static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    /// So many lines are shown at most.
+    static let most = 12
 
     func makeCoordinator() -> Keeper { Keeper(self) }
 
@@ -69,13 +71,16 @@ struct TextBox: NSViewRepresentable {
         private static let storage = NSTextStorage(), layout = NSLayoutManager(), page: NSTextContainer = {
             let c = NSTextContainer(size: NSSize(width: 100, height: 1e7))
             c.lineFragmentPadding = 0
+            c.maximumNumberOfLines = most
+            c.lineBreakMode = .byTruncatingTail
             layout.addTextContainer(c)
             storage.addLayoutManager(layout)
             return c
         }()
         private static func lay(_ s: String, _ f: NSFont, _ c: NSColor, _ width: CGFloat) {
             page.size.width = width
-            storage.setAttributedString(NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c]))
+            // (Not all of a text as long as a book: this is done for every picture.)
+            storage.setAttributedString(NSAttributedString(string: String(s.prefix(6000)), attributes: [.font: f, .foregroundColor: c]))
             layout.ensureLayout(for: page)
         }
         static func height(_ s: String, _ f: NSFont, _ width: CGFloat) -> CGFloat {
@@ -84,13 +89,22 @@ struct TextBox: NSViewRepresentable {
         }
         static func draw(_ s: String, _ f: NSFont, _ c: NSColor, in r: NSRect) {
             lay(s, f, c, r.width)
-            layout.drawGlyphs(forGlyphRange: layout.glyphRange(for: page), at: r.origin)
+            let all = layout.glyphRange(for: page), end = layout.boundingRect(forGlyphRange: NSRange(location: max(0, all.upperBound - 1), length: 1), in: page)
+            guard all.upperBound < layout.numberOfGlyphs, let g = NSGraphicsContext.current?.cgContext, let fade = CGGradient(colorsSpace: nil, colors: [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0.1)] as CFArray, locations: nil) else {
+                return layout.drawGlyphs(forGlyphRange: all, at: r.origin)
+            }
+            // It goes on: the last lines fade away.
+            g.beginTransparencyLayer(auxiliaryInfo: nil)
+            layout.drawGlyphs(forGlyphRange: all, at: r.origin)
+            g.setBlendMode(.destinationIn)
+            g.drawLinearGradient(fade, start: CGPoint(x: 0, y: r.minY + end.minY - end.height), end: CGPoint(x: 0, y: r.minY + end.maxY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            g.endTransparencyLayer()
         }
     }
 
     final class Sheet: NSView {
         private let font: NSFont, inset: NSSize, keeper: Keeper
-        private var writer: Writer?
+        private var writer: Writer?, pane: Pane?
         var arrive: () -> Void = {}
         /// What the text is for.
         var name = ""
@@ -103,7 +117,7 @@ struct TextBox: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
-        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); writer?.frame = page; needsDisplay = true }
+        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); pane?.fit(page); needsDisplay = true; follow() }
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { arrive() } }
         private var page: NSRect { bounds.insetBy(dx: inset.width, dy: inset.height) }
 
@@ -116,22 +130,31 @@ struct TextBox: NSViewRepresentable {
         @discardableResult func write() -> NSTextView? {
             let v = writer ?? Writer(frame: page)
             if writer == nil {
+                let p = Pane(v)
                 v.setUp(font, text, prompt, keeper)
                 v.left = { [weak self] in self?.put() }
-                writer = v
-                addSubview(v)
+                v.grown = { [weak self] in self?.invalidateIntrinsicContentSize() }
+                v.moved = { [weak self] in self?.follow() }
+                writer = v; pane = p
+                p.fit(page)
+                addSubview(p)
                 needsDisplay = true
             }
             window?.makeFirstResponder(v)
             return v
         }
         fileprivate func untouched() { keeper.whole = true }
+        /// The field someone types in stays in sight as a whole, also when it goes on below the inspector.
+        private func follow() {
+            guard writer != nil else { return }
+            DispatchQueue.main.async { [weak self] in if let self, writer != nil { scrollToVisible(bounds) } }
+        }
         /// Typing has ended: the text is only drawn again.
         private func put() {
             DispatchQueue.main.async { [self] in
                 guard let v = writer, window?.firstResponder !== v else { return }
-                writer = nil
-                v.removeFromSuperview()
+                pane?.removeFromSuperview()
+                writer = nil; pane = nil
                 needsDisplay = true
             }
         }
@@ -145,9 +168,33 @@ struct TextBox: NSViewRepresentable {
         override func accessibilityPerformPress() -> Bool { write() != nil }
     }
 
+    /// What a long text moves in while someone types.
+    private final class Pane: NSScrollView {
+        private let writer: Writer
+        init(_ v: Writer) {
+            writer = v
+            super.init(frame: v.frame)
+            drawsBackground = false
+            hasVerticalScroller = true; autohidesScrollers = true; scrollerStyle = .overlay
+            verticalScrollElasticity = .none; horizontalScrollElasticity = .none
+            documentView = v
+        }
+        required init?(coder: NSCoder) { nil }
+
+        func fit(_ r: NSRect) {
+            frame = r
+            writer.minSize = NSSize(width: 0, height: r.height)
+            writer.frame = NSRect(x: 0, y: 0, width: r.width, height: max(r.height, writer.frame.height))
+            if !isLong { contentView.scroll(to: .zero) }
+        }
+        private var isLong: Bool { writer.frame.height > contentSize.height + 1 }
+        /// Over a short text the wheel moves the inspector.
+        override func scrollWheel(with e: NSEvent) { if isLong { super.scrollWheel(with: e) } else { nextResponder?.scrollWheel(with: e) } }
+    }
+
     final class Writer: NSTextView {
         var prompt = "" { didSet { if prompt != oldValue { needsDisplay = true } } }
-        fileprivate var left: () -> Void = {}
+        fileprivate var left: () -> Void = {}, grown: () -> Void = {}, moved: () -> Void = {}
         private weak var keeper: Keeper?
         private var outside: Any?
         /// Undo takes back letters while someone types; afterwards all of it is one step of the project. (In the window's own list they would outlive this view, and Undo would crash.)
@@ -162,7 +209,8 @@ struct TextBox: NSViewRepresentable {
             textContainerInset = .zero
             textContainer?.lineFragmentPadding = 0
             textContainer?.widthTracksTextView = true
-            isVerticallyResizable = false; isHorizontallyResizable = false
+            isVerticallyResizable = true; isHorizontallyResizable = false
+            maxSize = NSSize(width: 1e7, height: 1e7)
             string = text; prompt = hint
             keeper = k; delegate = k
         }
@@ -188,10 +236,12 @@ struct TextBox: NSViewRepresentable {
         private func listen(_ on: Bool) {
             if let outside { NSEvent.removeMonitor(outside) }
             outside = on ? NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
-                if let self, e.window !== self.window || !self.bounds.insetBy(dx: -8, dy: -6).contains(self.convert(e.locationInWindow, from: nil)) { self.window?.makeFirstResponder(nil) }
+                if let self, e.window !== self.window || !self.visibleRect.insetBy(dx: -8, dy: -6).contains(self.convert(e.locationInWindow, from: nil)) { self.window?.makeFirstResponder(nil) }
                 return e
             } : nil
         }
+
+        override func scrollRangeToVisible(_ r: NSRange) { super.scrollRangeToVisible(r); moved() }
 
         override func draw(_ r: NSRect) {
             super.draw(r)
@@ -219,7 +269,7 @@ struct TextBox: NSViewRepresentable {
         func textDidChange(_ n: Notification) {
             guard let v = n.object as? NSTextView else { return }
             last = v.string
-            v.superview?.invalidateIntrinsicContentSize()
+            (v as? Writer)?.grown()
             change(told, false)
         }
         private var told: String { box.lines && !box.code ? last.withoutEmptyEnd : last }

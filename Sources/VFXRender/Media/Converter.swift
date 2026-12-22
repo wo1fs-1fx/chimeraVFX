@@ -56,8 +56,7 @@ extension MediaProbe {
             let text = String(decoding: h.availableData, as: UTF8.self)
             if text.isEmpty { h.readabilityHandler = nil } else { said.withLock { $0 = String(($0 + text).suffix(2000)) } }
         }
-        do { try p.run() } catch { throw CommandError("ffmpeg didn't start: \(error.localizedDescription)") }
-        workshop.uses(p)
+        do { try workshop.start(p) } catch { throw CommandError("ffmpeg didn't start: \(error.localizedDescription)") }
 
         var stopped = !progress(0), rest = ""
         if stopped { p.terminate() }

@@ -519,8 +519,10 @@ enum Words {
         linear: power0
         """)
 
-    /// A curve by any of its names: "easeOutCubic", "power3.inOut", "back.out(1.7)", "swing". `note` tells what was left out.
-    static func curve(_ s: String, note: ((String) -> Void)? = nil) -> EaseCurve? {
+    /// A curve by any of its names: "easeOutCubic", "power3.inOut", "back.out(1.7)", "swing", or by what its words say. `note` tells what was left out.
+    static func curve(_ s: String, note: ((String) -> Void)? = nil) -> EaseCurve? { called(s, note) ?? saying(String(s.prefix { $0 != "(" })) }
+
+    private static func called(_ s: String, _ note: ((String) -> Void)? = nil) -> EaseCurve? {
         let head = String(s.prefix { $0 != "(" }), k = Easing.key(head)
         let ways = [("inout", 2), ("out", 1), ("in", 0)], bare = k.replacingOccurrences(of: "ease", with: "")
         let found = ways.lazy.compactMap { w, i in bare.hasPrefix(w) ? (String(bare.dropFirst(w.count)), i) : bare.hasSuffix(w) ? (String(bare.dropLast(w.count)), i) : nil }.first
@@ -534,6 +536,31 @@ enum Words {
         guard let e = (plain ? nil : Easing.named(head)) ?? Easing.named(s) ?? curves[k].flatMap(Easing.named) else { return nil }
         if !plain, e.id != "custom" { note?("The numbers in “\(s)” were ignored: \(e.id) \(e.about).") }
         return e
+    }
+
+    /// What the words of a name say when nothing is called that: "soft start and end", "constant speed", "sinusoidal ease out",
+    /// "kCAMediaTimingFunctionEaseInEaseOut".
+    private static func saying(_ s: String) -> EaseCurve? {
+        let w = Op.words(s), set = Set(w)
+        func has(_ x: String...) -> Bool { !set.isDisjoint(with: x) }
+        if has("instant", "instantly", "jump", "jumps", "cut", "hold", "discrete", "immediate", "immediately") { return Easing.named("hold") }
+        if has("linear", "constant", "uniform", "even", "evenly", "steady", "no", "without") { return Easing.named("linear") }
+        // Which end is soft; a quick start is a soft end.
+        var quick = false, start = false, end = false
+        for x in w {
+            if ["fast", "quick", "quickly", "hard", "sudden"].contains(x) { quick = true }
+            if ["slow", "slowly", "soft", "softly", "gentle", "gently", "smooth", "smoothly", "easy", "ease"].contains(x) { quick = false }
+            if ["in", "start", "beginning", "begin", "accelerate", "acceleration"].contains(x) { if quick { end = true } else { start = true } }
+            if ["out", "end", "ending", "finish", "stop", "decelerate", "deceleration"].contains(x) { if quick { start = true } else { end = true } }
+        }
+        let side = start && end ? "InOut" : start ? "In" : end ? "Out" : ""
+        let also = ["sinusoidal": "sine", "quadratic": "quad", "exponential": "expo", "circular": "circ", "quartic": "quart", "quintic": "quint"]
+        let plain: Set<String> = ["ease", "easing", "in", "out", "accelerate", "decelerate", "default"]
+        if let own = w.lazy.map({ also[$0] ?? $0 }).first(where: { !plain.contains($0) && (families[$0] != nil || Easing.named($0) != nil) }) { return called(own + side) ?? called(own) }
+        if !side.isEmpty { return Easing.named("ease" + side) }
+        if has("cinematic", "smootherstep", "silky", "buttery") { return Easing.named("smooth") }
+        if has("rough", "jitter", "jittery") { return Easing.named("stutter") }
+        return has("bezier", "natural", "organic", "gradual", "gradually", "sigmoid", "easing", "both", "true", "yes") || has("s") && has("curve") ? Easing.named("easyEase") : nil
     }
 
     // MARK: By name

@@ -40,6 +40,8 @@ final class MoveHold: Hold {
     private func prepare(leavingMain: Bool) {
         guard snappers[leavingMain] == nil else { return }
         var c = base
+        // (A song takes its beats along.)
+        if let p = model.project { let own = Timeline.beats(with: ids, comp: c.id, in: p); c.markers.removeAll { own.contains($0.id) } }
         if leavingMain {
             c.clips.removeAll { k in moving.contains { $0.id == k.id } }
             Timeline.pack(&c)

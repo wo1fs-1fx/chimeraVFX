@@ -190,8 +190,6 @@ final class Speaker: @unchecked Sendable {
 
     // MARK: For the player's thread
 
-    var hasDevice: Bool { device != nil }
-
     /// Gets the device ready, on the side: until it is there the clock plays.
     func open() {
         // One that has just failed gets half a second to recover.

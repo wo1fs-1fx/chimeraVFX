@@ -21,4 +21,20 @@ struct MenuTests {
         walk(MainMenu.build(m, AppDelegate()))
         #expect(seen.count > 60)
     }
+
+    /// ⇧⌘Z with nothing to redo is no ⌘Z.
+    @Test func redoingNothingUndoesNothing() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), bar = MainMenu.build(m, AppDelegate())
+        func press(_ f: CGEventFlags) throws -> Bool {
+            let k = try #require(CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: 6, keyDown: true))
+            k.flags = f
+            let e = try #require(NSEvent(cgEvent: k))
+            return bar.performKeyEquivalent(with: e)
+        }
+        m.edit("One") { $0.name = "One" }
+        #expect(try !press([.maskCommand, .maskShift]) && m.done.count == 1)
+        #expect(try press(.maskCommand) && m.done.isEmpty && m.undone.count == 1)
+        #expect(try press([.maskCommand, .maskShift]) && m.done.count == 1)
+    }
 }

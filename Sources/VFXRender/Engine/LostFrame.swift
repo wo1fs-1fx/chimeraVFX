@@ -1,5 +1,6 @@
 import Foundation
 @preconcurrency import Metal
+import os
 import VFXCore
 
 /// The graphics processor gave up on what it was drawing. Mostly another program brought it to a halt: it starts anew then, and what it was doing
@@ -9,12 +10,15 @@ struct LostFrame: Error {
     let why: Error, what: String
     /// Another program did it, as far as can be told.
     let isElsewhere: Bool
+    /// There was no memory left for it. Mostly other programs have it, and give it back in a few seconds.
+    let isShort: Bool
 
     /// - Parameter ran: how many seconds it had been at work on it.
     init(_ why: Error, _ what: String = "this frame", ran: Double = 0) {
         self.why = why; self.what = what
         // macOS puts most of them down to another program, also when it was this one. Then it had been drawing for long.
         isElsewhere = why.localizedDescription.contains("InnocentVictim") && ran < 0.05
+        isShort = (why as? MTLCommandBufferError)?.code == .outOfMemory
     }
 
     /// What went wrong with something that was sent, once the graphics processor is done with it.
@@ -29,6 +33,7 @@ struct LostFrame: Error {
         var errorDescription: String? { description }
         var description: String {
             last.isElsewhere ? "Another program keeps stopping the graphics processor. Close the ones that use it a lot, then try again."
+                : last.isShort ? "The graphics processor has no memory left for \(last.what). Close programs that use it a lot, then try again."
                 : "The graphics processor gave up on \(last.what): \(last.why.localizedDescription)"
         }
     }
@@ -42,7 +47,7 @@ struct LostFrame: Error {
         /// screen to a halt each time.
         mutating func wait(_ l: LostFrame) throws {
             tries += 1
-            guard tries < (l.isElsewhere ? 6 : 3) else { throw GaveUp(last: l) }
+            guard tries < (l.isElsewhere || l.isShort ? 6 : 3) else { throw GaveUp(last: l) }
             Thread.sleep(forTimeInterval: pause)
             pause *= 2
         }
@@ -53,4 +58,21 @@ struct LostFrame: Error {
         var patience = Patience(pause)
         while true { do { return try work() } catch let l as LostFrame { try patience.wait(l) } }
     }
+}
+
+/// A queue for work in single pieces. After a halt macOS takes nothing more from the queue it blames ("Ignored"), however long one waits: then
+/// there is a new one.
+public final class GPUQueue: Sendable {
+    private let state = OSAllocatedUnfairLock(uncheckedState: GPU.shared.device.makeCommandQueue())
+    var now: MTLCommandQueue? { state.withLockUnchecked { $0 } }
+
+    public init() {}
+
+    public func commands() -> MTLCommandBuffer? {
+        let c = now?.makeCommandBuffer()
+        c?.addCompletedHandler { [weak self] in if $0.error != nil { self?.leave($0.commandQueue) } }
+        return c
+    }
+
+    func leave(_ old: MTLCommandQueue) { state.withLockUnchecked { if $0 === old { $0 = old.device.makeCommandQueue() } } }
 }

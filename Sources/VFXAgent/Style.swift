@@ -289,8 +289,16 @@ enum Style {
             var i = 0, from = 0, rest: [String] = [], found = false, used: Set<Int> = []
             /// What these words stand for.
             func means(_ r: Range<Int>) -> Part? { named(w[r].joined()) ?? (r.count == 2 ? overlay(w[r.lowerBound], w[r.lowerBound + 1]) : nil) }
-            /// Says something of its own, and is no other style: “with snow and rain”.
-            func isOther(_ j: Int) -> Bool { !used.contains(j) && !filler.contains(w[j]) && !Words.colors.contains(w[j]) && !(named(w[j]) != nil && (j > 0 && and.contains(w[j - 1]) || j + 1 < w.count && and.contains(w[j + 1]))) }
+            /// These words stand beside an “and”, and stand for something: “with snow and rain”, “snow and neon rain”.
+            func isListed(_ r: Range<Int>) -> Bool {
+                let before = r.lowerBound > 0 && and.contains(w[r.lowerBound - 1]), after = r.upperBound < w.count && and.contains(w[r.upperBound])
+                return (before || after) && means(r) != nil
+            }
+            /// Says something of its own, and is no other style, by itself or with the word beside it.
+            func isOther(_ j: Int) -> Bool {
+                if used.contains(j) || filler.contains(w[j]) || Words.colors.contains(w[j]) { return false }
+                return !(isListed(j..<j + 1) || j > 0 && isListed(j - 1..<j + 1) || j + 1 < w.count && isListed(j..<j + 2))
+            }
             while i < w.count {
                 let n = (1...min(6, w.count - i)).reversed().first { n in
                     // “a soft glow” is a glow: a word for how much is no style of its own in front of one.

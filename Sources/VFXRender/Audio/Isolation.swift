@@ -37,8 +37,7 @@ final class Isolator {
         unit = made
         stamp.mFlags = .sampleTimeValid
         func set<T>(_ id: AudioUnitPropertyID, _ scope: AudioUnitScope, _ value: T) -> Bool {
-            var v = value
-            return AudioUnitSetProperty(unit, id, scope, 0, &v, UInt32(MemoryLayout<T>.size)) == 0
+            withUnsafeBytes(of: value) { AudioUnitSetProperty(unit, id, scope, 0, $0.baseAddress!, UInt32($0.count)) == 0 }
         }
         let format = AudioStreamBasicDescription(mSampleRate: Mixer.rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved,
                                                  mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)

@@ -115,14 +115,40 @@ final class TimelinePane: NSView {
         lanes.lookAgain()
     }
 
+    /// All that is selected.
+    struct Chosen: Equatable {
+        var clips: Set<ID> = [], lead: ID?, keys: Set<KeyRef> = []
+        var transition: TransitionRef?, marker: ID?, edge: ClipEdge?, effect: ID?, mask: ID?
+    }
+    /// What the timeline shows as selected: what the model says, or what it is going to hear in a moment.
+    var selected: Chosen {
+        let m = model
+        return ahead ?? Chosen(clips: m.selection, lead: m.lead, keys: m.keys, transition: m.transition, marker: m.marker, edge: m.edge, effect: m.effect, mask: m.mask)
+    }
+    var ahead: Chosen? { didSet { if ahead != oldValue { chosen(); lanes.keysChanged() } } }
+
+    /// Selects something: first it is on the screen here, then `tell` tells the model and with it the rest of the window. A click wants its
+    /// answer at once, and with another clip the inspector is busy for two or three frames.
+    func choose(_ c: Chosen, playhead: Double? = nil, _ tell: () -> Void) {
+        ahead = c
+        if let t = playhead { placePlayhead(t) }
+        Meter.measure("answer") {
+            displayIfNeeded()
+            CATransaction.flush()
+        }
+        tell()
+        ahead = nil
+    }
+
     /// Something else is selected, or another curve is open.
     private func chosen() {
         var s = sight
-        s.selection = model.selection
-        s.lead = model.lead
-        s.transition = model.transition
-        s.marker = model.marker
-        s.edge = model.edge
+        let c = selected
+        s.selection = c.clips
+        s.lead = c.lead
+        s.transition = c.transition
+        s.marker = c.marker
+        s.edge = c.edge
         s.curves = model.panels.showCurves ? state.curves : []
         guard s != sight else { return }
         let was = sight
@@ -401,8 +427,8 @@ final class TimelinePane: NSView {
 
     // MARK: Dragging
 
-    /// What is being done with the button down.
-    private(set) var press: Hold?
+    /// What is being done with the button down. Nothing it showed ahead of the model outlives it.
+    private(set) var press: Hold? { didSet { ahead = nil } }
     /// Past the threshold; and whether it has changed something by now.
     private var dragging = false, changing = false
     private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
@@ -492,6 +518,7 @@ final class TimelinePane: NSView {
         // Lanes that are only there since this drag come into view, with what was put on them.
         let new = model.selection.compactMap { scene.blocks[$0]?.clip.lane }.filter { scene.layout.band($0) == nil }
         arrange(soft: true, seeing: LaneScene.span(new))
+        heads.refresh()
         redraw()
         animate()
     }

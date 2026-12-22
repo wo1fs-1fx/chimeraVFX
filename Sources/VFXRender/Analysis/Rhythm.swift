@@ -169,28 +169,6 @@ struct SoundShape {
 }
 
 extension Analysis {
-    /// A sudden hit: a drum, a chord, a slam.
-    public struct Hit: Sendable, Hashable, Codable {
-        public let time: Double
-        /// 0…1, 1 for the strongest ones of the file.
-        public let strength: Double
-    }
-
-    /// The hits in a sound, for cutting to accents. Leave out the weaker ones by `strength`.
-    public static func onsets(_ item: MediaItem, project: ID) throws -> [Hit] {
-        let s = try SoundShape(item, project: project), e = s.rise
-        guard e.count > 10, let top = e.max(), top > 0 else { return [] }
-        let around = Rhythm.average(e, Int(0.3 / SoundShape.step)), strong = max(Rhythm.part(e.filter { $0 > top / 50 }, 0.98), top / 4)
-        var out: [Hit] = []
-        for i in 2..<e.count - 2 where e[i] >= e[i - 1] && e[i] > e[i + 1] && e[i] >= e[i - 2] && e[i] > e[i + 2] && e[i] > around[i] * 1.5 + strong * 0.06 {
-            let h = s.hit(near: Double(i) * SoundShape.step, within: 0.025), v = min(1, Double((e[i] - around[i] / 2) / strong))
-            if let l = out.last, h.time - l.time < 0.05 {
-                if v > l.strength { out[out.count - 1] = Hit(time: h.time, strength: v) }
-            } else { out.append(Hit(time: h.time, strength: v)) }
-        }
-        return out
-    }
-
     /// The beat of a piece of music, as seconds into the file. Without a beat the lists are empty and the tempo is 0. Songs can be counted twice as
     /// fast or half as fast; `bpm` says which way it should be.
     public static func beats(_ item: MediaItem, project: ID, near bpm: Double? = nil) throws -> Beats { Rhythm.beats(try SoundShape(item, project: project), near: bpm) }

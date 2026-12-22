@@ -234,9 +234,9 @@ enum Montage {
             do {
                 let b = try Analysis.beats(s, project: before.id)
                 beats = b.beats; bars = b.bars
-                song?.beats = b.beats; song?.bpm = b.found ? b.bpm : nil
+                song?.keep(b)
                 if !b.found { notes.append("“\(s.name)” has no beat that can be followed, so it cuts evenly.") }
-            } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
+            } catch { if let known = s.beats, known.count > 3 { beats = known; bars = s.bars ?? [] } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
             energy = try? Energy(s, project: before.id)
             if beats.count < 8 { beats = [] }
         }
@@ -251,7 +251,7 @@ enum Montage {
             if ["beat", "everybeat"].contains(t) { return 1 }
             if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return bars.count > 1 && beats.count > 1 ? max(2, Int(((bars[1] - bars[0]) / median(beats)).rounded())) : 4 }
             if t.contains("other") || t.contains("second") { return 2 }
-            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not “\(t)”.") }
+            guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not \(call["every"].map(Read.quoted) ?? "").") }
             return n
         }
         let grid = every == nil ? Montage.grid(beats, bars: bars) : beats
@@ -294,7 +294,14 @@ enum Montage {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }
-        let cut = try change.flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
+        // "glitch at every second cut"
+        var nth = 1
+        if let w = change, let r = w.range(of: #"[,(]?\s*\b(at|on|for)?\s*(every|each)\b.*"#, options: [.regularExpression, .caseInsensitive]) {
+            let said = Op.words(String(w[r]))
+            nth = said.lazy.compactMap { ["other": 2, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4][$0] ?? Int($0) }.first?.clamped(1, 50) ?? 1
+            change = String(w[..<r.lowerBound])
+        }
+        let cut = try change.flatMap { ["", "none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
         let accent = EffectRegistry.shared["flashCut"]
         let wanted = try call.names("motion"), motions = Motion.named(wanted), still = !wanted.isEmpty && motions.isEmpty
         for n in motions { _ = try Motion.preset(n) }
@@ -316,7 +323,7 @@ enum Montage {
             return c.clips.allSatisfy { k in
                 if copies.contains(k.id) { return true }
                 guard let m = p.item(k.media), mine.contains(m.path) else { return false }
-                return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || abs(k.sourceDuration - m.duration) < 0.1)
+                return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || m.kind == .audio && k.sourceIn < 0.05 || abs(k.sourceDuration - m.duration) < 0.1)
             }
         }
         /// Shots of a montage before this one, or clips that were named to be cut: only cut and moved, so nobody's work is lost.
@@ -389,7 +396,7 @@ enum Montage {
             var joins = 0
             for (i, id) in ids.enumerated().dropFirst() {
                 let s = shots[min(i, shots.count - 1)], short = min(row[i].duration, row[i - 1].duration)
-                guard let d = cut ?? (s.drop ? accent : nil), short >= 0.6 || cut == nil else { continue }
+                guard let d = cut ?? (s.drop ? accent : nil), short >= 0.6 || cut == nil, cut == nil || i % nth == 0 else { continue }
                 var t = Transition(type: d.id)
                 t.duration = min(t.duration, short * 0.45)
                 Edits.change(id, c.id, in: &p) { $0.transitionIn = t }; joins += 1
@@ -399,7 +406,7 @@ enum Montage {
             var music: ID?, markers = 0
             if let s = song {
                 let m = Edits.media(s, in: &p)
-                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats ?? m.beats; p.media[i].bpm = s.bpm }
+                if s.beats != nil, let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats; p.media[i].bars = s.bars; p.media[i].bpm = s.bpm }
                 // The song may lie there already, from trying it out.
                 p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id && $0.start >= base - 0.01 } }
                 if base == 0 { p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id } } }
@@ -430,11 +437,12 @@ enum Montage {
         let c = r.project.mainComp, clips = r.ids.compactMap { c.clip($0) }, end = clips.last?.end ?? 0, files = Set(clips.compactMap(\.media)).count
         let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
+        let copies = Structure.backdrops(of: Set(r.ids), c).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)
         // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
         let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"
         let shown = clips.prefix(24).map { k in "\(k.label) \(Show.seconds(k.duration))\(k.kind == .video ? " from \(Show.time(k.sourceIn))" : "")" }.joined(separator: ", ")
-        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(again)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
+        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(again)\(blurred)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
                              data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count)])
     }
 
