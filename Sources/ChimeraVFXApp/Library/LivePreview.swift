@@ -51,7 +51,7 @@ final class LivePreview {
         switch manner {
         case .plays:
             began = CACurrentMediaTime()
-            let t = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
             RunLoop.main.add(t, forMode: .common)
             clock = t
         case .compares: before()
