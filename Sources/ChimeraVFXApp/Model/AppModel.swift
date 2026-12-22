@@ -121,6 +121,10 @@ final class AppModel {
     var searching: [ID: String] = [:]
     /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
     var conversions: [Conversion] = []
+    /// The parts of files that are marked for use. (Looking.swift)
+    var parts: [ID: MarkedPart] = [:]
+    /// Keys for the file in the library that the viewer shows. They come first: people mean what they look at.
+    @ObservationIgnored var looked: ((NSEvent) -> Bool)?
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
     func say(_ text: String, bad: Bool = false, busy: Bool = false, _ buttons: [Toast.Button] = []) {
@@ -183,7 +187,7 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]; notes = [:]
+        problems = [:]; notes = [:]; parts = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }

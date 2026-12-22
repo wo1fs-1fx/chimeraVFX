@@ -51,7 +51,7 @@ final class Player {
         sound = SoundPlayer(mixer: mixer)
         sound.volume = loudness
         screen.onReport = { [weak self] problems, notes in
-            guard let m = self?.model else { return }
+            guard let m = self?.model, self?.looking == nil else { return }
             if m.problems != problems { m.problems = problems }
             if m.notes != notes { m.notes = notes }
         }
@@ -88,9 +88,32 @@ final class Player {
     private(set) var peeking: Double?
     func peek(_ t: Double?) {
         guard peeking != t, !playing else { return }
+        lookBack()
         peeking = t.map { max(0, comp.snapToFrame($0)) }
         media.scrubbing = t != nil
         refresh()
+    }
+
+    /// A file of the library that shows instead of the composition, while the pointer looks through it.
+    private(set) var looking: ID?
+    @ObservationIgnored private var sight: (file: MediaItem, time: Double)?
+    func look(at m: MediaItem?, _ t: Double = 0) {
+        guard !playing, m != nil || sight != nil else { return }
+        sight = m.map { ($0, t) }
+        if looking != m?.id { looking = m?.id }
+        media.scrubbing = m != nil
+        refresh()
+    }
+    /// Whoever moves the playhead or plays wants to see the composition again.
+    private func lookBack() { if sight != nil { sight = nil; looking = nil } }
+
+    /// The project with one more composition, in which only that file plays: as large as it goes in the frame that is on the timeline.
+    private func screening(_ f: MediaItem, in p: Project) -> (project: Project, comp: Comp) {
+        var p = p, c = Comp(id: "look", name: f.name, width: comp.width, height: comp.height, fps: f.fps > 0 ? f.fps : comp.fps), k = Clip(id: "look", kind: f.kind == .image ? .image : .video, duration: max(c.frame, f.duration))
+        k.media = f.id
+        c.clips = [k]
+        p.comps.append(c)
+        return (p, c)
     }
 
     private func moved(to t: Double) {
@@ -108,6 +131,7 @@ final class Player {
         let c = comp, to = c.snapToFrame(t.clamped(0, max(c.duration, Player.farthest)))
         scrubbing = s
         peeking = nil
+        lookBack()
         media.scrubbing = s
         time = to
         calm = to
@@ -154,6 +178,7 @@ final class Player {
         playing = true
         scrubbing = false
         peeking = nil
+        lookBack()
         media.scrubbing = false
         played = (c.id, r)
         let from = time, sound = sound
@@ -238,6 +263,11 @@ final class Player {
             if loop, r != played.range, m.gesture == nil { return play(speed) }
             sound.update(p)
             screen.change { $0.project = p; $0.comp = c.id; $0.revision = rev; $0.rate = c.rate; $0.range = r; $0.scale = scale; $0.adapts = quality == .auto }
+            return
+        }
+        if let s = sight {
+            let (p, c) = screening(s.file, in: p)
+            screen.show(.init(project: p, comp: c.id, revision: rev, time: s.time.clamped(0, max(0, c.duration - c.frame)), scale: scale, draft: true))
             return
         }
         // At the very end the last frame shows, not the nothing after it.

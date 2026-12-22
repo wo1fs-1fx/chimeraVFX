@@ -61,20 +61,44 @@ extension CardSheet {
         case 36, 76: if let c = state.lead { use(c) } else { return false }
         case 49:
             guard let c = state.lead, case .media(let id) = c.item, let f = face(c.id) else { return false }
-            files.toggle(id, f)
+            if files.playing { files.stop() } else { files.toggle(id, f) }
         case 53:
             // One thing at a time: what plays here, what is selected here, and only then what is selected on the timeline.
             if files.playing { files.stop() } else if !state.picked.isEmpty { rest(); state.pick([]) } else { window?.makeFirstResponder(nil); return false }
         case 51, 117: if state.lead?.isFile ?? false { state.model.remove(files: Set(state.pickedFiles)); return true } else { return false }
-        default:
-            guard state.lead?.isFile ?? false else { return false }
-            switch e.charactersIgnoringModifiers?.lowercased() {
-            case "e": state.place(.append)
-            case "q": state.place(.free)
-            case "w": state.place(.insert)
-            case "d": state.place(.overwrite)
-            default: return false
-            }
+        default: return put(e.charactersIgnoringModifiers?.lowercased())
+        }
+        return true
+    }
+
+    /// The keys that put the selected files on the timeline.
+    private func put(_ key: String?) -> Bool {
+        guard state.lead?.isFile ?? false else { return false }
+        switch key {
+        case "e": state.place(.append)
+        case "q": state.place(.free)
+        case "w": state.place(.insert)
+        case "d": state.place(.overwrite)
+        case "r": state.replace()
+        default: return false
+        }
+        return true
+    }
+
+    /// Keys for the file people look at, wherever the focus is and without a click: the viewer shows it large. Apart from that, E and D put
+    /// the selected files on the timeline from everywhere; they mean nothing else.
+    func look(_ e: NSEvent) -> Bool {
+        let m = state.model, key = e.charactersIgnoringModifiers?.lowercased()
+        guard e.modifierFlags.isDisjoint(with: [.shift, .option, .command, .control]) else { return false }
+        guard !m.player.playing, let now = files.now, let c = slots.first(where: { $0.card.item == .media(now.id) })?.card else { return m.panels.showLibrary && (key == "e" || key == "d") && put(key) }
+        switch key {
+        case " ": if let f = face(c.id) { files.toggle(now.id, f) }
+        case "i", "o": m.mark(now.id, start: key == "i", at: now.time)
+        case "x": if m.parts[now.id] == nil { return false }; m.parts[now.id] = nil
+        case "e", "q", "w", "d", "r":
+            if !state.picked.contains(c.id) { state.pick([c.id]) }
+            return put(key)
+        default: return false
         }
         return true
     }
@@ -191,8 +215,10 @@ extension CardSheet {
             ActionItem("Connect at the Playhead", "q", []) { state.place(.free) },
             ActionItem("Insert at the Playhead", "w", []) { state.place(.insert) },
             ActionItem("Overwrite at the Playhead", "d", []) { state.place(.overwrite) },
+            ActionItem("Replace the Selected Clip", "r", [], if: { ids.count == 1 && !m.aimed.isEmpty }) { state.replace() },
             .separator(),
         ]
+        if ids.contains(where: { m.parts[$0] != nil }) { out += [ActionItem("Clear Marked Part", "x", []) { for i in ids { m.parts[i] = nil } }, .separator()] }
         if let one {
             let gone = state.missing.contains(one.id)
             if gone { out += [ActionItem("Locate…") { m.locate(one.id) }, .separator()] } else {

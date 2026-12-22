@@ -776,22 +776,14 @@ enum Editing {
             let f = try call.finder(p), k = try f.editable(one: "clip"), m = Edits.media(items[0], in: &p), c = f.comp
             guard [.video, .image, .audio].contains(k.kind) else { throw CommandError("\(k.label) is \(k.kind.article) clip: only clips that show a file can get another one.") }
             guard (k.kind == .audio) == (m.kind == .audio) else { throw CommandError("\(k.label) is \(k.kind.article) clip and \(m.label) is \(m.kind.rawValue). Sound can only be swapped for sound, and pictures for pictures or videos.") }
-            var n = k
-            n.kind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
-            n.media = m.id
-            if k.name == p.item(k.media)?.name { n.name = m.name }
-            n.props = k.props.filter { n.spec($0.key) != nil && $0.key != "timeRemap" }
-            n.reversed = false
-            n.sourceIn = 0
+            let from = m.kind == .image ? 0 : try call["in"].map { try f.time($0, "in") } ?? 0
             if m.kind != .image {
-                n.sourceIn = try call["in"].map { try f.time($0, "in") } ?? 0
-                guard n.sourceIn < m.duration - 0.01 else { throw CommandError("“in” is \(Show.time(n.sourceIn)), but \(m.label) is only \(Show.time(m.duration)) long.") }
-                let room = (m.duration - n.sourceIn) / n.speed
+                guard from < m.duration - 0.01 else { throw CommandError("“in” is \(Show.time(from)), but \(m.label) is only \(Show.time(m.duration)) long.") }
+                let room = (m.duration - from) / k.speed
                 if room < k.duration - c.frame { call.warn("\(m.label) has only \(Show.seconds(room)) from there, so the clip got shorter (it was \(Show.seconds(k.duration))).") }
-            } else { n.speed = 1 }
-            p.edit(c.id) { c in if let i = c.index(k.id) { c.clips[i] = n } }
-            if m.kind != .image, case let room = (m.duration - n.sourceIn) / n.speed, room < k.duration - c.frame { Timeline.setLength(k.id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: c.id, in: &p) }
-            let old = Edits.source(k, c)
+            }
+            Timeline.swap(k.id, to: m, from: from, comp: c.id, in: &p)
+            let n = p.comp(c.id)?.clip(k.id) ?? k, old = Edits.source(k, c)
             if !old.isEmpty { call.warn("\(Read.list(old)) \(old.count == 1 ? "is" : "are") linked to it and still \(old.count == 1 ? "plays" : "play") the old file.") }
             return (("\(n.label) shows \(m.label) now, with the movement and effects it had.", k.id), "Replace the file of “\(k.name)”")
         }
