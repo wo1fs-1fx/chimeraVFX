@@ -157,15 +157,21 @@ extension Stage {
     /// It hides the whole frame while it rests, as footage does.
     var fills: Bool { clip.parent == nil && pose.covers(comp, size) }
 
+    /// How far it goes past the place where it stops. A picture as large as the frame is heavy, and shows what is behind it when it swings.
+    var spring: Double { fills ? 0.4 : 1 }
+
     /// Takes care that no edge comes into the frame when such a picture shakes or turns: its change of size becomes just strong enough.
-    func filling(_ list: [Track]) -> [Track] {
+    /// What arrives has to cover the frame from the moment it got there, what leaves until it sets off.
+    func filling(_ list: [Track], _ group: Move.Group) -> [Track] {
         guard fills, let i = list.lastIndex(where: { $0.target == .clip("scale") }) else { return list }
         var out = list
         let times = out[i].keys.keys.map(\.t)
+        guard times.count > 2 else { return list }
+        let from = times[group == .enter ? 1 : 0], to = times[times.count - (group == .leave ? 2 : 1)]
         // Every keyframe, and moments on the way from one to the next: close together, as a quick turn is through its worst place in no time.
         let stops = Set(list.flatMap { $0.keys.keys.map(\.t) }).sorted(), fine = min(60, max(6, 360 / max(1, stops.count - 1)))
         var moments: [Double] = []
-        for (a, b) in zip(stops, stops.dropFirst()) { for n in 0..<fine { moments.append(a + (b - a) * Double(n) / Double(fine)) } }
+        for (a, b) in zip(stops, stops.dropFirst()) where a > from - 1e-6 && b < to + 1e-6 { for n in 0..<fine { moments.append(a + (b - a) * Double(n) / Double(fine)) } }
         for _ in 0..<12 {
             var need = times.map { _ in 1.0 }
             for t in moments {
@@ -287,9 +293,11 @@ struct Track: Sendable {
     func scaled(_ amount: Double) -> Track {
         guard !fixed, amount != 1 else { return self }
         var t = self
+        // Turned further than edge-on, a picture would show its back.
+        let most = [.clip("rotationX"), .clip("rotationY")].contains(target) ? 98.0 : .infinity
         for i in t.keys.keys.indices {
             let c = keys.keys[i].v.components ?? []
-            t.keys.keys[i].v = keys.keys[i].v.with(components: c.map { times ? max($0 >= 0 ? 0 : -.infinity, 1 + ($0 - 1) * amount) : $0 * amount })
+            t.keys.keys[i].v = keys.keys[i].v.with(components: c.map { times ? max($0 >= 0 ? 0 : -.infinity, 1 + ($0 - 1) * amount) : ($0 * amount).clamped(-most, most) })
         }
         // The curves follow what is left of the way.
         for i in t.keys.keys.indices.dropLast() where keys.keys[i].out == .bezier {
@@ -350,7 +358,7 @@ struct Move: Sendable {
     var cover = Cover.no
     /// The first track covers the whole time; the others may be shorter.
     var tracks: @Sendable (Stage) -> [Track] = { _ in [] }
-    /// When a picture that fills the frame has to be larger so no edge shows, for accents that have no change of size themselves.
+    /// When a picture that fills the frame has to be larger so no edge shows, for movements that have no change of size themselves.
     var hide: [(Double, Curve)] = []
     /// Its own change of size becomes stronger for that.
     var grows = false
