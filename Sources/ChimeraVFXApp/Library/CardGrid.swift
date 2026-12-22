@@ -6,14 +6,19 @@ import VFXRender
 /// The grid in SwiftUI.
 struct CardGridHost: NSViewRepresentable {
     let state: LibraryState
-    func makeNSView(context: Context) -> CardGrid { CardGrid(state) }
+    func makeNSView(context: Context) -> CardGrid {
+        #if DEBUG
+        if Saved.testing { return DrivenGrid(state) }
+        #endif
+        return CardGrid(state)
+    }
     func updateNSView(_ v: CardGrid, context: Context) {}
     static func dismantleNSView(_ v: CardGrid, coordinator: ()) { v.sheet.close() }
 }
 
 /// Shelves of cards that scroll. Only what is on screen exists as layers, and only that gets pictures.
 @MainActor
-final class CardGrid: NSScrollView {
+class CardGrid: NSScrollView {
     let sheet: CardSheet
 
     init(_ s: LibraryState) {
@@ -30,6 +35,7 @@ final class CardGrid: NSScrollView {
         documentView = sheet
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.scrolled), name: NSView.boundsDidChangeNotification, object: contentView)
+        NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.endGlide), name: NSScrollView.willStartLiveScrollNotification, object: self)
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
@@ -37,13 +43,20 @@ final class CardGrid: NSScrollView {
         super.tile()
         sheet.widthChanged()
     }
-    override func scrollWheel(with e: NSEvent) {
-        sheet.endGlide()
-        super.scrollWheel(with: e)
-    }
     /// The person's setting for scroll bars that always show would take room from the cards.
     override var scrollerStyle: NSScroller.Style { get { .overlay } set { super.scrollerStyle = .overlay } }
 }
+
+#if DEBUG
+/// The system scrolls in time with the display, and test runs have none: here every event scrolls at once.
+@MainActor
+private final class DrivenGrid: CardGrid {
+    override func scrollWheel(with e: NSEvent) {
+        let most = max(0, sheet.frame.height - contentView.bounds.height)
+        sheet.scroll(NSPoint(x: 0, y: min(most, max(0, contentView.bounds.minY - e.scrollingDeltaY))))
+    }
+}
+#endif
 
 /// What the grid scrolls: titles and cards.
 @MainActor
@@ -58,7 +71,7 @@ final class CardSheet: NSView, KeyTaker {
     let files: FilePictures
     private var watchers: [Watcher] = []
     private var shown: LibraryState.Page
-    var shelves: [Shelf] { shown.shelves }
+    var shelves: [CardShelf] { shown.shelves }
     private(set) var slots: [Slot] = []
     private var starts: [(id: String, y: CGFloat)] = []
     private var places: [String: Int] = [:]
@@ -154,7 +167,8 @@ final class CardSheet: NSView, KeyTaker {
         slots = []; starts = []; places = [:]
         for h in heads { h.layer.removeFromSuperlayer() }
         heads = []
-        var y: CGFloat = 2
+        // A title brings its own air.
+        var y: CGFloat = shelves.first?.title.isEmpty ?? false ? 10 : 2
         for (n, s) in shelves.enumerated() {
             starts.append((s.id, n == 0 ? 0 : y))
             if !s.title.isEmpty {
@@ -187,8 +201,8 @@ final class CardSheet: NSView, KeyTaker {
         if frame.size != NSSize(width: width, height: height) { setFrameSize(NSSize(width: width, height: height)) }
     }
 
-    private func title(_ s: Shelf, _ y: CGFloat) -> CALayer {
-        let row = Quiet(), icon = Quiet(), words = Words()
+    private func title(_ s: CardShelf, _ y: CGFloat) -> CALayer {
+        let row = QuietLayer(), icon = QuietLayer(), words = Words()
         row.frame = CGRect(x: CardSheet.edge, y: y, width: width - CardSheet.edge * 2, height: CardSheet.head)
         icon.contentsScale = density
         icon.contentsGravity = .left
@@ -283,13 +297,15 @@ final class CardSheet: NSView, KeyTaker {
         if case .media(let id) = c.item { f.show(files.poster(id), fading: false) } else if let w = wish(for: c), let i = state.thumbs.picture(w) { f.show(i, fading: f.picture != nil) }
     }
 
-    /// Asks for the pictures that are missing on screen, from the top; then for the next row.
+    /// Asks for the pictures that are missing on screen, from the top; then for a screen below and one above, so they are there on arrival.
     private func wish() {
-        let v = view
+        let v = view, h = v.height
         var list: [Thumbs.Wish] = [], media: [ID] = []
-        for i in slots(from: v.minY, to: v.maxY + 140) {
-            let c = slots[i].card
-            if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil { list.append(w) }
+        for (from, to) in [(v.minY, v.maxY), (v.maxY, v.maxY + h), (v.minY - h, v.minY)] {
+            for i in slots(from: from, to: to) {
+                let c = slots[i].card
+                if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil, !list.contains(w) { list.append(w) }
+            }
         }
         state.thumbs.want(list)
         files.want(media)
@@ -366,7 +382,7 @@ final class CardSheet: NSView, KeyTaker {
         glide = t
         RunLoop.main.add(t, forMode: .common)
     }
-    func endGlide() { glide?.invalidate(); glide = nil }
+    @objc func endGlide() { glide?.invalidate(); glide = nil }
 
     /// Scrolls just enough to show a card.
     func reveal(_ id: String) {

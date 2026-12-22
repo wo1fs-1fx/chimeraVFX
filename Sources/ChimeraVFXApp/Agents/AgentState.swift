@@ -15,6 +15,10 @@ final class AgentState {
     private(set) var last: Date?
     /// Whether agents may connect at all.
     private(set) var allowed = Saved.bool("agents", true)
+    /// The port asked for. When another program has it, one of the next is used.
+    private(set) var wanted = Int(Saved.number("agentPort", Double(AgentServer.defaultPort)))
+    /// What the projects are called that commands were about.
+    private(set) var names: [ID: String] = [:]
     @ObservationIgnored private var server: AgentServer?
     @ObservationIgnored private var engine: CommandEngine?
     @ObservationIgnored private var count = 0
@@ -34,7 +38,7 @@ final class AgentState {
         let s = AgentServer(engine: engine)
         s.activity = { [weak self] who, op, r in self?.add(who, op, r) }
         do {
-            try s.start()
+            try s.start(from: UInt16(clamping: wanted))
             server = s
             port = s.port ?? AgentServer.defaultPort
             failure = nil
@@ -51,6 +55,13 @@ final class AgentState {
     }
 
     func retry() { stop(); listen() }
+
+    func use(port p: Int) {
+        guard p != wanted else { return }
+        wanted = p
+        Saved.set("agentPort", Double(p))
+        if allowed { retry() }
+    }
 
     /// Shuts out everyone who knows the old token. Agents that go through the command line tool read the new one by themselves.
     func renewToken() {
@@ -71,5 +82,14 @@ final class AgentState {
         last = Date()
         log.append(Line(id: count, at: Date(), who: who, op: op, message: r.message, ok: r.ok, project: r.project))
         if log.count > 500 { log.removeFirst(log.count - 500) }
+        if let p = r.project, names[p] == nil || Op.find(op)?.group == .projects { learn(p) }
+    }
+
+    private func learn(_ p: ID) {
+        guard let host = engine?.host else { return }
+        DispatchQueue.global(qos: .utility).async {
+            guard let n = (try? host.projects())?.first(where: { $0.id == p })?.name else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.names[p] = n } }
+        }
     }
 }

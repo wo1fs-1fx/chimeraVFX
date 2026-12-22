@@ -25,8 +25,10 @@ final class NavigatorView: NSView {
         }
         frameLayer.cornerRadius = 4
         frameLayer.borderWidth = 1
-        leftEnd.cornerRadius = 1
-        rightEnd.cornerRadius = 1
+        // The frame's ends are solid: something to take hold of.
+        leftEnd.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        rightEnd.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+        for l in [leftEnd, rightEnd] { l.cornerRadius = 4 }
         playhead.backgroundColor = ClipPainter.brightest.cgColor
         colors()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
@@ -47,11 +49,10 @@ final class NavigatorView: NSView {
 
     private func colors() {
         let lit = grab != nil || over != nil && over != .outside
-        frameLayer.backgroundColor = Theme.accent.withAlphaComponent(lit ? 0.2 : 0.12).cgColor
-        frameLayer.borderColor = (lit ? Theme.accent.withAlphaComponent(0.8) : Theme.edgeHover).cgColor
+        frameLayer.backgroundColor = Theme.accent.withAlphaComponent(lit ? 0.2 : 0.1).cgColor
+        frameLayer.borderColor = Theme.accent.withAlphaComponent(lit ? 0.85 : 0.42).cgColor
         let l = grab?.part ?? over
-        leftEnd.backgroundColor = (l == .left ? Theme.accentBright : Theme.text2.withAlphaComponent(lit ? 0.9 : 0.55)).cgColor
-        rightEnd.backgroundColor = (l == .right ? Theme.accentBright : Theme.text2.withAlphaComponent(lit ? 0.9 : 0.55)).cgColor
+        for (end, part) in [(leftEnd, Part.left), (rightEnd, .right)] { end.backgroundColor = (l == part ? ClipPainter.brightest : Theme.accent.withAlphaComponent(lit ? 1 : 0.75)).cgColor }
     }
 
     func changed() { needsDisplay = true; moved() }
@@ -64,8 +65,8 @@ final class NavigatorView: NSView {
         }
         let a = x(t.left), b = max(a + 14, x(end)), r = CGRect(x: min(a, track.maxX - 14), y: track.minY, width: min(b, track.maxX) - min(a, track.maxX - 14), height: track.height)
         frameLayer.frame = r
-        leftEnd.frame = CGRect(x: r.minX + 2.5, y: r.midY - 3, width: 2, height: 6)
-        rightEnd.frame = CGRect(x: r.maxX - 4.5, y: r.midY - 3, width: 2, height: 6)
+        leftEnd.frame = CGRect(x: r.minX, y: r.minY, width: 4, height: r.height)
+        rightEnd.frame = CGRect(x: r.maxX - 4, y: r.minY, width: 4, height: r.height)
         movePlayhead(to: model.player.time)
     }
 
@@ -92,13 +93,13 @@ final class NavigatorView: NSView {
             c.fill(CGRect(x: a, y: tr.minY, width: max(1, b - a), height: tr.height))
         }
         // Every lane is a line in the colors of its clips.
-        let lanes = Timeline.lanes(comp), step = min(3, (tr.height - 2) / CGFloat(max(1, lanes.count))), high = max(1 / Ink.scale, step - 0.5)
-        var y = tr.midY - step * CGFloat(lanes.count) / 2
+        let lanes = Timeline.lanes(comp), step = min(3, (tr.height - 4) / CGFloat(max(1, lanes.count))), high = max(1 / Ink.scale, Ink.snap(step - 0.5))
+        var y = tr.midY - step * CGFloat(lanes.count) / 2 + 0.25
         for l in lanes {
             for b in pane.scene.lanes[l] ?? [] {
                 let a = x(b.clip.start), e = x(b.clip.end)
                 c.setFillColor(b.tint.edge.withAlphaComponent(b.clip.enabled ? 0.75 : 0.3).cgColor)
-                c.fill(CGRect(x: a, y: y, width: max(0.5, e - a - 0.5), height: high))
+                c.fill(CGRect(x: a, y: Ink.snap(y), width: max(0.5, e - a - 0.5), height: high))
             }
             y += step
         }

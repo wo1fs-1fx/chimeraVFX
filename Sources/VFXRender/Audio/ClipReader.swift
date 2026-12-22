@@ -17,22 +17,30 @@ final class ClipReader {
     }
     private let source: SampleSource
     private let way: Way
-    private let start: Double
+    private let start: Double, pitch: Double
     private let varispeed = Varispeed()
 
-    /// `stretch` gives the source at another speed with its pitch kept.
-    init(_ clip: Clip, _ source: SampleSource, stretch: (Double) -> SampleSource) {
+    /// `pitch` 2 is an octave higher. `stretch` gives the source at another speed with its pitch kept.
+    init(_ clip: Clip, _ source: SampleSource, pitch: Double = 1, stretch: (_ speed: Double) -> SampleSource) {
         let rate = Mixer.rate, c = clip
         start = c.start
-        if let p = c.props["timeRemap"], !p.keys.isEmpty { self.source = source; way = .curve(p); return }
+        self.pitch = pitch
+        if let p = c.props["timeRemap"], !p.keys.isEmpty {
+            self.source = pitch == 1 ? source : stretch(1 / pitch)
+            way = .curve(p)
+            return
+        }
+        // Playing it faster changes the pitch. The rest of the speed comes from stretching it before that.
+        let step = (c.keepPitch ? 1 : c.speed) * pitch, speed = c.speed / step
+        let isSame = abs(speed - 1) < 1e-9
+        self.source = isSame ? source : stretch(speed)
+        let from = isSame ? c.sourceIn : c.sourceIn / speed
         func whole(_ t: Double) -> Int { Int((t * rate).rounded()) }
-        if c.speed == 1 || c.keepPitch {
-            self.source = c.speed == 1 ? source : stretch(c.speed)
-            // The part from sourceIn on, backwards: its last sample comes first.
-            way = c.reversed ? .backwards(whole(c.sourceIn / c.speed + c.duration + c.start) - 1) : .forwards(whole(c.sourceIn / c.speed - c.start))
+        // Backwards, the last sample of the part comes first.
+        if step == 1 {
+            way = c.reversed ? .backwards(whole(from + c.duration + c.start) - 1) : .forwards(whole(from - c.start))
         } else {
-            self.source = source
-            way = c.reversed ? .line((c.sourceIn + (c.duration + c.start) * c.speed) * rate - 1, -c.speed) : .line((c.sourceIn - c.start * c.speed) * rate, c.speed)
+            way = c.reversed ? .line((from + (c.duration + c.start) * step) * rate - step, -step) : .line((from - c.start * step) * rate, step)
         }
     }
 
@@ -53,13 +61,13 @@ final class ClipReader {
     /// Reads along the curve in small steps. Where it stands still, or jumps, there is nothing to hear.
     private func follow(_ p: Prop, _ from: Int, _ count: Int, _ l: Samples, _ r: Samples, _ wait: Bool) -> Bool {
         let step = 128, first = from.floored(by: step), final = (from + count - 1).floored(by: step)
-        func place(_ i: Int) -> Double { p.keyed(at: Double(i * step) / Mixer.rate - start, path: false).number * Mixer.rate }
+        func place(_ i: Int) -> Double { p.keyed(at: Double(i * step) / Mixer.rate - start, path: false).number * Mixer.rate * pitch }
         let points = ((first - 1)...(final + 2)).map(place)
         var whole = true
         let at = UnsafeMutablePointer<Double>.allocate(capacity: step), a = Stereo(step)
         defer { at.deallocate() }
         func loud(_ i: Int) -> Float { // of the way between points i and i + 1, by its speed
-            let v = abs(points[i + 1] - points[i]) / Double(step)
+            let v = abs(points[i + 1] - points[i]) / Double(step) / pitch
             return Float(max(0, min(1, (v - 0.03) / 0.09)) * max(0, min(1, (32 - v) / 8)))
         }
         for k in first...final {

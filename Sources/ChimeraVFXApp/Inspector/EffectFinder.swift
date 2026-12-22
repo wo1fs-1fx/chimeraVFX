@@ -44,7 +44,7 @@ struct EffectFinder: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.title) { g in
-                            if !g.title.isEmpty { Label10(g.title, color: Theme.text3).padding(.horizontal, 14).frame(height: 27, alignment: .bottom).padding(.bottom, 4) }
+                            if !g.title.isEmpty { Label10(g.title, color: Theme.text3).padding(.horizontal, 14).frame(height: g.title == groups.first?.title ? 18 : 27, alignment: .bottom).padding(.bottom, 4) }
                             ForEach(g.list) { row($0) }
                         }
                     }

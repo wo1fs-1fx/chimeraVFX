@@ -31,13 +31,8 @@ final class CurvePane: NSView {
         layer?.backgroundColor = Theme.panel.cgColor
         for v in [graph, list, eases, note, bar] { addSubview(v) }
         watchers = [
-            Watcher { [weak self] in
-                guard let self else { return }
-                let empty = s.shown.isEmpty || !(s.shown.contains { s.track($0)?.isAnimated ?? false })
-                _ = s.showEases
-                self.note.isHidden = !empty
-                self.needsLayout = true
-            },
+            Watcher { [weak self] in if model.panels.showCurves { self?.note.isHidden = s.shown.contains { s.track($0)?.isAnimated ?? false } } },
+            Watcher { [weak self] in _ = s.showEases; self?.needsLayout = true },
             // Another clip is being worked on: chosen properties of one that isn't selected any more make room for its own.
             Watcher {
                 let chosen = model.timeline.curves

@@ -52,13 +52,16 @@ public enum Line {
             if !free.isEmpty, isProject(free[0]) || extra { o["project"] = .string(free.removeFirst()) } else if let project { o["project"] = .string(project) }
         }
         for a in op.order where o[a] == nil && !free.isEmpty {
-            // The last one takes everything that is left when it is a list.
-            if a == op.order.last, let k = op.arg(a)?.kind, k == .files || k == .clips { o[a] = .list(together(free)); free = [] } else { o[a] = value(free.removeFirst()) }
+            // The last one takes everything that is left when it is a list or words.
+            let last = a == op.order.last, kind = op.arg(a)?.kind
+            if last, kind == .files || kind == .clips { o[a] = .list(together(free)); free = [] }
+            else if last, kind == .text, free.count > 1 { o[a] = .string(free.joined(separator: " ")); free = [] }
+            else { o[a] = value(free.removeFirst()) }
         }
         if !free.isEmpty {
             throw CommandError("“\(free[0])” has no name. Write arguments as name=value: \(op.args.map(\.name).joined(separator: ", ")).\nExample: \(op.exampleLine)")
         }
-        o["op"] = .string(op.name)
+        o["op"] = .string(op.name == "list_effects" ? name : op.name)
         return o
     }
 

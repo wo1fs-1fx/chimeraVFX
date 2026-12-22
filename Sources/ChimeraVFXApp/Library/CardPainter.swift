@@ -13,7 +13,7 @@ struct Backdrop: @unchecked Sendable {
 }
 
 /// How a card explains itself while the pointer is over it.
-enum Manner {
+enum CardManner {
     /// It moves by itself.
     case plays
     /// Without it to the left of the pointer, with it to the right.
@@ -23,7 +23,7 @@ enum Manner {
     /// Just the result, for as long as the pointer is there.
     case stands
 
-    static func of(_ item: LibraryItem) -> Manner {
+    static func of(_ item: LibraryItem) -> CardManner {
         switch item {
         case .transition, .title, .motion, .generator: return .plays
         case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.contains { EffectRegistry.shared[$0.type]?.plays ?? false } ?? false ? .plays : .compares
@@ -94,12 +94,14 @@ final class CardPainter: @unchecked Sendable {
     init() {
         engine = RenderEngine(media: easel)
         scene = EffectPreview(engine: engine)
+        scene.draft = true
     }
 
     private func preview(_ b: Backdrop) -> EffectPreview {
         guard let p = b.picture else { return scene }
         if let o = own, o.key == b.key { return o.preview }
         let made = EffectPreview(engine: engine, picture: p)
+        made.draft = true
         own = (b.key, made, nil)
         return made
     }
@@ -110,15 +112,10 @@ final class CardPainter: @unchecked Sendable {
     func still(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
         switch item {
         case .effect, .generator, .transition, .look:
-            let (def, values) = try settings(item)
-            // Tools that correct a picture come with settings that show it, and are drawn before and after.
-            if item.preset == nil, def.kind == .filter, !def.showcase.isEmpty || def.stage == .greenScreen { return try preview(b).poster(def, width: CardPainter.width, height: CardPainter.height) }
-            var progress: Double?
-            if def.kind == .transition {
-                // Halfway through; a little earlier for those that show nothing but a color there.
-                progress = [0.5, 0.36, 0.25].first { p in tiny(def, values, p).map { !CardPainter.plain($0) } ?? true } ?? 0.5
-            }
-            return try preview(b).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster, progress: progress)
+            let (def, values) = try settings(item), turn = def.kind == .transition
+            // Effects know themselves how they are shown best. Only with a preset, or when they'd show nothing, it's done here.
+            if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b).poster(def, width: CardPainter.width, height: CardPainter.height) }
+            return try preview(b).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
             guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
@@ -193,9 +190,9 @@ final class CardPainter: @unchecked Sendable {
         return out
     }
 
-    private func tiny(_ def: EffectDef?, _ values: [String: Value], _ progress: Double? = nil) -> [UInt8]? {
+    private func tiny(_ def: EffectDef?, _ values: [String: Value]) -> [UInt8]? {
         let w = 64, h = 36, t = CardPainter.target(w, h)
-        guard (try? scene.draw(def, values: values, into: t, at: CardPainter.moment, progress: progress)) != nil else { return nil }
+        guard (try? scene.draw(def, values: values, into: t, at: CardPainter.moment)) != nil else { return nil }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return bytes
@@ -436,8 +433,8 @@ final class CardPainter: @unchecked Sendable {
 
     // MARK: The clip's own picture
 
-    /// The clip a `Shot` was made of, as large as thumbnails need it.
-    func picture(_ shot: Shot) throws -> CGImage {
+    /// The clip a `OwnShot` was made of, as large as thumbnails need it.
+    func picture(_ shot: OwnShot) throws -> CGImage {
         try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, Double(CardPainter.width * 2) / Double(max(1, shot.width))), transparent: shot.clear).image
     }
 

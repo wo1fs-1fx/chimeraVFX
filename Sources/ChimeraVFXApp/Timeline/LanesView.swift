@@ -153,6 +153,7 @@ final class LanesView: NSView {
         if model.selection.contains(k.id) { l.insert(.selected); if model.lead == k.id, model.selection.count > 1 { l.insert(.lead) } }
         if !k.enabled || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
         if hover.clip == k.id { l.insert(.hovered) }
+        if state.opened.contains(k.id) { l.insert(.open) }
         return l
     }
     private func look(_ w: TransitionWindow) -> ClipPainter.Look {

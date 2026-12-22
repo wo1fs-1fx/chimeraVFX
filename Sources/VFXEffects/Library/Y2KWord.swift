@@ -27,7 +27,7 @@ extension Y2KEffects {
         margin: { p in
             let bend: Double = p.text("shape") == "none" ? 0 : abs(p["bend"]) * 2.2
             return p["depth"] + p["line"] * 1.5 + 70 + bend
-        }, stage: .cutout,
+        }, stage: .title,
         shader: """
         // Where the straight word is, for a place in the bent one.
         float4 bent(FX fx, P p) {

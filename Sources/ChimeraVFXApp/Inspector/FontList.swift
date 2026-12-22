@@ -99,7 +99,9 @@ struct FindField: View {
     var body: some View {
         HStack(spacing: 6) {
             if !symbol.isEmpty { Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui) }
-            Finder(text: $text, prompt: prompt, move: move, enter: enter).frame(height: 16)
+            Finder(text: $text, prompt: prompt, move: move, enter: enter).fixedSize(horizontal: false, vertical: true)
+                // The field's own prompt stands lower than what is typed.
+                .background(alignment: .leading) { if text.isEmpty { Text(prompt).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().padding(.leading, 2) } }
             if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).accessibilityLabel("Clear") }
         }
         .padding(.horizontal, 8).frame(height: 26).well(true)
@@ -111,7 +113,7 @@ struct FindField: View {
         let move: (Int) -> Void
         let enter: () -> Void
         final class Field: NSTextField {
-            override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self); (self.currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent } }
+            override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in guard let self, let w = self.window else { return }; w.makeFirstResponder(self); (self.currentEditor() as? NSTextView)?.inOurColors() } }
         }
         final class Keeper: NSObject, NSTextFieldDelegate {
             var parent: Finder
@@ -135,7 +137,7 @@ struct FindField: View {
             let f = Field()
             f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none; f.usesSingleLineMode = true; f.cell?.isScrollable = true
             f.font = Theme.font(12, 480); f.textColor = Theme.text
-            f.placeholderAttributedString = NSAttributedString(string: prompt, attributes: [.font: Theme.font(12, 480), .foregroundColor: Theme.text3])
+            f.setAccessibilityPlaceholderValue(prompt)
             f.delegate = context.coordinator
             return f
         }

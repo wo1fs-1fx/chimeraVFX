@@ -16,7 +16,7 @@ final class TagLayer: CALayer {
         let w = lines.reduce(0) { $0 + $1.width + 8 } - 8 + 14, h: CGFloat = 19
         // Room for the shadow around it.
         let pad: CGFloat = 8
-        contents = Ink.picture(w + 2 * pad, h + 2 * pad) { c in
+        contents = Ink.picture(w + 2 * pad, h + 2 * pad, layer: true) { c in
             let r = CGRect(x: pad, y: pad, width: w, height: h), shape = CGPath(roundedRect: r, cornerWidth: 5, cornerHeight: 5, transform: nil)
             c.saveGState()
             c.setShadow(offset: CGSize(width: 0, height: -1), blur: 5, color: CGColor(gray: 0, alpha: 0.5))

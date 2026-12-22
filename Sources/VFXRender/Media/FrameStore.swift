@@ -100,6 +100,8 @@ final class FrameStore: @unchecked Sendable {
     private var pressure: DispatchSourceMemoryPressure?
     private var crowd = (count: 1, at: 0.0)
     private var willTidy = false
+    /// The Mac's video hardware didn't answer lately: new decoders do without it until then.
+    var hardwareRests = 0.0
 
     private struct Weak { weak var it: FrameOwner? }
 

@@ -16,9 +16,11 @@ struct ExpressionLine: View {
         let code = draft ?? r.code ?? "", outcome = desk.outcome(of: code, r.ref, spec)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: 5) {
-                TextBox(text: code, prompt: "wiggle(2, 30)", code: true, handle: handle, focus: { on in typing = on; if !on, code.isEmpty { desk.expressions.remove(r.ref) } }) { s, done in
+                TextBox(text: code, prompt: "wiggle(2, 30)", code: true, handle: handle, focus: { typing = $0 }) { s, done in
                     draft = done ? nil : s
-                    if done, s != r.code ?? "" { desk.model.setExpression(r.ref, s) }
+                    guard done else { return }
+                    if s.isEmpty { desk.expressions.remove(r.ref) }
+                    if s != r.code ?? "" { desk.model.setExpression(r.ref, s) }
                 }
                 .padding(.vertical, 4)
                 if case .success(let v) = outcome {
@@ -35,7 +37,7 @@ struct ExpressionLine: View {
                 }
                 .foregroundStyle(Theme.bad.ui).textSelection(.enabled)
             } else if typing {
-                Text("Return is done, ⌥Return starts a new line").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui)
+                Text("Return uses it, Escape gives up, ⌥Return starts a new line").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui)
             }
         }
         .frame(width: columns.full, alignment: .leading)
@@ -114,7 +116,8 @@ extension Desk {
 extension Desk.Trouble {
     private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
-                                "degreesToRadians", "radiansToDegrees", "Math"]
+                                "degreesToRadians", "radiansToDegrees", "mix", "Math"]
+    private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 
     /// The word that was probably meant.
     private static func nearest(_ w: String) -> String? {
@@ -131,6 +134,7 @@ extension Desk.Trouble {
     static func words(_ m: String) -> String {
         func quoted(after s: String) -> String? { m.range(of: s).map { m[$0.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " .'\"")) } }
         if let w = quoted(after: "find variable:") {
+            if let m = math.first(where: { $0.lowercased() == w.lowercased() }) { return "“\(w)” is written “Math.\(m)” here" }
             let guess = nearest(w).map { ". Did you mean “\($0)”?" } ?? ""
             return "“\(w)” isn’t a word expressions know\(guess)"
         }
@@ -164,7 +168,7 @@ struct MenuItems: View {
     var body: some View {
         ForEach(items.indices, id: \.self) { i in
             let it = items[i]
-            if it.line { Divider() } else if let inside = it.inside { Menu(it.title) { MenuItems(items: inside) }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
+            if it.line { Divider() } else if it.label { Section(it.title) {} } else if let inside = it.inside { Menu(it.title) { MenuItems(items: inside) }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
         }
     }
 }

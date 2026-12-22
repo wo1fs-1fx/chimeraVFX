@@ -40,7 +40,7 @@ struct KeysPart: View {
 
     private func title(_ k: KeySummary, _ open: Bool) -> some View {
         HStack(spacing: 0) {
-            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0)).frame(width: Columns.start)
+            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
             Label10(k.count == 1 ? "Keyframe" : "\(k.count) Keyframes", color: Theme.accentBright)
             Spacer(minLength: 8)
             Text(k.names).font(Theme.font(11, 500).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).help(k.list)

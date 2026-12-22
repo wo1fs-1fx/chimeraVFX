@@ -91,7 +91,7 @@ extension TrippyEffects {
               float col = floor(cell) + float(j), shift_ = hash12(float2(col, p.seed + float(k) * 9.0)); float2 id = float2(col, floor(at.y / tall + shift_) - float(up));
               float2 h = hash22(id + float(k) * 17.0 + p.seed * 3.1); float life = h.x * 7.0 + t * (0.05 + 0.08 * h.y), age = fract(life);
               float4 r = float4(hash32(id + floor(life) * 31.0 + float(k) * 3.0), hash12(id * 1.7 + floor(life) * 5.0 + p.seed));
-              float radius = p.width * (k == 0 ? 0.36 : 0.19) * (0.65 + 0.7 * r.y) * (1.0 - smoothstep(0.85, 1.0, age)), middle = (col + 0.25 + 0.5 * r.x - float(k) * 7.3) * wide;
+              float radius = p.width * (k == 0 ? 0.36 : 0.19) * (0.65 + 0.7 * r.y) * (1.0 - smoothstep(0.85, 1.0, age)) * smoothstep(0.0, 0.10, age), middle = (col + 0.25 + 0.5 * r.x - float(k) * 7.3) * wide;
               if (r.w > p.drips || radius < 0.5 || abs(at.x - middle) > radius * 2.8) continue;
               float start = 0.0, best = 0.12; const int n = 20;
               for (int m = 0; m < n; m++) {
@@ -106,9 +106,9 @@ extension TrippyEffects {
                 float a = fx.pass(0, float2(middle - radius, start) / fx.size).a, b = fx.pass(0, float2(middle + radius, start) / fx.size).a;
                 middle += radius * 0.6 * (b - a); radius *= 0.55 + 0.45 * smoothstep(0.2, 0.8, max(a, b)); flare *= smoothstep(0.35, 0.8, fx.pass(0, float2(at.x, start) / fx.size).a);
               }
-              float reach = tall * p.amount * (0.15 + 0.95 * r.z * r.z) * (0.25 + 0.75 * smoothstep(0.0, 0.8, age)) + radius;
-              float3 d = drip(at, middle, start, reach, radius, flare), below = drip(at - radius * float2(0.35, 0.55), middle, start, reach, radius, flare);
-              if (d.x <= -0.5) shade = min(shade, 1.0 - 0.5 * smoothstep(-0.3, 0.6, below.x / radius));
+              float reach = (tall * p.amount * (0.15 + 0.95 * r.z * r.z) * (0.25 + 0.75 * smoothstep(0.0, 0.8, age)) + radius) * smoothstep(0.0, 0.05, p.amount) * smoothstep(0.0, 0.12, age);
+              float3 d = drip(at, middle, start, reach, radius, flare), below = drip(at - min(radius, 0.4 * reach) * float2(0.35, 0.55), middle, start, reach, radius, flare);
+              if (d.x <= -0.5) shade = min(shade, 1.0 - 0.5 * smoothstep(-0.3, 0.6, below.x / radius) * smoothstep(0.1, 1.0, reach / radius));
               if (d.x <= -0.5 || start > top) continue;
               // The color comes from the edge. A rounded body lit from the upper left, with a bright streak and a spot of light at the tip.
               top = start; float body = smoothstep(0.0, radius * 2.5, at.y - start); float4 v = fx.src(float2(at.x, start) / fx.size, edges); float2 q = float2(d.y, d.z);
@@ -153,6 +153,8 @@ extension TrippyEffects {
           return mix(fbm(float3(w * 1.5 + b * 2.2, t), 3) * 1.5 - 0.25, luma(fx.prev(uv, 2).rgb) * 1.15 + 0.35 * a.x, p.follow) + 0.10 * p.beat * hit(fx) * sin(length(fx.centered(float2(0.5))) * 40.0 - fx.beat * 18.0);
         }
         float4 effect(FX fx, P p) {
+          // On titles and cutouts the film is a foil: finer, and hardly anything shows through.
+          float shown = card(fx), foil = fx.margin ? 1.0 : 0.0; p.size *= 1.0 - 0.6 * foil;
           float2 e = 5.0 * fx.unit(); float t = fx.time * p.speed;
           float4 around = float4(film(fx, p, fx.uv + float2(e.x, 0)), film(fx, p, fx.uv - float2(e.x, 0)), film(fx, p, fx.uv + float2(0, e.y)), film(fx, p, fx.uv - float2(0, e.y)));
           float h = dot(around, float4(0.25)); float2 slope = float2(around.x - around.y, around.z - around.w) * p.size / (10.0 * fx.px);
@@ -163,16 +165,16 @@ extension TrippyEffects {
             float l = 0.40 + 0.0325 * float(i), x = float(i) / 8.0;
             c += max(float3(1.0 - abs(x - 0.80) * 3.4, 1.0 - abs(x - 0.50) * 3.6, 1.0 - abs(x - 0.18) * 4.2), 0.0) * (0.5 - 0.5 * cos(TAU * path / l));
           }
-          c = mix(c / float3(2.35, 2.25, 1.95), rainbow(path * 1.15 + 0.1), 0.45); c = clamp(saturateColor(c, 1.25), 0.0, 1.0);
+          c = mix(c / float3(2.35, 2.25, 1.95), rainbow(path * 1.15 + 0.1), 0.56 + 0.24 * foil); c = clamp(saturateColor(c, 1.25), 0.0, 1.0);
           // Petrol has teal where a plain rainbow is grass green.
           c = hueShift(c + max(c.g - max(c.r, c.b), 0.0) * float3(0.05, -0.18, 0.75), p.hue);
           // Titles and cutouts keep their outline; the film bends only what is inside.
           float4 s = look(fx, fx.uv + clamp(slope, -6.0, 6.0) * p.amount * 0.0025), o = fx.src(); float3 v = mix(plain(o), plain(s), s.a); float k = luma(v);
-          float on = p.amount * (p.on == 0 ? 1.0 : (p.on == 1 ? smoothstep(0.65, 0.15, k) : smoothstep(0.25, 0.65, k)));
+          float on = p.amount * max(p.on == 0 ? 1.0 : (p.on == 1 ? smoothstep(0.65, 0.15, k) : smoothstep(0.25, 0.65, k)), 0.8 * foil); on = mix(on, 1.0 - (1.0 - on) * (1.0 - on), foil);
           float3 n = normalize(float3(-slope * 0.16, 1.0)); float shine = pow(max(dot(n, normalize(float3(-0.25, -0.45, 1.0))), 0.0), 70.0);
           // The film shines in its own colors, as light as the picture below, which still shows through a little.
-          float3 lit = c * (0.20 + 1.05 * k) + v * 0.22;
-          return premul(mix(v, lit, on) + p.gloss * on * shine * 0.45, o.a);
+          float3 lit = c * mix(0.28 + 0.98 * k, 0.70 + 0.50 * k, foil) + v * (0.22 - 0.17 * foil);
+          return premul(mix(v, lit, on) + p.gloss * on * shine * 0.45, o.a * shown);
         }
         """)
 

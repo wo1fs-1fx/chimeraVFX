@@ -19,7 +19,7 @@ struct ClipPainter {
 
     struct Look: OptionSet {
         let rawValue: Int
-        static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), ghost = Look(rawValue: 64)
+        static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
     private static let nameFont = Theme.font(10.5, 560)
@@ -67,7 +67,7 @@ struct ClipPainter {
             c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar))
         }
         if r.width >= 16 { title(b, r) }
-        if !b.keys.isEmpty, r.width >= 8 { diamonds(b, r) }
+        if !b.keys.isEmpty, r.width >= 8, !look.contains(.open) { diamonds(b, r) }
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
             c.fill(r)

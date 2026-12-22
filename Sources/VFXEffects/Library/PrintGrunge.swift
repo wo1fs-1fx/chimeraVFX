@@ -35,7 +35,7 @@ extension PrintEffects {
             EffectPreset("Scratched Glass", ["dirt": 20, "scratches": 100, "cracks": 0, "chips": 0, "edges": 0, "fade": 15, "cast": 25, "tint": "#A9C3CC"]),
         ],
         passes: [.run("grounds", scale: 0.5), .run("relief"), .blur(scale: 0.25) { 16 * $0["scale"] / 100 }, .run("effect")],
-        animated: true,
+        animated: true, still: { $0.text("change") == "still" },
         shader: PrintMetal.paper + PrintMetal.decay + """
 
         // Where we are on the endless worn surface.
