@@ -10,6 +10,7 @@ import VFXRender
     nonisolated static let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].first { FileManager.default.isExecutableFile(atPath: $0) }
     private let home = Bench.home.appendingPathComponent("head-\(UUID().uuidString)", isDirectory: true)
     private let head: ChimeraHead
+    private var cache: URL { home.appendingPathComponent("Chimera/plugin-cache/chimeravfx", isDirectory: true) }
 
     init() throws {
         let fm = FileManager.default, media = home.appendingPathComponent("Movies/Harbour", isDirectory: true)
@@ -32,7 +33,7 @@ import VFXRender
         let p = Process()
         p.executableURL = URL(fileURLWithPath: try #require(Self.python))
         p.arguments = ["-E", "-s", head.folder.appendingPathComponent("run.py").path] + words
-        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(), "PYTHONDONTWRITEBYTECODE": "1", "CHIMERA_OUT": out.path, "CHIMERA_CACHE": home.appendingPathComponent("cache").path,
+        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(), "PYTHONDONTWRITEBYTECODE": "1", "CHIMERA_OUT": out.path, "CHIMERA_CACHE": cache.path,
                          "CHIMERAVFX_TOOL": tool ?? Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeravfx").path, "CHIMERAVFX_HOME": home.appendingPathComponent("app").path]
         p.currentDirectoryURL = out
         // Files, not pipes: nothing has to be read while it runs.
@@ -46,7 +47,7 @@ import VFXRender
 
     private func folder() throws -> URL {
         let out = home.appendingPathComponent("out-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: home.appendingPathComponent("cache"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         return out
     }
@@ -100,6 +101,12 @@ import VFXRender
         // The next message is about the same video.
         let second = try ask("now in black and white, and 1 second long"), long = try probe(second.files.first).duration
         #expect(second.ok && second.said.contains("Black & White") && second.said.contains("“SALE”") && abs(long - 1) < 0.1, "\(second.said)")
+        // The person goes on with it in the editor: a project of their own, with the picture, whatever becomes of the Head's things.
+        #expect(head.videos.map(\.name) == ["SALE", "SALE"])
+        let b = Bench(), mine = try head.take(try #require(head.videos.first).id, into: b.store)
+        try FileManager.default.removeItem(at: cache.appendingPathComponent("pictures"))
+        #expect(mine.media.map(\.path) == ["asset:sunset.jpg"] && mine.mainComp.clips.contains { $0.says == "SALE" })
+        #expect(try Glance(#require(b.engine.tools.frame(b.store.load(mine.id), mine.main, at: 0.5, side: 320).image))?.mean ?? 0 > 0.05)
         // A look alone makes a picture.
         let third = try ask("oil painting", picture: Material.tower)
         #expect(third.ok && third.files.map(\.pathExtension) == ["png"] && third.said.contains("Oil Paint"), "\(third.said)")
