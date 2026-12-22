@@ -3,7 +3,7 @@ import VFXCore
 /// Corrections and single-purpose color tools. The looks (film, moods, false colors) are in ColorLooks.swift.
 enum ColorEffects {
     static let all: [EffectDef] = [
-        colorAdjust, colorWheels, curves, levels, hueSaturation, whiteBalance, selectiveColor, colorPop, channelMixer,
+        autoEnhance, colorAdjust, colorWheels, curves, levels, hueSaturation, whiteBalance, colorMatch, dehaze, selectiveColor, colorPop, channelMixer,
         blackWhite, splitTone, duotone, gradientMap, oldPhoto, bleachBypass, crossProcess, fadedFilm, filmTone, tealOrange, dayForNight,
         infrared, thermal, nightVision, invert, posterize, threshold, solarize, lut,
     ]
@@ -62,6 +62,21 @@ enum ColorEffects {
 
     """
 
+    /// How bright whole areas are: these four steps find it, following edges (a guided filter), so the detail inside an area keeps its contrast when the area gets brighter or darker.
+    /// The effect gets it from the last of them: `dot(k.xy / k.z, float2(luma(v), 1))`.
+    static let areaSteps: [Pass] = [.run("measure", scale: 0.25), .blur(scale: 0.25) { _ in 90 }, .run("follow", scale: 0.25), .blur(scale: 0.25) { _ in 60 }]
+    static let areas = """
+    float4 measure(FX fx, P p) {
+      float2 d = fx.texel(); float4 c = 0.25 * (fx.src(fx.uv + d) + fx.src(fx.uv - d) + fx.src(fx.uv + float2(d.x, -d.y)) + fx.src(fx.uv - float2(d.x, -d.y)));
+      float y = luma(plain(c)); return float4(y, y * y, 1.0, 1.0) * c.a;
+    }
+    float4 follow(FX fx, P p) {
+      float4 m = fx.prev(); float2 k = m.xy / max(m.z, 1e-3); float v = max(k.y - k.x * k.x, 0.0), a = v / (v + 0.006);
+      return float4(a, k.x * (1.0 - a), 1.0, 1.0) * m.z;
+    }
+
+    """
+
     static let colorAdjust = EffectDef(
         "colorAdjust", "Color Adjust", .color,
         about: "The everyday correction for any clip: brighter or darker, warmer or cooler, richer or softer, with highlights that roll off gently instead of clipping.",
@@ -85,19 +100,9 @@ enum ColorEffects {
             EffectPreset("Cold Morning", ["temperature": -45, "tint": -4, "contrast": 12, "saturation": -20]),
             EffectPreset("Bright and Airy", ["exposure": 0.6, "contrast": -20, "shadows": 40, "whites": 55, "saturation": -5]),
         ],
-        // Highlights and shadows change whole areas: the first four steps find them, following edges (a guided filter),
-        // so the detail inside keeps its contrast.
-        passes: [.run("measure", scale: 0.25), .blur(scale: 0.25) { _ in 90 }, .run("follow", scale: 0.25), .blur(scale: 0.25) { _ in 60 }, .run("adjust")],
+        passes: areaSteps + [.run("adjust")],
         showcase: ["exposure": 0.45, "temperature": 45, "contrast": 12, "shadows": 40, "vibrance": 40],
-        shader: tools + """
-        float4 measure(FX fx, P p) {
-          float2 d = fx.texel(); float4 c = 0.25 * (fx.src(fx.uv + d) + fx.src(fx.uv - d) + fx.src(fx.uv + float2(d.x, -d.y)) + fx.src(fx.uv - float2(d.x, -d.y)));
-          float y = luma(plain(c)); return float4(y, y * y, 1.0, 1.0) * c.a;
-        }
-        float4 follow(FX fx, P p) {
-          float4 m = fx.prev(); float2 k = m.xy / max(m.z, 1e-3); float v = max(k.y - k.x * k.x, 0.0), a = v / (v + 0.006);
-          return float4(a, k.x * (1.0 - a), 1.0, 1.0) * m.z;
-        }
+        shader: tools + areas + """
         float4 adjust(FX fx, P p) {
           float4 c = fx.src(), k = fx.prev(); float3 v = plain(c);
           float area = clamp(dot(k.xy / max(k.z, 1e-3), float2(luma(v), 1.0)), 0.0, 1.0);
