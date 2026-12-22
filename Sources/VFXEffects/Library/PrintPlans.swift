@@ -251,7 +251,8 @@ extension PrintEffects {
             float left = len - down,
                 r = (1.6 + 1.9 * exp(-down / 9.0) + 1.5 * exp(-pow((left - 4.5) / 5.5, 2.0))) * (0.7 + 0.6 * h.y)
                     * sqrt(clamp(1.0 - pow(max(1.0 - left / 4.5, 0.0), 2.0), 0.0, 1.0));
-            k = max(k, smoothstep(r + 0.6, r - 0.6, abs(off)) * step(0.0, left));
+            float wide_ = max(0.5 / fx.px, 0.6); // half a pixel: a run thinner than one gets fainter instead of slipping between two
+            k = max(k, clamp((min(off + wide_, r) - max(off - wide_, -r)) / (2.0 * wide_), 0.0, 1.0) * step(0.0, left));
           }
           return k;
         }

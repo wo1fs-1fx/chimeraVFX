@@ -199,7 +199,7 @@ enum GlitchEffects {
           float y = fx.pos.y; float2 uv = fx.uv;
           // Rolling: quick slips, with a rest between them.
           float slot = floor(t * 0.9), f = fract(t * 0.9), slip = step(1.0 - p.roll, hash11(slot + 3.0));
-          float roll = slip * smoothstep(0.0, 0.35, f) * (hash11(slot) < 0.3 ? -1.0 : 1.0) * (1.0 + 0.04 * exp(-6.0 * max(f - 0.35, 0.0)) * sin(f * 60.0) * step(0.35, f));
+          float roll = slip * smoothstep(0.0, 0.35, f) * (hash11(slot) < 0.3 ? -1.0 : 1.0) * (1.0 + 0.04 * exp(-11.0 * max(f - 0.35, 0.0)) * sin(f * 60.0) * step(0.35, f));
           if (slip > 0.0 && !fx.margin) { uv.y = fract(uv.y + roll); y = uv.y * fx.size.y; }
           float row = floor(y / h), v = (row + 0.5) * h / fx.px;
           // Single lines, thrown harder in some places than in others.
