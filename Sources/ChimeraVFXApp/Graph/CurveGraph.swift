@@ -627,7 +627,7 @@ final class CurveGraph: NSView {
         for l in list {
             var l = l
             l.fit = GraphScale(scale: k, shift: space.lo + air - lo * k)
-            g.setStrokeColor((t.path && !speed ? l.color : l.color.blended(withFraction: 0.5, of: .white) ?? l.color).faded(0.5).cgColor)
+            g.setStrokeColor((t.path && !speed ? CurveColor.path : l.color.blended(withFraction: 0.5, of: .white) ?? l.color).faded(0.5).cgColor)
             g.addPath(paths(l, speed: !speed).moving)
             g.strokePath()
         }
