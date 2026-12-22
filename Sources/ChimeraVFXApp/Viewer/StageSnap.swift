@@ -30,6 +30,8 @@ final class StageSnap {
     /// How close something has to come, in composition pixels.
     private let reach: Double
     private(set) var guides: [StageGuide] = []
+    /// A tick under the finger for every new line. Not while nothing is held.
+    var ticks = true
 
     /// `stops` are other places of the same thing: a keyframe wants to be level with the ones before and after it.
     init(_ s: StageScene, moving ids: Set<ID>, stops: [Vec2] = [], points: Double = 6) {
@@ -189,6 +191,6 @@ final class StageSnap {
     func show(_ list: [StageGuide]) {
         let news = list != guides && !list.isEmpty && list.count >= guides.count
         guides = list
-        if news { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        if news, ticks { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
 }

@@ -107,6 +107,8 @@ final class ViewerState {
     var bypass: ID?
     /// Text being typed on the picture.
     var typing: ID?
+    /// The drawn shape whose points show on the picture instead of its frame.
+    var shaping: ID?
     /// Set to pick a color from the picture: the next click hands it over (nil when Escape is pressed).
     @ObservationIgnored private(set) var picked: ((RGBA?) -> Void)?
     private(set) var picking = false

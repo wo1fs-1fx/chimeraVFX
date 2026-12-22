@@ -35,7 +35,7 @@ extension ViewerView {
         }
         if let k = lead, k.kind == .text { menu.addItem(ActionItem("Edit Text", if: can) { [weak self] in self?.typing.write(in: k.id, at: nil) }); menu.addItem(.separator()) }
         if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open") { m.enter(c) }); menu.addItem(.separator()) }
-        if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem("Edit Points", if: can) { [weak self] in m.select(k.id); self?.masks.shaping = k.id }); menu.addItem(.separator()) }
+        if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem(k.isBlankShape ? "Draw with the Pen" : "Edit Points", if: can) { [weak self] in self?.openPoints(k) }); menu.addItem(.separator()) }
         menu.addItem(ActionItem("Fit to Frame", if: can) { [weak self] in self?.arrange("Fit to Frame") { $0.filling(s.comp.size, whole: true) } })
         menu.addItem(ActionItem("Fill Frame", if: can) { [weak self] in self?.arrange("Fill Frame") { $0.filling(s.comp.size, whole: false) } })
         menu.addItem(sub("Center", [
