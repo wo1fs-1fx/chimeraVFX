@@ -570,7 +570,8 @@ enum Effects {
             guard m.id != k.id else { throw CommandError("A clip can't be its own matte: name the clip that gives the shape in “by”.") }
             guard k.kind.isVisual, m.kind.isVisual else { throw CommandError("Mattes work with pictures, and \((k.kind.isVisual ? m : k).label) isn't one.") }
             guard f.comp.clip(k.id) != nil, f.comp.clip(m.id) != nil else { throw CommandError("Both clips have to be in the same composition.") }
-            if m.matte?.clip == k.id { throw CommandError("\(m.label) already shows through \(k.label); it can't go both ways.") }
+            var next = f.comp.clip(m.matte?.clip), seen: Set<ID> = []
+            while let x = next, seen.insert(x.id).inserted { if x.id == k.id { throw CommandError("\(m.label) already shows through \(k.label); it can't go both ways.") }; next = f.comp.clip(x.matte?.clip) }
             Edits.change(k.id, f.comp.id, in: &p) { $0.matte = Matte(clip: m.id, kind: kind == "luma" ? .luma : .alpha, inverted: inverted) }
             if m.start > k.start + f.comp.frame || m.end < k.end - f.comp.frame { call.warn("\(m.id) runs \(Show.span(m)), and \(k.id) \(Show.span(k)): where there is no matte, \(inverted ? "all of it shows" : "nothing shows").") }
             return (("\(k.label) shows only \(inverted ? "outside" : "inside") \(kind == "luma" ? "the bright parts of " : "")\(m.label) now, which isn't drawn itself.", [k.id]), "Matte for “\(k.name)”")

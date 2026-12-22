@@ -174,21 +174,16 @@ extension Desk.Trouble {
     }
 }
 
-/// The right-click menu of a setting.
-struct SettingMenu: View {
-    let desk: Desk
-    let spec: ParamSpec
-    let r: Reading
-    var body: some View { MenuItems(items: desk.menu(r, spec)) }
-}
-
 /// The same short descriptions as `Menus` takes, for SwiftUI's right-click menus.
 struct MenuItems: View {
-    let items: [Menus.Item]
+    /// Asked only when the menu opens.
+    let items: () -> [Menus.Item]
+    init(_ i: @escaping () -> [Menus.Item]) { items = i }
     var body: some View {
+        let items = items()
         ForEach(items.indices, id: \.self) { i in
             let it = items[i]
-            if it.line { Divider() } else if it.label { Section(it.title) {} } else if let inside = it.inside { Menu(it.title) { MenuItems(items: inside) }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
+            if it.line { Divider() } else if it.label { Section(it.title) {} } else if let inside = it.inside { Menu(it.title) { MenuItems { inside } }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
         }
     }
 }

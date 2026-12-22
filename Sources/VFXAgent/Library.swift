@@ -37,7 +37,7 @@ enum Library {
     /// is searched, and every group of answers says which command uses it.
     private static func everything(_ query: String, _ call: Call) -> CommandResult {
         typealias Hit = (id: String, name: String, about: String, score: Int)
-        let words = SearchWords(query)
+        let asked = SearchWords(query)
         var groups: [(title: String, command: String, kind: String, hits: [Hit])] = []
         for (kind, title, command, list) in [(EffectDef.Kind.filter, "Effects", "add_effect", "effects"), (.transition, "Transitions", "add_transition", "transitions"),
                                              (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
@@ -46,18 +46,20 @@ enum Library {
             if let d = Words.effect(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
             groups.append((title, command, list, hits))
         }
-        func rank<T>(_ all: [T], _ hit: (T) -> Hit) -> [Hit] { all.map(hit).filter { $0.score > 0 }.sorted { $0.score > $1.score } }
+        func rank<T>(_ all: [T], _ words: (T) -> (name: String, about: String, text: SearchText)) -> [Hit] {
+            SearchText.ranked(all.map { let w = words($0); return (w, w.text) }, asked).map { ("", $0.item.name, $0.item.about, $0.fit.score) }
+        }
         let ready = PresetRegistry.shared
-        groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ("", $0.name, $0.about, SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name]).fit(words).score) }))
-        groups.append(("Titles", "add_title", "titles", rank(ready.titles) { ("", $0.name, $0.about, SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name]).fit(words).score) }))
-        groups.append(("Stacks, several effects at once", "apply_stack", "stacks", rank(ready.stacks) { ("", $0.name, $0.about, SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about).fit(words).score) }))
-        groups.append(("Looks, color grades", "apply_look", "looks", rank(LookStore.shared.all) { ("", $0.name, ChimeraFX.describe($0), SearchText($0.name, id: $0.id, groups: [$0.category]).fit(words).score) }))
+        groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ($0.name, $0.about, SearchText($0)) }))
+        groups.append(("Titles", "add_title", "titles", rank(ready.titles) { ($0.name, $0.about, SearchText($0)) }))
+        groups.append(("Stacks, several effects at once", "apply_stack", "stacks", rank(ready.stacks) { ($0.name, $0.about, SearchText($0)) }))
+        groups.append(("Looks, color grades", "apply_look", "looks", rank(LookStore.shared.all) { ($0.name, ChimeraFX.describe($0), SearchText($0.name, id: $0.id, groups: [$0.category])) }))
 
         // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
         let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
         groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best }) }.filter { !$0.hits.isEmpty }
         groups = groups.enumerated().sorted { a, b in let x = a.element.hits[0].score, y = b.element.hits[0].score; return x == y ? a.offset < b.offset : x > y }.map(\.element)
-        let byHand = hand(words.list)
+        let byHand = hand(asked.list)
         if groups.isEmpty, byHand == nil {
             let all = EffectRegistry.shared.all
             guard let d = Words.find(query) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) else {
@@ -184,9 +186,8 @@ enum Library {
     // MARK: Ready-made things
 
     /// Items whose words fit a query. A group's name shows the group. Without a query there are only names, by group, when there are many.
-    private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], words: (T) -> String, line: (T) -> String) throws -> CommandResult {
+    private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], name: (T) -> String, words: (T) -> SearchText, line: (T) -> String) throws -> CommandResult {
         if all.isEmpty { return CommandResult("There are no \(what)s in this version.", data: ["results": []]) }
-        func name(_ x: T) -> String { words(x).components(separatedBy: "\n")[0] }
         let q = try call.text("query") ?? "", k = Easing.key(q)
         if k.isEmpty, all.count > 12, group(all[0]).last != nil {
             var order: [String] = [], names: [String: [String]] = [:]
@@ -195,31 +196,31 @@ enum Library {
         }
         var hits = k.isEmpty ? all : all.filter { group($0).contains { Easing.key($0) == k || Easing.key($0) + "s" == k } }
         if hits.isEmpty {
-            let w = q.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-            hits = all.filter { x in let t = words(x).lowercased(); return w.allSatisfy { t.contains($0) } }
-            if hits.isEmpty { hits = all.filter { x in let t = words(x).lowercased(); return w.contains { t.contains($0) } } }
+            let found = SearchText.ranked(all.map { ($0, words($0)) }, SearchWords(q)), best = found.first?.fit.score ?? 0
+            // What only mentions one of the words somewhere is left out.
+            hits = found.filter { $0.fit.score * 3 >= best }.map(\.item)
         }
         if hits.isEmpty { return CommandResult("No \(what) fits “\(q)”. These are all: \(all.map(name).joined(separator: ", ")).", data: ["results": []]) }
         return CommandResult("\(Read.count(hits.count, what)):\n" + hits.map(line).joined(separator: "\n"), data: ["results": .list(hits.map(name))])
     }
 
     static func motions(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.motions, "motion", group: { [$0.group.rawValue, $0.group.name] }, words: { "\($0.name)\n\($0.id) \($0.about) \($0.tags.joined(separator: " "))" },
+        try pick(call, PresetRegistry.shared.motions, "motion", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) },
                  line: { "\($0.name) (\($0.group.name)\($0.group == .camera || $0.group == .loop ? ", whole clip" : ", \($0.duration.short) s")): \($0.about)" })
     }
 
     static func titles(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.titles, "title", group: { [$0.group.rawValue, $0.group.name] }, words: { "\($0.name)\n\($0.id) \($0.about) \($0.tags.joined(separator: " "))" },
+        try pick(call, PresetRegistry.shared.titles, "title", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) },
                  line: { "\($0.name) (\($0.group.name), \($0.duration.short) s; texts: \($0.fields.map { "\($0.name)" }.joined(separator: ", "))): \($0.about)" })
     }
 
     static func stacks(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.stacks, "stack", group: { _ in [] }, words: { "\($0.name)\n\($0.id) \($0.about) \($0.tags.joined(separator: " "))" },
+        try pick(call, PresetRegistry.shared.stacks, "stack", group: { _ in [] }, name: \.name, words: { SearchText($0) },
                  line: { "\($0.name) (\($0.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))): \($0.about)" })
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, words: { "\($0.name)\n\($0.id) \($0.category)" },
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: { SearchText($0.name, id: $0.id, groups: [$0.category]) },
                  line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \(ChimeraFX.describe($0))" })
     }
 

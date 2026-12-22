@@ -71,15 +71,15 @@ public final class EffectPreview: @unchecked Sendable {
         }
     }
 
-    /// The picture that stands for an effect in the library: with settings and at a moment that show what it does.
-    public func poster(_ def: EffectDef, width: Int, height: Int) throws -> CGImage {
-        let turn = def.kind == .transition, corrects = !def.showcase.isEmpty && [.color, .key, .blur].contains(def.category)
-        if corrects || def.stage.compares { return try halves(def, values: def.showcase, width: width, height: height, at: def.poster, moments: def.stage == .flickering ? 4 : 1) }
+    /// The picture that stands for an effect in the library: with settings (its showcase, unless there are others) and at a moment that show what it does.
+    public func poster(_ def: EffectDef, values: [String: Value]? = nil, width: Int, height: Int) throws -> CGImage {
+        let v = values ?? def.showcase, turn = def.kind == .transition, corrects = !def.showcase.isEmpty && [.color, .key, .blur].contains(def.category)
+        if corrects || def.stage.compares { return try halves(def, values: v, width: width, height: height, at: def.poster, moments: def.stage == .flickering ? 4 : 1) }
         // What flashes or goes dark can only be seen in a still when moments lie next to each other.
         if def.stage == .moments {
-            return try joined(try (0..<5).map { n in try image(def, values: def.showcase, width: width, height: height, at: turn ? 1.5 : def.poster + Double(n) / 6, progress: turn ? Double(n) / 4 : nil) }, to: 1)
+            return try joined(try (0..<5).map { n in try image(def, values: v, width: width, height: height, at: turn ? 1.5 : def.poster + Double(n) / 6, progress: turn ? Double(n) / 4 : nil) }, to: 1)
         }
-        return try image(def, values: def.showcase, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
+        return try image(def, values: v, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
     }
 
     /// Before on the left (several moments of it, if wanted), after on the right.

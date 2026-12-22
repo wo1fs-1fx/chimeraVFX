@@ -208,7 +208,7 @@ final class Call {
         func changed(_ p: inout Project) throws -> (R, String) {
             let old = p, r = try change(&p)
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
-            if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { TitleUse.follow(from: old, to: &p) }
+            if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
             edited = p
             return r
         }

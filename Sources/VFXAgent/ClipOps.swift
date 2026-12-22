@@ -203,7 +203,7 @@ enum Adding {
         var text: String
         if let title, clips.count > 1 {
             let parts = Titles.parts(first.id, c)
-            text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, moves, trims or deletes all of it."
+            text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, animates, trims or deletes all of it."
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
@@ -456,7 +456,7 @@ enum Adding {
             let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call["lane"].flatMap { Setter.lane($0, f.comp) }, f.comp.id, in: &p)
             // First its size, because where it fits depends on that.
             try Setter(call: call, comp: f.comp.id).apply(place.filter { $0.name == "scale" } + place.filter { $0.name != "scale" }, to: ids, in: &p)
-            if !place.contains(where: { $0.name != "scale" }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
+            if !place.contains(where: { Titles.isPlace($0.name) }) { Titles.dodge(ids, f.comp.id, call, in: &p) }
             return ((ids, f.comp.id, p), "Add title “\(texts.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? t.name)”")
         }
         if let c = new.comp(comp) { for k in ids.compactMap({ c.clip($0) }) where k.kind == .text { Check.overlaps(k, new, c, except: Set(ids)).forEach(call.warn) } }

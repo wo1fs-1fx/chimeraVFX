@@ -176,7 +176,25 @@ extension Comp {
                 if let y = names[x] { clips[i].matte?.clip = y } else { clips[i].matte = nil; notes?.add([], "the matte of “\(clips[i].id)”, “\(x)”, isn't there") }
             }
         }
+        // In a circle nobody leads, and of clips that show through each other none can be seen.
+        openCircle(\.parent, "follow", "follows", notes) { $0.parent = nil }
+        openCircle(\.matte?.clip, "show through", "shows through", notes) { $0.matte = nil }
         for i in markers.indices { markers[i].id = own(markers[i].id, markers[i].kind == .beat ? "b" : "m", "marker") }
+    }
+
+    private mutating func openCircle(_ next: (Clip) -> ID?, _ they: String, _ it: String, _ notes: ReadingNotes?, cut: (inout Clip) -> Void) {
+        let ways = Dictionary(clips.compactMap { k in next(k).map { (k.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        var gone: Set<ID> = []
+        for i in clips.indices {
+            let id = clips[i].id
+            guard let first = ways[id] else { continue }
+            var x: ID? = first, seen: Set<ID> = []
+            while let y = x, y != id, !gone.contains(y), seen.insert(y).inserted { x = ways[y] }
+            guard x == id else { continue }
+            gone.insert(id)
+            cut(&clips[i])
+            notes?.add([], first == id ? "“\(id)” \(it) itself; it doesn't any more" : "“\(id)” and “\(first)” \(they) each other; “\(id)” doesn't any more")
+        }
     }
 
     /// Empties clips that play a composition they are in themselves, however deep: that would never end.

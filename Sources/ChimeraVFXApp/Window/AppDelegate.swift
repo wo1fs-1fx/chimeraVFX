@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
         let saved = model.saveNow()
+        model.start.settle()
         if saved, leaves || model.exports.running.isEmpty {
             model.agents.stop()
             return .terminateNow
