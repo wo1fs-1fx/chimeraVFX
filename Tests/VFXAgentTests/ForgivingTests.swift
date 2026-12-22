@@ -402,13 +402,47 @@ import VFXCore
         #expect(try b.clip(two).effects.isEmpty)
         b.ok(["op": "set", "clip": .string(one), "set": ["look": "Noir", "motion": "fade in"]])
         #expect(try b.clip(one).effects.contains { $0.type == "chimeraFX" } && b.clip(one).prop("opacity").isAnimated)
+        // Beside other things "none" adds nothing and takes nothing away.
+        let none = b.ok(["op": "set", "clip": .string(one), "set": ["scale": 90, "motion": "none", "effect": "none"]])
+        #expect(try b.clip(one).prop("scale").value.point.x == 90 && b.clip(one).effects.count == 2, "\(none.message)")
         // The effect's own name instead of a preset.
         let own = b.ok(["op": "add_effect", "clip": .string(two), "effect": "vhs", "preset": "VHS"])
         #expect(own.warnings.contains { $0.contains("Home Recording") })
-        // The same clip once more, as if nothing were there yet.
-        let again = b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
-        #expect(again.warnings.contains { $0.contains(one) && $0.contains("delete_clips") }, "\(again.warnings)")
-        #expect(b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "out": 2]).warnings.isEmpty)
+    }
+
+    /// A start and an end are a movement, and so is a value with an ease.
+    @Test func movementsAmongTheProperties() throws {
+        let b = try Bench.trip()
+        let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        func scale() throws -> [(t: Double, v: Double)] { try b.clip(k).prop("scale").keys.map { ($0.t, $0.v.point.x) } }
+        for set: JSON in [["ease": "easyEase", "scale": 120, "scaleEnd": 120, "scaleStart": 100], ["scale": ["from": 100, "to": 120]], ["from_scale": 100, "to_scale": 120, "easing": "easyEase"], ["ease": "easyEase", "scale": 120]] {
+            b.ok(["op": "clear_animation", "clip": .string(k)]); b.ok(["op": "set", "clip": .string(k), "scale": 100])
+            let r = b.ok(["op": "set", "clip": .string(k), "set": set]), l = try scale()
+            #expect(l.count == 2 && l.first?.v == 100 && l.last?.v == 120 && l.last?.t ?? 0 > 5.9 && r.warnings.contains { $0.contains("animate") }, "\(set) \(l) \(r.message)")
+        }
+        // Alone it is for the keyframes there are, and beside something else it isn't in the way.
+        b.ok(["op": "set", "clip": .string(k), "ease": "linear"])
+        #expect(try b.clip(k).prop("scale").keys[0].out == .linear)
+        b.ok(["op": "set", "clip": .string(k), "set": ["name": "Beach", "rotationStart": 0, "rotationEnd": 90, "duration": 2]])
+        #expect(try b.clip(k).name == "Beach" && b.clip(k).prop("rotation").keys.last?.t == 2 && b.clip(k).duration == 6)
+    }
+
+    /// Who begins all over again hears what is there. (Small local models do that with every project they are to change.)
+    @Test func beginningOverAgain() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        b.ok(["op": "add_clip", "media": .string(Material.street.path)])
+        let one = try b.comp.clips[0].id, name = try b.project.name
+        #expect(b.run(["op": "create_project", "name": .string(name)]).message.contains("don't add them again"))
+        #expect(b.no(["op": "import_media", "files": ["/Users/…/holiday.mov"]]).message.contains("on the timeline as \(one)"))
+        #expect(b.ok(["op": "import_media", "files": ["/Users/…/beach.mov"]]).message.contains("On the timeline: \(one)"))
+        // At the same place it is the clip that is there, with all that was done to it.
+        let same = b.ok(["op": "add_clip", "media": "beach", "at": 0, "lane": 0, "duration": 10, "motion": "none"])
+        #expect(try same.message.hasPrefix("Nothing was added") && same.clip == one && b.comp.clips.count == 2, "\(same.message)")
+        // At the end it may be meant.
+        let again = b.ok(["op": "add_clip", "media": "beach"])
+        #expect(try again.warnings.contains { $0.contains(one) && $0.contains("undo") } && b.comp.clips.count == 3, "\(again.warnings)")
+        #expect(b.ok(["op": "add_clip", "media": "beach", "in": 1, "out": 2]).warnings.isEmpty)
     }
 
     @Test func oneSpeedIsNoRamp() throws {

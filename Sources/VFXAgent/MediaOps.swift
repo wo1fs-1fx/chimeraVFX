@@ -155,13 +155,16 @@ enum Media {
         }
         let there = whole.compactMap(here), others = whole.filter { here($0) == nil }
         if others.isEmpty {
-            let next = Show.next(try call.project(), idle: true) ?? "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))."
+            let clips = try call.finder(call.project()).comp.clips.filter { k in there.contains { $0.id == k.media } }
+            let next = try Show.next(call.project(), idle: true) ?? (clips.isEmpty ? "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))." : "On the timeline: \(Finder.some(clips, 8)).")
             return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next)", data: ["media": .list(there.map(\.id))])
         }
         if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
         let found: (files: [String], skipped: Int, missing: [String])
         do { found = try Tools.files(others) } catch let e as CommandError where !stock.isEmpty {
-            throw CommandError("\(e)\nIn the project already: \(stock.prefix(20).map(\.label).joined(separator: ", "))\(stock.count > 20 ? "…" : ""). They need no import.")
+            let clips = try call.finder(call.project()).comp.clips
+            func place(_ m: MediaItem) -> String { let k = clips.filter { $0.media == m.id }.map(\.id); return k.isEmpty ? "" : " (on the timeline as \(Read.list(Array(k.prefix(3))))\(k.count > 3 ? "…" : ""))" }
+            throw CommandError("\(e)\nIn the project already: \(stock.prefix(20).map { $0.label + place($0) }.joined(separator: ", "))\(stock.count > 20 ? "…" : ""). \(stock.count == 1 ? "It needs" : "They need") no import: use \(stock.count == 1 ? "its id" : "these ids").")
         }
         found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }

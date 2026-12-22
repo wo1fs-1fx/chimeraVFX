@@ -305,6 +305,10 @@ public enum Adding {
             call.warn("\(Read.list(items.filter { used.contains($0.id) }.map(\.label))) \(items.count - rest.count == 1 ? "is" : "are") on the timeline already, so only the rest was added.")
             items = rest
         }
+        if items.count == 1, more.isEmpty, let k = try there(items[0], call, row) {
+            return CommandResult("Nothing was added: \(k.label) is there already, at \(Show.span(k)) on \(Show.lane(k.lane)). Go on with \(k.id).",
+                                 data: ["clip": .string(k.id), "clips": .list([k.id]), "start": .number(k.start.tidy), "end": .number(k.end.tidy), "lane": .num(k.lane), "media": .string(items[0].id)])
+        }
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
             let comp = f.comp.id
@@ -352,9 +356,21 @@ public enum Adding {
         // Who starts all over instead of going on finds everything twice at the end.
         if call.draft == nil, ids.count == 1, let c = new.comp(comp), let k = c.clip(ids[0]), k.kind.isVisual,
            let o = c.clips.first(where: { $0.id != k.id && $0.media == k.media && $0.lane == k.lane && abs($0.sourceIn - k.sourceIn) < 0.1 && abs($0.sourceDuration - k.sourceDuration) < 0.1 }) {
-            call.warn("The same part of \(items[0].label) is on the timeline already: \(o.id) at \(Show.span(o)). When that one was meant, take the new one away with \(Show.call("delete_clips", ["clip": .string(k.id)])).")
+            call.warn("This part of \(items[0].label) is on the timeline twice now: \(o.id) at \(Show.span(o)) was there before. If that one is enough: undo, and go on with \(o.id).")
         }
         return report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
+    }
+
+    /// The clip that is there already when the same part of the same file is to go to the same place once more: a call that was repeated, or somebody
+    /// who begins all over again.
+    private static func there(_ m: MediaItem, _ call: Call, _ f: Finder) throws -> Clip? {
+        guard let at = try f.moment("at"), !["after", "before", "volume", "effect"].contains(where: call.has), Motion.named(try call.names("motion")).isEmpty else { return nil }
+        let near = f.comp.clips.filter { $0.media == m.id && abs($0.start - at) < f.comp.frame / 2 }
+        guard !near.isEmpty else { return nil }
+        var k = Edits.clip(m, id: "", f.comp)
+        try source(&k, m, call, f)
+        let lane = try call.lane(f.comp)
+        return near.first { (lane == nil || $0.lane == lane) && $0.speed == k.speed && !$0.reversed && abs($0.sourceIn - k.sourceIn) < 0.02 && abs($0.duration - k.duration) < 0.05 }
     }
 
     /// The part of the file a clip plays, from “in”, “out”, “duration”, “end” and “speed”.
