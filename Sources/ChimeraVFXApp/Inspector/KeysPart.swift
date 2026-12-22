@@ -213,7 +213,11 @@ struct KeySummary {
             if !begun { spec = s } else if spec?.id != s?.id || spec?.kind != s?.kind { spec = nil }
             // The moves that a ready-made curve would change: between selected keyframes, or to a single one.
             let ends = g.indexes.dropFirst(), between = zip(g.indexes, ends).filter { $0 + 1 == $1 }.map(\.0)
-            for i in between.isEmpty ? g.indexes.map({ max(0, $0 - 1) }) : between where i + 1 < p.keys.count { curves.insert(p.keys[i].curve ?? p.curveName(i, path: path) ?? "") }
+            for i in between.isEmpty ? g.indexes.map({ max(0, $0 - 1) }) : between where i + 1 < p.keys.count {
+                // Two different ones say it already.
+                if curves.count > 1 { break }
+                curves.insert(p.keys[i].curve ?? p.curveName(i, path: path) ?? "")
+            }
             for i in g.indexes {
                 let key = p.keys[i]
                 made = made || key.curve != nil
@@ -277,10 +281,13 @@ extension Prop {
     func curveName(_ i: Int, path: Bool) -> String? {
         let c = curve(i, 0, path: path), dt = c.t1 - c.t0, dv = c.v1 - c.v0
         guard !c.hold, dt > 1e-9, abs(dv) > 1e-9 else { return nil }
-        let have = [(c.h0.t - c.t0) / dt, (c.h0.v - c.v0) / dv, (c.h1.t - c.t0) / dt, (c.h1.v - c.v0) / dv]
-        return Easing.all.first { e in
-            guard case .bezier(let b) = e.shape else { return false }
-            return zip(have, [b.x1, b.y1, b.x2, b.y2]).allSatisfy { abs($0 - $1) < 0.012 }
-        }?.id
+        let x1 = (c.h0.t - c.t0) / dt, y1 = (c.h0.v - c.v0) / dv, x2 = (c.h1.t - c.t0) / dt, y2 = (c.h1.v - c.v0) / dv
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.012 }
+        return Prop.shapes.first { near(x1, $0.x1) && near(y1, $0.y1) && near(x2, $0.x2) && near(y2, $0.y2) }?.id
+    }
+    /// The handles of the ready-made curves: a plain table, for asking about thousands of keyframes.
+    private static let shapes: [(id: String, x1: Double, y1: Double, x2: Double, y2: Double)] = Easing.all.compactMap { e in
+        guard case .bezier(let b) = e.shape else { return nil }
+        return (e.id, b.x1, b.y1, b.x2, b.y2)
     }
 }

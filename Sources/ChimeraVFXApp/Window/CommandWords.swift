@@ -30,6 +30,7 @@ enum CommandWords {
         Undo: back revert
         Redo: again forward
         History: undo steps back versions
+        Earlier Versions…: history backup backups restore recover revert autosave time machine
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
         Duplicate: copy clone

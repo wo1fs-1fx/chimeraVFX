@@ -263,6 +263,7 @@ final class ExportForm {
 
     /// Asks for a place. The panel also asks before something is replaced.
     func choose(over window: NSWindow?) {
+        guard !Saved.testing else { return }
         let p = NSSavePanel()
         p.directoryURL = folder
         p.nameFieldStringValue = clean + ending

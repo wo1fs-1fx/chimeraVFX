@@ -396,12 +396,21 @@ enum Motion {
         var n = k
         m.apply(&n, MotionPreset.Context(comp: c, size: size, duration: max(c.frame, long), amount: amount.clamped(0, 10), at: min(t, max(0, k.duration - c.frame))))
         Edits.change(id, comp, in: &p) { $0 = n }
-        return "\(m.name)\(whole ? " over the whole clip" : " (\(Show.seconds(long))\(m.group == .emphasis ? " at \(Show.time(t))" : ""))")"
+        // “Zoom In” is a way to arrive. A slow zoom is something else.
+        if m.group == .enter, m.name.hasPrefix("Zoom"), k.kind != .text, k.duration > 2.5, duration == nil { call.warn("“\(m.name)” is how \(k.id) arrives. For a slow zoom while it plays: \(Show.call("apply_motion", ["clip": .string(k.id), "motion": m.name == "Zoom In" ? "Slow Push In" : "Slow Pull Out"])), or animate “scale”.") }
+        switch m.group {
+        case .enter: return "arrives with \(m.name) (its first \(Show.seconds(long)))"
+        case .leave: return "leaves with \(m.name) (its last \(Show.seconds(long)))"
+        case .emphasis: return "\(m.name) (\(Show.seconds(long)) at \(Show.time(t)))"
+        case .camera, .loop: return "\(m.name) over the whole clip"
+        }
     }
 
     static func apply(_ call: Call) throws -> CommandResult {
         let names = try call.names("motion"), amount = try call.number("amount") ?? 1
         guard !names.isEmpty else { throw CommandError("Say which motion; list_motions shows them.") }
+        // Something else that is really called that goes before motions that only have to do with the word.
+        if names.count == 1, case let k = Easing.key(names[0]), !PresetRegistry.shared.motions.contains(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }), let d = call.detour("motion", names[0]) { throw d }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
             var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []

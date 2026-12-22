@@ -173,11 +173,12 @@ extension AppModel {
         }
     }
 
-    /// A clip that plays a media item from its start.
+    /// A clip that plays a media item: what is marked of it, or all.
     func clip(for m: MediaItem) -> Clip {
-        let kind: ClipKind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
-        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: m.duration > 0 ? m.duration : Saved.number("pictureLength", 4))
+        let kind: ClipKind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio), part = part(of: m), long = part.upperBound - part.lowerBound
+        var k = Clip(id: "1", kind: kind, name: m.name, lane: kind == .audio ? -1 : 1, duration: long > 0 ? long : Saved.number("pictureLength", 4))
         k.media = m.id
+        k.sourceIn = part.lowerBound
         return k
     }
 
@@ -369,16 +370,6 @@ extension AppModel {
 
     /// What can be chosen for import: what macOS knows, and what can be converted. (It has no name of its own for some of those, like MKV.)
     static let importable: [UTType] = [.movie, .image, .audio] + MediaProbe.convertible.sorted().compactMap { UTType(filenameExtension: $0) }
-
-    func chooseFiles() {
-        let p = NSOpenPanel()
-        p.allowsMultipleSelection = true
-        p.canChooseDirectories = true
-        p.message = "Choose videos, pictures, sound, or whole folders"
-        p.prompt = "Import"
-        p.allowedContentTypes = AppModel.importable
-        if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
-    }
 
     // MARK: Copy and paste
 

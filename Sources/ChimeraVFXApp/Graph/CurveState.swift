@@ -21,7 +21,7 @@ final class CurveState {
         var open: ID?
         watchers = [
             settle(\.rows) { $0.readRows() }, settle(\.numbers) { $0.readNumbers() }, settle(\.easing) { $0.readEase() },
-            Watcher({ open = model.project?.id }, then: { [weak self] in self?.meet(open) }),
+            Watcher({ open = model.gist.id }, then: { [weak self] in self?.meet(open) }),
         ]
     }
     @ObservationIgnored private var watchers: [Watcher] = []

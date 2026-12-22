@@ -428,7 +428,7 @@ final class CurveGraph: NSView {
     private func placePlayhead() {
         guard model.panels.showCurves else { return }
         let x = Double(Ink.snap(model.timeline.x(model.player.time))), h = Double(bounds.height)
-        let off = x < -5 || x > bounds.width + 5 || model.comp.id == AppModel.nothing.id
+        let off = x < -5 || x > bounds.width + 5 || model.gist.id == nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         playhead.position = CGPoint(x: x, y: 0)

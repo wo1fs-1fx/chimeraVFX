@@ -401,24 +401,7 @@ extension AppModel {
         guard !some.isEmpty else { say("Select a video that has sound."); return }
         let list = unlocked(some)
         guard !list.isEmpty else { return }
-        var new: [ID] = []
-        edit("Detach Audio") { p in
-            for k in list {
-                let link = k.link ?? p.newID("l")
-                var a = Clip(id: p.newID("c"), kind: .audio, name: k.name, start: k.start, duration: k.duration)
-                a.media = k.media; a.sourceIn = k.sourceIn; a.speed = k.speed; a.reversed = k.reversed; a.keepPitch = k.keepPitch; a.link = link
-                for s in ClipProps.audio { a.props[s.id] = k.props[s.id] }
-                a.props["timeRemap"] = k.props["timeRemap"]
-                _ = p.edit(id) { c in
-                    // (On a muted lane nobody would hear it any more.)
-                    a.lane = Timeline.freeLane(from: c.audible(-1), a.start, a.end, in: c, down: true)
-                    c.clips.append(a)
-                    if let i = c.index(k.id) { c.clips[i].muted = true; c.clips[i].link = link }
-                }
-                new.append(a.id)
-            }
-        }
-        select(Set(new))
+        select(Set(edit("Detach Audio") { p in Timeline.detachAudio(list, comp: id, in: &p) } ?? []))
     }
 
     /// Turns the selected clips into one clip that plays a composition of its own.

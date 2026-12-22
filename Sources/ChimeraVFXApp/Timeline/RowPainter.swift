@@ -133,7 +133,7 @@ struct RowPainter {
                 return
             }
             // One value all the way through.
-            c.setStrokeColor(Theme.text3.withAlphaComponent(0.55).cgColor)
+            c.setStrokeColor(Theme.faint.withAlphaComponent(0.55).cgColor)
             c.setLineWidth(1)
             c.setLineDash(phase: 0, lengths: [2, 4])
             c.move(to: CGPoint(x: x0 + 6, y: Ink.snap(y) + 0.25))
