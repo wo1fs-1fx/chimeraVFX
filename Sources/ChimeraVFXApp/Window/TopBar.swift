@@ -301,7 +301,7 @@ private struct HistoryRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Circle().fill((state == .here ? Theme.accent : (over ? Theme.edgeHover : Theme.edge)).ui).frame(width: 6, height: 6)
-                Text(name).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
+                Text(name.gist.typeset).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
                 Spacer(minLength: 6)
                 if let who { Text(who).font(Theme.font(10.5, 540).ui).foregroundStyle(Theme.accent.faded(state == .ahead ? 0.5 : 1).ui) }
             }
@@ -309,7 +309,7 @@ private struct HistoryRow: View {
             .background(RoundedRectangle(cornerRadius: 6).fill((state == .here ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name), by \($0)" } ?? name)
+        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name.typeset)\nBy \($0)" } ?? name.typeset)
     }
 }
 
