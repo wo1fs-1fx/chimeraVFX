@@ -11,7 +11,6 @@ extension PaintEffects {
             .px("weight", "Pencil Width", 3.2, 1...14, "A sharp or a blunt pencil", slider: 1.5...9),
             .percent("loose", "Loose Hand", 45, 0...100, "Outlines are drawn more than once and miss a little"),
             .percent("follow", "Follow Shapes", 55, 0...100, "Shading runs along the shapes, or all one way"),
-            .angle("angle", "Hatch Angle", -48, "The way the shading runs where no shape leads it"),
             .percent("grain", "Paper Grain", 60, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The lines tremble, redrawn eight times a second"),
             .color("pencil", "Pencil Color", "#232428"),
@@ -28,8 +27,8 @@ extension PaintEffects {
         passes: PaintKit.study { _ in 13 } + [.run("draw")],
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
-        float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(p.angle + 0.3 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, negative(p.pencil, p.paper)); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight * 0.9, negative(p.pencil, p.paper)); }
+        float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.84 + 0.3 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, negative(p.pencil, p.paper)); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.9, negative(p.pencil, p.paper)); }
         struct Graphite {
           texture2d<float> field; float2 origin, uvPerPixel, was; float amount, sum;
           bool wants(float3 rnd) const thread { return true; }
@@ -93,7 +92,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(p.angle + 0.5 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, false); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight * 0.8 + 0.8 * fx.px, false); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8 + 0.8 * fx.px, false); }
         // How much of each color a pigment swallows.
         static float3 pigment(float3 c, float3 rnd, float variety) {
           float3 lab = rgb2oklab(c);
@@ -146,24 +145,23 @@ extension PaintEffects {
             .px("size", "Stick Width", 20, 3...70, "How broad the shading strokes are", slider: 5...45),
             .percent("lines", "Outlines", 60, 0...100, "Bold contours over the shading"),
             .percent("smudge", "Smudge", 45, 0...100, "Rubbed with a finger: softer strokes, gray over the paper"),
-            .percent("eraser", "Eraser", 50, 0...100, "Highlights wiped back to the paper"),
+            .percent("lights", "Lights", 50, 0...100, "Highlights wiped out with an eraser; on darker paper they are drawn with white chalk"),
             .percent("grain", "Paper Grain", 70, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The drawing trembles, redrawn eight times a second"),
             .color("coal", "Charcoal", "#141316"),
             .color("paper", "Paper", "#ECE6DB", "Make it clear to keep only the drawing"),
-            .percent("chalk", "White Chalk", 0, 0...100, "Heightens the lights with white; made for toned paper"),
         ],
         presets: [
-            EffectPreset("Life Drawing", ["darkness": 45, "size": 22, "lines": 85, "smudge": 30, "eraser": 30]),
-            EffectPreset("Deep Black", ["darkness": 95, "size": 20, "lines": 50, "smudge": 60, "eraser": 85]),
-            EffectPreset("Toned Paper", ["darkness": 55, "lines": 70, "paper": "#B59F82", "chalk": 85, "eraser": 0, "coal": "#1E1512"]),
+            EffectPreset("Life Drawing", ["darkness": 45, "size": 22, "lines": 85, "smudge": 30, "lights": 30]),
+            EffectPreset("Deep Black", ["darkness": 95, "size": 20, "lines": 50, "smudge": 60, "lights": 85]),
+            EffectPreset("Toned Paper", ["darkness": 55, "lines": 70, "paper": "#B59F82", "lights": 85, "coal": "#1E1512"]),
             EffectPreset("Red Chalk", ["darkness": 60, "size": 10, "smudge": 35, "coal": "#8E3420", "paper": "#F1E6D2"]),
         ],
         passes: PaintKit.study { $0["size"] * 0.5 + 6 } + [.run("draw")],
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.8 + 0.6 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.75, negative(p.coal, p.paper)); }
-        float4 edges(FX fx, P p) { return across(fx, 4.0 * fx.px + p.size * 0.12, negative(p.coal, p.paper)); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, 4.0 * fx.px + p.size * 0.12, negative(p.coal, p.paper)); }
         struct Stick {
           texture2d<float> field; float2 origin, uvPerPixel, was; float amount, chalk, sum, white;
           bool wants(float3 rnd) const thread { return true; }
@@ -182,7 +180,9 @@ extension PaintEffects {
           FX at = fx; at.pos += shaken;
           float w = max(p.size, 2.5), reach = w * 2.6 + 8.0 * fx.px;
           Stick s;
-          s.field = fx.passT[3]; s.origin = fx.padO; s.uvPerPixel = fx.padS / fx.size; s.was = -1e6; s.sum = 0.0; s.white = 0.0; s.chalk = p.chalk;
+          s.field = fx.passT[3]; s.origin = fx.padO; s.uvPerPixel = fx.padS / fx.size; s.was = -1e6; s.sum = 0.0; s.white = 0.0;
+          // White chalk only shows on toned paper.
+          s.chalk = negative(p.coal, p.paper) ? 0.0 : p.lights * smoothstep(0.80, 0.66, luma(p.paper.rgb));
           s.amount = 1.7 * p.darkness * w / reach * (1.0 - 0.4 * p.smudge);
           walk(at, 3, w, reach, 1.0, s);
           // What the finger spread: even, over the edges, with a trace of its movement.
@@ -194,7 +194,7 @@ extension PaintEffects {
           // Under the strokes, the shadows laid in with the flat of the stick.
           density += 0.8 * mass * (0.6 + 0.8 * cloud) * mix(1.0, 2.0 * smoothstep(0.15, 0.95, high + 0.25 * mass), p.grain);
           // The eraser follows the lights, in short wipes.
-          float wipe = p.eraser * smoothstep(0.30, 0.02, dark + 0.35 * (t.w - 0.5)) * smoothstep(0.15, 0.6, vnoise(q / 40.0 + 5.0) + 0.3);
+          float wipe = p.lights * smoothstep(0.30, 0.02, dark + 0.35 * (t.w - 0.5)) * smoothstep(0.15, 0.6, vnoise(q / 40.0 + 5.0) + 0.3);
           float k = (1.0 - exp(-density)) * (1.0 - 0.9 * wipe), white = 1.0 - exp(-grip(s.white * 1.5, high, 0.8));
           float3 sheet = p.paper.rgb * (1.0 - 0.07 * p.grain * (1.0 - high));
           float4 c = inked(p.coal.rgb, k * 0.98, p.paper, sheet, 1.0);
@@ -225,7 +225,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.75 + 0.5 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.45, true); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight * 0.8, true); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8, true); }
         // How much chalk goes where: on the lights, and on bright colors when there is colored chalk.
         static float lit(float light, float4 c, float color) { float3 v = plain(c); return c.a * pow(max(0.0, light + 0.55 * color * (max3(v.r, v.g, v.b) - min3(v.r, v.g, v.b)) - 0.2) / 0.8, 1.4); }
         struct Sides {

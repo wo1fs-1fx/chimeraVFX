@@ -94,6 +94,8 @@ final class ViewerState {
     var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
     var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
+    /// Moved things stick to the frame's edges and middle, and to other clips.
+    var snapping = Saved.bool("viewerSnapping", true) { didSet { Saved.set("viewerSnapping", snapping) } }
     /// Only the picture, over everything.
     var fullScreen = false
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
@@ -131,8 +133,34 @@ final class PanelState {
     var showCurves = false
     var curvesSpeed = Saved.bool("curvesSpeed", false) { didSet { Saved.set("curvesSpeed", curvesSpeed) } }
     var showExport = false
-    var showAgents = false
+    enum Settings: String, CaseIterable { case general, playback, agents, storage, about }
+    var settings = Settings.general
     var showSettings = false
+    /// Goes up when ⌘F asks for the library's search field.
+    private(set) var finds = 0
+    func find() { showLibrary = true; finds += 1 }
+    /// The project's name in the top bar is being typed.
+    var renaming = false
+
+    /// What lies over the window. There is only ever one of them, so opening one closes the other.
+    enum Over: String { case palette, shortcuts, tour, agents, history, exports, custom
+        /// These take the keyboard, so the menus' shortcuts rest while they are open. The others are bubbles the work goes on around.
+        var isModal: Bool { self == .palette || self == .shortcuts || self == .tour }
+    }
+    var over: Over?
+    var showAgents: Bool { get { over == .agents } set { if newValue { over = .agents } else if over == .agents { over = nil } } }
+    func toggle(_ o: Over) { over = over == o ? nil : o }
+    /// Something to answer before anything else goes on.
+    var question: Question?
+}
+
+/// "Move “Harbor Nights” to the Trash?"
+struct Question {
+    var title: String
+    var text: String
+    var button: String
+    var danger = false
+    let action: @MainActor () -> Void
 }
 
 /// Small choices that last between launches. (Runs of the test driver neither see nor change them.)

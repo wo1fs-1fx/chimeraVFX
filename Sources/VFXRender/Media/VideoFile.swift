@@ -52,6 +52,14 @@ final class VideoFile: @unchecked Sendable {
     let colors: ColorInfo?
 
     var codec: CMVideoCodecType { CMFormatDescriptionGetMediaSubType(format) }
+    /// Bought or rented from a store.
+    var isProtected: Bool { asset.now("hasProtectedContent") ?? false }
+    /// Not compressed, so there is nothing to decode.
+    var isPlain: Bool { VideoFile.plainFormats.contains(codec) }
+
+    /// v210, 2vuy, yuvs, v216, v308, v408, v410, raw, BGRA, b64a, and RGB with 24 or 32 bits.
+    private static let plainFormats: Set<FourCharCode> = [kCMPixelFormat_422YpCbCr10, kCMPixelFormat_422YpCbCr8, kCMPixelFormat_422YpCbCr8_yuvs, kCMPixelFormat_422YpCbCr16, kCMPixelFormat_444YpCbCr8,
+                                                          kCMPixelFormat_4444YpCbCrA8, kCMPixelFormat_444YpCbCr10, 0x7261_7720, kCMPixelFormat_32BGRA, 0x6236_3461, kCMPixelFormat_24RGB, kCMPixelFormat_32ARGB]
 
     /// Codecs macOS only offers when asked for them. Runs once.
     private static let moreCodecs: Void = {
@@ -72,7 +80,9 @@ final class VideoFile: @unchecked Sendable {
               let format = track.makeSampleCursorAtFirstSampleInDecodeOrder()?.copyCurrentSampleFormatDescription() else { return nil }
         self.track = track
         self.format = format
-        table = FrameTable(track)
+        let codec = CMFormatDescriptionGetMediaSubType(format)
+        // AV1 calls pictures droppable that others are made from.
+        table = FrameTable(track, trustsSpare: [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, kCMVideoCodecType_MPEG2Video].contains(codec), group: VideoFile.plainFormats.contains(codec) ? 8 : 1)
         guard table.count > 0 else { return nil }
 
         var t = CGAffineTransform.identity
@@ -87,7 +97,14 @@ final class VideoFile: @unchecked Sendable {
         shownHeight = turns % 2 == 0 ? h : w
 
         let tags = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]
-        hasAlpha = tags[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? false
+        let isDeep = [kCMPixelFormat_32BGRA, kCMPixelFormat_32ARGB, 0x6236_3461].contains(codec) || (codec == 0x7261_7720 && VideoFile.depth(tags) == 32)
+        hasAlpha = tags[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? isDeep
         colors = ColorInfo(tags)
+    }
+
+    /// Bits per pixel, from QuickTime's own description of the track. 32 means with alpha.
+    private static func depth(_ tags: [String: Any]) -> Int {
+        guard let d = tags[kCMFormatDescriptionExtension_VerbatimSampleDescription as String] as? Data, d.count > 84 else { return 0 }
+        return Int(d[d.startIndex + 82]) << 8 | Int(d[d.startIndex + 83])
     }
 }

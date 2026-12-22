@@ -1,0 +1,267 @@
+import AppKit
+import VFXCore
+import VFXRender
+
+/// Brings the card under the pointer to life, and after a moment tries it on the clip in the viewer. One card at a time.
+@MainActor
+final class LivePreview {
+    private let state: LibraryState
+    private let own: OwnPicture
+    private let painter = CardPainter()
+    private let queue = DispatchQueue(label: "vfx.library.live", qos: .userInitiated)
+    private(set) var card: Card?
+    private weak var face: CardFace?
+    private var item: LibraryItem?
+    private var manner = Manner.compares
+    /// The pointer, 0…1 across the picture.
+    private var x: CGFloat = 0
+    /// Goes up with every card, so late pictures of the last one are thrown away.
+    private var turn = 0
+    private var clock: Timer?
+    private var began = 0.0
+    private var drawing = false, again = false
+    /// The picture without the effect, for comparing.
+    private var plain: CGImage?
+    private var trial: DispatchWorkItem?, trying = false
+    /// After something was used its card keeps still until the pointer goes to another one: what it does is on the clip now.
+    private var spent: String?
+
+    init(_ s: LibraryState, _ o: OwnPicture) { state = s; own = o }
+
+    private var player: Player { state.model.player }
+    private var backdrop: Backdrop { state.own ? own.backdrop : .scene }
+
+    // MARK: The pointer
+
+    func enter(_ c: Card, _ f: CardFace, at x: CGFloat) {
+        guard c.id != card?.id || f !== face else { move(to: x); return }
+        leave()
+        guard c.id != spent else { return }
+        spent = nil
+        start(c, state.item(c), f, x)
+    }
+
+    private func start(_ c: Card, _ i: LibraryItem, _ f: CardFace, _ x: CGFloat) {
+        turn += 1
+        card = c; item = i; face = f; self.x = x
+        manner = Manner.of(i)
+        switch manner {
+        case .plays:
+            began = CACurrentMediaTime()
+            let t = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            RunLoop.main.add(t, forMode: .common)
+            clock = t
+        case .compares: before()
+        case .sweeps: draw()
+        case .stands: break
+        }
+        guard state.trying else { return }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tryOut() } }
+        trial = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+    }
+
+    func move(to x: CGFloat) {
+        guard card != nil, x != self.x else { return }
+        self.x = x
+        switch manner {
+        case .plays, .stands: break
+        case .compares: if plain != nil { face?.compare(plain, x) }
+        case .sweeps: draw()
+        }
+    }
+
+    func leave() {
+        guard card != nil else { return }
+        turn += 1
+        clock?.invalidate(); clock = nil
+        trial?.cancel(); trial = nil
+        face?.rest()
+        card = nil; item = nil; face = nil; plain = nil; again = false
+        endTrial()
+    }
+
+    /// The card was used.
+    func spend() {
+        spent = card?.id
+        leave()
+    }
+
+    /// Shows a card with one of its presets, while the pointer is on the preset's chip.
+    func show(_ c: Card, _ i: LibraryItem, _ f: CardFace) {
+        leave()
+        start(c, i, f, 0)
+        if case .plays = manner { return }
+        manner = .stands
+        f.compare(nil, 0)
+        draw()
+    }
+
+    // MARK: On the card
+
+    private func tick() {
+        // While something plays the viewer gets the machine.
+        guard !player.playing else { began = CACurrentMediaTime(); face?.move(nil); return }
+        draw()
+    }
+
+    /// Draws the next picture for the card, one at a time.
+    private func draw() {
+        guard let item, !drawing else { again = true; return }
+        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began
+        var over: [String: Value] = [:], words: String?
+        if case .sweeps(let p) = manner, let def = item.def {
+            let start = (try? painter.settings(item).1[p.id]) ?? p.def
+            let v = Value.number(def.swept(p, Double(x), from: start.number))
+            over[p.id] = v
+            words = "\(p.name) \(p.describe(v))"
+        }
+        drawing = true
+        again = false
+        let values = over, note = words
+        queue.async {
+            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: values) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self else { return }
+                self.drawing = false
+                guard self.turn == turn else { if self.again { self.draw() }; return }
+                if let i { self.face?.move(i); self.face?.note(note) }
+                if self.again, case .sweeps = self.manner { self.draw() }
+            } }
+        }
+    }
+
+    private func before() {
+        guard let item else { return }
+        let turn = turn, painter = painter, b = backdrop
+        queue.async {
+            let pair = autoreleasepool { try? (without: painter.without(item, on: b), with: painter.frame(item, on: b, at: 0)) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                guard let self, self.turn == turn, case .compares = self.manner, let pair else { return }
+                self.plain = pair.without
+                self.face?.move(pair.with)
+                self.face?.compare(pair.without, self.x)
+            } }
+        }
+    }
+
+    // MARK: On the clip
+
+    /// Shows in the viewer what using the card would do.
+    private func tryOut() {
+        guard let item, card != nil else { return }
+        let m = state.model
+        switch item {
+        case .effect, .stack, .look:
+            let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null }.map(\.id)), made = Trial.effects(item)
+            guard !ids.isEmpty, !made.isEmpty else { return }
+            trying = true
+            // Presets of an effect that was just added are tried on that one, not on top of it.
+            let there = state.fresh(item.key)
+            player.tryOut { c in
+                if let there {
+                    for x in there { if let i = c.index(x.clip), let j = c.clips[i].effects.firstIndex(where: { $0.id == x.effect }) { c.clips[i].effects[j].params = made[0].params } }
+                    return
+                }
+                for i in c.clips.indices where ids.contains(c.clips[i].id) {
+                    if case .look = item { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } }
+                    c.clips[i].effects += made
+                }
+            }
+        case .motion, .transition, .title: play(item)
+        case .generator, .element, .media: break
+        }
+    }
+
+    /// Things that take time run in the viewer, where they would be: over the start of the clip, across the cut.
+    private func play(_ item: LibraryItem) {
+        guard let run = Trial.Run(item, state) else { return }
+        trying = true
+        let start = CACurrentMediaTime()
+        run.show(player, 0)
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+            guard let self, self.trying, !self.player.playing else { return }
+            run.show(self.player, (CACurrentMediaTime() - start).truncatingRemainder(dividingBy: run.length + 0.4))
+        } }
+        RunLoop.main.add(t, forMode: .common)
+        film = t
+    }
+    private var film: Timer?
+
+    private func endTrial() {
+        film?.invalidate(); film = nil
+        guard trying else { return }
+        trying = false
+        player.peek(nil)
+        player.tryOut(nil)
+    }
+}
+
+/// What using something would do to the composition, without doing it.
+@MainActor
+enum Trial {
+    /// The effects an item puts on a clip.
+    static func effects(_ item: LibraryItem) -> [Effect] {
+        func made(_ type: String, _ v: [String: Value], _ n: Int = 0) -> Effect { Effect(id: "try\(n)", type: type, params: v.mapValues { Prop($0) }) }
+        switch item {
+        case .effect(let id, let preset): return [made(id, item.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:])]
+        case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.enumerated().map { made($1.type, $1.params, $0) } ?? []
+        case .look(let id): return LookStore.shared.find(id).map { [made(ChimeraFX.effect, ["look": .text($0.json)])] } ?? []
+        default: return []
+        }
+    }
+
+    /// Something that takes time: `show` puts one moment of it on the viewer.
+    @MainActor
+    struct Run {
+        let length: Double
+        let show: @MainActor (Player, Double) -> Void
+
+        init?(_ item: LibraryItem, _ s: LibraryState) {
+            let m = s.model, c = m.comp
+            switch item {
+            case .motion(let id):
+                guard let p = PresetRegistry.shared.motions.first(where: { $0.id == id }), let k = m.aimed.first(where: { p.kinds.contains($0.kind) }) else { return nil }
+                let e = m.evaluator, now = m.player.time, at = (now - k.start).clamped(0, k.duration), size = Stage.size(k, e, at: at) ?? c.size, pace = s.pace(p), d = min(pace.duration, k.duration)
+                m.player.tryOut { c in if let i = c.index(k.id) { p.apply(&c.clips[i], .init(comp: c, size: size, duration: d, amount: pace.amount, at: at)) } }
+                let from: Double
+                switch p.group {
+                case .leave: from = max(k.start, k.end - d - 0.3)
+                case .emphasis: from = max(k.start, now - 0.2)
+                default: from = k.start
+                }
+                length = max(0.3, min(k.end - from, p.group == .enter || p.group == .leave || p.group == .emphasis ? d + 0.5 : 6) - c.frame)
+                show = { $0.peek(from + $1) }
+            case .transition(let id, let preset):
+                guard let def = EffectRegistry.shared[id], let r = m.transitionPlaces.first, let k = c.clip(r.clip) else { return nil }
+                let d = min(0.8, k.duration), cut = r.atStart ? k.start : k.end, from = max(0, cut - d / 2 - 0.35), to = min(cut + d / 2 + 0.35, c.duration - c.frame)
+                guard to > from else { return nil }
+                let params = def.presets.first { $0.id == preset }?.values.mapValues { Prop($0) } ?? [:]
+                m.player.tryOut { c in
+                    guard let i = c.index(r.clip) else { return }
+                    let t = Transition(type: id, duration: d, params: params)
+                    if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
+                }
+                length = to - from
+                show = { $0.peek(from + $1) }
+            case .title(let id):
+                guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { return nil }
+                // The playhead stays where it is and the title moves through it.
+                let now = m.player.time, made = t.build(t.fields.map(\.example), .init(comp: c, start: 0, duration: t.duration)), top = (c.clips.map(\.lane).max() ?? 0) + 1
+                length = t.duration
+                show = { player, at in
+                    player.tryOut { c in
+                        c.clips += made.map { k in
+                            var x = k
+                            x.id = "try" + k.id; x.start += now - at; x.lane += top
+                            x.parent = k.parent.map { "try" + $0 }
+                            x.matte?.clip = "try" + (k.matte?.clip ?? "")
+                            return x
+                        }
+                    }
+                }
+            default: return nil
+            }
+        }
+    }
+}

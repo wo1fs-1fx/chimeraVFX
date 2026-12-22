@@ -4,7 +4,7 @@ import VFXCore
 /// Moves clips in time and across lanes, or copies of them while Option is held.
 /// The clips stay in the hand where the pointer is; the project already has them where they would land.
 @MainActor
-final class MovePress: Press {
+final class MoveHold: Hold {
     private let ids: Set<ID>
     private let lead: ID
     /// What a click without a drag does.
@@ -69,7 +69,7 @@ final class MovePress: Press {
 
         copies = [:]
         let list = Set(moving.map(\.id)), comp = base.id
-        model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MovePress.gesture) { [moving] q in
+        model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MoveHold.gesture) { [moving] q in
             guard copying else { Timeline.move(list, by: dt, lanes: dl, comp: comp, in: &q); return }
             for k in moving { copies[k.id] = q.copy(k, in: comp) }
             Timeline.move(Set(copies.values), by: dt, lanes: dl, comp: comp, in: &q)

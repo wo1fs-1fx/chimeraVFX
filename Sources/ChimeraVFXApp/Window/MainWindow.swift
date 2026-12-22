@@ -2,9 +2,6 @@ import AppKit
 import SwiftUI
 import VFXCore
 
-/// A SwiftUI view that never takes a click from what is under it.
-final class SeeThrough<V: View>: NSHostingView<V> { override func hitTest(_ p: NSPoint) -> NSView? { nil } }
-
 /// The one window: start screen, or the editor with library, viewer and inspector over the timeline.
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
@@ -24,6 +21,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private let start: NSView
     private let editor: EditorController
     private let toast: NSView
+    private let overlay: NSView
     private var watchers: [Watcher] = []
     private var keys: Any?
     private var sheet: NSWindow?
@@ -34,9 +32,8 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window = Window(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 920), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         start = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
         editor = EditorController(model)
-        let t = SeeThrough(rootView: ToastView(model: model))
-        t.sizingOptions = []
-        toast = t
+        toast = ToastHost(model)
+        overlay = OverlayHost(model)
         super.init()
         window.title = "chimeraVFX"
         window.titlebarAppearsTransparent = true
@@ -59,12 +56,13 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
         root.wantsLayer = true
         window.contentView = root
-        for v in [start, editor.view, toast] {
+        for v in [start, editor.view, overlay, toast] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
             NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo: root.leadingAnchor), v.trailingAnchor.constraint(equalTo: root.trailingAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor)])
         }
         start.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
+        overlay.topAnchor.constraint(equalTo: root.topAnchor).isActive = true
         // Below the title bar.
         editor.view.topAnchor.constraint(equalTo: (window.contentLayoutGuide as! NSLayoutGuide).topAnchor).isActive = true
         toast.heightAnchor.constraint(equalToConstant: 120).isActive = true
@@ -81,9 +79,12 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
             Watcher { [weak self] in self?.showSheet(self?.model.panels.showExport ?? false) },
             Watcher { [weak self] in if self?.model.panels.showSettings ?? false { self?.openSettings() } },
         ]
+        model.start.begin()
+        // While something over the window has the keyboard, the menus' shortcuts would change what lies under it.
+        ActionItem.resting = { [weak self] in self.map { $0.sheet != nil || $0.model.panels.over?.isModal ?? false || $0.model.panels.question != nil } ?? false }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, e.window === self.window else { return e }
-            return Shortcuts.handle(e, self.model) ? nil : e
+            return OverlayHost.handle(e, self.model) || self.model.start.handle(e) || Shortcuts.handle(e, self.model) ? nil : e
         }
     }
 
@@ -127,7 +128,8 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
             w.appearance = window.appearance
             w.backgroundColor = Theme.panel
             w.isReleasedWhenClosed = false
-            w.center()
+            // Tests stay off the display.
+            if Saved.testing { w.setFrameOrigin(window.frame.origin) } else { w.center() }
             settings = w
         }
         settings?.makeKeyAndOrderFront(nil)
@@ -201,7 +203,9 @@ final class EditorController: NSSplitViewController {
         above.minimumThickness = 260
         above.holdingPriority = .init(240)
         addSplitViewItem(above)
-        addSplitViewItem(item(TimelinePane(model), 180, 250))
+        let below = item(TimelinePane(model), 180, 250)
+        addSplitViewItem(below)
+        for (name, i) in [("library", library), ("viewer", view), ("inspector", inspector), ("timeline", below)] { if let i { Anchor.mark(name, i.viewController.view) } }
         watchers = [
             Watcher { [weak self] in guard let self else { return }; let on = self.model.panels.showLibrary && !self.model.viewer.fullScreen; if self.library.isCollapsed == on { self.library.isCollapsed = !on } },
             Watcher { [weak self] in guard let self else { return }; let on = self.model.panels.showInspector && !self.model.viewer.fullScreen; if self.inspector.isCollapsed == on { self.inspector.isCollapsed = !on } },

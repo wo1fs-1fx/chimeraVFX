@@ -59,44 +59,76 @@ extension TrippyEffects {
         params: [
             .number("length", "Length", 1.2, 0.05...4, .seconds, "How long the trails are", slider: 0.1...3),
             .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")]),
-            .percent("threshold", "Threshold", 62, 0...100, "How bright, or how much in motion, something has to be; 0 takes everything"),
+            .percent("threshold", "Threshold", 57, 0...100, "How bright, or how much in motion, something has to be"),
             .px("drift", "Drift", 180, 0...4000, "How far trails are blown in a second, so still things have them too", slider: 0...800),
             .angle("direction", "Direction", -90, "Where they drift to"),
             .percent("spread", "Spread", 15, -90...300, "How much they grow away from the center in a second"),
             .number("turns", "Rainbows", 1, 0.1...10, .none, "How often a trail goes through all colors", slider: 0.2...4),
             .number("cycle", "Color Speed", 0.3, -10...10, .none, "Rainbows per second that run along the trails", slider: -2...2),
-            .percent("dim", "Dim Picture", 30, 0...100, "Darkens the picture so that the trails glow"),
+            .percent("dim", "Dim Picture", 35, 0...100, "Darkens everything that isn't bright so that the trails glow"),
         ],
         presets: [
             EffectPreset("Tracers", ["source": "moving", "threshold": 15, "drift": 0, "spread": 0, "length": 1.5, "dim": 40]), EffectPreset("Falling Colors", ["direction": 90, "drift": 420, "spread": 0, "turns": 2, "length": 1.6]),
             EffectPreset("Peacock", ["drift": 0, "spread": 90, "turns": 2.5, "length": 2]), EffectPreset("Side Wind", ["direction": 0, "drift": 700, "spread": 0, "length": 0.8, "cycle": 1]),
         ],
-        passes: [.run("effect")], memory: .feedback(warmup: { Int($0["length"] * 60) }), animated: true, margin: { min(900, $0["length"] * ($0["drift"] + 4 * $0["spread"]) + 20) },
+        passes: [.run("bright", scale: 0.5), .blur(scale: 0.5) { _ in 14 }, .run("calm", scale: 0.5), .run("effect")],
+        memory: .feedback(warmup: { Int($0["length"] * 60) }), animated: true, margin: { min(900, $0["length"] * ($0["drift"] + 4 * $0["spread"]) + 20) },
         shader: kit + """
+        // How bright the picture is, and was a frame ago.
+        static float bright(float4 c) { float3 v = plain(c); return mix(luma(v), max3(v.r, v.g, v.b), 0.4); }
+        float4 bright(FX fx, P p) { return float4(bright(fx.src()), bright(fx.before(fx.uv)), 0.0, 1.0); }
+        // The same without texture but with its outlines: of the four patches around a pixel the calmest one counts.
+        float4 calm(FX fx, P p) {
+          float2 mean = float2(0.0), least = float2(1e3);
+          for (int i = 0; i < 4; i++) {
+            float2 o = (float2(float(i % 2), float(i / 2)) * 2.0 - 1.0) * 14.0 * fx.unit(), sum = float2(0.0), squares = float2(0.0);
+            for (int j = 0; j < 4; j++) { float2 c = fx.prev(fx.uv + o * (float2(float(j % 2), float(j / 2)) * 0.85 + 0.15)).xy; sum += c * 0.25; squares += c * c * 0.25; }
+            squares -= sum * sum; mean = select(mean, sum, squares < least); least = min(least, squares);
+          }
+          return float4(mean, 0.0, 1.0);
+        }
         // A trail is light added to the picture. How bright it shines for its strength (1 when new, 0 at its end), and back.
         static float shine(float x) { return x * (1.6 - 0.6 * x); }
         static float strength(float s) { return (1.6 - sqrt(max(2.56 - 2.4 * s, 0.0))) / 1.2; }
-        // Where trails start, which is also where the picture hides them. Titles and cutouts leave them as a whole.
-        static float bright(P p, float4 c, bool margin) { float3 v = plain(c); return margin || p.threshold <= 0.0 ? c.a : smoothstep(p.threshold - 0.08, p.threshold + 0.08, mix(luma(v), max3(v.r, v.g, v.b), 0.4)); }
-        static float hides(P p, float4 c, bool margin) { return p.source == 0 || margin ? bright(p, c, margin) : 0.0; }
+        // A direction on the color wheel, shorter for paler colors, and its color with the strongest channel full. Trails show it over a little
+        // white that makes the deep blues glow.
+        constant float WHITE = 0.09;
+        static float2 wheel(float3 c) { float2 d = float2(dot(c, float3(1.0, -0.5, -0.5)), dot(c, float3(0.0, 0.8660254, -0.8660254))); return d / max(length(d), 1e-4) * (1.0 - min3(c.r, c.g, c.b)); }
+        static float3 rainbow(float2 d) {
+          float3 c = d.x * float3(1.0, -0.5, -0.5) + d.y * float3(0.0, 0.8660254, -0.8660254); float low = min3(c.r, c.g, c.b);
+          return mix(float3(1.0), (c - low) / max(max3(c.r, c.g, c.b) - low, 1e-4), min(length(d), 1.0));
+        }
+        // Where trails start, which is also where the picture hides them. Titles and cutouts leave them as a whole. `then`: a frame ago.
+        static float hides(FX fx, P p, float2 uv, bool then) {
+          float4 c = then ? fx.before(uv) : fx.src(uv); if (fx.margin) return c.a; if (p.source == 1) return 0.0;
+          float2 calm = fx.pass(2, uv).xy; float least = 0.12 + 0.88 * p.threshold; return smoothstep(least - 0.08, least + 0.08, mix(then ? calm.y : calm.x, bright(c), 0.2));
+        }
+        // The picture under the trails. What is bright stays bright.
+        static float3 shown(FX fx, P p, float4 c, float hides) { return c.rgb * (fx.margin ? 1.0 : 1.0 - p.dim * (1.0 - max(hides, smoothstep(0.5, 1.0, bright(c))))); }
         float4 effect(FX fx, P p) {
           float2 v = (p.drift * float2(cos(p.direction), sin(p.direction)) + p.spread * (fx.pos - fx.size * 0.5)) / fx.fps / fx.size, from = fx.uv - v;
-          float dim = 1.0 - (fx.margin ? 0.0 : p.dim), life = max(p.length * fx.fps, 1.0), age = p.turns / life + p.cycle / fx.fps; float4 now = fx.src(), was = fx.before(from), old = fx.last(from);
-          // What the last result had more than the picture is the trail. The strongest channel of its color is always full, so strength and hue can be told apart.
-          float hid = hides(p, was, fx.margin), open = 1.0 - hid; float3 u = open > 0.05 ? max(old.rgb - was.rgb * dim, 0.0) / open * (fx.margin ? 1.0 : fx.inside(from)) : float3(0.0);
-          float s = max3(u.r, u.g, u.b), x = strength(min(s, 1.0)) - 1.0 / life; float3 c = sqrt(u / max(s, 1e-4)), k = c - dot(c, float3(1.0 / 3.0));
-          float hue = atan2(dot(k, float3(0.0, 0.8660254, -0.8660254)), dot(k, float3(1.0, -0.5, -0.5))) / TAU + age;
-          if (hid - 1.0 / life > x) { x = hid - 1.0 / life; hue = p.cycle * fx.time + age; }
+          float life = max(p.length * fx.fps, 1.0), age = p.turns / life + p.cycle / fx.fps, hiding = hides(fx, p, fx.uv, false); float4 now = fx.src();
+          // What the last result had more than the picture is the trail. The strongest channel of its color is always full, so that strength and color can
+          // be told apart. Taken a little softer every time, so that trails dissolve like light.
+          float hid = 0.0, x = 0.0; float2 color = float2(0.0), soft = 2.5 * sqrt(60.0 / fx.fps) * fx.unit();
+          for (int i = 0; i < 4; i++) {
+            float2 at = from + turn(float2(1.0, 0.0), (float(i) + fx.frame * 0.62) * PI * 0.5) * soft; float h = hides(fx, p, at, true); hid += 0.25 * h;
+            if (h > 0.95 || (!fx.margin && fx.inside(at) < 0.5)) continue;
+            float3 u = max(fx.last(at).rgb - shown(fx, p, fx.before(at), h), 0.0) / (1.0 - h); float s = max3(u.r, u.g, u.b), k = 0.25 * strength(min(s, 1.0)); x += k; color += k * wheel(max(u / max(s, 1e-4) - WHITE, 0.0) / (1.0 - WHITE));
+          }
+          color = turn(color / max(x, 1e-4), TAU * age); x -= 1.0 / life;
           // What started since then, all along the way, so that fast trails have no gaps.
+          float fresh = hid - 1.0 / life, since = 1.0;
           for (int i = 0; i < 6 && (p.source == 0 || fx.margin); i++) {
-            float back = (float(i) + 0.5) / 6.0, fresh = hides(p, fx.src(fx.uv - v * back), fx.margin) - back / life;
-            if (fresh > x) { x = fresh; hue = p.cycle * fx.time + age * back; }
+            float back = (float(i) + 0.5) / 6.0, f = hides(fx, p, fx.uv - v * back, false) - back / life; if (f > fresh) { fresh = f; since = back; }
           }
           // Light that something moving leaves behind.
-          if (p.source == 1) { float3 gone = fx.before(fx.uv).rgb - now.rgb; float start = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); if (start > x) { x = start; hue = p.cycle * fx.time; } }
-          float3 r = 0.5 + 0.5 * cos(TAU * (hue - float3(0.0, 1.0, 2.0) / 3.0)); r *= r / max(max3(r.r, r.g, r.b), 0.01); r /= max3(r.r, r.g, r.b);
-          float l = x > 0.0 ? shine(x) * (1.0 - hides(p, now, fx.margin)) : 0.0;
-          return float4(now.rgb * dim + r * l, max(now.a, min(l * 1.6, 1.0)));
+          if (p.source == 1) { float3 gone = fx.before(fx.uv).rgb - now.rgb; fresh = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); since = 0.0; }
+          // The stronger trail wins; where two are about as strong, they melt into each other.
+          color = mix(color, turn(float2(1.0, 0.0), TAU * (p.cycle * fx.time + age * since)), smoothstep(-0.15, 0.15, fresh - x) * smoothstep(0.0, 0.15, fresh)); x = max(x, fresh);
+          float3 r = WHITE + (1.0 - WHITE) * rainbow(color);
+          float l = x > 0.0 ? shine(x) * (1.0 - hiding) : 0.0;
+          return float4(shown(fx, p, now, hiding) + r * l, max(now.a, min(l * 1.6, 1.0)));
         }
         """)
 
@@ -119,7 +151,7 @@ extension TrippyEffects {
             EffectPreset("Single Halo", ["echoes": 2, "speed": 0.8, "reach": 30, "color": "#7DF9FF", "hue": 0, "dark": 40]), EffectPreset("Rainbow Radar", ["echoes": 8, "speed": 4, "reach": 120, "hue": 45, "dark": 85]),
             EffectPreset("Falling In", ["echoes": 7, "speed": 2, "reach": -70, "color": "#FFB000", "hue": -20]), EffectPreset("Only Light", ["dark": 100, "detail": 65, "width": 4, "color": "#22E0FF", "hue": 25]),
         ],
-        passes: [.run("first", scale: 0.5), .blur(scale: 0.5) { 9 - $0["detail"] * 0.075 }, .run("second", scale: 0.5), .blur(scale: 0.5) { 9 - $0["detail"] * 0.075 },
+        passes: [.run("first", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * 0.14 }, .run("second", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * 0.14 },
                  .run("lines"), .blur(scale: 0.25) { $0["width"] * 5 }, .run("effect")],
         // Every outline is a snapshot from the moment it left.
         memory: .frames { p, _, t in let v = max(0.05, p["speed"]), k = (t * v).rounded(.down); return (0..<Int(p["echoes"])).map { (k - Double($0)) / v - t } }, animated: true, margin: { max(0, $0["reach"]) * 4 + 80 },
@@ -131,7 +163,7 @@ extension TrippyEffects {
         static float at(FX fx, int i, float2 uv) { return i < 4 ? fx.pass(1, uv)[i] : fx.pass(3, uv)[i - 4]; }
         static float2 slope(FX fx, int i, float2 uv, float2 e) { return float2(at(fx, i, uv + float2(e.x, 0)) - at(fx, i, uv - float2(e.x, 0)), at(fx, i, uv + float2(0, e.y)) - at(fx, i, uv - float2(0, e.y))); }
         float4 lines(FX fx, P p) {
-          float t = fract(fx.time * p.speed), born = floor(fx.time * p.speed), low = mix(0.20, 0.03, sqrt(p.detail)), w = max((9.0 - p.detail * 7.5) * 0.6 * fx.px, 2.2); float2 q = fx.centered(p.center), e = w / fx.size; float4 sum = float4(0.0);
+          float t = fract(fx.time * p.speed), born = floor(fx.time * p.speed), low = mix(0.14, 0.025, sqrt(p.detail)), w = max((16.0 - p.detail * 14.0) * 0.6 * fx.px, 2.2); float2 q = fx.centered(p.center), e = w / fx.size; float4 sum = float4(0.0);
           for (int i = 0; i < p.echoes; i++) {
             float age = (float(i) + t) / float(p.echoes), grow = max(1.0 + p.reach * age, 0.03); float2 uv = fx.uncentered(q / grow, p.center);
             // An outline runs where the slope is steepest: how far away that is comes from the slopes on both sides.

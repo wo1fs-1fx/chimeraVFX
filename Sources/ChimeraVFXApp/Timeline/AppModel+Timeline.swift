@@ -64,11 +64,6 @@ extension AppModel {
         }
     }
 
-    func setColor(_ name: String?) {
-        let ids = selection
-        editComp("Label Color") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].color = name } }
-    }
-
     /// Renames a clip.
     func rename(_ id: ID, _ name: String) { editClip(id, "Rename Clip") { $0.name = name } }
 

@@ -8,7 +8,7 @@ import VFXCore
 final class TimelinePane: NSView {
     let model: AppModel
     let scene = LaneScene()
-    let overlay = OverlayView()
+    let overlay = TimelineOverlay()
     private(set) lazy var lanes = LanesView(model, self)
     private(set) lazy var ruler = RulerView(model, self)
     private(set) lazy var heads = HeadsView(model, self)
@@ -325,7 +325,7 @@ final class TimelinePane: NSView {
     // MARK: Dragging
 
     /// What is being done with the button down.
-    private(set) var press: Press?
+    private(set) var press: Hold?
     private var dragging = false
     private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
     private let roller = Ticker()
@@ -333,7 +333,7 @@ final class TimelinePane: NSView {
     private func pointer() -> Pointer { Pointer(lanes.convert(latest, from: nil), flags, state) }
     func pointer(_ e: NSEvent) -> Pointer { Pointer(lanes.convert(e.locationInWindow, from: nil), e.modifierFlags, state) }
 
-    func start(_ p: Press?, _ e: NSEvent) {
+    func start(_ p: Hold?, _ e: NSEvent) {
         press = p
         dragging = false
         latest = e.locationInWindow

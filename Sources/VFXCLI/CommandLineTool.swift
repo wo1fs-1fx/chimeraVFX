@@ -1,0 +1,223 @@
+import Foundation
+import VFXAgent
+import VFXCore
+
+/// What the words after `chimeravfx` mean.
+final class CommandLineTool: @unchecked Sendable {
+    let router: Router
+    private var words: [String]
+    private let environment: [String: String]
+    private var json = false
+    private var who: String
+    private var picture: String?
+    private let folder = FileManager.default.currentDirectoryPath
+    private let isTerminal = isatty(STDERR_FILENO) == 1
+    private var line = 0
+
+    init(_ arguments: [String], environment e: [String: String]) {
+        var words: [String] = [], offline = false, who = e["CHIMERAVFX_AGENT"] ?? "", i = 0
+        environment = e
+        // Options may stand anywhere, but not inside what a later tool gets.
+        while i < arguments.count {
+            let a = arguments[i], next = i + 1 < arguments.count ? arguments[i + 1] : nil
+            i += 1
+            switch a {
+            case "--json": json = true
+            case "--offline", "--local": offline = true
+            case "--agent", "--who": who = next ?? who; i += 1
+            case "--home": if let next { setenv("CHIMERAVFX_HOME", (next as NSString).expandingTildeInPath, 1) }; i += 1
+            case "--picture": picture = next; i += 1
+            case _ where a.hasPrefix("--agent="): who = String(a.dropFirst(8))
+            case _ where a.hasPrefix("--home="): setenv("CHIMERAVFX_HOME", (String(a.dropFirst(7)) as NSString).expandingTildeInPath, 1)
+            case _ where a.hasPrefix("--picture="): picture = String(a.dropFirst(10))
+            default: words.append(a)
+            }
+        }
+        self.words = words
+        self.who = who.isEmpty ? "terminal" : who
+        router = Router(offline: offline)
+        router.patience = .infinity
+    }
+
+    // MARK: Output
+
+    private func say(_ s: String) { print(s); fflush(stdout) }
+    private func note(_ s: String) {
+        if line > 0 { FileHandle.standardError.write(Data(("\r" + String(repeating: " ", count: line) + "\r").utf8)); line = 0 }
+        FileHandle.standardError.write(Data((s + "\n").utf8))
+    }
+
+    /// One line that changes, for people who watch.
+    private func news(_ k: Double, _ s: String) {
+        guard isTerminal else { return }
+        let t = String("\(Int((k * 100).rounded()).formatted())% \(s)".prefix(100))
+        FileHandle.standardError.write(Data(("\r" + t + String(repeating: " ", count: max(0, line - t.count))).utf8))
+        line = t.count
+    }
+
+    private func fail(_ s: String) -> Int32 {
+        if json { say((["ok": false, "message": .string(s)] as JSON).string(pretty: true)) } else { note("Error: \(s)") }
+        return 1
+    }
+
+    static let usage = """
+    chimeravfx: edit videos with chimeraVFX from the command line, or let an AI agent do it.
+
+      chimeravfx <command> [project] name=value …   run a command; chimeravfx ops lists them
+      chimeravfx help <command>                     what it takes, with an example
+      chimeravfx guide [topic]                      how to make good videos with it
+      chimeravfx apply edit.json [project]          a list of commands as one step (- reads standard input)
+      chimeravfx mcp [--tools basic|full|all]       MCP server on standard input and output, for AI agents
+      chimeravfx serve                              the local web API, without the app
+
+    Options: --json (answer as JSON), --agent NAME (who makes the changes), --offline (don't use the running app),
+             --home FOLDER, --picture FILE (where a picture goes), --version
+    name=@file puts in what is in a file. CHIMERAVFX_PROJECT names a project that is used when none is given.
+
+    Example: chimeravfx create_project "Trip to Rome" format=vertical
+             chimeravfx cut_to_beat trip-to-rome music=~/Music/song.mp3 media='~/Pictures/Rome' duration=30
+             chimeravfx export_video trip-to-rome file=rome.mp4
+    """
+
+    // MARK: Running
+
+    func run() -> Int32 {
+        guard let first = words.first else { say(CommandLineTool.usage); return 0 }
+        let rest = Array(words.dropFirst())
+        switch first {
+        case "--version", "-v", "-V", "version": say("chimeravfx \(About.version)"); return 0
+        case "--help", "-h": say(CommandLineTool.usage); return 0
+        case "help" where rest.isEmpty: say(CommandLineTool.usage + "\n\nCommands:\n" + Reference.overview()); return 0
+        case "help": return help(rest[0])
+        case "ops", "commands": return ops(rest.first)
+        case "mcp": return mcp(rest)
+        case "serve": return serve(rest)
+        case "docs": say(Reference.document()); return 0
+        case "apply": return apply(rest)
+        default: break
+        }
+        if first.hasPrefix("-") { return fail("There is no option “\(first)”. chimeravfx --help shows all.") }
+        do {
+            let ids = Set(ProjectStore().list().flatMap { [$0.id, $0.name] })
+            let named = try words.map { try filled($0) }
+            var c = try Line.command(named, project: environment["CHIMERAVFX_PROJECT"].flatMap { $0.isEmpty ? nil : $0 }) { w in
+                ids.contains(w) || ids.contains { Easing.key($0) == Easing.key(w) } || ["open", "last", "current"].contains(w)
+            }
+            c = Reference.absolute(c, from: folder)
+            return show(send(.object(c)), c["op"]?.text ?? first)
+        } catch { return fail("\(error)") }
+    }
+
+    /// name=@file: the text of a file. @@ is a plain @.
+    private func filled(_ w: String) throws -> String {
+        guard let eq = w.firstIndex(of: "="), w[w.index(after: eq)...].hasPrefix("@"), w[..<eq].allSatisfy({ $0.isLetter || $0.isNumber || "_-.".contains($0) }) else { return w }
+        let v = w[w.index(eq, offsetBy: 2)...]
+        if v.hasPrefix("@") { return String(w[...eq] + v) }
+        let path = (String(v) as NSString).expandingTildeInPath
+        guard let d = FileManager.default.contents(atPath: path.hasPrefix("/") ? path : folder + "/" + path) else { throw CommandError("There is no file “\(v)” to read \(w[..<eq]) from. A text that begins with @ is written @@.") }
+        guard let s = String(data: d, encoding: .utf8) else { throw CommandError("“\(v)” isn't a text file.") }
+        return w[...eq] + s
+    }
+
+    private func send(_ c: JSON) -> CommandResult {
+        var r = router.run(c, who: who, progress: { [self] k, s in news(k, s) })
+        // An export in the app: this end waits and shows how it goes.
+        let waits = c["wait"] == nil || c["wait"]?.double ?? 0 > 0
+        while r.ok, waits, c["op"]?.text == "export_video", let id = r.data["export"]?.text, ["waiting", "running"].contains(r.data["state"]?.text ?? "") {
+            r = router.run(["op": "export_status", "export": .string(id), "wait": 20], who: who, progress: { [self] k, s in news(k, s) })
+            r.ok = r.data["state"]?.text != "failed"
+        }
+        return r
+    }
+
+    private func show(_ result: CommandResult, _ op: String) -> Int32 {
+        var r = result, file: String?
+        if let p = r.picture {
+            let ending = r.pictureType == "image/png" ? "png" : "jpg"
+            let to = picture.map { p in let s = (p as NSString).expandingTildeInPath; return s.hasPrefix("/") ? s : folder + "/" + s } ?? NSTemporaryDirectory() + "chimeravfx/\(r.project ?? "picture")-\(op)-\(Int(Date().timeIntervalSince1970 * 1000) % 100_000_000).\(ending)"
+            do {
+                try FileManager.default.createDirectory(atPath: (to as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try p.write(to: URL(fileURLWithPath: to), options: .atomic)
+                file = to
+            } catch { r.warnings.append("The picture could not be written to \(to): \(error.localizedDescription)") }
+        }
+        // Exports that are still running here would end with this program.
+        if router.isBusy { for x in router.finish(news: { [self] k, s in news(k, s) }) { r.message += "\n" + x.message; r.ok = r.ok && x.ok } }
+        if json {
+            var o = r.json().object ?? [:]
+            if let file { o["picture"] = .string(file) }
+            if line > 0 { note("") }
+            say(JSON.object(o).string(pretty: true))
+            return r.ok ? 0 : 1
+        }
+        if r.ok { if line > 0 { note("") }; say(r.message) } else { note("Error: \(r.message)") }
+        if let file { say("Picture: \(file)") }
+        for w in r.warnings { note("Note: \(w)") }
+        return r.ok ? 0 : 1
+    }
+
+    private func help(_ name: String) -> Int32 {
+        guard let t = Reference.help(name) else { return show(router.run(["op": "help", "command": .string(name)], who: who), "help") }
+        say(t)
+        return 0
+    }
+
+    private func ops(_ group: String?) -> Int32 {
+        if json { say(Op.table.string(pretty: true)); return 0 }
+        if let group { return help(group) }
+        say(Reference.overview())
+        return 0
+    }
+
+    /// A file with one command, a list of them, or {"project", "ops"}.
+    private func apply(_ rest: [String]) -> Int32 {
+        guard let path = rest.first else { return fail("Say which file: chimeravfx apply edit.json [project], or - for standard input.") }
+        let full = (path as NSString).expandingTildeInPath
+        guard let d = path == "-" ? FileHandle.standardInput.readDataToEndOfFile() : FileManager.default.contents(atPath: full.hasPrefix("/") ? full : folder + "/" + full) else { return fail("There is no file “\(path)”.") }
+        do {
+            var j = try Reference.commands(d)
+            let project = rest.dropFirst().first.map { $0.hasPrefix("project=") ? String($0.dropFirst(8)) : $0 } ?? environment["CHIMERAVFX_PROJECT"].flatMap { $0.isEmpty ? nil : $0 }
+            if case .array(let list) = j { j = ["op": "batch", "ops": .array(list)] }
+            guard var o = j.object else { return fail("The file has no commands in it.") }
+            if let project, o["project"] == nil { o["project"] = .string(project) }
+            o = Reference.absolute(o, from: folder)
+            return show(send(.object(o)), "apply")
+        } catch { return fail("“\(path)” can't be read: \(error)") }
+    }
+
+    private func mcp(_ rest: [String]) -> Int32 {
+        var tools = MCPServer.Choice.full, i = 0
+        while i < rest.count {
+            let w = rest[i], v = w.hasPrefix("--tools=") ? String(w.dropFirst(8)) : (w == "--tools" && i + 1 < rest.count ? rest[i + 1] : nil)
+            guard let v else { return fail("mcp doesn't know “\(w)”. It takes --tools basic, full, all, or names of commands with commas.") }
+            guard let c = MCPServer.Choice(v) else { return fail("--tools can be basic, full, all, or names of commands with commas, not “\(v)”.") }
+            tools = c
+            i += w == "--tools" ? 2 : 1
+        }
+        router.patience = 20
+        MCPServer.serve(tools: tools, agent: who == "terminal" ? nil : who, router: router)
+        return 0
+    }
+
+    /// The web API for programs that speak HTTP, when no window is wanted.
+    private func serve(_ rest: [String]) -> Int32 {
+        if let w = rest.first { return fail("serve doesn't take “\(w)”.") }
+        if let app = AgentClient.find() { return fail("The app is running and serves the API already (version \(app.version)).") }
+        let server = AgentServer(engine: router.local)
+        router.local.patience = 20
+        do { try server.start() } catch { return fail("\(error)") }
+        note("Serving http://127.0.0.1:\(server.port ?? 0)/v1/ (port and token are in \(Places.home.appendingPathComponent("agent.json").path)). Ctrl-C ends it.")
+        let end = DispatchSemaphore(value: 0)
+        let watch = [SIGINT, SIGTERM, SIGHUP].map { s -> DispatchSourceSignal in
+            signal(s, SIG_IGN)
+            let w = DispatchSource.makeSignalSource(signal: s, queue: .global())
+            w.setEventHandler { end.signal() }
+            w.resume()
+            return w
+        }
+        end.wait()
+        withExtendedLifetime(watch) { server.stop() }
+        router.cancel()
+        return 0
+    }
+}

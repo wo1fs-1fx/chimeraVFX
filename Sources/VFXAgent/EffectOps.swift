@@ -1,0 +1,500 @@
+import Foundation
+import VFXCore
+import VFXRender
+
+extension Arg {
+    static let settings = Arg("settings", .object, "Its settings, like {\"amount\": 40}; describe_effect lists them", aliases: ["params", "values", "set", "options", "parameters"])
+    static let preset = Arg("preset", .text, "One of its presets, as a starting point", aliases: ["variant"])
+}
+
+extension Op {
+    static let effectOps: [Op] = [
+        Op("list_effects", .effects, .none, "Searches the library: effects, generators, transitions, sound effects, motions, titles, looks, stacks. Without a query it lists the names by category", [
+            Arg("query", .text, "Words like \"old tape\", \"neon\", \"zoom\"", aliases: ["search", "q", "name", "filter", "text"]),
+            Arg("kind", .choice(Library.kinds), "What to look through; effects without it", aliases: ["type", "what", "library"]),
+            Arg("category", .text, "Only this category: color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, time, frame", aliases: ["group"]),
+        ], aliases: ["effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], run: Library.list),
+        Op("describe_effect", .effects, .none, "All settings of an effect, generator or transition with their ranges, its presets, and an example", [
+            .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
+        ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"]) { call in
+            let d = try Effects.def(try call.text("effect") ?? "", nil, "effect")
+            return CommandResult(Library.describe(d), data: ["effect": .string(d.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, $0.def.json) }, uniquingKeysWith: { a, _ in a }))])
+        },
+        Op("add_effect", .effects, .changes, "Puts an effect on clips", [
+            .clips, .need("effect", .text, "Id or name (list_effects)", aliases: ["name", "type", "filter", "effect_name", "fx", "effects"]), .settings, .preset,
+            Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .comp,
+        ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
+        Op("set_effect", .effects, .changes, "Changes settings of an effect that is on a clip, or switches it off and on", [
+            .clips, Arg("effect", .text, "Its id (e5), type or name; the last one on the clip without it", aliases: ["name", "type", "effect_id"]), .settings, .preset,
+            Arg("enabled", .flag, "false switches it off without removing it", aliases: ["on", "visible", "active"]), Arg("mask", .text, "Only inside this mask; \"none\" for everywhere"),
+            Arg("at", .time, "Sets keyframes at this second of the clip instead"), .comp,
+        ], aliases: ["update_effect", "edit_effect", "change_effect", "set_effect_params", "set_effect_settings"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 30]], run: Effects.set),
+        Op("remove_effect", .effects, .changes, "Takes an effect off clips", [
+            .clips, Arg("effect", .text, "Its id, type or name; \"all\" for every effect", aliases: ["name", "type", "effect_id", "effects"]), .comp,
+        ], aliases: ["delete_effect", "remove_effects", "clear_effects", "delete_effects"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow"], run: Effects.remove),
+        Op("reorder_effects", .effects, .changes, "Changes the order effects work in: the first one gets the picture first", [
+            .clip, .need("effect", .text, "Its id, type or name", aliases: ["name", "effect_id"]), .need("to", .text, "first, last, up, down, or a place counted from 1", aliases: ["position", "index", "place", "order"]), .comp,
+        ], aliases: ["move_effect", "reorder_effect"], order: ["clip", "effect", "to"], example: ["clip": "c1", "effect": "e5", "to": "first"], run: Effects.reorder),
+        Op("copy_effects", .effects, .changes, "Copies the effects of one clip to others", [
+            .need("from", .clip, "The clip that has them", aliases: ["source", "clip", "from_clip"]), .need("to", .clips, "The clips that get them", aliases: ["targets", "target", "to_clips", "clips"]),
+            Arg("effects", .text, "Only these; all without it", aliases: ["effect"]), Arg("replace", .flag, "Removes what the others had first"), Arg("properties", .flag, "Also copies position, scale, opacity, crop, volume, text style and so on", aliases: ["props", "attributes", "all"]), .comp,
+        ], aliases: ["paste_effects", "copy_attributes", "paste_attributes", "copy_look"], order: ["from", "to"], example: ["from": "c1", "to": "c2, c3"], run: Effects.copy),
+        Op("apply_stack", .effects, .changes, "Puts several effects that make one look together on clips (list_effects with kind stacks)", [
+            .clips, .need("stack", .text, "Name of the stack", aliases: ["name", "preset", "type"]), Arg("replace", .flag, "Removes the effects they had first"), .comp,
+        ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], run: Effects.stack),
+        Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
+           aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
+        Op("apply_look", .effects, .changes, "Grades clips with a ChimeraFX look: by name, as JSON, or made from simple values", [
+            .clips, Arg("look", .value, "Name of a look (list_looks), or a look as JSON", aliases: ["name", "preset", "grade", "lut", "json"]),
+            Arg("strength", .number, "How much of it shows, 0 to 100 %", aliases: ["amount", "intensity", "mix", "opacity"]),
+            Arg("exposure", .number, "Without a name: brighter or darker in stops, -5 to 5", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "100 as it is, 0 gray, 200 double"),
+            Arg("temperature", .number, "-100 cold to 100 warm", aliases: ["warmth", "temp"]), Arg("teal_orange", .number, "0 to 100: skin warm, shadows teal", aliases: ["teal"]), Arg("fade", .number, "0 to 100: lifted, washed-out blacks", aliases: ["matte"]),
+            Arg("grain", .number, "0 to 100: film grain"), Arg("vignette", .number, "0 to 100: darker corners"), Arg("glow", .number, "0 to 100: soft light around bright parts", aliases: ["bloom", "diffusion"]),
+            Arg("black_white", .flag, "Black and white", aliases: ["bw", "grayscale", "monochrome", "black_and_white"]), .comp,
+        ], aliases: ["add_look", "color_grade", "grade", "apply_grade", "set_look", "apply_lut", "color_correct"], order: ["clip", "look"], example: ["clip": "all", "exposure": 0.3, "contrast": 15, "temperature": 20], run: Effects.look),
+    ]
+
+    static let maskOps: [Op] = [
+        Op("add_mask", .effects, .changes, "Shows only a part of a clip, or limits an effect to it. Sizes and places are in percent of the clip's picture", [
+            .clips, Arg("shape", .choice(["ellipse", "rectangle", "path"]), "", aliases: ["type", "kind", "form"]), Arg("center", .value, "Middle of the mask, like \"50%, 40%\"", aliases: ["position", "pos"]),
+            Arg("size", .value, "Width and height, like \"40%, 60%\"", aliases: ["scale", "radius"]), Arg("feather", .number, "Soft edge in pixels", aliases: ["softness", "blur"]), Arg("rotation", .number, "Degrees"), Arg("round", .number, "Rounded corners of a rectangle, 0 to 100 %"),
+            Arg("inverted", .flag, "Hides the inside instead", aliases: ["invert", "inverse"]), Arg("mode", .choice(Mask.Mode.allCases.map(\.rawValue)), "How it adds to other masks"),
+            Arg("effect", .text, "Limits this effect of the clip to the mask; the picture stays whole", aliases: ["for_effect"]), Arg("path", .value, "Corners for a path, like [[10, 10], [90, 20], [50, 90]]", aliases: ["points", "outline"]), .comp,
+        ], aliases: ["mask", "create_mask", "add_masks"], order: ["clip", "shape"], example: ["clip": "c1", "shape": "ellipse", "size": "60%, 80%", "feather": 80], run: Effects.addMask),
+        Op("set_mask", .effects, .changes, "Changes a mask: center, size, feather, rotation, round, expansion, opacity, inverted, mode, enabled", [
+            .clip, Arg("mask", .text, "Its id or name; the first one without it", aliases: ["name", "id_of_mask", "mask_id"]), Arg("set", .object, "What to change, like {\"feather\": 120}", aliases: ["settings", "values", "props"]), .comp,
+        ], aliases: ["update_mask", "edit_mask"], order: ["clip", "mask"], example: ["clip": "c1", "set": ["feather": 120, "inverted": true]], run: Effects.setMask),
+        Op("remove_mask", .effects, .changes, "Takes a mask off clips", [.clips, Arg("mask", .text, "Its id or name; all without it", aliases: ["name", "mask_id"]), .comp],
+           aliases: ["delete_mask", "clear_masks", "remove_masks"], order: ["clip", "mask"], example: ["clip": "c1"], run: Effects.removeMask),
+        Op("set_matte", .effects, .changes, "Shows a clip only where another one is, like video inside letters. The other clip isn't drawn itself", [
+            .clip, .need("by", .text, "The clip that gives the shape; \"none\" removes it", aliases: ["matte", "source", "with", "shape", "through", "matte_clip"]),
+            Arg("kind", .choice(["alpha", "luma"]), "alpha: its shape; luma: its brightness", aliases: ["type", "mode"]), Arg("inverted", .flag, "Shows it everywhere else instead", aliases: ["invert"]), .comp,
+        ], aliases: ["matte", "track_matte", "add_matte", "clip_to"], order: ["clip", "by"], example: ["clip": "c1", "by": "c4"], run: Effects.matte),
+    ]
+}
+
+/// Commands about effects, looks, masks and mattes.
+enum Effects {
+    static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
+
+    /// The effect a word stands for.
+    static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String) throws -> EffectDef {
+        if let d = EffectRegistry.shared.find(name, kinds: kinds) { return d }
+        let all = known(kinds)
+        if let d = EffectRegistry.shared.find(name) {
+            switch d.kind {
+            case .transition: throw CommandError("“\(d.name)” is a transition: put it on a cut with add_transition.")
+            case .generator: throw CommandError("“\(d.name)” is a generator: it makes a picture of its own. Use add_generator.")
+            case .audio: throw CommandError("“\(d.name)” is a sound effect: use add_effect on a clip with sound.")
+            case .filter: throw CommandError("“\(d.name)” is an effect, not a \(what): use add_effect.")
+            }
+        }
+        if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
+        let near = Slug.nearest(name, in: all.map(\.name) + all.map(\.id)), like = EffectRegistry.shared.search(name, kinds: kinds).prefix(6).map(\.id)
+        let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? " Search with list_effects." : " These may fit: \(like.joined(separator: ", ")).")
+        throw CommandError("There is no \(what) “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "")\(list)")
+    }
+
+    static func preset(_ name: String, _ d: EffectDef) throws -> EffectPreset {
+        let k = Easing.key(name)
+        if let p = d.presets.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) ?? d.presets.first(where: { k.count > 2 && Easing.key($0.name).contains(k) }) { return p }
+        throw CommandError(d.presets.isEmpty ? "“\(d.name)” has no presets. Change its settings instead: \(d.allParams.map(\.id).joined(separator: ", "))." : "“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
+    }
+
+    /// Adds an effect to a clip. Says which settings it has.
+    @discardableResult
+    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
+        let d = try EffectRegistry.shared.find(name, kinds: [.filter, .audio]) ?? def(name, call.op.name == "add_generator" ? nil : [.filter, .audio], "effect")
+        guard let c = p.comp(comp), let k = c.clip(id) else { return ("", "") }
+        if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.kind.article) clip without sound.") } }
+        else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: list_effects with kind “sounds”." : "")") } }
+        if d.id == ChimeraFX.effect, settings["look"] == nil, wanted == nil { throw CommandError("A ChimeraFX look needs to know which one: use apply_look with a name or simple values.") }
+        if k.effects.contains(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one. To change the first use set_effect.") }
+        var e = Effect(id: p.newID("e"), type: d.id, params: try wanted.map { try preset($0, d).values.mapValues { Prop($0) } } ?? [:], mask: mask)
+        let f = Finder(project: p, comp: c, open: call.open, call: call), said = try fill(&e, d, settings, f.scene(k), call)
+        Edits.change(id, comp, in: &p) { $0.effects.append(e) }
+        return (e.id, "\(d.name) (\(e.id))\(said.isEmpty ? "" : " with \(said.joined(separator: ", "))")")
+    }
+
+    /// Sets settings of an effect that isn't on a clip yet. Unknown ones are told, with what there is.
+    private static func fill(_ e: inout Effect, _ d: EffectDef, _ settings: [String: JSON], _ scene: Read.Scene, _ call: Call) throws -> [String] {
+        var said: [String] = []
+        for (n, v) in settings.sorted(by: { $0.key < $1.key }) {
+            if ["preset"].contains(Easing.key(n)) { for (a, b) in try preset(v.text ?? "", d).values where e.params[a] == nil { e.params[a] = Prop(b) }; continue }
+            if ["enabled", "on"].contains(Easing.key(n)), let b = v.bool { e.enabled = b; continue }
+            guard let s = Finder.setting(n, d, note: call.warn) else { call.warn(unknown(n, d)); continue }
+            let new = try Read.value(Call.unpacked(v), s, old: s.def, name: "\(d.id).\(s.id)", scene, note: call.warn)
+            e.params[s.id] = Prop(new)
+            said.append("\(s.id) \(s.describe(new))")
+        }
+        e.params = e.params.filter { k, q in d.param(k).map { Prop($0.def) != q } ?? false }
+        return said
+    }
+
+    private static func unknown(_ n: String, _ d: EffectDef) -> String {
+        "“\(d.name)” has no setting “\(n)”, so it was ignored.\(Slug.nearest(n, in: d.allParams.map(\.id)).map { " Did you mean “\($0)”?" } ?? "") It has: \(d.allParams.map(\.id).joined(separator: ", "))."
+    }
+
+    static func add(_ call: Call) throws -> CommandResult {
+        let names = call["effect"]?.strings ?? [], preset = try call.text("preset")
+        guard !names.isEmpty else { throw CommandError("Say which effect; list_effects finds one.") }
+        var settings = call["settings"]?.object ?? [:]
+        if call.has("settings"), call["settings"]?.object == nil { throw CommandError("“settings” is an object like {\"amount\": 40}.") }
+        for r in call.takeRest() { settings[r.name] = r.value }
+        let mask = try call.text("mask")
+        let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable()
+            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], odd: [Clip] = []
+            for k in clips {
+                var said: [String] = []
+                for n in names {
+                    let d = try EffectRegistry.shared.find(n, kinds: [.filter, .audio]) ?? def(n, [.filter, .audio], "effect")
+                    // With "all" the ones it can't work on are left out.
+                    if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append(k); continue }
+                    let m = try mask.map { m -> ID in
+                        guard let x = k.masks.first(where: { $0.id == m || Easing.key($0.name) == Easing.key(m) }) else { throw CommandError("\(k.label) has no mask “\(m)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
+                        return x.id
+                    }
+                    let r = try add(n, settings, preset: preset, mask: m, to: k.id, f.comp.id, call, in: &p)
+                    said.append(r.text)
+                    ids.append(r.id)
+                }
+                if !said.isEmpty { done.append((k.id, said)) }
+            }
+            if done.isEmpty { throw CommandError("None of these clips can have that effect: \(Finder.some(clips)).") }
+            if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't have it and stayed as \(odd.count == 1 ? "it was" : "they were").") }
+            return ((done, ids, f.comp.id, p), "Add \(names.map { EffectRegistry.shared.find($0)?.name ?? $0 }.joined(separator: ", "))")
+        }
+        let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = names.compactMap { EffectRegistry.shared.find($0, kinds: [.filter, .audio]) }
+        let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(settings.isEmpty ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
+        let more = d.count == 1 ? d[0].allParams.map(\.id).filter { s in !settings.keys.contains { Easing.key($0) == Easing.key(s) } } : []
+        return CommandResult("Added \(what) to \(Finder.some(k)).\(more.isEmpty ? "" : " \(settings.isEmpty ? "Settings" : "Other settings"): \(more.joined(separator: ", ")).")",
+                             data: Editing.data(done.map(\.clip), ["effect": .str(ids.first), "effects": .list(ids)]))
+    }
+
+    /// The effect of a clip that is meant; the last one when nothing is said.
+    private static func one(_ name: String?, _ k: Clip) throws -> Effect {
+        guard let last = k.effects.last else { throw CommandError("\(k.label) has no effects. Add one with add_effect.") }
+        guard let name else { return last }
+        if let e = Finder.effect(name, k) { return e }
+        throw CommandError("\(k.label) has no effect “\(name)”. It has: \(k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)" }.joined(separator: ", ")).")
+    }
+
+    static func set(_ call: Call) throws -> CommandResult {
+        let name = try call.text("effect"), presetName = try call.text("preset"), on = try call.flag("enabled"), mask = try call.text("mask")
+        var settings = call["settings"]?.object ?? [:]
+        for r in call.takeRest() { settings[r.name] = r.value }
+        guard !settings.isEmpty || presetName != nil || on != nil || mask != nil else { throw CommandError("Say what to change in “settings”, like {\"amount\": 30}, or “preset” or “enabled”.") }
+        let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
+            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], without: [Clip] = []
+            for k in clips {
+                if clips.count > 1, (try? one(name, k)) == nil { without.append(k); continue }
+                let e = try one(name, k)
+                guard let d = EffectRegistry.shared[e.type] else { throw CommandError("The effect “\(e.type)” isn't in this version, so it can't be changed. remove_effect takes it off.") }
+                var said: [String] = []
+                if let n = presetName {
+                    let v = try preset(n, d)
+                    Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].params = v.values.compactMapValues { Prop($0) }.filter { a, q in d.param(a).map { Prop($0.def) != q } ?? false } } }
+                    said.append("preset \(v.name)")
+                }
+                if let on { Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].enabled = on } }; said.append(on ? "on" : "off") }
+                if let mask {
+                    let none = ["none", "", "off", "all"].contains(mask.lowercased()), m = k.masks.first { $0.id == mask || Easing.key($0.name) == Easing.key(mask) }
+                    guard none || m != nil else { throw CommandError("\(k.label) has no mask “\(mask)”.\(k.masks.isEmpty ? " Add one with add_mask." : " It has: \(k.masks.map(\.id).joined(separator: ", ")).")") }
+                    Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].mask = m?.id } }
+                    said.append(m.map { "only inside mask \($0.id)" } ?? "everywhere")
+                }
+                var known: [(name: String, value: JSON)] = []
+                for (n, v) in settings.sorted(by: { $0.key < $1.key }) { if let x = Finder.setting(n, d, note: call.warn) { known.append(("\(e.id).\(x.id)", v)) } else { call.warn(unknown(n, d)) } }
+                if let at = call["at"] { for x in try Motion.key(known, at: at, [k], f, call, in: &p) { said += x.changes } } else { for x in known { if let t = try s.set(k.id, x.name, x.value, in: &p) { said.append(t) } } }
+                if !said.isEmpty { done.append((k.id, ["\(d.name) (\(e.id)): \(said.map { $0.replacingOccurrences(of: "\(d.id).", with: "") }.joined(separator: ", "))"])) }
+                ids.append(e.id)
+            }
+            if ids.isEmpty { throw CommandError("None of these clips has \(name.map { "an effect “\($0)”" } ?? "an effect"): \(Finder.some(clips)).") }
+            if !without.isEmpty { call.warn("\(Finder.some(without)) \(without.count == 1 ? "doesn't" : "don't") have that effect.") }
+            return ((done, ids, f.comp.id, p), "Change effect settings")
+        }
+        return CommandResult(done.isEmpty ? "Nothing to change: it is like that already." : Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), ["effect": .str(ids.first)]))
+    }
+
+    static func remove(_ call: Call) throws -> CommandResult {
+        let names = call["effect"]?.strings ?? [], all = names.contains { ["all", "everything", "*"].contains($0.lowercased()) }
+        let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable()
+            var done: [(clip: ID, changes: [String])] = []
+            for k in clips where !k.effects.isEmpty {
+                if names.isEmpty, k.effects.count > 1 { throw CommandError("\(k.label) has \(k.effects.count) effects: \(k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)" }.joined(separator: ", ")). Say which, or \"all\".") }
+                let gone = all || names.isEmpty ? k.effects : clips.count > 1 ? names.compactMap { Finder.effect($0, k) } : try names.map { try one($0, k) }
+                if gone.isEmpty { continue }
+                Edits.change(k.id, f.comp.id, in: &p) { x in x.effects.removeAll { e in gone.contains { $0.id == e.id } } }
+                done.append((k.id, ["\(gone.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: ", ")) removed"]))
+            }
+            if done.isEmpty { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no \(names.isEmpty || all ? "effects" : "effect “\(names.joined(separator: ", "))”") to remove.") }
+            return ((done, f.comp.id, p), "Remove effects")
+        }
+        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
+    }
+
+    static func reorder(_ call: Call) throws -> CommandResult {
+        let name = try call.text("effect"), to = try call.text("to") ?? ""
+        let (k, _): (Clip, ID) = try call.edit { p in
+            let f = try call.finder(p), k = try f.editable(one: "clip"), e = try one(name, k)
+            guard let i = k.effects.firstIndex(where: { $0.id == e.id }) else { throw CommandError("\(k.label) has no such effect.") }
+            let last = k.effects.count - 1, at: Int
+            switch Easing.key(to) {
+            case "first", "top", "start", "beginning": at = 0
+            case "last", "bottom", "end": at = last
+            case "up", "earlier": at = i - 1
+            case "down", "later": at = i + 1
+            default:
+                guard let n = Int(to) else { throw CommandError("“to” can be first, last, up, down or a place from 1 to \(last + 1), not “\(to)”.") }
+                at = n - 1
+            }
+            Edits.change(k.id, f.comp.id, in: &p) { x in let e = x.effects.remove(at: i); x.effects.insert(e, at: at.clamped(0, last)) }
+            return ((p.comp(f.comp.id)?.clip(k.id) ?? k, f.comp.id), "Reorder effects of “\(k.name)”")
+        }
+        return CommandResult("\(k.label) runs its effects in this order now: \(k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)" }.joined(separator: ", ")).", data: Editing.data([k.id]))
+    }
+
+    static func copy(_ call: Call) throws -> CommandResult {
+        let only = call["effects"]?.strings?.filter { $0.lowercased() != "all" } ?? [], replace = try call.flag("replace") ?? false, props = try call.flag("properties") ?? false
+        let (text, ids): (String, [ID]) = try call.edit { p in
+            let f = try call.finder(p), from = try f.clip("from"), to = try f.editable("to").filter { $0.id != from.id }
+            guard !to.isEmpty else { throw CommandError("“to” only names the clip the effects come from.") }
+            let list = only.isEmpty ? from.effects : try only.map { try one($0, from) }
+            guard !list.isEmpty || props else { throw CommandError("\(from.label) has no effects to copy.\(from.props.isEmpty ? "" : " With \"properties\": true its scale, opacity and so on are copied.")") }
+            var done: [Clip] = []
+            for k in to {
+                let fit = list.filter { e in EffectRegistry.shared[e.type]?.kind == .audio ? k.kind.hasAudio : k.kind.isVisual }
+                if fit.isEmpty, !props { call.warn("\(k.label) can't have these effects and stayed as it was."); continue }
+                var new = fit.map { e -> Effect in var n = e; n.id = p.newID("e"); n.mask = nil; return n }
+                // An animated effect fits its movement to the clip it lands on.
+                if from.duration > k.duration + 0.05, new.contains(where: { $0.params.values.contains { ($0.keys.last?.t ?? 0) > k.duration } }) {
+                    for i in new.indices { for (n, q) in new[i].params where !q.keys.isEmpty { var q = q; q.stretchKeys(by: k.duration / from.duration); new[i].params[n] = q } }
+                }
+                Edits.change(k.id, f.comp.id, in: &p) { x in
+                    if replace { x.effects = [] }
+                    x.effects += new
+                    if props { Edits.look(of: from, on: &x) }
+                }
+                done.append(k)
+            }
+            if done.isEmpty { throw CommandError("None of these clips can have the effects of \(from.label).") }
+            return (("Copied \(list.isEmpty ? "" : list.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: ", "))\(props ? (list.isEmpty ? "" : " and ") + "the properties" : "") from \(from.label) to \(Finder.some(done)).", done.map(\.id)), "Copy effects of “\(from.name)”")
+        }
+        return CommandResult(text, data: Editing.data(ids))
+    }
+
+    static func stack(_ call: Call) throws -> CommandResult {
+        let name = try call.text("stack") ?? "", replace = try call.flag("replace") ?? false, all = PresetRegistry.shared.stacks
+        guard let s = PresetRegistry.shared.stack(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(name) } }) else {
+            throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Slug.nearest(name, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") Stacks: \(all.map(\.name).joined(separator: ", ")).")
+        }
+        let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
+            let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
+            guard !clips.isEmpty else { throw CommandError("“\(s.name)” changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
+            var fx: [ID] = []
+            for k in clips {
+                let new = s.effects.compactMap { e -> Effect? in
+                    guard let d = EffectRegistry.shared[e.type] else { call.warn("“\(e.type)” isn't in this version, so “\(s.name)” goes without it."); return nil }
+                    return Effect(id: p.newID("e"), type: d.id, params: e.params.filter { d.param($0.key) != nil }.mapValues { Prop($0) })
+                }
+                fx += new.map(\.id)
+                Edits.change(k.id, f.comp.id, in: &p) { x in x.effects = (replace ? [] : x.effects) + new }
+            }
+            return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx), "Apply “\(s.name)”")
+        }
+        return CommandResult(text, data: Editing.data(ids, ["effects": .list(fx)]))
+    }
+
+    // MARK: Looks
+
+    /// A look from plain values, in ChimeraFX's own format.
+    static func look(from v: [String: Double], bw: Bool) -> JSON {
+        var tools: [JSON] = []
+        func add(_ type: String, _ p: [String: JSON]) { tools.append(["type": .string(type), "params": .object(p)]) }
+        func share(_ k: String, _ lo: Double = 0) -> Double? { v[k].map { ($0 / 100).clamped(lo, 1) } }
+        if let x = v["exposure"] { add("exposure", ["stops": .number(x.clamped(-5, 5))]) }
+        if let x = v["temperature"] { add("warmCool", ["temperature": .number(x.clamped(-100, 100))]) }
+        if let x = share("contrast", -1) { add("contrast", ["amount": .number(x)]) }
+        if let x = v["saturation"] { add("saturation", ["saturation": .number((x / 100).clamped(0, 2))]) }
+        if let x = share("teal_orange") { add("tealOrange", ["amount": .number(x)]) }
+        if bw { add("blackWhite", ["amount": 1]) }
+        if let x = share("fade") { add("fade", ["lift": .number(x * 0.25)]) }
+        if let x = share("glow") { add("diffusion", ["strength": .number(x)]) }
+        if let x = share("vignette") { add("vignette", ["amount": .number(-x * 2)]) }
+        if let x = share("grain") { add("grain", ["amount": .number(x)]) }
+        return ["format": "chimerafx.look", "version": 2, "name": "Grade", "strength": 1, "passes": [["name": "Base", "tools": .array(tools)]]]
+    }
+
+    /// A look by its name, or as JSON (whole, or only its tools), checked and as ChimeraFX writes it.
+    static func look(named j: JSON) throws -> (json: String, name: String) {
+        guard EffectRegistry.shared[ChimeraFX.effect] != nil else { throw CommandError("ChimeraFX looks aren't in this version. Use color effects instead: list_effects with category “color”.") }
+        let u = Call.unpacked(j)
+        if u.object != nil || u.array != nil {
+            let whole: JSON = u.array.map { ["format": "chimerafx.look", "version": 2, "name": "Look", "passes": [["name": "Base", "tools": .array($0)]]] } ?? u
+            return (try ChimeraFX.validate(whole.string()), whole["name"]?.text ?? "Look")
+        }
+        let q = u.text ?? "", all = LookStore.shared.all
+        guard let l = LookStore.shared.find(q) else {
+            throw CommandError("There is no look “\(q)”.\(Slug.nearest(q, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") \(all.isEmpty ? "None are here; make one from values like \"exposure\", \"contrast\" and \"temperature\"." : "Looks: \(all.prefix(60).map(\.name).joined(separator: ", ")).")")
+        }
+        return (l.json, l.name)
+    }
+
+    static func look(_ call: Call) throws -> CommandResult {
+        guard let d = EffectRegistry.shared[ChimeraFX.effect] else { throw CommandError("ChimeraFX looks aren't in this version. Use color effects instead: list_effects with category “color”.") }
+        var values: [String: Double] = [:]
+        for n in ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow"] { if let x = try call.number(n) { values[n] = x } }
+        // Fractions, as the Studio and most code count.
+        for n in ["contrast", "teal_orange", "fade", "grain", "vignette", "glow"] { if let x = values[n], abs(x) <= 1, x != 0 { values[n] = x * 100; call.warn("“\(n)” goes to 100, so \(x.short) was read as \((x * 100).short).") } }
+        if let x = values["saturation"], x > 0, x <= 2 { values["saturation"] = x * 100; call.warn("“saturation” is in percent, so \(x.short) was read as \((x * 100).short).") }
+        let bw = try call.flag("black_white") ?? false, strength = try call.percent("strength").map { $0 > 0 && $0 <= 1 ? $0 * 100 : $0 }
+        let simple = !values.isEmpty || bw
+        var json: String?, name = "a grade from your values"
+        if let j = call["look"] {
+            let l = try look(named: j)
+            json = l.json
+            name = "the look “\(l.name)”"
+            if simple { call.warn("“look” was used, so the single values were ignored. To grade on top of it add an adjustment clip.") }
+        } else if simple { json = try ChimeraFX.validate(look(from: values, bw: bw).string()) }
+        guard json != nil || strength != nil else { throw CommandError("Say which “look” (list_looks), or values like \"exposure\": 0.3, \"contrast\": 15, \"temperature\": 20.") }
+        let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
+            let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
+            guard !clips.isEmpty else { throw CommandError("A look changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
+            var fx: [ID] = [], none: [Clip] = []
+            for k in clips {
+                let old = k.effects.last { $0.type == d.id }
+                if json == nil, old == nil { none.append(k); continue }
+                var e = old ?? Effect(id: p.newID("e"), type: d.id)
+                if let json { e.params["look"] = Prop(.text(json)) }
+                if let strength { e.params["strength"] = strength >= 100 ? nil : Prop(.number(strength.clamped(0, 100))) }
+                fx.append(e.id)
+                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.effects.append(e) } }
+            }
+            if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
+            let done = clips.filter { k in !none.contains { $0.id == k.id } }
+            return ((json == nil ? "The look on \(Finder.some(done)) shows at \((strength ?? 100).short)% now." : "\(Finder.some(done)) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "").", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
+        }
+        return CommandResult(text, data: Editing.data(ids, ["effect": .str(fx.first), "effects": .list(fx)]))
+    }
+
+    // MARK: Masks and mattes
+
+    /// Settings of a mask by name; gives what was said about each.
+    private static func fill(_ m: inout Mask, _ list: [(name: String, value: JSON)], _ scene: Read.Scene, _ call: Call) throws -> [String] {
+        var said: [String] = []
+        let also = ["position": "center", "pos": "center", "scale": "size", "radius": "size", "softness": "feather", "blur": "feather", "soft": "feather", "grow": "expansion", "expand": "expansion", "points": "path", "outline": "path"]
+        for (n, v) in list {
+            let k = Easing.key(n)
+            switch k {
+            case "inverted", "invert", "inverse": guard let b = v.bool else { throw CommandError("“inverted” is true or false.") }; m.inverted = b; said.append(b ? "inverted" : "not inverted"); continue
+            case "enabled", "on": guard let b = v.bool else { throw CommandError("“enabled” is true or false.") }; m.enabled = b; said.append(b ? "on" : "off"); continue
+            case "name": m.name = v.text ?? m.name; said.append("called “\(m.name)”"); continue
+            case "mode":
+                guard let x = Mask.Mode.allCases.first(where: { $0.rawValue == v.text?.lowercased() }) else { throw CommandError("“mode” can be \(Read.list(Mask.Mode.allCases.map(\.rawValue), "or")), not \(Read.quoted(v)).") }
+                m.mode = x; said.append("mode \(x.rawValue)"); continue
+            case "shape", "type":
+                let s = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "square": "rectangle", "box": "rectangle"][Easing.key(v.text ?? "")] ?? Easing.key(v.text ?? "")
+                guard let x = Mask.Shape(rawValue: s) else { throw CommandError("“shape” can be ellipse, rectangle or path, not \(Read.quoted(v)).") }
+                m.shape = x; said.append("shape \(x.rawValue)"); continue
+            default: break
+            }
+            guard let s = Finder.pick(also[k] ?? n, ClipProps.mask) else { call.warn("Masks have no “\(n)”, so it was ignored. They have: \(ClipProps.mask.map(\.id).joined(separator: ", ")), inverted, mode, enabled, name."); continue }
+            var j = v
+            // A part of 1 is meant as a part, not as one percent.
+            if s.kind == .point, let x = Read.numbers(v), x.allSatisfy({ $0.unit.isEmpty && abs($0.value) <= 1 }), x.contains(where: { $0.value != 0 }) { j = .array(x.map { .number($0.value * 100) }); call.warn("“\(s.id)” of a mask is in percent of the picture, so \(Read.quoted(v)) was read as \(Read.quoted(j)).") }
+            let q = m.props[s.id] ?? Prop(s.def), new = try Read.value(j, s, old: q.value, name: "mask.\(s.id)", scene, note: call.warn)
+            if !q.keys.isEmpty { call.warn("The keyframes of the mask's \(s.id) were removed.") }
+            m.props[s.id] = new == s.def ? nil : Prop(new)
+            if s.id == "path" { m.shape = .path }
+            said.append("\(s.id) \(s.describe(new))")
+        }
+        return said
+    }
+
+    static func addMask(_ call: Call) throws -> CommandResult {
+        var list = call.takeRest()
+        for a in ["shape", "center", "size", "feather", "rotation", "round", "inverted", "mode", "path"] { if let v = call[a] { list.append((a, v)) } }
+        let effect = try call.text("effect")
+        let (text, ids, masks): (String, [ID], [ID]) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable()
+            var masks: [ID] = [], said: [String] = []
+            for k in clips {
+                guard k.kind.isVisual else { throw CommandError("\(k.label) is sound: there is nothing to mask.") }
+                var m = Mask(id: p.newID("k"), name: "Mask \(k.masks.count + 1)")
+                said = try fill(&m, list, f.scene(k), call)
+                if m.shape == .path, m.props["path"] == nil { throw CommandError("A path mask needs its corners in “path”, in percent of the picture: [[10, 10], [90, 20], [50, 90]].") }
+                let e = try effect.map { try one($0, k) }
+                Edits.change(k.id, f.comp.id, in: &p) { x in
+                    x.masks.append(m)
+                    if let e, let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i].mask = m.id }
+                }
+                masks.append(m.id)
+            }
+            return (("Added \(clips.count == 1 ? "mask \(masks[0])" : "masks \(masks.joined(separator: ", "))") to \(Finder.some(clips))\(said.isEmpty ? "" : ": \(said.joined(separator: ", "))").\(effect == nil ? "" : " The effect only works inside it.")", clips.map(\.id), masks), "Add a mask")
+        }
+        return CommandResult(text, data: Editing.data(ids, ["mask": .str(masks.first), "masks": .list(masks)]))
+    }
+
+    private static func mask(_ name: String?, _ k: Clip) throws -> Mask {
+        guard let first = k.masks.first else { throw CommandError("\(k.label) has no masks. Add one with add_mask.") }
+        guard let name else { return first }
+        if let m = k.masks.first(where: { $0.id == name || Easing.key($0.name) == Easing.key(name) }) { return m }
+        throw CommandError("\(k.label) has no mask “\(name)”. It has: \(k.masks.map { "\($0.id) “\($0.name)”" }.joined(separator: ", ")).")
+    }
+
+    static func setMask(_ call: Call) throws -> CommandResult {
+        let list = (call["set"]?.object ?? [:]).map { (name: $0.key, value: $0.value) }.sorted { $0.name < $1.name } + call.takeRest(), name = try call.text("mask")
+        guard !list.isEmpty else { throw CommandError("Say what to change in “set”, like {\"feather\": 120}.") }
+        let (text, id, m): (String, ID, ID) = try call.edit { p in
+            let f = try call.finder(p), k = try f.editable(one: "clip")
+            var m = try mask(name, k)
+            let said = try fill(&m, list, f.scene(k), call)
+            Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.masks.firstIndex(where: { $0.id == m.id }) { x.masks[i] = m } }
+            return (("Mask \(m.id) of \(k.label): \(said.isEmpty ? "nothing changed" : said.joined(separator: ", ")).", k.id, m.id), "Change a mask")
+        }
+        return CommandResult(text, data: Editing.data([id], ["mask": .string(m)]))
+    }
+
+    static func removeMask(_ call: Call) throws -> CommandResult {
+        let name = try call.text("mask").flatMap { $0.lowercased() == "all" ? nil : $0 }
+        let (text, ids): (String, [ID]) = try call.edit { p in
+            let f = try call.finder(p), all = try f.editable(), clips = all.filter { !$0.masks.isEmpty }
+            guard !clips.isEmpty else { throw CommandError("\(Finder.some(all)) \(all.count == 1 ? "has" : "have") no masks.") }
+            var n = 0
+            for k in clips {
+                let gone = Set(try name.map { [try mask($0, k).id] } ?? k.masks.map(\.id))
+                n += gone.count
+                Edits.change(k.id, f.comp.id, in: &p) { x in
+                    x.masks.removeAll { gone.contains($0.id) }
+                    for i in x.effects.indices { if let m = x.effects[i].mask, gone.contains(m) { x.effects[i].mask = nil } }
+                }
+            }
+            return (("Removed \(Read.count(n, "mask")) from \(Finder.some(clips)).", clips.map(\.id)), "Remove masks")
+        }
+        return CommandResult(text, data: Editing.data(ids))
+    }
+
+    static func matte(_ call: Call) throws -> CommandResult {
+        let by = call["by"] ?? .null, kind = try call.choice("kind", ["alpha", "luma"], also: ["brightness": "luma", "luminance": "luma", "shape": "alpha", "transparency": "alpha"]) ?? "alpha", inverted = try call.flag("inverted") ?? false
+        let off = by.bool == false || ["none", "", "off", "remove"].contains(by.text?.lowercased() ?? "")
+        let (text, ids): (String, [ID]) = try call.edit { p in
+            let f = try call.finder(p), k = try f.editable(one: "clip")
+            if off {
+                Edits.change(k.id, f.comp.id, in: &p) { $0.matte = nil }
+                return ((k.matte == nil ? "\(k.label) had no matte." : "\(k.label) shows completely again.", [k.id]), "Remove a matte")
+            }
+            let m = try f.clip(by)
+            guard m.id != k.id else { throw CommandError("A clip can't be its own matte: name the clip that gives the shape in “by”.") }
+            guard k.kind.isVisual, m.kind.isVisual else { throw CommandError("Mattes work with pictures, and \((k.kind.isVisual ? m : k).label) isn't one.") }
+            guard f.comp.clip(k.id) != nil, f.comp.clip(m.id) != nil else { throw CommandError("Both clips have to be in the same composition.") }
+            if m.matte?.clip == k.id { throw CommandError("\(m.label) already shows through \(k.label); it can't go both ways.") }
+            Edits.change(k.id, f.comp.id, in: &p) { $0.matte = Matte(clip: m.id, kind: kind == "luma" ? .luma : .alpha, inverted: inverted) }
+            if m.start > k.start + f.comp.frame || m.end < k.end - f.comp.frame { call.warn("\(m.id) runs \(Show.span(m)), and \(k.id) \(Show.span(k)): where there is no matte, \(inverted ? "all of it shows" : "nothing shows").") }
+            return (("\(k.label) shows only \(inverted ? "outside" : "inside") \(kind == "luma" ? "the bright parts of " : "")\(m.label) now, which isn't drawn itself.", [k.id]), "Matte for “\(k.name)”")
+        }
+        return CommandResult(text, data: Editing.data(ids))
+    }
+}

@@ -227,3 +227,17 @@ struct EmptyNote: View {
     }
     func stop() { alive = false }
 }
+
+/// What shows through something see-through: a picture, or (in lighter squares, which tell more there) a color.
+struct Checkers: View {
+    var size: CGFloat = 8
+    var light = false
+    var body: some View {
+        Canvas { g, s in
+            g.fill(Path(CGRect(origin: .zero, size: s)), with: .color(light ? Color(white: 0.42) : Theme.hex(0x3A3843).ui))
+            var p = Path()
+            for y in 0..<Int((s.height / size).rounded(.up)) { for x in 0..<Int((s.width / size).rounded(.up)) where (x + y) % 2 == 0 { p.addRect(CGRect(x: CGFloat(x) * size, y: CGFloat(y) * size, width: size, height: size)) } }
+            g.fill(p, with: .color(light ? Color(white: 0.62) : Theme.hex(0x2C2A34).ui))
+        }
+    }
+}

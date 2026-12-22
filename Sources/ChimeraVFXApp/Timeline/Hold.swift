@@ -25,7 +25,7 @@ struct Pointer {
 
 /// Something being done with the mouse button down, from the press until letting go.
 @MainActor
-class Press {
+class Hold {
     struct Ways: OptionSet { let rawValue: Int; static let across = Ways(rawValue: 1), down = Ways(rawValue: 2) }
 
     unowned let pane: TimelinePane
@@ -33,7 +33,7 @@ class Press {
     var model: AppModel { pane.model }
     var state: TimelineState { pane.model.timeline }
     var scene: LaneScene { pane.scene }
-    var overlay: OverlayView { pane.overlay }
+    var overlay: TimelineOverlay { pane.overlay }
 
     /// The composition as it was when the drag began.
     private(set) var base = AppModel.nothing

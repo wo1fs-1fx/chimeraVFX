@@ -47,7 +47,7 @@ final class TagLayer: CALayer {
 
 /// What moves over the ruler and the lanes without them being drawn again: playhead, skimmer, guides, the blade, labels at the pointer.
 @MainActor
-final class OverlayView: NSView {
+final class TimelineOverlay: NSView {
     private let playhead = CALayer(), knob = CAShapeLayer(), skimmer = CALayer()
     private let guide = CALayer(), guideTag = TagLayer()
     private let note = TagLayer(), edge = CALayer(), band = CALayer(), insertion = CAShapeLayer(), blade = CALayer()

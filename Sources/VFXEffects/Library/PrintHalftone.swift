@@ -64,8 +64,11 @@ extension PrintEffects {
 
         float4 effect(FX fx, P p) {
           float a = fx.src().a, all = 1.0; float3 rgb = 1.0;
-          const float angles[4] = { 0.2618, 1.3090, 0.0, 0.7854 }; const float2 slips[4] = { float2(-1.0, 0.3), float2(0.8, 0.7), float2(0.2, -1.0), float2(0.0) };
-          if (p.inks == 0) for (int i = 0; i < 4; i++) { float k = ink(fx, p, i, angles[i] + p.angle, slips[i] * p.shift); rgb *= mix(float3(1.0), process[i], k); all *= 1.0 - k; }
+          const float angles[4] = { 0.2618, 1.3090, 0.0, 0.7854 };
+          const float2 slips[4] = { float2(-1.0, 0.3), float2(0.8, 0.7), float2(0.2, -1.0), float2(0.0) };
+          if (p.inks == 0) for (int i = 0; i < 4; i++) {
+            float k = ink(fx, p, i, angles[i] + p.angle, slips[i] * p.shift); rgb *= mix(float3(1.0), process[i], k); all *= 1.0 - k;
+          }
           else if (p.inks == 1) {
             float m = ink(fx, p, 6, 1.3090 + p.angle, float2(0.8, -0.6) * p.shift), k = ink(fx, p, 5, 0.7854 + p.angle, 0.0);
             rgb = mix(float3(1.0), p.second.rgb, m) * mix(float3(1.0), p.ink.rgb, k); all = (1.0 - m) * (1.0 - k);

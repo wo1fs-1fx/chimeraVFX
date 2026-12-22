@@ -1,6 +1,13 @@
 import AppKit
 import VFXCore
 
+/// A view with keys of its own. While it has the focus it is asked before the window's shortcuts: arrow keys in a grid, Space in a list of files.
+@MainActor
+protocol KeyTaker: AnyObject {
+    /// True when the key was used.
+    func take(_ e: NSEvent) -> Bool
+}
+
 /// Single keys: tools, playing, the properties of a clip. They work wherever the focus is, except while typing.
 /// (Shortcuts with ⌘ and the ones shown in menus are the menus' own.)
 @MainActor
@@ -16,6 +23,7 @@ enum Shortcuts {
     /// True when the key was used.
     static func handle(_ e: NSEvent, _ m: AppModel) -> Bool {
         guard m.project != nil, !(e.window?.firstResponder is NSText), e.modifierFlags.intersection([.command, .control]).isEmpty else { return false }
+        if let v = e.window?.firstResponder as? KeyTaker, v.take(e) { return true }
         let shift = e.modifierFlags.contains(.shift), option = e.modifierFlags.contains(.option)
         switch Int(e.keyCode) {
         case 123: if option { return false }; m.player.step(shift ? -10 : -1); return true

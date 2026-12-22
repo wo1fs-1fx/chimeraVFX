@@ -1,7 +1,7 @@
 import VFXCore
 
 enum TransitionEffects {
-    static let all: [EffectDef] = classic + Transitions3D.all + TransitionsScreen.all + TransitionsLight.all + TransitionsPaper.all + TransitionsWarp.all
+    static let all: [EffectDef] = classic + Transitions3D.all + TransitionsScreen.all + TransitionsLight.all + TransitionsPaper.all + TransitionsWarp.all + TransitionsY2K.all
 
     private static let classic: [EffectDef] = [crossfade, dipToColor, additiveDissolve, lumaDissolve, blurDissolve, wipe, clockWipe, iris, barnDoors, blinds, checkerWipe, slide, push, split,
                                                zoomThrough, crossZoom, whipPan, spin, stretchPan]
@@ -12,7 +12,7 @@ enum TransitionEffects {
 
     static let crossfade = EffectDef(
         "crossfade", "Cross Dissolve", .transition, kind: .transition,
-        about: "One picture fades into the next. The quiet classic.",
+        about: "One picture fades into the next, the quiet classic that suits everything.",
         tags: ["fade", "dissolve", "mix"],
         params: [],
         shader: """
@@ -29,7 +29,7 @@ enum TransitionEffects {
             .percent("linger", "Lingering light", 40, 0...100, "Parts unlike the color stay longest, so lights glow on while the rest goes dark, as on film"),
         ],
         presets: [EffectPreset("White", ["color": "#FFFFFF"]), EffectPreset("Long Black", ["hold": 45, "linger": 70]), EffectPreset("Violet", ["color": "#2A1458", "linger": 60])],
-        shader: kit + """
+        poster: 0.32, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), k = min(t, 1.0 - t) / (0.5 - 0.5 * p.hold);
           float4 c = mix(fx.from(fx.uv), fx.to(fx.uv), smoothstep(0.46, 0.54, t));
@@ -98,7 +98,7 @@ enum TransitionEffects {
 
     static let blurDissolve = EffectDef(
         "blurDissolve", "Blur Dissolve", .transition, kind: .transition,
-        about: "The lens loses focus, the pictures melt together, and the next one comes into focus. Soft and expensive-looking.",
+        about: "The lens loses focus, the pictures melt together, and the next one comes into focus, for soft, dreamy and expensive-looking cuts.",
         tags: ["defocus", "focus pull", "bokeh", "lens", "soft"],
         params: [
             .px("radius", "Blur", 70, 0...400, "How far out of focus it gets", slider: 0...200),
@@ -135,7 +135,7 @@ enum TransitionEffects {
 
     static let wipe = EffectDef(
         "wipe", "Wipe", .transition, kind: .transition,
-        about: "A straight edge crosses the frame and leaves the next picture behind it. Clean for before-and-after shots and changes of place.",
+        about: "A straight edge crosses the frame and leaves the next picture behind it, clean and clear for before-and-after shots and changes of place.",
         tags: ["linear", "edge", "before after", "sweep"],
         params: [.angle("angle", "Direction", 0, "Which way the edge moves: 0 right, 90 down, 180 left"), softness, line(), lineColor],
         presets: [EffectPreset("Hard Diagonal", ["angle": 25, "softness": 0]), EffectPreset("White Line", ["softness": 0, "line": 10]), EffectPreset("Gradient", ["softness": 420]),
@@ -150,12 +150,12 @@ enum TransitionEffects {
 
     static let clockWipe = EffectDef(
         "clockWipe", "Clock Wipe", .transition, kind: .transition,
-        about: "A hand sweeps around like on a clock and uncovers the next picture. Says that time has passed.",
+        about: "A hand sweeps around like on a clock and uncovers the next picture, which tells viewers that time has passed.",
         tags: ["radial", "time", "sweep", "pie", "countdown"],
         params: [
             .angle("angle", "Start", 0, "Where the hand starts: 0 is twelve o'clock"),
             .integer("hands", "Hands", 1, 1...12, "More hands share the way around"),
-            .toggle("reverse", "Counterclockwise", false),
+            .toggle("reverse", "Counterclockwise", false, "The hand runs backwards"),
             .percent("softness", "Softness", 4, 0...100, "Width of the soft edge behind the hand"),
             line(), lineColor,
             TransitionKit.center("Where the hand turns"),
@@ -164,7 +164,7 @@ enum TransitionEffects {
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx), sector = TAU / float(p.hands); float2 q = (fx.uv - p.center) * fx.size; float r = max(length(q), 0.5);
-          float a = (atan2(q.x, -q.y) - p.angle) * (p.reverse ? -1.0 : 1.0); a -= floor(a / sector) * sector;
+          float a = (clockAngle(q) - p.angle) * (p.reverse ? -1.0 : 1.0); a -= floor(a / sector) * sector;
           float soft = max(p.softness * sector * 0.5, 0.6 / r), hand = mix(-soft, sector + soft, t);
           // Where a sector starts, the end of the one before is next to it: mix the two over one pixel.
           float b = a < sector * 0.5 ? sector : 0.0, seam = clamp(0.5 + min(a, sector - a) * r, 0.5, 1.0);
@@ -189,7 +189,7 @@ enum TransitionEffects {
         float2 u = float2(abs(q.x), -q.y) / r; float side = 0.6 / max(u.x - u.y, 1e-6), b = dot(float2(-0.25, -0.15), u);
         return r / (u.x > u.y && side * u.x <= 0.5 ? side : sqrt(b * b + 0.04) - b);
       }
-      float sector = TAU / float(n), a = abs(fract(atan2(q.x, -q.y) / sector + 0.5) - 0.5) * sector;
+      float sector = TAU / float(n), a = abs(fract(clockAngle(q) / sector + 0.5) - 0.5) * sector;
       if (shape == 5) return r * cos(sector * 0.5 - a) / cos(sector * 0.5);
       // The edge runs from a tip (at 1) to the notch beside it.
       float2 tip = float2(0.0, 1.0), e = float2(sin(sector * 0.5), cos(sector * 0.5)) * notch - tip, u = float2(sin(a), cos(a));
@@ -219,12 +219,12 @@ enum TransitionEffects {
 
     static let iris = EffectDef(
         "iris", "Iris", .transition, kind: .transition,
-        about: "A shape opens onto the next picture, or closes around the last one: circle, star, heart and more. Ends a story, points at a detail.",
+        about: "A circle, star, heart or other shape opens onto the next picture or closes around the last one, to end a story or point at a detail.",
         tags: ["circle", "star", "heart", "diamond", "shape", "spotlight", "cartoon"],
         params: [
-            .choice("shape", "Shape", "circle", [("circle", "Circle"), ("square", "Square"), ("diamond", "Diamond"), ("star", "Star"), ("heart", "Heart"), ("polygon", "Polygon")]),
+            .choice("shape", "Shape", "circle", [("circle", "Circle"), ("square", "Square"), ("diamond", "Diamond"), ("star", "Star"), ("heart", "Heart"), ("polygon", "Polygon")], "What the opening looks like"),
             .integer("sides", "Corners", 6, 3...12, "Of the star or polygon").when("shape", "star", "polygon"),
-            .choice("move", "Move", "open", [("open", "Opens on the new"), ("close", "Closes on the old")]),
+            .choice("move", "Move", "open", [("open", "Opens on the new"), ("close", "Closes on the old")], "The shape grows with the new picture in it, or shrinks around the old one"),
             ParamSpec.px("softness", "Softness", 6, 0...2000, "Width of the soft edge", slider: 0...500),
             .angle("turn", "Turn", 0, "How far the shape turns on its way", -720...720),
             line(), lineColor,
@@ -251,7 +251,7 @@ enum TransitionEffects {
         tags: ["open", "close", "elevator", "curtain", "wipe"],
         params: [
             .angle("angle", "Direction", 0, "0 opens sideways, 90 up and down"),
-            .choice("move", "Move", "open", [("open", "Open from the middle"), ("close", "Close from the sides")]),
+            .choice("move", "Move", "open", [("open", "Open from the middle"), ("close", "Close from the sides")], "From the middle to the sides, or from the sides to the middle"),
             softness, line(), lineColor,
         ],
         presets: [EffectPreset("Eyelids", ["angle": 90, "move": "close", "softness": 90]), EffectPreset("Slanted", ["angle": 30, "softness": 0]), EffectPreset("White Lines", ["softness": 0, "line": 10])],
@@ -269,9 +269,9 @@ enum TransitionEffects {
         about: "The frame splits into slats that turn over, or are wiped, to show the next picture.",
         tags: ["venetian", "slats", "strips", "louver", "shutter"],
         params: [
-            .px("size", "Slat width", 135, 8...2000, "", slider: 20...500),
+            .px("size", "Slat width", 135, 8...2000, "From one slat to the next", slider: 20...500),
             .angle("angle", "Direction", 90, "Across the slats: 90 makes horizontal slats, 0 upright ones"),
-            .choice("style", "Style", "turn", [("turn", "Turn over"), ("wipe", "Wipe")]),
+            .choice("style", "Style", "turn", [("turn", "Turn over"), ("wipe", "Wipe")], "The slats turn in space, or the new picture simply grows on each"),
             .percent("stagger", "One by one", 150, 0...400, "0 turns all slats together, more makes a wave"),
             .percent("shade", "Shading", 50, 0...100, "Light and shadow on turning slats").when("style", "turn"),
             ParamSpec.px("softness", "Softness", 6, 0...500, "Width of the soft edges", slider: 0...200).when("style", "wipe"),
@@ -311,10 +311,10 @@ enum TransitionEffects {
 
     static let checkerWipe = EffectDef(
         "checkerWipe", "Checker Wipe", .transition, kind: .transition,
-        about: "Every other square changes, then the rest: a checkerboard that fills up. Graphic and playful.",
+        about: "Every other square changes and then the rest, like a checkerboard that fills up, for a graphic and playful cut.",
         tags: ["checkerboard", "squares", "grid", "tiles", "game"],
         params: [
-            .px("size", "Square size", 180, 12...2000, "", slider: 30...540),
+            .px("size", "Square size", 180, 12...2000, "Length of a square's side", slider: 30...540),
             TransitionKit.direction(0, "Which way the squares fill: 0 right, 90 down"),
             .percent("turns", "Take turns", 100, 0...100, "0 fills all squares together, 100 one half after the other"),
             .percent("sweep", "Sweep", 60, 0...300, "How far the change runs across the picture instead of starting everywhere"),
@@ -335,11 +335,11 @@ enum TransitionEffects {
 
     static let slide = EffectDef(
         "slide", "Slide", .transition, kind: .transition,
-        about: "The new picture slides over the old one with a soft shadow, or the old one slides away. Calm and modern, good for lists and chapters.",
+        about: "The new picture slides over the old one with a soft shadow, or the old one slides away, calm and modern for lists and chapters.",
         tags: ["cover", "uncover", "over", "card", "swipe"],
         params: [
             TransitionKit.direction(180),
-            .choice("move", "Move", "cover", [("cover", "New slides in"), ("uncover", "Old slides away")]),
+            .choice("move", "Move", "cover", [("cover", "New slides in"), ("uncover", "Old slides away")], "The new picture comes in on top, or the old one leaves from the top"),
             .percent("follow", "Follow", 25, 0...100, "How far the picture underneath moves along"),
             .percent("dim", "Dim", 45, 0...100, "How dark the picture underneath gets"),
             .percent("shadow", "Shadow", 60, 0...100, "Shadow at the edge of the upper picture"),
@@ -372,7 +372,7 @@ enum TransitionEffects {
 
     static let push = EffectDef(
         "push", "Push", .transition, kind: .transition,
-        about: "The new picture pushes the old one out of the frame. Good for lists, steps and side-by-side stories.",
+        about: "The new picture pushes the old one out of the frame, good for lists, steps and side-by-side stories.",
         tags: ["move", "shove", "next", "carousel", "scroll"],
         params: [
             TransitionKit.direction(180),
@@ -437,11 +437,11 @@ enum TransitionEffects {
 
     static let zoomThrough = EffectDef(
         "zoomThrough", "Zoom Through", .transition, kind: .transition,
-        about: "Races into the picture and comes out of the next one in a single motion-blurred move. The modern travel and music video cut.",
+        about: "Races into the picture and comes out of the next one in a single motion-blurred move, the modern cut of travel and music videos.",
         tags: ["zoom in", "zoom out", "smooth zoom", "seamless", "punch", "travel"],
         params: [
             .number("zoom", "Zoom", 7, 1.2...60, .times, "How far it travels in all", slider: 1.5...20),
-            .choice("way", "Way", "in", [("in", "In"), ("out", "Out")]),
+            .choice("way", "Way", "in", [("in", "In"), ("out", "Out")], "Fly into the picture, or back out of it"),
             TransitionKit.motionBlur(180),
             .angle("twist", "Twist", 0, "Turns while it travels", -720...720),
             TransitionKit.center("The point it races towards"),
@@ -471,7 +471,7 @@ enum TransitionEffects {
 
     static let crossZoom = EffectDef(
         "crossZoom", "Cross Zoom", .transition, kind: .transition,
-        about: "The picture bursts into streaks towards you, melts into the next one, and that one gathers again. A hit of energy between shots.",
+        about: "The picture bursts into streaks towards you, melts into the next one, and that one gathers again, for a hit of energy between shots.",
         tags: ["zoom blur", "radial", "burst", "explosion", "energy"],
         params: [
             .percent("strength", "Strength", 60, 5...200, "Length of the streaks"),
@@ -506,7 +506,7 @@ enum TransitionEffects {
 
     static let whipPan = EffectDef(
         "whipPan", "Whip Pan", .transition, kind: .transition,
-        about: "The camera whips away so fast that everything smears, and lands on the next picture. Hides the cut and keeps the pace up.",
+        about: "The camera whips away so fast that everything smears and lands on the next picture, which hides the cut and keeps the pace up.",
         tags: ["swish", "pan", "fast", "smear", "camera", "action"],
         params: [
             .number("distance", "Distance", 2.5, 0.5...10, .times, "How many frame widths it covers", slider: 0.5...6),
@@ -540,7 +540,7 @@ enum TransitionEffects {
 
     static let spin = EffectDef(
         "spin", "Spin", .transition, kind: .transition,
-        about: "The picture whirls around with a rotating blur and the next one spins to a stop. For dance, sport and jokes.",
+        about: "The picture whirls around with a rotating blur and the next one spins to a stop, for dance, sport and jokes.",
         tags: ["rotate", "rotation", "whirl", "roll", "turn"],
         params: [
             .angle("turn", "Turn", 180, "How far it goes around; negative turns the other way", -1440...1440),

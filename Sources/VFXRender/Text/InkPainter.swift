@@ -2,18 +2,26 @@ import CoreGraphics
 import CoreText
 import Foundation
 import Metal
+import MetalPerformanceShaders
 import simd
 import VFXCore
 
 /// Something that moves on its own: a letter, a word, a whole title, a box. Coordinates are composition pixels, y down.
 struct InkSprite {
     struct Sign { let font: CTFont; let glyph: CGGlyph; let at: CGPoint }
-    /// Outlines to fill, one for each font: fonts wind their letters in different directions, so they can't share a path.
-    var paths: [CGPath] = []
+    struct Outline { let path: CGPath; let box: CGRect }
+    /// What to fill, in parts that can be drawn on their own. Letters of different fonts can't share one: they wind in different directions.
+    var parts: [Outline] = []
     /// Emoji, drawn as they are.
     var signs: [Sign] = []
     /// Everything it covers, without the outline around it.
     var bounds = CGRect.null
+
+    mutating func add(_ p: CGPath) {
+        guard !p.isEmpty else { return }
+        parts.append(Outline(path: p, box: p.boundingBox))
+        bounds = bounds.union(p.boundingBox)
+    }
 }
 
 /// How a sprite is drawn in one frame, as the shader reads it.
@@ -22,22 +30,23 @@ struct InkPlace {
     var rect = SIMD4<Float>.zero
     /// Its turn and scale, column by column.
     var turn = SIMD4<Float>(1, 0, 0, 1)
-    /// How far it moved, how much it shows (0…1), and its blur (sigma) in pixels.
+    /// How far it moved, how much it shows (0…1), and how far its blur spreads, in its own pixels.
     var move = SIMD4<Float>(0, 0, 1, 0)
-    /// Where the rectangle's corner is in the sheet, how many of the sheet's pixels make one of ours, and what it is: 0 letters, 1 a box.
-    var sheet = SIMD4<Float>.zero
-    /// Its part of the sheet.
-    var cell = SIMD4<Float>.zero
-    /// Its scale, and the smallest version of the sheet it may use.
+    /// A sprite is mixed from up to three pictures of it: a sharp one and two soft ones. For each, where the rectangle's
+    /// corner is, how many of its pixels make one of ours, and its share; then the part of the texture that belongs to it.
+    var sharp = SIMD4<Float>.zero, sharpCell = SIMD4<Float>.zero
+    var soft = SIMD4<Float>.zero, softCell = SIMD4<Float>.zero
+    var softer = SIMD4<Float>.zero, softerCell = SIMD4<Float>.zero
+    /// Its scale.
     var more = SIMD4<Float>(1, 0, 0, 0)
 
-    /// The pixels it can touch, with its blur.
-    var reach: (SIMD2<Float>, SIMD2<Float>) {
-        let grow = 3 * move.w / max(more.x, 1e-4)
-        let a = SIMD2(rect.x - grow, rect.y - grow), b = SIMD2(rect.z + grow, rect.w + grow)
-        let m = simd_float2x2(SIMD2(turn.x, turn.y), SIMD2(turn.z, turn.w)), t = SIMD2(move.x, move.y)
-        let p = [m * a + t, m * SIMD2(b.x, a.y) + t, m * SIMD2(a.x, b.y) + t, m * b + t]
-        return (p.dropFirst().reduce(p[0], simd_min), p.dropFirst().reduce(p[0], simd_max))
+    /// The pixels it can touch, with its blur: left, top, right, bottom.
+    var reach: SIMD4<Float> {
+        let center = SIMD2((rect.x + rect.z) / 2, (rect.y + rect.w) / 2), half = SIMD2((rect.z - rect.x) / 2 + move.w, (rect.w - rect.y) / 2 + move.w)
+        let x = SIMD2(turn.x, turn.y), y = SIMD2(turn.z, turn.w)
+        let at: SIMD2<Float> = x * center.x + y * center.y + SIMD2(move.x, move.y)
+        let far: SIMD2<Float> = simd_abs(x * half.x) + simd_abs(y * half.y)
+        return SIMD4(at.x - far.x, at.y - far.y, at.x + far.x, at.y + far.y)
     }
 }
 
@@ -69,76 +78,111 @@ struct InkColors {
 }
 
 /// Coverage drawn by the CPU (Core Graphics' edges are the best there are), ready for the GPU: many sprites side by side in one texture.
+/// Blurred and shrunk sprites come from soft versions, each half as detailed as the one two steps before. All of them have
+/// the same blur when measured in their own pixels, so one Gaussian over the whole texture makes them all.
 final class InkSheet: @unchecked Sendable {
-    private struct Cell { var rect = SIMD4<Int>.zero; var origin = SIMD2<Int>.zero; var size = SIMD2<Int>.zero }
-    private(set) var fill: MTLTexture?
-    private(set) var line: MTLTexture?
-    private(set) var signs: MTLTexture?
-    /// The sheet's pixels per pixel of the block.
-    private(set) var detail = 1.0
-    private var levels = 0
-    private var cells: [Cell] = [], signCells: [Cell] = []
+    /// A sprite's place in a texture: the pixels of the block it covers, where it begins, its size, and the texture's pixels per pixel of the block.
+    private struct Cell { var rect = SIMD4<Int>.zero; var origin = SIMD2<Int>.zero; var size = SIMD2<Int>.zero; var detail = 1.0; var pad = 1; var sprite = 0 }
+    enum Plane: Int, CaseIterable { case fill, line, signs }
+    private(set) var sharp: [MTLTexture?] = [nil, nil, nil], soft: [MTLTexture?] = [nil, nil, nil]
+    /// For letters and for emoji: the sharp cells, then those of each soft version, sprite by sprite.
+    private var cells: [[Cell]] = [[], []], softCells: [[Cell]] = [[], []]
+    private let count: Int
+    private var levels = [0, 0]
     private(set) var bytes = 0
+
+    /// A soft version's blur in its own pixels, and the part of it that drawing and reading pixels adds anyway.
+    private static let blur = 1.5, reading = 1.0 / 12 + 1.0 / 3
+
+    /// How a sprite moves in one frame. Without anything it rests.
+    struct Motion {
+        var turn = SIMD4<Float>(1, 0, 0, 1)
+        var scale = 1.0
+        var by = Vec2.zero
+        /// How much of it shows, 0…1.
+        var show = 1.0
+        /// Sigma, in pixels of the frame.
+        var blur = 0.0
+    }
+
+    /// The blur (sigma, in its own pixels) a sprite needs at this scale: what was asked for, and what keeps small sprites from flickering.
+    static func softness(_ blur: Double, scale: Double, detail: Double) -> Double {
+        let asked = blur / scale, small = 0.25 * max(0, 1 / (scale * scale) - 25 / (detail * detail))
+        return (asked * asked + small).squareRoot()
+    }
 
     /// - Parameters:
     ///   - density: pixels per composition pixel.
     ///   - outline: how far the outline reaches out, in composition pixels; 0 for none.
     ///   - detail: how many times finer than the block's pixels, for sprites that move or grow.
-    ///   - levels: how many smaller versions are needed, for shrinking and blurring.
-    init(_ sprites: [InkSprite], density: Vec2, outline: Double = 0, detail wanted: Double = 1, levels: Int = 0, painter: InkPainter) throws {
-        self.levels = levels
-        let round = 1 << levels
-        func measure(_ s: InkSprite, _ k: Double, grow: Double) -> Cell {
+    ///   - softness: the strongest blur (sigma) that will be asked for, in pixels of the block.
+    init(_ sprites: [InkSprite], density: Vec2, outline: Double = 0, detail: Double = 1, softness: Double = 0, painter: InkPainter) throws {
+        count = sprites.count
+        func measure(_ i: Int, _ k: Double, pad: Int, grow: Double) -> Cell {
+            let s = sprites[i]
             guard !s.bounds.isNull, s.bounds.width.isFinite, s.bounds.height.isFinite else { return Cell() }
             let b = s.bounds.insetBy(dx: -grow, dy: -grow)
             // A clear pixel all around keeps edges soft when they turn.
             let x0 = Int((b.minX * density.x).rounded(.down)) - 1, y0 = Int((b.minY * density.y).rounded(.down)) - 1
             let x1 = Int((b.maxX * density.x).rounded(.up)) + 1, y1 = Int((b.maxY * density.y).rounded(.up)) + 1
-            func side(_ n: Int) -> Int { (Int((Double(n) * k).rounded(.up)) + 2 * round + round - 1) / round * round }
-            return Cell(rect: SIMD4(x0, y0, x1, y1), size: SIMD2(side(x1 - x0), side(y1 - y0)))
+            func side(_ n: Int) -> Int { Int((Double(n) * k - 1e-6).rounded(.up)) + 2 * pad }
+            return Cell(rect: SIMD4(x0, y0, x1, y1), size: SIMD2(side(x1 - x0), side(y1 - y0)), detail: k, pad: pad, sprite: i)
         }
-        var k = wanted, size = SIMD2(0, 0), signSize = SIMD2(0, 0)
-        while true {
-            cells = sprites.map { $0.paths.isEmpty ? Cell() : measure($0, k, grow: outline) }
-            signCells = sprites.map { $0.signs.isEmpty ? Cell() : measure($0, k, grow: 0) }
-            size = InkSheet.pack(&cells)
-            signSize = InkSheet.pack(&signCells)
-            let area = size.x * size.y * (outline > 0 ? 2 : 1) + signSize.x * signSize.y * 4
-            if max(size.x, size.y, signSize.x, signSize.y) <= 16384, k <= 1 || area <= 96 << 20 { break }
-            guard k > 0.01 else { throw CommandError("The text is too large to draw. Use a smaller size or less text in one clip.") }
-            k /= 2
-        }
-        detail = k
-
-        var jobs: [Job] = []
-        func plane(_ size: SIMD2<Int>, _ format: MTLPixelFormat, _ kind: Job.Kind) throws -> Plane? {
-            guard size.x > 0, size.y > 0 else { return nil }
-            let pixel = format == .r8Unorm ? 1 : 4, step = painter.device.minimumLinearTextureAlignment(for: format)
-            let row = (size.x * pixel + step - 1) / step * step
-            guard let b = painter.device.makeBuffer(length: row * size.y, options: .storageModeShared) else { throw CommandError("There is not enough memory to draw this text. Use a smaller size.") }
-            bytes += row * size.y
-            let list = kind == .signs ? signCells : cells
-            for (i, c) in list.enumerated() where c.size.x > 0 {
-                // Large pictures are drawn in strips, all at once.
-                let strips = max(1, min(8, c.size.x * c.size.y / 200_000))
-                for s in 0..<strips { jobs.append(Job(kind: kind, sprite: i, rows: c.size.y * s / strips..<c.size.y * (s + 1) / strips, memory: b.contents(), row: row, pixel: pixel)) }
+        var jobs: [Job] = [], area = 0, buffers: [(texture: Int, soft: Bool, plane: Memory)] = []
+        for signs in [false, true] {
+            let used = sprites.map { signs ? !$0.signs.isEmpty : !$0.parts.isEmpty }, which = signs ? 1 : 0, grow = signs ? 0 : outline
+            guard used.contains(true) else { cells[which] = sprites.map { _ in Cell() }; continue }
+            // Emoji are pictures with little detail of their own.
+            var k = signs ? min(detail, 2) : detail
+            while true {
+                cells[which] = sprites.indices.map { used[$0] ? measure($0, k, pad: 1, grow: grow) : Cell() }
+                let s = InkSheet.pack(&cells[which])
+                if max(s.x, s.y) <= 16384, k <= 1 || s.x * s.y <= 64 << 20 { break }
+                guard k > 0.01 else { throw CommandError("The text is too large to draw. Use a smaller size or less text in one clip.") }
+                k /= 2
             }
-            return Plane(buffer: b, row: row, size: size, format: format)
+            var size = InkSheet.pack(&cells[which])
+            try plane(size, cells[which], signs, soft: false)
+            guard softness > 0 else { continue }
+            let first = InkSheet.blur / (k / 2)
+            levels[which] = Int((2 * log2(max(1, softness / first))).rounded(.up)).clamped(0, 24) + 1
+            var list: [Cell] = []
+            for l in 0..<levels[which] { list += sprites.indices.map { used[$0] ? measure($0, k / 2 / pow(2, Double(l) / 2), pad: 7, grow: grow) : Cell() } }
+            size = InkSheet.pack(&list)
+            guard max(size.x, size.y) <= 16384 else { throw CommandError("The text is too large to blur. Use a smaller size or less text in one clip.") }
+            softCells[which] = list
+            try plane(size, list, signs, soft: true)
         }
-        let planes = try [plane(size, .r8Unorm, .fill), outline > 0 ? plane(size, .r8Unorm, .line) : nil, plane(signSize, .bgra8Unorm, .signs)]
-        let all = jobs, area = size.x * size.y + signSize.x * signSize.y
-        func run(_ i: Int) { draw(all[i], sprites[all[i].sprite], density, outline) }
+
+        func plane(_ size: SIMD2<Int>, _ list: [Cell], _ signs: Bool, soft: Bool) throws {
+            for p in signs ? [Plane.signs] : (outline > 0 ? [.fill, .line] : [.fill]) {
+                let format: MTLPixelFormat = signs ? .bgra8Unorm : .r8Unorm, pixel = signs ? 4 : 1, step = painter.device.minimumLinearTextureAlignment(for: format)
+                let row = (size.x * pixel + step - 1) / step * step
+                guard let b = painter.device.makeBuffer(length: row * size.y, options: .storageModeShared) else { throw CommandError("There is not enough memory to draw this text. Use a smaller size.") }
+                bytes += row * size.y
+                area += size.x * size.y
+                buffers.append((p.rawValue, soft, Memory(buffer: b, row: row, size: size, format: format)))
+                for c in list where c.size.x > 0 {
+                    // Large pictures are drawn in tiles, all at once.
+                    let w = c.size.x, h = c.size.y, n = min(8, 1 + w * h / 60_000)
+                    let across = Int((Double(n * w) / Double(h)).squareRoot().rounded()).clamped(1, n), down = n / across
+                    for i in 0..<across * down {
+                        let x = i % across, y = i / across
+                        jobs.append(Job(plane: p, cell: c, columns: w * x / across..<w * (x + 1) / across, rows: h * y / down..<h * (y + 1) / down, memory: b.contents(), row: row, pixel: pixel))
+                    }
+                }
+            }
+        }
+        let all = jobs
+        func run(_ i: Int) { InkSheet.draw(all[i], sprites[all[i].cell.sprite], density, outline) }
         if area < 100_000 { all.indices.forEach(run) } else { DispatchQueue.concurrentPerform(iterations: all.count, execute: run) }
-        let made = try painter.textures(planes, levels: levels)
-        fill = made[0]; line = made[1]; signs = made[2]
-        if levels > 0 { bytes = bytes * 4 / 3 }
+        for b in buffers where !b.soft { sharp[b.texture] = try painter.texture(b.plane) }
+        let made = try painter.blurred(buffers.filter(\.soft).map(\.plane), sigma: (InkSheet.blur * InkSheet.blur - InkSheet.reading).squareRoot())
+        for (b, t) in zip(buffers.filter(\.soft), made) { soft[b.texture] = t }
     }
 
-    struct Plane { let buffer: MTLBuffer; let row: Int; let size: SIMD2<Int>; let format: MTLPixelFormat }
-    private struct Job: @unchecked Sendable {
-        enum Kind { case fill, line, signs }
-        let kind: Kind, sprite: Int, rows: Range<Int>, memory: UnsafeMutableRawPointer, row: Int, pixel: Int
-    }
+    struct Memory { let buffer: MTLBuffer; let row: Int; let size: SIMD2<Int>; let format: MTLPixelFormat }
+    private struct Job: @unchecked Sendable { let plane: Plane, cell: Cell, columns: Range<Int>, rows: Range<Int>, memory: UnsafeMutableRawPointer, row: Int, pixel: Int }
 
     /// Puts the cells in rows, tallest first.
     private static func pack(_ cells: inout [Cell]) -> SIMD2<Int> {
@@ -157,17 +201,16 @@ final class InkSheet: @unchecked Sendable {
         return SIMD2(used, y + tall)
     }
 
-    private func draw(_ j: Job, _ s: InkSprite, _ density: Vec2, _ outline: Double) {
-        let c = j.kind == .signs ? signCells[j.sprite] : cells[j.sprite], room = Double(1 << levels)
-        let at = j.memory + (c.origin.y + j.rows.lowerBound) * j.row + c.origin.x * j.pixel
-        let gray = j.kind != .signs
-        guard let g = CGContext(data: at, width: c.size.x, height: j.rows.count, bitsPerComponent: 8, bytesPerRow: j.row, space: gray ? CGColorSpaceCreateDeviceGray() : RenderEngine.colorSpace,
+    private static func draw(_ j: Job, _ s: InkSprite, _ density: Vec2, _ outline: Double) {
+        let c = j.cell, gray = j.plane != .signs
+        let at = j.memory + (c.origin.y + j.rows.lowerBound) * j.row + (c.origin.x + j.columns.lowerBound) * j.pixel
+        guard let g = CGContext(data: at, width: j.columns.count, height: j.rows.count, bitsPerComponent: 8, bytesPerRow: j.row, space: gray ? CGColorSpaceCreateDeviceGray() : RenderEngine.colorSpace,
                                 bitmapInfo: gray ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
-        g.translateBy(x: 0, y: CGFloat(j.rows.count + j.rows.lowerBound))
+        g.translateBy(x: CGFloat(-j.columns.lowerBound), y: CGFloat(j.rows.count + j.rows.lowerBound))
         g.scaleBy(x: 1, y: -1)
-        g.translateBy(x: room - Double(c.rect.x) * detail, y: room - Double(c.rect.y) * detail)
-        g.scaleBy(x: density.x * detail, y: density.y * detail)
-        if j.kind == .signs {
+        g.translateBy(x: Double(c.pad) - Double(c.rect.x) * c.detail, y: Double(c.pad) - Double(c.rect.y) * c.detail)
+        g.scaleBy(x: density.x * c.detail, y: density.y * c.detail)
+        if j.plane == .signs {
             g.interpolationQuality = .high
             g.setShouldSubpixelPositionFonts(true)
             g.setShouldSubpixelQuantizeFonts(false)
@@ -183,22 +226,34 @@ final class InkSheet: @unchecked Sendable {
         g.setLineWidth(outline * 2)
         g.setLineJoin(.round)
         g.setLineCap(.round)
-        for p in s.paths {
-            g.addPath(p)
-            if j.kind == .line { g.drawPath(using: .fillStroke) } else { g.fillPath() }
+        let here = g.boundingBoxOfClipPath
+        for p in s.parts where p.box.insetBy(dx: -outline, dy: -outline).intersects(here) {
+            g.addPath(p.path)
+            if j.plane == .line { g.drawPath(using: .fillStroke) } else { g.fillPath() }
         }
     }
 
-    /// A sprite at rest; nil when it has nothing to draw. `sign` is for its emoji.
-    func placed(_ i: Int, sign: Bool = false) -> InkPlace? {
-        let c = sign ? signCells[i] : cells[i], room = Float(1 << levels)
-        guard c.size.x > 0 else { return nil }
+    /// A sprite as it moves, or its emoji; nil when there is nothing to draw.
+    func place(_ i: Int, signs: Bool = false, _ m: Motion = Motion()) -> InkPlace? {
+        let which = signs ? 1 : 0, c = cells[which][i]
+        guard c.size.x > 0, m.show > 0.0005, m.scale > 0.0005 else { return nil }
+        func texture(_ c: Cell, _ share: Double, inset: Float) -> (SIMD4<Float>, SIMD4<Float>) {
+            let o = SIMD2<Float>(c.origin), s = SIMD2<Float>(c.size)
+            return (SIMD4(o.x + Float(c.pad), o.y + Float(c.pad), Float(c.detail), Float(share)), SIMD4(o.x + inset, o.y + inset, o.x + s.x - inset, o.y + s.y - inset))
+        }
         var p = InkPlace()
         p.rect = SIMD4<Float>(c.rect)
-        let o = SIMD2<Float>(c.origin), s = SIMD2<Float>(c.size)
-        p.sheet = SIMD4(o.x + room, o.y + room, Float(detail), 0)
-        p.cell = SIMD4(o.x, o.y, o.x + s.x, o.y + s.y)
-        p.more.y = Float(levels)
+        p.turn = m.turn
+        p.more.x = Float(m.scale)
+        let sigma = InkSheet.softness(m.blur, scale: m.scale, detail: c.detail), first = InkSheet.blur / (c.detail / 2), levels = levels[which]
+        p.move = SIMD4(Float(m.by.x), Float(m.by.y), Float(m.show), Float(sigma * 3))
+        guard sigma > 0.001, levels > 0 else { (p.sharp, p.sharpCell) = texture(c, 1, inset: 0.5); return p }
+        // Between two versions the squares of the blurs are what mixes evenly.
+        let step = 2 * log2(sigma / first), l = Int(step.rounded(.down)).clamped(-1, levels - 1)
+        let low = l < 0 ? 0 : first * first * pow(2, Double(l)), high = first * first * pow(2, Double(l + 1))
+        let part = l == levels - 1 ? 0 : ((sigma * sigma - low) / (high - low)).clamped(0, 1)
+        if l < 0 { (p.sharp, p.sharpCell) = texture(c, 1 - part, inset: 0.5) } else { (p.soft, p.softCell) = texture(softCells[which][l * count + i], 1 - part, inset: 0.5) }
+        if part > 0 { (p.softer, p.softerCell) = texture(softCells[which][(l + 1) * count + i], part, inset: 0.5) }
         return p
     }
 }
@@ -210,17 +265,18 @@ final class InkPainter: @unchecked Sendable {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let letters: [MTLRenderPipelineState], signs: [MTLRenderPipelineState]
-    private let under: MTLRenderPipelineState, shape: MTLRenderPipelineState
+    private let boxes: MTLRenderPipelineState, under: MTLRenderPipelineState, shape: MTLRenderPipelineState
+    private static let full = CommandError("There is not enough graphics memory to draw this text. Use a smaller size.")
 
     private init(_ d: MTLDevice) throws {
         device = d
-        guard let q = d.makeCommandQueue() else { throw CommandError("The graphics processor has no room for drawing text. Quit other programs that use it.") }
+        guard let q = d.makeCommandQueue() else { throw InkPainter.full }
         queue = q
         let library = try d.makeLibrary(source: InkPainter.source, options: GPU.options)
         /// `layered` pipelines also note what fills, outlines and boxes cover, for `fs_under`.
-        func pipeline(_ vertex: String, _ fragment: String, layered: Bool? = nil, over: MTLBlendFactor?) throws -> MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String, layered: Bool = false, over: MTLBlendFactor?, joined: Bool = false) throws -> MTLRenderPipelineState {
             let p = MTLRenderPipelineDescriptor(), set = MTLFunctionConstantValues()
-            var on = layered ?? false
+            var on = layered
             set.setConstantValue(&on, type: .bool, index: 0)
             p.label = fragment
             p.vertexFunction = library.makeFunction(name: vertex)
@@ -234,55 +290,86 @@ final class InkPainter: @unchecked Sendable {
                 a.sourceAlphaBlendFactor = .one
                 a.destinationRGBBlendFactor = i == 1 ? .oneMinusSourceColor : over
                 a.destinationAlphaBlendFactor = over
+                // Where two of them lie over each other there is no more than the stronger one.
+                if joined, i == 1 { a.rgbBlendOperation = .max }
             }
             return try d.makeRenderPipelineState(descriptor: p)
         }
-        letters = try [false, true].map { try pipeline("vs_placed", "fs_letters", layered: $0, over: .oneMinusSourceAlpha) }
-        signs = try [false, true].map { try pipeline("vs_placed", "fs_signs", layered: $0, over: .oneMinusSourceAlpha) }
+        letters = try [false, true].map { try pipeline("vs_place", "fs_letters", layered: $0, over: .oneMinusSourceAlpha) }
+        signs = try [false, true].map { try pipeline("vs_place", "fs_signs", layered: $0, over: .oneMinusSourceAlpha) }
+        boxes = try pipeline("vs_place", "fs_box", layered: true, over: .oneMinusSourceAlpha, joined: true)
         under = try pipeline("vs_whole", "fs_under", over: .one)
         shape = try pipeline("vs_whole", "fs_shape", over: nil)
     }
 
-    /// Hands drawn memory to the GPU. With smaller versions it is copied; this returns when they are done, so any queue can use them.
-    func textures(_ planes: [InkSheet.Plane?], levels: Int) throws -> [MTLTexture?] {
-        let none = CommandError("There is not enough graphics memory to draw this text. Use a smaller size.")
-        let commands = levels > 0 ? queue.makeCommandBuffer() : nil, blit = commands?.makeBlitCommandEncoder()
-        let out = try planes.map { plane -> MTLTexture? in
-            guard let p = plane else { return nil }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: p.format, width: p.size.x, height: p.size.y, mipmapped: false)
-            d.usage = .shaderRead
-            guard levels > 0 else {
-                d.storageMode = .shared
-                guard let t = p.buffer.makeTexture(descriptor: d, offset: 0, bytesPerRow: p.row) else { throw none }
-                return t
-            }
+    /// A texture that reads what the CPU drew right where it is, without a copy.
+    func texture(_ m: InkSheet.Memory) throws -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: m.format, width: m.size.x, height: m.size.y, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let t = m.buffer.makeTexture(descriptor: d, offset: 0, bytesPerRow: m.row) else { throw InkPainter.full }
+        return t
+    }
+
+    /// Coverage over a whole picture, one texture for each of these; nil where there is nothing to draw. Contexts have
+    /// (0, 0) at the top left, y down, and draw white. Every one of them is one strip of the picture, and strips are drawn at the same time.
+    func masks(_ w: Int, _ h: Int, _ draw: [((CGContext) -> Void)?]) throws -> [MTLTexture?] {
+        let step = device.minimumLinearTextureAlignment(for: .r8Unorm), row = (w + step - 1) / step * step
+        let memory = try draw.map { d -> InkSheet.Memory? in
+            guard d != nil else { return nil }
+            guard let b = device.makeBuffer(length: row * h, options: .storageModeShared) else { throw InkPainter.full }
+            return InkSheet.Memory(buffer: b, row: row, size: SIMD2(w, h), format: .r8Unorm)
+        }
+        let strips = max(1, min(8, min(h / 16, w * h / 100_000)))
+        func run(_ i: Int) {
+            guard let d = draw[i % draw.count], let m = memory[i % draw.count] else { return }
+            let top = h * (i / draw.count) / strips, bottom = h * (i / draw.count + 1) / strips
+            guard let g = CGContext(data: m.buffer.contents() + top * row, width: w, height: bottom - top, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            g.translateBy(x: 0, y: CGFloat(bottom))
+            g.scaleBy(x: 1, y: -1)
+            g.setFillColor(gray: 1, alpha: 1)
+            g.setStrokeColor(gray: 1, alpha: 1)
+            d(g)
+        }
+        let jobs = strips * draw.count
+        if strips == 1 { (0..<jobs).forEach(run) } else { DispatchQueue.concurrentPerform(iterations: jobs, execute: run) }
+        return try memory.map { try $0.map(texture) }
+    }
+
+    /// Blurred copies. They are finished when this returns, so any queue can use them.
+    func blurred(_ list: [InkSheet.Memory], sigma: Double) throws -> [MTLTexture] {
+        guard !list.isEmpty else { return [] }
+        guard let c = queue.makeCommandBuffer() else { throw InkPainter.full }
+        let g = MPSImageGaussianBlur(device: device, sigma: Float(sigma))
+        g.edgeMode = .zero
+        let out = try list.map { m -> MTLTexture in
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: m.format == .r8Unorm ? .r16Float : .rgba16Float, width: m.size.x, height: m.size.y, mipmapped: false)
+            d.usage = [.shaderRead, .shaderWrite]
             d.storageMode = .private
-            d.mipmapLevelCount = min(levels + 1, Int(log2(Double(max(p.size.x, p.size.y)))) + 1)
-            guard let t = device.makeTexture(descriptor: d), let b = blit else { throw none }
-            b.copy(from: p.buffer, sourceOffset: 0, sourceBytesPerRow: p.row, sourceBytesPerImage: p.row * p.size.y, sourceSize: MTLSize(width: p.size.x, height: p.size.y, depth: 1),
-                   to: t, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
-            if d.mipmapLevelCount > 1 { b.generateMipmaps(for: t) }
+            guard let t = device.makeTexture(descriptor: d) else { throw InkPainter.full }
+            g.encode(commandBuffer: c, sourceTexture: try texture(m), destinationTexture: t)
             return t
         }
-        blit?.endEncoding()
-        commands?.commit()
-        commands?.waitUntilCompleted()
+        c.commit()
+        c.waitUntilCompleted()
         return out
     }
 
     /// Sprites that are drawn from one sheet.
-    struct Group { let sheet: InkSheet; var letters: [InkPlace] = []; var signs: [InkPlace] = [] }
+    struct Group { let sheet: InkSheet; var letters: [InkPlace] = []; var signs: [InkPlace] = []; var boxes: [InkPlace] = [] }
 
     /// Draws sprites: fills over outlines over boxes, whatever order they come in.
-    /// - Parameter most: sprites farther out than this many pixels are cut off.
-    func paint(_ groups: [Group], _ look: InkColors, width: Int, height: Int, density: Double, layered: Bool, most: Double = .infinity, _ ctx: FrameContext) -> Picture {
+    /// - Parameters:
+    ///   - layered: there are outlines or boxes.
+    ///   - most: sprites farther out than this many pixels are cut off.
+    func paint(_ groups: [Group], _ colors: InkColors, width: Int, height: Int, density: Double, layered: Bool, most: Double = .infinity, _ ctx: FrameContext) -> Picture {
         var out: Float = 2
-        for g in groups { for p in g.letters + g.signs { let r = p.reach; out = max(out, -r.0.x, -r.0.y, r.1.x - Float(width), r.1.y - Float(height)) } }
+        for g in groups { for p in g.letters + g.signs + g.boxes { let r = p.reach; out = max(out, -r.x, -r.y, r.z - Float(width), r.w - Float(height)) } }
         let margin = InkPainter.margin(min(Double(out), most), width, height)
         let w = width + 2 * margin, h = height + 2 * margin
         let picture = Picture(tex: ctx.pool.take(w, h), width: width, height: height, margin: margin, scale: density)
-        var k = look
-        k.frame = SIMD4(Float(w), Float(h), Float(margin), look.frame.w)
+        var k = colors
+        k.frame = SIMD4(Float(w), Float(h), Float(margin), colors.frame.w)
 
         let cover = layered ? ctx.pool.take(w, h) : nil
         let pass = MTLRenderPassDescriptor()
@@ -298,14 +385,18 @@ final class InkPainter: @unchecked Sendable {
         e.setVertexBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)
         e.setFragmentBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)
         // Emoji come last, so letters never cover them.
-        let draws = groups.map { ($0.letters, letters, $0.sheet.fill, $0.sheet.line) } + groups.map { ($0.signs, signs, $0.sheet.signs, nil) }
-        for (sprites, states, texture, line) in draws {
-            guard !sprites.isEmpty, let texture, let b = device.makeBuffer(bytes: sprites, length: MemoryLayout<InkPlace>.stride * sprites.count, options: .storageModeShared) else { continue }
-            e.setRenderPipelineState(states[layered ? 1 : 0])
+        let kind = layered ? 1 : 0
+        let draws = groups.map { ($0.boxes, boxes, InkSheet.Plane.fill, $0.sheet) } + groups.map { ($0.letters, letters[kind], .fill, $0.sheet) } + groups.map { ($0.signs, signs[kind], .signs, $0.sheet) }
+        for (sprites, state, plane, sheet) in draws {
+            guard !sprites.isEmpty, let sharp = sheet.sharp[plane.rawValue], let b = device.makeBuffer(bytes: sprites, length: MemoryLayout<InkPlace>.stride * sprites.count, options: .storageModeShared) else { continue }
+            let soft = sheet.soft[plane.rawValue] ?? sharp, line = plane == .fill ? 1 : plane.rawValue
+            e.setRenderPipelineState(state)
             e.setVertexBuffer(b, offset: 0, index: 0)
             e.setFragmentBuffer(b, offset: 0, index: 0)
-            e.setFragmentTexture(texture, index: 0)
-            e.setFragmentTexture(line ?? texture, index: 1)
+            e.setFragmentTexture(sharp, index: 0)
+            e.setFragmentTexture(soft, index: 1)
+            e.setFragmentTexture(sheet.sharp[line] ?? sharp, index: 2)
+            e.setFragmentTexture(sheet.soft[line] ?? soft, index: 3)
             e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: sprites.count)
         }
         e.endEncoding()
@@ -320,8 +411,8 @@ final class InkPainter: @unchecked Sendable {
     }
 
     /// Colors a shape: `fill` and `line` lie over the whole picture with its margin.
-    func paint(fill: MTLTexture?, line: MTLTexture?, _ look: InkColors, into picture: Picture, _ ctx: FrameContext) {
-        var k = look
+    func paint(fill: MTLTexture?, line: MTLTexture?, _ colors: InkColors, into picture: Picture, _ ctx: FrameContext) {
+        var k = colors
         k.frame = SIMD4(fill == nil ? 0 : 1, line == nil ? 0 : 1, Float(picture.margin), 0)
         ctx.draw(shape, into: picture.tex.mtl, label: "shape") { e in
             e.setFragmentBytes(&k, length: MemoryLayout<InkColors>.stride, index: 1)
@@ -340,87 +431,84 @@ final class InkPainter: @unchecked Sendable {
 
     // MARK: Shaders
 
-    /// Where the samples of a blur lie: a sunflower pattern as dense as a Gaussian, for sigma 1.
-    private static let taps: String = {
-        let n = 32
-        var p = (0..<n).map { i -> SIMD2<Double> in
-            let inside: Double = (Double(i) + 0.5) / Double(n)
-            let r: Double = (-2 * log(1 - inside)).squareRoot(), a: Double = Double(i) * 2.399963
-            return SIMD2(r * cos(a), r * sin(a))
-        }
-        let middle = p.reduce(SIMD2(0, 0), +) / Double(n)
-        p = p.map { $0 - middle }
-        // The smaller versions they read from are soft already; that part is taken off.
-        let k = (0.94 * 2 * Double(n) / p.reduce(0) { $0 + simd_length_squared($1) }).squareRoot()
-        return p.map { "float2(\($0.x * k), \($0.y * k))" }.joined(separator: ", ")
-    }()
-
     private static let source = """
     #include <metal_stdlib>
     using namespace metal;
 
     constant bool layered [[function_constant(0)]];
-    constant float2 taps[32] = { \(taps) };
 
-    struct InkPlace { float4 rect, turn, move, sheet, cell, more; };
-    struct InkColors { float4 frame, a, b, ramp, line, box; };
+    struct Place { float4 rect, turn, move, sharp, sharpCell, soft, softCell, softer, softerCell, more; };
+    struct Colors { float4 frame, a, b, ramp, line, box; };
     struct Whole { float4 at [[position]]; };
-    struct Moved { float4 at [[position]]; float2 p; float4 how [[flat]]; uint i [[flat]]; };
+    struct Moved { float4 at [[position]]; float2 p; uint i [[flat]]; };
     struct Paint { float4 color [[color(0)]]; float4 cover [[color(1), function_constant(layered)]]; };
 
     vertex Whole vs_whole(uint v [[vertex_id]]) {
       return { float4(float2((v << 1) & 2, v & 2) * 2.0 - 1.0, 0.0, 1.0) };
     }
 
-    vertex Moved vs_placed(uint v [[vertex_id]], uint i [[instance_id]], constant InkPlace* list [[buffer(0)]], constant InkColors& k [[buffer(1)]]) {
-      constant InkPlace& s = list[i];
-      float scale = max(s.more.x, 1e-4), grow = 3.0 * s.move.w / scale;
-      float2 p = mix(s.rect.xy - grow, s.rect.zw + grow, float2(v & 1, v >> 1));
+    vertex Moved vs_place(uint v [[vertex_id]], uint i [[instance_id]], constant Place* list [[buffer(0)]], constant Colors& k [[buffer(1)]]) {
+      constant Place& s = list[i];
+      float2 p = mix(s.rect.xy - s.move.w, s.rect.zw + s.move.w, float2(v & 1, v >> 1));
       float2 q = float2x2(s.turn.xy, s.turn.zw) * p + s.move.xy + k.frame.z;
-      // One of our pixels is `foot` pixels of the sheet wide. It is averaged from four soft samples, which is exact at rest.
-      float foot = s.sheet.z / scale, blur = s.move.w * foot;
-      float level = clamp(log2(max(foot * 0.25, blur * 0.5)), 0.0, s.more.y);
       Moved o;
       o.at = float4(q.x / k.frame.x * 2.0 - 1.0, 1.0 - q.y / k.frame.y * 2.0, 0.0, 1.0);
       o.p = p;
-      o.how = float4(foot >= 2.0 ? foot * 0.25 : max(0.0, foot - 1.0) * 0.5, blur, level, exp2(ceil(level)) * 0.5);
       o.i = i;
       return o;
     }
 
-    /// A sprite's coverage or color under one pixel, blurred.
-    static float4 spread(texture2d<float> t, Moved in, constant InkPlace& s) {
-      constexpr sampler soft(filter::linear, mip_filter::linear, address::clamp_to_edge);
-      float2 one = 1.0 / float2(t.get_width(), t.get_height());
-      float2 c = (in.p - s.rect.xy) * s.sheet.z + s.sheet.xy, lo = s.cell.xy + in.how.w, hi = s.cell.zw - in.how.w;
+    constexpr sampler linear_(filter::linear, address::clamp_to_edge);
+
+    /// The sharp picture under one pixel: the mean of four soft samples, which is exact at rest and stays equally sharp in between.
+    static float4 sharply(texture2d<float> t, float2 p, float4 at, float4 cell, float scale) {
+      float2 one = 1.0 / float2(t.get_width(), t.get_height()), u = p * at.z + at.xy;
+      float foot = at.z / scale, d = foot >= 2.0 ? foot * 0.25 : max(0.0, foot - 1.0) * 0.5;
       float4 sum = 0.0;
-      int n = in.how.y > 0.01 ? 32 : 4;
-      for (int i = 0; i < n; i++) {
-        float2 u = c + (float2(i & 1, (i >> 1) & 1) * 2.0 - 1.0) * in.how.x + taps[i] * in.how.y;
-        sum += t.sample(soft, clamp(u, lo, hi) * one, level(in.how.z));
-      }
-      return sum / float(n);
+      for (int i = 0; i < 4; i++) sum += t.sample(linear_, clamp(u + (float2(i & 1, i >> 1) * 2.0 - 1.0) * d, cell.xy, cell.zw) * one, level(0));
+      return sum * 0.25;
     }
 
-    static float4 ink(constant InkColors& k, float2 p) { return mix(k.a, k.b, saturate(dot(p, k.ramp.xy) + k.ramp.z)); }
+    /// A soft picture between its pixels, without corners in the slopes (a cubic B-spline from four samples).
+    static float4 softly(texture2d<float> t, float2 p, float4 at, float4 cell) {
+      float2 one = 1.0 / float2(t.get_width(), t.get_height()), u = p * at.z + at.xy - 0.5, i = floor(u), f = u - i, g = 1.0 - f;
+      float2 a = g * g * g / 6.0, b = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, d = f * f * f / 6.0, c = 1.0 - a - b - d;
+      float2 lo = clamp(i - 0.5 + b / (a + b), cell.xy, cell.zw) * one, hi = clamp(i + 1.5 + d / (c + d), cell.xy, cell.zw) * one;
+      float2 m = c + d;
+      return mix(mix(t.sample(linear_, lo, level(0)), t.sample(linear_, float2(hi.x, lo.y), level(0)), m.x),
+                 mix(t.sample(linear_, float2(lo.x, hi.y), level(0)), t.sample(linear_, hi, level(0)), m.x), m.y);
+    }
 
-    fragment Paint fs_letters(Moved in [[stage_in]], constant InkPlace* list [[buffer(0)]], constant InkColors& k [[buffer(1)]], texture2d<float> fill [[texture(0)]], texture2d<float> line [[texture(1)]]) {
-      constant InkPlace& s = list[in.i];
-      float f = spread(fill, in, s).r * s.move.z;
+    static float4 spread(texture2d<float> sharp, texture2d<float> soft, float2 at, constant Place& s) {
+      float2 p = at - s.rect.xy;
+      float4 c = 0.0;
+      if (s.sharp.w > 0.0) c += s.sharp.w * sharply(sharp, p, s.sharp, s.sharpCell, s.more.x);
+      if (s.soft.w > 0.0) c += s.soft.w * softly(soft, p, s.soft, s.softCell);
+      if (s.softer.w > 0.0) c += s.softer.w * softly(soft, p, s.softer, s.softerCell);
+      return c * s.move.z;
+    }
+
+    static float4 ink(constant Colors& k, float2 p) { return mix(k.a, k.b, saturate(dot(p, k.ramp.xy) + k.ramp.z)); }
+
+    fragment Paint fs_letters(Moved in [[stage_in]], constant Place* list [[buffer(0)]], constant Colors& k [[buffer(1)]],
+                              texture2d<float> sharp [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> lineSharp [[texture(2)]], texture2d<float> lineSoft [[texture(3)]]) {
+      constant Place& s = list[in.i];
+      float f = spread(sharp, soft, in.p, s).r;
       Paint o;
-      if (s.sheet.w > 0.5) {
-        o.color = 0.0;
-        if (layered) o.cover = float4(0.0, 0.0, f, 0.0);
-        return o;
-      }
       o.color = ink(k, in.p) * f;
-      if (layered) o.cover = float4(f, k.frame.w > 0.5 ? spread(line, in, s).r * s.move.z : f, 0.0, o.color.a);
+      if (layered) o.cover = float4(f, k.frame.w > 0.5 ? spread(lineSharp, lineSoft, in.p, s).r : f, 0.0, o.color.a);
       return o;
     }
 
-    fragment Paint fs_signs(Moved in [[stage_in]], constant InkPlace* list [[buffer(0)]], constant InkColors& k [[buffer(1)]], texture2d<float> signs [[texture(0)]]) {
-      constant InkPlace& s = list[in.i];
-      float4 c = spread(signs, in, s) * s.move.z;
+    fragment Paint fs_box(Moved in [[stage_in]], constant Place* list [[buffer(0)]], texture2d<float> sharp [[texture(0)]], texture2d<float> soft [[texture(1)]]) {
+      Paint o;
+      o.color = 0.0;
+      if (layered) o.cover = float4(0.0, 0.0, spread(sharp, soft, in.p, list[in.i]).r, 0.0);
+      return o;
+    }
+
+    fragment Paint fs_signs(Moved in [[stage_in]], constant Place* list [[buffer(0)]], constant Colors& k [[buffer(1)]], texture2d<float> sharp [[texture(0)]], texture2d<float> soft [[texture(1)]]) {
+      float4 c = spread(sharp, soft, in.p, list[in.i]);
       Paint o;
       o.color = c * k.ramp.w;
       if (layered) o.cover = float4(c.a, c.a, 0.0, o.color.a);
@@ -428,17 +516,21 @@ final class InkPainter: @unchecked Sendable {
     }
 
     /// What lies below the letters: outlines where no letter is, and boxes. Added to the picture, so it leaves out what is hidden.
-    fragment float4 fs_under(Whole in [[stage_in]], constant InkColors& k [[buffer(1)]], texture2d<float> cover [[texture(0)]]) {
+    fragment float4 fs_under(Whole in [[stage_in]], constant Colors& k [[buffer(1)]], texture2d<float> cover [[texture(0)]]) {
       float4 c = cover.read(uint2(in.at.xy));
       float4 line = k.line * max(0.0, c.y - c.x);
       return line + k.box * c.z * max(0.0, 1.0 - c.a - line.a);
     }
 
-    fragment float4 fs_shape(Whole in [[stage_in]], constant InkColors& k [[buffer(1)]], texture2d<float> fill [[texture(0)]], texture2d<float> line [[texture(1)]]) {
+    fragment float4 fs_shape(Whole in [[stage_in]], constant Colors& k [[buffer(1)]], texture2d<float> fill [[texture(0)]], texture2d<float> line [[texture(1)]]) {
       uint2 at = uint2(in.at.xy);
       float4 c = k.frame.x > 0.5 ? ink(k, in.at.xy - k.frame.z) * fill.read(at).r : float4(0.0);
       float4 l = k.frame.y > 0.5 ? k.line * line.read(at).r : float4(0.0);
       return l + c * (1.0 - l.a);
     }
     """
+}
+
+private extension Int {
+    func clamped(_ lo: Int, _ hi: Int) -> Int { Swift.min(Swift.max(self, lo), hi) }
 }
