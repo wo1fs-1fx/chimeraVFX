@@ -52,6 +52,8 @@ final class TrimHold: Hold {
         scene.frozen = true
     }
 
+    override var isStill: Bool { model.comp.clip(id).map { abs(atStart ? $0.duration - clip.duration : $0.end - clip.end) < base.frame * 0.5 } ?? true }
+
     /// Pictures stay where they are on the timeline while the start moves over them.
     override func filmStart(_ i: ID) -> Double? { atStart && (i == id || others.contains(i)) && clip.kind == .video ? clip.start : nil }
 

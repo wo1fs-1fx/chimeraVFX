@@ -20,7 +20,7 @@ final class TimelinePane: NSView {
     private var watchers: [Watcher] = []
     private let mover = Ticker()
 
-    private static let stripHeight: CGFloat = 30, navigatorHeight: CGFloat = 17
+    private static let stripHeight: CGFloat = 30, navigatorHeight: CGFloat = 18
     private var state: TimelineState { model.timeline }
 
     init(_ model: AppModel) {

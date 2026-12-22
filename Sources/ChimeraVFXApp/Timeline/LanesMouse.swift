@@ -56,6 +56,7 @@ extension LanesView {
             return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
+            if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift])) }
             if p.option, p.shift { return StretchHold(pane, p, id, atStart: start) }
             if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp), !isLocked(n) { return RollHold(pane, p, start ? n : k, start ? k : n) }
             return TrimHold(pane, p, id, atStart: start)

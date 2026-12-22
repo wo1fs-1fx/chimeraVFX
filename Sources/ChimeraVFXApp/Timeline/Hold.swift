@@ -57,8 +57,10 @@ class Hold {
     /// Past the threshold. `move` follows at once.
     func begin() { base = model.comp }
     func move(_ p: Pointer) {}
-    /// Let go after a drag. When everything is where it was, there is nothing to undo.
-    func end(_ p: Pointer) { if model.comp == base { model.cancelGesture() } else { model.endGesture() } }
+    /// Everything is where it was: there is nothing to undo.
+    var isStill: Bool { model.comp == base }
+    /// Let go after a drag.
+    func end(_ p: Pointer) { if isStill { model.cancelGesture() } else { model.endGesture() } }
     /// Let go without one.
     func click(_ p: Pointer) {}
     /// Escape. The project is already as it was before.
