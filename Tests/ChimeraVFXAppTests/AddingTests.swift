@@ -629,4 +629,18 @@ struct AddingTests {
         #expect(try m.store.load(m.project!.id).media.map(\.path) == ["asset:Trip.png"])
         #expect(m.toast?.text == "“Trip” has bars at the sides.")
     }
+
+    /// An outline around a picture that fills the frame can't be seen: the inspector says so, and only then.
+    @Test func noRoomForAnOutline() throws {
+        func told(_ kind: ClipKind, _ effects: [Effect] = [Effect(id: "e1", type: "outline")], _ props: [String: Prop] = [:]) throws -> Bool {
+            let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4, kind) { $0.effects = effects; $0.props = props }] }
+            return Desk(m).lines(try #require(m.comp.clip("a"))).contains(.effectNote("e1"))
+        }
+        #expect(try told(.solid))
+        #expect(try told(.solid, [Effect(id: "e1", type: "dropShadow")]))
+        #expect(try !told(.solid, [Effect(id: "e1", type: "outline", params: ["place": Prop(.text("inside"))])]))
+        #expect(try !told(.solid, [Effect(id: "e0", type: "greenScreen"), Effect(id: "e1", type: "outline")]))
+        #expect(try !told(.solid, [Effect(id: "e1", type: "outline")], props(50)) && !told(.text) && !told(.solid, [Effect(id: "e1", type: "vhs")]))
+        func props(_ scale: Double) -> [String: Prop] { ["scale": Prop(.point(Vec2(scale, scale)))] }
+    }
 }

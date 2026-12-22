@@ -356,6 +356,8 @@ final class AppModel {
         fileprivate(set) var name: String, who: String?, before: Project
         let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?, trail: [ID]
         fileprivate(set) var playhead: Double
+        /// Where the change took it.
+        fileprivate(set) var led: Double?
     }
     private(set) var done: [Step] = []
     private(set) var undone: [Step] = []
@@ -530,12 +532,23 @@ final class AppModel {
         let here = compID
         trail = s.trail
         var back = step(s.name, s.who, now)
-        back.playhead = s.playhead
+        back.playhead = s.led ?? s.playhead
+        back.led = s.led.map { _ in s.playhead }
         self[keyPath: to].append(back)
         take(s.before)
-        if compID != here { timeline.fit(0, max(5, comp.duration)); player.seek(s.playhead) }
+        if compID != here { timeline.fit(0, max(5, comp.duration)); player.seek(s.playhead) } else if let t = s.led, abs(player.time - t) < comp.frame / 2 { player.seek(s.playhead) }
         reselect(s)
         say(s.who.map { "\(word) \(s.name) by \($0)" } ?? "\(word) \(s.name)")
+    }
+
+    /// A change that takes the playhead along: undone, it brings it back, unless somebody has moved it since.
+    func leading<R>(to place: () -> Double?, _ change: () -> R) -> R {
+        let before = steps, r = change()
+        if let t = place() {
+            if steps != before, !done.isEmpty { done[done.count - 1].led = t }
+            player.seek(t)
+        }
+        return r
     }
 
     /// What was selected at a step is selected again.

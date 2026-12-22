@@ -108,7 +108,8 @@ enum LightEdge {
           float3 l = (toLinear(p.color.rgb) * key + toLinear(p.color2.rgb) * back) * rim * solid * (0.45 + 0.9 * luma(plain(fx.src()))) * p.amount * 2.0;
           return float4(l / (1.0 + 0.15 * l), 1.0);
         }
-        float4 effect(FX fx, P p) { return addLight(lightOn(fx.src(), fx.pass(4, fx.uv).rgb), fx.pass(5, fx.uv).rgb * p.glow * 1.5 * room(fx)); }
+        // The glow lies around the shape and hardly on it: on all of it, black clothes and dark hair would turn gray.
+        float4 effect(FX fx, P p) { return addLight(lightOn(fx.src(), fx.pass(4, fx.uv).rgb), fx.pass(5, fx.uv).rgb * p.glow * 1.5 * room(fx) * (1.0 - 0.85 * fx.pass(1, fx.uv).x)); }
         """)
 
     static let innerGlow = EffectDef(

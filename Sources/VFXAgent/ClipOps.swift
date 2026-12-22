@@ -25,7 +25,7 @@ extension Op {
             .duration, .end,
             Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
-            Arg("fit", .choice(["fit", "fill", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame"),
+            Arg("fit", .choice(["fit", "fill", "blur", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame, cut off; blur: all of it, over a soft copy of itself"),
             .motion, .effect, .comp,
         ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: { given, rest in
             Adding.placed(&given, &rest)
@@ -296,8 +296,15 @@ public enum Adding {
     // MARK: Media
 
     static func media(_ call: Call) throws -> CommandResult {
-        let before = try call.project(), items = try Media.sources(call["media"] ?? .null, call, try call.finder(before)), more = call.takeRest()
+        let before = try call.project(), more = call.takeRest(), row = try call.finder(before)
+        var items = try Media.sources(call["media"] ?? .null, call, row)
         if items.isEmpty { throw CommandError("There is nothing to add.") }
+        // All of them are those that aren't there yet: nobody means to see everything twice.
+        if ["all", "everything"].contains(Easing.key(call["media"]?.text ?? "")), case let used = Set(row.comp.clips.compactMap(\.media)), case let rest = items.filter({ !used.contains($0.id) }), rest.count < items.count {
+            guard !rest.isEmpty else { return CommandResult("Nothing to add: all files of the project are on the timeline already\(Timeline.lane(0, of: row.comp).count > 1 ? ", and what is on the main lane plays one after the other" : ""). To have one of them a second time, name it. \(Show.call("export_video", ["project": .string(before.id)])) writes the video.") }
+            call.warn("\(Read.list(items.filter { used.contains($0.id) }.map(\.label))) \(items.count - rest.count == 1 ? "is" : "are") on the timeline already, so only the rest was added.")
+            items = rest
+        }
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             var f = try call.finder(p)
             let comp = f.comp.id
@@ -309,7 +316,10 @@ public enum Adding {
                 if let v = try call.percent("volume", fractions: 4) {
                     if k.kind.hasAudio { k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn)) } else { call.warn("\(m.label) is a picture: “volume” does nothing there.") }
                 }
-                if let s = try call.choice("fit", FitMode.allCases.map(\.rawValue), also: ["cover": "fill", "crop": "fill", "contain": "fit"]) { k.fit = FitMode(rawValue: s) ?? .fit }
+                if let s = try call.choice("fit", FitMode.allCases.map(\.rawValue) + ["blur"], also: ["cover": "fill", "crop": "fill", "contain": "fit", "blurred": "blur", "background": "blur"]) {
+                    k.fit = FitMode(rawValue: s) ?? .fit
+                    if s == "blur", m.kind != .audio { k.blurBars(true, p.newID("e")) }
+                }
                 var placed: Clip
                 if let l = last, let was = p.comp(comp)?.clip(l) {
                     // The next ones follow the first, wherever that went.
@@ -319,11 +329,12 @@ public enum Adding {
                 } else { placed = try Spot.place(k, m.kind == .audio ? .sound : .main, call, f, in: &p) }
                 last = placed.id
                 ids.append(placed.id)
-                if !call.has("fit"), hasBars(placed, m, f.comp), let like = filled(f.comp) {
+                if !call.has("fit"), hasBars(placed, m, f.comp), let like = filled(f.comp, p) {
                     // As it was done with the others.
-                    placed.fit = .fill
-                    Edits.change(placed.id, comp, in: &p) { $0.fit = .fill }
-                    call.warn("\(ids.count == 1 ? "It fills" : "They fill") the frame like \(like) (“fit”: “fill”).")
+                    let one = ids.count == 1, e = p.newID("e")
+                    if like.fit == .fill { placed.fit = .fill } else { placed.blurBars(true, e) }
+                    Edits.change(placed.id, comp, in: &p) { $0.fit = placed.fit; $0.effects = placed.effects }
+                    call.warn(like.fit == .fill ? "\(one ? "It fills" : "They fill") the frame like \(like.id) (“fit”: “fill”)." : "\(one ? "It has a blurred copy behind it" : "They have a blurred copy behind them") like \(like.id) (“fit”: “blur”).")
                 }
                 bars(placed, m, before.comp(comp) ?? f.comp, p, call)
                 // What is laid on top hides what is below; people mean that less often than it happens.
@@ -372,7 +383,10 @@ public enum Adding {
             let video = ["video", "picture", "timeline"].contains(Easing.key(call["duration"]?.text ?? ""))
             let want = video ? max(c.frame, Edits.pictureEnd(c) - (try f.moment("at") ?? 0)) : try length(call, f, usual: k.duration, start: try f.moment("at") ?? 0)
             let room = (m.duration - k.sourceIn) / k.speed
-            if want > room + c.frame * 0.6 { call.warn("\(m.label) has only \(Show.seconds(room)) from there\(k.speed == 1 ? "" : " at \(k.speed.short)× speed"), so the clip is that long and not \(Show.seconds(want)).") }
+            if want > room + c.frame * 0.6 {
+                let slow = room * k.speed / want, more = slow < 0.4 ? "Add it once more, or something else, to fill the rest." : m.kind == .audio ? "" : "Slower it would fill all of it: set with “speed”: \(((slow * 100).rounded(.down) / 100).short)."
+                call.warn("\(m.label) has only \(Show.seconds(room)) from there\(k.speed == 1 ? "" : " at \(k.speed.short)× speed"), so the clip is that long and not \(Show.seconds(want)). \(more)".trimmingCharacters(in: .whitespaces))
+            }
             k.duration = min(want, room)
         }
         // Whole frames, but never past the end of the file.
@@ -388,13 +402,16 @@ public enum Adding {
     }
 
     private static func hasBars(_ k: Clip, _ m: MediaItem, _ c: Comp) -> Bool {
-        m.width > 0 && k.fit == .fit && k.lane == 0 && abs(Double(m.width) / Double(m.height) / (c.size.x / c.size.y) - 1) > 0.03
+        m.width > 0 && k.fit == .fit && !k.blursBars && k.lane == 0 && abs(Double(m.width) / Double(m.height) / (c.size.x / c.size.y) - 1) > 0.03
     }
 
-    /// A clip on the main lane that was made to fill the frame, when at least half of those with another shape were.
-    private static func filled(_ c: Comp) -> ID? {
+    /// A clip on the main lane that was made to fill the frame, when at least half of them were: cut off, or with a soft copy behind it.
+    private static func filled(_ c: Comp, _ p: Project) -> Clip? {
         let all = Timeline.lane(0, of: c).filter { [.video, .image].contains($0.kind) }, full = all.filter { $0.fit == .fill }
-        return full.count * 2 >= all.count ? full.last?.id : nil
+        if let k = full.last, full.count * 2 >= all.count { return k }
+        // (Those that have no bars don't need one.)
+        let odd = all.filter { $0.blursBars || Structure.hasBars($0, p, c) }, soft = odd.filter(\.blursBars)
+        return soft.count * 2 >= odd.count ? soft.last : nil
     }
 
     /// What there is to say about a clip that leaves bars in the frame.
@@ -402,7 +419,7 @@ public enum Adding {
         guard hasBars(k, m, c) else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
         // (Said once. Who adds clip after clip needs to do something about it at the end.)
-        if Timeline.lane(0, of: c).contains(where: { o in o.id != k.id && [.video, .image].contains(o.kind) && Structure.hasBars(o, p, c) }) { return "\(k.label) has bars \(a > b ? "above and below" : "at the sides") like the others. For all at once, when the clips are there: fit_media {} puts blurred copies behind them, fit_media {\"style\": \"crop\"} fills the frame." }
+        if Timeline.lane(0, of: c).contains(where: { o in o.id != k.id && [.video, .image].contains(o.kind) && Structure.showsBars(o, p, c) }) { return "\(k.label) has bars \(a > b ? "above and below" : "at the sides") like the others. For all at once, when the clips are there: fit_media {} puts blurred copies behind them, fit_media {\"style\": \"crop\"} fills the frame." }
         return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). To fill the frame: \(Show.call("set", ["clip": .string(k.id), "set": ["fit": "fill"]])). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id)]))."
     }
 

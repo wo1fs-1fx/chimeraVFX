@@ -143,21 +143,26 @@ public final class CommandEngine: @unchecked Sendable {
 
     func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress, detours: Int = 3) -> CommandResult {
         var call: Call?
+        /// Of a command on its own; those of a batch wait for its end.
+        func tidy(_ ok: Bool) { if draft == nil { call?.copies.settle(host, all: ok) } }
         do {
             let c = try Call(op, args, engine: self, who: who, draft: draft, progress: progress)
             call = c
             c.listen()
             var r = try op.run(c)
+            tidy(r.ok)
             c.settle()
             if draft == nil, let id = c.found { for m in host.remarks(id).prefix(5) { c.warn("In the project file: \(m).") } }
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             return r
         } catch let d as Detour where detours > 0 {
+            tidy(false)
             var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
             r.warnings.insert(d.note, at: 0)
             return r
         } catch {
+            tidy(false)
             return CommandResult(ok: false, Show.error(error), project: call?.found, warnings: Read.joined(call?.warnings ?? []))
         }
     }
@@ -233,13 +238,20 @@ public final class CommandEngine: @unchecked Sendable {
         // (A step that turned out to be several.)
         if let draft = call.draft { return try steps(list, call, draft, all: true) }
         // Someone may change the project while a long batch works on its copy; then it is worked out again from the new version.
-        for n in 0..<16 {
+        var n = 0, tries: [Copies] = []
+        let start = ProcessInfo.processInfo.systemUptime
+        // (What the last try needs was often made by the first, so nothing goes before the end.)
+        defer { for c in tries { c.settle(host, all: false) } }
+        while n < 16 || ProcessInfo.processInfo.systemUptime - start < 10 {
             // Two that keep getting in each other's way are kept apart by waits of uneven length.
             if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
+            n += 1
             let draft = Draft()
+            tries.append(draft.copies)
             var r = try steps(list, call, draft, all: all)
             if !r.ok { return r }
             do { try draft.commit(host, who: call.who, name: name) } catch is Draft.Stale { continue }
+            draft.copies.settle(host, all: !draft.isPart)
             r.warnings += draft.after.compactMap { $0() }
             return r
         }
@@ -274,7 +286,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
-        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting
+        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.loneLeft(project)
         let done = list.count - failed
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:")
