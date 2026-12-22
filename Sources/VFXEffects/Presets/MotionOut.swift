@@ -11,12 +11,12 @@ enum MotionOut {
         Move("riseOut", "Rise Out", .leave, 0.6, "Goes up a little while it fades away.", tags: ["fade up", "slide up", "elegant"])
             .keys { s in [.move([(0, 0, 0, .release), (1, 0, -90 * s.u, .end)]), .vanish(from: 0.35)] },
         Move("dropOut", "Drop Out", .leave, 0.65, "Lifts a touch, then sinks away.", tags: ["fall", "down", "sink"])
-            .keys { s in [.move([(0, 0, 0, .swing), (0.3, 0, -9 * s.u, .release), (1, 0, 130 * s.u, .end)]), .vanish(from: 0.5)] },
+            .keys { s in [.move([(0, 0, 0, .swing), (0.3, 0, s.fills ? 0 : -9 * s.u, .release), (1, 0, 130 * s.u, .end)]), .vanish(from: 0.5)] },
         Move("fall", "Fall", .leave, 1.0, "Tips over and falls out of the frame.", tags: ["gravity", "drop", "collapse", "playful"])
             .keys { s in
-                let far = s.away(0, 1)
-                return [.move([(0, 0, 0, .swing), (0.2, 0, -14 * s.u, .fall), (1, far.x, far.y, .end)], fixed: true), .turn([(0, 0, .swing), (0.24, -3, .fall), (1, 24, .end)])]
-            }.set { $0.blur = true },
+                let far = s.away(0, 1), k = s.spring
+                return [.move([(0, 0, 0, .swing), (0.2, 0, -14 * k * s.u, .fall), (1, far.x, far.y, .end)], fixed: true), .turn([(0, 0, .swing), (0.24, -3 * k, .fall), (1, 24, .end)])]
+            }.set { $0.blur = true; $0.hide = [(0, .swing), (0.22, .swing), (1, .end)] },
     ]
 
     private static let slides: [Move] = [
@@ -24,9 +24,9 @@ enum MotionOut {
         slide("slideToTop", "Slide to Top", 0, -1, "upward"), slide("slideToBottom", "Slide to Bottom", 0, 1, "downward"),
         Move("whipOut", "Whip Out", .leave, 0.5, "Draws back, then shoots off to the right with motion blur.", tags: ["fast", "swish", "energetic", "smear"])
             .keys { s in
-                let far = s.away(1, 0)
-                return [.move([(0, 0, 0, .swing), (0.38, -30 * s.u, 0, .depart), (1, far.x, far.y, .end)], fixed: true), .skew([(0, 0, .swing), (0.38, -6, .swing), (0.8, 14, .end)])]
-            }.set { $0.blur = true },
+                let far = s.away(1, 0), k = s.spring
+                return [.move([(0, 0, 0, .swing), (0.38, -30 * k * s.u, 0, .depart), (1, far.x, far.y, .end)], fixed: true), .skew([(0, 0, .swing), (0.38, -6 * k, .swing), (0.8, 14, .end)])]
+            }.set { $0.blur = true; $0.hide = [(0, .swing), (0.38, .swing), (1, .end)] },
     ]
 
     private static func slide(_ id: String, _ name: String, _ x: Double, _ y: Double, _ word: String) -> Move {
@@ -41,7 +41,8 @@ enum MotionOut {
         Move("popOut", "Pop Out", .leave, 0.45, "Swells, then snaps down to nothing.", tags: ["bouncy", "scale", "sticker", "social"])
             .keys { _ in [.scale([(0, 1, .swing), (0.38, 1.1, .depart), (1, 0, .end)]), .vanish(from: 0.85)] },
         Move("stretchOut", "Stretch Out", .leave, 0.5, "Squashes onto its lower edge, then shoots away tall and thin.", tags: ["squash", "cartoon", "rubber"])
-            .keys { s in s.planted([(0, 1, 1, .swing), (0.42, 1.12, 0.86, .depart), (1, 0.5, 1.8, .end)]) + [.vanish(from: 0.72)] },
+            .keys { s in let k = s.spring; return s.planted([(0, 1, 1, .swing), (0.42, 1 + 0.12 * k, 1 - 0.14 * k, .depart), (1, 0.5, 1.8, .end)]) + [.vanish(from: 0.72)] }
+            .set { $0.grows = true },
     ]
 
     private static let space: [Move] = [
@@ -54,11 +55,11 @@ enum MotionOut {
         Move("zoomAway", "Zoom Away", .leave, 0.8, "Flies off into the distance.", tags: ["depth", "3d", "scale down", "recede"])
             .keys { s in [.depth([(0, 0, .depart), (1, -2.6 * Pose.camera(s.comp), .end)]), .vanish(from: 0.5)] },
         Move("spinOut", "Spin Out", .leave, 0.7, "Winds up, then turns away into a small spot.", tags: ["rotate", "whirl", "twist"])
-            .keys { _ in [.turn([(0, 0, .swing), (0.34, -8, .depart), (1, 200, .end)]), .scale([(0, 1, .swing), (0.34, 1.04, .depart), (1, 0.2, .end)]), .vanish(from: 0.72)] }.set { $0.blur = true },
+            .keys { s in [.turn([(0, 0, .swing), (0.34, -8 * s.spring, .depart), (1, 200, .end)]), .scale([(0, 1, .swing), (0.34, 1.04, .depart), (1, 0.2, .end)]), .vanish(from: 0.72)] }.set { $0.blur = true; $0.grows = true },
         Move("swingOut", "Swing Out", .leave, 0.75, "Swings shut like a door, in 3D.", tags: ["3d", "door", "hinge", "rotate"])
-            .keys { s in [.swing([(0, 0, .swing), (0.32, 9, .fall), (1, -98, .end)]), .vanish(from: 0.88)] + s.hinged(-1, 0, arriving: false) },
+            .keys { s in [.swing([(0, 0, .swing), (0.32, s.fills ? 0 : 9, .fall), (1, -98, .end)]), .vanish(from: 0.88)] + s.hinged(-1, 0, arriving: false) },
         Move("flipOut", "Flip Out", .leave, 0.6, "Flips over in 3D around its middle and is gone.", tags: ["3d", "card", "rotate"])
-            .keys { _ in [.tilt([(0, 0, .swing), (0.32, 10, .fall), (1, -98, .end)]), .vanish(from: 0.88)] },
+            .keys { s in [.tilt([(0, 0, .swing), (0.32, 10 * s.spring, .fall), (1, -98, .end)]), .vanish(from: 0.88)] }.set { $0.hide = [(0, .swing), (0.32, .swing), (1, .end)] },
         Move("foldUp", "Fold Up", .leave, 0.7, "Folds up to its upper edge, in 3D, like a sheet of paper.", tags: ["3d", "paper", "close", "hinge"])
             .keys { s in [.tilt([(0, 0, .swing), (0.3, 8, .fall), (1, -96, .end)]), .vanish(from: 0.9)] + s.hinged(0, -1, arriving: false) },
     ]
