@@ -117,7 +117,7 @@ final class BoxHandles: StageHandles {
             if !s.rigs.isEmpty, s.rigs.contains(where: { !$0.fixed }) { model.say("This clip is locked.") }
             return nil
         }
-        let g = making ?? view.gesture("move"), snap = StageSnap(s, moving: Set(s.rigs.map(\.id)))
+        let g = making ?? view.gesture("move"), snap = StageSnap(s, moving: Set(s.rigs.map(\.id)), stops: list.count == 1 ? list[0].stops(around: s.local(list[0].clip)) : [])
         let starts = list.compactMap { r in r.picture.seen(r.anchor).map { (rig: r, at: $0) } }
         let around = StageBox(list.compactMap(\.corners).flatMap { $0 }), one = starts.count == 1 ? starts[0] : nil
         return StageDrag(move: { [weak self] to, flags in
