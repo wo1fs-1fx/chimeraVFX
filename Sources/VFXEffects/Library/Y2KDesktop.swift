@@ -9,6 +9,37 @@ extension Y2KEffects {
 
     """
 
+    /// What windows of the time are made of: boxes, gray edges, signs on buttons, and text out of a sheet.
+    static let windowParts = """
+    // Everything below is measured in pixels of an old screen; u is how many real ones each takes. Boxes are left, top, right, bottom.
+    static float box(float2 q, float4 r, float u) { float2 a = clamp((q - r.xy) * u + 0.5, 0.0, 1.0) * clamp((r.zw - q) * u + 0.5, 0.0, 1.0); return a.x * a.y; }
+    static float soft(float2 q, float4 r, float radius) { return sdBox(q - (r.xy + r.zw) * 0.5, (r.zw - r.xy) * 0.5, radius); }
+    // A gray face with a two pixel edge that looks raised, or pressed in.
+    static float3 relief(float3 c, float3 face, float2 q, float4 r, float u, bool down) {
+      float l = min(q.x - r.x, q.y - r.y), h = min(r.z - q.x, r.w - q.y), d = min(l, h); bool lit = l < h;
+      float3 outer = lit ? (down ? 0.50 : 1.0) : (down ? 1.0 : 0.05), inner = lit ? (down ? 0.05 : 0.88) : (down ? 0.88 : 0.50);
+      float3 k = mix(face, inner, clamp((2.0 - d) * u + 0.5, 0.0, 1.0)); k = mix(k, outer, clamp((1.0 - d) * u + 0.5, 0.0, 1.0)); return mix(c, k, box(q, r, u));
+    }
+    // Signs on buttons: 0 to 2 minimize, maximize, close; 3 to 7 play, pause, stop, back, forward; 8 a speaker.
+    static float tri(float2 d, float s) { return max(-d.x - 0.5 * s, 0.86 * abs(d.y) + 0.5 * d.x - 0.45 * s); }
+    static float mark(int kind, float2 d) {
+      switch (kind) {
+        case 0: return sdBox(d - float2(-1.0, 3.0), float2(3.0, 1.0), 0.0);
+        case 1: return max(sdBox(d, float2(4.5, 4.0), 0.0), -sdBox(d - float2(0.0, 0.5), float2(3.5, 2.5), 0.0));
+        case 2: return min(sdSegment(d, float2(-2.8), float2(2.8)), sdSegment(d, float2(-2.8, 2.8), float2(2.8, -2.8))) - 0.95;
+        case 3: return tri(d, 6.0);
+        case 4: return sdBox(float2(abs(d.x) - 2.4, d.y), float2(1.2, 4.0), 0.0);
+        case 5: return sdBox(d, float2(3.5), 0.0);
+        case 6: d.x = -d.x;
+        case 7: return min(tri(d + float2(1.2, 0.0), 4.8), sdBox(d - float2(3.6, 0.0), float2(0.9, 3.6), 0.0));
+      }
+      float cone = max(max(abs(d.y) - 1.8 - max(d.x + 3.0, 0.0) * 0.9, -d.x - 5.0), d.x + 0.4), r = length(d - float2(-1.5, 0.0)); return min(cone, max(min(abs(r - 3.6), abs(r - 6.0)) - 0.55, abs(d.y) - (d.x + 1.5) * 0.9));
+    }
+    // Text out of the sheet: `from` is the point of it (in real pixels) that belongs at `to`; only what is inside the box shows.
+    static float words(FX fx, float2 q, float2 to, float2 from, float4 inside, float u) { return fx.aux(0, ((q - to) * u + from) / fx.size).a * box(q, inside, u); }
+
+    """
+
     static let desktopWindow = EffectDef(
         "desktopWindow", "Desktop Window", .y2k,
         about: "Puts the picture into a program window from around the year 2000: title bar, buttons and, if you like, a menu and a player whose slider follows the clip, on a desktop with little icons.",
@@ -46,7 +77,7 @@ extension Y2KEffects {
             ]
         }],
         animated: true,
-        shader: arrow + charms + """
+        shader: arrow + charms + windowParts + """
         // Desktop icons, sixteen pixels wide, two bits a pixel: 0 clear, 1 outline, 2 color, 3 light. A computer, a photo, a song, a heart, a bin.
         constant uint icons[80] = {
           0x00000000, 0x05555550, 0x07FFFFD0, 0x07AAAAD0, 0x07BEAAD0, 0x07BAAAD0, 0x07AAAAD0, 0x07AAAAD0, 0x07FFFFD0, 0x05555550, 0x0007D000, 0x15555554, 0x7FFFFFE9, 0x6AAAA5A9, 0x55555555, 0x00000000,
@@ -56,38 +87,11 @@ extension Y2KEffects {
           0x00000000, 0x00055000, 0x05555550, 0x1FFFFFA4, 0x05555550, 0x079A6990, 0x079A6990, 0x079A6990, 0x079A6990, 0x079A6990, 0x079A6990, 0x079A6990, 0x079A6990, 0x069A6990, 0x01555540, 0x00000000 };
         constant float3 iconColors[5] = { float3(0.45, 0.80, 0.92), float3(0.42, 0.68, 1.0), float3(0.72, 0.52, 1.0), float3(1.0, 0.36, 0.60), float3(0.70, 0.76, 0.82) };
 
-        // Everything below is measured in pixels of an old screen; u is how many real ones each takes. Boxes are left, top, right, bottom.
-        static float box(float2 q, float4 r, float u) { float2 a = clamp((q - r.xy) * u + 0.5, 0.0, 1.0) * clamp((r.zw - q) * u + 0.5, 0.0, 1.0); return a.x * a.y; }
-        static float soft(float2 q, float4 r, float radius) { return sdBox(q - (r.xy + r.zw) * 0.5, (r.zw - r.xy) * 0.5, radius); }
-        // A gray face with a two pixel edge that looks raised, or pressed in.
-        static float3 relief(float3 c, float3 face, float2 q, float4 r, float u, bool down) {
-          float l = min(q.x - r.x, q.y - r.y), h = min(r.z - q.x, r.w - q.y), d = min(l, h); bool lit = l < h;
-          float3 outer = lit ? (down ? 0.50 : 1.0) : (down ? 1.0 : 0.05), inner = lit ? (down ? 0.05 : 0.88) : (down ? 0.88 : 0.50);
-          float3 k = mix(face, inner, clamp((2.0 - d) * u + 0.5, 0.0, 1.0)); k = mix(k, outer, clamp((1.0 - d) * u + 0.5, 0.0, 1.0)); return mix(c, k, box(q, r, u));
-        }
         // Shiny plastic: light comes through at the bottom and lies on the upper half.
         static float3 gel(float3 under, float2 q, float4 r, float d, float u, float3 c) {
           float v = clamp((q.y - r.y) / (r.w - r.y), 0.0, 1.0); float3 k = mix(c * 0.78, clamp(c * 1.12 + 0.16, 0.0, 1.0), v * v); k = mix(k, float3(1.0), smoothstep(-1.0, -2.2, d) * smoothstep(0.52, 0.46, v) * (0.82 - 0.9 * v));
           under = mix(under, c * 0.42, edge(d * u)); return mix(under, k, edge((d + 1.0) * u));
         }
-        // Signs on buttons: 0 to 2 minimize, maximize, close; 3 to 7 play, pause, stop, back, forward; 8 a speaker.
-        static float tri(float2 d, float s) { return max(-d.x - 0.5 * s, 0.86 * abs(d.y) + 0.5 * d.x - 0.45 * s); }
-        static float mark(int kind, float2 d) {
-          switch (kind) {
-            case 0: return sdBox(d - float2(-1.0, 3.0), float2(3.0, 1.0), 0.0);
-            case 1: return max(sdBox(d, float2(4.5, 4.0), 0.0), -sdBox(d - float2(0.0, 0.5), float2(3.5, 2.5), 0.0));
-            case 2: return min(sdSegment(d, float2(-2.8), float2(2.8)), sdSegment(d, float2(-2.8, 2.8), float2(2.8, -2.8))) - 0.95;
-            case 3: return tri(d, 6.0);
-            case 4: return sdBox(float2(abs(d.x) - 2.4, d.y), float2(1.2, 4.0), 0.0);
-            case 5: return sdBox(d, float2(3.5), 0.0);
-            case 6: d.x = -d.x;
-            case 7: return min(tri(d + float2(1.2, 0.0), 4.8), sdBox(d - float2(3.6, 0.0), float2(0.9, 3.6), 0.0));
-          }
-          float cone = max(max(abs(d.y) - 1.8 - max(d.x + 3.0, 0.0) * 0.9, -d.x - 5.0), d.x + 0.4), r = length(d - float2(-1.5, 0.0)); return min(cone, max(min(abs(r - 3.6), abs(r - 6.0)) - 0.55, abs(d.y) - (d.x + 1.5) * 0.9));
-        }
-        // Text out of the sheet: `from` is the point of it (in real pixels) that belongs at `to`; only what is inside the box shows.
-        static float words(FX fx, float2 q, float2 to, float2 from, float4 inside, float u) { return fx.aux(0, ((q - to) * u + from) / fx.size).a * box(q, inside, u); }
-
         float4 desktop(FX fx, P p) {
           float u = 3.0 * p.ui * fx.px; int theme = p.theme; bool menu = p.parts == 1 || p.parts == 3, player = p.parts >= 2;
           float side = theme == 0 ? 4.0 : (theme == 1 ? 4.0 : (theme == 2 ? 8.0 : 7.0)), top = theme == 0 ? 24.0 : (theme == 1 ? 29.0 : (theme == 2 ? 25.0 : 28.0)), rows = menu ? 19.0 : 0.0, foot = player ? 44.0 + (theme > 1 ? 4.0 : 1.0) : side;
