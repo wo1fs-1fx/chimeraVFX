@@ -31,7 +31,8 @@ final class StageSnap {
     private let reach: Double
     private(set) var guides: [StageGuide] = []
 
-    init(_ s: StageScene, moving ids: Set<ID>, points: Double = 6) {
+    /// `stops` are other places of the same thing: a keyframe wants to be level with the ones before and after it.
+    init(_ s: StageScene, moving ids: Set<ID>, stops: [Vec2] = [], points: Double = 6) {
         let w = s.comp.size.x, h = s.comp.size.y
         frame = StageBox(s.comp.size * -0.5, s.comp.size * 0.5)
         reach = points / max(s.map.zoom, 1e-6)
@@ -48,6 +49,7 @@ final class StageSnap {
                 if v.guides { list.append(Rail(at: k * size / 2 * StageSnap.action, name: "Action Safe", role: .edge, other: nil)) }
             }
             if v.grid { list += StageSnap.grid(s.comp.size, i).map { Rail(at: $0, name: "Grid", role: .any, other: nil) } }
+            list += stops.map { Rail(at: $0[i], name: "Keyframe", role: .middle, other: StageBox($0, $0)) }
             for o in others {
                 list += [Rail(at: o.box.low[i], name: o.name, role: .edge, other: o.box), Rail(at: o.box.high[i], name: o.name, role: .edge, other: o.box), Rail(at: o.box.middle[i], name: o.name, role: .middle, other: o.box)]
             }
@@ -118,8 +120,9 @@ final class StageSnap {
                 out.append(StageGuide(a: Vec2(i, r.at, frame.low[j]), b: Vec2(i, r.at, frame.high[j]), name: r.name))
                 continue
             }
-            let from = min(b.low[j], o.low[j]), to = max(b.high[j], o.high[j])
-            out.append(StageGuide(a: Vec2(i, r.at, from), b: Vec2(i, r.at, to), name: r.name))
+            let from = min(b.low[j], o.low[j]), to = max(b.high[j], o.high[j]), below = o.middle[j] > b.middle[j]
+            // It begins, with its name, at the other thing: the pointer has words of its own.
+            out.append(StageGuide(a: Vec2(i, r.at, below ? to : from), b: Vec2(i, r.at, below ? from : to), name: r.name))
             let space = max(o.low[j] - b.high[j], b.low[j] - o.high[j])
             if space > 0.5 {
                 let start = o.low[j] > b.high[j] ? b.high[j] : o.high[j]

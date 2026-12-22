@@ -97,6 +97,14 @@ final class MoveHold: Hold {
     override func cancel() { model.select(ids, lead: lead) }
 }
 
+/// Pulling at a locked clip: it stays, and says why.
+@MainActor
+final class LockedHold: Hold {
+    private let clip: Clip
+    init(_ pane: TimelinePane, _ from: Pointer, _ k: Clip) { clip = k; super.init(pane, from) }
+    override func begin() { super.begin(); _ = model.unlocked([clip]) }
+}
+
 extension Project {
     /// A copy of a clip in the same place, with ids of its own for it and everything on it. Returns the new clip's id.
     mutating func copy(_ k: Clip, in comp: ID) -> ID {

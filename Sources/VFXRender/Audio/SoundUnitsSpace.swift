@@ -18,19 +18,22 @@ final class Room {
     private static let lengths = [1801, 1973, 2129, 2341, 2539, 2777, 3001, 3271, 3547, 3853, 4201, 4561, 4957, 5399, 5861, 6379].map(Double.init)
     /// The first reflections: milliseconds in the largest room, for left and right.
     private static let early: [[Double]] = [[13, 23, 31, 47, 61, 79], [17, 27, 37, 43, 67, 83]]
-    /// The matrix: rows of plus and minus ones, turned so that no line feeds itself most.
-    private static let matrix: [Float] = (0..<lines).flatMap { i in
-        (0..<lines).map { j in ((i ^ 5) & j).nonzeroBitCount % 2 == 0 ? 0.25 : -0.25 }
-    }
-    /// How the lines are heard on the left and on the right, and how the input gets into them.
-    private static let ears: [Float] = [0b0110_1001_1100_0011, 0b1010_0101_0101_1001].flatMap { (bits: Int) in (0..<lines).map { bits >> $0 & 1 == 1 ? 1 : -1 } }
+    /// The matrix: a row for what each line gets from all of them, plus and minus, turned so that no line feeds itself most. The last two
+    /// rows are what is heard on the left and on the right.
+    private static let matrix: [Float] = {
+        let back = (0..<lines).map { i in (0..<lines).map { j -> Float in ((i ^ 5) & j).nonzeroBitCount % 2 == 0 ? 0.25 : -0.25 } }
+        let ears = [0b0110_1001_1100_0011, 0b1010_0101_0101_1001].map { (bits: Int) in (0..<lines).map { j -> Float in bits >> j & 1 == 1 ? 1 : -1 } }
+        return (back + ears).flatMap { $0 }
+    }()
 
     private let input = Past(Int(0.7 * Mixer.rate)), rows = (0..<8).map { _ in Past(6800) }
     private let smear: [[AllPass]] = [[229, 173, 611, 447], [241, 181, 593, 461]].map { side in side.enumerated().map { AllPass($1, $0 < 2 ? 0.7 : 0.6) } }
-    private let damp = Filters(1, channels: lines), tone = Filters(2)
-    private let now = Samples.allocate(capacity: lines * block), next = Samples.allocate(capacity: lines * block)
+    private let damp = LineFilters(lines), tone = Filters(2)
+    private let now = Samples.allocate(capacity: lines * block), next = Samples.allocate(capacity: (lines + 2) * block)
     private let fresh = Stereo(SoundUnit.size), spare = Stereo(SoundUnit.size)
-    private var level = 0.0, shape: Shape?
+    private var entry = [Tap(), Tap()], walls = [[Tap]](repeating: [Tap](repeating: Tap(), count: 6), count: 2), taps = [Tap](repeating: Tap(), count: lines)
+    /// How loud the lines are heard, at both ends of a block.
+    private var level = (0.0, 0.0), shape: Shape?
     deinit { now.deallocate(); next.deallocate() }
 
     private static func length(_ i: Int, _ s: Shape) -> Double { lengths[i] * (0.18 + 0.82 * s.size) }
@@ -41,15 +44,15 @@ final class Room {
     func run(_ l: Samples, _ r: Samples, to out: Stereo, _ from: Shape, _ to: Shape, _ m: SoundUnit.Moment) {
         let n = SoundUnit.size
         input.add(l, r)
-        func round(_ x: Double) -> Double { from == to ? x.rounded() : x }
-        for (x, y) in [(input.l, fresh.l), (input.r, fresh.r)] { readBack(x, round(from.distance * Mixer.rate), round(to.distance * Mixer.rate), y) }
+        entry[0].read(input.l, from.distance * Mixer.rate, to.distance * Mixer.rate, fresh.l)
+        entry[1].read(input.r, from.distance * Mixer.rate, to.distance * Mixer.rate, fresh.r)
 
         // The first reflections, alternating sides and signs.
         out.clear()
         for side in 0..<2 {
             for (k, ms) in Room.early[side].enumerated() {
-                let a = round((from.distance + ms / 1000 * (0.12 + 0.88 * from.size)) * Mixer.rate), b = round((to.distance + ms / 1000 * (0.12 + 0.88 * to.size)) * Mixer.rate)
-                readBack(k % 3 == 1 ? (side == 0 ? input.r : input.l) : (side == 0 ? input.l : input.r), a, b, spare.l)
+                func back(_ s: Shape) -> Double { (s.distance + ms / 1000 * (0.12 + 0.88 * s.size)) * Mixer.rate }
+                walls[side][k].read((k % 3 == 1) == (side == 0) ? input.r : input.l, back(from), back(to), spare.l)
                 (side == 0 ? out.l : out.r).add(spare.l, n, gain: (k % 2 == 0 ? 0.42 : -0.42) * powf(0.84, Float(k)))
             }
         }
@@ -57,6 +60,7 @@ final class Room {
         for a in smear[0] { a.run(fresh.l, n) }
         for a in smear[1] { a.run(fresh.r, n) }
         if shape == nil { settle(from) }
+        level.0 = level.1
         if shape != to { settle(to) }
         for at in stride(from: 0, to: n, by: Room.block) { step(at, from, to, m, out) }
         tone.run(out.l, out.r)
@@ -66,15 +70,15 @@ final class Room {
         shape = s
         let high = s.decay * (0.1 + 0.75 * s.brightness), corner = 2200 + 5000 * s.brightness
         var kept = 0.0
-        damp.set([(0..<Room.lines).map { i in
+        damp.set((0..<Room.lines).map { i in
             let length = Room.length(i, s), g = Room.rest(length, s.decay)
             kept += g * g / Double(Room.lines)
             var b = Biquad.tilt(corner, gain: Room.rest(length, high) / g)
             b.b0 *= g
             b.b1 *= g
             return b
-        }])
-        level = ((1 - kept) / Double(Room.lines)).squareRoot()
+        })
+        level.1 = ((1 - kept) / Double(Room.lines)).squareRoot()
         tone.set([.highPass(45), .tilt(3000 + 9000 * s.brightness, gain: 0.15 + 0.75 * s.brightness)])
     }
 
@@ -88,16 +92,16 @@ final class Room {
                 let f = 0.31 + 0.083 * Double(i), t = m.turns(at: f), depth = 7 * min(1, x / 1200)
                 start += depth * sin(2 * .pi * (t.0 + (t.1 - t.0) * a + Double(i) * 0.137))
                 end += depth * sin(2 * .pi * (t.0 + (t.1 - t.0) * b + Double(i) * 0.137))
-            } else if from == to { start = start.rounded(); end = start }
-            readBack(line, start, end, now + i * n, n)
+            }
+            taps[i].read(line, start, end, now + i * n, n)
         }
-        damp.run((0..<lines).map { now + $0 * n }, n)
+        damp.run(now, n)
         // What is heard, and what goes round again.
-        vDSP_mmul(Room.matrix, 1, now, 1, next, 1, vDSP_Length(lines), vDSP_Length(n), vDSP_Length(lines))
+        vDSP_mmul(Room.matrix, 1, now, 1, next, 1, vDSP_Length(lines + 2), vDSP_Length(n), vDSP_Length(lines))
+        let loud = level.0 + (level.1 - level.0) * a, louder = level.0 + (level.1 - level.0) * b
+        SoundUnit.add(next + lines * n, to: out.l + at, loud, louder, n)
+        SoundUnit.add(next + (lines + 1) * n, to: out.r + at, loud, louder, n)
         for i in 0..<lines {
-            let gain = Float(level)
-            out.l.advanced(by: at).add(now + i * n, n, gain: Room.ears[i] * gain)
-            out.r.advanced(by: at).add(now + i * n, n, gain: Room.ears[lines + i] * gain)
             let line = i % 2 == 0 ? rows[i / 2].l : rows[i / 2].r
             line.copy(next + i * n, n)
             line.add((i % 2 == 0 ? fresh.l : fresh.r) + at, n, gain: i % 4 < 2 ? 1 : -1)
@@ -136,6 +140,7 @@ final class ReverbUnit: SoundUnit {
 final class EchoUnit: SoundUnit {
     private let line = Past(Int(3 * Mixer.rate) + 2 * SoundUnit.size), filters = Filters(2)
     private let wet = Stereo(SoundUnit.size), other = Stereo(SoundUnit.size)
+    private var taps = (Tap(), Tap())
 
     private func length(_ p: ParamValues) -> Double {
         let back = max(0.001, p["feedback"] / 100)
@@ -147,22 +152,8 @@ final class EchoUnit: SoundUnit {
     override func run(_ l: Samples, _ r: Samples, _ m: Moment) -> Bool {
         let n = SoundUnit.size, a = m.from["time"] * Mixer.rate, b = m.to["time"] * Mixer.rate
         line.step()
-        if m.isFixed || a == b {
-            readBack(line.l, a.rounded(), a.rounded(), wet.l)
-            readBack(line.r, a.rounded(), a.rounded(), wet.r)
-        } else if abs(b - a) < 128 {
-            // Slides like a tape echo, with the pitch.
-            readBack(line.l, a, b, wet.l)
-            readBack(line.r, a, b, wet.r)
-        } else {
-            for (x, y, z) in [(line.l, wet.l, other.l), (line.r, wet.r, other.r)] {
-                readBack(x, a.rounded(), a.rounded(), y)
-                readBack(x, b.rounded(), b.rounded(), z)
-            }
-            SoundUnit.scale(wet.l, wet.r, 1, 0)
-            SoundUnit.add(other.l, to: wet.l, 0, 1)
-            SoundUnit.add(other.r, to: wet.r, 0, 1)
-        }
+        taps.0.read(line.l, a, b, wet.l)
+        taps.1.read(line.r, a, b, wet.r)
         // What comes round again: a little darker, and without the lows that would pile up.
         other.l.copy(wet.l, n); other.r.copy(wet.r, n)
         filters.set(m) { p in [.highPass(35), .tilt(5500 - 4000 * p["darker"] / 100, gain: 1 - 0.95 * p["darker"] / 100)] }
@@ -196,9 +187,13 @@ final class ChorusUnit: SoundUnit {
         var number = Int32(n)
         line.add(l, r)
         wet.clear()
-        let (from, to) = m.turns("rate"), speed = max(0.01, m.to["rate"])
+        let (from, to) = m.turns("rate")
         // The pitch strays by up to 2.5 %, but no copy moves more than 5 ms.
-        let reach = min(0.005, 0.025 / (2 * .pi * speed)) * m.to["depth"] / 100 * Mixer.rate
+        func reach(_ p: ParamValues) -> Double {
+            let seconds: Double = min(0.005, 0.004 / max(0.01, p["rate"]))
+            return seconds * Mixer.rate * p["depth"] / 100
+        }
+        let swing = reach(m.from), swingEnd = reach(m.to)
         for (side, x, y) in [(0, line.l, wet.l), (1, line.r, wet.r)] {
             for (ms, k, turn) in ChorusUnit.copies[side] {
                 let back = Int(ms / 1000 * Mixer.rate) + 300, a = from * k + turn
@@ -206,8 +201,8 @@ final class ChorusUnit: SoundUnit {
                 vDSP_vramp(&phase, &step, at, 1, count)
                 vvsinf(at, at, &number)
                 // Sample i of the line, counted from `back` samples ago, lies at i + 300 + the swing.
-                var depth = Float(reach), start: Float = 300, one: Float = 1
-                vDSP_vsmul(at, 1, &depth, at, 1, count)
+                var depth = Float(swing), more = Float((swingEnd - swing) / Double(n)), start: Float = 300, one: Float = 1
+                vDSP_vrampmul(at, 1, &depth, &more, at, 1, count)
                 vDSP_vramp(&start, &one, row, 1, count)
                 vDSP_vadd(at, 1, row, 1, at, 1, count)
                 vDSP_vqint(x - back, at, 1, row, 1, count, vDSP_Length(n + 600))
@@ -216,11 +211,11 @@ final class ChorusUnit: SoundUnit {
         }
         filters.set([.highPass(140)])
         filters.run(wet.l, wet.r)
-        let a = m.from["amount"] / 100, b = m.to["amount"] / 100, w = m.to["width"] / 100
+        let a = m.from["amount"] / 100, b = m.to["amount"] / 100, v = m.from["width"] / 100, w = m.to["width"] / 100
         SoundUnit.scale(l, r, 1 - 0.35 * a, 1 - 0.35 * b)
         for (x, near, far) in [(l, wet.l, wet.r), (r, wet.r, wet.l)] {
-            SoundUnit.add(near, to: x, a * (1 + w) / 2, b * (1 + w) / 2)
-            SoundUnit.add(far, to: x, a * (1 - w) / 2, b * (1 - w) / 2)
+            SoundUnit.add(near, to: x, a * (1 + v) / 2, b * (1 + w) / 2)
+            SoundUnit.add(far, to: x, a * (1 - v) / 2, b * (1 - w) / 2)
         }
         return true
     }
@@ -259,7 +254,8 @@ final class OrbitUnit: SoundUnit {
         filters.run(paths, n)
 
         let share = m.from["room"] / 100, shareEnd = m.to["room"] / 100
-        if share > 0 || shareEnd > 0 {
+        // A room that comes in later is there all along: its first echoes would click if the sound got into it all at once.
+        if share > 0 || shareEnd > 0 || !m.isFixed {
             let shape = Room.Shape(size: 0.25, decay: 0.9, brightness: 0.45, distance: 0.008)
             room.run(l, r, to: wet, shape, shape, m)
         } else { wet.clear() }

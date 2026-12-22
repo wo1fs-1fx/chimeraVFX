@@ -17,8 +17,6 @@ public enum Analysis {
         public var found: Bool { !beats.isEmpty }
     }
 
-    /// What a picture shows, in a few words, most certain first ("beach", "person", "dog"), with any text that can be read in it.
-    public static func describe(_ image: CGImage) -> (labels: [String], text: [String], faces: Int) { ([], [], 0) }
 }
 
 /// Finds the person or main subject of a picture with Vision.

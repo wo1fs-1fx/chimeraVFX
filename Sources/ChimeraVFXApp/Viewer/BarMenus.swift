@@ -32,7 +32,7 @@ struct MenuPad: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
 
-        override func mouseEntered(with e: NSEvent) { hover(isOn) }
+        override func mouseEntered(with e: NSEvent) { hover(isOn && bounds.contains(convert(e.locationInWindow, from: nil))) }
         override func mouseExited(with e: NSEvent) { hover(false) }
         override func mouseDown(with e: NSEvent) { open() }
         override func accessibilityPerformPress() -> Bool { open(); return true }
