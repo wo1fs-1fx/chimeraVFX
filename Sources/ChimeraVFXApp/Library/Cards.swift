@@ -196,7 +196,7 @@ enum Catalog {
         Element(id: "line", name: "Line", symbol: "line.diagonal", about: "A straight line that can draw itself.", tags: ["shape", "stroke", "underline"]),
         Element(id: "arrow", name: "Arrow", symbol: "arrow.up.right", about: "Points at something.", tags: ["shape", "pointer", "callout"]),
         Element(id: "ring", name: "Ring", symbol: "circle.circle", about: "A circle with a hole.", tags: ["shape", "donut", "circle"]),
-        Element(id: "arc", name: "Arc", symbol: "circle.lefthalf.filled", about: "Part of a circle: a slice, a gauge, a progress ring.", tags: ["shape", "pie", "progress", "gauge"]),
+        Element(id: "arc", name: "Arc", symbol: "gauge.open", about: "Most of a circle, open at the bottom, like a gauge.", tags: ["shape", "circle", "progress", "gauge"]),
         Element(id: "burst", name: "Burst", symbol: "seal", about: "A price tag, a badge, a comic bang.", tags: ["shape", "badge", "sticker", "seal"]),
         Element(id: "bubble", name: "Bubble", symbol: "bubble.left", about: "A speech bubble.", tags: ["shape", "speech", "chat", "comic"]),
         Element(id: "solid", name: "Solid", symbol: "square.fill", about: "A plain color over the whole frame.", tags: ["color", "background", "matte"]),

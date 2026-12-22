@@ -570,7 +570,7 @@ final class TestReel: MediaSource, @unchecked Sendable {
         var k = solid("a", "#FFFFFF")
         k.effects = [Effect(id: "e", type: "t7")]
         let ear = Ear(), hearing = RenderEngine(sound: ear), p = project([k])
-        func gray() throws -> UInt8 { let o = try hearing.image(p, at: 1).image, d = try #require(o.dataProvider?.data as Data?); return d[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
+        func gray() throws -> UInt8 { let o = try hearing.image(p, at: 1).image, d = try #require(o.dataProvider?.data) as Data; return d[(o.height / 2) * o.bytesPerRow + (o.width / 2) * 4] }
         #expect(try gray() == 0)
         ear.level = 1
         #expect(try gray() == 255)
@@ -597,6 +597,20 @@ final class TestReel: MediaSource, @unchecked Sendable {
             #expect { try LostFrame.again(0.001) { tries += 1; throw LostFrame(e) } } throws: { $0 is LostFrame.GaveUp }
             #expect(tries == most)
         }
+    }
+
+    /// The queue that was blamed is of no use any more.
+    @Test func afterAFaultThereIsANewQueue() throws {
+        let p = project([solid("a", "#FF0000")]), before = try shot(p), old = engine.queue
+        engine.failed.withLock { $0 = true }
+        #expect(try shot(p).data == before.data && engine.queue !== old)
+        let queue = GPUQueue(), first = try #require(queue.now)
+        queue.leave(first)
+        let second = try #require(queue.now)
+        #expect(second !== first)
+        // Two pieces of work were lost at once.
+        queue.leave(first)
+        #expect(queue.now === second)
     }
 
     @Test func oneBadClipDoesntSpoilTheFrame() throws {

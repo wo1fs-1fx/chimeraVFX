@@ -637,8 +637,9 @@ public enum Adding {
             for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
         }
         if let o = j?.object { put(o, nil) } else if let a = j?.array {
-            if a.count > out.count, !a.contains(where: { $0.object != nil }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
-            for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } }
+            // What is too much goes on in the last field, as it does with the lines of one text.
+            if a.count > out.count, !a.contains(where: { $0.object != nil }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the texts after that are further lines of \(out.count == 1 ? "it" : "the last one").") }
+            for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } else if let s = v.text, !out.isEmpty { out[out.count - 1] += "\n" + s } }
         } else if let s = j?.text?.replacingOccurrences(of: "\\n", with: "\n") {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.
             let role = t.fields.count == 2 && t.fields[0].name == "Name", mark: Character = s.contains("\n") || out.count < 2 ? "\n" : s.contains("|") ? "|" : role && s.contains(",") ? "," : "\n"

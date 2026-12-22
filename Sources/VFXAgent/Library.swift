@@ -114,9 +114,10 @@ enum Library {
             }
             return CommandResult("\(all.count) \(what)s. Ask with “query” (\"old tape\", \"neon\") or a category to read what they do; describe_effect tells everything about one.\n" + groups.joined(separator: "\n"), data: .null)
         }
-        var hits = EffectRegistry.shared.search(query, kinds: of, category: category)
+        let ranked = EffectRegistry.shared.ranked(query, kinds: of, category: category)
+        var hits = ranked.map(\.def), fits = Dictionary(ranked.map { ($0.def.id, $0.score) }, uniquingKeysWith: max)
         // What the word usually means comes first.
-        if let d = named ?? (category == nil ? Words.effect(query, of) : nil) { hits = [d] + hits.filter { $0.id != d.id } }
+        if let d = named ?? (category == nil ? Words.effect(query, of) : nil) { hits = [d] + hits.filter { $0.id != d.id }; fits[d.id] = max(14, fits[d.id] ?? 0) }
         // A category that is too narrow doesn't hide what there is.
         var elsewhere: [EffectDef] = []
         if let category, !query.isEmpty {
@@ -125,12 +126,15 @@ enum Library {
         }
         if hits.isEmpty, elsewhere.isEmpty, let d = Words.find(query, kinds: of) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
         if hits.isEmpty, elsewhere.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
-        func line(_ d: EffectDef, _ long: Bool) -> String { "\(d.id): \(d.name) — \(long ? d.about : first(d.about))" }
+        let asked = SearchWords(query)
+        func line(_ d: EffectDef, _ long: Bool) -> String { "\(d.id): \(d.name) — \(long ? d.about : first(d.about))" + (d.preset(for: asked).map { " Its preset “\($0.name)” fits." } ?? "") }
         let kinds = Set(hits.map(\.kind)), name = kinds.count == 1 ? word(kinds.first ?? .filter) : what
         var out = [hits.isEmpty ? "Nothing in \(category?.name ?? "this category") fits “\(query)”." : "\(Read.count(hits.count, name))\(hits.count > limit ? ", the best \(limit)" : ""):"] + hits.prefix(limit).map { line($0, hits.count <= 8) }
         if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
         let told = hits.prefix(limit) + elsewhere.prefix(5)
-        return CommandResult(out.joined(separator: "\n"), data: ["results": .list(told.map(\.id)), "names": .list(told.map(\.name))])
+        // (“fits”: from 8 on one of the words is a name or a tag of it.)
+        return CommandResult(out.joined(separator: "\n"), data: ["results": .list(told.map(\.id)), "names": .list(told.map(\.name)), "presets": .list(told.map { $0.preset(for: asked)?.name ?? "" }),
+                                                                 "overlays": .list(told.filter(\.isOverlay).map(\.id)), "fits": .array(told.map { .number(Double(fits[$0.id] ?? 0)) })])
     }
 
     /// The start of a description, which says what it does: enough to pick one from a long list.

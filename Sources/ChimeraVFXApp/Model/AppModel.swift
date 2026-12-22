@@ -80,10 +80,12 @@ final class AppModel {
     var keys: Set<KeyRef> = []
     /// What `keyGroups` gave the last time.
     @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
-    var transition: TransitionRef?
+    var transition: TransitionRef? { didSet { if transition != nil { cutIsNew = true } } }
     var marker: ID?
     /// The edge that was clicked or dragged last: “,” and “.” move it on by frames.
-    var edge: ClipEdge?
+    var edge: ClipEdge? { didSet { if edge != nil { cutIsNew = true } } }
+    /// The playhead hasn't gone anywhere since one of these two was taken hold of.
+    @ObservationIgnored var cutIsNew = false
     /// The effect and the mask being worked on, within the lead clip.
     var effect: ID?
     var mask: ID?
@@ -597,8 +599,12 @@ final class AppModel {
         change(\.lead, l ?? leader(ids))
         prune()
     }
-    /// The one of these clips that leads: the one that does already, or else the first.
-    func leader(_ ids: Set<ID>) -> ID? { lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id }
+    /// The one of these clips that leads: the one that does already, or else the first. Of pictures and sounds together a picture does: there is more to set.
+    func leader(_ ids: Set<ID>) -> ID? {
+        if let l = lead, ids.contains(l) { return l }
+        let all = comp.clips.lazy.filter { ids.contains($0.id) }
+        return (all.first { $0.kind.isVisual } ?? all.first)?.id
+    }
 
     func select(transition t: TransitionRef?) { clearSelection(); transition = t }
     func select(marker m: ID?) { clearSelection(); marker = m }

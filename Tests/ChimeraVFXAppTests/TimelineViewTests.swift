@@ -57,6 +57,10 @@ import VFXRender
         var a = Snapper(dense + [cut]), b = Snapper(few + [cut])
         #expect(a.snap([10.0], 0.08)?.target == cut)
         #expect(b.snap([10.01], 0.08)?.target.kind == .beat)
+        // Where beats are too close together there are still the bars, as in the ruler.
+        var bars = Snapper((0..<1000).map { SnapTarget(Double($0) * 0.02, $0 % 8 == 0 ? .bar : .beat, "") })
+        let bar = bars.snap([10.03], 0.08)?.target
+        #expect(bar?.kind == .bar && abs((bar?.t ?? 0) - 10.08) < 1e-9)
         // A beat right beside a cut: the cut, wherever one points.
         var c = Snapper([SnapTarget(10, .clipEdge, "cut"), SnapTarget(10.02, .beat, "beat")])
         #expect([9.95, 10.0, 10.02, 10.06].allSatisfy { c.snap([$0], 0.08)?.target.kind == .clipEdge })

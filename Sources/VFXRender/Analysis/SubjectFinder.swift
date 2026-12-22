@@ -303,7 +303,7 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
 private final class Tools: @unchecked Sendable {
     let device: MTLDevice
     private let lock = NSLock()
-    private let queue: MTLCommandQueue
+    private let queue = GPUQueue()
     private let upright, shrink, steady: MTLComputePipelineState
     private var buffers: (width: Int, height: Int, pool: CVPixelBufferPool)?
 
@@ -315,9 +315,7 @@ private final class Tools: @unchecked Sendable {
             guard let f = l.makeFunction(name: n) else { throw CommandError("The shader “\(n)” is missing.") }
             return try d.makeComputePipelineState(function: f)
         }
-        guard let q = d.makeCommandQueue() else { throw CommandError("The GPU can't be used.") }
-        q.label = "subject"
-        device = d; queue = q
+        device = d
         upright = try pipeline("upright"); shrink = try pipeline("shrink"); steady = try pipeline("steady")
     }
 
@@ -331,12 +329,12 @@ private final class Tools: @unchecked Sendable {
 
     private func run(_ work: (MTLComputeCommandEncoder) throws -> Void) throws {
         try LostFrame.again {
-            guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
+            guard let c = queue.commands(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
             do { try work(e) } catch { e.endEncoding(); throw error }
             e.endEncoding()
             c.commit()
             c.waitUntilCompleted()
-            if let e = c.error { throw LostFrame(e, "finding the subject") }
+            if let l = LostFrame([c], "finding the subject") { throw l }
         }
     }
 
