@@ -64,7 +64,7 @@ struct LibraryRoot: View {
             VStack(spacing: 0) {
                 LibraryTabs(state: state, named: g.size.width >= 312)
                 HStack(spacing: 3) { QueryField(state: state).padding(.trailing, 2); LibraryTools(state: state) }.padding(.leading, 10).padding(.trailing, 7).padding(.bottom, 8)
-                if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
+                if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34), low: g.size.height < 430) }
                 if tab == .looks, !state.searching { LookMaker(state: state) }
                 Line()
                 if model.importing + model.conversions.count > 0 { WorkNote(state: state) }
