@@ -1,5 +1,6 @@
 import Foundation
 @preconcurrency import Metal
+import os
 import VFXCore
 
 /// The graphics processor gave up on what it was drawing. Mostly another program brought it to a halt: it starts anew then, and what it was doing
@@ -57,4 +58,21 @@ struct LostFrame: Error {
         var patience = Patience(pause)
         while true { do { return try work() } catch let l as LostFrame { try patience.wait(l) } }
     }
+}
+
+/// A queue for work in single pieces. After a halt macOS takes nothing more from the queue it blames ("Ignored"), however long one waits: then
+/// there is a new one.
+public final class GPUQueue: Sendable {
+    private let state = OSAllocatedUnfairLock(uncheckedState: GPU.shared.device.makeCommandQueue())
+    var now: MTLCommandQueue? { state.withLockUnchecked { $0 } }
+
+    public init() {}
+
+    public func commands() -> MTLCommandBuffer? {
+        let c = now?.makeCommandBuffer()
+        c?.addCompletedHandler { [weak self] in if $0.error != nil { self?.leave($0.commandQueue) } }
+        return c
+    }
+
+    func leave(_ old: MTLCommandQueue) { state.withLockUnchecked { if $0 === old { $0 = old.device.makeCommandQueue() } } }
 }

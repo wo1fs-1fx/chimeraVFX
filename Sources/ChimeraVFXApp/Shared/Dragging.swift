@@ -12,7 +12,7 @@ enum Dragged {
     static func start(_ list: [LibraryItem]) -> NSItemProvider {
         items = list
         let data = try? JSONEncoder().encode(list), p = NSItemProvider()
-        p.registerDataRepresentation(forTypeIdentifier: LibraryItem.pasteboard, visibility: .ownProcess) { done in done(data, nil); return nil }
+        p.registerDataRepresentation(forTypeIdentifier: LibraryItem.pasteboard, visibility: .ownProcess) { @Sendable done in done(data, nil); return nil }
         return p
     }
 

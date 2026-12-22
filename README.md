@@ -1,0 +1,167 @@
+<p align="center">
+  <img src="docs/icon.png" width="110" alt="chimeraVFX: Chimera's dot-matrix mark with a purple play triangle and a lit purple node">
+</p>
+
+<h1 align="center">chimeraVFX 0.1.0</h1>
+
+<p align="center">
+  <b>Keyframes and curves, on a timeline that stays out of your way.</b><br>
+  A video editor with layers, a magnetic main lane, a real curve editor and 277 effects.<br>
+  For people, and for the local AI agents that work for them.
+</p>
+
+<p align="center">
+  <a href="AGENTS.md">Agent guide</a> ·
+  <a href="#build-it">Build it</a> ·
+  <a href="#the-first-five-minutes">First five minutes</a> ·
+  <a href="#effects">Effects</a> ·
+  <a href="#keyboard">Keyboard</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/app.jpg" width="960" alt="chimeraVFX with a project open: library on the left, the picture in the middle, the inspector on the right, clips and keyframes on the timeline below">
+</p>
+
+## What it is
+
+Final Cut's timeline with After Effects' animation inside it.
+
+- **A timeline that behaves.** Clips on the main lane close up by themselves; everything else hangs over them on layers. Edges snap to
+  cuts, the playhead, markers and beats. Blade, trim, ripple, roll, slip, speed, all with the picture following along.
+- **Everything moves.** Every setting of every clip and effect takes keyframes, right under the clip they belong to. Easy ease is one key.
+  The curve editor shows value and speed the way After Effects does, and a small pad with ready-made eases does the same without a graph.
+- **277 effects, live.** Tape, tubes and film, dither and grunge, oil paint and pencil, 2000s cameras and chrome titles, kaleidoscopes and
+  liquid light, next to blurs, keys, color and 63 transitions. Point at one and see it on your own clip before you click.
+- **Sound and words.** Find the beats of a song and move your cuts onto them. Cut the pauses out of speech, turn music down under a voice,
+  write captions from what is said, and pick from 37 animated titles.
+- **ChimeraFX inside.** Grade clips with ChimeraFX looks, or open ChimeraFX Studio on the frame you're on and bring the grade back.
+- **Built for agents.** Whatever a person can do, an agent can do through MCP, the `chimeravfx` command or a local web API. With the app
+  open you watch it happen, and one undo takes a whole change back. With it closed, agents edit the project files directly.
+
+It's a real Mac app: AppKit, SwiftUI and Metal, drawn natively, 24 MB. No browser engine around it. (ChimeraFX Studio is a web page of its own
+and opens in a window when you ask for it.) Nothing leaves your Mac.
+
+## Build it
+
+You need macOS 14 or newer on a Mac with Apple silicon, and the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+scripts/build-app.sh
+```
+
+That makes `dist/chimeraVFX.app` with the `chimeravfx` command inside it. To install it, run `scripts/install.sh`: it copies the app into
+Applications (quitting an older copy first) and links the command into `~/.local/bin`. Run both again to update.
+
+| Command | What it does |
+|---|---|
+| `scripts/test.sh` | Builds and runs all tests, side by side; checks every effect's settings, presets and shader |
+| `swift scripts/make-icons.swift` | Redraws the icon from code |
+| `swift run fxlab sheet y2k --out y2k.png` | Draws a contact sheet of a category of effects (see [docs/EFFECTS.md](docs/EFFECTS.md)) |
+
+## The first five minutes
+
+1. **Drop your clips on the start screen.** The project takes its size and frame rate from the first video.
+2. **Cut.** Press Space to play and ⌘B to cut at the playhead. Drag clips to change their order, drag their edges to trim.
+3. **Add an effect.** Open Effects on the left and point at one: the picture shows it on the selected clip. Double-click to keep it, or drag it
+   onto any clip. Its settings are on the right.
+4. **Make it move.** Click the diamond next to a setting, move the playhead, change the value. Press F9 for easy ease, G for the curves.
+5. **Export** with ⌘E.
+
+Projects save themselves as you work, one JSON file each, in `~/Library/Application Support/chimeraVFX/Projects/`. Your videos, pictures and
+sound stay where they are. Set `CHIMERAVFX_HOME` to keep projects somewhere else.
+
+## Effects
+
+| Kind | Some of them |
+|---|---|
+| **Tape, TV & Film** (20) | VHS Tape · CRT Screen · Camcorder · Tape Rewind · Eighties Broadcast · Bad Reception · Old Film · Film Grain · Disposable Camera · Home Computer |
+| **Dither, Print & Grunge** (23) | Dither · Grunge · Halftone · Photocopy · Newspaper Print · Two-Ink Print · Cracked Paint · Street Poster · Text Art · Cut-Out Collage |
+| **Paint & Sketch** (16) | Oil Paint · Watercolor · Brush Strokes · Poster Paint · Pencil Sketch · Charcoal · Ink Drawing · Dots of Paint |
+| **Glitch** (13) | Digital Glitch · Datamosh · Pixel Sort · RGB Split · Bad Compression · Signal Loss · Hologram |
+| **Y2K** (22) | Early Digicam · Flip Phone Camera · Liquid Chrome · Bling Sparkles · Glitter · Holographic Foil · Media Player Visuals · 3D Word · Old Webcam · Photo Booth Stickers |
+| **Trippy** (29) | Kaleidoscope · Infinite Zoom · Melt · Acid Warp · Liquid Light Show · Video Feedback · Mandala · Third Eye · Tunnel · Black Hole |
+| **Light & Glow** (21) | Glow · Light Leak · Lens Flare · Halation · Light Rays · Golden Hour · Star Glints · Strobe |
+| **Color** (32) | Color Adjust · Curves · Color Wheels · Teal & Orange · Auto Enhance · Color Match · Duotone · Infrared · LUT |
+| **Blur & Sharpen** (16) | Gaussian Blur · Real Motion Blur · Zoom Blur · Lens Blur · Tilt Shift · Censor · Smooth Skin · Sharpen |
+| **Distort** (26) | Ripple · Fisheye · Liquid Swirls · Ribbed Glass · Rain on Glass · Underwater · Camera Shake · Heat Haze · 3D Shape |
+| **Stylize** (19) | Cartoon · Comic Book · Pixelate · Low Poly · Stained Glass · Toy Bricks · Knitted · LED Wall |
+| **Time** (11) | Trails · Long Exposure · Velocity · Stop Motion · Double Exposure · Slit Scan |
+| **Framing** (20) | Cinema Bars · Instant Photo · Film Strip · Torn Paper · Viewfinder · Phone and Screens · Drop Shadow |
+| **Key & Cutout** (9) | Green Screen · Cut Out Subject · Sticker · Blur Background · Subject in Color · Luma Key |
+
+Each one has settings you can keyframe, starting points to pick from, and a mix. Effects stack, take masks, and work on adjustment clips. New ones are a few lines
+of Metal: [docs/EFFECTS.md](docs/EFFECTS.md). Agents can write their own, too.
+
+## Agents
+
+| Way | Best for | How |
+|---|---|---|
+| Chimera | the local models in your Chimera chats | **Add to Chimera** in the Agents panel. Then just ask: "make this a vertical clip with a VHS look" |
+| MCP server | Claude Code and other MCP clients | `claude mcp add chimeravfx -- /Applications/chimeraVFX.app/Contents/Helpers/chimeravfx mcp` |
+| `chimeravfx` command | agents that run shell commands | `chimeravfx help` |
+| Web API | scripts and agent frameworks | `POST http://127.0.0.1:47830/v1/command` with the token from `agent.json` |
+
+They all run the same commands as the app. **[AGENTS.md](AGENTS.md)** has them all, with examples. The web API only listens on this Mac, needs a
+token only you can read, and refuses requests from web pages.
+
+### In Chimera
+
+**Add to Chimera** puts a *Head* into the Chimera app. Every chat there, with any model, can then make videos and play them:
+
+- with a picture: "make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it"
+- with your own files, by name: "a 30 second montage of my Iceland clips to Wraith, with quick cuts"
+- from words alone: "an intro that says CHIMERA in chrome letters over something 2000s"
+- and then: "now in black and white", "make the video faster", "put the title at the end"
+
+It looks for clips and songs in your Movies, Music and Pictures folders; add others to its `media-folders.txt`. It runs in Chimera's sandbox,
+without internet, never changes your files, and nobody else in your network can use it until you allow that in Chimera under Settings → Heads.
+A video from a chat opens in the editor, too: the Agents panel has the last ones.
+
+## Keyboard
+
+| Keys | Does |
+|---|---|
+| Space · J K L | play or pause · backwards, stop, forwards |
+| ← → · ⇧← ⇧→ · ↑ ↓ | one frame · ten frames · previous and next cut |
+| V · B · Y · H · Z | select, blade, slip, hand, zoom |
+| ⌘B · ⇧⌘B | cut at the playhead · on all lanes |
+| ⌥[ · ⌥] | trim the start or end to the playhead |
+| ⌫ · ⇧⌫ | delete · delete and close the gap |
+| , · . | nudge a frame (⇧ for ten) |
+| P S R T · U | position, scale, rotation, opacity · everything animated |
+| F9 · ⇧F9 · ⇧⌘F9 | easy ease · in · out |
+| K · ⇧K · ⌥K | next, previous keyframe (while it plays, K stops) · add one |
+| G | curve editor |
+| M · ⌥M | marker · beat |
+| I O · ⌥X | start and end of the range · clear it |
+| N · ⌥N | snapping · magnetic main lane |
+| ⌘T · ⌥⌘T | crossfade · time remap |
+| ⌥F · ⌥G | freeze frame · nest the selected clips |
+| E · W · Q · D | on a file in the library: append, insert, connect, overwrite |
+| ⌥drag · ⌘ held | copy a clip · drag without snapping |
+| ⌘K | find and do anything |
+| ⌘/ | all shortcuts |
+
+## Good to know
+
+- Captions from speech use the Mac's own speech recognition. macOS asks for your permission the first time.
+- HDR video from phones comes in with the right colors and goes out as normal (SDR) video.
+- Your own looks, effects and stacks are kept in `~/Library/Application Support/chimeraVFX/`, next to the projects.
+
+## How it's built
+
+```
+Sources/
+  VFXCore/         the project model, keyframes, timeline edits, expressions (Foundation only)
+  VFXEffects/      the library: effects, transitions, motions, titles, as data and Metal shader text
+  VFXRender/       decoding, compositing, text, sound, analysis, export, ChimeraFX looks
+  VFXAgent/        the commands, project files and the local web API
+  ChimeraVFXApp/   the app
+  VFXCLI/          chimeravfx: the command line and the MCP server
+  FXLab/           fxlab: draws and measures effects while they are being written
+Tests/             the test suites, and ChimeraFX's own renderer (C++) that our looks are checked against
+Resources/         Info.plist, the icon, Archivo (SIL OFL 1.1), ChimeraFX's engine and Studio
+docs/              EFFECTS.md, UI.md
+```
+
+The look is Chimera's: machined graphite, the Archivo typeface and the LED dot-matrix mark, with purple for this one.

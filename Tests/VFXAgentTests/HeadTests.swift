@@ -168,7 +168,7 @@ import VFXRender
         let a = try ask("a tv static background that says AGAIN, 2 seconds", tool: tool.path)
         #expect(a.ok && a.files.count == 1 && a.said.contains("“TV Static” behind it") && FileManager.default.fileExists(atPath: tool.path + ".failed"), "\(a.said)")
         let p = try ProjectStore(folder: cache.appendingPathComponent("home/Projects")).load(try #require(head.videos.first).id)
-        #expect(p.comps.flatMap(\.clips).filter { $0.says == "AGAIN" }.count == 1)
+        #expect(p.comps.flatMap(\.clips).filter { $0.effects.first?.type == "tvStatic" }.count == 1)
     }
 }
 

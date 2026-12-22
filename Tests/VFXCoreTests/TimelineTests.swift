@@ -389,9 +389,17 @@ import Testing
         let g = p.comps[0].clips.filter(Timeline.isGap)
         #expect(g.map(\.start) == [4] && g.map(\.duration) == [4])
         #expect(p.comps[0].clip("c3")?.start == 8 && p.comps[0].clip("t1")?.start == 5)
-        // At the end there is nothing to keep apart.
+        // At the end there is nothing to keep apart, and nothing follows the gap that was there.
+        p.edit("main") { $0.clips[$0.index("t1")!].parent = g[0].id }
         Timeline.lift(["c3"], comp: "main", in: &p)
-        #expect(starts(p) == ["c1": 0, "t1": 5])
+        #expect(starts(p) == ["c1": 0, "t1": 5] && p.comps[0].clip("t1")?.parent == nil)
+        // One that is locked isn't joined with another one.
+        p = project()
+        Timeline.lift(["c1"], comp: "main", in: &p)
+        p.edit("main") { $0.clips[0].locked = true }
+        let locked = p.comps[0].clips[0]
+        Timeline.lift(["c2"], comp: "main", in: &p)
+        #expect(p.comps[0].clips.filter(Timeline.isGap).map(\.start) == [0, 4] && p.comps[0].clip(locked.id) == locked)
     }
 
     @Test func anotherFileInTheSamePlace() {

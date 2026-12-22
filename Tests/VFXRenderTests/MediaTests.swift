@@ -953,9 +953,9 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
     /// The video hardware takes only so many at a time. When ffmpeg may choose, some copies get the head of one kind of encoder and the pictures of another.
     @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func conversionsAtOnce() async throws {
         try await stage.film("in.mp4", times: beat(20))
-        let mkv = try foreign(), problems = OSAllocatedUnfairLock(initialState: [String]())
-        DispatchQueue.concurrentPerform(iterations: 12) { i in
-            do { _ = try MediaProbe.inspect(try MediaProbe.convert(mkv, to: stage.file("\(i).mp4"))) } catch { problems.withLock { $0.append("\(i): \(error)") } }
+        let mkv = try foreign(), copies = (0..<12).map { stage.file("\($0).mp4") }, problems = OSAllocatedUnfairLock(initialState: [String]())
+        DispatchQueue.concurrentPerform(iterations: copies.count) { i in
+            do { _ = try MediaProbe.inspect(try MediaProbe.convert(mkv, to: copies[i])) } catch { problems.withLock { $0.append("\(i): \(error)") } }
         }
         #expect(problems.withLock { $0 } == [])
     }

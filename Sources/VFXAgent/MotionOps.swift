@@ -47,6 +47,25 @@ enum Motion {
         throw CommandError("There is no ease “\(s)”.\(Words.meant(s, Easing.all.map(\.id))) Use \(Easing.all.map(\.id).joined(separator: ", ")), or a cubic bezier like \"0.2, 0.9, 0.1, 1\".")
     }
 
+    /// The curve of an argument, if there is one.
+    static func curve(of call: Call) throws -> EaseCurve? {
+        guard let j = call["ease"] else { return nil }
+        guard let s = curveName(j) else { throw CommandError("“ease” takes a name or the four numbers of a cubic bezier, like \"snappy\" or \"0.2, 0.9, 0.1, 1\", not \(Read.quoted(j)).") }
+        return try curve(s, note: call.warn)
+    }
+
+    /// "snappy", [0.2, 0.9, 0.1, 1], [[0.2, 0.9], [0.1, 1]], {"x1": 0.2, "y1": 0.9, …} or {"type": "cubicBezier", "points": […]}.
+    private static func curveName(_ j: JSON) -> String? {
+        if let a = j.array {
+            let n = a.flatMap { $0.array ?? [$0] }.compactMap(\.double)
+            return n.count == 4 ? n.map(\.tidy.description).joined(separator: ", ") : a.count == 1 ? curveName(a[0]) : nil
+        }
+        guard j.object != nil else { return j.text }
+        if let p = j.field("points", "values", "bezier", "cubic_bezier", "control_points") { return curveName(p) }
+        let n = [j.field("x1"), j.field("y1"), j.field("x2"), j.field("y2")].compactMap { $0 }
+        return n.count == 4 ? curveName(.array(n)) : j.field("type", "name", "ease", "curve").flatMap(curveName)
+    }
+
     /// A curve in a sentence. The ones of other tools keep the name they have there.
     private static func said(_ c: EaseCurve) -> String { c.id != "custom" ? c.name.lowercased() : c.name == "Custom" ? "your curve" : c.name }
 
@@ -158,7 +177,7 @@ enum Motion {
         let names = try call.names("property")
         guard !names.isEmpty else { throw CommandError("Say which property.") }
         guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. Example: \(call.op.exampleJSON)") }
-        let usual = try call.text("ease").map { try curve($0, note: call.warn) } ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
+        let usual = try curve(of: call) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
@@ -261,7 +280,7 @@ enum Motion {
             if all, let more = k.object?.keys.filter({ !own.contains(Easing.key($0)) && Easing.key($0) != Easing.key(last) && $0 != name && !["x", "y"].contains($0) }).sorted(), !more.isEmpty {
                 note("\(Read.list(more.map { "“\($0)”" })) in the keyframes \(more.count == 1 ? "was" : "were") ignored: they are for “\(name)”. To move several at once name them all in “property”.")
             }
-            return (t, v, k.field("ease", "easing", "curve", "interpolation")?.text)
+            return (t, v, k.field("ease", "easing", "curve", "interpolation").flatMap(curveName))
         }
     }
 
@@ -363,7 +382,7 @@ enum Motion {
     }
 
     static func ease(_ call: Call) throws -> CommandResult {
-        let c = try call.text("ease").map { try curve($0, note: call.warn) }, influence = try call.number("influence"), speed = try call.number("speed"), side = try call.choice("side", ["both", "in", "out"], also: ["into": "in", "incoming": "in", "outgoing": "out", "arrive": "in", "leave": "out"]) ?? "both"
+        let c = try curve(of: call), influence = try call.number("influence"), speed = try call.number("speed"), side = try call.choice("side", ["both", "in", "out"], also: ["into": "in", "incoming": "in", "outgoing": "out", "arrive": "in", "leave": "out"]) ?? "both"
         guard c != nil || influence != nil || speed != nil else { throw CommandError("Say which “ease”: \(Easing.all.prefix(10).map(\.id).joined(separator: ", "))…, a cubic bezier like \"0.2, 0.9, 0.1, 1\", or “influence” and “speed”.") }
         if c != nil, influence != nil || speed != nil { call.warn("“ease” was used; “influence” and “speed” are for setting the curve by hand and were ignored.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in

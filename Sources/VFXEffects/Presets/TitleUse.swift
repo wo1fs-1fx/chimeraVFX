@@ -188,9 +188,9 @@ public struct TitleUse: Sendable {
         let list = was.compactMap { part, k in c.clip(k.id).map { (part: part, old: k, now: $0) } }
         guard list.count == was.count, !list.contains(where: { c.isLocked($0.now) }) else { return [] }
         let mine = Set(clips), end = abs(start + duration - span.to) < near ? start + duration : span.to
-        var new: [Clip] = [], late = late, more = more
+        var new: [Clip] = [], late = late, more = more, fits = false
         // Where one of them has less room than the one that was dragged, all of them stop there.
-        for _ in 0..<4 {
+        for _ in 0..<4 where !fits {
             let next = TitleUse.design(preset, plan, texts, .init(comp: c, start: start + late, duration: end + more - start - late, color: color == Board.purple ? nil : color))
             var over = 0.0, under = 0.0
             new = list.map { part, old, now in
@@ -213,11 +213,21 @@ public struct TitleUse: Sendable {
                 }
                 return k
             }
-            if over == 0, under == 0 { break }
+            fits = over == 0 && under == 0
             more -= over; late += under
         }
+        // (There may be no such place when it was cut in pieces or some of them are gone: then only the clip that was dragged changes.)
+        guard fits, TitleUse.isSound(new) else { return [] }
         p.edit(id) { c in for k in new { if let i = c.index(k.id) { c.clips[i] = k } } }
         return new.filter { c.clip($0.id) != $0 }.map(\.id)
+    }
+
+    /// None before the start of the timeline, and no two over each other on a lane.
+    private static func isSound(_ list: [Clip]) -> Bool {
+        list.indices.allSatisfy { i in
+            let k = list[i]
+            return k.start > -.sameTime && !list[..<i].contains { $0.lane == k.lane && $0.start < k.end - .sameTime && $0.end > k.start + .sameTime }
+        }
     }
 
     /// Gives the title other words, one text for each field (nil leaves a field out), or another color. Parts come and go as the new
@@ -254,10 +264,7 @@ public struct TitleUse: Sendable {
             if to.lane == k.lane, to.sameSpan(k) { return true }
             return alike && !c.isLocked(k) && !c.isLocked(to) && !(c.magnetic && (k.lane == 0 || to.lane == 0)) && c.lane(to.lane).hidden == c.lane(k.lane).hidden
                 && Timeline.isFree(to.lane, to.start, to.end, in: c, except: mine)
-        } && moves.indices.allSatisfy { i in
-            let k = moves[i].to
-            return !moves[..<i].contains { $0.to.lane == k.lane && $0.to.start < k.end - .sameTime && $0.to.end > k.start + .sameTime }
-        }
+        } && TitleUse.isSound(moves.map(\.to))
         var gone: Set<ID> = [], edits: [(Int, Clip)] = []
         for (part, old) in was {
             guard let b = made[part], let i = c.index(old.id), !c.isLocked(c.clips[i]) else { continue }
@@ -338,6 +345,8 @@ public struct TitleUse: Sendable {
         for (part, n) in next.sorted(by: { ($0.value.lane, $0.value.start) < ($1.value.lane, $1.value.start) }) {
             let old = c.clip(ids[part])
             guard let i = ids[part], old == nil || inOrder, var k = old ?? new[part] else { continue }
+            // (What is left of a title can lie at the very start of the timeline: all of it would begin before that.)
+            if k.start < 0 { k = Timeline.trimmed(k, start: 0, end: max(c.frame, k.end)) }
             var l = old?.lane ?? (inOrder ? n.lane + up : top + 1)
             for d in done where d.then < n.lane && d.clip.start < k.end - .sameTime && d.clip.end > k.start + .sameTime { l = max(l, d.clip.lane + 1) }
             while c.magnetic && l == 0 || !isOpen(l) || !Timeline.isFree(l, k.start, k.end, in: rest) { l += 1 }

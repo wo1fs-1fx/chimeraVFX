@@ -101,6 +101,18 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { !s.searching && s.picked.count == 1 && s.lead?.item.key == "effect:vhs" && !s.picked[0].hasPrefix("recent") })
     }
 
+    /// Nobody has to know in which tab something is: what only the others have is shown as well, the tab with the best hit first.
+    @Test func searchesShowWhatOtherTabsHave() async throws {
+        let s = try await library(.media)
+        s.query = "ken burns"
+        #expect(await ModelBench.until { s.lead?.name == "Ken Burns" })
+        #expect(s.shelves.first?.title == "Motion" && s.shelves.count > 1 && s.shelves.allSatisfy { !$0.cards.isEmpty })
+        s.model.browse(.motion)
+        #expect(await ModelBench.until { s.tab == .motion && s.shelves.map(\.title) == [""] && s.lead?.name == "Ken Burns" })
+        s.query = "xyzzy"
+        #expect(await ModelBench.until { s.shelves.isEmpty && s.picked.isEmpty })
+    }
+
     /// The best hit is selected by itself. Back in the shelves everything is as before, or what was picked is shown where it belongs.
     @Test func selectionAfterASearch() async throws {
         let s = try await library()
@@ -438,7 +450,7 @@ struct LibraryPanelTests {
         try json.write(to: good, atomically: true, encoding: .utf8)
         try "{ no".write(to: bad, atomically: true, encoding: .utf8)
         s.addLooks([good, bad])
-        #expect(s.model.toast?.text.contains("“Broken.json” could not be added") ?? false)
+        #expect(await ModelBench.until { s.model.toast?.text.contains("“Broken.json” could not be added") ?? false })
         #expect(await ModelBench.until { s.tab == .looks && s.lead != nil })
         let own = try #require(s.shelves.first { $0.symbol == "person.crop.circle" })
         #expect(own.cards.count == 1 && s.picked == [own.cards[0].id])

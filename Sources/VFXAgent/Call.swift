@@ -43,7 +43,7 @@ final class Call {
             let key = Easing.key(k)
             if ["op", "command", "tool", "as", "who", "agent"].contains(key), op.arg(k) == nil { continue }
             if v == .null || v == .string("null") { continue }
-            if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = v.text?.trimmingCharacters(in: .whitespaces); continue }
+            if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = (v.text ?? v.field("id", "name")?.text ?? v.strings?.first)?.trimmingCharacters(in: .whitespaces); continue }
             guard let a = op.arg(k) else {
                 if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
@@ -182,6 +182,20 @@ final class Call {
         let j = Call.unpacked(g)
         if let odd = (j.array ?? [j]).first(where: { $0.text == nil }) { throw CommandError("“\(name)” takes names, like \"a, b\", not \(Read.quoted(odd)).") }
         return j.strings ?? []
+    }
+
+    /// Settings by their names. (An empty list is what some languages make of an empty object.)
+    func settings(_ name: String = "settings", like example: String = "{\"amount\": 40}") throws -> [String: JSON] {
+        guard let j = self[name], j != .array([]) else { return [:] }
+        guard let o = j.object else { throw CommandError("“\(name)” is an object like \(example), not \(Read.quoted(j)).") }
+        return o
+    }
+
+    /// The lane that is meant, if one was named.
+    func lane(_ c: Comp) throws -> Int? {
+        guard let j = self["lane"] else { return nil }
+        guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+        return l
     }
 
     /// Goes on as if an argument hadn't been given.

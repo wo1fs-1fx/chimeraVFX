@@ -28,6 +28,20 @@ import VFXCore
         try? CustomEffects.delete("warmLight")
     }
 
+    /// What is said when a command is sent twice is true: that it was done twice, or that nothing new came of it.
+    @Test func theSecondTimeIsTold() throws {
+        var same: [String] = [], twice: [String] = []
+        for o in Op.all where o.use == .changes && !["import_media", "relink_media", "undo", "redo", "delete_project", "create_project"].contains(o.name) {
+            let b = try Bench.full(), t = Talk(b, tools: .all), args = (try JSON.parse(o.exampleJSON).object ?? [:]).filter { $0.key != "op" }
+            _ = t.call(o.name, .object(args))
+            func read() -> String { b.ok(["op": "read_project"]).message }
+            let before = read(), comps = try b.store.load("trip").comps, text = t.call(o.name, .object(args)).text
+            if text.contains("The answer is the same") { same.append(o.name); #expect(before == read(), "\(o.name): \(text)") }
+            if text.contains("done twice") { twice.append(o.name); #expect(try comps != b.store.load("trip").comps, "\(o.name): \(text)") }
+        }
+        #expect(same.count > 8 && twice.count > 8, "\(same) \(twice)")
+    }
+
     @Test func showNeedsTheApp() throws {
         let b = try Bench.full()
         b.no(["op": "show", "time": 2], "app")

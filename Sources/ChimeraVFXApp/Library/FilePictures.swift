@@ -30,7 +30,7 @@ final class FilePictures {
             Watcher { [weak self] in
                 guard let self else { return }
                 _ = self.state.model.revision
-                guard self.state.tab == .media else { return }
+                guard self.state.tab == .media || self.state.searching else { return }
                 self.counting?.cancel()
                 let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.count() } }
                 self.counting = w
