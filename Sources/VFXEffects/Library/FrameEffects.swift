@@ -1,7 +1,7 @@
 import VFXCore
 
 enum FrameEffects {
-    static let all: [EffectDef] = [vignette, cinemaBars, dropShadow, outline, roundCorners, border, PaperEffects.instantPhoto, filmStrip, neonFrame, splitMirror,
+    static let all: [EffectDef] = [vignette, cinemaBars, fillBars, dropShadow, outline, roundCorners, border, PaperEffects.instantPhoto, filmStrip, neonFrame, splitMirror,
                                     PaperEffects.tapedPhoto, PaperEffects.tornPaper, gridRepeat, viewfinder, PaperEffects.page] + FrameObjects.all + [floorReflection, longShadow]
 
     /// Metal that the frames share: distances to cards and what they cover. Everything is in render pixels.
@@ -380,6 +380,31 @@ enum FrameEffects {
           float k = p.soft < 1.0 ? cover(-d) : smoothstep(-p.soft, p.soft, d);
           if (want == fx.aspect && p.amount <= 1.0 && p.angle == 0.0) k = 0.0;
           return mix(fx.src(), float4(p.color.rgb, 1.0), k * p.color.a * fx.inside(fx.uv)); // not in the room a shadow may have made around the picture
+        }
+        """)
+
+    static let fillBars = EffectDef(
+        "fillBars", "Fill the Bars", .frame,
+        about: "Fills the empty bars around a clip of another shape with a large, soft copy of it: for phone videos in a wide video, and for wide ones in an upright one.",
+        tags: ["blurred background", "blur bars", "remove black bars", "black bars", "blurred sides", "vertical video", "upright", "phone", "portrait", "landscape", "pillarbox", "letterbox", "aspect ratio", "canvas", "backdrop", "blanking fill"],
+        params: [
+            .px("blur", "Blur", 100, 0...800, "How soft the copy is", slider: 0...250),
+            .percent("light", "Brightness", 65, 0...300, "A darker copy lets the clip stand out", slider: 0...130),
+            .percent("color", "Saturation", 110, 0...400, "How colorful the copy is; 0 is gray", slider: 0...200),
+            .percent("zoom", "Size", 115, 100...2000, "How large the copy is; at 100 it just fills the frame", slider: 100...300),
+        ],
+        presets: [
+            EffectPreset("Bright", ["light": 100, "color": 130]), EffectPreset("Dark", ["light": 28]), EffectPreset("Gray", ["color": 0, "light": 45]),
+            EffectPreset("Hardly Blurred", ["blur": 14, "zoom": 140, "light": 55]),
+        ],
+        passes: [.run("copy", scale: 0.25), .blur(scale: 0.25) { $0["blur"] }, .run("effect")], margin: { _ in .infinity }, stage: .upright,
+        shader: """
+        // The picture as large as it takes to cover the frame. Past its ends it is mirrored, so that the blur always has something to work with.
+        float4 copy(FX fx, P p) { return fx.src(0.5 + (fx.uv - fx.middle) / (max(fx.whole.x / fx.size.x, fx.whole.y / fx.size.y) * p.zoom), 2); }
+        float4 effect(FX fx, P p) {
+          float4 c = fx.src(); if (!fx.margin) return c; // it fills the frame: there are no bars
+          float3 b = plain(fx.prev(fx.uv)).rgb; b = clamp(mix(float3(luma(b)), b, p.color) * p.light, 0.0, 1.0);
+          return c + float4(b, 1.0) * (1.0 - c.a);
         }
         """)
 

@@ -101,5 +101,10 @@ import VFXCore
         #expect(calls == want)
         #expect(ids.first?.contains("ping") == true)
         #expect(try b.comp.markers.count == 19)
+        // Given up too late, or never asked for: that id is free again.
+        for id in ["3", "77"] { t.server.take(Data("{\"jsonrpc\": \"2.0\", \"method\": \"notifications/cancelled\", \"params\": {\"requestId\": \(id)}}".utf8)) }
+        for id in [3, 77] { t.server.take(Data("{\"jsonrpc\": \"2.0\", \"id\": \(id), \"method\": \"tools/call\", \"params\": {\"name\": \"status\"}}".utf8)) }
+        t.server.drain()
+        #expect(t.said.suffix(2).compactMap { $0["id"]?.string() } == ["3", "77"])
     }
 }

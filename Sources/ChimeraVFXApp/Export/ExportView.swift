@@ -80,7 +80,7 @@ private struct ExportOptions: View {
                         NumberField(Double(h), range: 2...8192, step: 2, integer: true, width: 60) { v, _ in form.choices.size = .custom(w, Int(v)) }.help("Other proportions add bars").environment(\.controlName, "Height")
                     }
                 }
-                row("Frame rate") {
+                row("Frame Rate") {
                     menu(c.fps.map { "\(FrameRate($0).name) fps" } ?? "\(form.plan?.rate.name ?? form.comp.rate.name) fps, \(form.kind == .gif ? "as suits a GIF" : "like the project")") {
                         let own = Menus.Item.act(form.kind == .gif ? "As suits a GIF" : "Like the project (\(form.comp.rate.name) fps)", on: c.fps == nil) { form.choices.fps = nil }
                         return [own, .line] + (form.kind == .gif ? [10, 12, 15, 20, 25] : [23.976, 24, 25, 29.97, 30, 50, 60]).map { f in .act("\(FrameRate(f).name) fps", on: c.fps == f) { form.choices.fps = f } }
@@ -119,7 +119,6 @@ private struct ExportStage: View {
     let form: ExportForm
     @State private var preview = ExportPreview()
     @State private var time: Double
-    @State private var grabbed: Bool?
 
     init(model: AppModel, form: ExportForm) { self.model = model; self.form = form; _time = State(initialValue: min(model.player.time, max(0, form.comp.duration - form.comp.frame))) }
 
@@ -189,7 +188,7 @@ private struct ExportStage: View {
     }
     private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(ink.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 10)).foregroundStyle(ink.ui)
             Text(t).font(Theme.font(11.5, 460).ui).foregroundStyle((ink == Theme.bad ? Theme.bad : Theme.text2).ui).lineSpacing(1.5).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -197,57 +196,11 @@ private struct ExportStage: View {
     // MARK: The strip
 
     private var strip: some View {
-        GeometryReader { g in
-            let d = max(form.comp.frame, form.comp.duration), w = g.size.width, x = { (t: Double) -> CGFloat in CGFloat(t / d) * w }
-            let a = x(form.range?.lowerBound ?? 0), b = x(form.range?.upperBound ?? d), px = x(min(time, d))
-            ZStack(alignment: .topLeading) {
-                Blocks(comp: form.comp).clipShape(RoundedRectangle(cornerRadius: 5))
-                Theme.void.faded(0.62).ui.frame(width: max(0, a)).clipShape(RoundedRectangle(cornerRadius: 5))
-                Theme.void.faded(0.62).ui.frame(width: max(0, w - b)).clipShape(RoundedRectangle(cornerRadius: 5)).offset(x: b)
-                RoundedRectangle(cornerRadius: 5).strokeBorder((form.range == nil ? Theme.edgeHover : Theme.accent).ui, lineWidth: form.range == nil ? 1 : 1.5).frame(width: max(4, b - a)).offset(x: a)
-                ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill((form.range == nil ? Theme.faint : Theme.accent).ui).frame(width: 3, height: 14).offset(x: h, y: 13) }
-                Rectangle().fill(Theme.text.ui).frame(width: 1.5, height: 48).offset(x: min(w - 1.5, max(0, px - 0.75)), y: -4)
-            }
-            .contentShape(Rectangle())
-            .onContinuousHover { p in
-                guard grabbed == nil else { return }
-                if case .active(let q) = p { look(moment(q.x, w, d)); (min(abs(q.x - a), abs(q.x - b)) < 9 ? NSCursor.resizeLeftRight : .arrow).set() } else { NSCursor.arrow.set() }
-            }
-            .gesture(DragGesture(minimumDistance: 0).onChanged { e in
-                let t = moment(e.location.x, w, d), r = form.range ?? 0...d
-                look(t)
-                if grabbed == nil, abs(e.translation.width) > 1 {
-                    let da = abs(x(r.lowerBound) - e.startLocation.x), db = abs(x(r.upperBound) - e.startLocation.x)
-                    if min(da, db) < 9 { grabbed = da <= db }
-                }
-                if let start = grabbed { pull(start, to: t, d) }
-            }.onEnded { _ in grabbed = nil })
-            .accessibilityChildren {
-                HStack {
-                    end("Start of the part", form.range?.lowerBound ?? 0) { pull(true, to: $0, d) }
-                    end("End of the part", form.range?.upperBound ?? d) { pull(false, to: $0, d) }
-                }
-            }
-        }
-        .frame(height: 40)
-    }
-
-    /// Moves one end of the part.
-    private func pull(_ start: Bool, to t: Double, _ d: Double) {
-        let r = form.range ?? 0...d, f = form.comp.frame, new = start ? max(0, min(t, r.upperBound - f))...r.upperBound : r.lowerBound...min(d, max(t, r.lowerBound + f))
-        // Pulled out all the way, it is everything again.
-        form.range = new.lowerBound <= 0 && new.upperBound > d - f / 2 ? nil : new
-    }
-
-    /// An end of the part for VoiceOver: a tenth of a second at a time.
-    private func end(_ name: String, _ t: Double, _ move: @escaping (Double) -> Void) -> some View {
-        Color.clear.accessibilityElement().accessibilityLabel(name).accessibilityValue(TimeText.clock(t))
-            .accessibilityAdjustableAction { d in let to = form.comp.snapToFrame(t + (d == .increment ? 0.1 : -0.1)); move(to); look(to) }
+        PartStrip(length: max(form.comp.frame, form.comp.duration), frame: form.comp.frame, snap: form.comp.snapToFrame, part: form.range, time: time, look: { if let t = $0 { look(t) } }, choose: { form.range = $0 }) { Blocks(comp: form.comp) }
     }
 
     /// The end of the last frame is a good place for a range to end, but there is nothing to see any more.
     private func look(_ t: Double) { time = min(t, max(0, form.comp.duration - form.comp.frame)) }
-    private func moment(_ x: CGFloat, _ w: CGFloat, _ d: Double) -> Double { form.comp.snapToFrame(min(max(0, Double(x / max(1, w)) * d), d)) }
 }
 
 /// What will be heard, for exports without a picture. The chosen part is lit.

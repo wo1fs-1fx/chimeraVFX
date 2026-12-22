@@ -49,20 +49,23 @@ enum Transitions {
     }
 
     static func add(_ call: Call) throws -> CommandResult {
-        let name = try call.text("transition"), key = Easing.key(name ?? "")
-        if ["none", "no", "off", "cut", "hardcut", "plaincut", "straightcut", "simplecut", "jumpcut", "matchcut"].contains(key), let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
-        let way = name.flatMap { Words.known($0, [.transition]) == nil ? Words.transition($0) : nil }
-        if let name, way == nil, Words.find(name, kinds: [.transition]) == nil, let x = call.detour("transition", name) { throw x }
-        let d = try way?.def ?? def(name, note: call.warn), easeText = try call.text("ease"), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
-        // A curve of one's own is kept as it was written.
-        let ease = try easeText.map(Motion.curve).map { $0.id == "custom" ? easeText ?? "easyEase" : $0.id } ?? d.curve
+        let name = try call.text("transition")
+        if ["none", "no", "off", "nothing", "notransition", "cut", "hardcut", "plaincut", "straightcut", "simplecut", "jumpcut", "smashcut", "matchcut"].contains(Easing.key(name ?? "")) {
+            if try call.finder(try call.project()).comp.clips.allSatisfy({ $0.transitionIn == nil && $0.transitionOut == nil }) {
+                call.op.args.forEach { _ = call[$0.name] }
+                return CommandResult("Nothing to change: all cuts are plain ones.")
+            }
+            if let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
+        }
+        let d = try call.detoured("transition") { try def(name, note: call.warn) }
+        let curve = try call.text("ease").map { try Motion.curve($0, note: call.warn) }, align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
+        // A curve that has no name in the project is kept in numbers.
+        let ease = curve.map { c in if c.id == "custom", case .bezier(let b) = c.shape { return "\(b.x1.tidy), \(b.y1.tidy), \(b.x2.tidy), \(b.y2.tidy)" } else { return c.id } } ?? d.curve
         let asked = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end", "begin": "start", "beginning": "start", "before": "start", "after": "end", "startandend": "both"])
         var settings = call["settings"]?.object ?? [:]
         for r in call.takeRest() { settings[r.name] = r.value }
-        if let way, settings["angle"] == nil { settings["angle"] = .number(way.angle) }
-        // "Fade to white" names its color.
-        if let c = d.params.first(where: { $0.kind == .color }), settings[c.id] == nil, settings["color"] == nil, let w = ["white", "black"].first(where: { Easing.key(name ?? "").contains($0) }), Easing.key(d.name).contains(w) == false { settings[c.id] = .string(w) }
-        let presetName = try call.text("preset"), every = try call.integer("every", 1...100) ?? 1
+        if let n = try call.text("preset") { settings["preset"] = .string(n) }
+        let every = try call.integer("every", 1...100) ?? 1
         let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, given = try f.length("duration"), long = given ?? d.length, main = Timeline.lane(0, of: c)
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty: there is no cut to put a transition on.") }
@@ -136,11 +139,9 @@ enum Transitions {
             }
             guard edges.count >= every else { throw CommandError("There \(edges.count == 1 ? "is only one cut" : "are only \(edges.count) cuts") here, so “every” can't be \(every).") }
             edges = edges.enumerated().filter { ($0.offset + 1) % every == 0 }.map(\.element)
-            var made = Effect(id: "", type: d.id, params: try presetName.map { try Effects.preset($0, d).values.mapValues { Prop($0) } } ?? [:])
-            for (n, v) in settings.sorted(by: { $0.key < $1.key }) {
-                guard let s = Finder.setting(n, d, note: call.warn) else { call.warn("“\(d.name)” has no setting “\(n)”, so it was ignored.\(d.params.isEmpty ? "" : " It has: \(d.params.map(\.id).joined(separator: ", ")).")"); continue }
-                made.params[s.id] = Prop(try Read.value(v, s, old: s.def, name: "\(d.id).\(s.id)", Read.Scene(frame: c.size, rate: c.rate), note: call.warn))
-            }
+            var made = Effect(id: "", type: d.id)
+            // "Slide from the left" and "fade to white" say something about the settings, too.
+            let own = try Effects.fill(&made, d, settings, Read.Scene(frame: c.size, rate: c.rate), name: name ?? "", call).map(\.text)
             var said: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
             for e in edges {
                 guard let k = c.clip(e.clip) else { continue }
@@ -168,7 +169,6 @@ enum Transitions {
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
             if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the pictures slow down in the transition. Trim the clips there by \(Show.seconds(lack)) to keep them going.") }
-            let own = made.params.sorted { $0.key < $1.key }.compactMap { k, v in d.param(k).map { "\(k) \(Show.value(v.value, $0))" } }
             let what = "\(d.name) (\(([Show.seconds(longest)] + own).joined(separator: ", ")))"
             // After one of several cuts: how it is with the others, for whoever wanted all of them.
             let joints = p.comp(c.id).map(cuts) ?? [], with = joints.filter(\.joined).count

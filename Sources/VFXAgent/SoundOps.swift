@@ -21,7 +21,7 @@ extension Op {
 /// How loud clips are, and making them alike.
 enum Loud {
     /// Few recordings are called “voice”, so the files are listened to: who speaks in them is known from then on, also to the effects.
-    private static func listen(_ clips: [Clip], in c: Comp, _ p: inout Project, _ call: Call) -> [ID: Bool] {
+    @discardableResult static func listen(_ clips: [Clip], in c: Comp, _ p: inout Project, _ call: Call) -> [ID: Bool] {
         let files = p.heardFiles(clips, in: c).compactMap { p.item($0) }.filter { $0.spoken == nil }, lock = NSLock(), id = p.id
         var found: [ID: Bool] = [:]
         DispatchQueue.concurrentPerform(iterations: files.count) { i in

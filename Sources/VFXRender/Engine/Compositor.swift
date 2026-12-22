@@ -171,6 +171,9 @@ extension FrameContext {
         defer { depth -= 1 }
         // Effects that look at other times ask for effects that look at other times, and so on.
         guard depth <= 12 else { guesses += 1; return nil }
+        return try Stack.roomy { [self] in try painted(clip, comp, at: t, scale: scale, upTo: limit) }
+    }
+    private func painted(_ clip: Clip, _ comp: Comp, at t: Double, scale: Double, upTo limit: Int?) throws -> (picture: Picture, size: Vec2)? {
         let e = evaluator(comp)
         let effects = clip.effects.prefix(limit ?? clip.effects.count).filter(\.enabled).compactMap { fx -> (Effect, EffectDef, ParamValues)? in
             guard let def = EffectRegistry.shared[fx.type], def.kind == .filter || def.kind == .generator else {
@@ -186,7 +189,7 @@ extension FrameContext {
         let masks = clip.masks.filter { $0.enabled && !borrowed.contains($0.id) }.map { (mask: $0, values: e.values($0, clip: clip, at: t)) }
 
         var h = Hasher()
-        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
+        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.width); h.combine(comp.height)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
         var moves = false, hears = false
         // Effects can ask how long the clip is without moving by themselves.
@@ -203,6 +206,8 @@ extension FrameContext {
         // Effects have no room around a clip that fills the frame: nobody sees its edges.
         let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
         h.combine(colored); h.combine(covers)
+        let view = !covers && effects.contains { $0.1.margin?($0.2) == .infinity } ? Geometry.placement(clip, size: content.size, e, time: clip.start + t).view(of: comp.size) : nil
+        if let view { h.combine(view.middle); h.combine(view.size) }
         if moves { h.combine(t); h.combine(fingerprint) }
         if hears { h.combine(e.loudness?(clip.start + t)) }
         // Sound that is still being worked out looks silent at first.
@@ -214,13 +219,14 @@ extension FrameContext {
             return (hit.picture, content.size)
         }
 
+        try step()
         // What goes wrong from here on is kept with the picture, to be told again when that is used again.
         let others = (problems, notes), sure = guesses
         problems = [:]; notes = [:]
         defer { problems = others.0.merging(problems) { $1 }; notes = others.1.merging(notes) { $1 } }
         func mask(_ margin: Int) -> Tex? { maskCoverage(masks, width: content.width, height: content.height, scale: content.density, margin: margin) }
         var pic: Picture
-        do { pic = try content.draw(mask) } catch {
+        do { pic = try content.draw(mask) } catch let e as TooMuch { throw e } catch {
             // Something else in its place: the rest of the frame can still be seen.
             problems[clip.id] = "\(error)"
             guesses += 1
@@ -229,7 +235,7 @@ extension FrameContext {
         let list = clip.effects
         var shape: Picture?, started = false
         for (fx, def, v) in effects {
-            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start, view: view)
             if carrier, def.kind == .generator {
                 // What its crop and masks leave of the solid is where they show, whatever color it has.
                 if !started { shape = try content.shape?(mask) }
@@ -237,11 +243,12 @@ extension FrameContext {
                 started = true
             }
             let i = list.firstIndex { $0.id == fx.id } ?? 0
+            try step()
             do {
                 pic = try apply(fx, def, v, to: pic, moment: m, covers: covers, source: content.frame) { dt in
                     try self.processed(clip, comp, at: t + dt, scale: scale, upTo: i)?.picture
                 }
-            } catch { problems[fx.id] = "\(error)" }
+            } catch let e as TooMuch { throw e } catch { problems[fx.id] = "\(error)" }
         }
         if limit == nil, guesses == sure { engine.pictures.put(slot, PictureCache.Entry(key: key, picture: pic, problems: problems, notes: notes, draft: draft)) }
         return (pic, content.size)
@@ -345,7 +352,7 @@ extension FrameContext {
             })
         case .comp:
             guard let inner = project.comp(clip.comp) else { problems[clip.id] = "The composition it plays is gone."; return missing(comp, clip, pixels(comp.size)) }
-            // Seven deep: more would need more stack than threads have.
+            // Seven deep is more than anybody can follow.
             let loops = inner.id == comp.id || nest.contains { $0.comp == inner.id }
             if loops || nest.count >= 7 { problems[clip.id] = loops ? "“\(inner.name)” contains itself." : "The compositions are nested too deep."; return missing(comp, clip, pixels(comp.size)) }
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
@@ -640,13 +647,14 @@ extension FrameContext {
                 }
                 let v = e.values(fx, def, clip: clip, at: t)
                 let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+                try step()
                 do {
                     p = try apply(fx, def, v, to: p, moment: m, covers: true, source: nil) { dt in
                         guard self.depth < 8 else { self.guesses += 1; return nil }
                         let before = try self.compose(comp, at: max(0, clip.start + t + dt), scale: scale, until: clip.id)
                         return try run(before, at: t + dt, upTo: i)
                     }
-                } catch { problems[fx.id] = "\(error)" }
+                } catch let e as TooMuch { throw e } catch { problems[fx.id] = "\(error)" }
             }
             return p
         }

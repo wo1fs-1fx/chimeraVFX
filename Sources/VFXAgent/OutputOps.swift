@@ -94,7 +94,7 @@ enum Output {
         let r = try tools.frame(p, c.id, at: t, side: long, transparent: clear)
         tell(r.problems, c, call)
         tell(r.notes, c, call)
-        for k in c.clips where k.enabled && k.contains(t) { for e in k.effects where !p.missing(e, in: c).isEmpty { call.warn("\(k.label), \(Effects.waits(e, p, c).line)") } }
+        for w in Effects.waiting(p, where: { $0.contains(t) }) where w.comp.id == c.id { call.warn(w.item(p, clips: true).line) }
         var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t)) What can be made out in it: \(Media.words(Analysis.see(r.image)))."
         var data: [String: JSON] = ["time": .number(t.tidy)]
         if let path = try call.text("file") {

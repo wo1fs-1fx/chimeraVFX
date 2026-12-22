@@ -1,0 +1,171 @@
+import AppKit
+import Foundation
+import Testing
+import VFXAgent
+import VFXCore
+import VFXRender
+@testable import ChimeraVFXApp
+
+/// What the menu Clip/Sound does, finding beats, and sound effects by the names of their presets.
+@MainActor @Suite(.serialized)
+struct SoundCommandTests {
+    /// Somebody who says some words, no two of them as long, from 1 to 4 and from 7 to 10 seconds.
+    private static let voice = Result {
+        let words = [1.0, 1.31, 1.93, 2.2, 2.97, 3.18, 3.83, 7.05, 7.62, 7.79, 8.44, 9.21, 9.37]
+        return try ModelBench.sound("Talk", 12) { t in
+            guard let w = words.last(where: { $0 <= t }), t - w < 0.3 else { return 0 }
+            return 0.25 * sin(2 * .pi * 300 * t) * sin(.pi * (t - w) / 0.3)
+        }
+    }
+    /// A drum on every beat at 120 BPM and a tone under it.
+    private static let song = Result { try ModelBench.sound("Song", 16) { t in
+        let b = t.truncatingRemainder(dividingBy: 0.5)
+        return 0.6 * exp(-b * 30) * sin(2 * .pi * 60 * b) + 0.08 * sin(2 * .pi * 440 * t)
+    } }
+
+    /// Eight seconds of picture, the voice on one lane and the song on another. (Who speaks is known, or it would be listened to.)
+    private func film(_ change: (inout Project) -> Void = { _ in }) throws -> AppModel {
+        let talk = try Self.voice.get(), song = try Self.song.get()
+        return try ModelBench.open("Film") { p in
+            p.media = [MediaItem(id: "m1", name: "Talk", kind: .audio, path: talk.path, duration: 12, hasAudio: true), MediaItem(id: "m2", name: "Song", kind: .audio, path: song.path, duration: 16, hasAudio: true)]
+            p.media[0].spoken = true; p.media[1].spoken = false
+            p.mainComp.clips = [.plain("a", 0, 5), .plain("b", 5, 12), .plain("talk", 0, 12, .audio, lane: -1) { $0.media = "m1" }, .plain("song", 0, 16, .audio, lane: -2) { $0.media = "m2" }]
+            change(&p)
+        }
+    }
+    private func rests(_ m: AppModel) async -> Bool { await ModelBench.until { m.helper.doing == nil && m.searching.isEmpty } }
+    private func press(_ m: AppModel, _ button: String) throws { try #require(m.toast?.buttons.first { $0.title == button }, "\(m.toast?.text ?? "nothing is said")").run() }
+
+    @Test func musicMakesRoomForAVoice() async throws {
+        let m = try film()
+        #expect(!m.ducks)
+        m.duckUnderVoice()
+        #expect(await rests(m))
+        let e = try #require(m.comp.clip("song")?.effects.first)
+        #expect(e.type == "ducking" && (e.params["amount"]?.value.number ?? 0) > 6 && m.comp.clip("talk")?.effects.isEmpty == true && m.ducks)
+        #expect(m.toast?.text == "“SONG” gets quieter while somebody speaks." && m.done.last?.name == "Duck Under Voice")
+        // Once more: it stays up. Both can be undone.
+        m.duckUnderVoice()
+        #expect(m.comp.clip("song")?.effects.isEmpty == true && m.done.last?.name == "Stop Ducking")
+        m.undo()
+        #expect(m.ducks)
+        m.undo()
+        #expect(!m.ducks && m.done.isEmpty)
+        // With a voice selected it is still the music that goes down.
+        m.select("talk")
+        m.duckUnderVoice()
+        #expect(await rests(m))
+        #expect(m.comp.clip("song")?.effects.count == 1 && m.comp.clip("talk")?.effects.isEmpty == true)
+    }
+
+    @Test func voicesBecomeAsLoudAsOnTheWeb() async throws {
+        let m = try film()
+        m.matchLoudness()
+        #expect(await rests(m))
+        let p = try #require(m.project)
+        #expect(abs((m.mixer.measure(p, comp: "main", clip: "talk").raw ?? 0) + 14) < 0.6 && m.comp.clip("song")?.props["volume"] == nil, "\(m.toast?.text ?? "")")
+        #expect(m.toast?.text == "“TALK” is as loud as videos on the web now. “SONG” plays behind and stayed as it was." && m.done.last?.name == "Match Loudness")
+        // The next step is offered.
+        try press(m, "Duck Under Voice")
+        #expect(await rests(m))
+        #expect(m.ducks)
+    }
+
+    @Test func musicEndsWithThePicture() throws {
+        let m = try film()
+        #expect(m.outlasts)
+        m.endWithPicture()
+        let k = try #require(m.comp.clip("song"))
+        #expect(k.end == 12 && k.prop("fadeOut").value.number > 0 && m.comp.clip("talk")?.end == 12 && !m.outlasts)
+        try press(m, "Undo")
+        #expect(m.comp.clip("song")?.end == 16 && m.outlasts)
+    }
+
+    /// The talk is selected and comes first, but only the song has a beat. How it is counted can be changed afterwards.
+    @Test func beatsAreFoundInTheMusic() async throws {
+        let m = try film(), beats = { m.comp.markers.filter { $0.kind == .beat }.map(\.t) }
+        m.select("talk")
+        m.findBeats()
+        #expect(await rests(m))
+        #expect(abs(beats().count - 32) <= 1 && zip(beats(), beats().dropFirst()).allSatisfy { abs($1 - $0 - 0.5) < 0.04 }, "\(beats())")
+        #expect(m.toast?.text.contains("120 BPM in “Song”") ?? false, "\(m.toast?.text ?? "")")
+        try press(m, "Half as Many")
+        #expect(await rests(m))
+        #expect(abs(beats().count - 16) <= 1 && m.toast?.text.contains("60 BPM") ?? false, "\(m.toast?.text ?? "")")
+        m.undo()
+        #expect(abs(beats().count - 32) <= 1)
+        m.undo()
+        #expect(beats().isEmpty)
+    }
+
+    /// Nothing is recognized here, and macOS isn't asked: the words are made up, and so is what macOS says.
+    @Test func captionsFromSpeech() async throws {
+        let m = try film(), f = m.captions
+        defer { CaptionsForm.pretended = nil }
+        m.helper.engine.pretend("So this is the lake we found last summer and nobody else was there".split(separator: " ").enumerated().map { .init(start: 1 + Double($0) * 0.4, end: 1.35 + Double($0) * 0.4, text: String($1)) })
+        CaptionsForm.pretended = .refused
+        m.askForCaptions()
+        #expect(m.panels.over == .captions && f.state == .refused && CaptionsSheet.button(f.state) == "Open System Settings")
+        m.writeCaptions()
+        #expect(m.panels.over == nil && m.helper.doing == nil && m.comp.clips.count == 4)
+        // Allowed when macOS asks.
+        CaptionsForm.pretended = .notAsked
+        m.askForCaptions()
+        CaptionsForm.pretended = .ready
+        f.words = 4
+        m.writeCaptions()
+        #expect(await rests(m))
+        let made = m.comp.clips.filter { $0.notes == "caption" }
+        #expect(made.count == 4 && Set(made.map(\.id)) == m.selection && abs((made.map(\.start).min() ?? 0) - 1) < 0.05, "\(m.toast?.text ?? "") \(made.map(\.name))")
+        #expect(m.done.last?.name == "Add Captions" && m.toast?.text.hasPrefix("4 captions") ?? false)
+        // Written again they take the place of the first ones; one step back takes all of it back.
+        m.askForCaptions()
+        #expect(f.earlier == 4 && f.replaces)
+        f.words = 2
+        m.writeCaptions()
+        #expect(await rests(m))
+        #expect(m.comp.clips.filter { $0.notes == "caption" }.count == 7)
+        m.undo(); m.undo()
+        #expect(m.comp.clips.count == 4)
+        f.words = 0
+    }
+
+    /// "bass boost" finds an equalizer, which does nothing by itself: it comes with the preset that is called so.
+    @Test func whatIsSearchedForIsWhatComes() async throws {
+        let m = try film()
+        m.panels.library = .effects
+        let s = LibraryState(m)
+        func find(_ words: String, _ id: String, _ preset: String?) async {
+            s.query = words
+            #expect(await ModelBench.until { s.shelves.first?.cards.first.map { $0.item.name == id && s.item($0).preset == preset } ?? false }, "“\(words)”: \(s.shelves.first?.cards.first.map { "\(s.item($0))" } ?? "nothing")")
+        }
+        await find("bass boost", "equalizer", "bass-boost")
+        await find("chipmunk", "pitch", "chipmunk")
+        await find("karaoke", "voiceIsolation", "without-the-voice")
+        // The default can be chosen all the same, until something else is looked for.
+        let c = try #require(s.shelves.first?.cards.first)
+        m.select("song")
+        s.use(c, preset: nil)
+        #expect(s.preset(c) == nil && m.comp.clip("song")?.effects.first?.params.isEmpty == true)
+        // Words both kinds of effects have: with a sound selected it is something to hear.
+        await find("underwater", "muffled", "underwater")
+        m.select("a")
+        await find("underwater", "underwater", nil)
+        s.query = ""
+        #expect(await ModelBench.until { !s.searching })
+        #expect(s.shelves.flatMap(\.cards).allSatisfy { s.preset($0) == nil })
+
+        // The palette goes by the same names.
+        let list = m.palette
+        list.open()
+        m.select("song")
+        list.query = "church"
+        #expect(list.hits.first?.entry.title == "Reverb" && list.hits.first?.entry.detail == "Cathedral")
+        list.run()
+        #expect(await ModelBench.until { m.comp.clip("song")?.effects.last?.type == "reverb" })
+        #expect(m.comp.clip("song")?.effects.last?.params["size"]?.value.number == 100)
+        // A picture effect says what it is for.
+        m.addEffect("glow")
+        #expect(m.comp.clip("song")?.effects.count == 2 && m.toast?.text == "“Glow” changes pictures. Select a clip that has one.")
+    }
+}

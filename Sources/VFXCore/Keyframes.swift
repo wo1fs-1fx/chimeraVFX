@@ -15,7 +15,7 @@ public struct Ease: Hashable, Sendable, Codable {
 
     public init(from decoder: Decoder) throws {
         var c = try decoder.unkeyedContainer()
-        self.init(speed: try c.decode(Double.self), influence: try c.decode(Double.self))
+        self.init(speed: try c.decode(Double.self).sane, influence: try c.decode(Double.self).sane)
     }
 
     /// [speed, influence]
@@ -73,7 +73,7 @@ extension Keyframe: Codable {
 
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder)
-        t = try f.need(Double.self, .t)
+        t = try f.need(Double.self, .t).asTime
         v = try f.need(Value.self, .v)
         into = f.opt(Side.self, .in) ?? .linear
         out = f.opt(Side.self, .out) ?? .linear
