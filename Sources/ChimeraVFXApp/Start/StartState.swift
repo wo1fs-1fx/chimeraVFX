@@ -47,9 +47,14 @@ final class StartState {
     @ObservationIgnored private var watch: DispatchSourceFileSystemObject?
     @ObservationIgnored private var pending: DispatchWorkItem?
 
+    /// How the list is sorted.
+    enum Order: String, CaseIterable { case edited, name; var title: String { self == .edited ? "Last Edited" : "Name" } }
+    var order = Order(rawValue: Saved.text("projectOrder", "edited")) ?? .edited { didSet { Saved.set("projectOrder", order.rawValue) } }
+
     var shown: [ProjectInfo] {
         let words = search.lowercased().split(separator: " ")
-        return (all ?? []).filter { p in let n = p.name.lowercased(); return words.allSatisfy { n.contains($0) } }
+        let found = (all ?? []).filter { p in let n = p.name.lowercased(); return words.allSatisfy { n.contains($0) } }
+        return order == .edited ? found : found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// Reads the list again, away from the main thread.
@@ -222,19 +227,16 @@ final class StartState {
     private(set) var looking = 0
 
     func chooseFiles() {
-        let p = NSOpenPanel()
-        p.allowsMultipleSelection = true
-        p.canChooseDirectories = true
-        p.message = "Choose videos, pictures or sound, or a folder with them. The project gets the size and frame rate of the first video."
-        p.prompt = "Start"
-        p.allowedContentTypes = AppModel.importable
-        if p.runModal() == .OK { start(from: p.urls) }
+        start(from: Finder.choose("Choose videos, pictures or sound, or a folder with them. The project gets the size and frame rate of the first video.", "Start", AppModel.importable + [.json], several: true))
     }
 
     /// Makes a project that fits the first video (size, frame rate, name) with the files on its timeline. Files that were `converted` for it
     /// lie in a folder that isn't needed any more when the project has its own copies.
     func start(from urls: [URL], converted: Bool = false) {
         guard !urls.isEmpty, looking == 0 else { return }
+        // Projects from another Mac or a backup.
+        let projects = urls.filter { $0.pathExtension.lowercased() == "json" }
+        if !projects.isEmpty { return work({ s in try projects.map { try s.take($0).id } }) { [weak self] ids in if let id = ids.first { self?.open(id) } } }
         looking = urls.count
         let lines = lines, fps = fps, own = size(format), still = Saved.number("pictureLength", 4)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -351,13 +353,6 @@ final class StartState {
         let to = i + by
         if to >= 0, to < list.count { picked = list[to].id } else if by > 1, i / columns < (list.count - 1) / columns { picked = list[list.count - 1].id }
     }
-}
-
-/// Things shown in the Finder. (Not in tests: they would open windows on the person's display.)
-@MainActor
-enum Finder {
-    static func show(_ files: [URL]) { if !Saved.testing { NSWorkspace.shared.activateFileViewerSelecting(files) } }
-    static func open(_ file: URL) { if !Saved.testing { NSWorkspace.shared.open(file) } }
 }
 
 /// "2 hours ago".

@@ -46,6 +46,9 @@ public final class Mixer: SoundSource, SoundMixing, @unchecked Sendable {
         }
     }
 
+    /// Files were changed: what was read of them is out of date.
+    public func forget() { pool.forget() }
+
     /// How loud it is around a moment, over about 50 ms: 0 is silence, usual music swings up to 1. The same value each time.
     /// The main thread waits for 0.05 seconds at most and gets 0 for what isn't worked out by then.
     public func loudness(_ project: Project, comp: ID, at t: Double) -> Double {

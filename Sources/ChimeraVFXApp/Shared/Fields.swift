@@ -18,6 +18,12 @@ enum Calc {
         return v
     }
 
+    /// True for what changes a number instead of setting it: "+10", "*2", "-=5", "50%".
+    static func isChange(_ text: String) -> Bool {
+        let s = text.trimmingCharacters(in: .whitespaces)
+        return s.hasPrefix("-=") || s.hasSuffix("%") || s.first.map { "+*/".contains($0) } ?? false
+    }
+
     private struct Parser {
         let s: [Character]
         var i = 0
@@ -52,9 +58,16 @@ enum Calc {
     }
 }
 
-/// The modifier keys that go with what is happening now: every click and every step of a drag brings them along.
+/// What goes with a change that is happening now.
 @MainActor
-enum Held { static var keys: NSEvent.ModifierFlags { NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags } }
+enum Held {
+    /// The modifier keys: every click and every step of a drag brings them along.
+    static var keys: NSEvent.ModifierFlags { NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags }
+    /// Set while a number changes by something, not to something: dragged, stepped with the arrow keys, typed as "+10" or "*2". Where a field
+    /// stands for several things, each of them goes on from its own number.
+    private(set) static var change: ((Double) -> Double)?
+    static func by(_ f: @escaping (Double) -> Double, _ run: () -> Void) { change = f; run(); change = nil }
+}
 
 /// The fields of a panel in their order, so Tab goes on from one to the next. A panel puts it into the environment as `fieldRing`.
 @MainActor @Observable
@@ -217,6 +230,8 @@ struct NumberField: View {
     @State private var from: Double?
     @State private var travelled: CGFloat = 0
     @State private var sum = 0.0
+    /// What the last step of the drag gave.
+    @State private var sent = 0.0
     @State private var over = false
     /// What was shown, and what is changed, when typing began: something else may be selected by the time it ends.
     @State private var began: (value: Double, text: String, change: (Double, Bool) -> Void)?
@@ -246,7 +261,12 @@ struct NumberField: View {
         let k = pow(10, Double(digits + (fine ? 1 : 0)))
         return (v * k).rounded() / k
     }
-    private var shown: String { mixed ? "–" : (words?.show(value) ?? Calc.text(value, digits: integer ? 0 : digits)) }
+    private var shown: String {
+        guard mixed else { return words?.show(value) ?? Calc.text(value, digits: integer ? 0 : digits) }
+        // Several numbers are dragged together: by how much.
+        guard let from, words == nil else { return "–" }
+        return (sent > from ? "+" : "") + Calc.text(sent - from, digits: integer ? 0 : digits)
+    }
 
     var body: some View {
         ZStack {
@@ -271,13 +291,13 @@ struct NumberField: View {
         .cursor(enabled && !typing ? .resizeLeftRight : nil)
         .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { g in
             guard !typing, enabled else { return }
-            if from == nil { from = value; travelled = 0; sum = value }
+            if from == nil { from = value; travelled = 0; sum = value; sent = value }
             let f = Held.keys, k = f.contains(.shift) ? 10.0 : (f.contains(.option) ? 0.1 : 1)
             sum += Double(g.translation.width - travelled) * perPoint * k
             travelled = g.translation.width
             let v = fit(round(sum, fine: f.contains(.option)))
-            if v != value { change(v, false) }
-        }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: Held.keys.contains(.option))), true) } })
+            if v != sent || v != value { send(v, false) }
+        }.onEnded { _ in if from != nil { from = nil; send(fit(round(sum, fine: Held.keys.contains(.option))), true) } })
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.55)
@@ -287,6 +307,12 @@ struct NumberField: View {
             let wide = range.map { $0.upperBound - $0.lowerBound } ?? 100, by = words != nil ? step ?? 1 : (wide < 10 && !integer ? wide / 20 : 1)
             change(fit(value + (d == .increment ? by : -by)), true)
         }
+    }
+
+    private func send(_ v: Double, _ done: Bool) {
+        let d = v - sent
+        sent = v
+        Held.by({ $0 + d }) { change(v, done) }
     }
 
     private func begin() {
@@ -307,16 +333,19 @@ struct NumberField: View {
 
     private func nudge(_ by: Double) {
         guard let b = began else { return }
-        let v = fit((read(b) ?? b.value) + by * (words == nil ? 1 : (step ?? 1)))
+        let v = fit((read(b) ?? b.value) + by * (words == nil ? 1 : (step ?? 1))), d = v - b.value
         text = words?.show(v) ?? Calc.text(v, digits: 3)
         began = (v, text, b.change)
-        b.change(v, true)
+        Held.by({ $0 + d }) { b.change(v, true) }
     }
 
     private func finish(_ how: TypeLine.End) {
         guard typing else { return }
         typing = false
-        if how != .escape, let b = began, let v = read(b), v != b.value || mixed { b.change(v, true) }
+        if how != .escape, let b = began, let v = read(b), v != b.value || mixed {
+            let typed = unit == "%" ? text.replacingOccurrences(of: "%", with: "") : text
+            if words == nil, Calc.isChange(typed) { Held.by({ Calc.value(typed, now: $0) ?? $0 }) { b.change(v, true) } } else { b.change(v, true) }
+        }
         began = nil
         if let place, how == .tab || how == .backtab { ring?.go(from: place, back: how == .backtab) }
     }
@@ -343,6 +372,9 @@ struct SlideBar: View {
     @State private var dragging = false
     /// The second click of a double-click brought the default back: the rest of it changes nothing.
     @State private var done = false
+    /// Where the pointer was, and how far the knob has stayed behind it: with Option it goes a tenth of the way.
+    @State private var last: CGFloat?
+    @State private var behind: CGFloat = 0
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlName) private var name
 
@@ -355,17 +387,17 @@ struct SlideBar: View {
             let w = max(1, g.size.width - 10), len = max(1e-9, range.upperBound - range.lowerBound)
             let at = { (v: Double) -> CGFloat in 5 + w * CGFloat(min(max((v - range.lowerBound) / len, 0), 1)) }
             let x = at(value), o = at(range.contains(origin ?? 0) && (range.lowerBound < 0) ? (origin ?? 0) : range.lowerBound)
-            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.text3)
+            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.faint)
             let spot = { (x: CGFloat) -> Double in
                 let v = range.lowerBound + Double((x - 5) / w).clamped(0, 1) * len
                 if integer { return v.rounded() }
-                if let o = origin, abs(at(o) - x) < 3, !Held.keys.contains(.command) { return o }
+                if let o = origin, abs(at(o) - x) < 3, Held.keys.isDisjoint(with: [.command, .option]) { return o }
                 return v
             }
             ZStack(alignment: .topLeading) {
                 Capsule().fill(Theme.edge.ui).frame(width: w, height: 3).offset(x: 5, y: g.size.height / 2 - 1.5)
                 Capsule().fill(fill.ui).frame(width: max(0, abs(x - o)), height: 3).offset(x: min(x, o), y: g.size.height / 2 - 1.5)
-                if let d = origin, range.contains(d), abs(at(d) - x) > 7 { Capsule().fill(Theme.text3.ui).frame(width: 1.5, height: 7).offset(x: at(d) - 0.75, y: g.size.height / 2 - 3.5) }
+                if let d = origin, range.contains(d), abs(at(d) - x) > 7 { Capsule().fill(Theme.faint.ui).frame(width: 1.5, height: 7).offset(x: at(d) - 0.75, y: g.size.height / 2 - 3.5) }
                 Circle().fill((dragging ? Theme.accentBright : Theme.text).ui).frame(width: dragging || over ? 11 : 9, height: dragging || over ? 11 : 9)
                     .shadow(color: .black.opacity(0.4), radius: 1.5, y: 0.5)
                     .position(x: x, y: g.size.height / 2)
@@ -375,11 +407,14 @@ struct SlideBar: View {
                 if !dragging, let o = origin, let e = NSApp.currentEvent, e.type == .leftMouseDown, e.clickCount == 2 { done = true; change(o, true) }
                 dragging = true
                 guard !done else { return }
-                let v = spot(d.location.x)
+                if let last, Held.keys.contains(.option) { behind += (d.location.x - last) * 0.9 }
+                last = d.location.x
+                let v = spot(d.location.x - behind)
                 if v != value { change(v, false) }
             }.onEnded { d in
                 dragging = false
-                if done { done = false } else { change(spot(d.location.x), true) }
+                if done { done = false } else { change(spot(d.location.x - behind), true) }
+                last = nil; behind = 0
             })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.55)

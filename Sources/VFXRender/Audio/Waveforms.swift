@@ -61,6 +61,9 @@ public final class Waveforms: @unchecked Sendable {
         return entry?.wave
     }
 
+    /// The file was changed: it is worked out again when somebody asks for it.
+    public func forget(_ item: MediaItem, project: ID) { lock.lock(); known[name(item, project)] = nil; lock.unlock() }
+
     /// Works it out in the background. `done` runs on the main thread, also when there is nothing to be read. It may be asked for as often as one likes.
     public func request(_ item: MediaItem, project: ID, done: @escaping @MainActor @Sendable () -> Void) {
         let name = name(item, project)

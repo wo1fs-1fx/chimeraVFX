@@ -23,8 +23,11 @@ enum Theme {
 
     // Ink.
     static let text = hex(0xE3E0EA)
-    static let text2 = hex(0x9F9AAC)
-    static let text3 = hex(0x6E697C)
+    static let text2 = hex(0xB0ABBD)
+    /// The quietest that can still be read everywhere: 4.5 to 1 and more.
+    static let text3 = hex(0x928DA0)
+    /// Dots, ticks and tracks. Too dark for words.
+    static let faint = hex(0x6E697C)
 
     // Light.
     static let accent = hex(0xB48EF7)

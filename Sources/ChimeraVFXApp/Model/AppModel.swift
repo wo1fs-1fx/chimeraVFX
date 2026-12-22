@@ -24,14 +24,18 @@ final class AppModel {
     let agents = AgentState()
     let start = StartState()
     let exports = ExportQueue()
+    let files = FileWatch()
     let palette = CommandList()
     let tour = Tour()
+    /// What the library shows and what is selected in it, while there is one.
+    @ObservationIgnored weak var library: LibraryState?
 
     init() {
         player = Player(media: media, mixer: mixer, subjects: subjects)
         player.model = self
         start.model = self
         exports.model = self
+        files.follow(self)
         palette.model = self
         tour.model = self
     }
@@ -85,6 +89,12 @@ final class AppModel {
     var clip: Clip? { comp.clip(lead) }
     var clips: [Clip] { comp.clips.filter { selection.contains($0.id) } }
 
+    // MARK: Sound (Sound/)
+
+    /// What listens to files for the person.
+    @ObservationIgnored private(set) lazy var helper = Helper(self)
+    @ObservationIgnored private(set) lazy var captions = CaptionsForm()
+
     // MARK: Messages
 
     struct Toast: Equatable {
@@ -93,6 +103,8 @@ final class AppModel {
         let bad: Bool
         let id: Int
         var buttons: [Button] = []
+        /// Something is being done, and this says what: it stays until that is over.
+        var busy = false
         static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
     }
     private(set) var toast: Toast?
@@ -111,14 +123,18 @@ final class AppModel {
     var searching: [ID: String] = [:]
     /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
     var conversions: [Conversion] = []
+    /// The parts of files that are marked for use. (Looking.swift)
+    var parts: [ID: MarkedPart] = [:]
+    /// Keys for the file in the library that the viewer shows. They come first: people mean what they look at.
+    @ObservationIgnored var looked: ((NSEvent) -> Bool)?
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
-    func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
+    func say(_ text: String, bad: Bool = false, busy: Bool = false, _ buttons: [Toast.Button] = []) {
         toasts += 1
-        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons)
+        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons, busy: busy)
         toast = t
         toastHeld = false
-        endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9)
+        if !busy { endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
     }
 
     func endToast() { toast = nil; toastHeld = false }
@@ -174,7 +190,7 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]; notes = [:]
+        problems = [:]; notes = [:]; parts = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }
@@ -435,6 +451,20 @@ final class AppModel {
         prune()
         saveSoon()
         player.refresh()
+    }
+
+    /// What has become of files on disk is written down in every version of the project: Undo has nothing to do with it.
+    func learn(_ facts: [MediaItem]) {
+        guard let now = project else { return }
+        let new = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), was = Dictionary(now.media.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
+        func told(_ p: Project) -> Project {
+            var p = p
+            for i in p.media.indices { if let n = new[p.media[i].id], p.media[i].path == was[n.id] { p.media[i] = p.media[i].playing(n) } }
+            return p
+        }
+        func told(_ list: [Step]) -> [Step] { list.map { var s = $0; s.before = told(s.before); return s } }
+        (done, undone, redoable, base) = (told(done), told(undone), told(redoable), base.map(told))
+        take(told(now))
     }
 
     func undo() { step(from: \.done, to: \.undone, "Undid") }

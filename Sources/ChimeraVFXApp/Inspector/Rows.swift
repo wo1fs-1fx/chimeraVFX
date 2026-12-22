@@ -228,8 +228,8 @@ struct SettingControl: View {
     private var pair: some View {
         let p = r.value.point
         return HStack(spacing: 6) {
-            field(p.x, "X", width: nil) { set(.point(Vec2($0, p.y)), $1) }
-            field(p.y, "Y", width: nil) { set(.point(Vec2(p.x, $0)), $1) }
+            field(p.x, "X", width: nil) { desk.set(r.ref, .point(Vec2($0, p.y)), part: 0, $1) }
+            field(p.y, "Y", width: nil) { desk.set(r.ref, .point(Vec2(p.x, $0)), part: 1, $1) }
         }
     }
 
@@ -242,7 +242,7 @@ struct SettingControl: View {
                     desk.model.reset([r.ref], "Reset \(spec.name)")
                 }
             }
-            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(.easeOut(duration: 0.14)) { desk.curves[r.ref] = !r.large } }
+            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(Desk.glide) { desk.curves[r.ref] = !r.large } }
                 .environment(\.isEnabled, true)
         }
     }
@@ -311,8 +311,8 @@ extension ParamSpec {
         if integer { return max(0.05, min(1, span / 200)) }
         return [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5].first { $0 >= span / 320 } ?? 1
     }
-    func round(_ v: Double) -> Double { let k = pow(10, Double(span100 ? 0 : digits)); return (v * k).rounded() / k }
-    /// Sliders over a hundred or more give whole numbers.
+    @MainActor func round(_ v: Double) -> Double { let k = pow(10, Double(Held.keys.contains(.option) ? max(1, digits) : (span100 ? 0 : digits))); return (v * k).rounded() / k }
+    /// Sliders over a hundred or more give whole numbers, unless they are moved finely.
     private var span100: Bool { (slider ?? range).map { $0.upperBound - $0.lowerBound >= 100 } ?? false }
     func fit(_ v: Double) -> Double { range.map { v.clamped($0.lowerBound, $0.upperBound) } ?? v }
 

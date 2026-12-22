@@ -10,8 +10,11 @@ final class AppHost: CommandHost, @unchecked Sendable {
     let store: ProjectStore
     /// For the projects that aren't open.
     private let files: FileHost
+    /// Works for the person at the Mac: what it changes is their own change, called `name`.
+    private let forPerson: Bool
+    @MainActor var name = ""
 
-    @MainActor init(_ model: AppModel) { self.model = model; store = model.store; files = FileHost(store: store) }
+    @MainActor init(_ model: AppModel, forPerson: Bool = false) { self.model = model; store = model.store; files = FileHost(store: store); self.forPerson = forPerson }
 
     private func onMain<R>(_ f: @MainActor () throws -> R) rethrows -> R {
         if Thread.isMainThread { return try MainActor.assumeIsolated { try f() } }
@@ -44,7 +47,7 @@ final class AppHost: CommandHost, @unchecked Sendable {
         if onMain({ model?.project?.id == id }) {
             waitForHands()
             return try onMain {
-                guard let m = model, m.project?.id == id, let r = try m.meanwhile(who: who, change) else { throw CommandError("The project was closed.") }
+                guard let m = model, m.project?.id == id, let r = try forPerson ? m.meanwhile({ (try change(&$0).0, name) }) : m.meanwhile(who: who, change) else { throw CommandError("The project was closed.") }
                 return r
             }
         }

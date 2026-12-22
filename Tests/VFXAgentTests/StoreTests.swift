@@ -176,6 +176,25 @@ import VFXCore
         #expect(!b.store.exists("three") && !FileManager.default.fileExists(atPath: b.store.assets("three").path))
     }
 
+    /// A project file from another Mac or a backup, with the folder of its files beside it.
+    @Test func takesInAProjectFromElsewhere() throws {
+        let there = store(), here = store()
+        var p = project("a", "Trip")
+        p.media = [MediaItem(id: "m1", name: "x", kind: .image, path: "asset:x.png")]
+        try there.create(p)
+        try FileManager.default.createDirectory(at: there.assets("a"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: there.assets("a").appendingPathComponent("x.png"))
+        #expect(try here.take(there.file("a")).id == "trip")
+        #expect(try here.take(there.file("a")).id == "trip-2")
+        #expect(FileManager.default.fileExists(atPath: here.assets("trip-2").appendingPathComponent("x.png").path) && there.exists("a"))
+        // One of its own is only opened.
+        #expect(try here.take(here.file("trip")).id == "trip" && here.list().count == 2)
+        // Any other JSON file isn't one.
+        let other = there.folder.appendingPathComponent("package.json")
+        try Data("{\"name\": \"web\", \"version\": 1}".utf8).write(to: other)
+        #expect(throws: CommandError.self) { try here.take(other) }
+    }
+
     // MARK: Undo
 
     /// An agent that was told about c1 must not find something else under that name after an undo.

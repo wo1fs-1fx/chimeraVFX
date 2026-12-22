@@ -143,7 +143,7 @@ enum BlurDetail {
             .percent("amount", "Clarity", 60, -100...100, "Contrast in the shapes of the picture; below 0 softens them"),
             .percent("texture", "Texture", 15, -100...100, "The same for fine detail like fabric, leaves and skin"),
             .px("radius", "Size", 70, 10...300, "How large the shapes are that get more contrast", slider: 20...160),
-            .percent("protect", "Protect Light & Dark", 60, 0...100, "Works mostly on middle tones, so highlights and shadows keep their detail"),
+            .percent("protect", "Protect Extremes", 60, 0...100, "Works mostly on middle tones, so highlights and shadows keep their detail"),
             .percent("color", "Color", 20, -100...100, "More or less color along with it"),
         ],
         presets: [

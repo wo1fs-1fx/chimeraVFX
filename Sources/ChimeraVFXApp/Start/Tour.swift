@@ -8,10 +8,10 @@ import VFXCore
 final class Tour {
     struct Stop { let area: String; let title: String; let text: String }
     static let stops = [
-        Stop(area: "library", title: "Everything you add is here", text: "Videos, effects, transitions, titles, motion and looks. Drag them onto the timeline or the picture, or double-click."),
-        Stop(area: "timeline", title: "Arrange it down here", text: "Clips catch on each other, on markers and on beats. The main lane closes gaps by itself. B is the blade, Space plays."),
-        Stop(area: "timeline", title: "Everything can move", text: "Select a clip and press P, S, R or T for its position, scale, rotation or opacity. The diamond sets a keyframe, F9 eases it, and G opens its curves."),
-        Stop(area: "viewer", title: "Work on the picture itself", text: "Click something to move, scale and turn it. With keyframes you see its path, and can bend it."),
+        Stop(area: "library", title: "Everything you add is here", text: "Your files, and effects, transitions, titles, movements and color looks. Drag them onto the timeline or the picture, or double-click them."),
+        Stop(area: "timeline", title: "Arrange it down here", text: "Drag clips to move them, and their ends to make them shorter. The main lane closes gaps by itself. Space plays, B is the blade that cuts."),
+        Stop(area: "viewer", title: "Work on the picture itself", text: "Click something in it to move it, make it larger or turn it. Double-click a text to write."),
+        Stop(area: "inspector", title: "Everything can move", text: "A clip’s settings. The diamond beside one keeps its value for this moment. Go to another moment, change it, and it moves from one to the other. G shows the curves."),
         Stop(area: "agents", title: "You don’t have to do it alone", text: "Claude Code and other agents can edit this project while you watch. Whatever they do, you can undo."),
     ]
 

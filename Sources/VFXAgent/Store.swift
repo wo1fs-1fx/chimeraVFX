@@ -361,6 +361,25 @@ public final class ProjectStore: @unchecked Sendable {
         return p
     }
 
+    /// Takes in a project file from somewhere else, another Mac or a backup, with the folder of its own files beside it. What lies there
+    /// stays as it is. One that is a project here already is just that one.
+    public func take(_ u: URL) throws -> Project {
+        let name = "“\(u.lastPathComponent)”", id = u.deletingPathExtension().lastPathComponent, there = ProjectStore(folder: u.deletingLastPathComponent())
+        if there.folder.standardizedFileURL.path == folder.standardizedFileURL.path { return try load(id) }
+        let data: Data
+        do { data = try Data(contentsOf: u) } catch { throw CommandError("Can't read \(name): \(error.localizedDescription)") }
+        guard let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any], top["comps"] != nil else { throw CommandError("\(name) is not a chimeraVFX project.") }
+        var p = try ProjectFile.decode(data, name: name)
+        p.modified = Date()
+        while true {
+            p.id = freeID(p.name)
+            do { try create(p) } catch is ProjectExists { continue }
+            break
+        }
+        try copyFiles(of: there, from: id, to: p.id)
+        return p
+    }
+
     /// Before a project is copied: files in its own folder that were written down with their full paths would still be looked for there.
     func ownFiles(_ p: inout Project) {
         let own = assets(p.id).path + "/"
@@ -368,10 +387,10 @@ public final class ProjectStore: @unchecked Sendable {
     }
 
     /// After that. When it can't be done (a full disk), the copy goes again: one without its pictures is worse than none.
-    func copyFiles(from: ID, to id: ID) throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: assets(from).path) else { return }
-        do { try fm.copyItem(at: assets(from), to: assets(id)) } catch {
+    func copyFiles(of store: ProjectStore? = nil, from: ID, to id: ID) throws {
+        let fm = FileManager.default, own = (store ?? self).assets(from)
+        guard fm.fileExists(atPath: own.path) else { return }
+        do { try fm.copyItem(at: own, to: assets(id)) } catch {
             for u in [file(id), assets(id)] { try? fm.removeItem(at: u) }
             throw error
         }

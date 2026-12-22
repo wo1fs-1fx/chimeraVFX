@@ -78,7 +78,7 @@ extension RetroEffects {
             .percent("grain", "Grain", 45, 0...200, "Coarse silver grain that changes with every frame"),
             .percent("contrast", "Contrast", 60, 0...100, "Glowing whites and deep blacks"),
             .percent("vignette", "Dark Edges", 55, 0...100, "Light that falls off toward the corners"),
-            .number("rate", "Frames a Second", 16, 4...60, .fps, "Old cameras took 16 to 18; more is smoother", slider: 8...30),
+            .number("rate", "Frame Rate", 16, 4...60, .fps, "Old cameras took 16 to 18; more is smoother", slider: 8...30),
         ],
         presets: [
             EffectPreset("Silent Comedy", ["wear": 45, "stock": "bw", "flicker": 60, "shake": 70, "contrast": 75]),

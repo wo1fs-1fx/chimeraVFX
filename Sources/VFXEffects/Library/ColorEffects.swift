@@ -326,7 +326,7 @@ enum ColorEffects {
             .number("softness", "Softness", 24, 0...120, .degrees, "How gradually colors turn gray next to the range"),
             .percent("rest", "Color of the Rest", 0, 0...100, "How much color everything else keeps"),
             .percent("boost", "Boost", 25, 0...150, "Makes the kept color stronger"),
-            .percent("contrast", "Contrast of the Rest", 15, -100...100, "Harder or softer grays"),
+            .percent("contrast", "Gray Contrast", 15, -100...100, "Harder or softer grays"),
         ],
         presets: [
             EffectPreset("Red", ["color": "#F0453C"]), EffectPreset("Yellow", ["color": "#F5C518", "range": 22]), EffectPreset("Blue", ["color": "#2F7FE8", "range": 34]),

@@ -114,11 +114,9 @@ extension Op {
                 guard let c = Read.color(b) else { throw CommandError("“background” is a color like navy or #101820, not \(Read.quoted(b)).") }
                 p.mainComp.background = c
             }
-            // Models like to repeat themselves: an empty project with this name is the one they mean.
+            // Models like to repeat themselves: a project with this name that is empty, or that they made a moment ago, is the one they mean.
             let same = try call.engine.host.projects().filter { Easing.key($0.name) == Easing.key(name) } + (call.draft?.new ?? []).filter { Easing.key($0.name) == Easing.key(name) }.map { ProjectInfo($0) }
-            if let e = same.first(where: { $0.clips == 0 && $0.width == size.w && $0.height == size.h }) {
-                return CommandResult("“\(e.name)” (project \(e.id)) was there already and is still empty, so it is used: \(size.w)×\(size.h).", project: e.id, data: ["project": .string(e.id)])
-            }
+            if let e = same.first(where: { $0.clips == 0 }) ?? (call.draft == nil ? same.first(where: { isTheirs($0.id, call) }) : nil), let old = try? call.engine.host.load(e.id) { return try again(old, p, call) }
             if !same.isEmpty { call.warn("There already is a project called “\(name)” (\(same.map(\.id).joined(separator: ", "))). This is a second one; use its id.") }
             let store = call.engine.host.store
             for _ in 0..<50 {
@@ -128,7 +126,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
-            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). Next: import_media or add_clip with the path of a file.", project: p.id, data: ["project": .string(p.id), "width": .num(size.w), "height": .num(size.h), "fps": .number(fps)])
+            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). \(next)", project: p.id, data: ["project": .string(p.id), "width": .num(size.w), "height": .num(size.h), "fps": .number(fps)])
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
@@ -226,6 +224,34 @@ extension Op {
         },
         batch,
     ]
+
+    private static let next = "Next: import_media or add_clip with the full path of a file; without files add_text, add_title or add_generator."
+
+    /// It was made in the last hours by who is asking now.
+    private static func isTheirs(_ id: ID, _ call: Call) -> Bool {
+        guard let p = try? call.engine.host.load(id), let first = p.log.first else { return false }
+        return first.who == CommandEngine.author(call.who) && Date().timeIntervalSince(p.created) < 6 * 3600
+    }
+
+    /// A project that is asked for once more: it is given back, an empty one with the frame that is wanted now.
+    private static func again(_ old: Project, _ new: Project, _ call: Call) throws -> CommandResult {
+        let a = old.mainComp, b = new.mainComp, data: JSON = ["project": .string(old.id)]
+        guard a.clips.isEmpty else {
+            let size = call.has("format") || call.has("width") || call.has("height")
+            if size, a.size != b.size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])).") }
+            return CommandResult("You made “\(old.name)” \(Show.ago(old.created)), so nothing new was made. Go on with it: project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long, with \(Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8)). To start over in it: \(Show.call("delete_clips", ["project": .string(old.id), "clip": "all"])). For another one use another name.", project: old.id, data: data)
+        }
+        if (a.width, a.height, a.fps, a.background) != (b.width, b.height, b.fps, b.background) {
+            // (Its id is the only thing it needs to be found.)
+            try call.engine.host.edit(old.id, who: call.who) { p in
+                Reframe.change(p.main, b.width, b.height, in: &p)
+                p.mainComp.setRate(b.fps)
+                p.mainComp.background = b.background
+                return ((), "Project settings")
+            }
+        }
+        return CommandResult("“\(old.name)” (project \(old.id)) was there already and is still empty, so it is used: \(Show.frame(b)). \(next)", project: old.id, data: data)
+    }
 
     private static func create(_ p: Project, _ call: Call) throws -> Bool {
         do { try call.engine.host.create(p, who: call.who); return true } catch is ProjectExists { return false }
