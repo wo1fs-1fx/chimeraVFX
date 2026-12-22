@@ -476,6 +476,12 @@ enum Driver {
             if let cmd = editing[name] { if !(v.delegate?.textView?(v, doCommandBy: cmd) ?? false) { v.doCommand(by: cmd) }; return }
             if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
         }
+        // A letter by itself isn't given to AppKit: it asks the menus first, and to them a made-up F is the globe key and F, full screen, before the eyes of the person at the Mac.
+        // The same are asked as in the app, in the same order, and the menus with what a keyboard sends.
+        if f.isEmpty, letters[c] != nil, front === window, let e = event(.keyDown, c, code, f) {
+            if !(OverlayHost.handle(e, model) || model.start.handle(e) || Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e)) { _ = NSApp.mainMenu?.performKeyEquivalent(with: pressed(c, e) ?? e) }
+            return
+        }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
             // As in the real app: the single keys come first, then the views of the window, then the menus.

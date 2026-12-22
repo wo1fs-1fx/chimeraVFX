@@ -45,6 +45,10 @@ final class LibraryState {
     /// What the pointer rests on is tried on the selected clip in the viewer.
     var trying = Saved.bool("tryOut", true) { didSet { Saved.set("tryOut", trying) } }
     var allChips = Saved.bool("allChips", true) { didSet { Saved.set("allChips", allChips) } }
+    /// All of them take up a lot of a low library: while people scroll through the cards they make do with one row, and are back at the top.
+    var foldedChips = false
+    /// How much higher the grid gets by that.
+    @ObservationIgnored var chipRoom: CGFloat = 0
     var asList = Saved.bool("mediaList", false) { didSet { Saved.set("mediaList", asList) } }
     var sort = Sort(rawValue: Saved.text("mediaSort", "added")) ?? .added { didSet { Saved.set("mediaSort", sort.rawValue) } }
     var backwards = Saved.bool("mediaBackwards", false) { didSet { Saved.set("mediaBackwards", backwards) } }
