@@ -19,7 +19,7 @@ struct DetailStrip: View {
                 if !card.isFile { TextButton(verb, style: .accent, height: 23) { state.use(card) }.help("\(verb) (Return, or double-click the card)") }
             }
             .frame(height: 24)
-            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(2, reservesSpace: !card.isFile).padding(.top, 4).help(about)
+            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(about)
             extras.frame(height: 22).padding(.top, 7)
         }
         .padding(.top, 9).padding(.bottom, 10)
@@ -48,12 +48,8 @@ struct DetailStrip: View {
             if let word = state.busy[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
             } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.model.locate(id, state) } } else {
-                HStack(spacing: 5) {
-                    KeyButton("Append", "E", "Put It at the End") { state.place(.append) }
-                    KeyButton("Connect", "Q", "Put It over the Playhead") { state.place(.free) }
-                    KeyButton("Insert", "W", "Put It in at the Playhead and Move the Rest") { state.place(.insert) }
-                    KeyButton("Overwrite", "D", "Put It over What Is at the Playhead") { state.place(.overwrite) }
-                }
+                // Names with their keys, or only the keys when there is no room for all of the names.
+                ViewThatFits(in: .horizontal) { ways(named: true); ways(named: false) }
             }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
@@ -61,6 +57,15 @@ struct DetailStrip: View {
         case .look(let id): if let l = LookStore.shared.find(id) { TextButton(l.origin == .mine ? "Edit in ChimeraFX Studio" : "Edit a Copy in ChimeraFX Studio", height: 22) { state.openStudio(l) } }
         case .effect, .transition, .generator: if !card.item.presets.isEmpty { presets }
         case .element: Color.clear
+        }
+    }
+
+    private func ways(named: Bool) -> some View {
+        HStack(spacing: 5) {
+            KeyButton("Append", "E", "Put it at the end", named) { state.place(.append) }
+            KeyButton("Connect", "Q", "Put it over the playhead", named) { state.place(.free) }
+            KeyButton("Insert", "W", "Put it in at the playhead and move the rest", named) { state.place(.insert) }
+            KeyButton("Overwrite", "D", "Put it over what is at the playhead", named) { state.place(.overwrite) }
         }
     }
 
@@ -100,16 +105,18 @@ struct DetailStrip: View {
 /// A small button that shows its key.
 private struct KeyButton: View {
     let title: String, key: String, help: String
+    let named: Bool
     let action: () -> Void
     @State private var over = false
-    init(_ t: String, _ k: String, _ h: String, action: @escaping () -> Void) { title = t; key = k; help = h; self.action = action }
+    init(_ t: String, _ k: String, _ h: String, _ named: Bool, action: @escaping () -> Void) { title = t; key = k; help = h; self.named = named; self.action = action }
 
     var body: some View {
         Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 5) { Text(title).font(Theme.font(11, 540).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui); cap }.fixedSize()
-                cap
+            HStack(spacing: 5) {
+                if named { Text(title).font(Theme.font(11, 540).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui) }
+                Text(key).font(Theme.font(9.5, 640).ui).foregroundStyle((over ? Theme.accentBright : Theme.text3).ui)
             }
+            .fixedSize()
             .padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 22)
             .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover : Theme.raised).ui))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder((over ? Theme.edgeHover : Theme.edge).ui, lineWidth: 1))
@@ -117,5 +124,4 @@ private struct KeyButton: View {
         }
         .buttonStyle(.plain).onHover { over = $0 }.help("\(help) (\(key))").accessibilityLabel(title)
     }
-    private var cap: some View { Text(key).font(Theme.font(9.5, 640).ui).foregroundStyle((over ? Theme.accentBright : Theme.text3).ui) }
 }

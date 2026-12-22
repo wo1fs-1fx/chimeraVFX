@@ -110,15 +110,10 @@ final class CardPainter: @unchecked Sendable {
     func still(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
         switch item {
         case .effect, .generator, .transition, .look:
-            let (def, values) = try settings(item)
-            // Tools that correct a picture come with settings that show it, and are drawn before and after.
-            if item.preset == nil, def.kind == .filter, !def.showcase.isEmpty || def.stage == .greenScreen { return try preview(b).poster(def, width: CardPainter.width, height: CardPainter.height) }
-            var progress: Double?
-            if def.kind == .transition {
-                // Halfway through; a little earlier for those that show nothing but a color there.
-                progress = [0.5, 0.36, 0.25].first { p in tiny(def, values, p).map { !CardPainter.plain($0) } ?? true } ?? 0.5
-            }
-            return try preview(b).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster, progress: progress)
+            let (def, values) = try settings(item), turn = def.kind == .transition
+            // Effects know themselves how they are shown best. Only with a preset, or when they'd show nothing, it's done here.
+            if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b).poster(def, width: CardPainter.width, height: CardPainter.height) }
+            return try preview(b).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
             guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
@@ -193,9 +188,9 @@ final class CardPainter: @unchecked Sendable {
         return out
     }
 
-    private func tiny(_ def: EffectDef?, _ values: [String: Value], _ progress: Double? = nil) -> [UInt8]? {
+    private func tiny(_ def: EffectDef?, _ values: [String: Value]) -> [UInt8]? {
         let w = 64, h = 36, t = CardPainter.target(w, h)
-        guard (try? scene.draw(def, values: values, into: t, at: CardPainter.moment, progress: progress)) != nil else { return nil }
+        guard (try? scene.draw(def, values: values, into: t, at: CardPainter.moment)) != nil else { return nil }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return bytes

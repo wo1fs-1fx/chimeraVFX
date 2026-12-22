@@ -6,14 +6,19 @@ import VFXRender
 /// The grid in SwiftUI.
 struct CardGridHost: NSViewRepresentable {
     let state: LibraryState
-    func makeNSView(context: Context) -> CardGrid { CardGrid(state) }
+    func makeNSView(context: Context) -> CardGrid {
+        #if DEBUG
+        if Saved.testing { return DrivenGrid(state) }
+        #endif
+        return CardGrid(state)
+    }
     func updateNSView(_ v: CardGrid, context: Context) {}
     static func dismantleNSView(_ v: CardGrid, coordinator: ()) { v.sheet.close() }
 }
 
 /// Shelves of cards that scroll. Only what is on screen exists as layers, and only that gets pictures.
 @MainActor
-final class CardGrid: NSScrollView {
+class CardGrid: NSScrollView {
     let sheet: CardSheet
 
     init(_ s: LibraryState) {
@@ -30,6 +35,7 @@ final class CardGrid: NSScrollView {
         documentView = sheet
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.scrolled), name: NSView.boundsDidChangeNotification, object: contentView)
+        NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.endGlide), name: NSScrollView.willStartLiveScrollNotification, object: self)
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
@@ -37,13 +43,20 @@ final class CardGrid: NSScrollView {
         super.tile()
         sheet.widthChanged()
     }
-    override func scrollWheel(with e: NSEvent) {
-        sheet.endGlide()
-        super.scrollWheel(with: e)
-    }
     /// The person's setting for scroll bars that always show would take room from the cards.
     override var scrollerStyle: NSScroller.Style { get { .overlay } set { super.scrollerStyle = .overlay } }
 }
+
+#if DEBUG
+/// The system scrolls in time with the display, and test runs have none: here every event scrolls at once.
+@MainActor
+private final class DrivenGrid: CardGrid {
+    override func scrollWheel(with e: NSEvent) {
+        let most = max(0, sheet.frame.height - contentView.bounds.height)
+        sheet.scroll(NSPoint(x: 0, y: min(most, max(0, contentView.bounds.minY - e.scrollingDeltaY))))
+    }
+}
+#endif
 
 /// What the grid scrolls: titles and cards.
 @MainActor
@@ -154,7 +167,8 @@ final class CardSheet: NSView, KeyTaker {
         slots = []; starts = []; places = [:]
         for h in heads { h.layer.removeFromSuperlayer() }
         heads = []
-        var y: CGFloat = 2
+        // A title brings its own air.
+        var y: CGFloat = shelves.first?.title.isEmpty ?? false ? 10 : 2
         for (n, s) in shelves.enumerated() {
             starts.append((s.id, n == 0 ? 0 : y))
             if !s.title.isEmpty {
@@ -366,7 +380,7 @@ final class CardSheet: NSView, KeyTaker {
         glide = t
         RunLoop.main.add(t, forMode: .common)
     }
-    func endGlide() { glide?.invalidate(); glide = nil }
+    @objc func endGlide() { glide?.invalidate(); glide = nil }
 
     /// Scrolls just enough to show a card.
     func reveal(_ id: String) {

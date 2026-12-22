@@ -132,7 +132,10 @@ final class LibraryState {
     }
 
     private func matching(_ words: [String]) -> [MediaItem] {
-        WordSearch.rank(model.project?.media ?? [], words) { ($0.name, $0.labels ?? [], $0.notes ?? "", $0.kind == .image ? "pictures photo image" : ($0.kind == .audio ? "sound audio music" : "video movie")) }
+        WordSearch.rank(model.project?.media ?? [], words) { m in
+            let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
+            return (name: m.name, tags: m.labels ?? [], about: m.notes ?? "", group: kind)
+        }
     }
 
     private func fileCard(_ m: MediaItem, on shelf: String) -> Card {
