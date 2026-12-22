@@ -301,6 +301,38 @@ import Testing
         #expect(starts(p) == ["c1": 0, "c2": 4, "c3": 7, "t1": 3])
     }
 
+    /// Another file in a clip: its sound stays sound and in step with it, and neither goes on longer than there is something of the file.
+    @Test func anotherFile() {
+        func swapped(_ from: Double, sound: (inout Clip) -> Void = { _ in }) -> (Clip, Clip, Project) {
+            var p = detached()
+            p.media.append(MediaItem(id: "m2", name: "Other", kind: .video, path: "/b.mov", duration: 6, width: 1920, height: 1080, fps: 30, hasAudio: true))
+            sound(&p.comps[0].clips[4])
+            let c = p.comps[0].clips[1], a = p.comps[0].clips[4]
+            for x in [c, a] { Timeline.swap(x.id, to: p.media[p.media.count - 1], from: from + x.start - c.start, comp: "main", in: &p) }
+            return (p.comps[0].clip("c2")!, p.comps[0].clip("a2")!, p)
+        }
+        var (c, a, p) = swapped(1)
+        #expect(c.kind == .video && a.kind == .audio && c.media == "m2" && a.media == "m2" && c.sourceIn == 1 && a.sourceIn == 1 && a.duration == 4 && Invariants.faults(p) == [])
+        // There are only two seconds of it from there.
+        (c, a, p) = swapped(4)
+        #expect(c.duration == 2 && a.duration == 2 && starts(p)["c3"] == 6 && Invariants.faults(p) == [])
+        // Its sound was heard before the picture. There is nothing before the start of the new file, so it begins with that.
+        (c, a, p) = swapped(0.5) { $0.start = 3; $0.sourceIn -= 1; $0.duration = 5 }
+        #expect(a.start == 3.5 && a.end == 8 && a.sourceIn == 0 && c.start == 4 && c.sourceIn == 0.5 && Invariants.faults(p) == [], "\(a.start) \(a.end) \(a.sourceIn)")
+        // Nothing of the file is there at all: a frame is left to be seen and heard.
+        (c, a, p) = swapped(9)
+        #expect(c.duration == p.comps[0].frame && c.sourceIn < 6 && Invariants.faults(p) == [])
+    }
+
+    /// Sound is taken off a video once. After that it is off.
+    @Test func soundComesOffOnce() {
+        var p = detached()
+        #expect(Timeline.detachAudio([p.comps[0].clips[1]], comp: "main", in: &p) == [])
+        p.comps[0].clips.remove(at: 4)
+        let new = Timeline.detachAudio([p.comps[0].clips[1]], comp: "main", in: &p)
+        #expect(new.count == 1 && Timeline.detachAudio([p.comps[0].clips[1]], comp: "main", in: &p) == [] && Invariants.faults(p) == [])
+    }
+
     /// A main clip that gives another one its shape stays where it is when things are pushed on that one's lane, and what it shapes stays with
     /// it: the magnetic lane has no holes.
     @Test func aMatteOnTheMainLaneStaysThere() {

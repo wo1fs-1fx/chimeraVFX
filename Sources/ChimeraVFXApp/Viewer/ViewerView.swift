@@ -203,7 +203,7 @@ final class ViewerView: NSView, KeyTaker {
         if model.viewer.picking { return [loupe] }
         if typing.clip != nil { return [typing] }
         switch model.viewer.tool {
-        case .select: return masks.isActive(s) ? [spots, masks] : [spots, masks, paths, box]
+        case .select: return masks.isActive(s) ? [spots, paths, masks] : [spots, masks, paths, box]
         case .crop: return [crop]
         case .rectangle, .ellipse: return [form]
         case .pen: return pen.isDrawing ? [pen] : [masks, pen]

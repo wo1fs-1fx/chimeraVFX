@@ -48,14 +48,17 @@ enum Transitions {
     }
 
     static func add(_ call: Call) throws -> CommandResult {
-        let name = try call.text("transition")
-        if let name, Words.find(name, kinds: [.transition]) == nil, let x = call.detour("transition", name) { throw x }
-        let d = try def(name, note: call.warn), easeText = try call.text("ease"), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
+        let name = try call.text("transition"), key = Easing.key(name ?? "")
+        if ["none", "no", "off", "cut", "hardcut", "plaincut", "straightcut", "simplecut", "jumpcut", "matchcut"].contains(key), let x = call.handed(to: "remove_transition", without: "transition", call.has("clip") || call.has("at") ? [:] : ["clip": "all"], "A plain cut is one without a transition, so remove_transition was used.") { throw x }
+        let way = name.flatMap { Words.known($0, [.transition]) == nil ? Words.transition($0) : nil }
+        if let name, way == nil, Words.find(name, kinds: [.transition]) == nil, let x = call.detour("transition", name) { throw x }
+        let d = try way?.def ?? def(name, note: call.warn), easeText = try call.text("ease"), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
         // A curve of one's own is kept as it was written.
         let ease = try easeText.map(Motion.curve).map { $0.id == "custom" ? easeText ?? "easyEase" : $0.id } ?? d.curve
         let asked = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end", "begin": "start", "beginning": "start", "before": "start", "after": "end", "startandend": "both"])
         var settings = call["settings"]?.object ?? [:]
         for r in call.takeRest() { settings[r.name] = r.value }
+        if let way, settings["angle"] == nil { settings["angle"] = .number(way.angle) }
         // "Fade to white" names its color.
         if let c = d.params.first(where: { $0.kind == .color }), settings[c.id] == nil, settings["color"] == nil, let w = ["white", "black"].first(where: { Easing.key(name ?? "").contains($0) }), Easing.key(d.name).contains(w) == false { settings[c.id] = .string(w) }
         let presetName = try call.text("preset")

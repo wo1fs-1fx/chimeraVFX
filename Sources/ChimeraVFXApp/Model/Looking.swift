@@ -36,7 +36,7 @@ extension AppModel {
             for k in list {
                 // The sound that was taken off a video is of its file: it changes with it.
                 let along = m.hasAudio ? p.comp(there)?.clips.filter { $0.id != k.id && $0.kind == .audio && $0.media == k.media && $0.link != nil && $0.link == k.link } ?? [] : []
-                for x in [k] + along { Timeline.swap(x.id, to: m, from: max(0, from + (x.start - k.start) * k.speed), comp: there, in: &p) }
+                for x in [k] + along { Timeline.swap(x.id, to: m, from: from + (x.start - k.start) * k.speed, comp: there, in: &p) }
             }
         }
     }

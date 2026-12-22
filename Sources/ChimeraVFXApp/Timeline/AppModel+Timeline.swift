@@ -15,6 +15,14 @@ extension AppModel {
         t.zoom(to: (t.perSecond * k).clamped(z.lowerBound, z.upperBound), at: x >= 0 && x <= t.width ? x : t.width / 2)
     }
 
+    /// All of it, and again: back to where one was.
+    func zoomToFit() { timeline.toggle(fit: 0, max(1, comp.duration), around: player.time) }
+    /// What is selected, else the marked range, else the clip at the playhead; and again: back.
+    func zoomToSelection() {
+        let c = comp, list = aimed
+        if clips.isEmpty, c.rangeIn != nil || c.rangeOut != nil { timeline.toggle(fit: c.rangeIn ?? 0, c.rangeOut ?? c.duration, around: player.time) } else if let a = list.map(\.start).min(), let b = list.map(\.end).max() { timeline.toggle(fit: a, b, around: player.time) }
+    }
+
     /// Opens or closes the keyframe rows of clips.
     func showRows(_ ids: Set<ID>, _ on: Bool) {
         if on { timeline.shown = nil; timeline.opened.formUnion(ids) } else { timeline.opened.subtract(ids) }
@@ -120,18 +128,22 @@ extension AppModel {
 
     func hasGaps(_ lane: Int) -> Bool {
         var t = 0.0
-        for k in Timeline.lane(lane, of: comp) { if k.start - t > comp.frame * 0.51 { return true }; t = max(t, k.end) }
+        for k in Timeline.lane(lane, of: comp) { if Timeline.isGap(k) || k.start - t > comp.frame * 0.51 { return true }; t = max(t, k.end) }
         return false
     }
 
     /// Moves the clips of some lanes together, from the start on.
     func closeGaps(_ lanes: [Int]) {
-        editComp("Close Gaps") { c in
-            for lane in lanes {
-                var t = 0.0
-                for id in Timeline.lane(lane, of: c).map(\.id) {
-                    if let k = c.clip(id), k.start - t > c.frame * 0.51 { Timeline.close(t...k.start, lane: lane, in: &c) }
-                    t = max(t, c.clip(id)?.end ?? t)
+        let id = compID, wanted = Set(comp.clips.filter { lanes.contains($0.lane) && Timeline.isGap($0) && !$0.locked }.map(\.id))
+        edit("Close Gaps") { p in
+            Timeline.remove(wanted, ripple: true, comp: id, in: &p)
+            p.edit(id) { c in
+                for lane in lanes {
+                    var t = 0.0
+                    for id in Timeline.lane(lane, of: c).map(\.id) {
+                        if let k = c.clip(id), k.start - t > c.frame * 0.51 { Timeline.close(t...k.start, lane: lane, in: &c) }
+                        t = max(t, c.clip(id)?.end ?? t)
+                    }
                 }
             }
         }
