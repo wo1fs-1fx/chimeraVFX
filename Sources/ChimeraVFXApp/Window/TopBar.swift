@@ -318,6 +318,7 @@ extension AppModel {
     func travel(_ steps: Int) {
         guard steps != 0 else { return }
         for _ in 0..<abs(steps) { if steps > 0 { undo() } else { redo() } }
-        say(done.last.map { "Back to “\($0.name)”" } ?? "Back to how it was opened")
+        // (What agents did is a sentence, often with names in quotes.)
+        say(done.last.map { let n = $0.name.gist.typeset; return n.contains("“") ? "Now at: \(n)" : "Now at “\(n)”" } ?? "Back to how it was opened")
     }
 }

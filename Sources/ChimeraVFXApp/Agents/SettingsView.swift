@@ -197,7 +197,7 @@ private struct StorageSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Setting("Projects", "Edits and the files agents put into them. Videos and pictures stay where they are.") { size(projects) }
+            Setting("Projects", "Edits, and files that are kept with them, like converted videos. All others stay where they are.") { size(projects) }
             Label10("Caches").padding(.top, 16).padding(.bottom, 3)
             if let parts {
                 if parts.isEmpty { Text("Empty.").font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text2.ui).padding(.vertical, 9) }

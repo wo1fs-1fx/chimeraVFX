@@ -227,6 +227,9 @@ final class ExportForm {
         var n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !ending.isEmpty, n.lowercased().hasSuffix(ending) { n = String(n.dropLast(ending.count)) }
         for bad in ["/", ":", "\\"] { n = n.replacingOccurrences(of: bad, with: "-") }
+        // What begins with a dot is hidden in the Finder, and more than 255 bytes don't fit into a name (accents are counted by themselves).
+        n = String(n.drop { $0 == "." }.prefix(240))
+        while n.decomposedStringWithCanonicalMapping.utf8.count > 240 { n.removeLast() }
         return n
     }
 

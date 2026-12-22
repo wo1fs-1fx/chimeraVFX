@@ -86,6 +86,8 @@ final class StartState {
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
         s.setEventHandler { [weak self] in MainActor.assumeIsolated {
             guard let self else { return }
+            // The folder itself went away: from now on the one that takes its place counts.
+            if !s.data.isDisjoint(with: [.rename, .delete]) { s.cancel(); self.watch = nil }
             self.pending?.cancel()
             let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.changed() } }
             self.pending = w
@@ -97,6 +99,7 @@ final class StartState {
     }
 
     private func changed() {
+        if watch == nil { follow() }
         guard let m = model, let p = m.project else { return reload() }
         // Unsaved work finds out by itself when it is saved.
         guard !m.unsaved, m.store.changedByOthers(p.id) else { return }

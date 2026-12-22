@@ -92,6 +92,29 @@ struct ShellTests {
         #expect(q.freeName(folder.appendingPathComponent("New.mp4")).lastPathComponent == "New.mp4")
     }
 
+    @Test func exportsGetNamesThatCanBeFound() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
+        let f = ExportForm(try #require(m.project), m.comp, m.exports), end = f.ending
+        func file(_ n: String) -> String { f.name = n; return f.file.lastPathComponent }
+        #expect(file(" a/b:c ") == "a-b-c\(end)" && file("Trip\(end.uppercased())") == "Trip\(end)")
+        // A dot in front would hide it, and names can't be endless.
+        #expect(file("..trip") == "trip\(end)" && file(String(repeating: "ü", count: 300)).count > 60)
+        try FileManager.default.createDirectory(at: f.folder, withIntermediateDirectories: true)
+        try Data().write(to: f.file)
+        for n in ["", "  ", "..."] { f.name = n; #expect(!f.canExport) }
+    }
+
+    @Test func theHistoryLeadsBackAndForth() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
+        for (i, n) in ["Rename Clip", "Added Glow to “Lamp”. It is strongest at 0:13."].enumerated() { m.editComp(n) { $0.clips[0].name = "\(i)" } }
+        m.travel(2)
+        #expect(m.comp.clips[0].name == "A" && m.toast?.text == "Back to how it was opened")
+        m.travel(-1)
+        #expect(m.comp.clips[0].name == "0" && m.toast?.text == "Now at “Rename Clip”")
+        m.travel(-1)
+        #expect(m.comp.clips[0].name == "1" && m.toast?.text == "Now at: Added Glow to “Lamp”")
+    }
+
     @Test func exportsOfAgentsShowInTheApp() async throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
         let id = try #require(m.project?.id), e = CommandEngine(host: AppHost(m))
