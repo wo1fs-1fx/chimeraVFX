@@ -98,18 +98,13 @@ struct TransitionPanel: View {
     }
 
     @ViewBuilder private func settings(_ k: Clip, _ t: VFXCore.Transition, _ d: EffectDef) -> some View {
-        let owner: PropRef.Owner = ref.atStart ? .transitionIn : .transitionOut
         HStack { SmallTitle(d.name); Spacer(); if !t.params.isEmpty { IconButton("arrow.uturn.backward", "Reset its settings", size: 22, glyph: 10) { edit("Reset Transition") { $0.params = [:] } }.padding(.trailing, 7) } }.padding(.top, 6)
-        let list = d.params.filter { holds($0.condition, k, owner) }
-        ForEach(list, id: \.id) { s in if let r = read(k, owner, s) { SettingBody(desk: desk, columns: columns, spec: s, r: r).equatable() } }
+        ForEach(desk.settings(ref, k), id: \.id) { s in
+            // They don't move: the transition itself does.
+            let r = PropRef(k.id, s.id, ref.owner), p = k.stored(r)
+            SettingBody(desk: desk, columns: columns, spec: s, r: Reading(ref: r, value: p?.value ?? s.def, mark: .fixed, changed: p != nil)).equatable()
+        }
     }
-
-    /// Settings of transitions don't move: the transition itself does.
-    private func read(_ k: Clip, _ o: PropRef.Owner, _ s: ParamSpec) -> Reading? {
-        let r = PropRef(k.id, s.id, o), p = k.stored(r)
-        return Reading(ref: r, value: p?.value ?? s.def, mark: .fixed, changed: p != nil)
-    }
-    private func holds(_ c: ParamSpec.Condition?, _ k: Clip, _ o: PropRef.Owner) -> Bool { c.map { $0.values.contains(k.prop(PropRef(k.id, $0.param, o)).value.text) } ?? true }
 
     private func tryOut(_ f: @escaping (inout VFXCore.Transition) -> Void) {
         let r = ref
@@ -135,6 +130,16 @@ struct TransitionPanel: View {
             return i
         }
         return [item("Default", [:]), .line] + d.presets.map { item($0.name, $0.values) }
+    }
+}
+
+extension TransitionRef { var owner: PropRef.Owner { atStart ? .transitionIn : .transitionOut } }
+
+extension Desk {
+    /// The settings a transition shows.
+    func settings(_ t: TransitionRef, _ k: Clip) -> [ParamSpec] {
+        let d = (t.atStart ? k.transitionIn : k.transitionOut).flatMap { EffectRegistry.shared[$0.type] }
+        return d?.params.filter { holds($0.condition, t.owner, k) } ?? []
     }
 }
 

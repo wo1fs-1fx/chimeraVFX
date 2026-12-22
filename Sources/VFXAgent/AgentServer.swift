@@ -25,16 +25,15 @@ public final class AgentServer: @unchecked Sendable {
     public init(engine: CommandEngine) { self.engine = engine }
     deinit { stop() }
 
-    /// Starts listening and writes agent.json (port, token) for the command line tool.
-    public func start() throws { try start(from: AgentServer.defaultPort) }
-
-    func start(from first: UInt16) throws {
+    /// Starts listening (on this port or, when it is taken, one of the next) and writes agent.json (port, token) for the command line tool.
+    public func start(from first: UInt16 = AgentServer.defaultPort) throws {
         guard listener == nil else { return }
+        let end = first > .max - 39 ? .max : first + 39
         var last: Error?
-        for p in first..<(first + 40) {
+        for p in first...end {
             do { try listen(on: p); break } catch { last = error }
         }
-        guard let port else { throw CommandError("The agent server could not start: no port from \(first) to \(first + 39) is free\(last.map { " (\($0))" } ?? "").") }
+        guard let port else { throw CommandError("The agent server could not start: no port from \(first) to \(end) is free\(last.map { " (\($0))" } ?? "").") }
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { stop(); throw CommandError("The agent server could not make a token.") }
         lock.lock()

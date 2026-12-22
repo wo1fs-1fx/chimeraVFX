@@ -82,7 +82,7 @@ struct AgentLog: View {
         VStack(spacing: 0) {
             TimelineView(.periodic(from: .now, by: 10)) { t in
                 ScrollView {
-                    LazyVStack(spacing: 0) { ForEach(lines) { AgentRow(line: $0, now: t.date) } }.padding(.vertical, 6).padding(.horizontal, 6)
+                    LazyVStack(spacing: 0) { ForEach(lines) { AgentRow(line: $0, model: model, now: t.date) } }.padding(.vertical, 6).padding(.horizontal, 6)
                 }
             }
             .frame(height: min(height, CGFloat(lines.count) * 39 + 12))
@@ -100,19 +100,26 @@ struct AgentLog: View {
 
 private struct AgentRow: View {
     let line: AgentState.Line
+    let model: AppModel
     let now: Date
     @State private var over = false
 
     var body: some View {
+        // It only looked at something.
+        let reads = Op.find(line.op)?.use != .changes, elsewhere = self.elsewhere
         HStack(alignment: .top, spacing: 9) {
             Image(systemName: line.ok ? (reads ? "eye" : "checkmark") : "exclamationmark.triangle.fill").font(.system(size: line.ok ? 9 : 10, weight: .semibold))
                 .foregroundStyle((line.ok ? (reads ? Theme.text3 : Theme.accent) : Theme.bad).ui).frame(width: 14, height: 15)
             VStack(alignment: .leading, spacing: 2) {
                 Text(first).font(Theme.font(12, 500).ui).foregroundStyle((line.ok ? (reads ? Theme.text2 : Theme.text) : Theme.bad).ui)
-                Text("\(line.who)  ·  \(line.op)").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
+                Text(([line.who, line.op] + [elsewhere?.name].compactMap { $0 }).joined(separator: "  ·  ")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
             }
             Spacer(minLength: 4)
-            Text(Ago.short(line.at, now: now)).font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).frame(height: 15)
+            if over, let e = elsewhere {
+                IconButton("arrow.up.forward", "Open “\(e.name)”", size: 22, glyph: 10) { model.open(e.id) }.padding(.vertical, 3)
+            } else {
+                Text(Ago.short(line.at, now: now)).font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).frame(height: 15)
+            }
         }
         .lineLimit(1).padding(.horizontal, 8).padding(.vertical, 5).frame(height: 39)
         .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover.faded(0.5) : .clear).ui))
@@ -121,7 +128,15 @@ private struct AgentRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var first: String { line.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? line.op }
-    /// It only looked at something.
-    private var reads: Bool { ["get", "list", "find", "show", "look", "render", "help", "describe", "inspect", "search", "read", "projects", "contact"].contains { line.op.hasPrefix($0) } }
+    /// The first sentence of the answer; the rest shows while the pointer rests on it.
+    private var first: String {
+        let l = line.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? line.op
+        let s = l.range(of: ". ").map { String(l[..<$0.lowerBound]) } ?? l
+        return s.hasSuffix(".") || s.hasSuffix(":") ? String(s.dropLast()) : s
+    }
+    /// The project it was about, when that isn't the one on screen.
+    private var elsewhere: (id: ID, name: String)? {
+        guard let p = line.project, p != model.project?.id, let n = model.agents.names[p] else { return nil }
+        return (p, n)
+    }
 }

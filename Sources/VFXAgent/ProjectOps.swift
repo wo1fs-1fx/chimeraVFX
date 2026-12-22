@@ -251,6 +251,6 @@ extension Op {
         for _ in 0..<n { guard let what = try call.engine.host.undo(id, redo: redo, who: call.who) else { break }; said.append(what) }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
         let c = try call.project().mainComp
-        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.joined(separator: "; ")).\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
     }
 }

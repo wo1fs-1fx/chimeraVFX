@@ -1,0 +1,183 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Several commands as one, and the ways commands arrive in.
+struct BatchTests {
+    @Test func stepsUseWhatEarlierOnesMade() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "batch", "ops": [
+            ["op": "add_text", "text": "Rome $5", "at": 1, "as": "title"],
+            ["op": "add_effect", "clip": "$1.clip", "effect": "glow"],
+            ["op": "set_effect", "clip": "$title", "effect": "$2.effect", "settings": ["amount": 30]],
+            ["op": "animate", "clip": "title", "property": "opacity", "from": 0, "to": 100, "duration": 0.5],
+            ["op": "set", "clip": "$last.clip", "set": ["name": "A $1 name"]],
+        ]])
+        let k = try #require(try b.comp.clips.first { $0.name == "A $1 name" })
+        #expect(k.props["text"]?.value == .text("Rome $5"))
+        #expect(k.effects.first?.params["amount"]?.value == .number(30) && k.props["opacity"]?.keys.count == 2)
+        #expect(r.data["steps"]?.array?.count == 5)
+        // One step back takes all of it back.
+        b.ok(["op": "undo"])
+        #expect(try b.comp.clips.count == 6)
+        b.ok(["op": "redo"])
+        #expect(try b.comp.clips.count == 7)
+    }
+
+    @Test func allOrNothing() throws {
+        let b = try Bench.colors(), before = try b.project
+        let r = b.no(["op": "batch", "ops": [["op": "add_solid"], ["op": "set", "clip": "$1.clip", "set": ["nonsense": 3]], ["op": "add_solid"]]], "Step 2 (set) failed", "Nothing was changed")
+        #expect(r.data["failed"] == 2)
+        #expect(try b.project == before)
+        b.no(["op": "batch", "ops": [["op": "add_solid"], ["op": "set", "clip": "$7.clip", "set": ["opacity": 3]]]], "“$7” doesn't stand for anything yet")
+        b.no(["op": "batch", "ops": [["op": "undo"]]], "can't be part of a batch")
+        b.no(["op": "batch", "ops": [["op": "batch", "ops": []]]], "can't be part of a batch")
+        b.no(["op": "batch", "ops": []], "list of commands")
+        b.no(["op": "batch"], "ops")
+        #expect(try b.project == before)
+        // Unless that is wanted.
+        let some = b.ok(["op": "batch", "atomic": false, "ops": [["op": "add_solid"], ["op": "nonsense"], ["op": "add_solid"]]])
+        #expect(some.message.contains("2 of 3 steps done; 1 failed"))
+        #expect(try b.comp.clips.count == before.mainComp.clips.count + 2)
+    }
+
+    @Test func aWholeVideoInOneBatch() throws {
+        let b = Bench()
+        let r = b.engine.run(["op": "batch", "ops": [
+            ["op": "create_project", "name": "Short", "format": "vertical"],
+            ["op": "add_clip", "media": .string(Material.beach.path), "duration": 3],
+            ["op": "fit_media"],
+            ["op": "add_text", "text": "Rome", "motion": "rise"],
+            ["op": "read_project"],
+        ]], who: "tester")
+        #expect(r.ok, "\(r.message)")
+        #expect(r.project == "short")
+        // fit_media took care of the bars, so nobody has to hear about them.
+        #expect(!r.warnings.contains { $0.contains("bars") }, "\(r.warnings)")
+        let p = try b.store.load("short")
+        #expect(p.mainComp.width == 1080 && p.mainComp.clips.count == 3)
+        // One that fails leaves no project behind.
+        #expect(!b.engine.run(["op": "batch", "ops": [["op": "create_project", "name": "Other"], ["op": "add_clip", "media": "/nowhere.mov"]]], who: "tester").ok)
+        #expect(!b.store.exists("other"))
+        #expect(b.engine.run(["op": "batch", "ops": [["op": "create_project", "name": "Bars", "format": "vertical"], ["op": "add_clip", "media": .string(Material.beach.path)]]], who: "tester").warnings.contains { $0.contains("bars") })
+    }
+
+    @Test func commandsArriveInManyWrappings() throws {
+        let b = try Bench.colors()
+        for j in [
+            ["tool": "add_markers", "arguments": ["project": "trip", "at": 1]],
+            ["name": "add_markers", "arguments": "{\"project\": \"trip\", \"at\": 1}"],
+            ["function": ["name": "add_markers", "arguments": ["project": "trip", "at": 1]]],
+            ["add_markers": ["project": "trip", "at": 1]],
+            ["op": "add_markers", "args": ["project": "Trip", "at": "1"]],
+            ["command": "addMarkers", "project": "TRIP", "at": 1, "name": "", "kind": .null],
+            [["op": "add_markers", "project": "trip", "at": 1]],
+            "add_markers trip 1",
+            "{\"op\": \"add_markers\", \"project\": \"trip\", \"at\": 1}",
+        ] as [JSON] {
+            let n = try b.comp.markers.count, r = b.engine.run(j, who: "tester")
+            #expect(r.ok, "\(j.string()): \(r.message)")
+            #expect(try b.comp.markers.count == n + 1, "\(j.string())")
+        }
+        #expect(b.engine.run(["project": "trip"], who: "x").message.contains("Which command?"))
+        #expect(b.engine.run(["op": "add_txt"], who: "x").message.contains("Did you mean add_text"))
+        #expect(b.engine.run(["op": "vhs"], who: "x").message.contains("use add_effect"))
+        #expect(b.engine.run(3, who: "x").message.contains("JSON object"))
+    }
+
+    @Test func theProjectHasToBeNamed() throws {
+        let b = try Bench.colors()
+        #expect(b.engine.run(["op": "add_markers", "at": 1], who: "x").message.contains("needs “project”: which one to change. Projects: trip"))
+        #expect(b.engine.run(["op": "add_markers", "project": "tripp", "at": 1], who: "x").message.contains("Did you mean “Trip”"))
+        #expect(b.engine.run(["op": "add_markers", "project": "trip2", "at": 1], who: "x").message.contains("no project “trip2”"))
+        for s in ["trip.json", "the Trip project", "/some/where/trip.json"] { #expect(b.engine.run(["op": "add_markers", "project": .string(s), "at": 1], who: "x").ok) }
+        // Looking is harmless: the newest will do.
+        #expect(b.engine.run(["op": "read_project"], who: "x").project == "trip")
+        #expect(b.engine.run(["op": "read_project", "project": "nope"], who: "x").message.contains("no project “nope”"))
+        try b.store.create(Project(id: "trip-2", name: "Trip", width: 100, height: 100, fps: 30))
+        #expect(b.engine.run(["op": "add_markers", "project": "trip", "at": 1], who: "x").project == "trip")
+        #expect(b.engine.run(["op": "add_markers", "project": "current", "at": 1], who: "x").message.contains("No project is open"))
+        #expect(Bench().engine.run(["op": "read_project"], who: "x").message.contains("no projects yet"))
+    }
+
+    @Test func nothingIsDroppedInSilence() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "read_project", "sparkle": true])
+        #expect(r.warnings.contains { $0.contains("read_project doesn't take “sparkle”") })
+        let two = b.ok(["op": "add_markers", "at": 1, "time": 2])
+        #expect(two.warnings.contains { $0.contains("means the same as “at”") })
+        // Notes that say the same about several clips are one.
+        let many = b.ok(["op": "set", "clip": "main lane", "set": ["speed": 2, "opacity": 40]])
+        #expect(many.warnings.count == 1 && many.warnings[0].contains("c1 “Solid”, c2 “Solid”, c3 “Solid”, c4 “Solid” and c5 “Solid” are solid clips"), "\(many.warnings)")
+    }
+
+    /// While a batch works on its copy someone else changes the project: both changes are kept.
+    @Test func batchesDontOverwriteOthers() throws {
+        let b = try Bench.colors(), other = CommandEngine(host: FileHost(store: ProjectStore(folder: b.store.folder)))
+        let all = DispatchGroup()
+        for i in 0..<4 {
+            all.enter()
+            Thread {
+                let e = i % 2 == 0 ? b.engine : other
+                for n in 0..<5 {
+                    let r = i < 2 ? e.run(["op": "batch", "project": "trip", "ops": [["op": "add_markers", "at": .num(n)], ["op": "add_markers", "at": .num(n + 20)]]], who: "a\(i)") : e.run(["op": "add_markers", "project": "trip", "at": .num(n)], who: "a\(i)")
+                    if !r.ok { Issue.record("\(r.message)") }
+                }
+                all.leave()
+            }.start()
+        }
+        all.wait()
+        let m = try b.comp.markers
+        #expect(m.count == 2 * 5 * 2 + 2 * 5)
+        #expect(Set(m.map(\.id)).count == m.count)
+    }
+
+    // MARK: Lines
+
+    @Test func linesBecomeCommands() throws {
+        func c(_ s: String, project: String? = nil, known: Set<String> = ["trip"]) throws -> [String: JSON] { try Line.command(Line.split(s), project: project) { known.contains($0) } }
+        #expect(try c("add_text trip 'Hello there' 2 --size 80 color=gold") == ["op": "add_text", "project": "trip", "text": "Hello there", "at": "2", "size": "80", "color": "gold"])
+        let s = try c("set trip c3 set.scale=120 set.opacity=50")
+        #expect(s["set"] == ["scale": "120", "opacity": "50"], "\(JSON.object(s).string())")
+        #expect(try c("animate trip c3 keyframes='[[0,1],[2,3]]' property=scale")["keyframes"] == [[0, 1], [2, 3]])
+        #expect(try c("import_media trip /a/b.mov '/c d/e.mov'")["files"] == ["/a/b.mov", "/c d/e.mov"])
+        #expect(try c("delete_clips c1 c2", project: "trip") == ["op": "delete_clips", "project": "trip", "clip": ["c1", "c2"]])
+        #expect(try c("delete_clips trip lane 2")["clip"] == ["lane 2"])
+        #expect(try c("apply_motion trip c1 pop out")["motion"] == "pop out")
+        #expect(try c("import-media nope /a.mov")["project"] == "nope")
+        #expect(try c("undo") == ["op": "undo"])
+        #expect(try c("remove_silence trip --keep c1 --padding=0.2") == ["op": "remove_silence", "project": "trip", "keep": "c1", "padding": "0.2"])
+        #expect(try c("import_media trip a.mov --describe") == ["op": "import_media", "project": "trip", "files": ["a.mov"], "describe": true])
+        #expect(throws: CommandError.self) { try c("add_txt trip x") }
+        #expect(throws: CommandError.self) { try c("") }
+        #expect(Line.split(#"a "b \"c\" d" 'e f' g\ h"#) == ["a", "b \"c\" d", "e f", "g h"])
+    }
+
+    // MARK: Reading values
+
+    @Test func clipsAreFoundHoweverTheyAreNamed() throws {
+        let b = try Bench.colors(), p = try b.project
+        let call = try Call(try #require(Op.find("get_clip")), ["project": "trip", "clip": "c1"], engine: b.engine, who: "x"), f = Finder(project: p, comp: p.mainComp, open: nil, call: call)
+        func ids(_ j: JSON) -> [String] { (try? f.clips(j).map(\.id)) ?? ["none"] }
+        #expect(ids("c1 c3") == ["c1", "c3"] && ids("c1, c3 and c5") == ["c1", "c3", "c5"] && ids("c2-c4") == ["c2", "c3", "c4"] && ids("c2 to c4") == ["c2", "c3", "c4"])
+        #expect(ids(["c2", "Hello"]) == ["c2", "c6"] && ids([["id": "c2"]]) == ["c2"] && ids("c6 “Hello” 0:00–0:02") == ["c6"])
+        #expect(ids("main") == ["c1", "c2", "c3", "c4", "c5"] && ids("first") == ["c1"] && ids("solids").count == 5 && ids("overlays") == ["c6"] && ids("3") == ["c3"])
+        #expect(ids("c9") == ["none"] && ids("") == [] && ids("nothing") == ["none"])
+    }
+
+    @Test func momentsAreUnderstood() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_markers", "at": 3.5, "name": "Chorus"])
+        b.ok(["op": "add_markers", "at": [1, 2], "kind": "beat"])
+        let p = try b.project, call = try Call(try #require(Op.find("get_clip")), ["project": "trip", "clip": "c1"], engine: b.engine, who: "x"), f = Finder(project: p, comp: p.mainComp, open: nil, call: call)
+        for (s, t) in ["3.5": 3.5, "0:03.5": 3.5, "15f": 0.5, "50%": 5, "end": 10, "end-1": 9, "start": 0, "Chorus": 3.5, "Chorus+0.5": 4, "beat 2": 2, "end of c2": 4, "c3": 4, "c3.end": 6, "middle of c1": 1, "2s": 2] {
+            let got = try f.time(.string(s))
+            #expect(abs(got - t) < 1e-6, "\(s) → \(got)")
+        }
+        #expect(throws: CommandError.self) { try f.time("someday") }
+        #expect(throws: CommandError.self) { try f.time("beat 7") }
+        #expect(throws: CommandError.self) { try f.time("playhead") }
+    }
+}

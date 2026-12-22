@@ -16,6 +16,7 @@ enum Shortcuts {
     static let list: [(group: String, items: [(String, String)])] = [
         ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards (again for faster)"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut")]),
         ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
+        ("On the picture", [("Q", "Draw a rectangle or an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
         ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease"), (",  .", "Nudge a frame"), ("⇧,  ⇧.", "Nudge ten frames")]),
         ("Marking", [("M", "Marker"), ("I  O", "Range start and end"), ("⌥X", "Clear the range")]),
     ]
@@ -35,7 +36,10 @@ enum Shortcuts {
         }
         guard !option, let k = e.charactersIgnoringModifiers?.lowercased() else { return false }
         switch k {
-        case "v", "a": m.timeline.tool = .select
+        case "v", "a": m.timeline.tool = .select; m.viewer.tool = .select
+        case "q": m.viewer.tool = m.viewer.tool == .rectangle ? .ellipse : .rectangle
+        case "w": m.viewer.tool = .pen
+        case "c": m.viewer.tool = .crop
         case "b": m.timeline.tool = .blade
         case "y": m.timeline.tool = .slip
         case "h": if shift { return false }; m.timeline.tool = .hand

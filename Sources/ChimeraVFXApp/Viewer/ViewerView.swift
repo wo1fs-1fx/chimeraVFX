@@ -12,6 +12,8 @@ final class ViewerView: NSView, KeyTaker {
 
     /// Where the frame lies in this view.
     private(set) var map = StageMap()
+    /// How large that is, for the bars around the picture.
+    let look = StageLook()
     /// The pointer, while it is over the view.
     private(set) var pointer: ViewPoint?
     /// The handle under the pointer, and otherwise the clip.
@@ -57,7 +59,7 @@ final class ViewerView: NSView, KeyTaker {
         watchers = [
             Watcher { [weak self] in
                 guard let self else { return }
-                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.comp.width, self.model.comp.height)
+                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.viewer.fullScreen, self.model.comp.width, self.model.comp.height)
                 self.place()
             },
             Watcher { [weak self] in
@@ -68,6 +70,11 @@ final class ViewerView: NSView, KeyTaker {
                 // While playing there are no handles, so nothing has to follow the playhead.
                 if !m.player.playing { _ = (m.player.calm, m.player.peeking) }
                 self.changed()
+            },
+            Watcher { [weak self] in
+                guard let m = self?.model else { return }
+                let on = m.viewer.checker
+                if m.player.screen.checker != on { m.player.screen.checker = on; m.player.refresh() }
             },
             // Others ask for typing and cropping too: the inspector, the menus.
             Watcher { [weak self] in
@@ -80,12 +87,21 @@ final class ViewerView: NSView, KeyTaker {
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    /// (While something is typed, clicks leave the focus with the text.)
+    override var acceptsFirstResponder: Bool { typing.clip == nil }
 
     /// Brings the tools in line with what the rest of the app says.
     private func follow() {
+        let v = model.viewer
+        if v.tool != .select {
+            // A tool works on a picture that stands still, and takes the place of the timeline's hand and magnifier.
+            if model.player.playing { model.player.pause() }
+            if model.timeline.tool == .hand || model.timeline.tool == .zoom { model.timeline.tool = .select }
+            if v.tool == .crop, !crop.isUseful(scene) { v.tool = .select; model.say("Select a video or a picture to crop it.") }
+        }
         typing.follow()
         crop.follow()
+        loupe.follow()
         if model.viewer.tool != .pen, pen.isDrawing { pen.finish() }
         if let id = masks.shaping, model.selection != [id] { masks.shaping = nil }
         if let p = pointer, drag == nil { look(at: p, NSEvent.modifierFlags) }
@@ -96,10 +112,10 @@ final class ViewerView: NSView, KeyTaker {
     override func layout() { super.layout(); place() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); place() }
 
-    /// The largest size at which the whole frame shows, with a little air around it.
+    /// The largest size at which the whole frame shows, with a little air around it (not when there is only the picture).
     var fit: Double {
-        let c = model.comp
-        return max(0.001, min((Double(bounds.width) - 36) / Double(max(1, c.width)), (Double(bounds.height) - 32) / Double(max(1, c.height))))
+        let c = model.comp, air = model.viewer.fullScreen ? (0.0, 0.0) : (36, 32)
+        return max(0.001, min((Double(bounds.width) - air.0) / Double(max(1, c.width)), (Double(bounds.height) - air.1) / Double(max(1, c.height))))
     }
 
     private func place() {
@@ -115,6 +131,9 @@ final class ViewerView: NSView, KeyTaker {
         CATransaction.commit()
         screen.place(CGRect(x: x * k, y: y * k, width: w * k, height: h * k), in: CGSize(width: Double(bounds.width) * k, height: Double(bounds.height) * k), pixelated: z * k >= 3)
         model.player.density = z * k
+        let p = Int(percent.rounded()), fits = model.viewer.zoom == nil
+        if look.percent != p { look.percent = p }
+        if look.fits != fits { look.fits = fits }
         changed()
     }
 
@@ -233,7 +252,7 @@ final class ViewerView: NSView, KeyTaker {
                 ink.line(a - d, a + d, StageInk.bright, width: 0.5); ink.line(b - d, b + d, StageInk.bright, width: 0.5)
             }
             if let n = g.distance, (b - a).length > 8 {
-                ink.word(BoxHandles.round(n), .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
+                ink.word("\(Int(n.rounded()))", .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
             }
             if let n = g.name { ink.word(n.count > 22 ? n.prefix(21) + "…" : n, .guide, at: upright ? ViewPoint(a.x, max(4, a.y) + 5) : ViewPoint(max(4, a.x) + 5, a.y), hang: upright ? (0.5, 0) : (0, 0.5)) }
         }
@@ -271,7 +290,7 @@ final class ViewerView: NSView, KeyTaker {
         let was = (grip?.id, over)
         grip = grip(at: p, flags)
         over = grip == nil && picks && showsHandles && !masks.isActive(scene) ? scene.hits(map.stage(p)).first : nil
-        if was != (grip?.id, over) { redraw() }
+        if was != (grip?.id, over) || model.viewer.picking { redraw() }
         cursor.set()
     }
 
@@ -293,7 +312,6 @@ final class ViewerView: NSView, KeyTaker {
     // MARK: Clicks and drags
 
     override func mouseDown(with e: NSEvent) {
-        // While something is typed the focus stays with it; a click elsewhere ends it by itself.
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
         look(at: p, e.modifierFlags)
@@ -373,13 +391,17 @@ final class ViewerView: NSView, KeyTaker {
         if let was { was.end(); finish(); return }
         guard let q, (point(e) - q.where.point).length <= 3 else { finish(); return }
         // A click on the moving picture stops it; with nothing else around it is the play button.
-        if model.player.playing || (model.viewer.fullScreen && picks), q.grip == nil { if q.where.count == 1 { model.player.toggle() } } else if let c = q.grip?.click { c(q.where) } else if picks, showsHandles { click(q.where) }
+        if model.player.playing || (model.viewer.fullScreen && picks), q.grip == nil { if q.where.count == 1 { model.player.toggle() } } else if let c = q.grip?.click { c(q.where) } else if picks, showsHandles { click(q.where) } else if model.viewer.tool == .crop, q.grip == nil {
+            // Beside the crop: goes on with the clip there, or ends it.
+            if let id = scene.hits(q.where.at).first(where: { crop.takes($0, scene) }) { model.select(id) } else { model.viewer.tool = .select }
+        }
         finish()
     }
 
     private func finish() {
         isMoving = false
-        model.endGesture()
+        // (Clicks between the letters don't end what is being typed.)
+        if typing.clip == nil { model.endGesture() }
         note = nil; guides = []; dragCursor = nil
         changed()
         if let p = pointer { look(at: p, NSEvent.modifierFlags) }

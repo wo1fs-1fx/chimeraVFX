@@ -72,6 +72,7 @@ private struct FinishedExport: View {
                     Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(lengthText(r.seconds)), took \(r.took < 10 ? String(format: "%.1f s", r.took) : lengthText(r.took))").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
                 }
                 Spacer(minLength: 4)
+                if !r.problems.isEmpty { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Theme.warn.ui).help(Set(r.problems.values).sorted().joined(separator: "\n")) }
                 IconButton("folder", "Show in Finder", glyph: 11) { Finder.show([job.url]) }
                 if job.settings.format != .png { IconButton("play.fill", "Play", glyph: 10) { Finder.open(job.url) } }
             case .failed(let why):

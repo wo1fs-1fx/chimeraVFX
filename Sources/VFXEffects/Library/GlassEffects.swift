@@ -44,7 +44,7 @@ enum GlassEffects {
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["soft"] }, .blur(scale: 0.125, input: -1) { _ in 150 }, .run("effect")],
         assets: [.blueNoise],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 },
         margin: { $0["amount"] / 100 * $0["width"] * 3 + $0["soft"] },
         shader: glass + DistortEffects.stagger + """
         // The slope of a rib's surface at s (-1…1 across it).

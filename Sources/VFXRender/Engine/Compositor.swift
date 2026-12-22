@@ -162,7 +162,7 @@ extension FrameContext {
         for (fx, def, v) in effects {
             h.combine(fx.id); h.combine(fx.type); h.combine(v)
             if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.shape); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
-            if def.moves { moves = true }
+            if def.moves(v) { moves = true }
         }
         // A solid carries generators: they take its place, and its color only shows behind them when someone chose one.
         let carrier = clip.kind == .solid && effects.contains { $0.1.kind == .generator }, colored = clip.props["color"] != nil
@@ -550,14 +550,16 @@ extension FrameContext {
 
 extension EffectDef {
     /// The result depends on when it is drawn, not only on its settings and the picture it gets.
-    var moves: Bool {
-        if animated { return true }
+    func moves(_ v: ParamValues) -> Bool {
+        let rests = still?(v) ?? false
+        if animated, !rests { return true }
         if case .none = memory {} else { return true }
         func moving(_ a: EffectAsset) -> Bool {
             switch a {
-            case .lines, .linesAt, .sound, .media, .subject: return true
+            case .lines, .linesAt: return !rests
+            case .sound, .media, .subject: return true
             case .glyphs, .blueNoise: return false
-            case .when(_, let b): return moving(b)
+            case .when(let needed, let b): return needed(v) && moving(b)
             }
         }
         return assets.contains(where: moving)

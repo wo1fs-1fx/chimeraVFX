@@ -25,7 +25,7 @@ public final class Mixer: SoundSource, SoundMixing, @unchecked Sendable {
     /// `count` pairs of left and right samples from `start` seconds on. Waits for sound that isn't decoded yet. What can't be read is silent.
     public func mix(_ project: Project, comp: ID, from start: Double, count: Int) -> [Float] {
         guard count > 0 else { return [] }
-        guard start.isFinite, let plan = pool.plan(project, comp) else { return [Float](repeating: 0, count: count * 2) }
+        guard abs(start) < 1e7, let plan = pool.plan(project, comp) else { return [Float](repeating: 0, count: count * 2) }
         let first = Int((start * Mixer.rate).rounded())
         lock.lock()
         let found = idle.firstIndex { $0.plan === plan && $0.position == first }.map { idle.remove(at: $0) }
@@ -46,11 +46,16 @@ public final class Mixer: SoundSource, SoundMixing, @unchecked Sendable {
         }
     }
 
-    public func loudness(_ project: Project, comp: ID, at t: Double) -> Double { 0 }
-    public func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) { ([], []) }
-}
+    /// How loud it is around a moment, over about 50 ms: 0 is silence, usual music swings up to 1. The same value each time.
+    /// The main thread waits for 0.05 seconds at most and gets 0 for what isn't worked out by then.
+    public func loudness(_ project: Project, comp: ID, at t: Double) -> Double {
+        guard t.isFinite, let plan = pool.plan(project, comp) else { return 0 }
+        return pool.analysis(plan).loudness(at: t)
+    }
 
-extension SourcePool {
-    func plan(_ project: Project, _ comp: ID) -> SoundPlan? { project.comp(comp).map { SoundPlan(project, $0) } }
-    func loudness(_ plan: SoundPlan, at t: Double) -> Double { 0 }
+    /// 64 bands from 40 Hz to 16 kHz, each 0…1, which fall off softly, and 64 samples of the wave (-1…1).
+    public func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) {
+        guard t.isFinite, let plan = pool.plan(project, comp) else { return ([Float](repeating: 0, count: 64), [Float](repeating: 0, count: 64)) }
+        return pool.analysis(plan).spectrum(at: t)
+    }
 }

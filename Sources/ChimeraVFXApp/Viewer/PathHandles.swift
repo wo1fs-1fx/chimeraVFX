@@ -69,7 +69,8 @@ final class PathHandles: StageHandles {
     func draw(_ ink: inout StageInk, _ s: StageScene) {
         for t in tracks(s) {
             for r in t.runs { ink.path(r.line, StageInk.accent, width: 1, rim: 0.4) }
-            for d in t.dots { ink.dot(d, 3, StageInk.bright, rim: 0.6) }
+            // Where frames lie close together the dots are smaller, so they can still be told apart.
+            for (n, d) in t.dots.enumerated() { ink.dot(d, n > 0 && (d - t.dots[n - 1]).length < 4.5 ? 2 : 3, StageInk.bright, rim: 0.6) }
             guard !view.isMoving else { continue }
             for h in handles(t, s) {
                 ink.line(h.key, h.at, StageInk.bright, width: 0.5)

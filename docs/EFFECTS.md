@@ -38,10 +38,10 @@ Short forms make the usual kinds. The shader gets them ready to use, as members 
 | Swift | in the shader |
 |---|---|
 | `.number(id, name, default, range, unit, help, slider:)` | `float` |
-| `.integer(id, name, default, range, help)` | `int` |
-| `.percent(id, name, default, range, help)` | `float`, divided by 100 |
+| `.integer(id, name, default, range, help, slider:)` | `int` |
+| `.percent(id, name, default, range, help, slider:)` | `float`, divided by 100 |
 | `.px(id, name, default, range, help, slider:)` | `float`, in pixels **of this render** |
-| `.angle(id, name, default, help)` | `float`, in radians |
+| `.angle(id, name, default, help)`; for small ones `.number(…, .degrees)` | `float`, in radians |
 | `.spot(id, name, x, y, help)`: a place in the picture, in percent | `float2`, 0…1 like `uv` |
 | `.color(id, name, "#RRGGBB[AA]", help)` | `float4`, not multiplied by alpha |
 | `.toggle(id, name, default, help)` | `bool` |
@@ -52,7 +52,10 @@ Short forms make the usual kinds. The shader gets them ready to use, as members 
 
 `range` is what is allowed, `slider` the part people usually want. Add `.in("Group")` to put settings under a heading, and
 `.when("mode", "a", "b")` to show one only when a choice or switch has certain values. Every number, point, angle and color can be
-keyframed. Filters get a `mix` setting from the engine; don't add one. A setting named like a Metal word gets an underscore (`p.half_`).
+keyframed. Filters and generators get a `mix` setting from the engine; don't add one. A setting named like a Metal word gets an underscore (`p.half_`).
+
+Closures in Swift (`margin:`, `times:`, assets) get the settings as `p`: `p["size"]` is a number, `p.bool("on")` a switch, `p.text("mode") == "soft"` a choice.
+A choice read as `p["mode"]` is always 0.
 
 `EffectPreset("Name", ["id": value])` is a starting point with a name. Values: `40`, `"#FF00AA"`, `"option"`, `true`, `.point(Vec2(50, 50))`,
 `.curve([Vec2(0, 0), Vec2(0.5, 0.7), Vec2(1, 1)])`.
@@ -72,12 +75,12 @@ Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **m
 | `progress` | 0…1 through the clip (through the transition, eased, for transitions) |
 | `seed` | different for every copy of the effect |
 | `iter`, `iters` | which repeat of the step |
-| `loud`, `beat` | loudness now (0…1); seconds since the last beat marker |
+| `loud`, `beat`, `beats` | loudness now (0…1); seconds since the last beat marker (1000 before the first); how many there were, to do something else on every beat |
 | `src(uv)`, `src(uv, edges)` | the picture. Edges: 0 clear, 1 stretch, 2 mirror, 3 tile |
 | `prev(uv)` | the step before (the picture itself in the first step) |
 | `pass(i, uv)` | the result of step i |
 | `last(uv)`, `before(uv)`, `echo(i, uv)` | earlier frames, see Memory |
-| `aux(i, uv)`, `auxTile(i, uv)` | assets, in the order they are listed; the second repeats |
+| `aux(i, uv)`, `auxTile(i, uv)`, `has(i)` | assets, in the order they are listed; the second repeats; whether there is one (someone was found, a picture was chosen) |
 | `curve(row, x)`, `lut(rgb)` | tone curves; the chosen .cube file |
 | `texel()`, `unit()` | one render pixel, one reference pixel, in uv |
 | `centered()`, `centered(c)`, `uncentered(q, c)` | square coordinates around a point: y from -0.5 to 0.5 |
@@ -86,7 +89,8 @@ Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **m
 `plain(c)` gives the color without its alpha multiplied in, `premul(rgb, a)` puts it back. The prelude
 (`Sources/VFXRender/Engine/Prelude.swift`) has color spaces (`rgb2hsv`, `rgb2hsl`, `rgb2oklab`, `rgb2yiq`, `toLinear`, `hueShift`, `mixColor`,
 `rainbow`), noise (`hash…`, `vnoise`, `fbm`, `noise2`, `cells`, `bayer8`), shapes (`sdBox`, `sdSegment`, `sdStar`, `sdHeart`, `edge`), `turn`, `rot`,
-`remap`, `easeInOut` and blends (`blendScreen`, `blendOverlay`…). Look there before writing your own.
+`remap`, `easeInOut` and blends (`blendScreen`, `blendOverlay`…). Look there before writing your own. A helper of yours with the name of one of these, or of
+something in Metal (`level`), is taken for the other one when the arguments fit.
 
 **The same look at every size.** The same effect runs at 480×270 in a thumbnail and at 3840×2160 in an export, on wide, tall and square
 pictures. So measure in reference pixels: `px` settings, or `x * fx.px`. Noise and patterns use `fx.pos / fx.px` (or the size of their cells),
@@ -95,7 +99,8 @@ Use `centered()` for circles.
 
 **Time.** Use `fx.time`, not frame counts, so 24 and 60 fps look alike. Noise that jumps (grain, static) picks a new pattern a fixed number of
 times per second: `floor(fx.time * 24.0)`. Everything must be a function of its inputs: the same frame has to come out the same every time.
-An effect whose shader reads the clock says `animated: true`; the others are drawn once and kept.
+An effect whose shader reads the clock says `animated: true`; the others are drawn once and kept. When it only moves with some settings, `still: { $0["speed"] == 0 }` says
+when it doesn't, and photos and titles cost nothing again.
 
 ## Steps
 
@@ -111,6 +116,8 @@ passes: [
 
 At most 8. `fx.prev` is the step before (or `input:`; -1 is the picture), `fx.pass(i, uv)` any earlier one. `scale` never matters inside a shader:
 coordinates stay the same. Steps can carry any numbers in their four channels, not only colors (16-bit floats). Wide blurs belong in `.blur`, not in loops.
+Reading is always smooth; for the exact numbers of a cell use `fx.passT[i].sample(smpNearest, fx.map(uv))`. Reading steps, echoes or assets with an index that differs from
+pixel to pixel is very slow: pack them into one step first.
 
 ## Memory
 
@@ -122,18 +129,30 @@ coordinates stay the same. Steps can carry any numbers in their four channels, n
 ## Assets
 
 - `.lines { p, clock in [.init("REC", at: Vec2(6, 8), size: 40)] }`: text over a clear picture (percent positions, `anchor` says which corner of the text sits there).
+- `.linesAt { p, clip in … }`: the same, with `clip.time`, `clip.duration`, `clip.progress` and `clip.aspect`, for text that counts to the end or fits the format.
 - `.glyphs { p in (letters: " .:-=+*#%@", font: "Menlo") }`: letters in a row of square cells; cell i spans `(i + x) / count` of the width.
 - `.blueNoise`: a 128×128 tile of even-looking randomness: `fx.auxTile(0, floor(fx.pos / cell) / 128.0).r`.
 - `.media("id")`: the image or video chosen in a `media` setting. `.subject`: the main person or thing, white on black.
 - `.sound`: 64 frequency bands in the top row (y 0.25), the waveform in the bottom row (y 0.75, 0.5 is silence).
+- `.when({ $0.bool("person") }, .subject)`: only looked for when the settings need it. Finding people takes time.
 
 Previews have stand-ins for these: a person as the subject, a second picture as media, a beat every half second as sound and as beat markers.
 
 ## Room around the picture
 
 Shadows, outlines and glows need space on clips that don't fill the frame (titles, cutouts): `margin: { $0["radius"] * 2 }`, in reference pixels.
-Then `fx.uv` goes past 0…1 there and `src` is clear outside. Clips that fill the frame don't get a margin, and `src` repeats their edge pixels instead of
-going dark. `stage: .cutout` shows the effect's thumbnail on a person cut out of the scene instead of the whole picture.
+Then `fx.uv` goes past 0…1 there and `src` is clear outside. So does everything that moves the picture (waves, shakes, mirrors), or titles get repeated edges.
+The engine adds a little more and fades out there, so light never ends in a hard line. Nothing reaches further than 2048 pixels of the render.
+
+Clips that fill the frame don't get a margin, and `src` repeats their edge pixels instead of going dark; `fx.margin` is false then. It is also false on titles
+when the closure gives 0, which can make an effect jump when a slider leaves 0: give at least 1.
+
+## Its picture in the library
+
+- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.cutout` (only the person, in front of something light), `.dark` (the person in the
+  dark, for effects made of light), `.title` (a word), `.greenScreen`. For effects with a memory the person walks from side to side.
+- `poster:` the second that shows best (1 unless told otherwise). For transitions, how far through: 0.3.
+- `showcase: ["amount": 80]` settings for this picture only, when the default ones change little. Corrections (color, keying, sharpness) then show before and after.
 
 ## Transitions
 
@@ -144,8 +163,11 @@ what is behind is the point.
 
 ## Generators
 
-`kind: .generator`, category `.generate` (or where it belongs). They draw a picture of their own; on a clip with a picture, `fx.src()` is what is there. Return alpha so
-that overlays (rain, dust, light leaks) can lie over other clips. A background fills the frame.
+`kind: .generator`, category `.generate` (or where it belongs). They draw a picture of their own. Return alpha so that overlays (rain, dust, light leaks) can lie over
+other clips; light has an alpha of its brightest channel. A background fills the frame.
+
+The engine decides where the picture goes, the shader doesn't have to care: on a clip of its own it is the clip. On footage, photos, titles and shapes it lies over the clip,
+inside its outline (rain over a video, a gradient in letters). On an adjustment clip it lies over everything below. `fx.src()` is what is there already.
 
 ## Trying things out
 
@@ -156,10 +178,14 @@ fxlab sheet retro --presets --out sheet.png               everything side by sid
 fxlab view vhs --out a.png --set tracking=60 --time 2     one effect, large
 fxlab view vhs --out b.png --crop 30,30,20,20             a detail, enlarged
 fxlab strip vhs --out c.png --from 0 --to 1 --steps 6     over time (transitions: over their progress)
-fxlab time retro                                          milliseconds at 1080p and 4K
+fxlab view vhs --out d.png --small --height 1920          on a clip smaller than the frame; in another format
+fxlab view neonSign --out e.png --on title                on something else than its stage: picture, cutout, dark, title, greenScreen
+fxlab sheet retro --poster --out f.png                    as the library shows them
+fxlab time retro                                          milliseconds at 1080p and 4K (--preset and --set work here too)
 ```
 
 `--image photo.jpg` uses a picture of yours instead of the sample scene. Effects should take under 5 ms at 1080p on an M-series Mac, and look right on dark, bright, flat
-and busy pictures, on the cutout stage, and at both ends of every slider.
+and busy pictures, on titles and cutouts (`--on`), with room around them (`--small`), and at both ends of every slider. Times are too high while something else
+uses the GPU: the lowest of several runs counts.
 
 Names say what an effect looks like, in plain words. No brands, products, films or artists.

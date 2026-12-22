@@ -420,7 +420,7 @@ extension GenerateEffects {
             EffectPreset("Stop Motion", ["kind": "crumpled", "color": "#7FC4D9", "change": 8, "texture": 80]),
         ],
         passes: [.run("relief"), .run("lit")],
-        animated: true,
+        animated: true, still: { $0["change"] == 0 },
         shader: kit + """
         // Crumpled paper is a sheet folded over and over, each time across another line and smaller. Every fold tilts one side up and the other
         // down and mirrors what comes after it, so creases stay straight and meet as in real paper. Returns the slope and how worn the creases are.

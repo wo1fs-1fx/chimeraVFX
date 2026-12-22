@@ -81,7 +81,14 @@ enum Motion {
                 func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
                 var list: [(t: Double, v: Value, ease: EaseCurve)] = []
                 if let j = call["keyframes"] {
-                    list = try points(j, name).map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
+                    var given = try points(j, name)
+                    // An ease on the last keyframe alone can only be meant for the way there.
+                    if given.count > 1, given.last?.ease != nil, given.first?.ease == nil {
+                        for i in given.indices.dropLast() { given[i].ease = given[i + 1].ease }
+                        given[given.count - 1].ease = nil
+                        call.warn("“ease” belongs to the way on from a keyframe. The last one had one and the first had none, so each was used for the way to its keyframe.")
+                    }
+                    list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
                     if call.has("from") || call.has("to") { _ = (call["from"], call["to"]); call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
                 } else {
                     let a = try call["start"].map { try time($0, "start", k, f, note: call.warn) } ?? 0
@@ -101,7 +108,8 @@ enum Motion {
                 Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
                 let path = q.followsPath(s.spec)
                 var text = "\(s.name) " + (list.count > 2 ? list.sorted { $0.t < $1.t }.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") : "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.span(first, last)) of the clip")
-                text += ", \(usual.name.lowercased())" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
+                let ways = list.sorted { $0.t < $1.t }.dropLast().map(\.ease.name), same = Set(ways).count < 2
+                text += ", \(same ? (ways.first ?? usual.name).lowercased() : ways.map { $0.lowercased() }.joined(separator: ", then "))" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
                 if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
                 done.append((k.id, [text]))
                 out = .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] })
@@ -252,7 +260,8 @@ enum Motion {
         let all = PresetRegistry.shared.motions, k = Easing.key(name)
         if let m = PresetRegistry.shared.motion(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == k } }) { return m }
         if all.isEmpty { throw CommandError("There are no ready-made motions in this version. Use animate with from and to instead.") }
-        let near = Slug.nearest(name, in: all.map(\.name) + all.map(\.id))
+        let near = Slug.nearest(name, in: all.map(\.name) + all.map(\.id)), other = Words.elsewhere(name, except: "apply_motion")
+        if !other.isEmpty { throw CommandError("There is no motion “\(name)”.\(other)") }
         throw CommandError("There is no motion “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(MotionPreset.Group.allCases.map { g in "\(g.name): \(all.filter { $0.group == g }.map(\.name).joined(separator: ", "))" }.joined(separator: ". ")).")
     }
 

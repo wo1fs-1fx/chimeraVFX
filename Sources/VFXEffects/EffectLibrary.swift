@@ -4,7 +4,7 @@ import VFXCore
 /// The effects, generators, transitions and sound effects that come with the app.
 public enum EffectLibrary {
     /// In library order.
-    public static let all: [EffectDef] = ColorEffects.all + BlurEffects.all + LightEffects.all + DistortEffects.all + StylizeEffects.all + PaintEffects.all
+    public static let all: [EffectDef] = ColorEffects.all + LookEffects.all + BlurEffects.all + LightEffects.all + DistortEffects.all + StylizeEffects.all + PaintEffects.all
         + RetroEffects.all + PrintEffects.all + GlitchEffects.all + Y2KEffects.all + TrippyEffects.all + KeyEffects.all + GenerateEffects.all + TimeEffects.all + FrameEffects.all
         + SoundEffects.all + TransitionEffects.all + [sample]
 

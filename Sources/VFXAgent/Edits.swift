@@ -40,10 +40,19 @@ enum Edits {
         guard let c = p.comp(comp) else { return }
         let e = c.frame * 0.51
         for k in Timeline.lane(lane, of: c) where k.start < b - e && k.end > a + e && !keep.contains(k.id) {
-            var id = k.id
-            if k.start < a - e, let right = Timeline.blade(id, at: a, comp: comp, in: &p) { id = right }
-            if k.end > b + e { Timeline.blade(id, at: b, comp: comp, in: &p) }
-            p.edit(comp) { c in c.clips.removeAll { $0.id == id } }
+            let left = k.start < a - e, right = k.end > b + e
+            var gone: ID? = k.id
+            if left, right {
+                gone = Timeline.blade(k.id, at: a, comp: comp, in: &p)
+                if let g = gone { Timeline.blade(g, at: b, comp: comp, in: &p) }
+            } else if left || right {
+                // Only one part stays, so it is still that clip.
+                var n = Timeline.trimmed(k, start: left ? k.start : b, end: left ? a : k.end)
+                if left { n.transitionOut = nil; n.props["fadeOut"] = nil } else { n.transitionIn = nil; n.props["fadeIn"] = nil }
+                change(k.id, comp, in: &p) { $0 = n }
+                gone = nil
+            }
+            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone } } }
         }
     }
 

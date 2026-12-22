@@ -21,7 +21,7 @@ extension MediaProbe {
         guard let ffmpeg = converter else { throw CommandError("ffmpeg isn't installed. Install it with Homebrew (brew install ffmpeg), or convert \(quoted(url)) to MP4 or MOV with another program.") }
         guard FileManager.default.isReadableFile(atPath: url.path) else { throw CommandError("There is no readable file at \(url.path).") }
         let about = try Streams(url, ffmpeg)
-        guard about.video != nil || about.sound != nil else { throw CommandError("There is neither picture nor sound in \(quoted(url)).") }
+        guard about.video != nil || !about.sounds.isEmpty else { throw CommandError("There is neither picture nor sound in \(quoted(url)).") }
         let out = try place(for: url, at: target, ending: about.video == nil ? "m4a" : about.needsMOV ? "mov" : "mp4")
         // Under another name until it is complete, so that nobody takes half a file for the whole one.
         let part = out.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString.prefix(8)).\(out.pathExtension)")
@@ -91,23 +91,27 @@ extension MediaProbe {
 
     /// What is in a file, and what ffmpeg has to do with it.
     private struct Streams {
-        struct Video { var codec = "", pixels = "", width = 0, height = 0, fps = 30.0, isTransparent = false }
+        struct Video { var codec = "", pixels = "", width = 0, height = 0, fps = 30.0, isTransparent = false, isInterlaced = false }
         var video: Video?
-        var sound: String?
+        var sounds: [(codec: String, channels: Int)] = []
         var duration = 0.0
+        /// AVI doesn't tell when pictures are shown, only in which order they are stored: decoding sorts that out, copying doesn't.
+        var isAVI = false
 
         init(_ url: URL, _ ffmpeg: URL) throws {
             let p = Process(), pipe = Pipe()
             p.executableURL = ffmpeg.deletingLastPathComponent().appendingPathComponent("ffprobe")
-            p.arguments = ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate:stream_tags=alpha_mode:stream_disposition=attached_pic", "-of", "json", url.path]
+            p.arguments = ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,pix_fmt,width,height,channels,avg_frame_rate,field_order:stream_tags=alpha_mode:stream_disposition=attached_pic", "-of", "json", url.path]
             p.standardOutput = pipe
             p.standardError = FileHandle.nullDevice
             p.standardInput = FileHandle.nullDevice
             do { try p.run() } catch { throw CommandError("ffprobe, which belongs to ffmpeg, didn't start: \(error.localizedDescription)") }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
-            guard let all = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let streams = all["streams"] as? [[String: Any]] else { throw CommandError("ffmpeg can't read \(quoted(url)) either: it seems to be damaged.") }
-            duration = Double((all["format"] as? [String: Any])?["duration"] as? String ?? "") ?? 0
+            guard let all = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let streams = all["streams"] as? [[String: Any]] else { throw CommandError("ffmpeg can't read \(quoted(url)) either: it is damaged, or not a video or sound file.") }
+            let format = all["format"] as? [String: Any]
+            duration = Double(format?["duration"] as? String ?? "") ?? 0
+            isAVI = format?["format_name"] as? String == "avi"
             for s in streams {
                 let codec = s["codec_name"] as? String ?? ""
                 let isCover = (s["disposition"] as? [String: Any])?["attached_pic"] as? Int == 1
@@ -117,14 +121,15 @@ extension MediaProbe {
                     if rate.count == 2, rate[1] > 0, rate[0] > 0 { v.fps = rate[0] / rate[1] }
                     v.isTransparent = (s["tags"] as? [String: Any]).map { ($0["alpha_mode"] ?? $0["ALPHA_MODE"]) as? String == "1" } ?? false
                         || ["yuva", "rgba", "argb", "bgra", "abgr", "gbrap", "ya8", "ya16", "pal8"].contains { v.pixels.hasPrefix($0) }
+                    v.isInterlaced = ["tt", "bb", "tb", "bt"].contains(s["field_order"] as? String ?? "")
                     video = v
-                } else if s["codec_type"] as? String == "audio", sound == nil { sound = codec }
+                } else if s["codec_type"] as? String == "audio" { sounds.append((codec, s["channels"] as? Int ?? 2)) }
             }
         }
 
         /// What macOS decodes well can stay as it is.
         private var keepsVideo: Bool {
-            guard let v = video else { return false }
+            guard let v = video, !isAVI else { return false }
             return switch v.codec {
             case "h264": ["yuv420p", "yuvj420p", "yuv420p10le"].contains(v.pixels)
             case "hevc": ["yuv420p", "yuvj420p", "yuv420p10le"].contains(v.pixels)
@@ -145,20 +150,32 @@ extension MediaProbe {
                 // About what a good camera uses for this many pixels, and a full picture twice a second, so that jumping around stays quick.
                 let megapixels = Double(v.width * v.height) / 1e6 * min(v.fps, 60)
                 let rate = Int((megapixels * 0.32).clamped(6, 150)), group = Int((v.fps / 2).clamped(1, 60).rounded())
-                let common = ["-b:v", "\(rate)M", "-g", "\(group)", "-allow_sw", "1", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]
+                let common = ["-b:v", "\(rate)M", "-g", "\(group)", "-allow_sw", "1"]
                 if keepsVideo {
                     a += ["-c:v", "copy"]
                     if v.codec == "hevc" { a += ["-tag:v", "hvc1"] }
-                } else if v.isTransparent {
-                    a += ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]
                 } else {
-                    a += isDeep ? ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"] : ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-pix_fmt", "yuv420p"]
-                    a += common
+                    var scale = v.isTransparent ? "scale=iw:ih" : "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+                    // Left alone, ffmpeg turns RGB into the YCbCr of old television and doesn't say so.
+                    if ["rgb", "bgr", "gbr", "argb", "abgr", "pal8", "0rgb", "0bgr"].contains(where: { v.pixels.hasPrefix($0) }) {
+                        scale += ":out_color_matrix=bt709:out_range=tv,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+                    }
+                    a += ["-vf", v.isInterlaced && !v.isTransparent ? "bwdif=mode=send_frame:deint=interlaced," + scale : scale]
+                    if v.isTransparent {
+                        a += ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]
+                    } else {
+                        a += isDeep ? ["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"] : ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-pix_fmt", "yuv420p"]
+                        a += common
+                    }
                 }
             }
-            if let s = sound {
+            if sounds.count > 1, sounds[0].channels == 1, sounds[1].channels == 1 {
+                // Cameras record left and right as two tracks.
+                a += ["-filter_complex", "[0:a:0][0:a:1]join=inputs=2:channel_layout=stereo[a]", "-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
+            } else if let s = sounds.first {
                 a += ["-map", "0:a:0", "-c:a"]
-                a += s == "aac" ? ["copy"] : ["aac", "-b:a", "256k"]
+                // Only in these arrangements can macOS play AAC with more than two channels.
+                a += s.codec == "aac" ? ["copy"] : ["aac", "-b:a", s.channels > 2 ? "512k" : "256k", "-af", "aformat=channel_layouts=mono|stereo|5.1|7.1"]
             }
             return a
         }
