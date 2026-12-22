@@ -303,7 +303,7 @@ extension AppModel {
     }
 
     /// Locked by itself or by its lane: it can be selected and looked at, not moved, cut or deleted.
-    func isLocked(_ k: Clip) -> Bool { Timeline.isLocked(k, in: comp) }
+    func isLocked(_ k: Clip) -> Bool { comp.isLocked(k) }
 
     /// Those clips that aren't locked. When all of them are, says so, with the way out.
     func unlocked(_ list: [Clip]) -> [Clip] {
@@ -343,7 +343,7 @@ extension AppModel {
     /// Cuts the clips at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
         let t = now, id = compID, over = comp.clips.contains { t > $0.start + tolerance && t < $0.end - tolerance }
-        guard over else { say("The playhead isn't inside a clip that can be cut."); return }
+        guard over else { say("The playhead isn’t inside a clip that can be cut."); return }
         let list = all ? unlocked(comp.clips.filter { t > $0.start && t < $0.end }) : running(), ids = Set(list.map(\.id))
         guard !list.isEmpty else { return }
         var new: [ID] = []
@@ -447,13 +447,12 @@ extension AppModel {
         }
         // On the magnetic lane they sit end to end: there a clip moves between its neighbors, and those give way.
         let main = Set(free.filter { $0.lane == 0 && comp.magnetic }.map(\.id)), rest = Set(free.map(\.id)).subtracting(main)
+        if let k = Timeline.beside(main, in: comp).first(where: isLocked) { _ = unlocked([k]); return }
         edit("Nudge") { p in
             if !main.isEmpty { Timeline.slide(main, by: d, comp: id, in: &p) }
             if main.isEmpty { Timeline.move(rest, by: d, lanes: 0, comp: id, in: &p) }
         }
-        guard comp == before else { return }
-        let beside = clips.flatMap { k in [false, true].compactMap { Timeline.neighbor(k, after: $0, in: comp) } }.filter { k in isLocked(k) && !free.contains { $0.id == k.id } }
-        if beside.isEmpty { say("The clip beside it has no spare frames to give way.") } else { _ = unlocked(beside) }
+        if comp == before { say("The clip beside it has no spare frames to give way.") }
     }
 
     private func nudge(_ e: ClipEdge, by d: Double) {

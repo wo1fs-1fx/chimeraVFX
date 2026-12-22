@@ -271,7 +271,7 @@ final class AppModel {
         if !half, problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
         if (problem as? Unreadable)?.isNewer == true, goOnInACopy() { return }
         if let m = problem?.localizedDescription {
-            saveProblem = half ? AppModel.half : m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+            saveProblem = half ? AppModel.half : m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can’t be changed." : m)
         } else if saveProblem != nil {
             saveProblem = nil
             if let c = complaint, toast == c { endToast() }
@@ -305,7 +305,7 @@ final class AppModel {
     private func goOnInACopy() -> Bool {
         guard let mine = project, let copy = try? store.duplicate(mine, name: start.freeName(mine.name + " Copy")) else { return false }
         begin(copy)
-        say("“\(mine.name)” was changed with a newer chimeraVFX, which this one can't open. What you have here is “\(copy.name)” now.", bad: true)
+        say("“\(mine.name)” was changed with a newer chimeraVFX, which this one can’t open. What you have here is “\(copy.name)” now.", bad: true)
         return true
     }
 
@@ -333,7 +333,7 @@ final class AppModel {
         // (With two versions there is nothing to ask: a message offers the other one.)
         guard let p = project, let why = saveProblem else { return }
         panels.over = nil; panels.showExport = false
-        panels.question = Question(title: "“\(p.name)” can't be saved", text: "\(why)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
+        panels.question = Question(title: "“\(p.name)” can’t be saved", text: "\(why)\n\nWhat you changed since it was last saved is only here.", button: "Try Again",
                                    other: .init(button: "Discard Changes") { [weak self] in self?.forget(); next() }) { [weak self] in self?.whenSaved(next) }
     }
 

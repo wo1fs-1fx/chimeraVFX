@@ -185,7 +185,7 @@ private struct BrokenCard: View {
             Divider()
             Button("Move to Trash…") { state.askToTrash(project.id) }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(project.name), \(project.isNewer ? "needs a newer chimeraVFX" : "can't be opened")").accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(project.name), \(project.isNewer ? "needs a newer chimeraVFX" : "can’t be opened")").accessibilityAddTraits(.isButton)
         .accessibilityAction { state.explain(project) }
     }
 }

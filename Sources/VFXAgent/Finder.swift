@@ -616,6 +616,6 @@ enum Sizing {
 /// A clip has nothing by this name. Commands that make clips go on without it.
 struct UnknownProperty: Error, CustomStringConvertible {
     let clip: Clip, name: String, near: String?, all: [String]
-    var description: String { "\(clip.label) is \(clip.kind.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
-    var short: String { "“\(name)” isn't a property of \(clip.kind.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all." }
+    var description: String { "\(clip.label) is \(clip.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
+    var short: String { "“\(name)” isn't a property of \(clip.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all." }
 }
