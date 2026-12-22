@@ -312,4 +312,23 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         }
         #expect(wrong == 0)
     }
+
+    @Test func beatsAreCounted() {
+        var p = Project(id: "p", name: "Beats"), k = Clip(id: "c1", kind: .text, lane: 1, start: 1, duration: 6)
+        k.props["text"] = "one two  three four"
+        k.props["reveal"] = Prop(100, expression: "beats(0.2) / thisLayer.text.trim().split(/\\s+/).length * 100")
+        func reveal(_ t: Double, _ beats: [Double]) -> Double {
+            p.comps[0].clips = [k]
+            p.comps[0].markers = beats.enumerated().map { Marker(id: "m\($0)", t: $1, name: "", kind: .beat) }
+            return Evaluator(project: p, comp: p.comps[0]).value(k, "reveal", at: t).number
+        }
+        // The clip starts at 1 s, on the third beat: this is where counting starts.
+        let beats = [0, 0.5, 1, 1.5, 2, 2.5, 3]
+        #expect(near(reveal(0, beats), 0, 1e-6))
+        #expect(near(reveal(0.1, beats), 12.5, 1e-6))
+        #expect(near(reveal(0.4, beats), 25, 1e-6))
+        #expect(near(reveal(1.6, beats), 87.5, 1e-6) && reveal(1.9, beats) == 100)
+        // Without a beat the words are there: they would wait for ever.
+        #expect(reveal(0, []) == 100)
+    }
 }

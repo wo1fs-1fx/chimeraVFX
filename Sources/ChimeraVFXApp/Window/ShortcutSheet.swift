@@ -19,7 +19,7 @@ struct ShortcutSheet: View {
             }
             .padding(.horizontal, 22).frame(height: 58)
             Line()
-            let shown = found
+            let shown = ShortcutGroup.find(query, in: groups)
             if shown.isEmpty { EmptyNote(symbol: "keyboard", title: "No shortcut for “\(query)”", text: "⌘K finds every command, also those without one.") } else {
                 ScrollView { ShortcutBoard(groups: shown).padding(22) }
                     .overlay(alignment: .bottom) { LinearGradient(colors: [Theme.panel.faded(0).ui, Theme.panel.ui], startPoint: .top, endPoint: .bottom).frame(height: 22).allowsHitTesting(false) }
@@ -29,18 +29,6 @@ struct ShortcutSheet: View {
         .panelShape(14).padding(30)
         .onAppear { groups = ShortcutGroup.all(); DispatchQueue.main.async { typing = true } }
         .transition(.scale(scale: 0.985).combined(with: .opacity))
-    }
-
-    private var found: [ShortcutGroup] {
-        let words = Matcher.words(query)
-        guard !words.isEmpty else { return groups }
-        var seen: Set<[[String]]> = []
-        return groups.compactMap { g in
-            // A group whose name fits shows all it has. What two groups have is found once.
-            let all = Matcher.score(words, Matcher.Text(g.name, "")) ?? 0 > 80
-            let l = g.lines.filter { (all || Matcher.score(words, Matcher.Text($0.words, $0.keys.joined(separator: " "), names: CommandWords.of([$0.words, $0.words + " Tool"]))) ?? 0 > 20) && seen.insert($0.ways).inserted }
-            return l.isEmpty ? nil : ShortcutGroup(name: g.name, lines: l)
-        }
     }
 }
 
@@ -68,7 +56,7 @@ private struct ShortcutBoard: NSViewRepresentable {
         override var isFlipped: Bool { true }
 
         func show(_ g: [ShortcutGroup]) {
-            guard g.map(\.id) != groups.map(\.id) || g.map(\.lines.count) != groups.map(\.lines.count) else { return }
+            guard g.map(\.id) != groups.map(\.id) || g.map({ $0.lines.map(\.id) }) != groups.map({ $0.lines.map(\.id) }) else { return }
             groups = g
             arranged = 0
             needsDisplay = true
@@ -120,7 +108,7 @@ private struct ShortcutBoard: NSViewRepresentable {
                 }
                 kx += 4
             }
-            spoken.append(("\(l.words): \(l.ways.map { $0.joined(separator: " ") }.joined(separator: ", "))", CGRect(x: x, y: y, width: width, height: row)))
+            spoken.append(("\(l.words): \(l.ways.map { $0.map(Keycaps.spoken).joined(separator: " ") }.joined(separator: ", "))", CGRect(x: x, y: y, width: width, height: row)))
             return y + row
         }
 
@@ -182,16 +170,52 @@ struct ShortcutGroup: Identifiable {
         var single: [ShortcutGroup] = []
         for g in Shortcuts.list {
             var l = g.items.map { keys, words in Line(words: words, ways: keys.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "or" }.map(split)) }
-            // What a menu has as well is left to the menu.
-            l.removeAll { $0.ways.allSatisfy { known.contains($0.joined()) } }
+            // What a menu has as well is left to the menu. (Over a file in the library the same keys do something else.)
+            if g.group != Shortcuts.overFiles { l.removeAll { $0.ways.allSatisfy { known.contains($0.joined()) } } }
             if let i = menus.firstIndex(where: { $0.name == g.group }) { menus[i].lines += l } else if !l.isEmpty { single.append(ShortcutGroup(name: g.group, lines: l)) }
         }
         return single + menus
     }
 
+    /// What fits a search, in the same order. Whoever types keys, “x” or “cmd shift z”, wants to know what they do.
+    @MainActor static func find(_ query: String, in groups: [ShortcutGroup]) -> [ShortcutGroup] {
+        func with(_ fits: (ShortcutGroup) -> (Line) -> Bool) -> [ShortcutGroup] {
+            groups.compactMap { g in
+                let l = g.lines.filter(fits(g))
+                return l.isEmpty ? nil : ShortcutGroup(name: g.name, lines: l)
+            }
+        }
+        if let k = keys(query), let last = k.last {
+            let some = with { _ in { $0.ways.contains { $0.last?.lowercased() == last && (k.count == 1 || Set($0.dropLast()) == Set(k.dropLast())) } } }
+            if !some.isEmpty { return some }
+        }
+        let words = Matcher.words(query)
+        guard !words.isEmpty else { return groups }
+        // What stands in two groups is found once.
+        var seen: Set<String> = []
+        return with { g in
+            // A group whose name fits shows all it has.
+            let all = Matcher.score(words, Matcher.Text(g.name, "")) ?? 0 > 80
+            return { l in
+                let keys = l.keys.map { Keycaps.called[$0] ?? $0 }.joined(separator: " "), names = CommandWords.of([l.words, l.words + " Tool"])
+                return (all || Matcher.score(words, Matcher.Text(l.words, keys, names: names)) ?? 0 > 20) && seen.insert(l.id).inserted
+            }
+        }
+    }
+
+    /// One letter, or any key after ⌘, ⇧, ⌥ and ⌃ written as words. nil when it is something else.
+    @MainActor private static func keys(_ query: String) -> [String]? {
+        let typed = query.lowercased().split(separator: " ").flatMap { (w: Substring) -> [Substring] in w.count > 1 ? w.split(separator: "+") : [w] }.map(String.init)
+        let k = typed.map { w in Keycaps.called.first { $0.value.components(separatedBy: " ").contains(w) }?.key ?? w }
+        guard let last = k.last, !mods.contains(last), k.dropLast().allSatisfy(mods.contains), k.count > 1 || typed[0].count == 1 else { return nil }
+        return k
+    }
+
+    private static let mods: Set<String> = ["⌃", "⌥", "⇧", "⌘"]
+
     /// "⇧←" → ⇧, ←
     private static func split(_ k: String) -> [String] {
-        let mods = k.prefix { "⌃⌥⇧⌘".contains($0) }.map(String.init), rest = String(k.drop { "⌃⌥⇧⌘".contains($0) })
-        return mods + (rest.isEmpty ? [] : [rest])
+        let m = k.prefix { mods.contains(String($0)) }.map(String.init), rest = k.dropFirst(m.count).trimmingCharacters(in: .whitespaces)
+        return m + (rest.isEmpty ? [] : [rest])
     }
 }

@@ -403,9 +403,9 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
-| `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music |
+| `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume |
 | `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses |
-| `end_with_picture` |  | Lets music that goes on after the last picture end with it, fading out over two seconds |
+| `end_with_picture` |  | Ends music with the last picture, fading out over two seconds |
 
 ### Seeing and exporting
 

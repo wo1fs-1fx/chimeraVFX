@@ -4,16 +4,16 @@ import VFXRender
 
 extension Op {
     static let soundOps: [Op] = [
-        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music", [
+        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume", [
             Arg("clip", .clips, "Which ones; all that can be heard without it", aliases: ["clips", "id", "ids", "target"]),
-            Arg("loudness", .number, "In LUFS; -14 without it, -28 for music that stays behind a voice all the time", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
+            Arg("loudness", .number, "In LUFS; -14 without it, -28 for music behind a voice", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
         ], aliases: ["normalize", "normalize_audio", "normalize_loudness", "normalize_volume", "level_audio", "balance_audio", "even_volume"], order: ["clip"], example: ["clip": ["c2", "c5"]], run: Loud.match),
         Op("duck_music", .structure, .changes, "Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses", [
             Arg("clip", .clips, "The music; all sounds that aren't a voice without it", aliases: ["clips", "id", "ids", "target", "music"]),
-            Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), a lane number, or the name of a clip or lane", aliases: ["by", "voice", "for", "behind"]),
+            Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), or a lane or clip", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
         ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
-        Op("end_with_picture", .structure, .changes, "Lets music that goes on after the last picture end with it, fading out over two seconds", [.comp],
+        Op("end_with_picture", .structure, .changes, "Ends music with the last picture, fading out over two seconds", [.comp],
            aliases: ["end_music", "trim_music", "fit_music", "fade_out_music", "cut_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
     ]
 }

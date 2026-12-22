@@ -3,7 +3,7 @@ import VFXCore
 extension PrintEffects {
     static let paper = EffectDef(
         "paper", "Paper", .print,
-        about: "The picture printed on a real sheet: crumpled, folded, plain or cardboard, with fibers, creases that catch the light and ink rubbed off along them.",
+        about: "The picture printed on real paper, a new sheet a few times a second: crumpled, folded, plain or cardboard, with fibers, creases that catch the light and ink rubbed off along them.",
         tags: ["crumpled", "creased", "folded", "wrinkled", "cardboard", "texture", "sheet", "stop motion", "old paper", "crumpled paper", "paper texture", "grunge", "crinkled", "letter", "poster", "sheet of paper"],
         params: [
             .percent("relief", "Relief", 60, 0...100, "How deep the creases and folds look"),
@@ -14,17 +14,17 @@ extension PrintEffects {
             .color("color", "Paper Color", "#F5F0E6"),
             .percent("scale", "Crease Size", 100, 30...300, "From fine crumples to a few big folds").when("kind", "crumpled", "folded", "board"),
             .angle("light", "Light From", -60, "-90 is above, 0 is right").when("kind", "crumpled", "folded", "board"),
-            .number("rate", "New Sheets", 0, 0...30, .fps, "A fresh sheet this many times a second, for a stop-motion look; 0 keeps one", slider: 0...12),
+            .number("rate", "New Sheets", 8, 0...30, .fps, "How often a second the picture is printed on a fresh sheet, like stop motion; 0 keeps one sheet", slider: 0...15),
             .seed(),
         ],
         presets: [
-            EffectPreset("Stop Motion", ["rate": 6, "relief": 65]),
-            EffectPreset("Folded Map", ["kind": "folded", "worn": 70, "relief": 70]),
+            EffectPreset("One Sheet", ["rate": 0]),
+            EffectPreset("Folded Map", ["kind": "folded", "worn": 70, "relief": 70, "rate": 0]),
             EffectPreset("Fine Print", ["kind": "plain", "grain": 70, "print": 80, "worn": 0]),
-            EffectPreset("Cardboard Box", ["kind": "board", "color": "#C9A06C", "print": 85, "worn": 60]),
+            EffectPreset("Cardboard Box", ["kind": "board", "color": "#C9A06C", "print": 85, "worn": 60, "rate": 0]),
             EffectPreset("Thrown Away", ["relief": 100, "worn": 90, "scale": 70]),
         ],
-        animated: true, still: { $0["rate"] == 0 },
+        memory: .held { $0["rate"] }, animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.paper + PrintMetal.decay + """
 
         // A crease is never thinner than a pixel, or it would break into dots in a small picture. It gets fainter there instead.
