@@ -69,7 +69,7 @@ public final class FrameContext {
         c.addCompletedHandler { [weak engine, foreign] b in
             guard let e = b.error else { return }
             engine?.failed.withLock { $0 = true }
-            if !e.isElsewhere { GPU.shared.stop(foreign) }
+            if !LostFrame.explains(e) { GPU.shared.stop(foreign) }
         }
         c.commit()
         sent.append(c)
@@ -229,9 +229,4 @@ public final class FrameContext {
         if mips, let b = commands.makeBlitCommandEncoder() { b.generateMipmaps(for: t); b.endEncoding() }
         return Tex(t)
     }
-}
-
-extension Error {
-    /// Another program brought the graphics processor down, and what it was doing for us is gone. (The code is the same as for faults of our own.)
-    var isElsewhere: Bool { localizedDescription.contains("InnocentVictim") }
 }

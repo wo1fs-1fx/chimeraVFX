@@ -113,9 +113,11 @@ enum Output {
         if let path = try call.text("file"), case let ending = (path as NSString).pathExtension.lowercased(), !["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains(ending) {
             call.warn("“file” is where this picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”.")
         } else if let path = try call.text("file") {
-            let url = try file(path, "png", call), full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try RenderEngine.write(full.image, to: url)
+            var url = try file(path, "png", call)
+            if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }
+            let full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear), wanted = url.lastPathComponent
+            url = try Exporter.picture(url) { try RenderEngine.write(full.image, to: $0) }
+            if url.lastPathComponent != wanted { call.warn("There already is a “\(wanted)”, so this one is “\(url.lastPathComponent)”.") }
             text += " Saved in full size to \(url.path)."
             data["file"] = .string(url.path)
         }

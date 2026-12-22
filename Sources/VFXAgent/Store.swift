@@ -18,7 +18,11 @@ public struct ProjectExists: Error, CustomStringConvertible, LocalizedError {
 /// Someone else changed the file since it was read here. Load it again before saving.
 public struct ProjectChanged: Error, CustomStringConvertible, LocalizedError {
     public let id: ID
-    public var description: String { "“\(id)” was changed by another program since it was opened here. Load it again, then make the change." }
+    /// It can't be read: somebody may be in the middle of writing it.
+    public var isHalf = false
+    public var description: String {
+        isHalf ? "Another program is writing “\(id)” at the moment. Try again in a few seconds." : "“\(id)” was changed by another program since it was opened here. Load it again, then make the change."
+    }
     public var errorDescription: String? { description }
 }
 
@@ -60,7 +64,7 @@ public final class ProjectStore: @unchecked Sendable {
     public let folder: URL
     private let lock = NSLock()
     /// How each file was when it was last read or written here, to notice changes made by others.
-    private var seen: [ID: Stamp] = [:]
+    private var seen: [ID: (stamp: Stamp, hash: String)] = [:]
     private var infos: [ID: Known] = [:]
     private var left: [ID: (remarks: [String], kept: Bool)] = [:]
     /// What led to what is in a file, and when a version of it was last kept here (in seconds of the clock that never jumps).
@@ -174,15 +178,19 @@ public final class ProjectStore: @unchecked Sendable {
         var p = try ProjectFile.decode(data, name: "\(id).json", notes: notes)
         // The file name is the id, also when someone copied or renamed the file.
         p.id = id
-        lock.lock(); seen[id] = stamp; last[id] = nil; left[id] = notes.lines.isEmpty ? nil : (notes.lines, false); lock.unlock()
+        lock.lock(); seen[id] = stamp.map { ($0, History.hash(data)) }; last[id] = nil; left[id] = notes.lines.isEmpty ? nil : (notes.lines, false); lock.unlock()
         return (p, data)
     }
 
-    /// True when the file isn't the one that was last loaded or saved here.
+    /// True when there is something else in the file than what was last loaded or saved here.
     public func changedByOthers(_ id: ID) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        guard let s = seen[id] else { return false }
-        return Stamp(file(id)) != s
+        lock.lock(); let was = seen[id]; lock.unlock()
+        guard let was else { return false }
+        guard let now = Stamp(file(id)) else { return true }
+        // (Copied, brought back or only touched, it says the same as before.)
+        guard now == was.stamp || (try? Data(contentsOf: file(id))).map(History.hash) == was.hash else { return true }
+        lock.lock(); seen[id]?.stamp = now; lock.unlock()
+        return false
     }
 
     // MARK: Writing
@@ -197,10 +205,10 @@ public final class ProjectStore: @unchecked Sendable {
             lock.lock()
             let known = seen[id], note = last[id]
             lock.unlock()
-            if let now, now != known {
-                do { _ = try ProjectFile.decode(try Data(contentsOf: file(id)), name: id); throw ProjectChanged(id: id) } catch let e as Unreadable {
+            if let now, now != known?.stamp, case let there = try Data(contentsOf: file(id)), History.hash(there) != known?.hash {
+                do { _ = try ProjectFile.decode(there, name: id); throw ProjectChanged(id: id) } catch let e as Unreadable {
                     // What nobody can read, and nobody is writing at this moment, doesn't stop this version. `write` keeps it in the trash folder.
-                    guard !e.isNewer, abs(now.date.timeIntervalSinceNow) > 3 else { throw e.isNewer ? e : ProjectChanged(id: id) }
+                    guard !e.isNewer, abs(now.date.timeIntervalSinceNow) > 3 else { throw e.isNewer ? e : ProjectChanged(id: id, isHalf: true) }
                     lock.lock(); left[id] = (["it couldn't be read"], false); lock.unlock()
                 }
             }
@@ -233,7 +241,7 @@ public final class ProjectStore: @unchecked Sendable {
         // What couldn't be read is about to be gone for good: the file as it was goes to the trash folder.
         if losing { try? FileManager.default.copyItem(at: file(id), to: aside("\(id) before", ".json")) }
         try Files.write(data, to: file(id))
-        lock.lock(); seen[id] = Stamp(file(id)); let first = !swept; swept = true; lock.unlock()
+        lock.lock(); seen[id] = Stamp(file(id)).map { ($0, History.hash(data)) }; let first = !swept; swept = true; lock.unlock()
         if first { Files.sweep(folder); Files.sweep(Places.home) }
     }
 
@@ -291,7 +299,11 @@ public final class ProjectStore: @unchecked Sendable {
     /// Throws away for good what has been in the trash folder for two months.
     public func emptyTrash() {
         let all = (try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: [.addedToDirectoryDateKey])) ?? []
-        for u in all { if let d = try? u.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate, d < Date() - 60 * 86400 { try? FileManager.default.removeItem(at: u) } }
+        for u in all {
+            // (A date from before there was a chimeraVFX is from a clock that was wrong.)
+            guard let d = try? u.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate, d < Date() - 60 * 86400, d > Date(timeIntervalSince1970: 1_760_000_000) else { continue }
+            try? FileManager.default.removeItem(at: u)
+        }
     }
 
     /// Runs `work` while no other thread or program can change the project. Waits for its turn, at most `limit` seconds.
@@ -304,11 +316,12 @@ public final class ProjectStore: @unchecked Sendable {
         let fd = open(dir.appendingPathComponent(id).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw Files.failure("in \(folder.path)") }
         defer { close(fd) }
-        let end = Date().addingTimeInterval(limit)
+        // (By the clock that never jumps.)
+        let end = ProcessInfo.processInfo.systemUptime + limit
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
             // Some network disks have no locks; working without one beats not working.
             if errno == ENOTSUP { break }
-            guard Date() < end else { throw CommandError("Another program has been changing “\(id)” for \(Int(limit)) seconds. Try again in a moment.") }
+            guard ProcessInfo.processInfo.systemUptime < end else { throw CommandError("Another program has been changing “\(id)” for \(Int(limit)) seconds. Try again in a moment.") }
             usleep(UInt32.random(in: 1000...6000))
         }
         return try work()

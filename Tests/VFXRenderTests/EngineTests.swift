@@ -585,6 +585,22 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(p).near(100, 50, [255, 0, 0, 255]))
     }
 
+    /// When any program brings the graphics processor down, everybody's frames are gone.
+    @Test func lostFramesAreDrawnAgain() throws {
+        func error(_ s: String) -> Error { NSError(domain: MTLCommandBufferErrorDomain, code: 1, userInfo: [NSLocalizedDescriptionKey: s]) }
+        let theirs = error("Discarded (victim of GPU error/recovery) (00000005:kIOGPUCommandBufferCallbackErrorInnocentVictim)")
+        let ours = error("Caused GPU Timeout Error (00000002:kIOGPUCommandBufferCallbackErrorTimeout)")
+        var tries = 0
+        #expect(try LostFrame.again { tries += 1; if tries < 3 { throw LostFrame.reason(theirs) }; return tries } == 3)
+        tries = 0
+        #expect(throws: CommandError.self) { try LostFrame.again { tries += 1; throw LostFrame.reason(theirs) } }
+        #expect(tries == 5)
+        // Our own fault would only happen again.
+        tries = 0
+        #expect(throws: CommandError.self) { try LostFrame.again { tries += 1; throw LostFrame.reason(ours) } }
+        #expect(tries == 1)
+    }
+
     @Test func oneBadClipDoesntSpoilTheFrame() throws {
         // Compositions that play each other can't be drawn, those that are only nested deeply can.
         func nested(_ n: Int, last: ID?) -> Project {

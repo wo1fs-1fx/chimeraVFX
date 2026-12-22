@@ -126,8 +126,8 @@ extension Desk {
     /// Everything the panel shows for a clip, from top to bottom.
     func lines(_ k: Clip) -> [PanelLine] {
         var out: [PanelLine] = []
-        // A gap only has a length, and a color when it should be one.
-        var parts = Timeline.isGap(k) ? [.solid] : Part.of(k.kind, mixed: others.contains { $0.kind != k.kind })
+        // A gap only has a length, and a color when it should be one. Of a ready-made title the words come first, whatever it is made of.
+        var parts = Timeline.isGap(k) ? [.solid] : Part.of(k.kind, mixed: title == nil && others.contains { $0.kind != k.kind })
         if texts.count > 1, let i = parts.firstIndex(of: .text) { parts.insert(.texts, at: i) }
         for p in parts {
             out.append(.title(p))

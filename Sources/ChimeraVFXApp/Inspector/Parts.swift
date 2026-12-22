@@ -150,6 +150,9 @@ struct TextBox: NSViewRepresentable {
         fileprivate var left: () -> Void = {}
         private weak var keeper: Keeper?
         private var outside: Any?
+        /// Undo takes back letters while someone types; afterwards all of it is one step of the project. (In the window's own list they would outlive this view, and Undo would crash.)
+        private let steps = UndoManager()
+        override var undoManager: UndoManager? { steps }
 
         fileprivate func setUp(_ f: NSFont, _ text: String, _ hint: String, _ k: Keeper) {
             isRichText = false; drawsBackground = false; allowsUndo = true; importsGraphics = false
@@ -167,7 +170,7 @@ struct TextBox: NSViewRepresentable {
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func becomeFirstResponder() -> Bool {
             let ok = super.becomeFirstResponder()
-            if ok { keeper?.begin(); listen(true) }
+            if ok { steps.removeAllActions(); keeper?.begin(); listen(true) }
             return ok
         }
         override func resignFirstResponder() -> Bool {
