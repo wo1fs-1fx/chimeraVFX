@@ -270,6 +270,16 @@ enum Read {
             if s.isPosition { return .point(place(spot, scene)) }
             if s.unit == .percent, !s.isLinked { return .point(spot) }
         }
+        // {"x": "center", "y": 200}: a word for one side or both.
+        let sides = j.array ?? [j.first("x"), j.first("y")].compactMap { $0 }
+        if sides.count == 2, sides.contains(where: { $0.text.flatMap(ParamSpec.namedSpot) != nil }) {
+            func side(_ i: Int) -> JSON {
+                guard let spot = sides[i].text.flatMap(ParamSpec.namedSpot) else { return sides[i] }
+                let v = s.isPosition ? place(spot, scene) : spot
+                return .string((i == 0 ? v.x : v.y).tidy.short + (s.isPosition ? "px" : "%"))
+            }
+            return try point(.array([side(0), side(1)]), s, name, scene, note: note)
+        }
         guard let n = numbers(j), n.count <= 2 else {
             if s.isPosition, number(j) != nil { throw CommandError("“\(name)” needs two numbers: x and y in pixels from the middle of the frame, or a place like \"top right\". For one of them use “x” or “y”, for a time “at”.") }
             throw CommandError("“\(name)” is two numbers, like \"\(s.describe(s.def).filter { !"%px°".contains($0) }.trimmingCharacters(in: .whitespaces))\"\(s.isPosition ? " (pixels from the middle of the frame) or a place like \"top right\"" : ""), not \(quoted(j)).")
