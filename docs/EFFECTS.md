@@ -151,7 +151,7 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 
 ## Its picture in the library
 
-- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes),
+- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes or goes dark),
   `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word). For tools that take something
   away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps); these
   always show before and after. For effects with a memory the person walks from side to side.

@@ -1,3 +1,4 @@
+import Foundation
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -8,9 +9,24 @@ enum LibraryIndex {
     typealias Tab = PanelState.Library
     struct Hit { let item: LibraryItem; let found: Int; let score: Int }
     private static var made: [Tab: [(item: LibraryItem, text: SearchText)]] = [:]
+    private static var turn = 0
 
     /// Effects or looks were added, changed or deleted.
-    static func forget() { made = [:] }
+    static func forget() { made = [:]; prepare() }
+
+    /// Collects everything on the side, so that the first letter of a search doesn't wait for it.
+    static func prepare() {
+        turn += 1
+        let now = turn
+        // Of many changes in a row only the last one counts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated {
+            guard turn == now else { return }
+            DispatchQueue.global(qos: .utility).async {
+                let all = Tab.allCases.map { ($0, collect($0)) }
+                DispatchQueue.main.async { MainActor.assumeIsolated { if turn == now { made.merge(all) { mine, _ in mine } } } }
+            }
+        } }
+    }
 
     /// What fits in a tab, the best first. Files are added by the library itself.
     static func hits(_ words: SearchWords, _ tab: Tab) -> [Hit] {
@@ -28,7 +44,7 @@ enum LibraryIndex {
         return out.sorted { $0.hit.score == $1.hit.score ? $0.place < $1.place : $0.hit.score > $1.hit.score }.map(\.hit)
     }
 
-    private static func collect(_ tab: Tab) -> [(item: LibraryItem, text: SearchText)] {
+    nonisolated private static func collect(_ tab: Tab) -> [(item: LibraryItem, text: SearchText)] {
         let presets = PresetRegistry.shared
         func effects(_ kinds: Set<EffectDef.Kind>, _ item: (String) -> LibraryItem) -> [(item: LibraryItem, text: SearchText)] {
             EffectRegistry.shared.all.filter { kinds.contains($0.kind) && $0.id != ChimeraFX.effect }.map {

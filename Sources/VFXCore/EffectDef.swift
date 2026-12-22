@@ -190,7 +190,7 @@ public struct EffectDef: Sendable, Identifiable {
     public enum Stage: Sendable {
         /// The whole sample picture.
         case picture
-        /// The same at several moments side by side, for what flashes.
+        /// The same at several moments side by side, for what flashes or goes dark.
         case moments
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
