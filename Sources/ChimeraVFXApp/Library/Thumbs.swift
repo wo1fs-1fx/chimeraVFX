@@ -12,8 +12,8 @@ final class Thumbs {
         let item: LibraryItem
         let backdrop: Backdrop
         var key: String { "\(item.key)#\(item.preset ?? "")@\(onScene ? "scene" : backdrop.key)" }
-        /// Titles stand on their own ground, and generators cover what is below them.
-        private var onScene: Bool { switch item { case .title, .generator: return true; default: return false } }
+        /// Titles stand on their own ground, generators cover what is below them, and sound has no picture.
+        private var onScene: Bool { switch item { case .title, .generator: return true; case .effect: return item.def?.kind == .audio; default: return false } }
         static func == (a: Wish, b: Wish) -> Bool { a.key == b.key }
         func hash(into h: inout Hasher) { h.combine(key) }
     }
@@ -45,7 +45,9 @@ final class Thumbs {
     }
 
     /// Asks for pictures: these and no others. The first one is drawn first.
-    func want(_ list: [Wish]) { shop.want(list.filter { kept[$0.key] == nil }) }
+    /// - Parameter later: drawn into the cache when there is nothing else to do. The first time an effect is drawn, its shader has to be
+    ///   compiled, and that is what takes so long; from then on it is a matter of milliseconds.
+    func want(_ list: [Wish], later: [Wish] = []) { shop.want(list.filter { kept[$0.key] == nil }, later) }
 
     /// Playing comes first: nothing is drawn meanwhile.
     var resting = false { didSet { if resting != oldValue { shop.rest(resting) } } }
@@ -60,18 +62,19 @@ final class Thumbs {
         }
         var done: (String, CGImage) -> Void = { _, _ in }
         private let lock = NSLock()
-        private var wishes: [Wish] = [], resting = false, free = [Bench(), Bench()]
-        /// Being drawn right now.
-        private var underway: Set<String> = []
+        private var wishes: [Wish] = [], later: [Wish] = [], resting = false, free = [Bench(), Bench()]
+        /// Being drawn right now, and drawn into the cache ahead of time.
+        private var underway: Set<String> = [], stocked: Set<String> = []
         /// Ones that can't be drawn aren't tried again.
         private var broken: Set<String> = []
         private let folder = Places.caches.appendingPathComponent("Library", isDirectory: true)
 
         init() { DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + 6) { [weak self] in self?.tidy() } }
 
-        func want(_ list: [Wish]) {
+        func want(_ list: [Wish], _ rest: [Wish]) {
             lock.lock(); defer { lock.unlock() }
             wishes = list.filter { !broken.contains($0.key) && !underway.contains($0.key) }
+            later = rest.filter { !broken.contains($0.key) && !stocked.contains($0.key) }
             start()
         }
 
@@ -84,24 +87,25 @@ final class Thumbs {
         /// Puts the free ones to work. The lock is held.
         private func start() {
             guard !resting else { return }
-            for _ in 0..<min(free.count, wishes.count) {
+            for _ in 0..<min(free.count, wishes.count + later.count) {
                 let b = free.removeLast()
                 b.queue.async { self.work(b) }
             }
         }
 
-        private func next(_ b: Bench) -> Wish? {
+        private func next(_ b: Bench) -> (wish: Wish, now: Bool)? {
             lock.lock(); defer { lock.unlock() }
-            guard !resting, !wishes.isEmpty else { free.append(b); return nil }
-            let w = wishes.removeFirst()
-            underway.insert(w.key)
-            return w
+            guard !resting, !wishes.isEmpty || !later.isEmpty else { free.append(b); return nil }
+            let now = !wishes.isEmpty, w = now ? wishes.removeFirst() : later.removeFirst()
+            if now { underway.insert(w.key) } else { stocked.insert(w.key) }
+            return (w, now)
         }
 
         private func work(_ b: Bench) {
-            while let w = next(b) {
+            while let (w, now) = next(b) {
                 autoreleasepool {
                     let file = folder.appendingPathComponent(Shop.name(w) + ".jpg")
+                    if !now, FileManager.default.fileExists(atPath: file.path) { return }
                     var made = Shop.read(file), failed = false
                     if made == nil {
                         do {
@@ -116,7 +120,7 @@ final class Thumbs {
                             #endif
                         }
                     }
-                    if let made { done(w.key, made) }
+                    if now, let made { done(w.key, made) }
                     lock.lock()
                     underway.remove(w.key)
                     if failed { broken.insert(w.key) }
