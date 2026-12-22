@@ -64,7 +64,7 @@ extension CardSheet {
         case 53:
             // One thing at a time: what plays here, what is selected here, and only then what is selected on the timeline.
             if files.playing { files.stop() } else if !state.picked.isEmpty { rest(); state.pick([]) } else { window?.makeFirstResponder(nil); return false }
-        case 51, 117: if state.lead?.isFile ?? false { state.model.removeMedia(Set(state.pickedFiles)); return true } else { return false }
+        case 51, 117: if state.lead?.isFile ?? false { state.model.remove(files: Set(state.pickedFiles)); return true } else { return false }
         default:
             guard state.lead?.isFile ?? false else { return false }
             switch e.charactersIgnoringModifiers?.lowercased() {
@@ -202,7 +202,7 @@ extension CardSheet {
             out += [.separator(), ActionItem("Copy for Agents") { state.copyForAgents(c.item) }]
         }
         out.append(.separator())
-        out.append(ActionItem(ids.count > 1 ? "Remove \(ids.count) Files" : "Remove from Project", "\u{8}", []) { m.removeMedia(Set(ids)) })
+        out.append(ActionItem(ids.count > 1 ? "Remove \(ids.count) Files" : "Remove from Project", "\u{8}", []) { m.remove(files: Set(ids)) })
         return out
     }
 

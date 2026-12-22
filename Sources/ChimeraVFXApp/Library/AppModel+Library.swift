@@ -120,6 +120,25 @@ extension AppModel {
         }
     }
 
+    /// Takes files out of the project. Clips that use them go too, after a question.
+    func remove(files ids: Set<ID>) {
+        guard let p = project, !ids.isEmpty else { return }
+        let clips = p.comps.reduce(0) { $0 + $1.clips.filter { k in k.media.map(ids.contains) ?? false }.count }
+        func go() {
+            edit(ids.count == 1 ? "Remove File" : "Remove \(ids.count) Files") { p in
+                for c in p.comps {
+                    let gone = Set(c.clips.filter { k in k.media.map(ids.contains) ?? false }.map(\.id))
+                    if !gone.isEmpty { Timeline.remove(gone, comp: c.id, in: &p) }
+                }
+                p.media.removeAll { ids.contains($0.id) }
+            }
+        }
+        if clips == 0 { go(); return }
+        let one = ids.count == 1 ? ids.first.flatMap { p.item($0)?.name } : nil
+        panels.question = Question(title: "Remove \(one.map { "“\($0)”" } ?? "\(ids.count) files") and the \(clips == 1 ? "clip that uses" : "\(clips) clips that use") \(ids.count == 1 ? "it" : "them")?",
+                                   text: "Your files stay where they are on this Mac.", button: "Remove", danger: true) { go() }
+    }
+
     // MARK: Beats and cuts
 
     /// The beat of a file, kept with it and marked on the timeline wherever it plays.
