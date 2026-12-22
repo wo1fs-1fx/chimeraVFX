@@ -51,12 +51,13 @@ struct Header: View, Equatable {
 
     @ViewBuilder private func times(_ all: [Clip]) -> some View {
         let c = comp, words = Times.words(c.rate), first = all.map(\.start).min() ?? clip.start
-        let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, long = all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
+        let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, title = desk.title != nil, length = title ? (all.map(\.end).max() ?? clip.end) - first : clip.duration
+        let mixed = !title && all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
         Text("Start").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
         NumberField(first, range: 0...86400, step: c.frame, width: Times.width(c.duration), words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
             .disabled(fixed || locked).environment(\.controlName, "Start").help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
         Text("Length").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
-        NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: Times.width(clip.duration), mixed: long, words: words, place: "length") { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
+        NumberField(length, range: c.frame...86400, step: c.frame, width: Times.width(length), mixed: mixed, words: words, place: "length") { v, done in desk.move("length", done) { title ? desk.model.setTitleLength(v, gesture: $0) : desk.model.setLength(v, gesture: $0) } }
             .disabled(locked).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
     }
 

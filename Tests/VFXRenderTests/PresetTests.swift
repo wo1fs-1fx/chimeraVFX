@@ -932,6 +932,14 @@ private let library: Void = EffectLibrary.install()
                 #expect(off.isEmpty, "\(id) by \(k.name), \(atStart ? "start" : "end") \(by): \(off.prefix(4))")
             }
         }
+        // As a whole it gets any length, also one that would cut off its last word.
+        for by in [2, c.snapToFrame(t.duration * 0.4) - t.duration] {
+            var q = p
+            try #require(TitleUse.find(all[0].id, in: c)).setLength(to - from + by, in: &q, comp: c.id)
+            let done = q, off = Self.off(q, t, [], duration: t.duration + by)
+            TitleUse.follow(from: p, to: &q)
+            #expect(off.isEmpty && q == done, "\(id) lasts \(by) more: \(off.prefix(4))")
+        }
     }
 
     /// What somebody changed in it goes along with its edge. One clip can still be dragged alone, and what was cut in two stays as it is.

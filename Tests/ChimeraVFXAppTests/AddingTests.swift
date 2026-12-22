@@ -203,6 +203,23 @@ struct AddingTests {
         #expect(desk.title == nil)
     }
 
+    /// A length typed for a title is the length of all of it.
+    @Test func titlesHaveOneLength() throws {
+        let m = try ModelBench.open()
+        for name in ["Thin and Wide", "Clean Title", "Word Slam"] {
+            let t = PresetRegistry.shared.titles.first { $0.name == name }!
+            func whole() -> Double { m.clips.map(\.end).max()! - m.clips.map(\.start).min()! }
+            m.addTitle(t)
+            let was = m.clips.map(\.duration).max()!
+            for long in [t.duration + 2, t.duration - 1] {
+                m.setTitleLength(long, gesture: "length"); m.endGesture()
+                #expect(abs(whole() - long) < 0.04, "\(name): \(whole()) instead of \(long)")
+            }
+            #expect(m.clips.map(\.duration).max()! < was, "\(name)")
+            m.undo(); m.undo(); m.undo()
+        }
+    }
+
     @Test func aCompositionDoesntPlayInItself() throws {
         let from = beach(), m = try ModelBench.open { p in p.media = from.media; p.comps = from.comps; p.counter = 20 }
         m.select("c5")
