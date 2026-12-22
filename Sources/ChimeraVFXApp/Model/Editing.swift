@@ -619,6 +619,12 @@ extension AppModel {
         transition = nil
     }
 
+    /// Between two sounds there is only one way: the one goes while the other comes.
+    func isCrossfade(_ r: TransitionRef) -> Bool {
+        guard let k = comp.clip(r.clip), k.kind == .audio else { return false }
+        return Timeline.neighbor(k, after: !r.atStart, in: comp)?.kind ?? .audio == .audio
+    }
+
     /// The other cuts of its lane, where the same one could be, too. None for a fade at an open end.
     func cutsBeside(_ r: TransitionRef) -> [TransitionRef] {
         let c = comp
@@ -736,7 +742,7 @@ extension AppModel {
         let t = comp.snapToFrame(now)
         if let m = comp.markers.first(where: { abs($0.t - t) < tolerance && $0.kind == kind }) { marker = m.id; return }
         var id: ID?
-        edit("Add Marker") { p in
+        edit(kind == .beat ? "Add Beat" : "Add Marker") { p in
             let m = Marker(id: p.newID("m"), t: t, name: name, kind: kind)
             id = m.id
             _ = p.edit(compID) { $0.markers.append(m); $0.markers.sort { $0.t < $1.t } }

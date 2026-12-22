@@ -144,6 +144,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     func end() {
         guard let id = clip else { return }
         let f = field
+        if model.gesture == gesture, let s = f?.string, case let t = s.withoutEmptyEnd, t != s, !t.isEmpty { put(t) }
         clip = nil; field = nil
         blink?.invalidate(); blink = nil
         f?.delegate = nil
@@ -164,8 +165,13 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     // MARK: What is typed
 
     func textDidChange(_ n: Notification) {
-        guard let id = clip, let f = field, let k = model.comp.clip(id) else { return }
-        let t = f.string, at = view.scene.local(k), c = model.compID, whole = view.scene.e.project
+        if let f = field { put(f.string) }
+        rest()
+    }
+
+    private func put(_ t: String) {
+        guard let id = clip, let k = model.comp.clip(id) else { return }
+        let at = view.scene.local(k), c = model.compID, whole = view.scene.e.project
         model.edit(fresh ? "Add Text" : "Edit Text", gesture: gesture) { p in _ = p.edit(c) { c in
             guard let i = c.index(id) else { return }
             c.clips[i].says(t, before: c.clips[i].prop("text").keyed(at: at, path: false).text)
@@ -175,7 +181,6 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
             } else { c.put(PropRef(id, "text"), .text(t), at: at) }
             self.hang(id, at, in: &c, of: whole)
         } }
-        rest()
     }
 
     func textViewDidChangeSelection(_ n: Notification) {

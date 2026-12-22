@@ -225,12 +225,13 @@ final class CommandList {
             let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : Self.notNow) }.max() ?? 0
             if let a = fewer.first, a.score > best + 12 { words = thing; found = fewer }
         }
-        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: meant(entries[$0.i], q), marks: Matcher.marks(words, entries[$0.i].title)) }
+        let preset = EffectDef.presets(meant: q)
+        hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: meant(entries[$0.i], preset), marks: Matcher.marks(words, entries[$0.i].title)) }
     }
 
     /// "bass boost" finds the equalizer: with the preset of that name, or it wouldn't do anything yet.
-    private func meant(_ e: Entry, _ q: String) -> Entry {
-        guard let item = e.item, let p = item.def?.preset(meant: q) else { return e }
+    private func meant(_ e: Entry, _ preset: (EffectDef) -> EffectPreset?) -> Entry {
+        guard let item = e.item, let p = item.def.flatMap(preset) else { return e }
         var e = e
         e.detail = p.name
         e.run = { [weak model] in model?.use(item.with(preset: p.id)) }
