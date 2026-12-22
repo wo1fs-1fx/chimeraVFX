@@ -20,6 +20,11 @@ Sources/ChimeraVFXApp/
 - Every change is an undo step: `edit`, `editComp`, `editClip`. **A drag, a slider, a scrub is one step**: use the same `gesture`
   name for all its changes and call `endGesture()` at mouse-up. `drag(name, gesture)` always starts from the project as it was when
   the gesture began: work out the result from there, never from the last mouse move. Escape during a drag calls `cancelGesture()`.
+- What nobody's hand did (a file is ready, an agent is at work) goes through `meanwhile`: during a drag it slips in before it, as a step of
+  its own, and the drag goes on. Its closure runs twice then. Where that can't be, the drag is over and `drag` returns nil until the mouse is up.
+- What comes back later from another thread first checks that the same project is still open (`project?.id`): ids count from 1 in each,
+  so in the next one they are other things. What takes the open project away runs in `whenSaved { … }`: it asks when something can't be saved.
+- Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
