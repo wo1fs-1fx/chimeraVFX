@@ -29,10 +29,16 @@ extension AppModel {
     }
 
     /// Selected keyframes bring their clips along: what the inspector, the curve editor and pasting go by.
+    func owners(of some: Set<KeyRef>) -> (clips: Set<ID>, lead: ID?) {
+        let owners = Set(some.map(\.prop.clip))
+        return owners.isEmpty ? (selection, lead) : (owners.isSubset(of: selection) ? selection : owners, leader(owners))
+    }
     func selectOwners() {
-        let mine = keys, owners = Set(mine.map(\.prop.clip))
-        guard !owners.isEmpty, !owners.isSubset(of: selection) || !owners.contains(lead ?? "") else { return }
-        select(owners.isSubset(of: selection) ? selection : owners, lead: lead.flatMap { owners.contains($0) ? $0 : nil } ?? comp.clips.first { owners.contains($0.id) }?.id)
+        let mine = keys, now = owners(of: mine)
+        // (“,” and “.” move them from now on, not the edge that was chosen before.)
+        if !mine.isEmpty { edge = nil }
+        guard now.clips != selection || now.lead != lead else { return }
+        select(now.clips, lead: now.lead)
         keys = mine
     }
 

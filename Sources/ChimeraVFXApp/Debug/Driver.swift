@@ -550,7 +550,11 @@ enum Driver {
         let top = (NSApp as? DriverApplication)?.front ?? window
         let list = top === window ? (window.childWindows ?? []).filter(\.isVisible).reversed() + [window] : [top]
         var ids: [UnsafeRawPointer?] = list.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
-        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = CGImage(windowListFromArrayScreenBounds: .null, windowArray: a, imageOption: [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
+        // Found by its name: the compiler warns of the old way to do this, and the new one asks the person at the Mac for permission.
+        typealias Shot = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        let shoot = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray").map { unsafeBitCast($0, to: Shot.self) }
+        let how: CGWindowImageOption = [.boundsIgnoreFraming, .bestResolution]
+        guard let a = CFArrayCreate(nil, &ids, ids.count, nil), let i = shoot?(.null, a, how.rawValue)?.takeRetainedValue() else { print("driver: no picture"); return }
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
