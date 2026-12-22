@@ -75,6 +75,8 @@ public enum ChimeraFX {
         background.async {
             let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
             let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
+            // The first time after an installation, the shaders have to be compiled.
+            if !looks.isEmpty { _ = LookShaders.pipeline("look_step") }
             for l in looks.prefix(LookPlan.most * 3 / 4) {
                 // When the project has changed again, there is another call for that.
                 guard call == calls.withLock({ $0 }) else { return }

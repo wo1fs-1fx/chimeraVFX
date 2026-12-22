@@ -16,7 +16,7 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     ///   - apply: puts a look (JSON) on the clip. Called every time the user presses Apply; the window stays open.
     static func open(picture: CGImage, look: String?, name: String, key: String? = nil, frame: (@MainActor @Sendable () async -> CGImage?)? = nil, apply: @escaping @MainActor (String) -> Void) {
         let key = key ?? name
-        if let w = windows[key] { w.again(picture, look, apply); return }
+        if let w = windows[key] { w.again(picture, look, frame, apply); return }
         do { windows[key] = try StudioWindow(picture, look, name, key, frame, apply) } catch {
             let a = NSAlert()
             a.messageText = "ChimeraFX Studio could not be opened."
@@ -106,9 +106,10 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.makeFirstResponder(web)
     }
 
-    private func again(_ picture: CGImage, _ look: String?, _ apply: @escaping (String) -> Void) {
+    private func again(_ picture: CGImage, _ look: String?, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) -> Void) {
         relay.apply = apply
         session.update(picture: picture)
+        if let frame { session.onReload(frame) }
         // The clip got another look while the window was open. Undo in the Studio brings back what was there.
         let new = look != known ? look.flatMap { l in l.hasPrefix("{") ? l : LookStore.shared.find(l)?.json } : nil
         known = look

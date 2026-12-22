@@ -538,6 +538,10 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
         let on = try ChimeraFX.build(from: ["base": "Silver", "grain": 0, "strength": 50])
         #expect(try JSON.parse(on)["strength"]?.double == 0.5 && !ChimeraFX.describe(on).contains("Grain") && ChimeraFX.check(on).category == "Black & White")
+        for (given, about) in [(true, "Neutral"), (100, "Neutral"), ("40%", "40%"), ("red", "Red filter"), (false, "no change")] as [(JSON, String)] {
+            #expect(try ChimeraFX.describe(ChimeraFX.build(from: ["blackAndWhite": given])).contains(about), "\(given.string())")
+        }
+        #expect(try !ChimeraFX.describe(ChimeraFX.build(from: ["base": "Silver", "blackAndWhite": false])).contains("Black & White"))
     }
 
     @Test func descriptionsAndChecks() throws {
