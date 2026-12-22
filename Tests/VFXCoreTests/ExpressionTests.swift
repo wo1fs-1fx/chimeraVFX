@@ -50,6 +50,32 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         #expect(near(e.value(a, "rotation", at: 0.5).number, 5.5) && near(e.value(b, "rotation", at: 0.5).number, 7.5) && near(e.value(b, "opacity", at: 0.5).number, 0.5))
     }
 
+    // MARK: Turned into keyframes
+
+    /// Keyframes that replace an expression show the same on every frame, with far fewer of them than frames.
+    @Test func bakesIntoFewKeyframes() throws {
+        let ramp = [Keyframe(0, 0, out: .bezier, outEase: [.easy]), Keyframe(0.8, 90, into: .bezier, intoEase: [.easy])]
+        for (code, keys, most) in [("wiggle(2, 30)", [], 60), ("Math.sin(time * 4) * 20", [], 16), ("time * 50", [], 2), ("loopOut('pingpong')", ramp, 12), ("loopOut('cycle')", ramp, 14), ("Math.floor(time * 2) * 30", [], 8), ("time < 1 ? 0 : 40", [], 2),
+                                   ("value + (time > 0.8 ? velocityAtTime(0.79) * Math.sin((time - 0.8) * 18) * Math.exp(-(time - 0.8) * 5) / 18 : 0)", ramp, 30)] as [(String, [Keyframe], Int)] {
+            let c = solid("c1", ["rotation": Prop(0, keys: keys, expression: code)]), e = scene(c), spec = try #require(c.spec("rotation"))
+            let p = try #require(e.baked(c.prop("rotation"), spec, clip: c, key: "c1.rotation"))
+            #expect(p.expression == nil && p.keys.count <= most && p.keys.count > 1, "\(code) took \(p.keys.count) keyframes")
+            for i in 0...120 { let t = Double(i) / 30, a = e.value(c, "rotation", at: t).number, b = p.keyed(at: t, path: false).number; #expect(near(a, b, 0.25), "\(code) at \(t): \(a), not \(b)") }
+        }
+        // Each number of a place for itself, a text whenever it changes, and nothing at all for what stays.
+        var c = solid("c1", ["position": Prop(.point(Vec2(100, 200)), expression: "[value[0] + Math.sin(time * 3) * 80, value[1] + time * 20]"), "opacity": Prop(80, expression: "value / 2")]), e = scene(c)
+        let place = try #require(e.baked(c.prop("position"), ClipProps.position, clip: c, key: "k"))
+        #expect(place.split && place.keys.count < 16)
+        for i in 0...120 { let t = Double(i) / 30; #expect((e.value(c, "position", at: t).point - place.keyed(at: t, path: false).point).length < 0.6) }
+        #expect(e.baked(c.prop("opacity"), ClipProps.opacity, clip: c, key: "k") == Prop(40))
+        #expect(e.baked(c.prop("scale"), ClipProps.scale, clip: c, key: "k") == nil)
+        c = Clip(id: "t", kind: .text, name: "T", start: 0, duration: 2)
+        c.props["text"] = Prop(.text(""), expression: "Math.floor(time * 5)")
+        e = scene(c)
+        let text = try #require(c.spec("text")), words = try #require(e.baked(c.prop("text"), text, clip: c, key: "k"))
+        #expect(words.keys.map(\.v.text) == (0...10).map { "\($0)" } && words.keyed(at: 1.39, path: false).text == "6")
+    }
+
     // MARK: Lists
 
     /// Lists are added like numbers or refused with a word about it, never glued together as text.

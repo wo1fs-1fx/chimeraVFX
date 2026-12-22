@@ -142,6 +142,15 @@ public final class Filmstrips: @unchecked Sendable {
         return strip.pictures[spot]?.image
     }
 
+    /// The file was changed: its pictures are made again when somebody asks for them.
+    public func forget(_ item: MediaItem, project: ID) {
+        lock.lock(); defer { lock.unlock() }
+        guard let s = strips[key(item, project)] else { return }
+        for p in s.pictures.values { bytes -= p.bytes }
+        s.pictures = [:]
+        s.failed = -100
+    }
+
     private func key(_ item: MediaItem, _ project: ID) -> String { item.path.hasPrefix("asset:") ? "\(project)/\(item.path)" : item.path }
 
     /// Rounds a time and a height, so that zooming finds pictures that are there already.

@@ -212,18 +212,9 @@ public struct ExportPlan: Sendable {
         transparent = s.transparent && s.format.canBeTransparent
         if s.transparent, s.format.hasPicture, !transparent { said.append("This format has no transparency, so the background is in the picture. Use prores4444, png or gif for a see-through one.") }
         audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || project.isHeard(c))
-        let rest = to - max(start, ExportPlan.pictureEnd(c))
+        let rest = to - max(start, Timeline.pictureEnd(c))
         empty = s.format.hasPicture && rest > c.frame * 1.5 ? rest : 0
         notes = said
-    }
-
-    /// Where the last clip ends that shows something.
-    private static func pictureEnd(_ c: Comp) -> Double {
-        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
-        return c.clips.filter { k in
-            guard k.enabled, k.kind.isVisual, k.kind != .adjustment, !c.lane(k.lane).hidden, !solo || k.solo, !mattes.contains(k.id) else { return false }
-            return k.kind != .solid || !k.effects.isEmpty || k.prop("color").value.color.a > 0.01
-        }.map(\.end).max() ?? 0
     }
 
     /// The moment of the composition a frame of the file shows.
