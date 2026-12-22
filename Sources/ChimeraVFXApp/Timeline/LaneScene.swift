@@ -129,6 +129,8 @@ final class LaneScene {
     private(set) var lanes: [Int: [Block]] = [:]
     private(set) var blocks: [ID: Block] = [:]
     private(set) var transitions: [TransitionWindow] = []
+    /// Nothing lay in the composition the last time, apart from what was held over it.
+    private var wasEmpty = false
     private(set) var beats: [Double] = []
     /// The beats that can be told apart at a zoom: all of them, every fourth, every sixteenth, or none.
     func beats(per: Double) -> [Double] {
@@ -259,6 +261,12 @@ final class LaneScene {
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
+        // The first ones of all come into view as a whole.
+        if next == nil {
+            if m.timeline.length != c.duration { m.timeline.length = c.duration }
+            if soft, wasEmpty, c.duration > 0, s.x(c.duration) > s.width { m.timeline.fit(0, c.duration) }
+            wasEmpty = c.clips.isEmpty
+        }
         if let k = first, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
         if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
         return arrange(s, room: room, soft: soft, fresh: !same, seeing: LaneScene.span(new.map(\.lane)))

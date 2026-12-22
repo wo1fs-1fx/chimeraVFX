@@ -52,7 +52,12 @@ struct TimelineMenus {
     /// An empty place on a lane.
     func space(_ lane: Int, _ t: Double) -> NSMenu {
         let m = m, gap = m.gap(lane, at: t), after = m.comp.clips.filter { $0.start >= t && !pane.lanes.isLocked($0) }, empty = remove(lane)
-        func add(_ title: String, _ kind: String) -> NSMenuItem { ActionItem(title) { m.use(.element(kind), at: .lane(max(lane, 0), t, .free)) } }
+        func add(_ title: String, _ kind: String) -> NSMenuItem {
+            ActionItem(title) {
+                m.use(.element(kind), at: .lane(max(lane, 0), t, .free))
+                if m.clip?.kind == .text { m.viewer.typing = m.clip?.id }
+            }
+        }
         var list = [
             ActionItem("Paste Here", "v", if: { m.canPaste }) { m.player.seek(t); m.paste() },
             sub("Add", [add("Text", "text"), sub("Shape", ClipProps.shapes.filter { $0.id != "path" }.map { add($0.name, $0.id) }), add("Solid", "solid"), add("Adjustment Clip", "adjustment"), add("Null", "null")]),
