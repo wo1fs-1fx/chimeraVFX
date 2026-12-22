@@ -21,6 +21,8 @@ enum HTTP {
 
     /// Puts requests together from the pieces that arrive.
     struct Reader {
+        /// Asked as soon as the head of a request with a body is there: who isn't let in doesn't get to send anything large.
+        var gate: ((Request) -> Refusal?)?
         private var buffer = Data()
         private var head: (request: Request, length: Int?, chunked: Bool)?
         private var chunks = Data()
@@ -41,7 +43,9 @@ enum HTTP {
                     return nil
                 }
                 guard end.lowerBound - buffer.startIndex <= HTTP.headLimit else { throw Refusal(status: 431, message: "The headers are too long.") }
-                head = try parse(buffer[buffer.startIndex..<end.lowerBound])
+                let h = try parse(buffer[buffer.startIndex..<end.lowerBound])
+                if h.2 || (h.1 ?? 0) > 0, let no = gate?(h.0) { throw no }
+                head = h
                 buffer = Data(buffer[end.upperBound...])
                 chunks = Data()
                 wantsContinue = head?.request.headers["expect"]?.lowercased() == "100-continue"
@@ -91,23 +95,26 @@ enum HTTP {
 
         /// Reads the chunks that are there. True once the last one is.
         private mutating func unchunk() throws -> Bool {
-            while let end = buffer.range(of: Data("\r\n".utf8)) {
-                let line = String(data: buffer[buffer.startIndex..<end.lowerBound], encoding: .ascii)?.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            var at = buffer.startIndex
+            // (Once for all of them: thousands of small chunks would copy what follows them thousands of times.)
+            defer { if at > buffer.startIndex { buffer = Data(buffer[at...]) } }
+            while let end = buffer[at...].range(of: Data("\r\n".utf8)) {
+                let line = String(data: buffer[at..<end.lowerBound], encoding: .ascii)?.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
                 guard line.count < 9, let n = Int(line, radix: 16), n >= 0 else { throw Refusal(status: 400, message: "A chunk has no length.") }
                 guard chunks.count + n <= HTTP.bodyLimit else { throw Refusal(status: 413, message: "The request is larger than \(HTTP.bodyLimit >> 20) MB.") }
                 let rest = buffer[end.upperBound...]
                 if n == 0 {
                     // Then only trailers, which nobody needs.
-                    if rest.starts(with: [13, 10]) { buffer = Data(rest.dropFirst(2)); return true }
+                    if rest.starts(with: [13, 10]) { at = end.upperBound + 2; return true }
                     guard let done = rest.range(of: Data("\r\n\r\n".utf8)) else { return false }
-                    buffer = Data(rest[done.upperBound...])
+                    at = done.upperBound
                     return true
                 }
                 guard rest.count >= n + 2 else { return false }
                 chunks.append(rest.prefix(n))
-                buffer = Data(rest.dropFirst(n + 2))
+                at = end.upperBound + n + 2
             }
-            if buffer.count > 1024 { throw Refusal(status: 400, message: "A chunk has no length.") }
+            if buffer.endIndex - at > 1024 { throw Refusal(status: 400, message: "A chunk has no length.") }
             return false
         }
     }

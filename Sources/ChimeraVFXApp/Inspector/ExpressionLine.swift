@@ -115,6 +115,7 @@ extension Desk {
         func up(_ x: String) -> String { place ? "value - [0, \(x)]" : "value + \(x)" }
         let chance = "random(-\(size), \(size))"
         var out: [Menus.Item] = r == PropRef(k.id, "reveal") ? [.act("One Word on Every Beat", enabled: AppModel.words(k) > 1) { [model] in model.wordsOnBeats(k.id) }, .line] : []
+        if r == PropRef(k.id, "rotation") { out += [.act("Turn Along Its Path", enabled: k.props["position"]?.isAnimated ?? false) { [model] in self.expressions.insert(r); model.setExpression(r, AppModel.alongPath) }, .line] }
         out.append(.title("Moving by Itself"))
         out.append(use("Wiggle", "wiggle(2, \(size))"))
         out.append(use("Swing", across("Math.sin(time * 4) * \(size)")))
@@ -159,9 +160,9 @@ extension Desk {
 }
 
 extension Desk.Trouble {
-    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
+    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "speedAtTime", "key", "nearestKey", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "beats", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
-                                "degreesToRadians", "radiansToDegrees", "mix", "Math"]
+                                "degreesToRadians", "radiansToDegrees", "mix", "Math", "posterizeTime", "pathAngle", "position", "anchorPoint", "scale", "rotation", "opacity", "velocity", "speed"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 
     /// The word that was probably meant.

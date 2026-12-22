@@ -92,7 +92,7 @@ enum MainMenu {
             return i
         }
         var line: NSMenuItem { .separator() }
-        let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, clips = { !m.comp.clips.isEmpty }
+        let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, clips = { !m.comp.clips.isEmpty }, thrown = { m.project == nil ? m.start.thrown.last : nil }
         // Pictures and titles have no speed.
         let timed = { m.clips.contains { $0.kind.hasSourceTime } }
         // While text is being edited, Cut, Copy, Paste and Undo belong to the text (Undo only as long as there is typing to take back).
@@ -136,7 +136,10 @@ enum MainMenu {
             system("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
-            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
+            // (Among the projects it brings back what was thrown away.)
+            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() || thrown() != nil }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? (thrown() == nil ? "Undo" : "Undo Move to Trash") }, awake: typing) {
+                if !typed(redo: false) { if let r = thrown() { m.start.bringBack(r) } else { m.undo() } }
+            },
             ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name.gist.typeset)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
             ActionItem("History", if: open) { m.panels.over = .history },
             line,
@@ -254,6 +257,7 @@ enum MainMenu {
             ActionItem("Hold", "h", .option, if: keyed) { m.setSides(.hold) },
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
+            ActionItem("Turn Along Its Path", if: { m.canTurnAlongPath }, on: { m.turnsAlongPath }) { m.turnAlongPath() },
             line,
             ActionItem("Next Keyframe", "k", [], if: clips) { m.jumpKey(nil, 1) },
             ActionItem("Previous Keyframe", "k", .shift, if: clips) { m.jumpKey(nil, -1) },

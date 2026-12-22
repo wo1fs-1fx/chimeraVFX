@@ -167,7 +167,9 @@ public final class SoundPlayer: @unchecked Sendable {
                 usleep(10_000)
             }
         }
-        let moment = Speaker.now + 0.12
+        // Most devices are there in 0.03 seconds. Wireless headphones that sleep take longer, and a start a little later is better than one
+        // without its first beat.
+        let moment = Speaker.now + 0.3
         speaker.open()
         let s = ready.value
         speaker.wait(until: moment)

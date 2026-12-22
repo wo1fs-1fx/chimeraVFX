@@ -401,7 +401,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
 | `remove_markers` | `markers` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
-| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
+| `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
 | `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume |

@@ -55,9 +55,14 @@ final class SoundPlan: @unchecked Sendable {
     /// Seconds after which nothing begins any more.
     var end: Double { Double(voices.map(\.last).max() ?? 0) / Mixer.rate + 12 }
 
+    /// The plans of one project that are made together. A composition that many others play needs only one, however many ways lead to it.
+    private final class Family { var plans: [String: SoundPlan] = [:] }
+
     /// `old` is the plan before an edit: compositions inside it that sound the same are taken over. A plain one leaves out all expressions but
     /// those that say which second of a file plays.
-    init(_ project: Project, _ comp: Comp, depth: Int = 0, isPlain: Bool = false, old: SoundPlan? = nil) {
+    convenience init(_ project: Project, _ comp: Comp, isPlain: Bool = false, old: SoundPlan? = nil) { self.init(project, comp, depth: 0, isPlain: isPlain, old: old, in: Family()) }
+
+    private init(_ project: Project, _ comp: Comp, depth: Int, isPlain: Bool, old: SoundPlan?, in family: Family) {
         self.project = project
         self.comp = comp
         self.isPlain = isPlain
@@ -68,8 +73,12 @@ final class SoundPlan: @unchecked Sendable {
             if c.kind == .comp {
                 guard depth < SoundPlan.deepest, let id = c.comp, let other = project.comp(id), id != comp.id else { continue }
                 if inner[id] == nil {
-                    let new = SoundPlan(project, other, depth: depth + 1, isPlain: isPlain, old: old?.inner[id]), before = old?.inner[id]
-                    inner[id] = before.map { $0.sounds(like: new) ? $0 : new } ?? new
+                    let key = "\(depth) \(id)"
+                    inner[id] = family.plans[key] ?? {
+                        let new = SoundPlan(project, other, depth: depth + 1, isPlain: isPlain, old: old?.inner[id], in: family), before = old?.inner[id]
+                        return before.map { $0.sounds(like: new) ? $0 : new } ?? new
+                    }()
+                    family.plans[key] = inner[id]
                 }
                 if inner[id]?.voices.isEmpty ?? true { continue }
             } else {

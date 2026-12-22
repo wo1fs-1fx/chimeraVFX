@@ -27,7 +27,13 @@ final class Tour {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in MainActor.assumeIsolated { if let m = self?.model, m.project != nil, m.panels.over == nil { self?.start() } } }
     }
 
-    func move(_ by: Int) { let n = at + by; if n >= Tour.stops.count { model?.panels.over = nil } else { at = max(0, n) } }
+    func move(_ by: Int) {
+        let n = at + by
+        guard n < Tour.stops.count else { model?.panels.over = nil; return }
+        at = max(0, n)
+        // The settings and the handles of a clip only show when one is selected.
+        if ["viewer", "inspector"].contains(stop.area), let m = model, m.selection.isEmpty, let k = m.aimed.first { m.select(k.id) }
+    }
 
     func handle(_ e: NSEvent) -> Bool {
         switch Int(e.keyCode) {
@@ -65,7 +71,7 @@ struct TourView: View {
         let c = TourView.card
         guard let a else { return CGSize(width: (size.width - c.width) / 2, height: (size.height - c.height) / 2) }
         var x = a.midX - c.width / 2, y = a.midY - c.height / 2
-        if a.height < 80 { y = a.maxY + 14 } else if a.maxX + c.width + 30 < size.width, a.width < size.width * 0.5 { x = a.maxX + 16 } else if a.minY > c.height + 60 { y = a.minY - c.height - 16 }
+        if a.height < 80 { y = a.maxY + 14 } else if a.maxX + c.width + 30 < size.width, a.width < size.width * 0.5 { x = a.maxX + 16 } else if a.minX > size.width / 2 { x = a.minX - c.width - 16 } else if a.minY > c.height + 60 { y = a.minY - c.height - 16 }
         return CGSize(width: min(max(14, x), size.width - c.width - 14), height: min(max(50, y), size.height - c.height - 14))
     }
 

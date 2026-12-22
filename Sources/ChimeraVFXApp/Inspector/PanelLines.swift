@@ -177,7 +177,10 @@ extension Desk {
         func zero(_ n: String) -> Bool { let p = k.prop(n); return !p.isAnimated && p.value.number == 0 }
         func isOne(_ of: String...) -> Bool { of.contains(k.prop("shape").value.text) }
         switch id {
-        case "fillAngle": return none("fill2")
+        // (What isn't closed has no inside.)
+        case "fill", "fill2", "fillAngle":
+            if isOne("line", "arrow", "arc") || isOne("path") && !k.prop("path").value.outline.closed { return true }
+            return id == "fillAngle" && none("fill2")
         case "strokeColor": return zero("strokeWidth") || k.kind == .text && k.prop("strokeOnly").value.bool
         case "strokeOnly": return zero("strokeWidth")
         case "stroke": return zero("strokeWidth") && !isOne("line", "arrow", "arc")
