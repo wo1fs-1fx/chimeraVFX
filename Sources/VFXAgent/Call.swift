@@ -109,6 +109,9 @@ final class Call {
         throw CommandError("“\(name)” can be \(Read.list(options, "or")), not \(Read.quoted(j)).")
     }
 
+    /// Goes on as if an argument hadn't been given.
+    func forget(_ name: String) { given[name] = nil }
+
     /// What was given beyond the arguments; the caller deals with it.
     func takeRest() -> [(name: String, value: JSON)] {
         defer { rest = [:] }
@@ -180,6 +183,18 @@ final class Draft {
     private(set) var after: [() -> Void] = []
 
     func afterwards(_ work: @escaping () -> Void) { after.append(work) }
+
+    /// Clips that left bars in the frame when they were added.
+    var bars: [(comp: ID, clip: ID)] = []
+
+    /// Notes about them, if no later step changed that.
+    func barsLeft(_ id: ID?) -> [String] {
+        guard let p = id.flatMap({ entries[$0]?.now }) else { return [] }
+        return bars.compactMap { b in
+            guard let c = p.comp(b.comp), let k = c.clip(b.clip), let m = p.item(k.media), !c.clips.contains(where: { $0.link != nil && $0.link == k.link && $0.id != k.id && $0.fit == .fill }) else { return nil }
+            return Adding.barsNote(k, m, c)
+        }
+    }
 
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.

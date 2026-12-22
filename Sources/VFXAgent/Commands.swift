@@ -90,6 +90,8 @@ public final class CommandEngine: @unchecked Sendable {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
             guard let op = Op.find(name) else { throw CommandError(unknown(name)) }
             o[k] = nil
+            // "list_stacks" is list_effects with a kind.
+            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
             return (op, o)
         }
         if o.count == 1, let (k, v) = o.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args) }
@@ -103,7 +105,7 @@ public final class CommandEngine: @unchecked Sendable {
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
         let near = Slug.nearest(name, in: all)
         let like = Op.all.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
-        let effect = EffectRegistry.shared.find(name).map { " “\($0.name)” is an effect: use add_effect with \"effect\": \"\($0.id)\"." } ?? ""
+        let effect = Words.elsewhere(name, except: "")
         let tips = ([near].compactMap { $0 } + like.filter { $0 != near }).prefix(4)
         return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"
     }
@@ -115,11 +117,11 @@ public final class CommandEngine: @unchecked Sendable {
             call = c
             var r = try op.run(c)
             c.settle()
-            r.warnings = c.warnings + r.warnings.filter { !c.warnings.contains($0) }
+            r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             return r
         } catch {
-            return CommandResult(ok: false, "\(error)", project: call?.found, warnings: call?.warnings ?? [])
+            return CommandResult(ok: false, "\(error)", project: call?.found, warnings: Read.joined(call?.warnings ?? []))
         }
     }
 
@@ -203,6 +205,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
+        warnings += Read.joined(draft.barsLeft(project))
         let done = list.count - failed
         let head = failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
         return CommandResult(ok: done > 0, head + "\n" + lines.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)

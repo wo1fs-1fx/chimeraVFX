@@ -46,7 +46,7 @@ struct Slot {
     /// The value, or only this slot's part of it.
     func reading(_ v: Value) -> Value { part.map { .number($0 == 0 ? v.point.x : v.point.y) } ?? v }
 
-    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? spec.describe(v) }
+    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? Show.value(v, spec) }
 }
 
 /// Finds what a command talks about in a project: clips by id, name, lane or kind, media, moments, properties.
@@ -422,7 +422,7 @@ final class Finder {
         // The one added last is the one people talk about.
         if let e = c.effects.last(where: { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = EffectRegistry.shared.find(s), let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
         return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
     }
 

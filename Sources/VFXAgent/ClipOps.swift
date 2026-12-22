@@ -234,10 +234,17 @@ enum Adding {
 
     /// Tells about bars at the sides, which few people want.
     private static func bars(_ k: Clip, _ m: MediaItem, _ c: Comp, _ call: Call) {
-        guard m.width > 0, k.fit == .fit, !call.has("fit"), k.lane == 0 else { return }
+        guard !call.has("fit"), let s = barsNote(k, m, c) else { return }
+        // In a batch a later step often takes care of it.
+        if let d = call.draft { d.bars.append((c.id, k.id)) } else { call.warn(s) }
+    }
+
+    /// What there is to say about a clip that leaves bars in the frame.
+    static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp) -> String? {
+        guard m.width > 0, k.fit == .fit, k.lane == 0 else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
-        guard abs(a / b - 1) > 0.03 else { return }
-        call.warn("\(k.label) has another shape than the frame (\(m.width)×\(m.height) in \(c.width)×\(c.height)), so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind it with fit_media.")
+        guard abs(a / b - 1) > 0.03 else { return nil }
+        return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind with fit_media."
     }
 
     // MARK: Text, shapes, colors
@@ -364,6 +371,8 @@ enum Adding {
     static func title(_ call: Call) throws -> CommandResult {
         let name = try call.text("title") ?? "", all = PresetRegistry.shared.titles
         guard let t = PresetRegistry.shared.title(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(name) } }) ?? all.first(where: { Easing.key($0.group.name).hasPrefix(Easing.key(name)) }) else {
+            let other = Words.elsewhere(name, except: "add_title")
+            if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Slug.nearest(name, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in
