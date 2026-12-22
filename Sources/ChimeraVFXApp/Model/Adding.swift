@@ -193,10 +193,11 @@ extension AppModel {
         select(Set(made))
     }
 
-    /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept.
-    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], name: String, linked: Bool = false) {
+    /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. With a `gesture`, what follows (moving the
+    /// copies) is part of the same undo step.
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], name: String, linked: Bool = false, gesture: String? = nil) {
         var made: [ID] = []
-        edit(name) { p in
+        edit(name, gesture: gesture) { p in
             var ids: [ID: ID] = [:], inner: [ID: ID] = [:], files: [ID: ID] = [:]
             for m in media where p.item(m.id)?.path != m.path {
                 var n = m

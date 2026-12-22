@@ -142,7 +142,7 @@ extension EnvironmentValues { var colorSource: ColorSource { get { self[SourceKe
 /// The last things that were chosen, newest first. What is being tried only counts once the panel closes.
 @MainActor
 final class Recent {
-    static let colors = Recent("recentColors", 9), fonts = Recent("recentFonts", 6)
+    static let colors = Recent("recentColors", 9), fonts = Recent("recentFonts", 6), effects = Recent("recentEffects", 5)
     private let key: String, most: Int
     private var waiting: String?
     init(_ key: String, _ most: Int) { self.key = key; self.most = most }

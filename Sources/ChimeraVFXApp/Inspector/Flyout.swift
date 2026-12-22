@@ -103,6 +103,8 @@ enum Menus {
         var inside: [Item]?
         var line = false
         var label = false
+        /// Runs while the pointer is on it, before it is chosen.
+        var over: (@MainActor () -> Void)?
         var run: (@MainActor () -> Void)?
 
         static func act(_ t: String, on: Bool = false, enabled: Bool = true, image: NSImage? = nil, _ run: @escaping @MainActor () -> Void) -> Item { Item(title: t, on: on, enabled: enabled, image: image, run: run) }
@@ -112,9 +114,27 @@ enum Menus {
         static let line = Item(line: true)
     }
 
-    static func make(_ items: [Item]) -> NSMenu {
+    /// Tells items that the pointer is on them.
+    private final class Listener: NSObject, NSMenuDelegate {
+        let items: [Item], left: () -> Void
+        private var on = false
+        init(_ i: [Item], _ l: @escaping () -> Void) { items = i; left = l }
+        func menu(_ m: NSMenu, willHighlight i: NSMenuItem?) {
+            let n = i.map { m.index(of: $0) } ?? -1
+            if items.indices.contains(n), let f = items[n].over { on = true; f() } else if on { on = false; left() }
+        }
+    }
+    private static let key = malloc(1)!
+
+    /// `left` runs when the pointer leaves an item that has something for `over`, and when the menu closes.
+    static func make(_ items: [Item], left: @escaping () -> Void = {}) -> NSMenu {
         let m = NSMenu()
         m.autoenablesItems = false
+        if items.contains(where: { $0.over != nil }) {
+            let l = Listener(items, left)
+            m.delegate = l
+            objc_setAssociatedObject(m, key, l, .OBJC_ASSOCIATION_RETAIN)
+        }
         for i in items {
             if i.line { m.addItem(.separator()); continue }
             if i.label { m.addItem(.sectionHeader(title: i.title)); continue }
@@ -122,19 +142,25 @@ enum Menus {
             n.state = i.on ? .on : .off
             n.isEnabled = i.enabled
             n.image = i.image
-            if let inside = i.inside { n.submenu = make(inside) }
+            if let inside = i.inside { n.submenu = make(inside, left: left) }
             m.addItem(n)
         }
         return m
     }
 
     /// Opens a menu under a rectangle of the window (from its top left).
-    static func open(_ items: [Item], under r: CGRect, of window: NSWindow?) {
+    static func open(_ items: [Item], under r: CGRect, of window: NSWindow?, left: @escaping () -> Void = {}) {
         guard let v = window?.contentView else { return }
-        let m = make(items)
+        let m = make(items, left: left)
         m.appearance = window?.effectiveAppearance
         m.minimumWidth = r.width
         m.popUp(positioning: nil, at: NSPoint(x: r.minX, y: v.isFlipped ? r.maxY + 3 : v.bounds.height - r.maxY - 3), in: v)
+        left()
+    }
+
+    /// A dot of a color, for a menu item.
+    static func dot(_ c: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { r in c.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1)).fill(); return true }
     }
 
     /// A small symbol for a menu item.
@@ -163,17 +189,19 @@ struct WindowReader: NSViewRepresentable {
 /// A button that opens a menu: the look of `PickMenu`, but the menu is only made when it opens, so panels can have dozens.
 struct MenuField<Label: View>: View {
     var width: CGFloat?
+    /// Ends what an item did while the pointer was on it.
+    var left: () -> Void = {}
     let items: () -> [Menus.Item]
     @ViewBuilder let label: () -> Label
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.hostWindow) private var window
 
-    init(width: CGFloat? = nil, items: @escaping () -> [Menus.Item], @ViewBuilder label: @escaping () -> Label) { self.width = width; self.items = items; self.label = label }
+    init(width: CGFloat? = nil, left: @escaping () -> Void = {}, items: @escaping () -> [Menus.Item], @ViewBuilder label: @escaping () -> Label) { self.width = width; self.left = left; self.items = items; self.label = label }
 
     var body: some View {
         GeometryReader { g in
-            Button { Menus.open(items(), under: g.frame(in: .global), of: window.window) } label: {
+            Button { Menus.open(items(), under: g.frame(in: .global), of: window.window, left: left) } label: {
                 HStack(spacing: 5) {
                     label()
                     Spacer(minLength: 2)
@@ -191,8 +219,8 @@ struct MenuField<Label: View>: View {
 }
 
 extension MenuField where Label == MenuTitle {
-    init(_ title: String, symbol: String? = nil, width: CGFloat? = nil, lit: Bool = false, items: @escaping () -> [Menus.Item]) {
-        self.init(width: width, items: items) { MenuTitle(title: title, symbol: symbol, lit: lit) }
+    init(_ title: String, symbol: String? = nil, width: CGFloat? = nil, lit: Bool = false, left: @escaping () -> Void = {}, items: @escaping () -> [Menus.Item]) {
+        self.init(width: width, left: left, items: items) { MenuTitle(title: title, symbol: symbol, lit: lit) }
     }
 }
 
@@ -212,10 +240,14 @@ struct MenuButton: View {
     let help: String
     var size: CGFloat = 20
     var glyph: CGFloat = 11
+    var tint = Theme.text2
+    var left: () -> Void = {}
     let items: () -> [Menus.Item]
     @Environment(\.hostWindow) private var window
-    init(_ symbol: String, _ help: String, size: CGFloat = 20, glyph: CGFloat = 11, items: @escaping () -> [Menus.Item]) { self.symbol = symbol; self.help = help; self.size = size; self.glyph = glyph; self.items = items }
+    init(_ symbol: String, _ help: String, size: CGFloat = 20, glyph: CGFloat = 11, tint: NSColor = Theme.text2, left: @escaping () -> Void = {}, items: @escaping () -> [Menus.Item]) {
+        self.symbol = symbol; self.help = help; self.size = size; self.glyph = glyph; self.tint = tint; self.left = left; self.items = items
+    }
     var body: some View {
-        GeometryReader { g in IconButton(symbol, help, size: size, glyph: glyph) { Menus.open(items(), under: g.frame(in: .global), of: window.window) } }.frame(width: size, height: size)
+        GeometryReader { g in IconButton(symbol, help, size: size, glyph: glyph, tint: tint) { Menus.open(items(), under: g.frame(in: .global), of: window.window, left: left) } }.frame(width: size, height: size)
     }
 }

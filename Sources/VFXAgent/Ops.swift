@@ -137,7 +137,7 @@ public struct Op: @unchecked Sendable {
     /// The same for the command line.
     public var exampleLine: String {
         var parts = ["chimeravfx", name]
-        if use == .changes { parts.append("trip") }
+        if use == .changes || example["project"] != nil { parts.append(example["project"]?.text ?? "trip") }
         parts += pairs(example).map { k, v in
             let s = v.text ?? v.string(), plain = !s.isEmpty && s.allSatisfy { $0.isLetter || $0.isNumber || "._-/:%~#+,".contains($0) } && !s.hasPrefix("#") && !s.hasPrefix("~")
             return "\(k)=\(plain ? s : "'\(s.replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "'", with: "'\\''"))'")"

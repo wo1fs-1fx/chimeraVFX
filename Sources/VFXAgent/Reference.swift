@@ -6,10 +6,12 @@ public enum Reference {
     /// All commands by group, one line each.
     public static func overview() -> String { Op.Group.allCases.map { Op.overview($0) }.joined(separator: "\n") }
 
-    /// Help for a command or a group; nil when there is neither.
-    public static func help(_ s: String) -> String? {
-        if let o = Op.find(s) { return o.help(line: true) }
-        return Op.Group.allCases.first { $0.rawValue == Easing.key(s) || Easing.key($0.name) == Easing.key(s) }.map { Op.overview($0) }
+    /// Help for a command or a group, with an example for the shell or as JSON; nil when there is neither.
+    public static func help(_ s: String, line: Bool = true) -> String? {
+        let k = Easing.key(s), o = Op.find(s)
+        // "motion" is the whole group, though one command answers to it too.
+        if let g = Op.Group.allCases.first(where: { $0.rawValue == k || Easing.key($0.name) == k }), o.map({ Easing.key($0.name) != k }) ?? true { return Op.overview(g) }
+        return o?.help(line: line)
     }
 
     /// Commands from a file: JSON, or one command on each line.

@@ -52,10 +52,12 @@ struct LinkButton: View {
     let title: String
     var symbol: String?
     var size: CGFloat = 12
+    /// For what is rarely wanted.
+    var quiet = false
     let action: () -> Void
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
-    init(_ title: String, symbol: String? = nil, size: CGFloat = 12, action: @escaping () -> Void) { self.title = title; self.symbol = symbol; self.size = size; self.action = action }
+    init(_ title: String, symbol: String? = nil, size: CGFloat = 12, quiet: Bool = false, action: @escaping () -> Void) { self.title = title; self.symbol = symbol; self.size = size; self.quiet = quiet; self.action = action }
 
     var body: some View {
         Button(action: action) {
@@ -63,9 +65,9 @@ struct LinkButton: View {
                 if let symbol { Image(systemName: symbol).font(.system(size: size - 1.5, weight: .semibold)) }
                 Text(title).font(Theme.font(size, 620).ui).lineLimit(1).fixedSize()
             }
-            .foregroundStyle((over ? Theme.accentBright : Theme.accent).ui)
+            .foregroundStyle((quiet ? (over ? Theme.text : Theme.text2) : (over ? Theme.accentBright : Theme.accent)).ui)
             .padding(.horizontal, 7).frame(height: size + 12)
-            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.wash : .clear).ui))
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? (quiet ? Theme.hover.faded(0.7) : Theme.wash) : .clear).ui))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)

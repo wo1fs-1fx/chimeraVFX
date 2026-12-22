@@ -3,8 +3,6 @@ import VFXRender
 
 /// One line of the panel. The whole panel is a single lazy list of them, so a clip with twelve effects costs no more than what shows of it.
 enum PanelLine: Hashable {
-    /// The selected keyframes.
-    case keys
     case title(Part)
     /// Air at the end of a part, and the line under it.
     case end(Part)
@@ -27,7 +25,7 @@ extension Desk {
         switch p {
         case .effects: return !k.effects.isEmpty
         case .masks: return !k.masks.isEmpty
-        case .transform: return k.parent != nil
+        case .transform: return k.parent != nil || k.fit != .fit
         case .blending: return k.blend != .normal || k.matte != nil
         case .time: return k.speed != 1 || k.reversed || !k.keepPitch || k.props["timeRemap"] != nil
         case .blur: return k.motionBlur
@@ -66,6 +64,7 @@ extension Desk {
                 if k.kind != .comp || hasSound(k) { out.append(.extra(.pitch)) }
             }
             out.append(.extra(.remap))
+            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }
         case .blur: if k.motionBlur { out.append(.extra(.shutter)) }
         case .blending:
             out.append(.extra(.blend))
@@ -118,6 +117,27 @@ extension Desk {
         case "path": return !isOne("path")
         case "gap": return zero("dash")
         default: return false
+        }
+    }
+
+    /// The line a field is on.
+    func line(of place: String, in lines: [PanelLine]) -> PanelLine? {
+        guard let k = clip else { return nil }
+        return lines.first { places([$0], k).contains(place) }
+    }
+
+    /// Puts a part back to how it comes. What the clip is (its text, its shape) stays.
+    func reset(_ p: Part, _ k: Clip) {
+        let ids = p.settings(k.kind).map(\.id).filter { !Desk.content.contains($0) }
+        if p == .time { model.resetTime(); return }
+        model.editClips("Reset \(p.title)") { k in
+            for i in ids { k.props[i] = nil }
+            switch p {
+            case .transform: k.parent = nil; k.fit = .fit
+            case .blending: k.blend = .normal; k.matte = nil
+            case .blur: k.motionBlur = false
+            default: break
+            }
         }
     }
 

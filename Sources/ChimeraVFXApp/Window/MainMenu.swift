@@ -25,8 +25,6 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     required init(coder: NSCoder) { fatalError("menus are built in code") }
 
     @objc private func go() { run() }
-    /// The same command for another menu.
-    func again(_ title: String? = nil) -> ActionItem { ActionItem(title ?? plain, keyEquivalent, keyEquivalentModifierMask, if: can, on: mark, label: title == nil ? label : nil, run) }
 
     // For the command palette and the shortcut sheet.
     /// Whether it could be used now, whatever has the keyboard.
@@ -37,6 +35,8 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     /// What it is called in general ("Undo").
     let plain: String
     func fire() { run() }
+    /// The same command for another menu.
+    func again(_ title: String? = nil) -> ActionItem { ActionItem(title ?? self.title, keyEquivalent, keyEquivalentModifierMask, if: can, on: mark, label: title == nil ? label : nil, run) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let label { title = label() }
@@ -157,8 +157,8 @@ enum MainMenu {
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
-        var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { setColor(m, nil) }, line]
-        for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { setColor(m, n) }) }
+        var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
+        for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
@@ -267,11 +267,6 @@ enum MainMenu {
     private static func setBlend(_ m: AppModel, _ b: BlendMode) {
         let ids = m.selection
         m.editComp("\(b.name) Blend") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].blend = b } }
-    }
-
-    private static func setColor(_ m: AppModel, _ n: String?) {
-        let ids = m.selection
-        m.editComp("Label Color") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].color = n } }
     }
 
     /// U, as in After Effects: the animated properties of the selected clips, or away with them.

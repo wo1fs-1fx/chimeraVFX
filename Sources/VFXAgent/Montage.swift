@@ -256,7 +256,7 @@ enum Montage {
         let accent = ["flash", "whiteFlash", "lightFlash", "dipToWhite", "flashWhite"].compactMap { EffectRegistry.shared[$0] }.first { $0.kind == .transition }
         let still = Easing.key(try call.text("motion") ?? "") == "none", motions = still ? [] : call["motion"]?.strings ?? []
         for n in motions { _ = try Motion.preset(n) }
-        let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? nil : $0 }.map { try Effects.look(named: $0) }
+        let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
         let sound = try call.flag("keep_sound") ?? false, replace = try call.flag("replace") ?? false
         call.progress(0.95, "Putting it together")
 

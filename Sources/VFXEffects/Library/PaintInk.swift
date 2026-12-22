@@ -219,7 +219,9 @@ extension PaintEffects {
           float2 slope = float2(fx.prev(fx.uv + float2(e.x, 0)).w - fx.prev(fx.uv - float2(e.x, 0)).w, fx.prev(fx.uv + float2(0, e.y)).w - fx.prev(fx.uv - float2(0, e.y)).w);
           float2 g = gloss(normalize(float3(-slope * k * 1.1, 1.0)), lightFrom(p.light, 1.0), 14.0);
           float4 c = fx.src();
-          float bare = p.worn * smoothstep(1.02 - 0.75 * p.worn, 1.25 - 0.75 * p.worn, h + 0.35 * fbm(fx.pos / fx.px / 90.0, 4));
+          // Threads too fine to be seen in a small preview give their average.
+          float middle = 1.135 - 0.75 * p.worn, wide = mix(0.5, 0.115, smoothstep(2.0, 5.0, p.size));
+          float bare = p.worn * smoothstep(middle - wide, middle + wide, h + 0.35 * fbm(fx.pos / fx.px / 90.0, 4));
           float3 rgb = mix(plain(c), p.cloth.rgb, bare);
           // The holes between threads are dark, and light catches the threads.
           rgb = rgb * mix(1.0, g.x, 0.85) * (1.0 - 0.34 * k * smoothstep(0.35, 0.0, h)) + (0.10 * g.y + 0.035 * (h - 0.4)) * k;

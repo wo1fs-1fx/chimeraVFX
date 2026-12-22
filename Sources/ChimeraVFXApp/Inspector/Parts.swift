@@ -220,7 +220,9 @@ struct ToneField: View {
     private func spot(_ p: Vec2, _ s: CGSize) -> CGPoint { CGPoint(x: p.x * s.width, y: (1 - p.y) * s.height) }
     private func value(_ p: CGPoint, _ s: CGSize) -> Vec2 { Vec2(Double(p.x / s.width).clamped(0, 1), Double(1 - p.y / s.height).clamped(0, 1)) }
     private func near(_ p: CGPoint, _ s: CGSize) -> Int? {
-        points.indices.map { i -> (Int, CGFloat) in let q = spot(points[i], s); return (i, hypot(q.x - p.x, q.y - p.y)) }.filter { $0.1 < 11 }.min { $0.1 < $1.1 }?.0
+        func away(_ i: Int) -> CGFloat { let q = spot(points[i], s); return hypot(q.x - p.x, q.y - p.y) }
+        guard let i = points.indices.min(by: { away($0) < away($1) }), away(i) < 11 else { return nil }
+        return i
     }
 
     var body: some View {
