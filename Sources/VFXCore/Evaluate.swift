@@ -79,6 +79,8 @@ public final class Evaluator: @unchecked Sendable {
     private lazy var beats = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted()
     fileprivate lazy var length = comp.duration
     fileprivate func place(_ id: ID) -> Int? { places[id] }
+    /// A clip of the composition, found at once among thousands.
+    public func clip(_ id: ID?) -> Clip? { id.flatMap { places[$0] }.map { comp.clips[$0] } }
     fileprivate func place(named s: String) -> Int? { places[s] ?? names[s] }
     /// Seconds since the last beat marker.
     fileprivate func sinceBeat(_ t: Double) -> Double { beats.last { $0 <= t + .sameTime }.map { max(0, t - $0) } ?? 1e9 }

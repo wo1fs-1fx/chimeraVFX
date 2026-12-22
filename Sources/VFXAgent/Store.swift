@@ -202,7 +202,7 @@ public final class ProjectStore: @unchecked Sendable {
         if losing { try? FileManager.default.copyItem(at: file(id), to: aside("\(id) before", ".json")) }
         try Files.write(data, to: file(id))
         lock.lock(); seen[id] = Stamp(file(id)); let first = !swept; swept = true; lock.unlock()
-        if first { Files.sweep(folder) }
+        if first { Files.sweep(folder); Files.sweep(Places.home) }
     }
 
     /// A free place in the trash folder: “trip damaged 2026-12-22 08.30.00.json”.
