@@ -78,36 +78,85 @@ enum PaintKit {
     }
     """
 
+    /// What flat areas and whole pictures need on top of `calm`.
+    static let areas = """
+    // Flat areas come from a pass of half the size. Where two of them meet, a pixel takes the side it is closer to, with a clean edge of its own size.
+    static float3 crisp(FX fx, int i, float2 uv) {
+      float2 e = 3.0 / fx.size; float3 c = plain(fx.pass(i, uv)), x = plain(fx.pass(i, uv + float2(e.x, 0))) - plain(fx.pass(i, uv - float2(e.x, 0))), y = plain(fx.pass(i, uv + float2(0, e.y))) - plain(fx.pass(i, uv - float2(0, e.y)));
+      float2 v = float2(dot(x, x) - dot(y, y), 2.0 * dot(x, y)), n = halfAngle(v + float2(1e-7, 0)) * e;
+      float3 a = plain(fx.pass(i, uv + n)), b = plain(fx.pass(i, uv - n)), d = a - b; float much = dot(d, d), t = dot(c - b, d) / max(much, 1e-6), k = clamp(fwidth(t) * 0.75, 0.05, 0.5);
+      return mix(c, mix(b, a, smoothstep(0.5 - k, 0.5 + k, t)), smoothstep(0.0004, 0.003, much));
+    }
+    // The whole picture at a glance, from a blur of it (the finer the blur, the more places n to look at): its average color, and in w how much of the frame it fills.
+    static float4 glance(FX fx, int i, int2 n) {
+      float4 sum = 0.0;
+      for (int k = 0; k < n.x * n.y; k++) sum += fx.pass(i, (float2(float(k % n.x), float(k / n.x)) + 0.5) / float2(n));
+      return float4(sum.rgb / max(sum.a, 1e-3), sum.a / float(n.x * n.y));
+    }
+    // The power that brings a picture this dark near a lightness of its own (both in oklab). Light pictures are left alone.
+    static float lift(float4 all, float to, float most) { return all.a < 0.02 ? 1.0 : clamp(log(to) / log(clamp(rgb2oklab(all.rgb).x, 0.05, 0.95)), most, 1.0); }
+    // Lightens a color (in oklab) by such a power without making it paler.
+    static float3 lifted(float3 lab, float k) { float l = pow(max(lab.x, 1e-3), k); return float3(l, lab.yz * min(l / max(lab.x, 0.12), 2.2)); }
+    """
+
     /// Strokes that follow the flow. Needs `flow`.
     static let strokes = """
     // The grid of the seeds is turned. Strokes that run level or upright, as so much does in pictures, would line up in rows on a straight one.
     static float2 toGrid(float2 v) { return float2(0.9336 * v.x + 0.3584 * v.y, 0.9336 * v.y - 0.3584 * v.x); }
     static float2 fromGrid(float2 v) { return float2(0.9336 * v.x - 0.3584 * v.y, 0.9336 * v.y + 0.3584 * v.x); }
+    // One step of a walk: its middle and direction, how much the path bends there, and how far along its middle is.
+    struct Step { float2 mid, d; float bend, far; };
+    // Where on a stroke this pixel is, for a seed next to that step: x along (in parts of reach), y across (in parts of r), as seen on the walk.
+    static float2 placed(Step s, float2 at, float h, float reach, float r) {
+      float2 to = s.mid - at; float along = dot(to, s.d);
+      return float2((along - s.far) / reach, (dot(to, float2(-s.d.y, s.d.x)) - 0.5 * s.bend * (0.25 * h * h - along * along)) / r);
+    }
+    // The same as seen from the stroke. Which of the two ways along a line is forward changes from pixel to pixel for some directions, so its seed decides.
+    static float2 facing(FX fx, int field, float2 at, float2 d, float2 uv) { return dot(flowAt(fx, field, at), d) < 0.0 ? -uv : uv; }
     // Strokes start at seeds scattered over a grid and run along the flow, reach pixels both ways. This walks along the flow from here;
     // the strokes whose seed it passes are the ones that cover this spot. For each it calls
     //   use.wants(rnd): whether to look at it at all, and
     //   use.hit(at, uv, rnd): at is the seed, uv.x how far along the stroke this is (-1..1), uv.y how far across (-1..1), rnd three random numbers of its own.
     template <typename T> static void walk(FX fx, int field, float width, float reach, float layer, thread T& use) {
-      float cell = width * 1.4, r = width * 0.5, h = width * 0.55, shift = layer * 17.3;
+      float cell = width * 1.4, r = width * 0.5, h = width * 0.55, shift = layer * 17.3, loose = 1.0 - 1.15 * width / cell;
       int n = clamp(int(ceil(reach / h)), 1, 24);
       h = reach / float(n);
       for (int side = 0; side < 2; side++) {
-        float2 x = fx.pos, d = flowAt(fx, field, x) * (side == 0 ? 1.0 : -1.0), id = 1e6, at = 0.0, uv = 0.0; float3 rnd = 0.0; bool found = false;
+        float2 x = fx.pos, d = flowAt(fx, field, x) * (side == 0 ? 1.0 : -1.0), id = 1e6, at = 0.0, uv = 0.0; float3 rnd = 0.0; bool found = false; float far = 0.0; Step now = { x, d, 0, 0 }, last = now;
         for (int i = 0; i <= n; i++) {
-          float2 was = d, e = i < n ? flowAt(fx, field, x + d * h * 0.5) : d; float turned = dot(e, d) < 0.0 ? -1.0 : 1.0;
-          d = e * turned;
-          // Both ways begin on the line across the flow, and a step ends on the line that halves the angle to the next one (if that looks into the
-          // same cell). So no seed slips through where the path bends, and none turns up twice.
-          float2 on = i == 0 ? was : was + d, mid = x + d * h * 0.5, next = floor(toGrid(mid) / cell + shift); bool same = i == 0 || i == n || all(next == id);
-          if (found && (!same || dot(at - x, on) < 0.0)) use.hit(at, uv, rnd);
-          if (i == n) break;
+          float2 was = d, e = i < n ? flowAt(fx, field, x + d * h * 0.5) : d;
+          d = dot(e, d) < 0.0 ? -e : e;
+          float turn_ = was.x * d.y - was.y * d.x;
+          // No hand bends a stroke sharply: tight curves use it up sooner.
+          if (i > 0) far += h + reach * 0.9 * max(0.0, abs(turn_) - 0.10);
+          last = now; now = { x + d * h * 0.5, d, turn_ / (i == 0 ? 0.5 * h : h), far + 0.5 * h };
+          // Both ways begin on the line across the flow, and a step ends on the line that halves the angle to the next one. A seed is measured from the step
+          // that it lies next to, whichever step has looked into its cell. Otherwise strokes would have breaks where the path bends.
+          float2 on = i == 0 ? was : was + d, next = floor(toGrid(now.mid) / cell + shift); bool same = i == 0 || i == n || all(next == id);
+          if (found) {
+            bool ahead = dot(at - x, on) >= 0.0;
+            if (ahead && !same) uv = placed(now, at, h, reach, r);
+            if ((!ahead || !same) && abs(uv.y) <= 1.0) use.hit(at, facing(fx, field, at, d, uv), rnd);
+          }
+          if (i == n || far >= reach) break;
+          if (i > 0) {
+            // Around the outside of a bend a seed can lie in a cell that neither step looks into.
+            float2 corner = floor(toGrid(x) / cell + shift);
+            if (any(corner != id) && any(corner != next)) {
+              float3 own = hash32(corner + layer * 91.7 + 13.1);
+              if (use.wants(own)) {
+                float2 seed = fromGrid((corner + 0.5 + (own.xy - 0.5) * loose - shift) * cell), m = on / max(length(on), 1e-4), q = placed({ x, m, 0, far }, seed, h, reach, r);
+                if (abs(q.y) <= 1.0 && abs(dot(x - seed, m)) < h * 0.5) use.hit(seed, facing(fx, field, seed, m, q), own);
+              }
+            }
+          }
           id = next; rnd = hash32(id + layer * 91.7 + 13.1); found = false;
           if (use.wants(rnd)) {
             // Seeds keep so far from the edges of their cell that a stroke is never looked for next door.
-            at = fromGrid((id + 0.5 + (rnd.xy - 0.5) * (1.0 - 1.15 * width / cell) - shift) * cell); float2 to = mid - at;
-            float along = dot(to, d), bend = (was.x * d.y - was.y * d.x) / (i == 0 ? 0.5 * h : h), v = (dot(to, float2(-d.y, d.x)) - 0.5 * bend * (0.25 * h * h - along * along)) / r;
-            found = abs(v) <= 1.0 && abs(along) < h * 0.5 + r && (!same || dot(at - x, on) >= 0.0);
-            uv = float2((along - (float(i) + 0.5) * h) / reach, v) * turned;
+            at = fromGrid((id + 0.5 + (rnd.xy - 0.5) * loose - shift) * cell);
+            bool behind = dot(at - x, on) < 0.0;
+            // One that lies even before the last step belongs to the walk the other way.
+            if (!behind || !same) { uv = placed(behind ? last : now, at, h, reach, r); found = abs(uv.y) <= 1.4 && length(now.mid - at) < h * 0.5 + 2.0 * r && (!behind || dot(last.mid - at, last.d) <= h * 0.5); }
           }
           x += d * h;
         }
@@ -196,10 +245,17 @@ enum PaintKit {
     // The flow, and how dark a drawing should be here: more contrast between neighbors than the picture has, and the whole brought near a middle gray,
     // so that a night scene keeps some white paper and a snow field some shadows.
     static float toDraw(float dark, float wide) { return clamp(1.5 * dark - 0.9 * wide + 0.14, 0.0, 1.0); }
+    // Nobody draws a dark photo all black: this is the power that lightens it, from the average brightness of the whole. Light pictures are left as they are.
+    static float exposure(FX fx) {
+      float4 sum = 0.0;
+      for (int k = 0; k < 6; k++) sum += fx.pass(2, (float2(float(k % 3), float(k / 3)) + 0.5) / float2(3.0, 2.0));
+      return sum.a < 0.05 ? 1.0 : clamp(log(0.40) / log(clamp(luma(sum.rgb) / sum.a, 0.02, 0.95)), 0.5, 1.0);
+    }
+    static float exposed(float dark, float k) { return 1.0 - pow(clamp(1.0 - dark, 0.0, 1.0), k); }
     // negative: light lines on dark paper, which draw the lights and leave the shadows to the paper.
     static bool negative(float4 ink, float4 paper) { return paper.a > 0.5 && luma(ink.rgb) > luma(paper.rgb); }
     static float4 drawnField(FX fx, float2 own, float follow, bool negative) {
-      float4 near = fx.pass(1, fx.uv); float dark = toDraw(near.w, around(fx));
+      float4 near = fx.pass(1, fx.uv); float k = exposure(fx), dark = toDraw(exposed(near.w, k), exposed(around(fx), k));
       return float4(flowField(near.xyz, near.xyz, own, follow).xyz, negative ? 1.0 - dark : dark);
     }
     // The way the shapes run, whatever the strokes do; a steady slant where there are none.
@@ -214,8 +270,9 @@ enum PaintKit {
         float4 c = fx.tap(from, fx.uv + n * x), v = negative ? float4(c.rgb, luma(c.rgb)) : float4(c.rgb + 1.0 - c.a, toneOf(c));
         a += v * wa; b += v * wb; na += wa; nb += wb;
       }
-      float4 e = b / nb - a / na;
-      float dark = toDraw(1.0 - a.w / na, around(fx)), y = max(e.w, 0.7 * max3(e.x, e.y, e.z)), z = max(-e.w, -0.7 * min3(e.x, e.y, e.z));
+      // What is drawn lighter also shows more of its edges.
+      float k = exposure(fx), lit = max(a.w / na, 0.03); float4 e = (b / nb - a / na) * min(2.4, k * pow(lit, k - 1.0));
+      float dark = toDraw(exposed(1.0 - lit, k), exposed(around(fx), k)), y = max(e.w, 0.7 * max3(e.x, e.y, e.z)), z = max(-e.w, -0.7 * min3(e.x, e.y, e.z));
       float4 out = float4(dark, y, z, vnoise(fx.pos / max(2.4 * fx.px, 1.5)));
       return negative ? float4(1.0 - dark, z, y, out.w) : out;
     }
@@ -235,6 +292,10 @@ enum PaintKit {
     static float shadow(float dark) { return -log(1.0 - 0.95 * pow(max(0.0, dark - 0.1) / 0.9, 1.35)); }
     // Pencil and chalk only reach the high spots of the paper until they are pressed hard. density: how much there would be on smooth paper.
     static float grip(float density, float high, float rough) { return density * mix(1.0, 1.35 * smoothstep(0.52, 0.86, high + 0.46 * min(density, 1.2)), rough); }
+    // Strokes finer than the pixels of a small preview melt into the tone they make together, or the drawing would get coarser there. width: theirs, in pixels.
+    static float seenApart(float width) { return mix(0.35, 1.0, smoothstep(0.9, 2.2, width)); }
+    // Outlines can't get thinner than a pixel or so, only paler: how much of theirs is left. width: as given to across.
+    static float faint(float width) { return clamp(width / 1.2, 0.3, 1.0); }
     // Ink of one color over paper; paper that is clear leaves only the ink.
     static float4 inked(float3 ink, float k, float4 paper, float3 sheet, float a) {
       return float4(ink * k + sheet * paper.a * (1.0 - k), k + paper.a * (1.0 - k)) * a;
