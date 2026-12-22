@@ -131,6 +131,31 @@ import VFXCore
         #expect(jump(new[0], new[1]) < 1e-6 && (m.evaluator.value(new[0], "position", at: 1).point - m.evaluator.value(old[0], "position", at: 1).point).length > 1)
     }
 
+    /// Keyframes that are pasted move the other clip the same way, whether x and y have eases of their own there or not.
+    @Test func pastedKeyframesMoveTheSameWay() throws {
+        for split in [false, true] {
+            var way = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(400, -90)))])
+            way.setCurve(0, Easing.named("snappy")!, path: true)
+            way.setSplit(split)
+            let m = try model(.solid, ["position": way]) { _ in }, r = PropRef("c", "position"), was = shown(m, r)
+            // One without keyframes, and one that moves later on, the other way.
+            m.editComp("Add") { c in
+                c.clips.append(.plain("empty", 0, 4, .solid) { $0.lane = 1 })
+                c.clips.append(.plain("busy", 0, 4, .solid) { $0.lane = 2; $0.props["position"] = Prop(.point(.zero), keys: [Keyframe(3, .point(Vec2(400, -90))), Keyframe(4, .point(.zero))], split: !split) })
+            }
+            m.keys = [KeyRef(r, 0), KeyRef(r, 2)]
+            m.copy()
+            m.player.seek(0)
+            for id in ["empty", "busy"] {
+                m.select(id)
+                m.paste()
+                let q = PropRef(id, "position")
+                #expect(m.comp.clip(id)?.prop("position").keys.count == (id == "empty" ? 2 : 4))
+                #expect(gap(m, q, Array(was.prefix(31))) < 2, "\(id), \(split ? "x and y" : "path"): off by \(gap(m, q, Array(was.prefix(31))))")
+            }
+        }
+    }
+
     /// What is wrong with an expression is said in plain words.
     @Test func mistakesInPlainWords() throws {
         let m = try model(.solid, ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(1, .point(Vec2(9, 9)))])]), desk = Desk(m)

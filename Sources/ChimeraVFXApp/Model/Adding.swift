@@ -361,7 +361,7 @@ extension AppModel {
         /// Where they were copied.
         var project: ID?
     }
-    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe] }; var rows: [Row] }
+    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe]; var split: Bool? }; var rows: [Row] }
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
@@ -376,7 +376,7 @@ extension AppModel {
                 let p = k.prop(g.prop)
                 var type: String?
                 if case .effect(let e) = g.prop.owner { type = k.effect(e)?.type }
-                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x })
+                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x }, split: p.split)
             }
             b.clearContents()
             if let d = try? JSONEncoder().encode(KeyClippings(rows: rows)) { b.setData(d, forType: AppModel.keyType) }
@@ -445,8 +445,10 @@ extension AppModel {
                     if let type = r.effect { guard let e = c.clips[i].effects.first(where: { $0.type == type }) else { continue }; owner = .effect(e.id) } else { owner = .clip }
                     let ref = PropRef(clip.id, r.id, owner)
                     guard c.clips[i].spec(ref) != nil else { continue }
-                    var p = c.clips[i].prop(ref)
-                    for var x in r.keys {
+                    var p = c.clips[i].prop(ref), new = Prop(p.value, keys: r.keys, split: r.split ?? false)
+                    // Eases of x and y mean something else than one along the path.
+                    if p.keys.isEmpty { p.split = new.split } else { new.setSplit(p.split) }
+                    for var x in new.keys {
                         x.t += t
                         p.keys.removeAll { abs($0.t - x.t) < c.frame * 0.51 }
                         p.keys.append(x)
