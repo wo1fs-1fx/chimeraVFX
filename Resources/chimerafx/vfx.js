@@ -10,6 +10,8 @@
   function clip(s) { s = String(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
   function fail(why) { return new Error('This is not a ChimeraFX look: ' + why + '.'); }
 
+  function ownTables() { return LS.lutLibrary.list().map(function (e) { return e.id; }); }
+
   /** The tools of a pass or of the Top group, in either of the forms the format allows. */
   function toolsOf(part) { return Array.isArray(part) ? part : part && Array.isArray(part.tools) ? part.tools : []; }
 
@@ -46,7 +48,14 @@
       var def = t && LS.getTool(t.type);
       if (!def) return;
       known++;
-      if (!t.params || typeof t.params !== 'object' || typeof def.upgrade === 'function') return;
+      if (!t.params || typeof t.params !== 'object') return;
+      // One of ChimeraFX's own tables can be given by its name alone.
+      if (t.type === 'lut' && typeof t.params.lut === 'string') {
+        var id = t.params.lut;
+        t.params.lut = LS.lutLibrary.ref(id.toLowerCase().trim().replace(/[ _]+/g, '-'));
+        if (!t.params.lut) notes.push('there is no table “' + clip(id) + '” (there are ' + ownTables().join(', ') + ')');
+      }
+      if (typeof def.upgrade === 'function') return;
       var keys = def.params.map(function (s) { return s.key; });
       Object.keys(t.params).forEach(function (k) {
         if (keys.indexOf(k) < 0) notes.push(t.type + ' has no setting “' + clip(k) + '” (it has ' + keys.join(', ') + ')');
@@ -89,7 +98,7 @@
       return {
         type: d.type, name: d.name, group: d.group, about: d.description, stages: d.stages,
         settings: d.params.map(function (s) {
-          return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.options && s.options.map(function (o) { return o.value; }), help: s.hint };
+          return { key: s.key, name: s.label, kind: s.type, min: s.min, max: s.max, def: s.default, options: s.type === 'lut' ? ownTables() : s.options && s.options.map(function (o) { return o.value; }), help: s.hint };
         })
       };
     }));

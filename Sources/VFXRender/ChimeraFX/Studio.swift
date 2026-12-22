@@ -8,6 +8,8 @@ public final class StudioSession: @unchecked Sendable {
     /// Our folder among those of the programs ChimeraFX works in.
     static let program = "chimeraVFX"
     private static let app = "chimeravfx", longest = 1600
+    /// Where the Studio keeps the look being worked on, a moment after every change.
+    private static let work = "gfxr.session"
     private static let types = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "json": "application/json", "woff2": "font/woff2",
                                 "woff": "font/woff", "ttf": "font/ttf", "otf": "font/otf", "png": "image/png", "svg": "image/svg+xml", "txt": "text/plain; charset=utf-8"]
 
@@ -17,11 +19,14 @@ public final class StudioSession: @unchecked Sendable {
     private let token = (0..<24).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     private let storage: URL
     private let name: String
-    private let look: String?
+    /// The clip has a look already.
+    private let again: Bool
     private let apply: @MainActor @Sendable (String) -> Void
     private let closed: @MainActor @Sendable () -> Void
 
     // Used on `queue` only.
+    /// What the page starts with: the clip's look, then whatever the user makes of it, so a page that has to load again goes on from there.
+    private var look: JSON?
     private var picture: CGImage
     private var preview: (width: Int, height: Int, bytes: Data)?
     private var serial = 0
@@ -38,7 +43,7 @@ public final class StudioSession: @unchecked Sendable {
 
     /// - Parameters:
     ///   - picture: the frame without the look on it.
-    ///   - look: the look to start from (JSON, or the name of one), or nil for a new one.
+    ///   - look: the look to start from (JSON, or the name of one), or nil to go on with what was made in the Studio last.
     ///   - name: what is being graded, shown in the Studio.
     ///   - apply: called on the main thread when the user applies a look (JSON).
     ///   - closed: called on the main thread when the page says goodbye.
@@ -49,7 +54,9 @@ public final class StudioSession: @unchecked Sendable {
     init(picture: CGImage, look: String?, name: String, storage: URL, apply: @escaping @MainActor @Sendable (String) -> Void, closed: @escaping @MainActor @Sendable () -> Void) throws {
         guard FileManager.default.fileExists(atPath: StudioSession.pages.appendingPathComponent("index.html").path) else { throw CommandError("ChimeraFX Studio is missing from this copy of the app: there is no \(StudioSession.pages.path).") }
         self.picture = picture
-        self.look = look.flatMap { l in l.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? l : LookStore.shared.find(l)?.json }
+        let text = look.flatMap { l in l.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? l : LookStore.shared.find(l)?.json }
+        self.look = text.flatMap { try? JSON.parse($0) }
+        again = self.look != nil
         self.name = name
         self.storage = storage
         self.apply = apply
@@ -143,8 +150,9 @@ public final class StudioSession: @unchecked Sendable {
             var image = JSON.null
             if let p = self.preview { image = ["width": .number(Double(p.width)), "height": .number(Double(p.height)), "url": .string("/api/image?v=\(self.serial)")] }
             var info: [String: JSON] = ["app": .string(StudioSession.app), "appName": .string(StudioSession.program), "docName": .string(self.name), "width": .number(Double(self.picture.width)), "height": .number(Double(self.picture.height))]
-            if self.look != nil { info["reedit"] = true }
-            return ["info": .object(info), "look": self.look.flatMap { try? JSON.parse($0) } ?? .null, "settings": (try? self.stored("gfxr.settings")) ?? [:], "image": image]
+            if self.again { info["reedit"] = true }
+            let last = (try? self.stored(StudioSession.work))?["look"], look = self.look ?? last ?? .null
+            return ["info": .object(info), "look": look.object == nil ? .null : look, "settings": (try? self.stored("gfxr.settings")) ?? [:], "image": image]
         }
     }
 
@@ -195,6 +203,7 @@ public final class StudioSession: @unchecked Sendable {
             // Whole or not at all: a crash never leaves half a My Looks behind.
             try Data(value.string().utf8).write(to: u, options: .atomic)
         } catch { throw Refusal(status: 500, message: "The Studio could not save in \(storage.path): \(error.localizedDescription)") }
+        if key == StudioSession.work { look = value["look"] }
     }
 
     // MARK: The picture

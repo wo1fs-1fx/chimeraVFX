@@ -20,6 +20,8 @@ extension ChimeraFX {
     }
 
     private static func n(_ d: Double) -> JSON { .number(d.tidy) }
+    private static let regions = [("shadows", "shadow"), ("midtones", "midtone"), ("highlights", "highlight")]
+    private static func word(_ s: String) -> String { Easing.key(s).replacingOccurrences(of: "colour", with: "color") }
 
     /// Everything `build(from:)` understands. All of it is optional; 0 changes nothing.
     public static let ingredients: [Ingredient] = [
@@ -30,11 +32,11 @@ extension ChimeraFX {
         // Light
         Ingredient("exposure", -100...100, "Darker or brighter; 50 is one stop", also: ["brightness", "exposureValue"]) { [("exposure", ["stops": n($0 * 2)])] },
         Ingredient("contrast", -100...100, "Flatter or harder") { [("contrast", ["amount": n($0 * 0.8)])] },
-        Ingredient("blacks", -100...100, "Deeper or lifted blacks", also: ["black"]),
+        Ingredient("blacks", -100...100, "Deeper or lifted blacks", also: ["black"]) { [("threeWay", ["shadowsLevel": n($0 * 0.6)])] },
         Ingredient("shadows", -100...100, "Darker or lighter shadows"),
-        Ingredient("midtones", -100...100, "Darker or lighter middle tones", also: ["mids", "gamma"]),
+        Ingredient("midtones", -100...100, "Darker or lighter middle tones", also: ["mids", "gamma"]) { [("threeWay", ["midtonesLevel": n($0 * 0.6)])] },
         Ingredient("highlights", -100...100, "Darker or brighter highlights"),
-        Ingredient("whites", -100...100, "Lower or brighter whites", also: ["white"]),
+        Ingredient("whites", -100...100, "Lower or brighter whites", also: ["white"]) { [("threeWay", ["highlightsLevel": n($0 * 0.6)])] },
         Ingredient("fade", 0...100, "Milky blacks, like a print left in the sun", also: ["matte", "lift"]) { [("fade", ["lift": n($0 * 0.3)])] },
         // Color
         Ingredient("temperature", -100...100, "Cooler (blue) or warmer (orange)", also: ["temp", "warmth", "whiteBalance"]) { [("warmCool", ["temperature": n($0 * 100)])] },
@@ -55,7 +57,7 @@ extension ChimeraFX {
         Ingredient("print", nil, "A kind of cinema print: standard, warm, cool, highContrast, lowContrast, bleach", also: ["filmPrint"]),
         Ingredient("lut", nil, "One of ChimeraFX's own tables: teal-dusk, golden-hour, dense-print, rose-haze…"),
         // Light in the lens
-        Ingredient("halation", 0...100, "A red rim around bright edges") { [("halation", ["intensity": n($0 * 1.5)])] },
+        Ingredient("halation", 0...100, "A red rim around bright edges") { [("halation", ["intensity": n($0)])] },
         Ingredient("glow", 0...100, "Lights that bloom", also: ["bloom"]) { [("glow", ["intensity": n($0 * 1.5)])] },
         Ingredient("mist", 0...100, "A soft filter over the lens", also: ["diffusion", "softness", "haze"]) { [("diffusion", ["strength": n($0)])] },
         Ingredient("fog", 0...100, "Gray air between the camera and the scene") { [("fog", ["amount": n($0 * 0.8)])] },
@@ -78,14 +80,21 @@ extension ChimeraFX {
     public static func build(from j: JSON) throws -> String {
         guard var given = j.object else { throw CommandError("Describe a look as an object, like {\"exposure\": 10, \"temperature\": 20, \"grain\": 25}. It can have: \(ingredients.map(\.key).joined(separator: ", ")).") }
         // {"shadows": {"color": "teal", "amount": 30, "level": -10}} says the same as three keys.
-        for (part, one) in [("shadows", "shadow"), ("midtones", "midtone"), ("highlights", "highlight")] {
+        for (part, one) in regions {
             guard let o = given[part]?.object else { continue }
-            given[part] = o["level"] ?? o["value"]
-            for (k, v) in [("Color", o["color"]), ("Amount", o["amount"])] { if let v { given[one + k] = v } }
+            given[part] = nil
+            for (k, v) in o {
+                switch word(k) {
+                case "color", "tint": given[one + "Color"] = v
+                case "amount", "strength": given[one + "Amount"] = v
+                case "level", "value", "brightness": given[part] = v
+                default: throw CommandError("“\(part)” can have a color, an amount and a level, not “\(k)”.")
+                }
+            }
         }
         var words: [String: JSON] = [:], amounts: [(item: Ingredient, value: Double)] = []
         for (key, value) in given.sorted(by: { $0.key < $1.key }) where !value.isNull {
-            let k = Easing.key(key)
+            let k = word(key)
             guard let item = ingredients.first(where: { Easing.key($0.key) == k || $0.also.contains { Easing.key($0) == k } }) else {
                 let near = ingredients.map { ($0.key, Slug.distance(Easing.key($0.key), k)) }.min { $0.1 < $1.1 }
                 throw CommandError("A look has no “\(key)”.\(near.map { $0.1 <= 3 ? " Did you mean “\($0.0)”?" : "" } ?? "") It can have: \(ingredients.map(\.key).joined(separator: ", ")). For anything else, write the look itself (format chimerafx.look).")
@@ -104,9 +113,12 @@ extension ChimeraFX {
         func amount(_ key: String) -> Double? { amounts.first { $0.item.key == key }?.value }
         for i in ingredients { if let v = amount(i.key) { for (type, params) in i.make(v) { add(type, params) } } }
 
-        if let c = tones(amount("blacks") ?? 0, amount("shadows") ?? 0, amount("midtones") ?? 0, amount("highlights") ?? 0, amount("whites") ?? 0) { add("curves", ["curve": ["master": c]]) }
-        for (part, one) in [("shadows", "shadow"), ("midtones", "midtone"), ("highlights", "highlight")] {
-            guard let w = words[one + "Color"] else { continue }
+        if let c = tones(shadows: amount("shadows") ?? 0, highlights: amount("highlights") ?? 0) { add("curves", ["curve": ["master": c]]) }
+        for (part, one) in regions {
+            guard let w = words[one + "Color"] else {
+                if amount(one + "Amount") != nil { throw CommandError("“\(one)Amount” says how much of “\(one)Color” there is: give that color too.") }
+                continue
+            }
             guard let text = w.text, let c = RGBA(text) else { throw CommandError("“\(one)Color” is a color like “teal” or “#1D4A5A”, not \(w.string()).") }
             guard let hue = hue(c) else { continue }
             add("threeWay", .object([part: ["angle": n(hue), "amount": n(amount(one + "Amount") ?? 0.4)]]))
@@ -117,9 +129,16 @@ extension ChimeraFX {
             guard let o = known.first(where: { Easing.key($0) == Easing.key(wanted) }) else { throw CommandError("“\(key)” is one of \(known.filter { $0 != "custom" }.joined(separator: ", ")), not \(w.string()).") }
             add(type, .object([setting: .string(o)]))
         }
-        if let w = words["lut"]?.text { add("lut", ["lut": ["builtin": .string(Slug.make(w)), "v": 1, "title": .string(w)]]) }
+        if let w = words["lut"] {
+            let known = try options("lut", "lut"), wanted = Easing.key(w.text ?? "")
+            guard let o = known.first(where: { Easing.key($0) == wanted }) else { throw CommandError("“lut” is one of \(known.joined(separator: ", ")), not \(w.string()). A LUT from a .cube file becomes a look of its own when it is imported.") }
+            add("lut", ["lut": .string(o)])
+        }
         if let w = words["letterbox"]?.text {
-            guard let k = Double(w.split(separator: ":").first.map(String.init) ?? w), k >= 1, k <= 4 else { throw CommandError("“letterbox” is a format like 2.39 or 1.85, not “\(w)”.") }
+            // “2.39”, “2.39:1” and “16:9”.
+            let sides = w.split(separator: ":").map { Double($0.trimmingCharacters(in: .whitespaces)) ?? 0 }
+            let k = sides.count == 2 && sides[1] > 0 ? sides[0] / sides[1] : sides.count == 1 ? sides[0] : 0
+            guard k >= 1, k <= 4 else { throw CommandError("“letterbox” is a format like 2.39 or 16:9, not “\(w)”.") }
             add("letterbox", ["aspect": "custom", "custom": n(k)])
         }
 
@@ -128,8 +147,8 @@ extension ChimeraFX {
         guard var top = look.object, var passes = top["passes"]?.array, var first = passes.first?.object else { throw CommandError("The look to start from has no passes.") }
         var list = first["tools"]?.array ?? []
         for t in tools {
-            // On a base, what is said here replaces what the base says about it.
-            if let i = list.firstIndex(where: { $0["type"]?.text == t.type }), var old = list[i].object {
+            // On a base, what is said here replaces what the base says about it. A curve is a shape, not an amount: it comes on top.
+            if t.type != "curves", let i = list.firstIndex(where: { $0["type"]?.text == t.type }), var old = list[i].object {
                 old["params"] = .object((old["params"]?.object ?? [:]).merging(t.params) { $1 })
                 old["enabled"] = true
                 list[i] = .object(old)
@@ -145,18 +164,16 @@ extension ChimeraFX {
         return made.json
     }
 
-    /// A tone curve that moves five regions, or nil when none is moved.
-    private static func tones(_ blacks: Double, _ shadows: Double, _ mids: Double, _ highlights: Double, _ whites: Double) -> JSON? {
-        guard [blacks, shadows, mids, highlights, whites].contains(where: { $0 != 0 }) else { return nil }
-        func point(_ x: Double, _ y: Double) -> JSON { .array([n(x), n(y)]) }
-        // Below 0 the ends move along the bottom and top edge, so black and white stay black and white for longer.
-        return .array([
-            blacks >= 0 ? point(0, blacks * 0.12) : point(-blacks * 0.12, 0),
-            point(0.25, 0.25 + shadows * 0.12 + blacks * 0.03),
-            point(0.5, 0.5 + mids * 0.15),
-            point(0.75, 0.75 + highlights * 0.12 + whites * 0.03),
-            whites >= 0 ? point(1 - whites * 0.12, 1) : point(1, 1 + whites * 0.15),
-        ])
+    /// A tone curve that moves the darker and the lighter half, or nil when neither is moved. The bumps are wide: a curve works on
+    /// red, green and blue on their own, so a sudden bend in it would change hues.
+    private static func tones(shadows: Double, highlights: Double) -> JSON? {
+        guard shadows != 0 || highlights != 0 else { return nil }
+        return .array((0...8).map { i in
+            let x = Double(i) / 8, u = 1 - x
+            // Highest at 0.25 and at 0.75, where they are 0.1055.
+            let low = x * u * u * u, high = x * x * x * u
+            return .array([n(x), n(x + (shadows * low + highlights * high) / 0.1055 * 0.1)])
+        })
     }
 
     /// The direction of a color on a color wheel, or nil for grays.
