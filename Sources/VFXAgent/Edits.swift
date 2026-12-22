@@ -72,7 +72,8 @@ enum Edits {
 
     // MARK: The main lane as a row
 
-    /// Puts the clips of the main lane in this order, end to end. Clips on other lanes stay with the main clip they start over.
+    /// Puts the clips of the main lane in this order, end to end. Clips on other lanes stay with the main clip they lie over, by the same rule
+    /// as in `Timeline.move`.
     static func arrange(_ row: [Clip], _ comp: ID, in p: inout Project) {
         p.edit(comp) { c in
             let old = Set(Timeline.lane(0, of: c).map(\.id))
@@ -85,7 +86,8 @@ enum Edits {
             for i in c.clips.indices {
                 let k = c.clips[i]
                 if let s = starts[k.id] { c.clips[i].lane = 0; c.clips[i].start = s; continue }
-                guard k.lane != 0, let m = moves.first(where: { k.start >= $0.from - 1e-6 && k.start < $0.to - 1e-6 }), abs(m.by) > 1e-9 else { continue }
+                let over = { (m: (from: Double, to: Double, by: Double)) in k.start >= m.from - 1e-6 && k.start < m.to - 1e-6 && min(k.end, m.to) - k.start >= k.duration * 0.5 - 1e-6 }
+                guard k.lane != 0, let m = moves.first(where: over), abs(m.by) > 1e-9 else { continue }
                 c.clips[i].start = max(0, k.start + m.by)
                 moved.append(k.id)
             }
@@ -96,17 +98,6 @@ enum Edits {
             }
             Timeline.pack(&c)
         }
-    }
-
-    /// Moves clips by a time and some lanes. On the magnetic main lane they go in at the cut nearest to where the first one should start.
-    static func move(_ ids: Set<ID>, by d: Double, lanes dl: Int, _ comp: ID, in p: inout Project) {
-        guard let c = p.comp(comp) else { return }
-        let moving = c.clips.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
-        guard c.magnetic, let first = moving.first, moving.allSatisfy({ $0.lane + dl == 0 }) else { Timeline.move(ids, by: d, lanes: dl, comp: comp, in: &p); return }
-        let others = Timeline.lane(0, of: c).filter { !ids.contains($0.id) }, want = first.start + d
-        var t = 0.0, best = (at: 0, off: abs(want))
-        for (i, k) in others.enumerated() { t += k.duration; if abs(t - want) < best.off - 1e-6 { best = (i + 1, abs(t - want)) } }
-        arrange(Array(others[..<best.at]) + moving + Array(others[best.at...]), comp, in: &p)
     }
 
     /// Puts clips of the main lane right after (or before) another one.

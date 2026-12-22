@@ -6,12 +6,15 @@ public enum Reference {
     /// All commands by group, one line each.
     public static func overview() -> String { Op.Group.allCases.map { Op.overview($0) }.joined(separator: "\n") }
 
-    /// Help for a command or a group, with an example for the shell or as JSON; nil when there is neither.
+    /// Help for a command, a group or an effect, with an example for the shell or as JSON; nil when there is none of that name.
     public static func help(_ s: String, line: Bool = true) -> String? {
         let k = Easing.key(s), o = Op.find(s)
         // "motion" is the whole group, though one command answers to it too.
         if let g = Op.Group.allCases.first(where: { $0.rawValue == k || Easing.key($0.name) == k }), o.map({ Easing.key($0.name) != k }) ?? true { return Op.overview(g) }
-        return o?.help(line: line)
+        if let o { return o.help(line: line) }
+        _ = CommandEngine.library
+        // Only by its name: "vhs" is an effect, but help for "speed up" isn't help for some effect that has to do with it.
+        return EffectRegistry.shared.all.first { Easing.key($0.id) == k || Easing.key($0.name) == k }.map(Library.describe)
     }
 
     /// Commands from a file: JSON, or one command on each line.
