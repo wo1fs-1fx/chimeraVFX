@@ -71,7 +71,8 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
 
     /// Trouble with the decoder, not with what is decoded.
     private func isPassing(_ status: OSStatus) -> Bool {
-        [kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr, kVTCouldNotCreateInstanceErr, kVTAllocationFailedErr].contains(status)
+        [kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr, kVTCouldNotCreateInstanceErr, kVTAllocationFailedErr,
+         kVTVideoDecoderCallbackMessagingErr, kVTVideoDecoderUnknownErr].contains(status)
     }
 
     /// Whether no other picture is made from this one. H.264 says so in the first byte of each part, but most files don't repeat it where

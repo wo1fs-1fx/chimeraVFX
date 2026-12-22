@@ -92,6 +92,8 @@ final class Finder {
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
         let named = try words(j)
+        // Who has found nothing to change doesn't mean everything.
+        guard !named.isEmpty else { throw CommandError("\(Read.quoted(j)) names no clip. \(roster())") }
         // "all, lane 1": more than all there isn't.
         for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
             let r = try find(w)
@@ -107,6 +109,9 @@ final class Finder {
         }
         return out
     }
+
+    /// The clips that are to stay as they are, if any.
+    func kept() throws -> Set<ID> { Set(try call["keep"].map { $0 == .array([]) ? [] : try clips($0).map(\.id) } ?? []) }
 
     /// Clips that can be changed: people lock what is finished.
     func editable(_ arg: String = "clip", strict: Bool = false) throws -> [Clip] { try unlocked(try clips(arg, strict: strict)) }

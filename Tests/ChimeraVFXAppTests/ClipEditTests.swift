@@ -322,8 +322,24 @@ struct ClipEditTests {
         #expect(starts(m) == ["b": 0, "s": 0, "c": 4, "t": 5])
         check(m, pairs: 1)
         m.edit("Remove") { Timeline.remove(["b", "s"], comp: "main", in: &$0) }
+        // Not while the lane is locked.
+        m.editComp("Lock Lane") { $0.lanes[0] = Lane(locked: true) }
+        m.closeGap(0, at: 1); m.closeGaps([0])
+        #expect(starts(m)["c"] == 4)
+        m.undo()
         m.closeGaps([0])
         #expect(starts(m)["c"] == 0 && !m.hasGaps(0))
+    }
+
+    /// Locked clips keep the links they have.
+    @Test func linkingLeavesLockedClips() throws {
+        let m = try film(magnetic: false) { $0.mainComp.clips[0].locked = true }
+        m.select(["a", "c", "t"])
+        m.setLinked(true)
+        #expect(m.comp.clip("a")?.link == nil && m.comp.clip("c")?.link != nil && m.comp.clip("c")?.link == m.comp.clip("t")?.link)
+        m.select("a")
+        m.setLinked(true)
+        #expect(m.done.count == 1 && m.toast != nil)
     }
 
     /// What follows a clip that is nested, or shows through it, can't do so any longer; neither can those in there.

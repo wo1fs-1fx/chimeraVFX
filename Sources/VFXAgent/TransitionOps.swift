@@ -81,7 +81,7 @@ enum Transitions {
         // A curve that has no name in the project is kept in numbers.
         let ease = curve.map { c in if c.id == "custom", case .bezier(let b) = c.shape { return "\(b.x1.tidy), \(b.y1.tidy), \(b.x2.tidy), \(b.y2.tidy)" } else { return c.id } } ?? d.curve
         let asked = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end", "begin": "start", "beginning": "start", "before": "start", "after": "end", "startandend": "both"])
-        var settings = call["settings"]?.object ?? [:]
+        var settings = try call.settings()
         for r in call.takeRest() { settings[r.name] = r.value }
         if let n = try call.text("preset") { settings["preset"] = .string(n) }
         let every = try call.integer("every", 1...100) ?? 1

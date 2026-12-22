@@ -34,15 +34,21 @@ extension Timeline {
         }
         if inner.rate != c.rate { inner.setRate(c.fps) }
         let from = c.snapToFrame(k.sourceIn), to = from + k.duration
+        let seen = Set(inner.clips.filter { min($0.end, to) - max($0.start, from) > c.frame * 0.51 }.map(\.id))
+        // Those that only give others their shape, and none of those is left.
+        let alone = Set(inner.clips.compactMap { $0.matte?.clip }).subtracting(inner.clips.filter { seen.contains($0.id) }.compactMap { $0.matte?.clip })
         var parts: [Clip] = inner.clips.compactMap { x in
-            guard min(x.end, to) - max(x.start, from) > c.frame * 0.51 else { return nil }
+            guard seen.contains(x.id) else { return nil }
             // (One that goes on beyond the edges doesn't fade there.)
             var n = split(x, at: from, id: x.id)?.1 ?? x
             n = split(n, at: to, id: x.id)?.0 ?? n
             if let new = names[x.id], new != x.id { n = renewed(n) { p.newID($0) }; n.id = new }
             n.link = n.link.flatMap { linked[$0] }
             n.start = c.snapToFrame(n.start + k.start - from); n.duration = c.snapToFrame(n.duration)
-            n.parent = n.parent.flatMap { names[$0] } ?? (n.kind == .audio ? nil : k.parent)
+            // (Nothing can follow a clip that lay outside, and what showed through one of those wasn't to be seen.)
+            if let m = n.matte, !seen.contains(m.clip) { n.matte = nil; if !m.inverted { hide(&n) } }
+            if alone.contains(x.id) { hide(&n) }
+            n.parent = n.parent.flatMap { seen.contains($0) ? names[$0] : nil } ?? (n.kind == .audio ? nil : k.parent)
             n.matte = n.matte.flatMap { m in names[m.clip].map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } } ?? (n.kind.isVisual ? k.matte : nil)
             return n
         }

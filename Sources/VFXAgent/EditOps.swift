@@ -417,11 +417,7 @@ enum Editing {
             if clips.count > named.count, let low = clips.map(\.lane).min() { first.lane = low }
             let own = Set(clips.map(\.id)), along = Edits.partners(own, c), set = own.union(along)
             let up = ["up": 1, "down": -1, "higher": 1, "lower": -1][Easing.key(call["lane"]?.text ?? "")]
-            let lane = try call["lane"].map { j -> Int in
-                if let up { return first.lane + up }
-                guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
-                return l
-            }
+            let lane = try up.map { first.lane + $0 } ?? call.lane(c)
             if let lane, c.lane(lane).locked { throw CommandError("Lane \(lane) is locked. Unlock it with set_lane, or use another one.") }
             let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }, after = call.has("after")
             if let n = next, set.contains(n.id) { throw CommandError(own.contains(n.id) ? "\(n.label) can't be moved next to itself." : "\(n.label) is linked to \(Finder.some(clips)), so they move together.") }
@@ -484,7 +480,7 @@ enum Editing {
     static func deleteRange(_ call: Call) throws -> CommandResult {
         var gone: [String] = []
         let (a, b, old, p): (Double, Double, Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), keep = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? [])
+            let f = try call.finder(p), keep = try f.kept()
             guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
             guard a < f.comp.duration - 1e-6 else { throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).") }
             guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
@@ -526,7 +522,7 @@ enum Editing {
             guard var first = asked.first, let end = asked.map(\.end).max() else { throw CommandError("Say which clip.") }
             // The lane of a title is its lowest one.
             if asked.count > named.count, let low = asked.map(\.lane).min() { first.lane = low }
-            let span = end - first.start, lane = call["lane"].flatMap { Setter.lane($0, c) }, dl = lane.map { $0 - first.lane } ?? 0
+            let span = end - first.start, lane = try call.lane(c), dl = lane.map { $0 - first.lane } ?? 0
             // A copy for another lane is meant to lie over the original, or under it.
             let time = try f.moment("to"), over = time == nil && n == 1 && dl != 0
             // A picture with its sound (which would only play twice right over the original).
@@ -592,7 +588,7 @@ enum Editing {
     static func lane(_ call: Call) throws -> CommandResult {
         let (said, n): ([String], Int) = try call.edit { p in
             let f = try call.finder(p)
-            guard let n = call["lane"].flatMap({ Setter.lane($0, f.comp) }) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            guard let n = try call.lane(f.comp) else { throw CommandError("Say which “lane”: 0 is the main one.") }
             var l = f.comp.lane(n), said: [String] = []
             if let s = try call.text("name") { l.name = s.isEmpty ? nil : s; said.append("is called “\(s)”") }
             if let b = try call.flag("hidden") { l.hidden = b; said.append(b ? "is hidden" : "shows") }
@@ -718,7 +714,7 @@ enum Editing {
         let style = try call.choice("style", ["hero", "slow_down", "speed_up", "pulse"], also: ["fastslowfast": "hero", "slowmo": "hero", "rampdown": "slow_down", "slow": "slow_down", "fasttoslow": "slow_down", "rampup": "speed_up", "fast": "speed_up", "slowtofast": "speed_up"])
         let smooth = try call.flag("smooth") ?? true
         // One speed all the way is no ramp.
-        let points = call["points"]?.array ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
+        let points = call["points"].map(Read.several) ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
         if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": ["speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
         let (id, comp, was, speeds, p): (ID, ID, Double, String, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
@@ -737,19 +733,18 @@ enum Editing {
                     keys.append((t, from + (to - from) * m.at, m.v))
                 }
             }
-            let list = call["points"]?.array ?? []
             // "0%", "50%", "100%"
-            let shares: [Double] = list.compactMap { j in (j.field("time", "t", "at", "position") ?? j.array?.first).flatMap(Read.number).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
-            if !list.isEmpty, shares.count == list.count {
-                var marks = try zip(shares, list).map { s, j -> (at: Double, v: Double) in
+            let shares: [Double] = points.compactMap { j in (j.field("time", "t", "at", "position") ?? j.array?.first).flatMap(Read.number).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
+            if !points.isEmpty, shares.count == points.count {
+                var marks = try zip(shares, points).map { s, j -> (at: Double, v: Double) in
                     guard let v = j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last else { throw CommandError("Every point needs a “speed”: {\"time\": \"50%\", \"speed\": 0.4}.") }
                     return (s, try Setter.speed(v, note: call.warn))
                 }.sorted { $0.at < $1.at }
                 if let a = marks.first, a.at > 0 { marks.insert((0, a.v), at: 0) }
                 if let z = marks.last, z.at < 1 { marks.append((1, z.v)) }
                 shared(marks)
-            } else if !list.isEmpty {
-                var pts = try list.enumerated().map { i, j -> (t: Double, v: Double) in
+            } else if !points.isEmpty {
+                var pts = try points.enumerated().map { i, j -> (t: Double, v: Double) in
                     guard let tj = j.field("time", "t", "at", "start", "position") ?? j.array?.first, let vj = j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last, let t = TimeText.read(tj, rate: c.rate, length: k.duration) else { throw CommandError("Point \(i + 1) of the ramp needs a time and a speed, like {\"time\": 1.5, \"speed\": 0.4}.") }
                     return (max(0, t), try Setter.speed(vj, note: call.warn))
                 }.sorted { $0.t < $1.t }
@@ -766,7 +761,7 @@ enum Editing {
                 case "pulse": shared([(0, 2), (0.18, 2), (0.26, 0.5), (0.36, 0.5), (0.46, 2), (0.58, 2), (0.66, 0.5), (0.76, 0.5), (0.86, 2), (1, 2)])
                 default: shared([(0, 2.5), (0.38, 2.5), (0.47, 0.4), (0.6, 0.4), (0.69, 2.5), (1, 2.5)])
                 }
-                if style == nil, !call.has("points") { call.warn("No “style” or “points” were given, so it is a “hero” ramp: fast, slow in the middle, fast.") }
+                if style == nil { call.warn("No “style” or “points” were given, so it is a “hero” ramp: fast, slow in the middle, fast.") }
             }
             guard let last = keys.last else { throw CommandError("The ramp has no points.") }
             // Goes on until the footage it showed before is used up, never past the end of the file.

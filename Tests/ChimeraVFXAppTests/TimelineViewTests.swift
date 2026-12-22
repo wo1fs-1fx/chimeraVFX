@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import Testing
 import VFXCore
@@ -237,7 +237,7 @@ import VFXRender
                 q.comps.append(Comp(id: "inner", name: "Inner"))
                 q.mainComp.clips = [Clip.plain("c", 0, 4, kind, lane: kind == .audio ? -1 : 1) { k in if kind == .comp { k.comp = "inner" } else if [.video, .image, .audio].contains(kind) { k.media = "m" } }]
             }
-            var things: [LibraryItem] = [.effect("glow", preset: nil), .effect("reverb", preset: nil), .look("honey-hour")]
+            var things: [ChimeraVFXApp.LibraryItem] = [.effect("glow", preset: nil), .effect("reverb", preset: nil), .look("honey-hour")]
             things += p.stacks.prefix(2).map { .stack($0.id) } + p.motions.map { .motion($0.id) }
             for i in things {
                 guard let k = m.comp.clip("c") else { continue }
@@ -247,6 +247,127 @@ import VFXRender
                 #expect(changed == m.goes(i, on: k), "\(i) on \(kind)")
                 if changed { m.undo() }
             }
+        }
+    }
+
+    // MARK: A hand on it
+
+    /// The timeline in a window that is never shown, worked with the mouse.
+    @MainActor private final class Hand {
+        let m: AppModel, pane: TimelinePane, window: NSWindow
+
+        init(_ m: AppModel) {
+            self.m = m
+            pane = TimelinePane(m)
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 460), styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = pane
+            pane.layoutSubtreeIfNeeded()
+            pane.sync()
+        }
+        func close() { window.contentView = nil; window.close() }
+
+        func send(_ kind: NSEvent.EventType, _ p: CGPoint, _ f: NSEvent.ModifierFlags = [], on view: NSView? = nil) throws {
+            let v = view ?? pane.lanes
+            let e = try #require(NSEvent.mouseEvent(with: kind, location: v.convert(p, to: nil), modifierFlags: f, timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            switch kind {
+            case .leftMouseDown: v.mouseDown(with: e)
+            case .leftMouseDragged: v.mouseDragged(with: e)
+            default: v.mouseUp(with: e)
+            }
+        }
+        func escape() { if let stop = m.giveUp { m.giveUp = nil; stop() } }
+
+        /// What the timeline shows and the model doesn't say.
+        var wrong: String? {
+            let s = pane.sight, heads = pane.heads
+            func said() -> [String] { heads.groups().flatMap { g in g.parts.map { "\(g.name) \($0): \(heads.words($0))" } } }
+            if pane.ahead != nil { return "it is still ahead" }
+            if s.selection != m.selection || s.lead != m.lead { return "shows \(s.selection.sorted()), \(s.lead ?? "none") leads, not \(m.selection.sorted()), \(m.lead ?? "none")" }
+            if s.transition != m.transition || s.marker != m.marker || s.edge != m.edge { return "another transition, marker or edge" }
+            if pane.lanes.picked != PickedKeys(m.keys) { return "other keyframes" }
+            let before = said()
+            heads.refresh()
+            let old = zip(before, said()).filter { $0 != $1 }
+            return old.isEmpty ? nil : "the rows are old: \(old.map { "\($0) -> \($1)" })"
+        }
+    }
+
+    /// What looks selected is what is selected, whatever a hand does and whatever comes in between. (A click shows here first, and the model
+    /// hears of it a moment later.) After Escape in the middle of a band it is what it was before.
+    @Test(arguments: 0..<(3 * ModelFuzzTests.more)) func whatLooksSelectedIs(_ seed: Int) async throws {
+        var g = Chance(seed), log: [String] = []
+        let m = try ModelBench.open { p in
+            func fade(_ a: Double, _ b: Double) -> Prop { Prop(100, keys: [Keyframe(0.5, .number(a)), Keyframe(1.5, .number(b)), Keyframe(2.5, .number(a))]) }
+            p.mainComp.clips = [
+                .plain("a", 0, 3) { $0.props["opacity"] = fade(10, 20) },
+                .plain("b", 3, 6) { $0.link = "l"; $0.props["opacity"] = fade(30, 40); $0.effects = [Effect(id: "e", type: ModelBench.effect)]; $0.transitionIn = Transition(type: "dissolve", duration: 1) },
+                .plain("c", 6, 9) { $0.masks = [Mask(id: "k")] },
+                .plain("t", 2, 5, .text, lane: 1) { $0.link = "l"; $0.props["opacity"] = fade(50, 60) },
+                .plain("x", 6, 9, .text, lane: 1) { $0.locked = true; $0.transitionIn = Transition(type: "dissolve", duration: 1) },
+                .plain("y", 9, 12, .shape, lane: 1) { $0.props["opacity"] = fade(70, 80) },
+            ]
+            p.mainComp.markers = [Marker(id: "m", t: 4, name: "Here")]
+        }
+        let h = Hand(m)
+        defer { h.close() }
+        m.timeline.perSecond = 90
+        m.timeline.left = 0
+        m.showRows(["a", "b", "t", "y"], true)
+        func rest(_ s: Double = 0.003) async throws { try await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        func anywhere() -> CGPoint { CGPoint(x: g.roll(5, 1200), y: g.roll(5, 340)) }
+        func keys() -> NSEvent.ModifierFlags { g.one(of: [[], [], [], .shift, .command, .option])! }
+        /// Something an agent does.
+        func agent() { let id = g.one(of: m.comp.clips)?.id; m.edit("Change", who: "Agent") { p in p.edit(p.mainComp.id) { c in if g.chance(0.5) { c.clips.removeAll { $0.id == id } } else { c.name += "!"; c.clips.indices.forEach { c.clips[$0].name += "!" } } } } }
+        try await rest(0.4)
+
+        for _ in 0..<80 {
+            let was = h.pane.selected, from = anywhere(), f = keys()
+            switch g.roll(12) {
+            case 0...4:
+                log.append("click \(from) \(f.rawValue)")
+                try h.send(.leftMouseDown, from, f)
+                try h.send(.leftMouseUp, from, f)
+            case 5...9:
+                log.append("drag \(from) \(f.rawValue)")
+                try h.send(.leftMouseDown, from, f)
+                let band = h.pane.press is MarqueeHold
+                var alone = true, p = from
+                for _ in 0..<(1 + g.roll(6)) {
+                    p = CGPoint(x: p.x + g.roll(-300, 300), y: p.y + g.roll(-120, 120))
+                    try h.send(.leftMouseDragged, p, f)
+                    if g.chance(0.15) { agent(); alone = false; log.append("agent") }
+                    if g.chance(0.12) {
+                        // The hand rests: by now the model has heard of it.
+                        await ModelBench.until { h.pane.ahead == nil }
+                        try await rest()
+                        if band, let w = h.wrong { Issue.record("seed \(seed), while it rests: \(w), after \(log.suffix(8))"); return }
+                    }
+                }
+                if g.chance(0.35) {
+                    h.escape()
+                    log.append("escape")
+                    if band, alone { #expect(h.pane.selected == was, "seed \(seed): not as before, after \(log.suffix(8))") }
+                }
+                try h.send(.leftMouseUp, p, f)
+            case 10:
+                log.append("undo, effect or mask")
+                switch g.roll(4) {
+                case 0: m.undo()
+                case 1: if m.clip?.id == "b" { m.effect = "e" } else if m.clip?.id == "c" { m.mask = "k" }
+                case 2: agent()
+                default: m.clearSelection()
+                }
+            default:
+                log.append("marker")
+                let at = CGPoint(x: h.pane.sight.x(4) + 4, y: 20)
+                try h.send(.leftMouseDown, at, on: h.pane.ruler)
+                try h.send(.leftMouseUp, at, on: h.pane.ruler)
+            }
+            try await rest()
+            if let w = h.wrong { Issue.record("seed \(seed): \(w), after \(log.suffix(8))"); return }
+            // The work goes on with the same clips.
+            if m.comp.clips.count != 6 || g.chance(0.3) { while !m.done.isEmpty { m.undo() }; try await rest() }
         }
     }
 }

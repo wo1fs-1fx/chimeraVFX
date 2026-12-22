@@ -76,23 +76,22 @@ final class KeyHold: Hold {
 @MainActor
 final class MarqueeHold: Hold {
     private let inRows: Bool
-    private var clips: Set<ID> = [], keys: Set<KeyRef> = [], lead: ID?
+    /// What was selected before.
+    private var start = TimelinePane.Chosen()
+    private var telling: DispatchWorkItem?
     init(_ pane: TimelinePane, _ from: Pointer, inRows: Bool) { self.inRows = inRows; super.init(pane, from) }
     override var scrolls: Ways { [.across, .down] }
 
     override func begin() {
         super.begin()
-        lead = model.lead
-        clips = model.selection
-        keys = model.keys
-        if !from.adds { if inRows { model.keys = [] } else { model.clearSelection() } }
+        start = pane.selected
     }
 
     override func move(_ p: Pointer) {
         let t0 = min(from.time, p.time), t1 = max(from.time, p.time), y0 = min(from.y, p.y), y1 = max(from.y, p.y), top = CGFloat(state.top)
         overlay.show(band: CGRect(x: CGFloat(state.x(t0)), y: y0 - top, width: CGFloat((t1 - t0) * state.perSecond), height: y1 - y0))
         func touchedKeys() -> Set<KeyRef> {
-            var found = from.adds ? keys : []
+            var found = from.adds ? start.keys : []
             for b in scene.layout.bands { for (i, row) in b.rows.enumerated() {
                 let mid = b.rowsTop + (CGFloat(i) + 0.5) * LaneLayout.row
                 guard mid + 4 > y0, mid - 4 < y1 else { continue }
@@ -105,19 +104,44 @@ final class MarqueeHold: Hold {
         }
         var touched: Set<ID> = []
         if !inRows { for b in scene.layout.bands where b.y < y1 && b.y + b.height > y0 { for k in scene.blocks(b.lane, t0, t1) { touched.formUnion(pane.lanes.family(k.clip.id, p.flags)) } } }
-        let points = touched.isEmpty ? touchedKeys() : [], found = (from.adds ? clips : []).union(touched)
-        if !inRows, found != model.selection { model.select(found, lead: found.contains(model.lead ?? "") ? model.lead : nil) }
-        if points != model.keys { model.keys = points }
+        var now = from.adds || inRows ? start : .init()
+        if !touched.isSubset(of: now.clips) {
+            let all = now.clips.union(touched)
+            now = .init(clips: all, lead: model.leader(all))
+        }
+        now.keys = touched.isEmpty ? touchedKeys() : []
+        guard now != pane.selected else { return }
+        // The lanes show it at once. The rest of the window hears of it when the hand rests or lets go: for hundreds of clips the inspector is
+        // busy for several frames, and the band would stutter.
+        pane.ahead = now
+        telling?.cancel()
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tell() } }
+        telling = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
     }
 
-    override func end(_ p: Pointer) { if inRows || !model.keys.isEmpty { model.selectOwners() } }
+    private func tell() {
+        telling?.cancel()
+        guard let c = pane.ahead else { return }
+        if !inRows { model.select(c.clips, lead: c.lead) }
+        if c.keys != model.keys { model.keys = c.keys }
+        pane.ahead = nil
+    }
+
+    override func end(_ p: Pointer) { tell(); if inRows || !model.keys.isEmpty { model.selectOwners() } }
     /// A click on nothing: nothing is selected, and the playhead comes here. Between keyframes it only lets go of them.
     override func click(_ p: Pointer) {
         if inRows { model.keys = []; return }
-        if !p.adds { model.clearSelection() }
-        model.player.seek(p.time)
+        pane.choose(p.adds ? pane.selected : .init(), playhead: scene.comp.snapToFrame(max(0, p.time))) {
+            if !p.adds { model.clearSelection() }
+            model.player.seek(p.time)
+        }
     }
-    override func cancel() { if !inRows { model.select(clips, lead: lead) }; model.keys = keys }
+    override func cancel() {
+        pane.ahead = start
+        tell()
+        (model.transition, model.marker, model.edge, model.effect, model.mask) = (start.transition, start.marker, start.edge, start.effect, start.mask)
+    }
 }
 
 /// The hand: the timeline goes with the pointer.
@@ -221,7 +245,7 @@ final class MarkerHold: Hold {
     private var snapper = Snapper([]), at = 0.0
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID) { self.id = id; super.init(pane, from) }
     override var scrolls: Ways { .across }
-    override func down() { model.select(marker: id) }
+    override func down() { pane.choose(.init(marker: id)) { model.select(marker: id) } }
 
     override func begin() {
         super.begin()

@@ -121,10 +121,11 @@ extension Op {
             return CommandResult(t)
         },
         Op("list_projects", .projects, .none, "All projects, the newest first", [Arg("query", .text, "Only those with this in the name", aliases: ["search", "name", "filter"])], aliases: ["projects", "ls", "list"], order: ["query"]) { call in
-            let q = try call.text("query").map(Easing.key), all = try call.engine.host.projects(), open = call.engine.host.open?.project
-            let list = all.filter { q == nil || Easing.key($0.name).contains(q ?? "") || Easing.key($0.id).contains(q ?? "") }
+            let q = try call.text("query")?.trimmingCharacters(in: .whitespaces) ?? "", k = Easing.key(q), all = try call.engine.host.projects(), open = call.engine.host.open?.project
+            // (A name can be nothing but signs.)
+            let list = q.isEmpty ? all : all.filter { p in [p.name, p.id].contains { k.isEmpty ? $0.contains(q) : Easing.key($0).contains(k) } }
             let bad = call.engine.host.store.problems().map(\.text)
-            guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
+            guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q)” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
             let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)

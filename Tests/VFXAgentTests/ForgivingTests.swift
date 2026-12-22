@@ -12,6 +12,47 @@ import VFXCore
         #expect(Format.size("youtube shorts")! == (1080, 1920) && Format.size("very big") == nil && Format.size("big wide one")! == (1920, 1080))
     }
 
+    // MARK: Nothing, and the wrong kind of thing
+
+    /// An empty list is what a search that found nothing leaves behind. It isn't everything, and it once ended the program.
+    @Test func noClipAtAll() throws {
+        let b = try Bench.colors(), before = try b.project
+        for none: JSON in [[], [[]], [""], [.null], [[:]], [:], " ", ","] {
+            for call: JSON in [["op": "get_clip"], ["op": "remove"], ["op": "duplicate"], ["op": "set", "opacity": 50], ["op": "add_effect", "effect": "glow"], ["op": "set_matte", "by": "c6"]] {
+                let r = b.no(.object((call.object ?? [:]).merging(["clip": none]) { a, _ in a }), "names no clip")
+                #expect(r.message.contains("c1"), "\(r.message)")
+            }
+        }
+        #expect(try b.project == before)
+        // Nothing that has to stay is another matter.
+        b.ok(["op": "delete_range", "from": 1, "to": 2, "keep": []])
+    }
+
+    /// One thing where a list belongs is a list of one. What can't be read is refused: it was left out, and the answer said that all went well.
+    @Test func notAList() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_markers", "markers": ["time": 3, "name": "X"]])
+        b.ok(["op": "add_markers", "markers": "1, 2"])
+        #expect(try b.comp.markers.map(\.t) == [1, 2, 3])
+        for by: JSON in [["c6"], ["id": "c6"]] {
+            b.ok(["op": "set_matte", "clip": "c1", "by": by])
+            #expect(try b.clip("c1").matte?.clip == "c6")
+            b.ok(["op": "set_matte", "clip": "c1", "by": "none"])
+        }
+        #expect(b.ok(["op": "read_project", "project": ["id": "trip"]]).message.contains("trip"))
+        let before = try b.project
+        b.no(["op": "add_markers", "markers": []], "no time")
+        b.no(["op": "add_markers", "markers": ["a": 1]], "“time”")
+        b.no(["op": "add_generator", "generator": "stars", "settings": ["c1", 5]], "“settings” is an object")
+        b.no(["op": "add_transition", "clip": "c2", "transition": "dissolve", "settings": [true]], "“settings” is an object")
+        b.no(["op": "add_adjustment", "lane": [true]], "“lane” is a number")
+        b.no(["op": "duplicate", "clip": "c1", "lane": ["x": "a"]], "“lane” is a number")
+        b.no(["op": "set_matte", "clip": "c1", "by": [true]], "no clip “true”")
+        b.no(["op": "apply_look", "clip": "c1", "look": [:]], "which “look”")
+        b.no(["op": "add_effect", "clip": "c1", "effect": [""]], "which effect")
+        #expect(try b.project == before)
+    }
+
     // MARK: Transitions
 
     @Test func theMomentDecides() throws {

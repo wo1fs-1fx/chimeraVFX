@@ -57,7 +57,12 @@ final class LanesView: NSView {
     var scene: LaneScene { pane.scene }
     private var state: Sight { pane.sight }
 
-    func keysChanged() { picked = PickedKeys(model.keys); redrawRows() }
+    func keysChanged() {
+        let now = PickedKeys(pane.selected.keys)
+        guard now != picked else { return }
+        picked = now
+        redrawRows()
+    }
 
     // MARK: Geometry
 

@@ -4,11 +4,12 @@ import VFXCore
 /// What one client asked lately. Small models go in circles: they send the same call again and again and don't see that nothing comes of it.
 /// They get another answer then, one that leads on.
 struct Echo {
-    private struct Past { var answer: CommandResult, times: Int, at: Int, call: Int, undone = false }
+    private struct Past { var answer: CommandResult, times: Int, at: Int, call: Int, when: Date, undone = false }
     private var past: [String: Past] = [:]
-    /// All calls so far. Only the last ones count: what was asked before them may be forgotten, and is a new question.
+    /// All calls so far. Only the last ones of the last minutes count: what was asked before them may be forgotten, and is a new question. (Several
+    /// conversations can share one server. The next one has seen nothing yet of what the one before it got.)
     private var calls = 0
-    private static let recent = 8
+    private static let recent = 8, fresh = 120.0
     /// The changes so far: something asked again after one is a new question.
     private var changes = 0
     /// The project of the last call, for those that forget to name one, and whether they were told that it was taken.
@@ -46,9 +47,9 @@ struct Echo {
     private static let end = "You are finished when the video is as it was asked for: then don't call a tool, but say what you did. export_video writes the file, if one is wanted."
 
     /// Looks at an answer before it goes out. `read` tells what there is in a project.
-    mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, read: (ID) -> CommandResult) -> CommandResult {
+    mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, at moment: Date = Date(), read: (ID) -> CommandResult) -> CommandResult {
         calls += 1
-        past = past.filter { calls - $0.value.call <= Echo.recent }
+        past = past.filter { calls - $0.value.call <= Echo.recent && moment.timeIntervalSince($0.value.when) < Echo.fresh }
         if let p = r.project { project = op.name == "delete_project" ? nil : p }
         guard !Echo.waiting.contains(op.name) else {
             if r.ok, op.name == "undo", let l = latest { past[l]?.undone = true; latest = nil }
@@ -61,7 +62,7 @@ struct Echo {
         let still = old?.at == changes
         // (The same answer once more: this time it changed nothing.)
         if r.ok, !reads, !same { changes += 1; latest = key }
-        past[key] = Past(answer: r, times: times, at: changes, call: calls)
+        past[key] = Past(answer: r, times: times, at: changes, call: calls, when: moment)
         if op.name == "trim", r.ok, let k = r.data["kept"]?.array, let a = k.first?.double, let b = k.last?.double { kept = (a, b, changes) }
         guard let old, same || !reads else { return r }
         var out = r

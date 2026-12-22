@@ -29,10 +29,16 @@ extension AppModel {
     }
 
     /// Selected keyframes bring their clips along: what the inspector, the curve editor and pasting go by.
+    func owners(of some: Set<KeyRef>) -> (clips: Set<ID>, lead: ID?) {
+        let owners = Set(some.map(\.prop.clip))
+        return owners.isEmpty ? (selection, lead) : (owners.isSubset(of: selection) ? selection : owners, leader(owners))
+    }
     func selectOwners() {
-        let mine = keys, owners = Set(mine.map(\.prop.clip))
-        guard !owners.isEmpty, !owners.isSubset(of: selection) || !owners.contains(lead ?? "") else { return }
-        select(owners.isSubset(of: selection) ? selection : owners, lead: lead.flatMap { owners.contains($0) ? $0 : nil } ?? comp.clips.first { owners.contains($0.id) }?.id)
+        let mine = keys, now = owners(of: mine)
+        // (“,” and “.” move them from now on, not the edge that was chosen before.)
+        if !mine.isEmpty { edge = nil }
+        guard now.clips != selection || now.lead != lead else { return }
+        select(now.clips, lead: now.lead)
         keys = mine
     }
 
@@ -82,7 +88,7 @@ extension AppModel {
 
     /// Clips that are linked are selected, moved and cut together.
     func setLinked(_ on: Bool) {
-        let ids = selection
+        let ids = Set(unlocked(clips).map(\.id))
         edit(on ? "Link Clips" : "Unlink Clips") { p in
             let l: ID? = on ? p.newID("l") : nil
             p.edit(compID) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].link = l } }
@@ -114,7 +120,7 @@ extension AppModel {
 
     /// Closes the empty stretch of a lane at a time: what comes after it moves up.
     func closeGap(_ lane: Int, at t: Double) {
-        guard let g = gap(lane, at: t) else { return }
+        guard !comp.lane(lane).locked, let g = gap(lane, at: t) else { return }
         editComp("Close Gap") { Timeline.close(g, lane: lane, in: &$0) }
     }
 
@@ -136,7 +142,7 @@ extension AppModel {
 
     /// Moves the clips of some lanes together, from the start on.
     func closeGaps(_ lanes: [Int]) {
-        let id = compID, wanted = Set(comp.clips.filter { lanes.contains($0.lane) && Timeline.isGap($0) && !$0.locked }.map(\.id))
+        let id = compID, lanes = lanes.filter { !comp.lane($0).locked }, wanted = Set(comp.clips.filter { lanes.contains($0.lane) && Timeline.isGap($0) && !$0.locked }.map(\.id))
         edit("Close Gaps") { p in
             Timeline.remove(wanted, ripple: true, comp: id, in: &p)
             p.edit(id) { c in

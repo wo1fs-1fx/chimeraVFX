@@ -73,7 +73,7 @@ enum KeyGlyph {
 }
 
 /// The selected keyframes, ready to be looked up while drawing.
-struct PickedKeys {
+struct PickedKeys: Equatable {
     private var times: [PropRef: Set<Int>] = [:]
     init(_ keys: Set<KeyRef> = []) { for k in keys { times[k.prop, default: []].insert(PickedKeys.slot(k.t)) } }
     private static func slot(_ t: Double) -> Int { Int((t * 10000).rounded()) }

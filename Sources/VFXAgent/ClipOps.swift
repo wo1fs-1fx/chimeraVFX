@@ -115,10 +115,7 @@ struct Spot {
         guard let c = p.comp(f.comp.id) else { return clip }
         var k = clip
         var how = try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
-        var lane = try call["lane"].map { j -> Int in
-            guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
-            return l
-        }
+        var lane = try call.lane(c)
         let t = try f.moment("at")
         let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }
         // On the main lane there would be no picture for as long as it plays.
@@ -507,7 +504,7 @@ public enum Adding {
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty, so there is nothing to adjust. Add clips first.") }
             let long = max(c.frame, c.duration - start)
             var k = Clip(id: p.newID("c"), kind: .adjustment, name: "Adjustment", lane: Edits.top(c), start: start, duration: try length(call, f, usual: long, start: start, clip: false))
-            if let l = call["lane"].flatMap({ Setter.lane($0, c) }) { k.lane = l }
+            if let l = try call.lane(c) { k.lane = l }
             k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
             // Settings are for the effect that comes with it.
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
@@ -534,7 +531,7 @@ public enum Adding {
                let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
         }
         let def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }
-        var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
+        var settings = try call.settings(), own: [(name: String, value: JSON)] = []
         // Its own settings go first, then what any clip has ("scale"), then what a setting is called elsewhere.
         let plain = Clip(id: "", kind: .solid, name: "", duration: 1)
         for r in call.takeRest() {
@@ -549,7 +546,7 @@ public enum Adding {
         let (id, said, comp, new): (ID, String, ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
             // Over the video it lasts as long as the video, in the row with the others only a while.
-            let row = empty || follows || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
+            let row = try empty || follows || call.has("after") || call.has("before") || call.lane(c) == 0 || (at ?? 0) >= end - c.frame
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: row ? 5 : max(c.frame, end - (at ?? 0)), start: at ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, row ? .main : .above, call, f, in: &p)
@@ -597,7 +594,7 @@ public enum Adding {
         }
         let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = f.comp.snapToFrame(try f.moment("at") ?? 0), long = try length(call, f, usual: t.id == "progressBar" ? max(t.duration, f.comp.duration - start) : t.duration, start: start)
-            let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call["lane"].flatMap { Setter.lane($0, f.comp) }, f.comp.id, in: &p)
+            let ids = try build(t, texts, start: start, duration: max(f.comp.frame, f.comp.snapToFrame(long)), color: color, lane: call.lane(f.comp), f.comp.id, in: &p)
             // First its size, because where it fits depends on that.
             let set = Setter(call: call, comp: f.comp.id), small = p
             try set.apply(place.filter { $0.name == "scale" }, to: ids, in: &p)
