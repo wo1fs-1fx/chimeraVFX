@@ -293,7 +293,20 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
-    /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
+    /// What goes far from one picture to the next has motion blur: without it the first ones are a row of stills. (A glitch jumps, that is what it is.)
+    @Test func whatFliesIsBlurred() {
+        let size = Vec2(1920, 1080), c = Self.clip(.image, plain: true)
+        for m in PresetRegistry.shared.motions where m.kinds.contains(.image) && !["glitchIn", "glitchOut"].contains(m.id) {
+            let k = Self.comp(c), x = Self.apply(m, c, k, size: size), e = Evaluator(project: Project(id: "p", name: "P"), comp: k)
+            let seen: [[Vec2]] = (0..<Int(x.duration * 30)).map { i in
+                let t = Double(i) / 30
+                return e.value(x, "opacity", at: t).number > 20 ? Geometry.placement(x, size: size, e, time: x.start + t).corners ?? [] : []
+            }
+            let far = zip(seen, seen.dropFirst()).flatMap { zip($0, $1).map { ($0 - $1).length } }.max() ?? 0
+            #expect(far < 50 || x.motionBlur, "\(m.id) goes \(Int(far)) pixels from one picture to the next")
+        }
+    }
+
     /// A filled shape isn't there before its outline has drawn itself, whether it has one of its own or not. An open line stays as it is.
     @Test func shapesFillUpLast() throws {
         for (shape, line, fills) in [("star", 0.0, true), ("star", 12, true), ("arc", 24, false)] {
@@ -307,6 +320,7 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
+    /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
     @Test func keepsWhatIsThere() throws {
         var c = Self.clip(.image)
         var p = Prop(.point(Vec2(0, 0)), keys: [Keyframe(0.5, .point(Vec2(-300, 0))), Keyframe(1.6, .point(Vec2(100, 80))), Keyframe(3, .point(Vec2(400, -50)))])
