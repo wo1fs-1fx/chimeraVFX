@@ -334,6 +334,23 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    @Test func shadersAreReadyBeforeTheyShow() throws {
+        // Text that no Mac has compiled before.
+        let d = EffectDef("t4", "T4", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return fx.src(); } // \(UUID())")
+        EffectRegistry.shared.register([d])
+        let now = try #require(EffectRegistry.shared["t4"])
+        var late = solid("b", "#FFFFFF", start: 2, duration: 2)
+        late.effects = [Effect(id: "e", type: "t4")]
+        let p = project([solid("a", "#FF0000", duration: 2), late])
+        _ = try engine.render(p, at: 0)
+        #expect(!GPU.shared.isReady(now))
+        // It is played.
+        _ = try engine.render(p, at: 0, draft: true)
+        let end = Date() + 30
+        while !GPU.shared.isReady(now), Date() < end { usleep(5000) }
+        #expect(GPU.shared.isReady(now))
+    }
+
     @Test func effectsKnowHowLongTheirClipIs() throws {
         EffectRegistry.shared.register([EffectDef("t3", "T3", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.duration / 8.0), 1.0); }")])
         var k = solid("a", "#FFFFFF")

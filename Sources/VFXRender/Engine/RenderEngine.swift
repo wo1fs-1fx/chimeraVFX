@@ -36,6 +36,8 @@ public final class RenderEngine: @unchecked Sendable {
     let failed = OSAllocatedUnfairLock(initialState: false)
     /// The project seen last, with a number that stands for it.
     var known: (project: Project, number: Int)?
+    /// The project whose shaders are being compiled ahead.
+    private var planned: [Comp] = []
 
     public init(media: MediaSource? = nil, sound: SoundSource? = nil, subjects: SubjectSource? = nil) {
         self.media = media
@@ -80,6 +82,8 @@ public final class RenderEngine: @unchecked Sendable {
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
         return try frame(project, scale, draft) { ctx in
+            // It plays or is played with: other clips come up soon.
+            if draft, planned != project.comps { planned = project.comps; gpu.prepare(project) }
             let pic = try ctx.compose(c, at: t, scale: scale)
             let out = target ?? RenderEngine.target(gpu.device, pic.width, pic.height)
             ctx.output(pic.tex, into: out, background: transparent ? .clear : c.background, frame: c.rate.frame(at: t))
