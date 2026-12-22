@@ -142,7 +142,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
-            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)). \(Show.next(p) ?? "")", project: p.id, data: ["project": .string(p.id), "width": .num(size.w), "height": .num(size.h), "fps": .number(fps)])
+            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)).\(call.draft == nil ? " \(Show.next(p) ?? "")" : "")", project: p.id, data: ["project": .string(p.id), "width": .num(size.w), "height": .num(size.h), "fps": .number(fps)])
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
@@ -152,7 +152,7 @@ extension Op {
             let p = try call.project(), f = try call.finder(p)
             let full = try call.choice("detail", ["normal", "full"], also: ["true": "full", "high": "full", "all": "full", "brief": "normal", "false": "normal", "json": "full", "outline": "normal"]) == "full"
             let o = Summary(full: full, from: try call["from"].map { try f.time($0, "from") }, to: try call["to"].map { try f.time($0, "to") }, limit: full ? 40 : 60)
-            let bad = Check.structure(p).filter { $0.level == .problem }.prefix(6).map(\.text)
+            let bad = Check.structure(p).filter { $0.level == .problem }.prefix(6).map(\.line)
             var text = o.text(p, comp: call.has("comp") ? f.comp.id : nil)
             if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }

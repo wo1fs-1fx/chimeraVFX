@@ -129,7 +129,7 @@ public final class CommandEngine: @unchecked Sendable {
         return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"
     }
 
-    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress, again: Bool = true) -> CommandResult {
+    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress, detours: Int = 3) -> CommandResult {
         var call: Call?
         do {
             let c = try Call(op, args, engine: self, who: who, draft: draft, progress: progress)
@@ -140,8 +140,8 @@ public final class CommandEngine: @unchecked Sendable {
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             return r
-        } catch let d as Detour where again {
-            var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, again: false)
+        } catch let d as Detour where detours > 0 {
+            var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
             r.warnings.insert(d.note, at: 0)
             return r
         } catch {

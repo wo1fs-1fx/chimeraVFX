@@ -136,7 +136,7 @@ import VFXRender
     @Test func presetsAndSeveralAtOnce() throws {
         let b = try Bench.full()
         let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "preset": "Tracking Trouble"])
-        #expect(r.warnings.contains { $0.contains("c6 “song”") })
+        #expect(r.warnings.isEmpty && b.k("c6").effects.isEmpty, "\(r.warnings)")
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
         b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
@@ -405,7 +405,7 @@ import VFXRender
         let r = v.ok(["op": "add_transition", "clip": "all"])
         #expect(try v.comp.clips.map { $0.transitionIn?.align } == [nil, .start, .center] && r.warnings.isEmpty, "\(r.warnings)")
         let still = v.ok(["op": "add_transition", "clip": .string(try v.comp.clips[1].id), "align": "center"]).warnings
-        #expect(still.contains { $0.contains("slow down") && $0.contains("Trim the clips there by 0.5") }, "\(still)")
+        #expect(still.contains { $0.contains("run slower during the transition") && $0.contains("clips cut 0.5 s shorter there") }, "\(still)")
         b.no(["op": "remove_transition", "clip": "all"], "None of these 6 clips")
         try Bench.full().no(["op": "add_transition", "at": 2.5], "no cut near")
     }
