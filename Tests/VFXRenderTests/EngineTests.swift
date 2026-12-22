@@ -599,6 +599,20 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// The queue that was blamed is of no use any more.
+    @Test func afterAFaultThereIsANewQueue() throws {
+        let p = project([solid("a", "#FF0000")]), before = try shot(p), old = engine.queue
+        engine.failed.withLock { $0 = true }
+        #expect(try shot(p).data == before.data && engine.queue !== old)
+        let queue = GPUQueue(), first = try #require(queue.now)
+        queue.leave(first)
+        let second = try #require(queue.now)
+        #expect(second !== first)
+        // Two pieces of work were lost at once.
+        queue.leave(first)
+        #expect(queue.now === second)
+    }
+
     @Test func oneBadClipDoesntSpoilTheFrame() throws {
         // Compositions that play each other can't be drawn, those that are only nested deeply can.
         func nested(_ n: Int, last: ID?) -> Project {

@@ -88,13 +88,12 @@ final class Screen: @unchecked Sendable {
     private var pixelated = false
     private var seeThrough = false
     private var visible = true
-    private let queue: MTLCommandQueue
+    private let queue = GPUQueue()
     private let quad: MTLRenderPipelineState
 
     init(engine: RenderEngine) {
         self.engine = engine
         let d = engine.gpu.device
-        queue = d.makeCommandQueue()!
         let source = """
         #include <metal_stdlib>
         using namespace metal;
@@ -218,13 +217,13 @@ final class Screen: @unchecked Sendable {
         } catch { slot.failed = true; return ([s.comp: "\(error)"], [:]) }
     }
 
-    private func present(_ slot: Slot?) {
+    private func present(_ slot: Slot?, again: Bool = true) {
         glass.lock(); defer { glass.unlock() }
         lock.lock()
         let r = frame, size = layer.drawableSize, on = visible, tex = slot?.texture
         var blocky = pixelated, squares: Float = seeThrough ? Float(8 * layer.contentsScale) : 0
         lock.unlock()
-        guard on, let tex, r.width > 0, size.width >= 1, let d = layer.nextDrawable(), let b = queue.makeCommandBuffer() else { return }
+        guard on, let tex, r.width > 0, size.width >= 1, let d = layer.nextDrawable(), let b = queue.commands() else { return }
         let p = MTLRenderPassDescriptor()
         p.colorAttachments[0].texture = d.texture
         p.colorAttachments[0].loadAction = .clear
@@ -240,6 +239,8 @@ final class Screen: @unchecked Sendable {
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         e.endEncoding()
         b.present(d)
+        // Lost on the way to the display. Nothing else may come for a long time when it stands still.
+        if again { b.addCompletedHandler { [weak self] in if $0.error != nil, let self, lock.withLock({ slot === self.shown }) { present(slot, again: false) } } }
         b.commit()
     }
 
