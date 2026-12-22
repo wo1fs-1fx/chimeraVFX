@@ -12,6 +12,8 @@ final class ViewerView: NSView, KeyTaker {
 
     /// Where the frame lies in this view.
     private(set) var map = StageMap()
+    /// How large that is, for the bars around the picture.
+    let look = StageLook()
     /// The pointer, while it is over the view.
     private(set) var pointer: ViewPoint?
     /// The handle under the pointer, and otherwise the clip.
@@ -57,7 +59,7 @@ final class ViewerView: NSView, KeyTaker {
         watchers = [
             Watcher { [weak self] in
                 guard let self else { return }
-                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.comp.width, self.model.comp.height)
+                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.viewer.fullScreen, self.model.comp.width, self.model.comp.height)
                 self.place()
             },
             Watcher { [weak self] in
@@ -68,6 +70,11 @@ final class ViewerView: NSView, KeyTaker {
                 // While playing there are no handles, so nothing has to follow the playhead.
                 if !m.player.playing { _ = (m.player.calm, m.player.peeking) }
                 self.changed()
+            },
+            Watcher { [weak self] in
+                guard let m = self?.model else { return }
+                let on = m.viewer.checker
+                if m.player.screen.checker != on { m.player.screen.checker = on; m.player.refresh() }
             },
             // Others ask for typing and cropping too: the inspector, the menus.
             Watcher { [weak self] in
@@ -84,6 +91,13 @@ final class ViewerView: NSView, KeyTaker {
 
     /// Brings the tools in line with what the rest of the app says.
     private func follow() {
+        let v = model.viewer
+        if v.tool != .select {
+            // A tool works on a picture that stands still, and takes the place of the timeline's hand and magnifier.
+            if model.player.playing { model.player.pause() }
+            if model.timeline.tool == .hand || model.timeline.tool == .zoom { model.timeline.tool = .select }
+            if v.tool == .crop, !crop.isUseful(scene) { v.tool = .select; model.say("Select a video or a picture to crop it.") }
+        }
         typing.follow()
         crop.follow()
         if model.viewer.tool != .pen, pen.isDrawing { pen.finish() }
@@ -96,10 +110,10 @@ final class ViewerView: NSView, KeyTaker {
     override func layout() { super.layout(); place() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); place() }
 
-    /// The largest size at which the whole frame shows, with a little air around it.
+    /// The largest size at which the whole frame shows, with a little air around it (not when there is only the picture).
     var fit: Double {
-        let c = model.comp
-        return max(0.001, min((Double(bounds.width) - 36) / Double(max(1, c.width)), (Double(bounds.height) - 32) / Double(max(1, c.height))))
+        let c = model.comp, air = model.viewer.fullScreen ? (0.0, 0.0) : (36, 32)
+        return max(0.001, min((Double(bounds.width) - air.0) / Double(max(1, c.width)), (Double(bounds.height) - air.1) / Double(max(1, c.height))))
     }
 
     private func place() {
@@ -115,6 +129,9 @@ final class ViewerView: NSView, KeyTaker {
         CATransaction.commit()
         screen.place(CGRect(x: x * k, y: y * k, width: w * k, height: h * k), in: CGSize(width: Double(bounds.width) * k, height: Double(bounds.height) * k), pixelated: z * k >= 3)
         model.player.density = z * k
+        let p = Int(percent.rounded()), fits = model.viewer.zoom == nil
+        if look.percent != p { look.percent = p }
+        if look.fits != fits { look.fits = fits }
         changed()
     }
 

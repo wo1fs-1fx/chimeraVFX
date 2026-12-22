@@ -13,6 +13,8 @@ final class CropHandles: StageHandles {
 
     private func target(_ s: StageScene) -> Rig? { s.lead.flatMap { r in !s.isLocked(r.clip) && r.clip.spec("cropLeft") != nil ? r : nil } }
 
+    func isUseful(_ s: StageScene) -> Bool { target(s) != nil }
+
     /// While cropping, the viewer draws the clip whole.
     private var bare: ID?
     func follow() {
