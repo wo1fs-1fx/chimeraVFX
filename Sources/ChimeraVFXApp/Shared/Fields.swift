@@ -7,7 +7,7 @@ import VFXCore
 /// Arithmetic in number fields: "1920/2", "(3+4)*2", "+10" and "*2" (from the present value), "50%" (of the present value).
 enum Calc {
     static func value(_ text: String, now: Double) -> Double? {
-        var s = text.lowercased().replacingOccurrences(of: ",", with: ".").filter { !$0.isWhitespace && $0 != "×" && $0 != "°" }
+        var s = bare(text).filter { $0 != "×" && $0 != "°" }
         for unit in ["px", "db", "hz", "fps", "s"] where s.hasSuffix(unit) { s.removeLast(unit.count) }
         guard !s.isEmpty else { return nil }
         if s.hasSuffix("%"), let v = Double(s.dropLast()) { return now * v / 100 }
@@ -16,6 +16,17 @@ enum Calc {
         var p = Parser(Array(s))
         guard let v = p.sum(), p.i == p.s.count, v.isFinite else { return nil }
         return v
+    }
+
+    private static func bare(_ text: String) -> String { text.lowercased().replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "\u{2212}", with: "-").filter { !$0.isWhitespace } }
+
+    /// What is typed into a field of percents: "50%" is fifty there, not half of what is there. A volume can be given in decibels: "-6 dB" is
+    /// about 50, and "+3 dB" makes it louder by as much.
+    static func percents(_ text: String) -> String {
+        let s = bare(text).replacingOccurrences(of: "%", with: "")
+        guard s.hasSuffix("db"), let d = Double(s.dropLast(2).replacingOccurrences(of: "=", with: "")) else { return s }
+        let v = pow(10, d / 20)
+        return s.hasPrefix("+") || s.hasPrefix("-=") ? "*\(v)" : "\(v * 100)"
     }
 
     /// True for what changes a number instead of setting it: "+10", "*2", "-=5", "50%".
@@ -337,10 +348,9 @@ struct NumberField: View {
     private func read(_ b: (value: Double, text: String, change: (Double, Bool) -> Void)) -> Double? {
         let now = b.value
         if text == b.text { return nil }
-        if let words { return words.read(text, now).map(fit) }
-        // In a field of percents "50%" is fifty, elsewhere it is half of what is there.
-        return Calc.value(unit == "%" ? text.replacingOccurrences(of: "%", with: "") : text, now: now).map(fit)
+        return (words.map { $0.read(text, now) } ?? Calc.value(typed, now: now)).map(fit)
     }
+    private var typed: String { unit == "%" ? Calc.percents(text) : text }
 
     private func nudge(_ by: Double) {
         guard let b = began else { return }
@@ -354,7 +364,7 @@ struct NumberField: View {
         guard typing else { return }
         typing = false
         if how != .escape, let b = began, let v = read(b), v != b.value || mixed {
-            let typed = unit == "%" ? text.replacingOccurrences(of: "%", with: "") : text
+            let typed = typed
             if words == nil, Calc.isChange(typed) { Held.by({ Calc.value(typed, now: $0) ?? $0 }) { b.change(v, true) } } else { b.change(v, true) }
         }
         began = nil

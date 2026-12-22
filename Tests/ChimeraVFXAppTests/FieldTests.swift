@@ -94,6 +94,17 @@ struct FieldTests {
         #expect(m.changes == [5])
     }
 
+    /// A volume can be typed in decibels. "-6 dB" once was −6 %, which is silence.
+    @Test func decibelsInAFieldOfPercents() async {
+        for (text, now, v) in [("-6 dB", 100.0, 50.12), ("\u{2212}6dB", 80, 50.12), ("0 dB", 40, 100), ("+6 dB", 50, 99.76), ("-=6 dB", 50, 25.06), ("50%", 80, 50), ("+10", 50, 60)] {
+            let d = Desk<Double> { NumberField(now, range: 0...400, unit: "%", place: "a", change: $0) }
+            _ = await d.begin()
+            d.type(text)
+            await d.leave()
+            #expect(d.changes.count == 1 && abs((d.changes.first ?? 0) - v) < 0.01, "\(text): \(d.changes)")
+        }
+    }
+
     /// The arrow keys change it at once. Leaving isn't another change.
     @Test func arrowKeysInANumber() async {
         let v = 100.0 / 3, d = number(v)
