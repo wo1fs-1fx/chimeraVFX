@@ -399,8 +399,8 @@ extension AppModel {
     func detachAudio() {
         let some = clips.filter { $0.kind == .video && project?.item($0.media)?.hasAudio ?? false }, id = compID
         guard !some.isEmpty else { say("Select a video that has sound."); return }
-        let list = unlocked(some)
-        guard !list.isEmpty else { return }
+        let list = unlocked(some.filter { !Timeline.isDetached($0, in: comp) })
+        guard !list.isEmpty else { if some.allSatisfy({ Timeline.isDetached($0, in: comp) }) { say("Its sound is on a lane of its own already.") }; return }
         select(Set(edit("Detach Audio") { p in Timeline.detachAudio(list, comp: id, in: &p) } ?? []))
     }
 
