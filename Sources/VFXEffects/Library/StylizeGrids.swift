@@ -83,7 +83,7 @@ extension StylizeEffects {
         tags: ["screen", "stage", "concert", "display", "lamps", "billboard", "dots", "jumbotron"],
         params: [
             .px("pitch", "Lamp Spacing", 14, 4...120, "How far apart the lamps are; bigger is closer", slider: 5...50),
-            .percent("lamp", "Lamp Size", 72, 20...100, "How much of its place each lamp fills"),
+            .percent("lamp", "Lamp Size", 72, 35...100, "How much of its place each lamp fills; small ones shine brighter"),
             .percent("glow", "Glow", 50, 0...150, "Light that spills over the gaps"),
             .percent("brightness", "Brightness", 125, 20...300, "How hard the lamps shine"),
             .choice("kind", "Lamps", "one", [("one", "One Color Each"), ("three", "Red, Green, Blue")], "Every lamp mixes its color itself, or is made of three"),
@@ -108,7 +108,7 @@ extension StylizeEffects {
         float4 lamps(FX fx, P p) {
           float pitch = max(p.pitch, 3.0); float2 q = (fx.pos - fx.size * 0.5) / pitch, cell = floor(q), f = q - cell - 0.5;
           float4 t = cellColor(fx, 0, (cell + 0.5) * pitch + fx.size * 0.5);
-          float3 light = toLinear(plain(t)) * p.brightness * panelTint(cell, float(p.panel), p.seams); float r = 0.5 * p.lamp;
+          float3 light = toLinear(plain(t)) * p.brightness * pow(0.72 / p.lamp, 1.2) * panelTint(cell, float(p.panel), p.seams); float r = 0.5 * p.lamp;
           float3 on;
           if (p.kind == 0) {
             float d = length(f) / r;

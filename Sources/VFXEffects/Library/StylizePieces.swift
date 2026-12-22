@@ -63,8 +63,10 @@ extension StylizeEffects {
           float bevel = smoothstep(9.0 * fx.px, 0.0, side - p.gap * 0.5) * p.edges_ * step(0.001, p.shift + p.gap); float2 bend = s.out * bevel * 12.0 * fx.px / fx.size;
           float4 c = fx.src(uv + bend, 2); c.r = fx.src(uv + bend * 1.6, 2).r; c.b = fx.src(uv + bend * 0.4, 2).b;
           float3 rgb = plain(c);
-          float lit = p.tilt * (0.60 * dot(tilt, light) + 0.35 * dot(fx.pos - middle, tilt) / (s.wide * unit + 1.0)) * smoothstep(0.0, 12.0 * fx.px, p.shift + p.gap);
-          rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.38 * min(lit, 1.0)) : rgb * (1.0 + 0.75 * max(lit, -1.0));
+          // The light slides over each piece from one side to the other.
+          float slide = dot(fx.pos - middle, tilt) / (length(tilt) * s.wide * unit + 1.0), lit = p.tilt * (0.60 * dot(tilt, light) + 0.35 * slide) * smoothstep(0.0, 12.0 * fx.px, p.shift + p.gap);
+          if (lit > 0.0) lit *= 1.5 * smoothstep(-0.6, 0.7, slide);
+          rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.30 * min(lit, 1.0)) : rgb * (1.0 + 0.75 * max(lit, -1.0));
           rgb = facing > 0.0 ? mix(rgb, float3(1.0), bevel * facing * 0.45) : rgb * (1.0 + bevel * facing * 0.45);
           rgb += p.edges_ * smoothstep(2.2 * fx.px, 0.3 * fx.px, side - p.gap * 0.5) * (0.25 + 0.75 * hash12(s.id + floor(s.out * 5.0))) * (0.35 + 0.65 * abs(facing));
           float4 glass = premul(clamp(rgb, 0.0, 1.0), c.a);
