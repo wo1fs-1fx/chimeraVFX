@@ -92,7 +92,7 @@ final class CardPainter: @unchecked Sendable {
     /// Settings that show what an effect does, by its id.
     private var told: [String: [String: Value]] = [:]
     /// The little project behind the title or motion that is playing.
-    private var staged: (key: String, project: Project)?
+    private var staged: (key: String, project: Project, view: CGRect)?
 
     init() {
         engine = RenderEngine(media: easel)
@@ -123,7 +123,8 @@ final class CardPainter: @unchecked Sendable {
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
             guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
-            return try draw(project(t), at: t.duration * 0.5)
+            let s = try stage(t)
+            return try draw(s.project, at: t.duration * 0.5, view: s.view)
         case .motion(let id):
             guard let m = PresetRegistry.shared.motions.first(where: { $0.id == id }) else { throw CommandError("There is no motion “\(id)”.") }
             return try trace(m, on: b)
@@ -163,7 +164,8 @@ final class CardPainter: @unchecked Sendable {
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment + t)
         case .title(let id):
             guard let t2 = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
-            return try draw(project(t2), at: t.truncatingRemainder(dividingBy: t2.duration + 0.4))
+            let s = try stage(t2)
+            return try draw(s.project, at: t.truncatingRemainder(dividingBy: t2.duration + 0.4), view: s.view)
         case .motion(let id):
             guard let m = PresetRegistry.shared.motions.first(where: { $0.id == id }) else { throw CommandError("There is no motion “\(id)”.") }
             let p = try project(m, on: b), long = p.mainComp.clip("sample")?.duration ?? 1
@@ -249,9 +251,17 @@ final class CardPainter: @unchecked Sendable {
         return MediaItem(id: "sample", name: "Sample", kind: .image, path: "", width: 1920, height: 1080)
     }
 
-    private func draw(_ p: Project, at t: Double, transparent: Bool = false) throws -> CGImage {
-        try engine.image(p, at: t, scale: Double(CardPainter.width) / Double(p.mainComp.width), transparent: transparent).image
+    /// A frame of a little project, or only the part of it inside `view` (0…1 from the upper left corner).
+    private func draw(_ p: Project, at t: Double, transparent: Bool = false, view: CGRect = CardPainter.whole) throws -> CGImage {
+        let zoom = 1 / Double(view.width), w = Double(CardPainter.width) * zoom, h = Double(CardPainter.height) * zoom
+        let i = try engine.image(p, at: t, scale: w / Double(p.mainComp.width), transparent: transparent).image
+        guard zoom > 1 else { return i }
+        let g = try CardPainter.canvas()
+        g.interpolationQuality = .high
+        g.draw(i, in: CGRect(x: -view.minX * w, y: -(1 - view.maxY) * h, width: w, height: h))
+        return try CardPainter.finished(g)
     }
+    private static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     private func stack(_ id: String, on b: Backdrop, at t: Double) throws -> CGImage {
         guard let s = PresetRegistry.shared.stacks.first(where: { $0.id == id }) else { throw CommandError("There is no stack “\(id)”.") }
@@ -267,14 +277,27 @@ final class CardPainter: @unchecked Sendable {
     /// Titles and motions stand on something dark and quiet.
     private static let ground = RGBA(hex: 0x3A3549)
 
-    private func project(_ t: TitlePreset) -> Project {
-        if let s = staged, s.key == "title:" + t.id { return s.project }
+    private func stage(_ t: TitlePreset) throws -> (project: Project, view: CGRect) {
+        if let s = staged, s.key == "title:" + t.id { return (s.project, s.view) }
         var p = Project(id: "title", name: "Title"), c = p.mainComp
         c.background = CardPainter.ground
         c.clips = t.build(t.fields.map(\.example), .init(comp: c, start: 0, duration: t.duration))
         p.mainComp = c
-        staged = ("title:" + t.id, p)
-        return p
+        let v = try view(p, at: t.duration * 0.5)
+        staged = ("title:" + t.id, p, v)
+        return (p, v)
+    }
+
+    /// The part of the frame a title is in, with some air around it: a name in the corner of the whole frame would be too small to read.
+    private func view(_ p: Project, at t: Double) throws -> CGRect {
+        let w = 128, h = 72, i = try engine.image(p, at: t, scale: Double(w) / Double(p.mainComp.width), transparent: true).image, seen = CardPainter.sample(i, w, h)
+        var box = CGRect.null
+        for n in 0..<(seen.count / 4) where seen[n * 4 + 3] > 24 { box = box.union(CGRect(x: n % w, y: n / w, width: 1, height: 1)) }
+        guard !box.isNull else { return CardPainter.whole }
+        let wide = Double(box.width) / Double(w), tall = Double(box.height) / Double(h), size = max(wide, tall, 0.28) * 1.3
+        guard size < 0.9 else { return CardPainter.whole }
+        let x = Double(box.midX) / Double(w) - size / 2, y = Double(box.midY) / Double(h) - size / 2
+        return CGRect(x: x.clamped(0, 1 - size), y: y.clamped(0, 1 - size), width: size, height: size)
     }
 
     private func project(_ m: MotionPreset, on b: Backdrop) throws -> Project {
@@ -308,7 +331,7 @@ final class CardPainter: @unchecked Sendable {
         let e = Evaluator(project: p, comp: c), size = Stage.size(k, e, at: 0) ?? c.size
         m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.group == .camera ? k.duration : m.duration, at: m.group == .emphasis ? 0.3 : 0))
         p.mainComp = c
-        staged = (key, p)
+        staged = (key, p, CardPainter.whole)
         return p
     }
 
@@ -361,7 +384,7 @@ final class CardPainter: @unchecked Sendable {
     /// The moment in the middle of a change: as far from how it starts as from how it ends.
     private func middle(_ p: Project, from a: Double, to b: Double) -> Double {
         let times = (0...12).map { a + (b - a) * Double($0) / 12 }
-        let looks = times.map { t in (try? engine.image(p, at: t, scale: 48 / Double(p.mainComp.width)).image).map(CardPainter.sample) ?? [] }
+        let looks = times.map { t in (try? engine.image(p, at: t, scale: 48 / Double(p.mainComp.width)).image).map { CardPainter.sample($0) } ?? [] }
         guard let first = looks.first, let last = looks.last else { return (a + b) / 2 }
         let apart = looks.map { min(CardPainter.difference($0, first), CardPainter.difference($0, last)) }
         return apart.indices.max { apart[$0] < apart[$1] }.map { times[$0] } ?? (a + b) / 2
@@ -429,8 +452,7 @@ final class CardPainter: @unchecked Sendable {
     }
 
     /// A few pixels of a picture, for comparing.
-    static func sample(_ i: CGImage) -> [UInt8] {
-        let w = 32, h = 18
+    static func sample(_ i: CGImage, _ w: Int = 32, _ h: Int = 18) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: w * h * 4)
         guard let c = CGContext(data: &out, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
         c.interpolationQuality = .medium
