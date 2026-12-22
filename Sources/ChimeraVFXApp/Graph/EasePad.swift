@@ -41,6 +41,7 @@ final class EasePadView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
+    override func accessibilityValue() -> Any? { shape.map { $0.named?.name ?? $0.text } }
 
     func show(_ s: EaseShape?, _ o: [EaseShape]) {
         guard s != shape || o != others else { return }
