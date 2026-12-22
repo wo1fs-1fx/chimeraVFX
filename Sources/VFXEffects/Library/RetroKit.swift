@@ -1,3 +1,4 @@
+import Foundation
 import VFXCore
 
 /// What the tape, television and film effects share.
@@ -25,21 +26,62 @@ enum RetroKit {
     }
     """
 
+    /// The way through a home video recorder, for effects whose first step picks the picture for every scan line. Goes with `RetroKit.video`.
+    static let tape = """
+    // Color has a tenth of the detail of the brightness. The recorder smears it to the right, and a comb filter mixes neighboring lines.
+    // Gives Y, I, Q and alpha.
+    static float4 tapeColor(FX fx, float bleed) {
+      float s = mix(2.0, 34.0, bleed) * fx.px, l = LINE * fx.px, n = 0.0; float4 c = 0.0;
+      for (int i = 0; i < 26; i++) {
+        float d = mix(-1.5, 2.9, (float(i) + 0.5) / 26.0), w = exp(-0.5 * d * d / (d < 0.0 ? 0.36 : 1.3));
+        float4 t = fx.pass(0, (fx.pos - float2(d * s, i % 2 == 0 ? l : -l)) / fx.size);
+        c += float4(rgb2yiq(t.rgb), t.a) * w; n += w;
+      }
+      return c / n;
+    }
+    // Brightness: a soft low-pass, sharpened again by the recorder, which leaves a rim before and a ringing after every edge. Gives Y and alpha.
+    static float4 tapeLight(FX fx, float softness) {
+      float s = mix(0.7, 6.5, softness) * fx.px, peak = mix(0.5, 0.35, softness), n = 0.0, v = 0.0, a = 0.0, an = 0.0;
+      for (int i = 0; i < 22; i++) {
+        float d = -2.6 + float(i) * 0.5, g = exp(-0.5 * d * d), w = g * (1.0 + peak) - peak * exp(-0.095 * d * d) * 0.435;
+        if (d > 0.0) w += 0.30 * exp(-d / 2.4) * cos(1.7 * d + 0.24);
+        float4 t = fx.pass(0, float2((fx.pos.x - d * s) / fx.size.x, fx.uv.y));
+        v += dot(t.rgb, float3(0.299, 0.587, 0.114)) * w; n += w; a += t.a * g; an += g;
+      }
+      return float4(v / n, a / an, 0.0, 1.0);
+    }
+    // Tape noise: x for the brightness, long and thin; yz for the color, slower and in smears. Around 0.
+    static float3 tapeNoise(float x, float line, float n) {
+      float grit = (along(x / 3.4, line, n) - 0.5) * 0.55 + (along(x / 9.0, line, n + 31.0) - 0.5) * 0.5 + (along(x / 70.0, line, n + 57.0) - 0.5) * 0.25;
+      float2 r = hash21(n) * 90.0, smear = float2(vnoise(float2(x / 110.0, line / 3.2) + r), vnoise(float2(x / 110.0, line / 3.2) - r)) - 0.5;
+      smear += 0.6 * float2(along(x / 45.0, floor(line * 0.5), n + 12.0) - 0.5, along(x / 45.0, floor(line * 0.5), n + 14.0) - 0.5);
+      return float3(grit, smear);
+    }
+    // From the lines of the step before (Y, I, Q, alpha) to a picture, with a faint ghost. Tape never gets quite black or quite white;
+    // its shadows lean to violet and its lights to cream.
+    static float4 tapeScreen(FX fx, float saturation) {
+      float2 l = float2(0.0, 0.5 * LINE * fx.px / fx.size.y);
+      float4 c = (fx.prev(fx.uv - l) + fx.prev() * 1.4 + fx.prev(fx.uv + l)) / 3.4;
+      c.x += (fx.prev(fx.uv - float2(30.0, 0.0) * fx.unit()).x - c.x) * 0.05;
+      float a = saturate(c.w); float3 v = max(yiq2rgb(float3(c.x, c.yz * saturation)), 0.0);
+      return float4(a * float3(0.034, 0.028, 0.050) + v * float3(0.955, 0.945, 0.915), a);
+    }
+    """
+
     /// On-screen text made of blocks, like the character chip of a recorder draws it. Goes with `RetroKit.letters`.
     static let letters = """
-    static float letterBlock(FX fx, int i, float2 cell, float2 o, float d) {
+    static float4 letterBlock(FX fx, int i, float2 cell, float2 o, float d) {
       float2 c = (cell + 0.5) * d + o, e = float2(0.25, -0.25) * d;
-      float a = fx.aux(i, (c + e.xx) / fx.size).a + fx.aux(i, (c + e.xy) / fx.size).a + fx.aux(i, (c + e.yx) / fx.size).a + fx.aux(i, (c + e.yy) / fx.size).a;
-      return smoothstep(0.42, 0.52, a * 0.25);
+      return 0.25 * (fx.aux(i, (c + e.xx) / fx.size) + fx.aux(i, (c + e.xy) / fx.size) + fx.aux(i, (c + e.yx) / fx.size) + fx.aux(i, (c + e.yy) / fx.size));
     }
-    // x: the letters, y: the letters with a dark outline. `m` is how far the text sits from the picture's edges (0..1), so that the blocks
-    // line up with it in every corner. Where blocks would be finer than pixels the text stays smooth.
-    static float2 letters(FX fx, int i, float2 m, float block) {
+    // Draws text `i` with a dark outline over `under`. `m` is how far it sits from the picture's edges (0..1), so that the blocks line up
+    // with it in every corner. Where blocks would be finer than pixels the text stays smooth.
+    static float4 letters(FX fx, int i, float2 m, float block, float4 under) {
       float d = block * fx.px; float2 e = d / fx.size, o = select(m, 1.0 - m, fx.uv > 0.5) * fx.size, cell = floor((fx.pos - o) / d);
       bool fine = d < 1.8; float2 at = fine ? fx.uv : ((cell + 0.5) * d + o) / fx.size;
-      float ink = fine ? fx.aux(i, fx.uv).a : letterBlock(fx, i, cell, o, d), rim = ink;
+      float4 t = fine ? fx.aux(i, fx.uv) : letterBlock(fx, i, cell, o, d); float ink = fine ? t.a : smoothstep(0.42, 0.52, t.a), rim = ink;
       for (int k = 0; k < 8; k++) { float2 q = turn(float2(1.0, 0.0), float(k) * PI / 4.0); rim = max(rim, smoothstep(0.4, 0.6, fx.aux(i, at + e * sign(round(q * 2.0))).a)); }
-      return float2(ink, rim);
+      return over(premul(plain(t), ink), over(float4(0.0, 0.0, 0.0, rim * 0.7), under));
     }
     """
 
@@ -106,7 +148,7 @@ enum RetroKit {
     }
 
     /// A line of on-screen text. A letter is 12 blocks wide and 20 high; a block is `block` reference pixels.
-    static func letters(_ text: String, _ x: Double, _ y: Double, anchor: Vec2 = Vec2(0, 0), block: Double = 4, color: RGBA = .white) -> EffectAsset.Line {
+    static func letters(_ text: String, _ x: Double, _ y: Double, anchor: Vec2 = Vec2(0, 0), block: Double = 4, color: RGBA = RGBA("#EDF2FF")!) -> EffectAsset.Line {
         .init(text, at: Vec2(x, y), anchor: anchor, size: 20 * block, color: color, font: "Menlo", weight: 700, tracking: -0.04 * block)
     }
 
@@ -114,6 +156,16 @@ enum RetroKit {
     static func counter(_ seconds: Double) -> String {
         let s = max(0, Int(seconds))
         return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+    }
+
+    /// A time of day as someone typed it ("PM 4:28", "23:59:50"), some seconds later. Text without a time stays as it is.
+    static func later(_ text: String, _ seconds: Double) -> String {
+        guard let r = text.range(of: #"\d+(:\d\d)+"#, options: .regularExpression) else { return text }
+        let parts = text[r].split(separator: ":"), long = parts.count > 2
+        let h = Int(parts[0]) ?? 0, m = Int(parts[1]) ?? 0, s = long ? Int(parts[2]) ?? 0 : 0
+        let all = h * 3600 + m * 60 + s + max(0, Int(seconds))
+        let hour = String(all / 3600 % 24), padded = parts[0].count > 1 && hour.count < 2 ? "0" + hour : hour
+        return text.replacingCharacters(in: r, with: padded + String(format: ":%02d", all / 60 % 60) + (long ? String(format: ":%02d", all % 60) : ""))
     }
 
     /// True for the first part of every second, for signs that blink.
