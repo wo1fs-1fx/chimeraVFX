@@ -4,7 +4,7 @@ extension PrintEffects {
     static let grunge = EffectDef(
         "grunge", "Grunge", .print,
         about: "Real-looking wear in layers: dirt and stains, scratches, cracks, chipped paint, worn edges and faded color, for anything that should look old, rough or found.",
-        tags: ["dirty", "worn", "old", "scratched", "distressed", "decay", "rust", "texture", "vintage", "punk", "aged", "rough", "concrete"],
+        tags: ["dirty", "worn", "old", "scratched", "distressed", "decay", "rust", "texture", "vintage", "punk", "aged", "rough", "concrete", "distressed texture", "weathered", "90s", "dirt", "rusty", "worn out", "scratches"],
         params: [
             .percent("amount", "Strength", 100, 0...100, "All of the wear at once"),
             .percent("dirt", "Dirt and stains", 50, 0...100, "Grime, tide marks and streaks where dirty water ran down").in("Wear"),

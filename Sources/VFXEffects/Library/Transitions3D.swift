@@ -164,7 +164,7 @@ enum Transitions3D {
         params: [
             .angle("angle", "Direction", 200, "Which way the page is pulled: 180 to the left, 215 from the lower right corner"),
             .px("radius", "Roll Size", 150, 10...800, "Small for a tight fold, large for thick soft paper", slider: 20...400),
-            .color("paper", "Back Side", "#F4F1EC"),
+            .color("paper", "Back Side", "#F4F1EC", "The back of the page as it turns over"),
             .percent("through", "See-through", 16, 0...100, "How much of the picture shows on the back"),
             .percent("shadow", "Shadow", 65, 0...100, "How dark it is under the page"),
             TransitionKit.motionBlur(60),

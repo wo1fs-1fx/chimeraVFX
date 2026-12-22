@@ -107,9 +107,9 @@ extension TimeEffects {
         static float differs(FX fx, int i, float2 at) { float4 b = fx.pass(3, at); return strange(most(float4(moment(fx, i, at).rgb - b.rgb, 0.0)), b.a); }
         // How much around here is unlike anything the still picture shows nearby. A camera that sways a little only moves colors to the side, so it does no harm.
         static float nearby(FX fx, int i) {
-          float s = 0.0, wide = 2.0 + 4.0 * float(max(i, 1));
+          float s = 0.0, wide = 2.0 + 4.0 * float(max(i, 1)), all_ = max(9.0, 4.0 / fx.px); // in a small picture a cell of this step covers more
           for (int k = 0; k < 8; k++) {
-            float2 at = fx.uv + turn(float2(k & 1 ? 9.0 : 3.0, 0.0), float(k) * 0.7854) * fx.unit(); float3 c = moment(fx, i, at).rgb; float4 b = fx.pass(3, at); float d = most(float4(c - b.rgb, 0.0));
+            float2 at = fx.uv + turn(float2(k & 1 ? all_ : 0.33 * all_, 0.0), float(k) * 0.7854) * fx.unit(); float3 c = moment(fx, i, at).rgb; float4 b = fx.pass(3, at); float d = most(float4(c - b.rgb, 0.0));
             for (int j = 0; j < 8 && d > 0.05; j++) d = min(d, most(float4(c - fx.pass(3, at + turn(float2(j & 1 ? wide : 0.5 * wide, 0.0), float(j) * 0.7854 + 0.3) * fx.unit()).rgb, 0.0)));
             s += 0.125 * strange(d, b.a) * known(fx, at);
           }

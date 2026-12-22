@@ -18,7 +18,14 @@ extension AppModel {
             return
         }
         // Sound goes to the first lane below that is open.
-        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1
+        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1, e = comp.frame / 2
+        // What is locked isn't cut, and nothing is put over it.
+        let hit = how == .append ? [] : comp.clips.filter { k in
+            guard k.locked, k.lane == 0 || k.lane == below, k.end > now + e else { return false }
+            let long = list.reduce(0) { $0 + (($1.kind == .audio) == (k.lane == below) ? $1.duration : 0) }
+            return long > 0 && k.start < (how == .overwrite ? now + long : now) - e
+        }
+        if !hit.isEmpty { _ = unlocked(hit); return }
         var made: Set<ID> = []
         edit(name) { p in
             // Where the next one goes, on each of the two lanes.
@@ -30,6 +37,9 @@ extension AppModel {
                 n.start = next[n.lane] ?? now
                 // Right at the playhead, also in the middle of a clip: that one is cut in two.
                 if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) { Timeline.blade(Timeline.linked([under.id], in: c), at: n.start, comp: compID, in: &p) }
+                // One that goes on after what is written over it is cut there first: then its other half has all it needs.
+                if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
+                   let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
                 let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
                 next[n.lane] = put.end
                 made.insert(put.id)

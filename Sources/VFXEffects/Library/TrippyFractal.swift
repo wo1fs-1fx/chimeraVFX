@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let fractalDive = EffectDef(
         "fractalDive", "Fractal Dive", .trippy,
         about: "An endless flight into a fractal that is made of the picture: it hangs on every spiral arm, again and again, smaller and smaller, and the shape never stops changing.",
-        tags: ["zoom", "endless", "infinite", "spiral", "julia", "mandelbrot", "psychedelic", "hypnotic", "dmt", "acid", "trip", "fall"],
+        tags: ["zoom", "endless", "infinite", "spiral", "julia", "mandelbrot", "psychedelic", "hypnotic", "dmt", "acid", "trip", "fall", "festival", "visuals", "vj"],
         params: [
             .integer("arms", "Arms", 5, 2...11, "How many arms wind around the middle"),
             .percent("wind", "Winding", 45, -200...200, "0 is a straight star, more winds the arms into spirals, below 0 the other way round", slider: -100...100),

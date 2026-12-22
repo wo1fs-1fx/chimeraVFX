@@ -307,7 +307,7 @@ enum Effects {
             for k in to {
                 let fit = list.filter { e in EffectRegistry.shared[e.type]?.kind == .audio ? k.kind.hasAudio : k.kind.isVisual }
                 if fit.isEmpty, !props { call.warn("\(k.label) can't have these effects and stayed as it was."); continue }
-                var new = fit.map { e -> Effect in var n = e; n.id = p.newID("e"); n.mask = nil; return n }
+                var new = fit.map { $0.copy(p.newID("e")) }
                 // An animated effect fits its movement to the clip it lands on.
                 if from.duration > k.duration + 0.05, new.contains(where: { $0.params.values.contains { ($0.keys.last?.t ?? 0) > k.duration } }) {
                     for i in new.indices { for (n, q) in new[i].params where !q.keys.isEmpty { var q = q; q.stretchKeys(by: k.duration / from.duration); new[i].params[n] = q } }

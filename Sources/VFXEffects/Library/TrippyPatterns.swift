@@ -41,7 +41,7 @@ extension TrippyEffects {
     static let opArt = EffectDef(
         "opArt", "Op Art", .trippy,
         about: "The picture turns into bold two-color bands that bulge and bend over its forms and never stop moving.",
-        tags: ["optical illusion", "stripes", "black and white", "lines", "checkerboard", "hypnotic", "sixties", "bands"],
+        tags: ["optical illusion", "stripes", "black and white", "lines", "checkerboard", "hypnotic", "sixties", "bands", "60s", "illusion"],
         params: [
             .choice("pattern", "Pattern", "lines", [("lines", "Lines"), ("rings", "Rings"), ("spiral", "Spiral"), ("checks", "Checks")], "What the picture is drawn with"),
             .px("size", "Band Width", 30, 4...400, "One dark and one light band together", slider: 10...140),
@@ -81,7 +81,7 @@ extension TrippyEffects {
     static let moire = EffectDef(
         "moire", "Moiré", .trippy,
         about: "The picture is woven from two sets of fine lines that slide over each other; where they interfere, large shimmering waves run along its shapes.",
-        tags: ["interference", "lines", "optical illusion", "shimmer", "silk", "op art", "grating", "weave"],
+        tags: ["interference", "lines", "optical illusion", "shimmer", "silk", "op art", "grating", "weave", "illusion"],
         params: [
             .percent("amount", "Amount", 90, 0...100, "How strong the lines are"),
             .choice("pattern", "Pattern", "rings", [("lines", "Lines"), ("rings", "Rings"), ("rays", "Rays")], "How the lines run"),
@@ -127,7 +127,7 @@ extension TrippyEffects {
     static let psychedelicPoster = EffectDef(
         "psychedelicPoster", "Psychedelic Poster", .trippy,
         about: "The picture becomes a concert poster of the late sixties: flat vibrating colors, soft rounded shapes and contour bands that flow around them.",
-        tags: ["sixties", "seventies", "poster", "posterize", "flat", "complementary", "groovy", "print", "hippie"],
+        tags: ["sixties", "seventies", "poster", "posterize", "flat", "complementary", "groovy", "print", "hippie", "60s", "70s", "festival"],
         params: [
             .choice("palette", "Colors", "ballroom", [("ballroom", "Ballroom"), ("acid", "Acid"), ("garden", "Red and Green"), ("ocean", "Electric Blue"), ("sunset", "Orange and Teal")], "The inks of the poster"),
             .integer("levels", "Levels", 5, 2...6, "How many flat colors the picture is made of"),

@@ -9,7 +9,7 @@ enum TransitionsGraphic {
     static let colorLayers = EffectDef(
         "colorLayers", "Color Layers", .transition, kind: .transition,
         about: "Bands of flat color sweep over the picture one after another, with the next picture behind the last, as in logo stings, sports graphics and channel trailers.",
-        tags: ["motion graphics", "flat", "shapes", "stinger", "sting", "sports", "channel", "logo", "corporate", "colorful", "swoosh", "drip", "circle", "shape", "mask", "liquid shapes"],
+        tags: ["motion graphics", "flat", "shapes", "stinger", "sting", "sports", "channel", "logo", "corporate", "colorful", "swoosh", "drips", "circle", "shape", "mask", "liquid shapes", "paint"],
         params: [
             .choice("shape", "Edge", "curve", [("straight", "Straight"), ("curve", "Curve"), ("waves", "Waves"), ("zigzag", "Zigzag"), ("drips", "Drips"), ("circle", "Growing Circle")], "What the front of each layer looks like"),
             .integer("count", "Layers", 3, 1...3, "Bands of color before the next picture"),
@@ -17,9 +17,9 @@ enum TransitionsGraphic {
             TransitionKit.direction(0),
             .percent("depth", "Edge Depth", 50, 0...150, "How deep curves, waves, points and drips are").when("shape", "curve", "waves", "zigzag", "drips"),
             TransitionKit.center("Where the circles grow from").when("shape", "circle"),
-            .color("color1", "Color 1", "#FF3D6E").in("Colors"),
-            .color("color2", "Color 2", "#FFC93C").when("count", over: 1).in("Colors"),
-            .color("color3", "Color 3", "#16C2D5").when("count", over: 2).in("Colors"),
+            .color("color1", "Color 1", "#FF3D6E", "The first band").in("Colors"),
+            .color("color2", "Color 2", "#FFC93C", "The second band").when("count", over: 1).in("Colors"),
+            .color("color3", "Color 3", "#16C2D5", "The third band").when("count", over: 2).in("Colors"),
         ],
         presets: [
             EffectPreset("Black Slash", ["shape": "straight", "count": 1, "angle": 20, "color1": "#101014", "spread": 40]),
@@ -65,10 +65,10 @@ enum TransitionsGraphic {
     static let stripSlide = EffectDef(
         "stripSlide", "Sliding Strips", .transition, kind: .transition,
         about: "The picture is cut into strips that shoot off in turn to the left and the right and pull the next picture in behind them, quick and graphic for sports, fashion and beats.",
-        tags: ["strips", "slices", "slide", "push", "alternating", "sliced", "bars", "motion graphics", "sports", "fast", "dynamic"],
+        tags: ["strips", "slices", "slide", "push", "alternating", "sliced", "bars", "motion graphics", "sports", "fast", "dynamic", "slot machine"],
         params: [
-            .integer("count", "Strips", 6, 2...60, slider: 2...20),
-            .choice("way", "Strips Lie", "level", [("level", "Level"), ("upright", "Upright")]),
+            .integer("count", "Strips", 6, 2...60, "How many strips the picture is cut into", slider: 2...20),
+            .choice("way", "Strips Lie", "level", [("level", "Level"), ("upright", "Upright")], "Level strips slide sideways, upright ones up and down"),
             .choice("move", "Move", "turns", [("turns", "In Turn, Both Ways"), ("first", "All Forward"), ("second", "All Backward"), ("random", "Random")], "Which way the strips go"),
             .percent("stagger", "One by One", 80, 0...300, "0 moves all strips together"),
             .choice("order", "Order", "sweep", [("sweep", "From End to End"), ("middle", "From the Middle"), ("random", "Random")], "Which strips go first").when("stagger", over: 0),
@@ -122,7 +122,7 @@ enum TransitionsGraphic {
             .percent("rush", "Speeds Up", 60, 0...100, "0 keeps an even rhythm"),
             .percent("jolt", "Jolt", 45, 0...200, "How far the picture jumps closer at every cut"),
             .percent("flash", "Flash", 30, 0...150, "Light at every cut"),
-            .color("color", "Flash Color", "#FFFFFF").when("flash", over: 0),
+            .color("color", "Flash Color", "#FFFFFF", "The flash at every jump").when("flash", over: 0),
             .toggle("negative", "Negative", false, "Every third picture has its colors turned around"),
         ],
         presets: [
@@ -149,11 +149,11 @@ enum TransitionsGraphic {
         about: "The blades of a lens turn shut over the picture and open again on the next one, like a photo being taken, for photo series, interviews and freeze frames.",
         tags: ["camera", "photo", "aperture", "iris", "blades", "lens", "snap", "click", "photography", "snapshot", "diaphragm"],
         params: [
-            .integer("blades", "Blades", 7, 4...16),
+            .integer("blades", "Blades", 7, 4...16, "Few leave an angular hole, many a round one"),
             .percent("hold", "Closed", 8, 0...60, "How long it stays shut"),
             .angle("turn", "Turn", 65, "How far the blades turn as they close", -180...180),
             .percent("shine", "Shine", 55, 0...150, "Light on the metal"),
-            .color("color", "Blades Color", "#24242B"),
+            .color("color", "Blades Color", "#24242B", "The metal of the blades"),
             TransitionKit.center("Where the opening closes to"),
         ],
         presets: [

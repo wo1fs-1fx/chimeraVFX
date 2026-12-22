@@ -4,7 +4,7 @@ extension PrintEffects {
     static let halftone = EffectDef(
         "halftone", "Halftone", .print,
         about: "Breaks the picture into printed dots that grow where it is darker, in four process inks, two inks or one, like a comic or a magazine under a loupe.",
-        tags: ["dots", "comic", "pop art", "cmyk", "magazine", "print", "screen", "duotone"],
+        tags: ["dots", "comic", "pop art", "cmyk", "magazine", "print", "screen", "duotone", "art print", "comic book", "dotted", "newspaper", "printed"],
         params: [
             .px("size", "Dot size", 12, 2...200, "From one dot to the next", slider: 4...48),
             .choice("inks", "Inks", "four", [("four", "Four colors"), ("two", "Two colors"), ("one", "One color")], "How many inks the picture is printed with"),

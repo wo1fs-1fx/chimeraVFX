@@ -215,9 +215,11 @@ extension AppModel {
     }
 
     /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. `from` is the project they were copied in.
-    /// With a `gesture`, what follows (moving the copies) is part of the same undo step.
-    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil) {
+    /// With a `gesture`, what follows (moving the copies) is part of the same undo step. `above`: over the originals, which stay where they
+    /// are. (The magnetic main lane would make room for a copy.)
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil, above: Bool = false) {
         guard let here = project?.id else { return }
+        let list = above && list.contains { $0.lane == 0 } ? list.map { var k = $0; if k.lane >= 0 { k.lane += 1 }; return k } : list
         // The ids of another project mean other things here.
         let other = from == here ? nil : from
         let media = other.map { o in media.map { adopted($0, from: o) } } ?? media
@@ -486,7 +488,7 @@ extension AppModel {
         let ids = Set(unlocked(clips).map(\.id))
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
-                let fresh = from.effects.map { var e = $0; e.id = p.newID("e"); e.mask = nil; return e }
+                let fresh = from.effects.map { $0.copy(p.newID("e")) }
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].effects += fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false } }

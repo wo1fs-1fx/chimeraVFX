@@ -56,6 +56,8 @@ final class AppModel {
     /// The clip the inspector shows: the one clicked last.
     private(set) var lead: ID?
     var keys: Set<KeyRef> = []
+    /// What `keyGroups` gave the last time.
+    @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
     var transition: TransitionRef?
     var marker: ID?
     /// The effect and the mask being worked on, within the lead clip.

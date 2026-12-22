@@ -4,12 +4,12 @@ extension Y2KEffects {
     static let cyberHud = EffectDef(
         "cyberHud", "Cyber Interface", .y2k,
         about: "Thin technical graphics float over the picture: a turning target with rings and ticks, brackets, rulers, bar codes and running numbers, as in cyber-styled titles and club flyers around 2000.",
-        tags: ["hud", "interface", "futuristic", "target", "scanner", "technical", "numbers", "grid", "sci-fi", "techno", "overlay", "y2k", "2000s"],
+        tags: ["hud", "interface", "futuristic", "target", "technical", "numbers", "grid", "sci-fi", "techno", "overlay", "y2k", "2000s", "heads-up display", "display", "club flyer", "flyer", "rave flyer", "robot vision", "cybercore", "targeting", "crosshair", "cyber"],
         params: [
             .percent("amount", "Strength", 90, 0...100, "How clearly the lines show"),
             .color("color", "Color", "#C9F6FF", "Color of the lines and numbers"),
             .color("accent", "Second Color", "#FF4FB0", "Color of the parts that move or blink"),
-            .spot("target", "Target", 50, 47, "Where the rings are; put them on a face or key frame them to follow something"),
+            .spot("target", "Target", 50, 47, "Where the rings are; put them on a face or key frame them to follow something").when("ring", over: 0),
             .px("ring", "Ring Size", 215, 0...900, "Radius of the main ring; 0 for none", slider: 0...500),
             .percent("detail", "Detail", 80, 0...100, "How much there is around the target: first the grid, then more and more small parts"),
             .percent("dim", "Darken Picture", 35, 0...100, "Darkens and tints the picture so that lines stand out"),

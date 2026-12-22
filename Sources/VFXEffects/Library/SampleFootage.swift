@@ -11,7 +11,7 @@ enum SampleFootage {
             .choice("show", "Show", "all", [("all", "Everything"), ("city", "Only the City"), ("person", "Only the Person"), ("matte", "The Person as a Matte")], "Without the background, the person can stand in front of anything"),
             .percent("sway", "Moves", 0, 0...100, "The person goes from side to side: something to follow for trails, echoes and motion blur").when("show", "all", "person", "matte"),
             .toggle("night", "Cool Night", false, "The same place in teal and blue").when("show", "all", "city", "person"),
-            .toggle("mirror", "Mirrored", false),
+            .toggle("mirror", "Mirrored", false, "Swaps left and right"),
         ],
         presets: [EffectPreset("Teal Night", ["night": true, "mirror": true]), EffectPreset("Only the City", ["show": "city"]), EffectPreset("Person Cut Out", ["show": "person"])],
         passes: [.run("scene")], animated: true,

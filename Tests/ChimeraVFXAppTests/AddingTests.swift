@@ -96,6 +96,16 @@ struct AddingTests {
         #expect(Timeline.lane(1, of: m.comp).map(\.start) == [20.5])
     }
 
+    /// Option-drag in the picture: both can be seen, and nothing on the timeline moves.
+    @Test func copiesAbove() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 5), .plain("t", 0, 3, .text, lane: 1), .plain("u", 1, 2, .text, lane: 2)] }
+        let was = m.comp.clips
+        m.insertCopies([was[0], was[2]], name: "Duplicate Clips", above: true)
+        #expect(Array(m.comp.clips.prefix(4)) == was)
+        let new = m.clips.sorted { $0.lane < $1.lane }
+        #expect(new.map(\.kind) == [.solid, .text] && new.allSatisfy { $0.start == 0 && $0.lane > 1 } && new[0].lane < new[1].lane)
+    }
+
     @Test func filesGoIntoTheProjectTheyWereDroppedOn() async throws {
         let m = try ModelBench.open("A"), a = m.project!.id
         m.place(files: [try ModelBench.picture()], at: .playhead)
