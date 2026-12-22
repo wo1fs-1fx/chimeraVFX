@@ -56,6 +56,6 @@ public enum Reference {
         return out
     }
 
-    /// docs/AGENTS.md: the guide, and every command.
+    /// AGENTS.md: the guide, and every command.
     public static func document() -> String { Guide.document }
 }

@@ -48,14 +48,24 @@ enum Motion {
     }
 
     /// Seconds from a clip's start. Times on the timeline are recognized when they can't be meant from the clip's start.
-    private static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double {
-        var t = try f.time(j, name, in: k)
-        if t < 0 { t += k.duration }
-        if t > k.duration + 0.02, t >= k.start - 1e-6, t <= k.end + 0.02 {
-            note("“\(name)” counts from the start of \(k.id), which is only \(Show.seconds(k.duration)) long. \(Show.time(t)) was read as a time on the timeline: \(Show.seconds(t - k.start)) into the clip.")
-            t -= k.start
+    private static func time(_ j: JSON, _ name: String, _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> Double { try times([(name, j)], k, f, note: note)[0] }
+
+    /// Times that belong together: when one of them can only be a time on the timeline, all of them are.
+    private static func times(_ list: [(name: String, value: JSON)], _ k: Clip, _ f: Finder, note: (String) -> Void) throws -> [Double] {
+        let read = try list.map { x -> (t: Double, plain: Bool) in
+            // (“beat 8” and “end of c3” are on the timeline anyway, “50%” and -1 never.)
+            let t = try f.time(x.value, x.name, in: k)
+            return (t, t >= 0 && x.value.text?.contains("%") != true && TimeText.read(x.value, rate: f.comp.rate, length: k.duration) != nil)
         }
-        return t
+        func far(_ t: Double) -> Bool { t > k.duration + 0.02 }
+        func there(_ t: Double) -> Bool { t >= k.start - 1e-6 && t <= k.end + 0.02 }
+        let plain = read.filter(\.plain).map(\.t), all = plain.allSatisfy(there), moved = read.map { $0.plain && there($0.t) && (far($0.t) || all && plain.contains(where: far)) }
+        if let i = moved.firstIndex(of: true) {
+            let t = zip(read, moved).filter(\.1).map(\.0.t), own = "counts from the start of \(k.id), which is only \(Show.seconds(k.duration)) long."
+            note(t.count == 1 ? "“\(list[i].name)” \(own) \(Show.time(t[0])) was read as a time on the timeline: \(Show.seconds(t[0] - k.start)) into the clip."
+                              : "Time in a clip \(own) \(Read.list(t.map(Show.time))) were read as times on the timeline: \(Read.list(t.map { Show.seconds($0 - k.start) })) into the clip.")
+        }
+        return zip(read, moved).map { r, m in m ? r.t - k.start : r.t < 0 ? r.t + k.duration : r.t }
     }
 
     private static func slot(_ name: String, _ k: Clip, _ f: Finder, value: JSON? = nil) throws -> Slot {
@@ -146,11 +156,11 @@ enum Motion {
                 given[given.count - 1].ease = nil
                 call.warn("“ease” belongs to the way on from a keyframe. The last one had one and the first had none, so each was used for the way to its keyframe.")
             }
-            list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
+            list = try zip(given, try times(given.map { ("time", $0.time) }, k, f, note: call.warn)).map { x, t in (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
             if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
         } else {
-            let a = try call["start"].map { try time($0, "start", k, f, note: call.warn) } ?? 0
-            let b = try f.length("duration").map { a + $0 } ?? call["end"].map { try time($0, "end", k, f, note: call.warn) } ?? k.duration
+            let long = try f.length("duration"), ends = ["start", "end"].compactMap { n in n == "end" && long != nil ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
+            let a = ends.first?.name == "start" ? t[0] : 0, b = long.map { a + $0 } ?? (ends.last?.name == "end" ? t[t.count - 1] : k.duration)
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             list = [(a, from, usual), (b, to, usual)]

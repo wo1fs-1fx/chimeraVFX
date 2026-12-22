@@ -200,6 +200,7 @@ enum Output {
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.text) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
+        Check.unused(p).map { call.warn($0.text) }
         let wait = try call.number("wait") ?? call.engine.patience, x = call.engine.exports
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
