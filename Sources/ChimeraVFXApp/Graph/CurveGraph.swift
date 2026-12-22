@@ -772,10 +772,12 @@ final class CurveGraph: NSView {
         let look: [NSAttributedString.Key: Any] = [.font: Theme.font(10.5, 520), .foregroundColor: Theme.text2, .paragraphStyle: cut]
         for i in r {
             // (Beside the line of a playhead that stands on it.)
-            let at = spots(l, i)[0].at, x = at.x + 5, end = i + 1 < k.count ? space.x(l.start + k[i + 1].t) : bounds.width
-            guard end - x > 20 else { continue }
-            let word = (l.track.spec?.describe(k[i].v) ?? k[i].v.text).replacingOccurrences(of: "\n", with: " ")
-            (word as NSString).draw(with: NSRect(x: x, y: at.y - 20, width: min(180, end - x - 8), height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: look)
+            let at = spots(l, i)[0].at, x = at.x + 5, room = min(180, (i + 1 < k.count ? space.x(l.start + k[i + 1].t) : bounds.width) - x - 4)
+            guard room > 10 else { continue }
+            let word = (l.track.spec?.describe(k[i].v) ?? k[i].v.text).replacingOccurrences(of: "\n", with: " ") as NSString
+            // (Of one that doesn't fit, a few letters have to.)
+            guard room > min(28, word.size(withAttributes: look).width) else { continue }
+            word.draw(with: NSRect(x: x, y: at.y - 20, width: room, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: look)
         }
     }
 
