@@ -165,7 +165,7 @@ extension KeyEffects {
             .percent("shadow", "Shadow", 55, 0...100, "How dark the shadow is"),
             .px("lift", "Lift", 10, 0...100, "How far it hovers over the clip below", slider: 0...40),
             .percent("shine", "Shine", 0, 0...100, "A band of light, as on a glossy sticker that bends"),
-            .percent("at", "Shine Position", 45, 0...100, "Keyframe it from 0 to 100 to let the light pass"),
+            .percent("at", "Shine Position", 45, 0...100, "Keyframe it from 0 to 100 to let the light pass").when("shine", over: 0),
             .percent("foil", "Rainbow Foil", 0, 0...100, "Turns the border into holographic foil"),
             .choice("shape", "Cut Out", "auto", [("auto", "Automatic"), ("subject", "Subject"), ("clip", "The Clip's Own Shape")],
                     "Automatic keeps the own shape of titles, logos and keyed people, and finds the subject in other clips"),
