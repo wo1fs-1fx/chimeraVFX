@@ -10,6 +10,18 @@ final class Loupe: StageHandles {
     init(_ view: ViewerView) { self.view = view }
     private static let side = 11
 
+    /// Escape gives up wherever the focus is: picking often starts in a small window of its own.
+    private var keys: Any?
+    func follow() {
+        if model.viewer.picking, keys == nil {
+            keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                let used = e.keyCode == 53 && MainActor.assumeIsolated { self?.model.viewer.picking ?? false }
+                if used { MainActor.assumeIsolated { self?.model.viewer.endPick(nil) } }
+                return used ? nil : e
+            }
+        } else if !model.viewer.picking, let k = keys { NSEvent.removeMonitor(k); keys = nil }
+    }
+
     /// The pixels around a point, as they show (BGRA), and the color in the middle.
     private func look(_ p: ViewPoint, _ s: StageScene) -> (pixels: [UInt8], color: RGBA)? {
         guard let t = model.player.screen.picture, t.storageMode == .shared, t.pixelFormat == .bgra8Unorm || t.pixelFormat == .bgra8Unorm_srgb, s.map.frame.contains(p.cg) else { return nil }
@@ -34,6 +46,8 @@ final class Loupe: StageHandles {
         ink.raise()
         ink.dot(p, 2 * r + 8, StageInk.none, edge: StageInk.color(NSColor(srgbRed: CGFloat(l.color.r), green: CGFloat(l.color.g), blue: CGFloat(l.color.b), alpha: 1)), border: 5)
         ink.dot(p, 2 * r + 10, StageInk.none, edge: StageInk.white, border: 1)
+        // The pixel that counts, framed so it shows on white as well.
+        ink.handle(p, cell + 3, cell + 3, fill: StageInk.none, edge: StageInk.color(.black, 0.7), border: 1)
         ink.handle(p, cell + 1, cell + 1, fill: StageInk.none, edge: StageInk.white, border: 1)
         ink.word(l.color.hex.uppercased(), .value, at: p + ViewPoint(0, r + 12), hang: (0.5, 0))
     }
