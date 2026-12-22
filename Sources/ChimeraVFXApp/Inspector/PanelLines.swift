@@ -177,7 +177,7 @@ extension Desk {
         guard !folded.contains(e.id) else { return }
         guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
         let owner = PropRef.Owner.effect(e.id)
-        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !lacks(e).isEmpty || explained.contains(e.id) { out.append(.effectNote(e.id)) }
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !lacks(e).isEmpty || explained.contains(e.id) || e.type == "reverb" && Timeline.slowedSpeed(k) != nil { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
             // A look has a strength of its own: its mix would be the same again.
