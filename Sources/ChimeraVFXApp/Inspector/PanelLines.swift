@@ -11,7 +11,7 @@ enum PanelLine: Hashable {
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
-    case mask(ID), maskEnd(ID)
+    case mask(ID), maskEnd(ID), noMasks
 
     enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
 }
@@ -58,6 +58,7 @@ extension Desk {
                 for s in ClipProps.mask where !(s.id == "path" && m.shape != .path) && !(m.shape == .path && ["center", "size", "rotation"].contains(s.id)) && !(s.id == "round" && m.shape != .rectangle) { out.append(.setting(.mask(m.id), s.id)) }
                 out.append(.maskEnd(m.id))
             }
+            if k.masks.isEmpty { out.append(.noMasks) }
         case .time:
             if k.props["timeRemap"]?.keys.isEmpty ?? true {
                 out += [.extra(.speed), .extra(.stretch), .extra(.reverse)]
@@ -65,7 +66,7 @@ extension Desk {
             }
             out.append(.extra(.remap))
             if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }
-        case .blur: if k.motionBlur { out.append(.extra(.shutter)) }
+        case .blur: out.append(.extra(.shutter))
         case .blending:
             out.append(.extra(.blend))
             out.append(.setting(.clip, "opacity"))

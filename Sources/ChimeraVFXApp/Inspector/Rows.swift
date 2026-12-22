@@ -116,7 +116,7 @@ struct SettingBody: View, Equatable {
             }
             if spec.kind == .curve {
                 ToneField(points: r.value.curve, lit: r.changed) { v, done in desk.set(r.ref, .curve(v), done) }
-                    .frame(width: columns.full - 14, height: 128).padding(7).well().padding(.leading, Columns.start).padding(.bottom, 6)
+                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.bottom, 6)
             }
             if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
         }
@@ -141,7 +141,7 @@ struct SettingControl: View {
         case .number: number
         case .angle:
             HStack(spacing: Columns.gap) {
-                Dial(value: r.value.number, lit: r.changed) { set(.number(spec.fit($0)), $1) }
+                Dial(value: r.value.number, up: ["rotation", "rotationX", "rotationY"].contains(spec.id), lit: r.changed) { set(.number(spec.fit($0)), $1) }
                 field(r.value.number, "") { set(.number($0), $1) }
             }
         case .point: if spec.isLinked || PointRow.sizes.contains(spec.id) { PointRow(desk: desk, columns: columns, spec: spec, r: r) } else { pair }

@@ -139,6 +139,8 @@ struct TextBox: NSViewRepresentable {
 /// An angle that is turned by hand, as often around as you like. Shift turns it in steps of fifteen degrees.
 struct Dial: View {
     let value: Double
+    /// For turned things zero is upright. For directions zero points right, the way an angle is drawn.
+    var up = false
     var lit = false
     let change: (Double, Bool) -> Void
     @State private var turn: (last: Double, sum: Double)?
@@ -161,8 +163,7 @@ struct Dial: View {
         ZStack {
             Circle().fill(Theme.well.ui)
             Circle().strokeBorder((turn != nil || over ? Theme.edgeHover : Theme.edge).ui, lineWidth: 1)
-            // The hand points right at zero, the way an angle is drawn.
-            Capsule().fill(ink.ui).frame(width: 6.5, height: 1.6).offset(x: 4.2).rotationEffect(.degrees(value.truncatingRemainder(dividingBy: 360)))
+            Capsule().fill(ink.ui).frame(width: 6.5, height: 1.6).offset(x: 4.2).rotationEffect(.degrees(value.truncatingRemainder(dividingBy: 360) - (up ? 90 : 0)))
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle().inset(by: -2))
@@ -217,8 +218,12 @@ struct ToneField: View {
     @State private var over: Int?
     @State private var inside = false
 
-    private func spot(_ p: Vec2, _ s: CGSize) -> CGPoint { CGPoint(x: p.x * s.width, y: (1 - p.y) * s.height) }
-    private func value(_ p: CGPoint, _ s: CGSize) -> Vec2 { Vec2(Double(p.x / s.width).clamped(0, 1), Double(1 - p.y / s.height).clamped(0, 1)) }
+    /// Around the square, for the points on its edges.
+    private static let rim: CGFloat = 7
+
+    private func area(_ s: CGSize) -> CGRect { CGRect(origin: .zero, size: s).insetBy(dx: ToneField.rim, dy: ToneField.rim) }
+    private func spot(_ p: Vec2, _ s: CGSize) -> CGPoint { let a = area(s); return CGPoint(x: a.minX + p.x * a.width, y: a.maxY - p.y * a.height) }
+    private func value(_ p: CGPoint, _ s: CGSize) -> Vec2 { let a = area(s); return Vec2(Double((p.x - a.minX) / a.width).clamped(0, 1), Double((a.maxY - p.y) / a.height).clamped(0, 1)) }
     private func near(_ p: CGPoint, _ s: CGSize) -> Int? {
         func away(_ i: Int) -> CGFloat { let q = spot(points[i], s); return hypot(q.x - p.x, q.y - p.y) }
         guard let i = points.indices.min(by: { away($0) < away($1) }), away(i) < 11 else { return nil }
@@ -254,7 +259,7 @@ struct ToneField: View {
         guard let i = held, start.indices.contains(i) else { return }
         list = start
         let ends = i == 0 || i == start.count - 1
-        let out = d.location.x < -26 || d.location.x > s.width + 26 || d.location.y < -26 || d.location.y > s.height + 26
+        let out = !CGRect(origin: .zero, size: s).insetBy(dx: -20, dy: -20).contains(d.location)
         if out, !ends { list.remove(at: i) } else {
             var v = value(d.location, s)
             let lo = i > 0 ? start[i - 1].x + 0.01 : 0, hi = i < start.count - 1 ? start[i + 1].x - 0.01 : 1
@@ -268,23 +273,24 @@ struct ToneField: View {
     private func straight(_ v: Vec2, from o: Vec2) -> Vec2 { abs(v.x - o.x) > abs(v.y - o.y) ? Vec2(v.x, o.y) : Vec2(o.x, v.y) }
 
     private func draw(_ c: inout GraphicsContext, _ s: CGSize) {
+        let a = area(s)
         var grid = Path()
-        for i in 1..<4 {
-            let x = (s.width * CGFloat(i) / 4).rounded() + 0.5, y = (s.height * CGFloat(i) / 4).rounded() + 0.5
-            grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: s.height))
-            grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: s.width, y: y))
+        for i in 0...4 {
+            let x = (a.minX + a.width * CGFloat(i) / 4).rounded(.down) + 0.5, y = (a.minY + a.height * CGFloat(i) / 4).rounded(.down) + 0.5
+            grid.move(to: CGPoint(x: x, y: a.minY)); grid.addLine(to: CGPoint(x: x, y: a.maxY))
+            grid.move(to: CGPoint(x: a.minX, y: y)); grid.addLine(to: CGPoint(x: a.maxX, y: y))
         }
         c.stroke(grid, with: .color(Theme.edgeSoft.ui), lineWidth: 1)
-        c.stroke(Path { $0.move(to: CGPoint(x: 0, y: s.height)); $0.addLine(to: CGPoint(x: s.width, y: 0)) }, with: .color(Theme.edge.ui), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        c.stroke(Path { $0.move(to: CGPoint(x: a.minX, y: a.maxY)); $0.addLine(to: CGPoint(x: a.maxX, y: a.minY)) }, with: .color(Theme.edge.ui), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         var line = Path()
-        for i in 0...Int(s.width / 2) {
-            let x = Double(i) * 2 / Double(s.width), y = ToneCurve.value(points, x).clamped(0, 1)
-            let p = CGPoint(x: CGFloat(i) * 2, y: (1 - y) * s.height)
+        let steps = max(2, Int(a.width / 2))
+        for i in 0...steps {
+            let x = Double(i) / Double(steps), p = spot(Vec2(x, ToneCurve.value(points, x).clamped(0, 1)), s)
             if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
         }
         let ink = lit || held != nil ? Theme.accentBright : Theme.text2
         var under = line
-        under.addLine(to: CGPoint(x: s.width, y: s.height)); under.addLine(to: CGPoint(x: 0, y: s.height)); under.closeSubpath()
+        under.addLine(to: CGPoint(x: a.maxX, y: a.maxY)); under.addLine(to: CGPoint(x: a.minX, y: a.maxY)); under.closeSubpath()
         c.fill(under, with: .color(ink.faded(0.07).ui))
         c.stroke(line, with: .color(ink.ui), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
         for i in points.indices {

@@ -170,7 +170,7 @@ enum Part: String, CaseIterable {
         }
     }
     /// Folded until something in it is used: most clips never need it.
-    var rare: Bool { [.animator, .trim, .depth, .crop, .time].contains(self) }
+    var rare: Bool { [.animator, .trim, .depth, .crop, .masks, .time, .blur].contains(self) }
 
     /// Says where the clip is and which part of it shows.
     var places: Bool { self == .transform || self == .depth || self == .crop }

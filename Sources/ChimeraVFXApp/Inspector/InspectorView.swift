@@ -146,6 +146,7 @@ struct LineView: View {
         case .addEffect: AddEffectRow(desk: desk, columns: columns)
         case .mask(let id): MaskHead(desk: desk, columns: columns, id: id)
         case .maskEnd(let id): CardPiece(place: .bottom, on: desk.model.mask == id).frame(height: 7).padding(.bottom, 5)
+        case .noMasks: Sentence("Masks show only a part of the clip, or limit an effect to it. Draw one with the tools above.", columns)
         }
     }
 
@@ -165,6 +166,17 @@ struct LineView: View {
         .padding(.leading, Columns.start).padding(.trailing, Columns.edge)
         .frame(width: columns.width, height: t.isEmpty ? 11 : 26)
         .background { surface(o) }
+    }
+}
+
+/// What a part is for, while nothing is in it.
+struct Sentence: View {
+    let text: String
+    let columns: Columns
+    init(_ t: String, _ c: Columns) { text = t; columns = c }
+    var body: some View {
+        Text(text).font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+            .frame(width: columns.full, alignment: .leading).padding(.leading, Columns.start).padding(.bottom, 1)
     }
 }
 
