@@ -19,7 +19,7 @@ struct Card: Identifiable, Hashable {
 }
 
 /// Cards that belong together, with a title over them.
-struct Shelf: Identifiable, Hashable {
+struct CardShelf: Identifiable, Hashable {
     enum Shape { case cards, tiles, rows }
     let id: String
     let title: String
@@ -116,13 +116,13 @@ enum Catalog {
     }
 
     private static func card(_ l: Look, on shelf: String) -> Card {
-        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: l.origin == .mine ? "A look of your own, made with ChimeraFX." : "A \(l.category.lowercased()) look from ChimeraFX.", symbol: "camera.filters")
+        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: "", symbol: "camera.filters")
     }
 
     /// The shelves of a tab. The media tab puts the project's files in front of them.
-    static func shelves(_ tab: Tab) -> [Shelf] {
-        func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: Shelf.Shape = .cards) -> Shelf? {
-            items.isEmpty ? nil : Shelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
+    static func shelves(_ tab: Tab) -> [CardShelf] {
+        func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: CardShelf.Shape = .cards) -> CardShelf? {
+            items.isEmpty ? nil : CardShelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
         }
         let all = EffectRegistry.shared.all
         switch tab {
@@ -135,7 +135,7 @@ enum Catalog {
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
-            var filed: Set<String> = [], out: [Shelf?] = []
+            var filed: Set<String> = [], out: [CardShelf?] = []
             for g in transitions {
                 let ids = g.ids.filter { id in list.contains { $0.id == id } }
                 filed.formUnion(ids)
@@ -148,33 +148,11 @@ enum Catalog {
         case .motion:
             return MotionPreset.Group.allCases.compactMap { g in shelf(g.rawValue, g.name, symbol(g), PresetRegistry.shared.motions.filter { $0.group == g }.map { .motion($0.id) }) }
         case .looks:
-            let looks = LookStore.shared.all
-            var names: [String] = [], out: [Shelf] = []
-            for l in looks where l.origin == .builtIn && !names.contains(l.category) { names.append(l.category) }
-            func add(_ id: String, _ title: String, _ symbol: String, _ list: [Look]) { if !list.isEmpty { out.append(Shelf(id: id, title: title, symbol: symbol, cards: list.map { card($0, on: id) })) } }
-            add("mine", "My Looks", "person.crop.circle", looks.filter { $0.origin == .mine })
-            for n in names { add("look." + n, n, "camera.filters", looks.filter { $0.origin == .builtIn && $0.category == n }) }
-            return out
-        }
-    }
-
-    // MARK: Searching
-
-    /// The best hits first. Files are searched by the media tab itself.
-    static func search(_ query: String, _ tab: Tab) -> [LibraryItem] {
-        let words = WordSearch.words(query)
-        guard !words.isEmpty else { return [] }
-        let effects = EffectRegistry.shared, presets = PresetRegistry.shared
-        switch tab {
-        case .media:
-            return WordSearch.rank(elements, words) { ($0.name, $0.tags, $0.about, "elements") }.map { .element($0.id) } + effects.search(query, kinds: [.generator]).map { .generator($0.id, preset: nil) }
-        case .effects:
-            return WordSearch.rank(presets.stacks, words) { ($0.name, $0.tags, $0.about, "stack") }.map { .stack($0.id) }
-                + effects.search(query, kinds: [.filter, .audio]).filter { $0.id != ChimeraFX.effect }.map { .effect($0.id, preset: nil) }
-        case .transitions: return effects.search(query, kinds: [.transition]).map { .transition($0.id, preset: nil) }
-        case .titles: return WordSearch.rank(presets.titles, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .title($0.id) }
-        case .motion: return WordSearch.rank(presets.motions, words) { ($0.name, $0.tags, $0.about, $0.group.name) }.map { .motion($0.id) }
-        case .looks: return WordSearch.rank(LookStore.shared.all, words) { ($0.name, [], "", $0.category) }.map { .look($0.id) }
+            let all = LookStore.shared.categories, own = all.filter { $0.looks.contains { $0.origin == .mine } }
+            return (own + all.filter { g in !own.contains { $0.name == g.name } }).map { g in
+                let id = Catalog.shelf(of: g.looks[0])
+                return CardShelf(id: id, title: g.name, symbol: g.looks[0].origin == .mine ? "person.crop.circle" : symbol(look: g.name), cards: g.looks.map { card($0, on: id) })
+            }
         }
     }
 
@@ -207,9 +185,16 @@ enum Catalog {
         Group(id: "space", name: "3D", symbol: "cube", ids: ["cube", "flip", "doors", "pageCurl", "fold", "swing", "glassShatter", "boxes", "mosaicFlip"]),
         Group(id: "light", name: "Light", symbol: "sun.max", ids: ["flashCut", "filmBurnCut", "lightLeakCut", "lensFlareCut"]),
         Group(id: "paper", name: "Paper & Ink", symbol: "doc.plaintext", ids: ["inkBleed", "paintSwipe", "burnThrough", "tornReveal", "halftoneCut", "ditherCut"]),
+        Group(id: "warps", name: "Warps", symbol: "tornado", ids: ["morphFlow", "ripplePool", "swirl", "kaleidoCut", "warpSpeed", "heatWave", "beatPunch"]),
         Group(id: "screens", name: "Screens & Glitch", symbol: "tv", ids: ["pixelMelt", "glitchCut", "rgbSwipe", "tapeRoll", "tubeOff", "staticBurst", "filmRoll"]),
+        Group(id: "y2k", name: EffectCategory.y2k.name, symbol: EffectCategory.y2k.symbol, ids: ["starWipe", "heartWipe", "chromeSweep", "bubblePop", "slideshowSpin", "windowOpen", "matrixDissolve"]),
     ]
 
+    /// The shelf a look stands on.
+    static func shelf(of l: Look) -> String { "look." + l.category }
+    static func symbol(look category: String) -> String {
+        ["Clean": "sun.max", "Warm": "flame", "Cool": "snowflake", "Film": "film", "Night": "moon", "Vintage": "camera", "Black & White": "circle.lefthalf.filled", "Bold": "bolt", "Dreamy": "cloud", "2000s": "opticaldisc"][category] ?? "camera.filters"
+    }
     static func symbol(_ g: MotionPreset.Group) -> String {
         switch g {
         case .enter: return "arrow.right.to.line"
@@ -228,32 +213,6 @@ enum Catalog {
         case .kinetic: return "bolt"
         case .credits: return "list.bullet"
         case .social: return "at"
-        }
-    }
-}
-
-/// Ranks things by words the way `EffectRegistry.search` does: the name counts most, then tags, then the description.
-enum WordSearch {
-    static func words(_ q: String) -> [String] { q.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
-
-    static func rank<T>(_ list: [T], _ words: [String], _ about: (T) -> (name: String, tags: [String], about: String, group: String)) -> [T] {
-        var hits: [(item: T, score: Int, place: Int)] = []
-        for (i, x) in list.enumerated() {
-            let a = about(x), s = score(a.name.lowercased(), a.tags.map { $0.lowercased() }, a.about.lowercased(), a.group.lowercased(), words)
-            if s > 0 { hits.append((x, s, i)) }
-        }
-        return hits.sorted { $0.score == $1.score ? $0.place < $1.place : $0.score > $1.score }.map(\.item)
-    }
-
-    private static func score(_ name: String, _ tags: [String], _ about: String, _ group: String, _ words: [String]) -> Int {
-        let parts = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-        return words.reduce(0) { sum, w in
-            if name == w { return sum + 12 }
-            if parts.contains(where: { $0.hasPrefix(w) }) { return sum + 8 }
-            if name.contains(w) { return sum + 6 }
-            if tags.contains(where: { $0.hasPrefix(w) }) { return sum + 5 }
-            if group.contains(w) { return sum + 3 }
-            return about.contains(w) ? sum + 2 : sum
         }
     }
 }

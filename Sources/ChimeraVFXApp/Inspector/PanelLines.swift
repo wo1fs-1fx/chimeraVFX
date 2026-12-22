@@ -11,9 +11,17 @@ enum PanelLine: Hashable {
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
-    case mask(ID), maskEnd(ID)
+    case mask(ID), maskEnd(ID), noMasks
 
     enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+
+    /// The effect whose card it belongs to.
+    var card: ID? {
+        switch self {
+        case .effect(let e), .effectNote(let e), .effectEnd(let e), .setting(.effect(let e), _), .heading(.effect(let e), _): return e
+        default: return nil
+        }
+    }
 }
 
 extension Desk {
@@ -58,6 +66,7 @@ extension Desk {
                 for s in ClipProps.mask where !(s.id == "path" && m.shape != .path) && !(m.shape == .path && ["center", "size", "rotation"].contains(s.id)) && !(s.id == "round" && m.shape != .rectangle) { out.append(.setting(.mask(m.id), s.id)) }
                 out.append(.maskEnd(m.id))
             }
+            if k.masks.isEmpty { out.append(.noMasks) }
         case .time:
             if k.props["timeRemap"]?.keys.isEmpty ?? true {
                 out += [.extra(.speed), .extra(.stretch), .extra(.reverse)]
@@ -65,7 +74,7 @@ extension Desk {
             }
             out.append(.extra(.remap))
             if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }
-        case .blur: if k.motionBlur { out.append(.extra(.shutter)) }
+        case .blur: out.append(.extra(.shutter))
         case .blending:
             out.append(.extra(.blend))
             out.append(.setting(.clip, "opacity"))
@@ -87,9 +96,11 @@ extension Desk {
         guard !folded.contains(e.id) else { return }
         guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
         let owner = PropRef.Owner.effect(e.id)
-        if d.id == ChimeraFX.effect || model.problems[e.id] != nil { out.append(.effectNote(e.id)) }
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || explained.contains(e.id) { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
+            // A look has a strength of its own: its mix would be the same again.
+            if s.id == "mix", d.id == ChimeraFX.effect, e.params["mix"] == nil { continue }
             // The mix belongs to the effect as a whole, so it leaves the last group.
             if s.group != group, s.id != "mix" { group = s.group; if !group.isEmpty { out.append(.heading(owner, group)) } }
             if s.id == "mix", !group.isEmpty { out.append(.heading(owner, "")) }

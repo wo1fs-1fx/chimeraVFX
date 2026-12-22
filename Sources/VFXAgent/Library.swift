@@ -9,8 +9,11 @@ enum Library {
 
     /// One list for everything in the library.
     static func list(_ call: Call) throws -> CommandResult {
+        // "stacks" as the question means the list of them.
+        let asked = try call.text("query").map(Easing.key) ?? ""
         let kind = try call.choice("kind", kinds, also: ["effect": "effects", "filters": "effects", "filter": "effects", "generator": "generators", "generated": "generators", "transition": "transitions", "audio": "sounds", "sound": "sounds", "audioeffects": "sounds",
-                                                          "motion": "motions", "animations": "motions", "title": "titles", "texts": "titles", "look": "looks", "grades": "looks", "stack": "stacks", "easing": "easings", "ease": "easings", "all": "effects"]) ?? "effects"
+                                                          "motion": "motions", "animations": "motions", "title": "titles", "texts": "titles", "look": "looks", "grades": "looks", "stack": "stacks", "easing": "easings", "ease": "easings", "all": "effects"]) ?? kinds.dropFirst().first { $0 == asked || $0 == asked + "s" } ?? "effects"
+        if kind == asked || kind == asked + "s" { call.forget("query") }
         switch kind {
         case "motions": return try motions(call)
         case "titles": return try titles(call)
@@ -39,15 +42,22 @@ enum Library {
             return CommandResult("\(all.count) \(what)s. Ask with “query” (\"old tape\", \"neon\") or a category to read what they do; describe_effect tells everything about one.\n" + groups.joined(separator: "\n"), data: .null)
         }
         var hits = EffectRegistry.shared.search(query, kinds: of, category: category)
-        if hits.isEmpty, let d = EffectRegistry.shared.find(query, kinds: of) ?? Slug.nearest(query, in: all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
+        // What the word usually means comes first.
+        if category == nil, let d = Words.effect(query, of) { hits = [d] + hits.filter { $0.id != d.id } }
+        if hits.isEmpty, let d = Words.find(query, kinds: of) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
         if hits.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
         // Sound and transitions are asked for by name in the wrong list now and then.
         let long = hits.count <= 8
         return CommandResult("\(Read.count(hits.count, what))\(hits.count > limit ? ", the best \(limit)" : ""):\n" + hits.prefix(limit).map { "\($0.id): \($0.name) — \(long ? $0.about : first($0.about))" }.joined(separator: "\n"), data: ["results": .list(hits.prefix(limit).map(\.id))])
     }
 
-    /// The first sentence, which says what it does.
-    private static func first(_ s: String) -> String { s.range(of: ". ").map { String(s[..<$0.lowerBound]) + "." } ?? s }
+    /// The start of a description, which says what it does: enough to pick one from a long list.
+    private static func first(_ s: String) -> String {
+        let one = s.range(of: ". ").map { String(s[..<$0.lowerBound]) + "." } ?? s
+        guard one.count > 90 else { return one }
+        let cut = one.prefix(90), end = cut.lastIndex(where: { ",:;".contains($0) }) ?? cut.lastIndex(of: " ") ?? cut.endIndex
+        return String(cut[..<(cut.distance(from: cut.startIndex, to: end) > 40 ? end : cut.lastIndex(of: " ") ?? cut.endIndex)]) + "…"
+    }
 
     private static func category(_ s: String) -> EffectCategory? {
         let k = Easing.key(s)
@@ -75,7 +85,7 @@ enum Library {
         case .curve, .outline, .look, .lut, .media, .text, .font: t += ["curve": "a curve", "outline": "an outline", "look": "a ChimeraFX look", "lut": "path of a .cube file", "media": "a media item", "text": "text\(s.def.text.isEmpty ? "" : " (“\(s.def.text)”)")", "font": "a font family"][s.kind.rawValue] ?? ""
         default: t += "\(def)\(Read.bounds(s).flatMap { b in abs(s.range?.upperBound ?? 0) >= 30_000 ? nil : " (\(b))" } ?? "")"
         }
-        if let c = s.condition { t += ", with \(c.param) \(Read.list(c.values, "or"))" }
+        if let c = s.condition { t += ", with \(c.words)" }
         if !s.help.isEmpty { t += ". \(s.help)" }
         return t
     }

@@ -58,7 +58,7 @@ struct QueryField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle((focused ? Theme.text2 : Theme.text3).ui)
-            QueryInput(state: state, focused: $focused).frame(height: 17)
+            QueryInput(state: state, focused: $focused).frame(height: 17).offset(y: -1)
             if !state.query.isEmpty {
                 Button { state.query = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.text3.ui) }.buttonStyle(.plain).help("Clear (Esc)").accessibilityLabel("Clear")
             }
@@ -74,7 +74,12 @@ private struct QueryInput: NSViewRepresentable {
 
     final class Field: NSTextField {
         var noticed: () -> Void = {}
-        override func becomeFirstResponder() -> Bool { let ok = super.becomeFirstResponder(); if ok { noticed() }; return ok }
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            (currentEditor() as? NSTextView)?.inOurColors()
+            noticed()
+            return true
+        }
     }
 
     @MainActor
@@ -87,6 +92,8 @@ private struct QueryInput: NSViewRepresentable {
         func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { state.query = f.stringValue } }
         func controlTextDidEndEditing(_ n: Notification) { focused(false) }
         func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+            // Return right after the last letter means the best hit too.
+            state.follow()
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):
@@ -132,17 +139,12 @@ private struct QueryInput: NSViewRepresentable {
 
 /// The small switches next to the search field.
 struct LibraryTools: View {
-    @Bindable var state: LibraryState
+    let state: LibraryState
 
     var body: some View {
         switch state.tab {
         case .media:
-            Menu {
-                Picker("Sort By", selection: $state.sort) { ForEach(LibraryState.Sort.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.inline)
-                Divider()
-                Toggle("Other Way Around", isOn: $state.backwards)
-            } label: { IconFace("arrow.up.arrow.down", on: state.sort != .added || state.backwards) }
-                .plainMenu().help("Sort Files").accessibilityLabel("Sort Files")
+            IconButton("arrow.up.arrow.down", "Sort Files", on: state.sort != .added || state.backwards) { Anchor.open(orders, under: "library.sort") }.background(Anchor("library.sort"))
             IconButton(state.asList ? "square.grid.2x2" : "list.bullet", state.asList ? "Show as Pictures" : "Show as List") { state.asList.toggle() }
             IconButton("plus", "Import Files or Folders (⌘I)", tint: Theme.accent) { state.model.chooseMedia(state) }
         case .effects, .transitions, .motion, .looks:
@@ -152,22 +154,11 @@ struct LibraryTools: View {
         }
     }
 
-    private var tryButton: some View { IconButton("eye", state.trying ? "Trying in the Viewer What You Point At" : "Try in the Viewer What You Point At", on: state.trying) { state.trying.toggle() } }
-}
-
-/// How an `IconButton` looks, for the labels of menus.
-private struct IconFace: View {
-    let symbol: String
-    let on: Bool
-    @State private var over = false
-    init(_ s: String, on: Bool) { symbol = s; self.on = on }
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle((on ? Theme.accent : (over ? Theme.text : Theme.text2)).ui)
-            .frame(width: 24, height: 24)
-            .background(RoundedRectangle(cornerRadius: 6).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
-            .contentShape(Rectangle()).onHover { over = $0 }
+    private var orders: [Menus.Item] {
+        [.title("Sort By")] + LibraryState.Sort.allCases.map { s in .act(s.title, on: state.sort == s) { state.sort = s } } + [.line, .act("Other Way Around", on: state.backwards) { state.backwards.toggle() }]
     }
+
+    private var tryButton: some View { IconButton("eye", state.trying ? "Trying in the Viewer What You Point At" : "Try in the Viewer What You Point At", on: state.trying) { state.trying.toggle() } }
 }
 
 // MARK: - Chips
@@ -180,7 +171,7 @@ struct LibraryChips: View {
         if state.searching { hits } else if state.allChips, state.tab != .media { all } else { row }
     }
 
-    private var titled: [Shelf] { state.shelves.filter { !$0.title.isEmpty } }
+    private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
 
     @ViewBuilder private var shelves: some View {
         ForEach(titled) { s in Chip(s.title, on: state.current == s.id, symbol: s.symbol) { state.go(to: s.id) }.id(s.id) }
@@ -210,7 +201,7 @@ struct LibraryChips: View {
 
     private var all: some View {
         HStack(alignment: .top, spacing: 0) {
-            Flow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
+            ChipFlow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
             more
         }
         .padding(.bottom, 8)
@@ -245,7 +236,7 @@ struct LibraryChips: View {
 }
 
 /// Puts views next to each other, and goes on in the next row where the width ends.
-struct Flow: Layout {
+struct ChipFlow: Layout {
     var gap: CGFloat = 5
 
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

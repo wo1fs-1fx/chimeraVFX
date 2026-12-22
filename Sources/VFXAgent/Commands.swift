@@ -90,6 +90,8 @@ public final class CommandEngine: @unchecked Sendable {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
             guard let op = Op.find(name) else { throw CommandError(unknown(name)) }
             o[k] = nil
+            // "list_stacks" is list_effects with a kind.
+            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
             return (op, o)
         }
         if o.count == 1, let (k, v) = o.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args) }
@@ -101,9 +103,9 @@ public final class CommandEngine: @unchecked Sendable {
         _ = library
         let k = Easing.key(name), all = Op.all.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
-        let near = Slug.nearest(name, in: all)
+        let near = Words.near(name, all)
         let like = Op.all.filter { o in words.contains { w in o.name.contains(w) || o.aliases.contains { $0.contains(w) } } }.map(\.name)
-        let effect = EffectRegistry.shared.find(name).map { " “\($0.name)” is an effect: use add_effect with \"effect\": \"\($0.id)\"." } ?? ""
+        let effect = Words.elsewhere(name, except: "")
         let tips = ([near].compactMap { $0 } + like.filter { $0 != near }).prefix(4)
         return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"
     }
@@ -115,11 +117,12 @@ public final class CommandEngine: @unchecked Sendable {
             call = c
             var r = try op.run(c)
             c.settle()
-            r.warnings = c.warnings + r.warnings.filter { !c.warnings.contains($0) }
+            if draft == nil, let id = c.found { for m in host.remarks(id).prefix(5) { c.warn("In the project file: \(m).") } }
+            r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             return r
         } catch {
-            return CommandResult(ok: false, "\(error)", project: call?.found, warnings: call?.warnings ?? [])
+            return CommandResult(ok: false, "\(error)", project: call?.found, warnings: Read.joined(call?.warnings ?? []))
         }
     }
 
@@ -146,10 +149,12 @@ public final class CommandEngine: @unchecked Sendable {
             throw CommandError("No project is open in the app. \(try listing())")
         }
         if ["last", "latest", "newest", "recent"].contains(k), let p = all.first { return p.id }
-        let part = k.count > 2 ? all.filter { Easing.key($0.name).contains(k) || k.contains(Easing.key($0.id)) } : []
+        // "trip.json", "the trip project". For looking a part of the name will do; changes only go where they are sent.
+        let bare = ((r as NSString).lastPathComponent.lowercased().replacingOccurrences(of: ".json", with: "")).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { !["the", "project"].contains($0) }.joined()
+        if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
+        let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
-        let near = Slug.nearest(r, in: all.map(\.name) + all.map(\.id))
-        throw CommandError("There is no project “\(r)”.\(near.map { " Did you mean “\($0)”?" } ?? "") \(try listing())")
+        throw CommandError("There is no project “\(r)”.\(Words.meant(r, all.map(\.name) + all.map(\.id))) \(try listing())")
     }
 
     func listing() throws -> String {
@@ -165,7 +170,9 @@ public final class CommandEngine: @unchecked Sendable {
         guard let list = call["ops"]?.array, !list.isEmpty else { throw CommandError("“ops” is a list of commands: [{\"op\": \"add_clip\", …}, {\"op\": \"add_text\", …}].") }
         let all = try call.flag("atomic") ?? true, name = try call.text("label")
         // Someone may change the project while a long batch works on its copy; then it is worked out again from the new version.
-        for _ in 0..<5 {
+        for n in 0..<16 {
+            // Two that keep getting in each other's way are kept apart by waits of uneven length.
+            if n > 0 { Thread.sleep(forTimeInterval: Double.random(in: 0.002...0.02) * Double(min(n, 8))) }
             let draft = Draft()
             let r = try steps(list, call, draft, all: all)
             if !r.ok { return r }
@@ -203,6 +210,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
+        warnings += Read.joined(draft.barsLeft(project))
         let done = list.count - failed
         let head = failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
         return CommandResult(ok: done > 0, head + "\n" + lines.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)
@@ -239,7 +247,7 @@ struct References {
     private func fill(_ v: JSON) throws -> JSON {
         switch v {
         case .array(let a): return .array(try a.map(fill))
-        case .object(let o): return .object(try o.mapValues(fill))
+        case .object(let o): return .object(Dictionary(uniqueKeysWithValues: try o.map { ($0, References.plain.contains($0) ? $1 : try fill($1)) }))
         case .string(let s) where s.contains("$"): return try fill(s)
         default: return v
         }

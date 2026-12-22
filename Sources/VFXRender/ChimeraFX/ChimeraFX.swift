@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Metal
+import os
 import VFXCore
 
 /// ChimeraFX in this app: the effect that puts a look on a clip, and what people and agents need to work with looks.
@@ -59,14 +60,41 @@ public enum ChimeraFX {
 
     // MARK: Drawing
 
+    /// The look in an effect's setting, which can also be the name of one.
+    private static func text(_ wanted: String) throws -> String {
+        wanted.drop(while: \.isWhitespace).hasPrefix("{") ? wanted : try LookStore.shared.get(wanted).json
+    }
+
+    static let background = DispatchQueue(label: "ChimeraFX", qos: .utility)
+    private static let calls = OSAllocatedUnfairLock(initialState: 0)
+
+    /// Gets the looks in a project ready in the background, and the list of looks to choose from, so that neither playback nor a menu has
+    /// to wait for them. For when a project was opened or changed; what is ready already costs nothing.
+    public static func prepare(_ project: Project) {
+        let call = calls.withLock { n in n += 1; return n }
+        background.async {
+            let effects = project.comps.flatMap(\.clips).flatMap(\.effects).filter { $0.type == effect && $0.enabled }
+            let looks = Set(effects.compactMap { $0.params["look"]?.value.text }).filter { !$0.allSatisfy(\.isWhitespace) }
+            // The first time after an installation, the shaders have to be compiled.
+            if !looks.isEmpty { _ = LookShaders.pipeline("look_step") }
+            for l in looks.prefix(LookPlan.most * 3 / 4) {
+                // When the project has changed again, there is another call for that.
+                guard call == calls.withLock({ $0 }) else { return }
+                _ = try? LookPlan.of(text(l))
+            }
+            // Large LUTs in the look folders take a moment to read.
+            _ = LookStore.shared.all
+        }
+    }
+
     /// A clip's picture with its look on it.
     private static func draw(_ call: CustomCall) throws -> Picture {
         let ctx = call.ctx
         let amount = (call.values["strength"] / 100).clamped(0, 1) * (call.values["mix"] / 100).clamped(0, 1)
-        let wanted = call.values.text("look").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard amount > 0, !wanted.isEmpty else { return call.input }
+        let wanted = call.values.text("look")
+        guard amount > 0, !wanted.allSatisfy(\.isWhitespace) else { return call.input }
         do {
-            let plan = try LookPlan.of(wanted.hasPrefix("{") ? wanted : LookStore.shared.get(wanted).json, size: ctx.draft ? LookPlan.small : LookPlan.full)
+            let look = try text(wanted), plan = ctx.draft ? try LookPlan.quick(look) : try LookPlan.of(look)
             let painter = LookPainter(ctx, call.input, frame: call.comp.rate.frame(at: max(0, call.t)))
             let out = painter.paint(plan, amount: amount, mask: ctx.coverage(of: call))
             if !painter.missing.isEmpty { ctx.problems[call.effect.id] = "ChimeraFX Look: this version can't draw \(painter.missing.sorted().joined(separator: ", ")) yet, so “\(plan.name)” is shown without it." }

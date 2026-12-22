@@ -61,7 +61,7 @@ public enum CustomEffects {
         guard let name = j.first("name", "title")?.text ?? j["id"]?.text, !name.isEmpty else { throw CommandError("The effect needs a “name”.") }
         let id = fixed ?? camel(j["id"]?.text ?? name)
         guard !id.isEmpty else { throw CommandError("“\(name)” has no letters or digits to make an id from.") }
-        guard let shader = j.first("shader", "code", "source", "metal")?.text else { throw CommandError("The effect needs a “shader”: Metal text with a function float4 effect(FX fx, P p).") }
+        guard var shader = j.first("shader", "code", "source", "metal")?.text else { throw CommandError("The effect needs a “shader”: Metal text with a function float4 effect(FX fx, P p).") }
         let kind = try j["kind"]?.text.map { s -> EffectDef.Kind in
             guard let k = ["effect": .filter][Easing.key(s)] ?? EffectDef.Kind(rawValue: Easing.key(s)), k != .audio else { throw CommandError("“kind” can be filter, generator or transition, not “\(s)”. Sound effects can't be written as shaders.") }
             return k
@@ -85,7 +85,11 @@ public enum CustomEffects {
             let times = try source(p["times"], "“times”")
             passes.append(.run(f, scale: scale, input: input) { v in Int((times?(v) ?? 1).clamped(1, 64)) })
         }
-        if passes.isEmpty { passes = [.run("effect")] }
+        if passes.isEmpty {
+            passes = [.run("effect")]
+            // Only the inside of the function was sent. It stays on its lines, so errors point at the right ones.
+            if !shader.contains("effect("), !shader.contains("float4 "), shader.contains("return") || !shader.contains("{") { shader = "float4 effect(FX fx, P p) { \(shader)\n}" }
+        }
         for case .shader(let f) in passes.map(\.work) where !shader.contains(f) { throw CommandError("The shader has no function “\(f)”. It needs: float4 \(f)(FX fx, P p) { … }") }
         let presets = (j["presets"]?.array ?? []).compactMap { p -> EffectPreset? in
             guard let n = p["name"]?.text, let v = (p["values"] ?? p["params"])?.object else { return nil }

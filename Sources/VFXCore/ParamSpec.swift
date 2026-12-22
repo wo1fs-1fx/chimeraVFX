@@ -1,5 +1,14 @@
 import Foundation
 
+private let littleWords: Set<String> = ["a", "an", "the", "of", "and", "or", "to", "in", "on", "at", "by", "for", "from", "with", "as", "per", "than", "into"]
+
+/// Settings and their choices are named like titles: "Line Color" also where it says "Line color".
+private func titled(_ s: String) -> String {
+    var space = false
+    guard s.utf8.contains(where: { c in defer { space = c == 32 }; return space && c > 96 && c < 123 }) else { return s }
+    return s.split(separator: " ").enumerated().map { i, w in i > 0 && littleWords.contains(String(w)) ? String(w) : w.prefix(1).uppercased() + w.dropFirst() }.joined(separator: " ")
+}
+
 /// Describes one setting: a clip property (position, opacity…) or an effect's control. The inspector,
 /// the agent commands, the shader uniforms and the docs are all made from these.
 public struct ParamSpec: Identifiable, Sendable {
@@ -22,13 +31,24 @@ public struct ParamSpec: Identifiable, Sendable {
     public struct Option: Sendable, Hashable {
         public let id: String
         public let name: String
-        public init(_ id: String, _ name: String) { self.id = id; self.name = name }
+        public init(_ id: String, _ name: String) { self.id = id; self.name = titled(name) }
     }
 
-    /// Only shown when another setting has one of these values.
+    /// Only shown when another setting has one of these values, or is a number away from 0.
     public struct Condition: Sendable, Hashable {
         public let param: String
         public let values: [String]
+        /// For numbers: how far from 0 they have to be.
+        public let over: Double?
+        public init(param: String, values: [String] = [], over: Double? = nil) { self.param = param; self.values = values; self.over = over }
+
+        public func holds(_ v: Value) -> Bool {
+            guard let over else { return values.contains(v.text) }
+            if case .point(let p) = v { return max(abs(p.x), abs(p.y)) > over }
+            return abs(v.number) > over
+        }
+        /// In words, after "with": "mode soft or hard", "drift other than 0".
+        public var words: String { over.map { $0 == 0 ? "\(param) other than 0" : "\(param) over \($0.short)" } ?? "\(param) \(values.joined(separator: " or "))" }
     }
 
     public let id: String
@@ -54,7 +74,7 @@ public struct ParamSpec: Identifiable, Sendable {
 
     public init(id: String, name: String, kind: Kind, def: Value, range: ClosedRange<Double>? = nil, slider: ClosedRange<Double>? = nil, unit: Unit = .none,
                 options: [Option] = [], help: String = "", group: String = "", integer: Bool = false, animatable: Bool = true) {
-        self.id = id; self.name = name; self.kind = kind; self.def = def; self.range = range; self.slider = slider ?? range; self.unit = unit
+        self.id = id; self.name = titled(name); self.kind = kind; self.def = def; self.range = range; self.slider = slider ?? range; self.unit = unit
         self.options = options; self.help = help; self.group = group; self.integer = integer
         self.animatable = animatable && kind != .font && kind != .lut && kind != .media && kind != .look
     }
@@ -66,13 +86,13 @@ public struct ParamSpec: Identifiable, Sendable {
         ParamSpec(id: id, name: name, kind: .number, def: .number(def), range: range, slider: slider, unit: unit, help: help)
     }
 
-    public static func integer(_ id: String, _ name: String, _ def: Int, _ range: ClosedRange<Int>, _ help: String = "") -> ParamSpec {
-        ParamSpec(id: id, name: name, kind: .number, def: .number(Double(def)), range: Double(range.lowerBound)...Double(range.upperBound), help: help, integer: true)
+    public static func integer(_ id: String, _ name: String, _ def: Int, _ range: ClosedRange<Int>, _ help: String = "", slider: ClosedRange<Double>? = nil) -> ParamSpec {
+        ParamSpec(id: id, name: name, kind: .number, def: .number(Double(def)), range: Double(range.lowerBound)...Double(range.upperBound), slider: slider, help: help, integer: true)
     }
 
     /// 0–100 % unless told otherwise. Shaders get it divided by 100.
-    public static func percent(_ id: String, _ name: String, _ def: Double, _ range: ClosedRange<Double> = 0...100, _ help: String = "") -> ParamSpec {
-        ParamSpec(id: id, name: name, kind: .number, def: .number(def), range: range, unit: .percent, help: help)
+    public static func percent(_ id: String, _ name: String, _ def: Double, _ range: ClosedRange<Double> = 0...100, _ help: String = "", slider: ClosedRange<Double>? = nil) -> ParamSpec {
+        ParamSpec(id: id, name: name, kind: .number, def: .number(def), range: range, slider: slider, unit: .percent, help: help)
     }
 
     /// Pixels of a 1080-line frame. Shaders get it in pixels of the picture they are drawing.
@@ -124,6 +144,8 @@ public struct ParamSpec: Identifiable, Sendable {
 
     /// Shown only when `param` (a choice or an on/off setting) has one of `values`.
     public func when(_ param: String, _ values: String...) -> ParamSpec { var s = self; s.condition = Condition(param: param, values: values); return s }
+    /// Shown only while the number `param` is away from 0 (further than `limit`): for settings that do nothing until another slider is moved.
+    public func when(_ param: String, over limit: Double) -> ParamSpec { var s = self; s.condition = Condition(param: param, over: limit); return s }
 
     // MARK: Reading values
 

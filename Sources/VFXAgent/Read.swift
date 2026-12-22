@@ -56,6 +56,29 @@ enum Read {
         return items.dropLast().joined(separator: ", ") + " \(last) " + items[items.count - 1]
     }
 
+    /// Notes that say the same about several clips, as one: "c3 “beach” and c5 “walk” have another shape than the frame…".
+    static func joined(_ notes: [String]) -> [String] {
+        guard notes.count > 1, let one = try? NSRegularExpression(pattern: #"\b[ce]\d+\b( “[^”]*”)?( \(\d+×\d+\))?"#) else { return notes }
+        var groups: [(form: String, names: [String])] = []
+        for n in notes {
+            let all = NSRange(n.startIndex..., in: n)
+            guard let r = one.firstMatch(in: n, range: all).flatMap({ Range($0.range, in: n) }) else { groups.append((n, [])); continue }
+            let name = String(n[r]), form = n.replacingOccurrences(of: name, with: "\u{1}")
+            if let i = groups.firstIndex(where: { $0.form == form }) { groups[i].names.append(name) } else { groups.append((form, [name])) }
+        }
+        return groups.map { g in
+            guard g.names.count > 1 else { return g.names.first.map { g.form.replacingOccurrences(of: "\u{1}", with: $0) } ?? g.form }
+            let who = g.names.count > 9 ? g.names.prefix(8).joined(separator: ", ") + " and \(g.names.count - 8) more" : list(g.names)
+            // "is a text clip" → "are text clips"
+            var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
+            if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
+            for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
+            // Named once; an example command further on takes the first of them.
+            if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
+            return s.replacingOccurrences(of: "\u{1}", with: g.names[0].prefix { $0 != " " }.description)
+        }
+    }
+
     /// "1 clip", "3 clips"
     static func count(_ n: Int, _ what: String) -> String { "\(n) \(what)\(n == 1 ? "" : what.hasSuffix("s") || what.hasSuffix("h") ? "es" : "s")" }
 
@@ -101,8 +124,7 @@ enum Read {
             throw fail("is on or off: use true or false")
         case .choice:
             if let v = j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) { return v }
-            let near = Slug.nearest(j.text ?? "", in: s.options.map(\.id))
-            throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(near.map { " Did you mean “\($0)”?" } ?? "")")
+            throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
             guard let t = j.text ?? j.array?.compactMap(\.text).joined(separator: "\n") else { throw fail("is text") }
             // Shells and some models send the two characters \ and n for a new line.
@@ -223,7 +245,7 @@ enum Read {
     private static func weight(_ j: JSON) -> Double? {
         if case .bool(let b) = j { return b ? 700 : 400 }
         return ["thin": 100, "hairline": 100, "extralight": 200, "ultralight": 200, "light": 300, "regular": 400, "normal": 400, "book": 400, "medium": 500, "semibold": 600, "demibold": 600, "bold": 700,
-                "true": 700, "false": 400, "extrabold": 800, "heavy": 800, "ultrabold": 800, "black": 900][Easing.key(j.text ?? "")]
+                "true": 700, "false": 400, "yes": 700, "no": 400, "on": 700, "off": 400, "extrabold": 800, "heavy": 800, "ultrabold": 800, "black": 900][Easing.key(j.text ?? "")]
     }
 
     private static let families: [String] = (CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).filter { !$0.hasPrefix(".") }
@@ -238,7 +260,7 @@ enum Read {
             note("The font “\(s)” was read as the family “\(f)”; use “weight” and “italic” for its style.")
             return f
         }
-        let near = Slug.nearest(s, in: families)
+        let near = Words.near(s, families)
         note("The font “\(s)” isn't on this Mac, so another one will be drawn.\(near.map { " There is “\($0)”." } ?? "") Archivo is always there.")
         return s
     }

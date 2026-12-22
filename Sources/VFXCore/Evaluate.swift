@@ -437,11 +437,11 @@ public final class Expressions: @unchecked Sendable {
         var a = __s.first, b = __s.last, keys = __s.keys, time = __s.see(0), value = __s.see(1);
         if (keys < 2 || b <= a) return value;
         if (n && n > 0 && n < keys) { if (out) a = key(keys - n).time; else b = key(n + 1).time; }
-        var len = b - a, hair = 1e-5;
+        var len = b - a, hair = \(Double.sameTime);
         if (out ? time <= b + hair : time >= a - hair) return value;
         // What was done to the value before goes on while it loops.
         function also(v) { return value === __s.value ? v : add(v, sub(value, __s.value)); }
-        if (type === 'continue') return also(add(__at(out ? b : a), mul(__speed(out ? b - 1e-4 : a + 1e-4), time - (out ? b : a))));
+        if (type === 'continue') return also(add(__at(out ? b : a), mul(__speed(out ? b - 2 * hair : a + 2 * hair), time - (out ? b : a))));
         // Which round it is, 0 being the keyframes themselves, and how far into it. A hair before the next one is the next one: what jumps
         // there does it on its frame.
         var n = Math.floor((time - a + hair) / len), t = Math.max(0, time - a - n * len);

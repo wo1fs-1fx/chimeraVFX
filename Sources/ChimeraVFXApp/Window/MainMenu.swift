@@ -35,6 +35,8 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     /// What it is called in general ("Undo").
     let plain: String
     func fire() { run() }
+    /// The same command for another menu.
+    func again(_ title: String? = nil) -> ActionItem { ActionItem(title ?? self.title, keyEquivalent, keyEquivalentModifierMask, if: can, on: mark, label: title == nil ? label : nil, run) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let label { title = label() }
@@ -47,6 +49,25 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
 
 @MainActor
 enum MainMenu {
+    /// A command or a whole submenu of the menu bar ("Clip/Speed") for a menu under the right mouse button: the same words, the same shortcut.
+    static func item(_ path: String, _ title: String? = nil) -> NSMenuItem {
+        func again(_ i: NSMenuItem, _ title: String?) -> NSMenuItem {
+            if let a = i as? ActionItem { return a.again(title) }
+            guard let sub = i.submenu else { return .separator() }
+            let n = NSMenuItem(title: title ?? i.title, action: nil, keyEquivalent: ""), m = NSMenu(title: title ?? i.title)
+            for x in sub.items { m.addItem(again(x, nil)) }
+            n.submenu = m
+            return n
+        }
+        var menu = NSApp.mainMenu, found: NSMenuItem?
+        for part in path.split(separator: "/").map(String.init) {
+            found = menu?.items.first { $0.submenu?.title == part || $0.title == part }
+            menu = found?.submenu
+        }
+        if found == nil { NSLog("%@", "no menu item \(path)") }
+        return found.map { again($0, title) } ?? .separator()
+    }
+
     private static func key(_ code: Int) -> String { String(UnicodeScalar(code)!) }
 
     static func build(_ m: AppModel, _ app: AppDelegate) -> NSMenu {
@@ -99,6 +120,7 @@ enum MainMenu {
             line,
             ActionItem("Import Media…", "i", if: open) { m.chooseFiles() },
             ActionItem("Export…", "e", if: { open() && clips() }) { m.panels.showExport = true },
+            ActionItem("Recent Exports", if: { open() && !m.exports.jobs.isEmpty }) { m.panels.over = .exports },
             line,
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
             ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
@@ -136,8 +158,8 @@ enum MainMenu {
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
-        var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { setColor(m, nil) }, line]
-        for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { setColor(m, n) }) }
+        var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
+        for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
@@ -158,6 +180,10 @@ enum MainMenu {
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
             ActionItem("Detach Audio", "s", [.control, .shift], if: some) { m.detachAudio() },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
+            ActionItem("Open Nested Clip", "]", if: { m.clip?.kind == .comp }) { if let c = m.clip?.comp { m.enter(c) } },
+            ActionItem("Leave Nested Clip", "[", if: { !m.trail.isEmpty }) { m.leave(to: m.trail.count - 1) },
+            line,
+            ActionItem("Rename…", "\r", [], if: some) { m.timeline.renaming = m.lead },
         ])
         menu("Animate", [
             ActionItem("Show Keyframes", "u", [], if: some, on: { m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
@@ -215,10 +241,11 @@ enum MainMenu {
             ActionItem("Loop", "l", on: { m.player.loop }) { m.player.loop.toggle() },
             sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, on: { m.player.quality == q }) { m.player.quality = q } }),
             line,
-            ActionItem("Zoom In", "=") { m.timeline.zoom(by: 1.5, at: m.timeline.x(m.player.time)) },
-            ActionItem("Zoom Out", "-") { m.timeline.zoom(by: 1 / 1.5, at: m.timeline.x(m.player.time)) },
+            ActionItem("Zoom In", "=") { m.zoom(by: 1.5) },
+            ActionItem("Zoom Out", "-") { m.zoom(by: 1 / 1.5) },
             ActionItem("Zoom to Fit", "z", .shift) { m.timeline.fit(0, max(1, m.comp.duration)) },
             ActionItem("Snapping", "n", [], on: { m.timeline.snapping }) { m.timeline.snapping.toggle() },
+            ActionItem("Skimming", "s", .control, on: { m.timeline.skimming }) { m.timeline.skimming.toggle() },
             ActionItem("Magnetic Main Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
             ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },
@@ -228,6 +255,7 @@ enum MainMenu {
             ActionItem("Handles on the Picture", "h", .shift, on: { m.viewer.handles }) { m.viewer.handles.toggle() },
             ActionItem("Safe Areas", "'", on: { m.viewer.guides }) { m.viewer.guides.toggle() },
             ActionItem("Grid", "'", [.command, .option], on: { m.viewer.grid }) { m.viewer.grid.toggle() },
+            ActionItem("Checkerboard", on: { m.viewer.checker }) { m.viewer.checker.toggle() },
             ActionItem("Picture Only", "f", [.command, .shift], on: { m.viewer.fullScreen }) { m.viewer.fullScreen.toggle() },
             line,
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
@@ -244,11 +272,6 @@ enum MainMenu {
     private static func setBlend(_ m: AppModel, _ b: BlendMode) {
         let ids = m.selection
         m.editComp("\(b.name) Blend") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].blend = b } }
-    }
-
-    private static func setColor(_ m: AppModel, _ n: String?) {
-        let ids = m.selection
-        m.editComp("Label Color") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].color = n } }
     }
 
     /// U, as in After Effects: the animated properties of the selected clips, or away with them.

@@ -51,6 +51,7 @@ struct TransitionPanel: View {
             let d = EffectRegistry.shared[t.type], before = ref.atStart ? Timeline.neighbor(k, after: false, in: m.comp) : nil
             VStack(spacing: 0) {
                 Top(symbol: "rectangle.righthalf.inset.filled.arrow.right", tint: Theme.accent, below: before.map { "\($0.title) → \(k.title)" } ?? (ref.atStart ? "Start of \(k.title)" : "End of \(k.title)")) { Words(text: d?.name ?? t.type) }
+                LockNote(desk: desk, clip: k).padding(.horizontal, 9).padding(.top, 2)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this transition. It plays as a cut, and stays in the project.", tint: Theme.warn).padding(.horizontal, 10).padding(.bottom, 4) }
@@ -98,18 +99,13 @@ struct TransitionPanel: View {
     }
 
     @ViewBuilder private func settings(_ k: Clip, _ t: VFXCore.Transition, _ d: EffectDef) -> some View {
-        let owner: PropRef.Owner = ref.atStart ? .transitionIn : .transitionOut
         HStack { SmallTitle(d.name); Spacer(); if !t.params.isEmpty { IconButton("arrow.uturn.backward", "Reset its settings", size: 22, glyph: 10) { edit("Reset Transition") { $0.params = [:] } }.padding(.trailing, 7) } }.padding(.top, 6)
-        let list = d.params.filter { holds($0.condition, k, owner) }
-        ForEach(list, id: \.id) { s in if let r = read(k, owner, s) { SettingBody(desk: desk, columns: columns, spec: s, r: r).equatable() } }
+        ForEach(desk.settings(ref, k), id: \.id) { s in
+            // They don't move: the transition itself does.
+            let r = PropRef(k.id, s.id, ref.owner), p = k.stored(r)
+            SettingBody(desk: desk, columns: columns, spec: s, r: Reading(ref: r, value: p?.value ?? s.def, mark: .fixed, changed: p != nil)).equatable()
+        }
     }
-
-    /// Settings of transitions don't move: the transition itself does.
-    private func read(_ k: Clip, _ o: PropRef.Owner, _ s: ParamSpec) -> Reading? {
-        let r = PropRef(k.id, s.id, o), p = k.stored(r)
-        return Reading(ref: r, value: p?.value ?? s.def, mark: .fixed, changed: p != nil)
-    }
-    private func holds(_ c: ParamSpec.Condition?, _ k: Clip, _ o: PropRef.Owner) -> Bool { c.map { $0.values.contains(k.prop(PropRef(k.id, $0.param, o)).value.text) } ?? true }
 
     private func tryOut(_ f: @escaping (inout VFXCore.Transition) -> Void) {
         let r = ref
@@ -119,12 +115,16 @@ struct TransitionPanel: View {
         }
     }
 
+    /// All transitions, filed as in the library.
     private func types(_ t: VFXCore.Transition) -> [Menus.Item] {
-        EffectRegistry.shared.all.filter { $0.kind == .transition }.sorted { $0.name < $1.name }.map { d in
-            var i = Menus.Item.act(d.name, on: d.id == t.type) { edit("\(d.name) Transition") { $0.type = d.id; $0.params = [:] } }
-            i.over = { tryOut { $0.type = d.id; $0.params = [:] } }
-            return i
-        }
+        Catalog.shelves(.transitions).map { shelf in
+            let list = shelf.cards.compactMap(\.item.def)
+            return .more(shelf.title, on: list.contains { $0.id == t.type }, image: Menus.symbol(shelf.symbol), list.map { d in
+                var i = Menus.Item.act(d.name, on: d.id == t.type) { edit("\(d.name) Transition") { $0.type = d.id; $0.params = [:] } }
+                i.over = { tryOut { $0.type = d.id; $0.params = [:] } }
+                return i
+            })
+        } + [.line, .act("Show All in the Library") { desk.model.panels.library = .transitions; desk.model.panels.showLibrary = true }]
     }
     private func presets(_ t: VFXCore.Transition, _ d: EffectDef) -> [Menus.Item] {
         let now = t.params.mapValues(\.value)
@@ -138,6 +138,16 @@ struct TransitionPanel: View {
     }
 }
 
+extension TransitionRef { var owner: PropRef.Owner { atStart ? .transitionIn : .transitionOut } }
+
+extension Desk {
+    /// The settings a transition shows.
+    func settings(_ t: TransitionRef, _ k: Clip) -> [ParamSpec] {
+        let d = (t.atStart ? k.transitionIn : k.transitionOut).flatMap { EffectRegistry.shared[$0.type] }
+        return d?.params.filter { holds($0.condition, t.owner, k) } ?? []
+    }
+}
+
 // MARK: - Marker
 
 struct MarkerPanel: View {
@@ -148,9 +158,9 @@ struct MarkerPanel: View {
     var body: some View {
         let m = desk.model, c = m.comp
         if let k = c.markers.first(where: { $0.id == id }) {
-            let list = c.markers, at = list.firstIndex { $0.id == id } ?? 0
+            let list = c.markers, at = list.firstIndex { $0.id == id } ?? 0, usual = RulerView.color(Marker(id: "", t: 0, kind: k.kind)), now = RulerView.color(k)
             VStack(alignment: .leading, spacing: 0) {
-                Top(symbol: k.kind.symbol, tint: Theme.color(named: k.color) ?? Theme.accent, below: "\(k.kind.name) \(at + 1) of \(list.count)") {
+                Top(symbol: k.kind.symbol, tint: now, below: "Marker \(at + 1) of \(list.count)") {
                     NameField(k.name, prompt: "Name this marker") { n in m.editMarker(id, "Rename Marker") { $0.name = n } }
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -163,11 +173,12 @@ struct MarkerPanel: View {
                     Row("Color", columns) {
                         HStack(spacing: 5) {
                             Spacer(minLength: 0)
-                            ForEach([String?.none] + Palette.names.map { $0 }, id: \.self) { n in
+                            ForEach([String?.none] + Palette.names.filter { Theme.color(named: $0) != usual }, id: \.self) { n in
+                                let color = Theme.color(named: n) ?? usual
                                 Button { m.editMarker(id, "Marker Color") { $0.color = n } } label: {
-                                    Circle().fill((Theme.color(named: n) ?? Theme.text3).ui).frame(width: 12, height: 12).padding(2).overlay(Circle().strokeBorder(Theme.text.ui, lineWidth: k.color == n ? 1.4 : 0)).contentShape(Rectangle())
+                                    Circle().fill(color.ui).frame(width: 12, height: 12).padding(2.5).overlay(Circle().strokeBorder(Theme.text.ui, lineWidth: color == now ? 1.5 : 0)).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The theme’s")
+                                .buttonStyle(.plain).help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The usual color")
                             }
                         }
                     }
@@ -299,7 +310,7 @@ struct CompPanel: View {
                 CompPanel.rates.map { r in .act("\(FrameRate(r).name) fps", on: FrameRate(r) == c.rate) { m.resize(c.width, c.height, fps: r) } }
             }
         }
-        Row("Magnetic Lane", columns, help: "The main lane closes its gaps by itself, and clips above it follow (⌥N)", changed: !c.magnetic, reset: { m.editComp("Magnetic Lane") { $0.magnetic = true; Timeline.pack(&$0) } }) {
+        Row("Magnetic Lane", columns, help: "The main lane closes its gaps by itself, and clips above it follow (⌥N)", changed: !c.magnetic, small: Switch.width, reset: { m.editComp("Magnetic Lane") { $0.magnetic = true; Timeline.pack(&$0) } }) {
             Switch(c.magnetic) { on in m.editComp("Magnetic Lane") { $0.magnetic = on; Timeline.pack(&$0) } }
         }
         Row("Fixed Length", columns, help: "Ends at a set time instead of with the last clip", changed: c.fixedDuration != nil, reset: { m.editComp("Length") { $0.fixedDuration = nil } }) {

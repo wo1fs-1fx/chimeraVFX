@@ -11,7 +11,10 @@ final class MaskHandles: StageHandles {
     init(_ view: ViewerView) { self.view = view }
 
     /// The drawn shape whose points show instead of its frame.
-    var shaping: ID? { didSet { if shaping != oldValue { picked = [] } } }
+    var shaping: ID? {
+        get { model.viewer.shaping }
+        set { if newValue != shaping { model.viewer.shaping = newValue; picked = [] } }
+    }
     /// The selected points of the outline.
     private var picked: Set<Int> = []
     private var pickedOn: PropRef?
@@ -72,10 +75,13 @@ final class MaskHandles: StageHandles {
         guard let t = target(s) else { return }
         if pickedOn != t.ref("path") { picked = []; pickedOn = t.ref("path") }
         picked = picked.filter { t.outline.points.indices.contains($0) }
+        // The clip it belongs to, and the frame its corners lie on.
+        if let c = t.rig.corners { ink.path(c.map(s.map.view), closed: true, StageInk.faint, width: 0.5, rim: 0.3, ends: .square) }
+        if let f = t.form, f.ellipse, !view.isMoving { ink.path(seen(t.rig, f.corners), closed: true, StageInk.color(Theme.rose, 0.5), width: 0.5, rim: 0.25, ends: .square) }
         let line = seen(t.rig, t.line)
         ink.path(line, closed: t.form != nil || t.outline.closed, t.tint, ends: .round)
         let far = t.expansion + t.feather
-        if t.mask != nil, abs(far) > 0.01 { ink.path(seen(t.rig, t.grown(far)), closed: true, view.grip?.id == "soft" ? t.tint : StageInk.color(Theme.rose, 0.6), width: 0.5, rim: 0.4) }
+        if t.mask != nil, abs(far) > 0.01 { ink.path(seen(t.rig, t.grown(far)), closed: true, t.tint, width: view.grip?.id == "soft" ? 1 : 0.5, rim: 0.35, dash: (5, 3)) }
         guard !view.isMoving else { return }
         if t.mask != nil, let k = knob(t, s) {
             ink.line(k.foot, k.at, t.tint, width: 0.5)
@@ -118,10 +124,13 @@ final class MaskHandles: StageHandles {
     private func knob(_ t: Target, _ s: StageScene) -> (foot: ViewPoint, at: ViewPoint, way: ViewPoint, scale: Double)? {
         let line = t.line, wide = t.grown(1)
         guard line.count > 2, let top = line.indices.max(by: { line[$0].x - line[$0].y < line[$1].x - line[$1].y }) else { return nil }
-        // On a rectangle that is a corner: a little to the side of it there is room.
-        let p = t.form.map { f in f.ellipse ? f.out(Vec2(f.half.x * 0.7071, -f.half.y * 0.7071)) : f.out(Vec2(f.half.x * 0.5, -f.half.y)) } ?? line[top]
-        let near = wide.min { ($0 - p).length < ($1 - p).length } ?? p
-        let q = t.form.map { f in f.ellipse ? near : f.out(Vec2(f.half.x * 0.5, -f.half.y - 1)) } ?? near
+        var p = line[top], q = p
+        if let f = t.form {
+            // Between the handles of the side and of the corner there is room.
+            let x = f.half.x * 0.5, y = -f.half.y * (f.ellipse ? 0.866 : 1)
+            p = f.out(Vec2(x, y))
+            q = f.out(Vec2(x, y - 1))
+        } else if let near = wide.min(by: { ($0 - p).length < ($1 - p).length }) { q = near }
         guard let a = t.rig.picture.seen(p).map(s.map.view), let b = t.rig.picture.seen(q).map(s.map.view), (b - a).length > 1e-9 else { return nil }
         let way = (b - a).unit, scale = (b - a).length
         return (a, a + way * (18 + max(0, t.expansion + t.feather) * scale), way, scale)
@@ -173,7 +182,7 @@ final class MaskHandles: StageHandles {
                 return StageGrip(id: "mask turn \(i)", cursor: StageCursor.turning(away), drag: { [weak self] in self?.turn(t, f, $0, away) })
             }
         } else if flags.isDisjoint(with: [.shift, .command]), spot(t, p, s) != nil {
-            return StageGrip(id: "outline", cursor: StageCursor.pen(.add), drag: { [weak self] q in
+            return StageGrip(id: "outline", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
                 guard let self, let i = self.insert(t, q.point, s), let now = self.target(self.view.freshScene) else { return nil }
                 return self.move(now, i, q, self.view.scene, adding: true)
             }, click: { [weak self] q in _ = self?.insert(t, q.point, s); self?.model.endGesture() })
@@ -224,7 +233,7 @@ final class MaskHandles: StageHandles {
             let c = both ? f.center : f.out(Vec2(sign.x * (h.x - f.half.x), sign.y * (h.y - f.half.y)))
             self.write(t, [("center", .point(self.fine(t.rig.percent(c)))), ("size", .point(self.fine(Vec2(h.x * 200 / t.rig.size.x, h.y * 200 / t.rig.size.y))))], "Resize Mask", g)
             self.view.guides = snap.guides
-            self.view.note = "\(BoxHandles.round(h.x * 2)) × \(BoxHandles.round(h.y * 2))"
+            self.view.note = "\(BoxHandles.round((h.x * 2).rounded())) × \(BoxHandles.round((h.y * 2).rounded()))"
         })
     }
 

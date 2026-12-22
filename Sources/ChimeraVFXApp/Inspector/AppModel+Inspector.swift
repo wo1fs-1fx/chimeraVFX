@@ -8,13 +8,19 @@ extension AppModel {
     /// The selected clips that may be changed, or the one that shows.
     private var editable: [Clip] {
         let list = clips.isEmpty ? [clip].compactMap { $0 } : clips
-        return list.filter { !$0.locked && !comp.lane($0.lane).locked }
+        return list.filter { !isLocked($0) }
     }
 
     /// Changes every selected clip that isn't locked.
     func editClips(_ name: String, gesture: String? = nil, _ f: (inout Clip) -> Void) {
         let ids = Set(editable.map(\.id))
         editComp(name, gesture: gesture) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { f(&c.clips[i]) } }
+    }
+
+    /// Sets a switch of every selected clip, of locked ones too: nothing in them changes by it.
+    func set(_ flag: WritableKeyPath<Clip, Bool>, _ on: Bool, _ name: String) {
+        let ids = selection
+        editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
     /// Changes how clips lie in time. Works from how things were when the drag began, so nothing adds up along the way.
@@ -61,7 +67,7 @@ extension AppModel {
     /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
     func twins(_ e: ID) -> [(clip: ID, effect: ID)] {
         guard let k = clip, let mine = k.effect(e) else { return [] }
-        return [(k.id, e)] + clips.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
+        return [(k.id, e)] + editable.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
     }
 
     func editEffects(_ e: ID, _ name: String, _ f: (inout Effect) -> Void) {
@@ -75,6 +81,13 @@ extension AppModel {
         let list = twins(e)
         editComp(list.count > 1 ? "Remove Effects" : "Remove Effect") { c in for t in list { if let i = c.index(t.clip) { c.clips[i].effects.removeAll { $0.id == t.effect } } } }
         if effect == e { effect = nil }
+    }
+
+    /// The copy comes after the original and is worked on from then on.
+    func duplicate(effect e: ID, on clip: ID) {
+        duplicateEffect(e, on: clip)
+        guard let list = comp.clip(clip)?.effects, let i = list.firstIndex(where: { $0.id == e }), list.indices.contains(i + 1) else { return }
+        effect = list[i + 1].id
     }
 
     /// Puts an effect at a place among the others of its clip.

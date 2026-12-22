@@ -200,8 +200,9 @@ extension Op {
             p.created = Date()
             p.modified = p.created
             p.log = []
+            store.ownFiles(&p)
             repeat { p.id = store.freeID(name) } while !(try create(p, call))
-            if FileManager.default.fileExists(atPath: store.assets(from).path) { try FileManager.default.copyItem(at: store.assets(from), to: store.assets(p.id)) }
+            try store.copyFiles(from: from, to: p.id)
             return CommandResult("Copied to “\(p.name)” (project \(p.id)).", project: p.id, data: ["project": .string(p.id)])
         },
         Op("delete_project", .projects, .changes, "Moves a project to the trash folder of chimeraVFX. Media files stay where they are", aliases: ["remove_project"]) { call in
@@ -251,6 +252,6 @@ extension Op {
         for _ in 0..<n { guard let what = try call.engine.host.undo(id, redo: redo, who: call.who) else { break }; said.append(what) }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
         let c = try call.project().mainComp
-        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.joined(separator: "; ")).\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
     }
 }

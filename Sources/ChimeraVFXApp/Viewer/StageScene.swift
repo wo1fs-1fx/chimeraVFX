@@ -33,9 +33,11 @@ final class StageScene {
     func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
     func local(_ k: Clip) -> Double { (time - k.start).clamped(0, max(0, k.duration)) }
 
+    /// Clips that only give another one its shape.
+    private(set) lazy var mattes = Set(comp.clips.compactMap { $0.matte?.clip })
     /// Clips whose picture can be seen now: not hidden, not cut out by a solo, not only there to give another clip its shape.
     private(set) lazy var shown: [Clip] = {
-        let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+        let mattes = mattes, solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
         return comp.clips.filter { $0.contains(time) && $0.enabled && $0.kind.isVisual && $0.kind != .adjustment && !comp.lane($0.lane).hidden && !mattes.contains($0.id) && (!solo || $0.solo) }
     }()
 
@@ -47,7 +49,13 @@ final class StageScene {
 
     /// Clips that show now and could be lined up with, without these.
     func neighbors(_ but: Set<ID>) -> [(name: String, box: StageBox)] {
-        shown.filter { !but.contains($0.id) }.compactMap { k in Rig(k, e, time: time)?.corners.flatMap { StageBox($0) }.map { (k.name, $0) } }
+        shown.filter { !but.contains($0.id) }.compactMap { k in Rig(k, e, time: time)?.visible(e, time).map { (k.name, $0) } }
+    }
+
+    /// The frame around several clips. What only gives others their shape doesn't count, as long as there is something to see.
+    func frame(around list: [Rig]) -> StageBox? {
+        let seen = list.filter { !mattes.contains($0.id) }
+        return StageBox((seen.isEmpty ? list : seen).compactMap { $0.visible(e, time) })
     }
 
     /// Selected clips a movement applies to: not locked ones, and not those that follow a selected parent anyway.
@@ -77,6 +85,8 @@ struct StageGrip {
     var cursor: NSCursor
     /// Starts at once, not after the pointer has moved a little.
     var quick = false
+    /// It shows something at the pointer, which has to be drawn again with every movement.
+    var follows = false
     var drag: (@MainActor (StagePress) -> StageDrag?)?
     /// The button went up where it went down.
     var click: (@MainActor (StagePress) -> Void)?
@@ -113,6 +123,7 @@ extension Comp {
             v = v.with(components: new.indices.map { under[$0] + new[$0] - old[$0] })
         }
         v = s.coerce(v) ?? v
+        if case .outline(let o) = v { v = .outline(o.mapped({ $0.tidied }, { $0.tidied })) }
         if p.keys.isEmpty { p.value = v } else { p.setKey(t, v, path: path, tolerance: frame * 0.51) }
         clips[i].store(r, p)
     }
@@ -128,10 +139,10 @@ extension Comp {
                 let k = Vec2(a.scale.x == 0 ? 1 : b.scale.x / a.scale.x, a.scale.y == 0 ? 1 : b.scale.y / a.scale.y), was = clips[i].prop("shapeSize").keyed(at: t, path: false).point
                 put(PropRef(id, "shapeSize"), .point(Vec2((was.x * k.x).tidy, (was.y * k.y).tidy)), at: t)
                 if a.anchor != .zero { put(PropRef(id, "anchor"), .point(Vec2(a.anchor.x * k.x, a.anchor.y * k.y)), at: t) }
-            } else { put(PropRef(id, "scale"), .point(b.scale * 100), was: .point(a.scale * 100), at: t) }
+            } else { put(PropRef(id, "scale"), .point((b.scale * 100).tidied), was: .point(a.scale * 100), at: t) }
         }
-        if a.rotation != b.rotation { put(PropRef(id, "rotation"), .number(b.rotation), was: .number(a.rotation), at: t) }
-        if a.anchor != b.anchor { put(PropRef(id, "anchor"), .point(b.anchor), was: .point(a.anchor), at: t) }
+        if a.rotation != b.rotation { put(PropRef(id, "rotation"), .number((b.rotation * 1000).rounded() / 1000), was: .number(a.rotation), at: t) }
+        if a.anchor != b.anchor { put(PropRef(id, "anchor"), .point(b.anchor.tidied), was: .point(a.anchor), at: t) }
         if a.depth != b.depth { put(PropRef(id, "depth"), .number(b.depth), was: .number(a.depth), at: t) }
         guard a.position != b.position else { return }
         if everywhere, var p = clips[i].props["position"], !p.keys.isEmpty {
@@ -139,7 +150,7 @@ extension Comp {
             for n in p.keys.indices { p.keys[n].v = .point(p.keys[n].v.point + way) }
             p.value = .point(p.value.point + way)
             clips[i].props["position"] = p
-        } else { put(PropRef(id, "position"), .point(b.position), was: .point(a.position), at: t) }
+        } else { put(PropRef(id, "position"), .point(b.position.tidied), was: .point(a.position), at: t) }
     }
 }
 
@@ -157,6 +168,15 @@ extension AppModel {
 }
 
 extension Rig {
+    /// The frame around what can be seen of the clip: the words of a text are often much shorter than the box they are set in.
+    func visible(_ e: Evaluator, _ time: Double) -> StageBox? {
+        guard clip.kind == .text else { return corners.flatMap { StageBox($0) } }
+        let v = e.values(clip, at: (time - clip.start).clamped(0, max(0, clip.duration)))
+        guard let w = StageBox(TextDrawing.layout(v).filter { $0.rect.width > 0 }.map { StageBox($0.rect) }) else { return corners.flatMap { StageBox($0) } }
+        let plane = picture
+        return StageBox(w.moved(size * -0.5).corners.compactMap { plane.seen($0) })
+    }
+
     /// Lands on whole pixels where it has moved, also when it began between two.
     func rounded(by grain: Double, from r: Rig) -> Rig {
         // Inside a parent the numbers aren't pixels of the frame.
@@ -165,6 +185,13 @@ extension Rig {
         if position.x != r.position.x { n.position.x = (position.x / grain).rounded() * grain }
         if position.y != r.position.y { n.position.y = (position.y / grain).rounded() * grain }
         return n
+    }
+
+    /// Where the clip is at the keyframes next to a time, two on each side.
+    func stops(around t: Double, but list: Set<Int> = []) -> [Vec2] {
+        guard let keys = clip.props["position"]?.keys, !keys.isEmpty else { return [] }
+        let free = keys.indices.filter { !list.contains($0) && abs(keys[$0].t - t) > 1e-3 }, after = free.firstIndex { keys[$0].t > t } ?? free.count
+        return free[max(0, after - 2)..<min(free.count, after + 2)].compactMap { ground.seen(keys[$0].v.point) }
     }
 
     /// Dragging the handles changes the shape's own size instead of its scale, unless the scale is what is animated.

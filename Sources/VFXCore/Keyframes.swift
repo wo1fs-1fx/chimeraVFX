@@ -69,21 +69,21 @@ public struct Keyframe: Hashable, Sendable {
 }
 
 extension Keyframe: Codable {
-    enum CodingKeys: String, CodingKey { case t, v, `in`, out, inEase, outEase, curve, pathIn, pathOut }
+    enum CodingKeys: String, CodingKey, CaseIterable { case t, v, `in`, out, inEase, outEase, curve, pathIn, pathOut }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        t = try c.decode(Double.self, forKey: .t)
-        v = try c.decode(Value.self, forKey: .v)
-        into = (try? c.decodeIfPresent(Side.self, forKey: .in)) ?? .linear
-        out = (try? c.decodeIfPresent(Side.self, forKey: .out)) ?? .linear
+        let f = try Fields<CodingKeys>(decoder)
+        t = try f.need(Double.self, .t)
+        v = try f.need(Value.self, .v)
+        into = f.opt(Side.self, .in) ?? .linear
+        out = f.opt(Side.self, .out) ?? .linear
         // One ease can be written without the list around it: [0, 33].
-        func eases(_ k: CodingKeys) -> [Ease] { (try? c.decodeIfPresent([Ease].self, forKey: k)) ?? (try? c.decodeIfPresent(Ease.self, forKey: k)).map { [$0] } ?? [] }
+        func eases(_ k: CodingKeys) -> [Ease] { ((try? f.c.decodeIfPresent(Ease.self, forKey: k)) ?? nil).map { [$0] } ?? f.opt([Ease].self, k) ?? [] }
         intoEase = eases(.inEase)
         outEase = eases(.outEase)
-        curve = try? c.decodeIfPresent(String.self, forKey: .curve)
-        pathIn = try? c.decodeIfPresent(Vec2.self, forKey: .pathIn)
-        pathOut = try? c.decodeIfPresent(Vec2.self, forKey: .pathOut)
+        curve = f.opt(String.self, .curve)
+        pathIn = f.opt(Vec2.self, .pathIn)
+        pathOut = f.opt(Vec2.self, .pathOut)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -126,21 +126,10 @@ public struct Prop: Hashable, Sendable {
 }
 
 extension Prop: Codable {
-    enum CodingKeys: String, CodingKey { case value, keys, expression, split, ahead, seed }
+    enum CodingKeys: String, CodingKey, CaseIterable { case value, keys, expression, split, ahead, seed }
 
     /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"} (after a cut also "ahead" and "seed").
-    public init(from decoder: Decoder) throws {
-        if let c = try? decoder.container(keyedBy: CodingKeys.self), c.contains(.keys) || c.contains(.value) || c.contains(.expression) {
-            let k = try (c.decodeIfPresent([Lossy<Keyframe>].self, forKey: .keys) ?? []).compactMap(\.value).sorted { $0.t < $1.t }
-            let v = try c.decodeIfPresent(Value.self, forKey: .value)
-            self.init(v ?? k.first?.v ?? .number(0), keys: k, expression: try c.decodeIfPresent(String.self, forKey: .expression),
-                      split: try c.decodeIfPresent(Bool.self, forKey: .split) ?? false)
-            ahead = (try? c.decodeIfPresent(Double.self, forKey: .ahead)) ?? 0
-            seed = try? c.decodeIfPresent(String.self, forKey: .seed)
-        } else {
-            self.init(try decoder.singleValueContainer().decode(Value.self))
-        }
-    }
+    public init(from decoder: Decoder) throws { self = try PropInFile(from: decoder).prop }
 
     public func encode(to encoder: Encoder) throws {
         if !isAnimated && !split {
@@ -229,7 +218,7 @@ public struct SegmentCurve {
     public let hold: Bool
 
     public func value(at t: Double) -> Double {
-        if hold { return t >= t1 ? v1 : v0 }
+        if hold { return t >= t1 - .sameTime ? v1 : v0 }
         let dt = t1 - t0
         guard dt > 1e-9 else { return v1 }
         let x = ((t - t0) / dt).clamped(0, 1)
@@ -320,7 +309,9 @@ public extension Prop {
         if t >= last.t { return last.v }
         guard let i = segment(at: t) else { return last.v }
         let a = keys[i], b = keys[i + 1]
-        if a.out == .hold { return a.v }
+        // Where a value jumps, a frame next to the keyframe has the new one already: times come out of sums and files a hair off.
+        let there = b.t - t < .sameTime
+        if a.out == .hold { return there ? b.v : a.v }
         if path {
             let p = MotionPath(a, b)
             return .point(p.at(curve(i, 0, path: true).value(at: t)))
@@ -330,7 +321,7 @@ public extension Prop {
         }
         // Curves and outlines blend by a 0…1 progress. What can't be half way (text, choices, switches) waits for the next keyframe, also
         // when the curve goes past its end on the way.
-        guard a.v.blends(with: b.v) else { return a.v }
+        guard a.v.blends(with: b.v) else { return there ? b.v : a.v }
         return Value.mix(a.v, b.v, curve(i, 0, path: false).value(at: t))
     }
 
@@ -355,8 +346,11 @@ public extension Prop {
 public extension Prop {
     /// The index of the keyframe at a time (within `tolerance` seconds).
     func keyIndex(at t: Double, tolerance: Double = 0.001) -> Int? {
-        guard let i = keys.indices.min(by: { abs(keys[$0].t - t) < abs(keys[$1].t - t) }), abs(keys[i].t - t) <= max(tolerance, .sameTime) else { return nil }
-        return i
+        // They are in order: halving finds the place among thousands at once.
+        var lo = 0, hi = keys.count
+        while lo < hi { let m = (lo + hi) / 2; if keys[m].t < t { lo = m + 1 } else { hi = m } }
+        if lo > 0, lo == keys.count || t - keys[lo - 1].t <= keys[lo].t - t { lo -= 1 }
+        return lo < keys.count && abs(keys[lo].t - t) <= max(tolerance, .sameTime) ? lo : nil
     }
 
     /// Adds a keyframe, or changes the value of the one that is there. A new one between two

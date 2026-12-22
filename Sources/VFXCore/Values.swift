@@ -40,15 +40,15 @@ public extension Double {
         return r == 0 ? 0 : (r.isFinite ? r : self)
     }
 
-    /// Times closer than this are the same moment. Files round them, and moving clips adds to that, so a cut or a keyframe can lie a hair
-    /// after the frame it was made for: without this it would show one frame late. (The shortest frame is 0.004 s.)
-    static let sameTime = 1e-5
-
     /// NaN becomes the lower end.
     func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(lo, self), hi) }
 
-    /// The nearest whole number, whatever this is: Int(…) stops the program at infinity, NaN and what is too big for it.
-    var whole: Int { isNaN ? 0 : Int(clamped(-1e15, 1e15).rounded()) }
+    /// Times closer than this are the same moment: files round them, people and agents often write three decimals, and moving clips adds to
+    /// that. Without it a cut or a keyframe a hair after its frame would show one frame late. (The shortest frame lasts 0.0042 s.)
+    static let sameTime = 0.00051
+
+    /// The nearest whole number. Never stops the program: 0 for what isn't a number, a very large one for what is too large.
+    var whole: Int { isNaN ? 0 : Int(rounded().clamped(-1e15, 1e15)) }
 
     /// A short decimal text: 12, 12.5, 0.333.
     var short: String {
@@ -98,7 +98,7 @@ public struct RGBA: Hashable, Sendable {
     }
 
     public var hex: String {
-        func b(_ v: Double) -> Int { Int((v.clamped(0, 1) * 255).rounded()) }
+        func b(_ v: Double) -> Int { (v.clamped(0, 1) * 255).whole }
         let s = String(format: "#%02X%02X%02X", b(r), b(g), b(b_))
         return a >= 0.9985 ? s : s + String(format: "%02X", b(a))
     }
@@ -153,6 +153,7 @@ public struct Outline: Hashable, Sendable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         closed = try c.decodeIfPresent(Bool.self, forKey: .closed) ?? true
+        // Any object would do otherwise, and become an empty outline.
         points = try c.decode([PathPoint].self, forKey: .points)
     }
 }
@@ -271,11 +272,13 @@ extension Value: Codable {
         let c = try decoder.singleValueContainer()
         if let b = try? c.decode(Bool.self) { self = .bool(b) }
         else if let d = try? c.decode(Double.self) { self = .number(d) }
-        else if let s = try? c.decode(String.self) { self = Value.isHex(s) ? .color(RGBA(s)!) : .text(s) }
+        // Only what is written exactly as colors are written here, so that a title "#facade" comes back letter by letter.
+        else if let s = try? c.decode(String.self) { if Value.isHex(s), let x = RGBA(s), x.hex == s { self = .color(x) } else { self = .text(s) } }
         else if let p = try? c.decode([Double].self), p.count == 2 { self = .point(Vec2(p[0], p[1])) }
         else if let v = try? c.decode([Vec2].self) { self = .curve(v) }
         else if let p = try? c.decode(Plain.self) { self = .text(p.text) }
         else if let o = try? c.decode(Outline.self) { self = .outline(o) }
+        else if let o = try? c.decode([String: Double].self), let x = o["x"], let y = o["y"] { self = .point(Vec2(x, y)) }
         else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a value") }
     }
 
@@ -304,10 +307,4 @@ extension Value: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral, Express
     public init(integerLiteral v: Int) { self = .number(Double(v)) }
     public init(stringLiteral s: String) { self = Value.isHex(s) ? .color(RGBA(s)!) : .text(s) }
     public init(booleanLiteral b: Bool) { self = .bool(b) }
-}
-
-/// Reads what it can from a file and leaves out the rest: one bad entry in a list must not cost all the others.
-struct Lossy<T: Decodable>: Decodable {
-    let value: T?
-    init(from decoder: Decoder) { value = try? T(from: decoder) }
 }

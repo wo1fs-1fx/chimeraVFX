@@ -61,25 +61,29 @@ struct TextButton: View {
     }
 
     var body: some View {
+        // As low as a field in a row, it looks like one: smaller letters, tighter corners.
+        let low = height < 22, r: CGFloat = low ? 5 : 7
         Button(action: action) {
-            HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
-                Text(title).font(Theme.font(12, style == .accent ? 650 : 550).ui)
+            HStack(spacing: low ? 5 : 6) {
+                if let symbol { Image(systemName: symbol).font(.system(size: low ? 10 : 11, weight: .semibold)) }
+                Text(title).font(Theme.font(low ? 11 : 12, style == .accent ? 650 : 550).ui)
             }
             .foregroundStyle(ink.ui)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, low ? 9 : 12)
             .frame(height: height)
-            .background(RoundedRectangle(cornerRadius: 7).fill(fill.ui))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((style == .accent ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: r).fill(fill.ui))
+            .overlay(RoundedRectangle(cornerRadius: r).strokeBorder((main ? NSColor.clear : (over ? Theme.edgeHover : Theme.edge)).ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : (style == .accent ? 0.7 : 0.4))
         .onHover { over = $0 }
     }
 
-    private var ink: NSColor { style == .accent ? Theme.accentInk : (style == .danger ? Theme.bad : Theme.text) }
-    private var fill: NSColor { style == .accent ? (over ? Theme.accentBright : Theme.accent) : (over ? Theme.hover : Theme.raised) }
+    /// The main button is only purple while it can be pressed: dark letters on a faded purple can't be read.
+    private var main: Bool { style == .accent && enabled }
+    private var ink: NSColor { main ? Theme.accentInk : (style == .danger ? Theme.bad : (style == .accent ? Theme.text3 : Theme.text)) }
+    private var fill: NSColor { main ? (over ? Theme.accentBright : Theme.accent) : (over && enabled ? Theme.hover : Theme.raised) }
 }
 
 /// A row of choices, one of which is on.
@@ -130,7 +134,7 @@ struct Well: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: radius).fill(Theme.well.ui))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder((focused ? Theme.accent : Theme.edgeSoft).ui, lineWidth: focused ? 1.2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder((focused ? Theme.accent : Theme.edgeSoft).ui, lineWidth: 1))
     }
 }
 

@@ -19,14 +19,18 @@ final class CurveState {
     var parts: [KeyRef: Set<Int>] = [:]
     /// The scale follows what shows, until someone scrolls or zooms it by hand.
     var fitting = true
-    /// Draws every line in a range of its own, so small movements show next to large ones.
-    var normalized = Saved.bool("curvesNormalized", false) { didSet { Saved.set("curvesNormalized", normalized) } }
+    /// Draws every property in a range of its own, so small movements show next to large ones. Otherwise one scale counts for all.
+    var normalized = Saved.bool("curvesNormalized", true) { didSet { Saved.set("curvesNormalized", normalized) } }
     /// The panel with the eases.
     var showEases = Saved.bool("curvesEases", true) { didSet { Saved.set("curvesEases", showEases) } }
     /// The ease under the pointer: tried out in the viewer and drawn in the graph, without changing anything.
     private(set) var trying: EaseCurve?
     /// The eases someone has saved.
     var saved = SavedEase.load() { didSet { SavedEase.store(saved) } }
+    /// The saved ease whose name is being typed.
+    var naming: Int?
+    /// How many gestures had been given up when a drag in the pad began.
+    @ObservationIgnored var shaping = 0
     /// Where a drag in the time field began.
     @ObservationIgnored var timing: (keys: Set<KeyRef>, time: Double)?
     /// Goes up to ask the graph to show all keyframes from left to right.
@@ -70,16 +74,18 @@ final class CurveState {
         return Array(out.prefix(CurveState.most))
     }
 
-    /// The property in front: the chosen one while it shows, else the one with selected keyframes, else the first.
+    /// The property in front: the chosen one while it shows, unless keyframes of others are selected and none of its own.
     var front: PropRef? {
-        let s = shown
-        if let a = active, s.contains(a) { return a }
-        return s.first { r in model.keys.contains { $0.prop == r } } ?? s.first
+        let s = shown, a = active.flatMap { s.contains($0) ? $0 : nil }
+        guard !model.keys.isEmpty else { return a ?? s.first }
+        let picked = Set(model.keys.map(\.prop))
+        if let a, picked.contains(a) { return a }
+        return s.first(where: picked.contains) ?? a ?? s.first
     }
 
     func track(_ r: PropRef) -> CurveTrack? { model.comp.clip(r.clip).map { cache.track(r, $0) } }
 
-    func locked(_ r: PropRef) -> Bool { model.comp.clip(r.clip).map { $0.locked || model.comp.lane($0.lane).locked } ?? true }
+    func locked(_ r: PropRef) -> Bool { model.comp.clip(r.clip).map(model.isLocked) ?? true }
 
     // MARK: Showing and hiding
 
@@ -123,8 +129,8 @@ final class CurveState {
 
     // MARK: What the eases are for
 
-    /// A move from one keyframe to the next.
-    struct Move: Hashable { var prop: PropRef; var index: Int }
+    /// A move from one keyframe to the next, or of some of its dimensions: y without x, once they are separated.
+    struct Move: Hashable { var prop: PropRef; var index: Int; var dims: Set<Int>? }
 
     /// The moves the panel with the eases works on: between the selected keyframes, or the one under the playhead of the property in front.
     var moves: [Move] {
@@ -132,11 +138,25 @@ final class CurveState {
             guard let r = front, !locked(r), let k = model.comp.clip(r.clip), let t = track(r), let i = t.prop.segment(at: model.player.calm - k.start) else { return [] }
             return [Move(prop: r, index: i)]
         }
+        // Asked for once: with thousands of keyframes it takes a moment.
+        let front = front
         return model.keyGroups.flatMap { g -> [Move] in
-            guard !locked(g.prop), let n = track(g.prop)?.prop.keys.count, n > 1 else { return [] }
-            return AppModel.moves(g.indexes, of: n).map { Move(prop: g.prop, index: $0) }
+            guard !locked(g.prop), let t = track(g.prop), t.prop.keys.count > 1 else { return [] }
+            return AppModel.moves(g.indexes, of: t.prop.keys.count).map { Move(prop: g.prop, index: $0, dims: part(g.prop, t, $0, $0 + 1)) }
         }.sorted { ($0.prop == front ? 0 : 1, $0.index) < ($1.prop == front ? 0 : 1, $1.index) }
     }
+
+    /// The dimensions that are selected of some keyframes, where each has a curve of its own. nil when it's all of them.
+    private func part(_ r: PropRef, _ t: CurveTrack, _ list: Int...) -> Set<Int>? {
+        guard !parts.isEmpty, !t.path, t.dims > 1 else { return nil }
+        let own = list.compactMap { parts[KeyRef(r, t.prop.keys[$0].t)] }
+        guard let first = own.first else { return nil }
+        let both = own.reduce(first) { $0.intersection($1) }
+        return both.isEmpty || both.count == t.dims ? nil : both
+    }
+
+    /// True while only some dimensions of the selected keyframes are meant, and they have eases of their own.
+    var inPart: Bool { !parts.isEmpty && model.keyGroups.contains { g in track(g.prop).map { t in g.indexes.contains { part(g.prop, t, $0) != nil } } ?? false } }
 }
 
 // MARK: - Trying eases out
@@ -152,7 +172,7 @@ extension CurveState {
             return
         }
         trying = e
-        model.player.tryOut { c in AppModel.change(&c, list) { p, i, path in p.setCurve(i, e, path: path) } }
+        model.player.tryOut { c in AppModel.change(&c, list) { p, m, path in p.setCurve(m.index, e, path: path, dims: m.dims) } }
         guard !model.player.playing else { return }
         // A short rest at both ends, so the start and the landing can be seen.
         let began = CACurrentMediaTime(), rest = 0.25, len = max(span.upperBound - span.lowerBound, model.comp.frame)
@@ -175,38 +195,62 @@ extension CurveState {
     }
 
     /// The ease of a move.
-    func shape(_ m: Move) -> EaseShape? { track(m.prop).flatMap { $0.nature == .switching || m.index + 1 >= $0.prop.keys.count ? nil : EaseShape($0.prop, m.index, path: $0.path) } }
+    func shape(_ m: Move) -> EaseShape? { track(m.prop).flatMap { $0.nature == .switching || m.index + 1 >= $0.prop.keys.count ? nil : EaseShape($0.prop, m.index, path: $0.path, dims: m.dims) } }
 
-    /// Keeps the ease of the first move under a name of its own.
+    /// What an ease is called, if it is a ready-made or a saved one.
+    func name(_ e: EaseShape) -> String? { e.named?.name ?? saved.first { $0.curve.map { EaseShape($0).isNear(e) } ?? false }?.name }
+
+    /// Keeps the ease of the first move. Its name can be typed right away.
     func saveEase() {
         guard let m = moves.first, let e = shape(m) else { return }
-        if let n = e.named?.name ?? saved.first(where: { $0.curve.map { EaseShape($0).isNear(e) } ?? false })?.name { model.say("That one is there already: \(n)"); return }
+        if let n = name(e) { model.say("\(n) is there already."); return }
         var n = 1
         while saved.contains(where: { $0.name == "Ease \(n)" }) { n += 1 }
-        saved.append(SavedEase(name: "Ease \(n)", code: e.text, id: (saved.map(\.id).max() ?? 0) + 1))
-        model.say("Saved as Ease \(n), under Yours")
+        let new = SavedEase(name: "Ease \(n)", code: e.text, id: (saved.map(\.id).max() ?? 0) + 1)
+        saved.append(new)
+        naming = new.id
+    }
+
+    func copyEase() {
+        guard let m = moves.first, let e = shape(m) else { return }
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(e.text, forType: .string)
+        model.say(name(e).map { "Copied \($0)" } ?? "Copied this ease")
     }
 
     func pasteEase() {
         guard let e = model.copiedEase else { model.say("Copy an ease first: from another move, or a cubic-bezier(…) from anywhere."); return }
-        model.setEase(e, moves)
+        model.setEase(e, moves, pasting: true)
     }
 
     /// F9 and its relatives: for the selected keyframes, or without any for both ends of the move under the playhead.
     func ease(into: Bool, out: Bool) {
-        if !model.keys.isEmpty { model.easyEase(into: into, out: out); return }
-        model.editMoves(moves, into && out ? "Easy Ease" : (into ? "Easy Ease In" : "Easy Ease Out")) { p, i, _ in
-            if out { p.easyEase(i, into: false, out: true) }
-            if into { p.easyEase(i + 1, into: true, out: false) }
+        let name = into && out ? "Easy Ease" : (into ? "Easy Ease In" : "Easy Ease Out"), easy = Ease.easy
+        if inPart {
+            model.editKeys(name, parts) { p, i, dims, path in for way in [true, false] where way ? into : out { p.setEase(i, into: way, dims: dims, speed: 0, influence: easy.influence, path: path) } }
+        } else if !model.keys.isEmpty { model.easyEase(into: into, out: out) } else {
+            model.editMoves(moves, name) { p, m, _ in
+                if out { p.easyEase(m.index, into: false, out: true) }
+                if into { p.easyEase(m.index + 1, into: true, out: false) }
+            }
         }
     }
 
     func side(_ s: Keyframe.Side) {
-        if !model.keys.isEmpty { model.setSides(s); return }
-        model.editMoves(moves, s == .hold ? "Hold Keyframes" : (s == .linear ? "Linear Keyframes" : "Smooth Keyframes")) { p, i, _ in
-            p.setSide(i, out: s)
-            if s != .hold { p.setSide(i + 1, into: s) }
+        let name = s == .hold ? "Hold Keyframes" : (s == .linear ? "Linear Keyframes" : "Smooth Keyframes")
+        // (A hold is always for all dimensions.)
+        if s != .hold, inPart { model.editKeys(name, parts) { p, i, dims, path in p.setSides(i, s, path: path, dims: Set(dims)) } } else if !model.keys.isEmpty { model.setSides(s) } else {
+            model.editMoves(moves, name) { p, m, _ in
+                p.setSide(m.index, out: s)
+                if s != .hold { p.setSide(m.index + 1, into: s) }
+            }
         }
+    }
+
+    /// Lets the selected keyframes stand still for a moment: speed 0 on both sides.
+    func flatten() {
+        model.editKeys("Flatten Speed", parts) { p, i, dims, path in for into in [true, false] { p.setEase(i, into: into, dims: dims, speed: 0, path: path) } }
     }
 }
 

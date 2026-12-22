@@ -23,7 +23,7 @@ struct ExportsView: View {
             if !q.finished.isEmpty {
                 if q.running != nil { Line() }
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack { Label10("Done"); Spacer(); LinkButton("Clear", size: 11) { q.clear(); if q.running == nil { model.panels.over = nil } } }.padding(.trailing, -7)
+                    HStack { Label10(q.hasFailed ? "Finished" : "Done"); Spacer(); LinkButton("Clear", size: 11) { q.clear(); if q.running == nil { model.panels.over = nil } } }.padding(.trailing, -7)
                     ForEach(q.finished.reversed()) { FinishedExport(job: $0) }
                 }
                 .padding(14)
@@ -69,15 +69,16 @@ private struct FinishedExport: View {
             case .done(let r):
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle)
-                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(lengthText(r.seconds)), took \(r.took < 10 ? String(format: "%.1f s", r.took) : lengthText(r.took))").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
+                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(shortText(r.seconds)), took \(shortText(r.took))").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
                 }
                 Spacer(minLength: 4)
+                if !r.problems.isEmpty { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Theme.warn.ui).help(Set(r.problems.values).sorted().joined(separator: "\n")) }
                 IconButton("folder", "Show in Finder", glyph: 11) { Finder.show([job.url]) }
                 if job.settings.format != .png { IconButton("play.fill", "Play", glyph: 10) { Finder.open(job.url) } }
             case .failed(let why):
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.bad.ui).truncationMode(.middle)
-                    Text(why).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                    Text(why).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text2.ui).lineLimit(8).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             default: EmptyView()

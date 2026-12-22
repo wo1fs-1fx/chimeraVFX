@@ -31,19 +31,21 @@ private struct ToastCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if toast.bad { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.warn.ui) }
-            Text(toast.text).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).lineLimit(3).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if toast.bad { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11.5)).foregroundStyle(Theme.warn.ui) }
+                Text(toast.text).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).lineLimit(3).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+            }
+            .allowsHitTesting(false)
             if !toast.buttons.isEmpty {
                 HStack(spacing: 2) { ForEach(toast.buttons.indices, id: \.self) { i in LinkButton(toast.buttons[i].title) { close(); toast.buttons[i].run() } } }.padding(.trailing, -6)
             }
         }
         .padding(.horizontal, 15).padding(.vertical, toast.buttons.isEmpty ? 9 : 5).frame(minHeight: 34)
-        .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Theme.raised.ui).shadow(color: .black.opacity(0.5), radius: 14, y: 5))
-        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Theme.edgeHover.faded(0.8).ui, lineWidth: 1))
-        .contentShape(Rectangle())
+        // A click on the message takes it away, but not beside its buttons.
+        .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Theme.raised.ui).shadow(color: .black.opacity(0.5), radius: 14, y: 5).onTapGesture { if toast.buttons.isEmpty { close() } })
+        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Theme.edgeHover.faded(0.8).ui, lineWidth: 1).allowsHitTesting(false))
         .onHover(perform: held)
-        .onTapGesture { if toast.buttons.isEmpty { close() } }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -91,8 +93,9 @@ final class ToastHost: NSHostingView<ToastView> {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("made in code") }
 
     override func hitTest(_ p: NSPoint) -> NSView? {
-        guard model.toast != nil, let up = superview else { return nil }
-        let q = convert(p, from: up), y = isFlipped ? q.y : bounds.height - q.y
-        return spot.rect.contains(CGPoint(x: q.x, y: y)) ? super.hitTest(p) : nil
+        guard model.toast != nil, let up = superview, let all = window?.contentView else { return nil }
+        // SwiftUI counts from the window's top left corner.
+        let q = up.convert(p, to: nil)
+        return spot.rect.contains(CGPoint(x: q.x, y: all.bounds.height - q.y)) ? super.hitTest(p) : nil
     }
 }

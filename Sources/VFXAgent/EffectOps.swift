@@ -13,7 +13,7 @@ extension Op {
             Arg("query", .text, "Words like \"old tape\", \"neon\", \"zoom\"", aliases: ["search", "q", "name", "filter", "text"]),
             Arg("kind", .choice(Library.kinds), "What to look through; effects without it", aliases: ["type", "what", "library"]),
             Arg("category", .text, "Only this category: color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, time, frame", aliases: ["group"]),
-        ], aliases: ["effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], run: Library.list),
+        ], aliases: ["list_generators", "list_sounds", "list_stacks", "effects", "search_effects", "find_effect", "search", "library", "search_library", "find_effects"], order: ["query"], example: ["query": "old tape"], run: Library.list),
         Op("describe_effect", .effects, .none, "All settings of an effect, generator or transition with their ranges, its presets, and an example", [
             .need("effect", .text, "Id or name", aliases: ["name", "id", "type", "transition", "generator"]),
         ], aliases: ["effect_info", "get_effect", "help_effect", "effect_help", "describe"], order: ["effect"], example: ["effect": "glow"]) { call in
@@ -78,21 +78,14 @@ enum Effects {
     static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
 
     /// The effect a word stands for.
-    static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String) throws -> EffectDef {
-        if let d = EffectRegistry.shared.find(name, kinds: kinds) { return d }
-        let all = known(kinds)
-        if let d = EffectRegistry.shared.find(name) {
-            switch d.kind {
-            case .transition: throw CommandError("“\(d.name)” is a transition: put it on a cut with add_transition.")
-            case .generator: throw CommandError("“\(d.name)” is a generator: it makes a picture of its own. Use add_generator.")
-            case .audio: throw CommandError("“\(d.name)” is a sound effect: use add_effect on a clip with sound.")
-            case .filter: throw CommandError("“\(d.name)” is an effect, not a \(what): use add_effect.")
-            }
-        }
+    static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, note: ((String) -> Void)? = nil) throws -> EffectDef {
+        if let d = Words.find(name, kinds: kinds, note: note) { return d }
+        let all = known(kinds), other = Words.elsewhere(name, except: kinds == [.transition] ? "add_transition" : (kinds == [.generator] ? "add_generator" : "add_effect"))
+        if !other.isEmpty { throw CommandError("There is no \(what) “\(name)”.\(other)") }
         if all.isEmpty { throw CommandError("There are no \(what)s in this version.") }
-        let near = Slug.nearest(name, in: all.map(\.name) + all.map(\.id)), like = EffectRegistry.shared.search(name, kinds: kinds).prefix(6).map(\.id)
+        let like = EffectRegistry.shared.search(name, kinds: kinds).prefix(6).map(\.id)
         let list = all.count <= 24 ? " There are: \(all.map(\.id).joined(separator: ", "))." : (like.isEmpty ? " Search with list_effects." : " These may fit: \(like.joined(separator: ", ")).")
-        throw CommandError("There is no \(what) “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "")\(list)")
+        throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
     static func preset(_ name: String, _ d: EffectDef) throws -> EffectPreset {
@@ -103,8 +96,8 @@ enum Effects {
 
     /// Adds an effect to a clip. Says which settings it has.
     @discardableResult
-    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
-        let d = try EffectRegistry.shared.find(name, kinds: [.filter, .audio]) ?? def(name, call.op.name == "add_generator" ? nil : [.filter, .audio], "effect")
+    static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, kinds: Set<EffectDef.Kind> = [.filter, .audio], to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
+        let d = try def(name, kinds, "effect", note: call.warn)
         guard let c = p.comp(comp), let k = c.clip(id) else { return ("", "") }
         if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.kind.article) clip without sound.") } }
         else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: list_effects with kind “sounds”." : "")") } }
@@ -132,7 +125,7 @@ enum Effects {
     }
 
     private static func unknown(_ n: String, _ d: EffectDef) -> String {
-        "“\(d.name)” has no setting “\(n)”, so it was ignored.\(Slug.nearest(n, in: d.allParams.map(\.id)).map { " Did you mean “\($0)”?" } ?? "") It has: \(d.allParams.map(\.id).joined(separator: ", "))."
+        "“\(d.name)” has no setting “\(n)”, so it was ignored.\(Words.meant(n, d.allParams.map(\.id))) It has: \(d.allParams.map(\.id).joined(separator: ", "))."
     }
 
     static func add(_ call: Call) throws -> CommandResult {
@@ -148,7 +141,7 @@ enum Effects {
             for k in clips {
                 var said: [String] = []
                 for n in names {
-                    let d = try EffectRegistry.shared.find(n, kinds: [.filter, .audio]) ?? def(n, [.filter, .audio], "effect")
+                    let d = try def(n, [.filter, .audio], "effect")
                     // With "all" the ones it can't work on are left out.
                     if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append(k); continue }
                     let m = try mask.map { m -> ID in
@@ -163,9 +156,9 @@ enum Effects {
             }
             if done.isEmpty { throw CommandError("None of these clips can have that effect: \(Finder.some(clips)).") }
             if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't have it and stayed as \(odd.count == 1 ? "it was" : "they were").") }
-            return ((done, ids, f.comp.id, p), "Add \(names.map { EffectRegistry.shared.find($0)?.name ?? $0 }.joined(separator: ", "))")
+            return ((done, ids, f.comp.id, p), "Add \(names.map { Words.find($0, kinds: [.filter, .audio])?.name ?? $0 }.joined(separator: ", "))")
         }
-        let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = names.compactMap { EffectRegistry.shared.find($0, kinds: [.filter, .audio]) }
+        let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = names.compactMap { Words.find($0, kinds: [.filter, .audio]) }
         let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(settings.isEmpty ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
         let more = d.count == 1 ? d[0].allParams.map(\.id).filter { s in !settings.keys.contains { Easing.key($0) == Easing.key(s) } } : []
         return CommandResult("Added \(what) to \(Finder.some(k)).\(more.isEmpty ? "" : " \(settings.isEmpty ? "Settings" : "Other settings"): \(more.joined(separator: ", ")).")",
@@ -288,8 +281,10 @@ enum Effects {
 
     static func stack(_ call: Call) throws -> CommandResult {
         let name = try call.text("stack") ?? "", replace = try call.flag("replace") ?? false, all = PresetRegistry.shared.stacks
-        guard let s = PresetRegistry.shared.stack(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(name) } }) else {
-            throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Slug.nearest(name, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") Stacks: \(all.map(\.name).joined(separator: ", ")).")
+        guard let s = Words.stack(name) else {
+            let other = Words.elsewhere(name, except: "apply_stack")
+            if !other.isEmpty { throw CommandError("There is no stack “\(name)”.\(other)") }
+            throw CommandError(all.isEmpty ? "There are no effect stacks in this version. Add effects one by one with add_effect." : "There is no stack “\(name)”.\(Words.meant(name, all.map(\.name))) Stacks: \(all.map(\.name).joined(separator: ", ")).")
         }
         let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
@@ -342,7 +337,12 @@ enum Effects {
             c.warnings.forEach(call.warn)
             return (c.json, c.name)
         }
-        let l = try LookStore.shared.get(u.text ?? "")
+        let word = u.text ?? ""
+        if LookStore.shared.find(word) == nil, Words.look(word) == nil {
+            let other = Words.elsewhere(word, except: "apply_look")
+            if !other.isEmpty { throw CommandError("There is no look called “\(word)”.\(other)") }
+        }
+        let l = try Words.look(word) ?? LookStore.shared.get(word)
         return (l.json, l.name)
     }
 
@@ -363,7 +363,16 @@ enum Effects {
         guard json != nil || strength != nil else { throw CommandError("Say which “look” (list_looks), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20.") }
         let does = json.map(ChimeraFX.describe)
         let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
-            let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
+            let f = try call.finder(p), all = try f.editable()
+            var clips = all.filter(\.kind.isVisual)
+            // "all" is about the footage: titles keep their colors unless they are named.
+            let footage = clips.filter { [.video, .image, .comp, .adjustment].contains($0.kind) }
+            var spared = ""
+            if clips.count > 2, !footage.isEmpty, footage.count < clips.count {
+                let rest = clips.filter { k in !footage.contains { $0.id == k.id } }
+                spared = " A look is for footage: \(Finder.some(rest, 4)) kept \(rest.count == 1 ? "its" : "their") colors."
+                clips = footage
+            }
             guard !clips.isEmpty else { throw CommandError("A look changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
             var fx: [ID] = [], none: [Clip] = []
             for k in clips {
@@ -371,13 +380,15 @@ enum Effects {
                 if json == nil, old == nil { none.append(k); continue }
                 var e = old ?? Effect(id: p.newID("e"), type: d.id)
                 if let json { e.params["look"] = Prop(.text(json)) }
+                // A new look shows completely unless it is told otherwise.
+                if json != nil { e.params["strength"] = nil }
                 if let strength { e.params["strength"] = strength >= 100 ? nil : Prop(.number(strength.clamped(0, 100))) }
                 fx.append(e.id)
                 Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.effects.append(e) } }
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
             let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)
-            return ((json == nil ? "The look on \(who) shows at \((strength ?? 100).short)% now." : "\(who) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "")\(does.map { ": \($0)" } ?? "").", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
+            return ((json == nil ? "The look on \(who) shows at \((strength ?? 100).short)% now." : "\(who) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "")\(does.map { ": \($0)" } ?? "").\(spared)", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
         }
         return CommandResult(text, data: Editing.data(ids, ["effect": .str(fx.first), "effects": .list(fx)]))
     }

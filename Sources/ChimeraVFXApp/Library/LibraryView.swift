@@ -1,17 +1,56 @@
+import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 import VFXCore
 import VFXRender
 
 /// Where everything comes from: the project's files, effects, transitions, titles, motion and looks. Cards that show what they do; the
 /// pointer brings them to life, a double-click puts them on the selected clip.
-struct LibraryView: View {
+struct LibraryView: NSViewRepresentable {
     let model: AppModel
-    @State private var state: LibraryState
-    @State private var dropping = false
+    func makeNSView(context: Context) -> LibraryBox { LibraryBox(LibraryState(model)) }
+    func updateNSView(_ v: LibraryBox, context: Context) {}
+}
 
-    init(model: AppModel) { self.model = model; _state = State(initialValue: LibraryState(model)) }
+/// The panel's own view: it takes files that are dropped anywhere on it.
+final class LibraryBox: NSView {
+    private let state: LibraryState
+    private let inside: NSHostingView<LibraryRoot>
 
+    init(_ s: LibraryState) {
+        state = s
+        inside = Host(rootView: LibraryRoot(state: s))
+        super.init(frame: .zero)
+        inside.sizingOptions = []
+        addSubview(inside)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    private final class Host: NSHostingView<LibraryRoot> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
+
+    override func layout() { super.layout(); inside.frame = bounds }
+
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
+        let list = files(s)
+        state.dropping = list.isEmpty ? nil : (list.allSatisfy(LibraryState.isLook) ? "Add to Your Looks" : "Add to Your Project")
+        return draggingUpdated(s)
+    }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping == nil ? [] : .copy }
+    override func draggingExited(_ s: NSDraggingInfo?) { state.dropping = nil }
+    override func draggingEnded(_ s: NSDraggingInfo) { state.dropping = nil }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        let list = files(s)
+        state.dropping = nil
+        if !list.isEmpty { state.model.bring(list, state) }
+        return !list.isEmpty
+    }
+    private func files(_ s: NSDraggingInfo) -> [URL] { s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
+}
+
+struct LibraryRoot: View {
+    let state: LibraryState
+
+    private var model: AppModel { state.model }
     private var tab: PanelState.Library { state.tab }
     private var bare: Bool { tab == .media && !state.searching && model.project?.media.isEmpty ?? true }
 
@@ -34,11 +73,8 @@ struct LibraryView: View {
             }
         }
         .background(Theme.panel.ui)
-        .overlay { if dropping { DropGlow() } }
-        .onDrop(of: [.fileURL], isTargeted: $dropping) { list in
-            FileDrop.urls(list) { model.bring($0, state) }
-            return true
-        }
+        .overlay { if let d = state.dropping { DropGlow(text: d) } }
+        .tint(Theme.accent.ui)
     }
 }
 
@@ -78,13 +114,14 @@ private struct DropNote: View {
 
 /// Files are over the library: letting go adds them.
 private struct DropGlow: View {
+    let text: String
     var body: some View {
         ZStack {
             Theme.panel.faded(0.82).ui
             RoundedRectangle(cornerRadius: 9).fill(Theme.wash.ui).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.accent.ui, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))).padding(8)
             VStack(spacing: 8) {
                 Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.accentBright.ui)
-                Text("Add to Your Project").font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui)
+                Text(text).font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui)
             }
         }
         .allowsHitTesting(false)
@@ -129,21 +166,5 @@ private struct NothingHere: View {
             default: EmptyNote(symbol: state.tab.symbol, title: "Nothing here", text: "This version comes without \(state.tab.name.lowercased()).")
             }
         }
-    }
-}
-
-/// Files out of a drop, in the order they came.
-enum FileDrop {
-    static func urls(_ list: [NSItemProvider], _ done: @escaping @MainActor ([URL]) -> Void) {
-        let all = DispatchGroup(), lock = NSLock()
-        nonisolated(unsafe) var found: [Int: URL] = [:]
-        for (i, p) in list.enumerated() where p.canLoadObject(ofClass: URL.self) {
-            all.enter()
-            _ = p.loadObject(ofClass: URL.self) { u, _ in
-                if let u { lock.lock(); found[i] = u; lock.unlock() }
-                all.leave()
-            }
-        }
-        all.notify(queue: .main) { MainActor.assumeIsolated { let urls = found.sorted { $0.key < $1.key }.map(\.value); if !urls.isEmpty { done(urls) } } }
     }
 }

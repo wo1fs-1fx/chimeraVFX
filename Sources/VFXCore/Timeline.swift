@@ -269,10 +269,11 @@ public enum Timeline {
     @discardableResult
     public static func blade(_ id: ID, at t: Double, comp: ID, in p: inout Project) -> ID? {
         guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
-        let at = c.snapToFrame(t)
+        guard let (a, b) = split(k, at: c.snapToFrame(t), id: id) else { return nil }
+        // (Only now: taking an id already changes the project.)
         let new = p.newID("c")
-        guard let (a, b) = split(k, at: at, id: new) else { return nil }
         var right = b
+        right.id = new
         // Effects and masks need ids of their own.
         for i in right.effects.indices { right.effects[i].id = p.newID("e") }
         for i in right.masks.indices {

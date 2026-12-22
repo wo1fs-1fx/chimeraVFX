@@ -156,7 +156,12 @@ extension FrameContext {
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
         u.beat = SIMD4(Float(beat), Float(pic.tex.width), Float(pic.tex.height), Float(beats))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
-        let assets = try def.assets.map { try asset($0, values, pic, moment, source, px: px) }, aux = assets.map { $0?.mtl ?? empty }
+        let assets = try def.assets.map { try asset($0, values, pic, moment, source, px: px) }
+        let aux = zip(assets, def.assets).map { t, a -> MTLTexture in
+            // Silence is a flat line in the middle, not one at the bottom.
+            if t == nil, case .sound = a { return engine.silence }
+            return t?.mtl ?? empty
+        }
         let there = assets.enumerated().reduce(0) { $1.element == nil ? $0 : $0 | 1 << $1.offset }
         u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there))
 
@@ -231,6 +236,7 @@ extension FrameContext {
             e.setFragmentBytes(&u, length: 16, index: 0)
             e.setFragmentTexture(top.tex.mtl, index: 0)
             e.setFragmentTexture(mask?.mtl ?? engine.clear, index: 1)
+            e.setFragmentTexture(engine.clear, index: 2)
         }
         return r
     }
@@ -239,10 +245,7 @@ extension FrameContext {
     private func coverage(of effect: Effect, _ moment: EffectMoment, _ pic: Picture) -> Tex? {
         guard let id = effect.mask, let m = moment.clip.masks.first(where: { $0.id == id }), m.enabled else { return nil }
         let v = evaluator(moment.comp).values(m, clip: moment.clip, at: moment.t)
-        guard let c = maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale) else { return nil }
-        if pic.margin == 0 { return c }
-        let full = Picture(tex: c, width: pic.width, height: pic.height, margin: 0, scale: pic.scale)
-        return withMargin(full, pic.margin).tex
+        return maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale, margin: pic.margin)
     }
 
     private func curveTexture(_ v: ParamValues, _ def: EffectDef) throws -> Tex? {

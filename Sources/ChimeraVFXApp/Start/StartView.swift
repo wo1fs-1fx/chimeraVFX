@@ -87,13 +87,13 @@ private struct MainButton: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill((over ? Theme.accentBright : Theme.accent).ui))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(Press()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
+        .buttonStyle(PressStyle()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
         .help("Makes a project that fits the first video, with the files on its timeline")
     }
 }
 
 /// Gives way a little while it is pressed.
-struct Press: ButtonStyle {
+struct PressStyle: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.975 : 1).brightness(c.isPressed ? -0.06 : 0).animation(.easeOut(duration: 0.08), value: c.isPressed) }
 }
 
@@ -144,7 +144,7 @@ private struct NewProject: View {
                     FormatCard(name: f.name, ratio: f.ratio, size: s, last: state.format == f.id, large: large) { state.create(f.id) }.help(f.use)
                     Spacer(minLength: 6)
                 }
-                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), last: state.format == "custom", large: large) { state.model?.panels.toggle(.custom) }
+                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), last: state.format == "custom", large: large, open: state.model?.panels.over == .custom) { state.model?.panels.toggle(.custom) }
                     .background(Anchor("custom")).help("Any width, height and frame rate")
             }
         }
@@ -167,18 +167,20 @@ private struct FormatCard: View {
     /// ⌘N makes this one.
     let last: Bool
     let large: Bool
+    /// Its bubble is open.
+    var open = false
     let action: () -> Void
-    @State private var over = false
+    @State private var hovered = false
 
     var body: some View {
-        let f = frame
+        let f = frame, over = hovered || open
         Button(action: action) {
             VStack(spacing: 0) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [(over ? Theme.accentDeep.faded(0.55) : Theme.raised).ui, (over ? Theme.accentDeep.faded(0.3) : Theme.panel).ui], startPoint: .top, endPoint: .bottom))
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((over ? Theme.accent : Theme.edge).ui, style: StrokeStyle(lineWidth: over ? 1.5 : 1, dash: ratio == nil && !over ? [4, 3] : []))
-                    if let ratio { Text(ratio).font(Theme.font(12, 640, width: 104).ui).foregroundStyle((over ? Theme.text : Theme.text3).ui) } else {
-                        Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).foregroundStyle((over ? Theme.text : Theme.text3).ui)
+                    if let ratio { Text(ratio).font(Theme.font(12, 640, width: 104).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui) } else {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).foregroundStyle((over ? Theme.text : Theme.text2).ui)
                     }
                 }
                 .frame(width: f.width, height: f.height)
@@ -192,7 +194,7 @@ private struct FormatCard: View {
             }
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }
-        .buttonStyle(Press()).onHover { over = $0 }
+        .buttonStyle(PressStyle()).onHover { hovered = $0 }
         .accessibilityLabel("New project, \(name), \(size.width) by \(size.height)")
     }
 
@@ -211,6 +213,7 @@ private struct FormatCard: View {
 /// Any width, height and frame rate.
 struct CustomFormat: View {
     let model: AppModel
+    @State private var window = WindowBox()
 
     var body: some View {
         let s = model.start
@@ -225,9 +228,9 @@ struct CustomFormat: View {
             }
             HStack(spacing: 8) {
                 NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }
-                PickMenu("Common Rates", width: 118) {
-                    ForEach([23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120], id: \.self) { f in Button("\(FrameRate(f).name) fps") { s.fps = FrameRate(f).value } }
-                }
+                MenuField(width: 118) {
+                    [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120].map { f in .act("\(FrameRate(f).name) fps", on: FrameRate(f) == FrameRate(s.fps)) { s.fps = FrameRate(f).value } }
+                } label: { Text("Common Rates").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text.ui) }
                 Spacer(minLength: 0)
             }
             if s.customWidth % 2 != 0 || s.customHeight % 2 != 0 {
@@ -239,6 +242,6 @@ struct CustomFormat: View {
             }
             .padding(.top, 2)
         }
-        .padding(16)
+        .padding(16).background(WindowReader(box: window)).environment(\.hostWindow, window)
     }
 }

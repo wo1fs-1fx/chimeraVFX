@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import Foundation
 import Observation
@@ -15,7 +16,7 @@ enum ExportKind: String, CaseIterable, Codable, Identifiable {
         case .small: return "Smaller File"
         case .master: return "Editing Master"
         case .transparent: return "With Transparency"
-        case .gif: return "GIF"
+        case .gif: return "Animated GIF"
         case .frames: return "Picture Sequence"
         case .sound: return "Sound Only"
         }
@@ -83,6 +84,7 @@ struct ExportChoices: Codable, Hashable {
 final class ExportForm {
     let project: Project
     let comp: Comp
+    private let queue: ExportQueue
     var kind: ExportKind { didSet { Saved.set("exportKind", kind.rawValue); name = suggestion(name, from: oldValue); work() } }
     private(set) var all: [ExportKind: ExportChoices]
     var choices: ExportChoices { get { all[kind] ?? ExportForm.usual(kind) } set { all[kind] = newValue; remember(); work() } }
@@ -96,17 +98,25 @@ final class ExportForm {
     // What it comes to.
     private(set) var plan: ExportPlan?
     private(set) var bytes = 0
+    /// Why it can't be exported like this.
     private(set) var trouble: String?
-    private(set) var hints: [String] = []
+    /// Nothing can be written into the folder.
+    private(set) var locked = false
+    /// What one should know before.
+    private(set) var hints: [Hint] = []
+    struct Hint: Hashable { let text: String; /// Something may be wrong, not just different.
+        var warns = false }
     /// The file that is already there under this name.
     private(set) var taken: String?
-    let missing: [String]
-    /// Clips that go on past the end of their file would be a problem of the timeline, not of the export.
+    private let missing: [MediaItem]
+    /// There is something to hear on the timeline.
+    let audible: Bool
     var ending: String { settings.format == .png ? "" : ".\(Exporter.ending(settings.format))" }
 
-    init(_ p: Project, _ c: Comp) {
+    init(_ p: Project, _ c: Comp, _ q: ExportQueue) {
         project = p
         comp = c
+        queue = q
         let k = ExportKind(rawValue: Saved.text("exportKind", "share")) ?? .share
         kind = k
         all = (try? JSONDecoder().decode([ExportKind: ExportChoices].self, from: Data(Saved.text("exportChoices", "").utf8))) ?? [:]
@@ -120,6 +130,7 @@ final class ExportForm {
         folder = !last.isEmpty && FileManager.default.fileExists(atPath: last) ? URL(fileURLWithPath: last, isDirectory: true) : home
         name = ""
         missing = ExportForm.missing(p, c)
+        audible = (try? ExportPlan(p, comp: c.id, ExportSettings()))?.audio ?? false
         name = suggestion("", from: k)
         work()
     }
@@ -185,25 +196,29 @@ final class ExportForm {
             let p = try ExportPlan(project, comp: comp.id, s)
             plan = p
             bytes = Exporter.estimate(project, comp: comp.id, s)
-            hints = p.notes
-            if s.format == .gif, p.seconds > 15 { hints.append("GIFs of more than 15 seconds get very large, and many apps won’t play them. Take a shorter part, or a video.") }
-            if s.format.hasSound, !p.audio, s.audio { if s.format.hasPicture { hints.append("There is nothing to hear on the timeline, so the file has no sound.") } else { trouble = "There is nothing to hear on the timeline." } }
+            hints = p.notes.map { Hint(text: $0) }
+            if s.format == .gif, p.seconds > 15 { hints.append(Hint(text: "GIFs of more than 15 seconds get very large, and many apps won’t play them.", warns: true)) }
+            if !s.format.hasPicture, !audible { trouble = "There is nothing to hear on the timeline." }
         } catch { plan = nil; bytes = 0; trouble = error.localizedDescription }
-        if !missing.isEmpty, s.format.hasPicture || s.format.hasSound {
-            hints.insert(missing.count == 1 ? "“\(missing[0])” can’t be found: its clips will be empty. Find the file again in the library first." : "\(missing.count) files can’t be found (“\(missing[0])” and others): their clips will be empty.", at: 0)
+        // Of files that are gone the renderer draws stripes.
+        let gone = missing.filter { $0.kind != .audio || s.format.hasSound }
+        if let m = gone.first {
+            let who = "“\(m.name)”" + (gone.count == 1 ? "" : (gone.count == 2 ? " and “\(gone[1].name)”" : " and \(gone.count - 1) more files")), one = gone.count == 1
+            let then = !s.format.hasPicture || gone.allSatisfy { $0.kind == .audio } ? "won’t be heard" : "will show as stripes"
+            hints.insert(Hint(text: "\(who) can’t be found and \(then). Find \(one ? "it" : "them") in the library first.", warns: true), at: 0)
         }
         check()
     }
 
     /// Files used here that are gone.
-    private static func missing(_ p: Project, _ c: Comp) -> [String] {
+    private static func missing(_ p: Project, _ c: Comp) -> [MediaItem] {
         var used: Set<ID> = [], seen: Set<ID> = []
         func walk(_ c: Comp) {
             guard seen.insert(c.id).inserted else { return }
             for k in c.clips where k.enabled { if let m = k.media { used.insert(m) }; if k.kind == .comp, let inner = p.comp(k.comp) { walk(inner) } }
         }
         walk(c)
-        return p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }.map(\.name)
+        return p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
     }
 
     // MARK: Where it goes
@@ -225,13 +240,13 @@ final class ExportForm {
 
     private func check() {
         taken = nil
+        locked = FileManager.default.fileExists(atPath: folder.path) && !FileManager.default.isWritableFile(atPath: folder.path)
         guard !clean.isEmpty else { return }
-        let f = file
-        guard f != replace, FileManager.default.fileExists(atPath: f.path) else { return }
-        taken = Exporter.freeName(f).lastPathComponent
+        let f = file, free = queue.freeName(f)
+        if f != replace, f != free { taken = free.lastPathComponent }
     }
 
-    var canExport: Bool { trouble == nil && plan != nil && !clean.isEmpty }
+    var canExport: Bool { trouble == nil && !locked && plan != nil && !clean.isEmpty }
 
     /// Asks for a place. The panel also asks before something is replaced.
     func choose(over window: NSWindow?) {
@@ -257,8 +272,7 @@ final class ExportForm {
     /// Hands the export to the queue.
     func start(_ m: AppModel) {
         guard canExport else { return }
-        let to = file == replace ? file : Exporter.freeName(file)
-        m.exports.add(project, comp: comp.id, settings, to: to)
+        queue.add(project, comp: comp.id, settings, to: file == replace ? file : queue.freeName(file))
         m.panels.showExport = false
         m.panels.over = .exports
     }
@@ -292,3 +306,37 @@ final class ExportPreview {
         }
     }
 }
+
+/// How loud the finished sound is along the timeline, worked out away from the main thread from left to right.
+@MainActor @Observable
+final class SoundPreview {
+    static let count = 116
+    private(set) var bars: [Float] = []
+    @ObservationIgnored private var job: Task<Void, Never>?
+
+    func show(_ p: Project, _ c: Comp) {
+        guard bars.isEmpty, job == nil else { return }
+        let n = SoundPreview.count
+        job = Task.detached(priority: .userInitiated) { [weak self] in
+            let mixer = Mixer()
+            var out: [Float] = []
+            for i in 0..<n {
+                if Task.isCancelled { return }
+                out.append(SoundPreview.level(mixer, p, c, i, of: n))
+                if i % 6 == 5 || i == n - 1 { await self?.take(out) }
+            }
+        }
+    }
+
+    /// How high bar i of n is, 0 to 1. Of a long composition a short piece for each bar has to do.
+    nonisolated static func level(_ mixer: Mixer, _ p: Project, _ c: Comp, _ i: Int, of n: Int) -> Float {
+        let step = c.duration / Double(n), s = mixer.mix(p, comp: c.id, from: Double(i) * step, count: Int(min(step, 0.25) * Mixer.rate))
+        return s.isEmpty ? 0 : min(1, pow(vDSP.rootMeanSquare(s) * 1.6, 0.7))
+    }
+
+    private func take(_ b: [Float]) { bars = b }
+    func stop() { job?.cancel(); job = nil }
+}
+
+/// "2.6 s", and from a minute on "1:20".
+func shortText(_ s: Double) -> String { s < 60 ? String(format: "%.1f s", s) : lengthText(s) }

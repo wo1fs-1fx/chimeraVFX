@@ -64,28 +64,76 @@ final class LookPlan: @unchecked Sendable {
 
     // MARK: Ready-made plans
 
-    /// Points along each side of a color table. Pictures get what ChimeraFX uses for finished images.
-    static let full = 65, small = 33
+    /// Points along each side of a color table, for finished pictures and for quick ones. White lies at 0.8 of a side, where the tables
+    /// have a bend: with these numbers a point is exactly there. (With ChimeraFX's own 65 and 33, white comes out up to 2 and 5 % too bright.)
+    static let full = 66, small = 36
 
-    private final class Slot { let lock = NSLock(); var plan: Result<LookPlan, Error>?; var used = 0 }
+    private final class Slot: @unchecked Sendable {
+        let look: String
+        /// Held while the plan is made.
+        let making = NSLock()
+        var plan: Result<LookPlan, Error>?
+        /// Stands in line to be made in the background.
+        var waits = false
+        init(_ look: String) { self.look = look }
+    }
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var slots: [String: Slot] = [:]
-    nonisolated(unsafe) private static var clock = 0
+    /// By size of the tables, so that a long list of small pictures doesn't push out what plays. The one asked for last is at the end.
+    nonisolated(unsafe) private static var slots: [Int: [Slot]] = [:]
+    /// How many plans of a size are kept. A full one takes 2 MB for each of its tables, mostly one or two.
+    static let most = 48
+
+    private static func slot(_ look: String, _ size: Int) -> Slot {
+        lock.lock(); defer { lock.unlock() }
+        var list = slots[size] ?? []
+        // Compared, not hashed: a look with a LUT in it can be two million letters long, and this is asked for every picture.
+        let s = list.lastIndex { $0.look == look }.map { list.remove(at: $0) } ?? Slot(look)
+        list.append(s)
+        if list.count > most { list.removeFirst() }
+        slots[size] = list
+        return s
+    }
+
+    private static func fill(_ s: Slot, _ size: Int) throws -> LookPlan {
+        s.making.lock(); defer { s.making.unlock() }
+        if let p = s.plan { return try p.get() }
+        let made = Result { try LookPlan(s.look, size: size) }
+        s.plan = made
+        return try made.get()
+    }
 
     /// The plan for a look. Its color is baked the first time it is asked for; whoever else needs it meanwhile waits.
-    static func of(_ look: String, size: Int = full) throws -> LookPlan {
-        let key = "\(size)|\(look)"
-        lock.lock()
-        clock += 1
-        let slot = slots[key] ?? Slot()
-        slots[key] = slot
-        slot.used = clock
-        if slots.count > 48, let old = slots.min(by: { $0.value.used < $1.value.used })?.key { slots[old] = nil }
-        lock.unlock()
-        slot.lock.lock(); defer { slot.lock.unlock() }
-        if let p = slot.plan { return try p.get() }
-        let made = Result { try LookPlan(look, size: size) }
-        slot.plan = made
-        return try made.get()
+    static func of(_ look: String, size: Int = full) throws -> LookPlan { try fill(slot(look, size), size) }
+
+    /// The plan for a picture that is wanted right away: one with small tables, made in a sixth of the time, until the full one is ready.
+    static func quick(_ look: String) throws -> LookPlan {
+        let s = slot(look, full)
+        if s.making.try() {
+            defer { s.making.unlock() }
+            if let p = s.plan { return try p.get() }
+        }
+        let p = try of(look, size: small)
+        later(s)
+        return p
+    }
+
+    static let background = DispatchQueue(label: "ChimeraFX looks", qos: .utility)
+    nonisolated(unsafe) private static var waiting = 0
+
+    /// Makes a full plan in the background, one after the other. When several are waiting behind it already, it is left out: then somebody
+    /// is moving a slider through looks that nobody sees again. A look that is still there gets in line again with its next picture.
+    private static func later(_ s: Slot) {
+        lock.lock(); defer { lock.unlock() }
+        guard !s.waits else { return }
+        s.waits = true
+        waiting += 1
+        background.async {
+            lock.lock()
+            s.waits = false
+            waiting -= 1
+            let hurry = waiting > 4
+            lock.unlock()
+            if !hurry { _ = try? fill(s, full) }
+        }
     }
 }

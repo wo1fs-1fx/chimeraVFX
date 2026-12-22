@@ -37,6 +37,7 @@ struct HSB: Equatable {
 struct ColorWell: View {
     let color: RGBA
     /// Names the panel this well opens.
+    static let swatch: CGFloat = 34
     let id: String
     var mixed = false
     var lit = false
@@ -63,7 +64,7 @@ struct ColorWell: View {
                 Button { open(g.frame(in: .global)) } label: { Swatch(color: color, over: over).contentShape(Rectangle()) }
                     .buttonStyle(.plain).onHover { over = $0 }.help("Choose a color").accessibilityLabel("Color")
             }
-            .frame(width: 34, height: 19)
+            .frame(width: ColorWell.swatch, height: 19)
             Group {
                 if typing {
                     TypeLine(text: $text, end: finish).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
@@ -78,7 +79,7 @@ struct ColorWell: View {
             .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : Theme.well.faded(0.55)).ui))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : Theme.edgeSoft).ui, lineWidth: typing ? 1.2 : 1))
         }
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { begin() })
         .onChange(of: color, initial: true) { live.color = color }
     }
@@ -100,7 +101,8 @@ struct ColorWell: View {
         let live = live
         live.color = color
         live.change = change
-        source.open(id, at: r, of: window.window) { ColorPanel(live: live, source: source, clear: clear) }
+        let used = source.gather()
+        source.open(id, at: r, of: window.window, size: ColorPanel.size(used.count)) { ColorPanel(live: live, source: source, clear: clear, used: used) }
     }
 }
 
@@ -113,26 +115,27 @@ final class ColorSource {
 
     nonisolated init() {}
 
-    func open<V: View>(_ id: String, at r: CGRect, of w: NSWindow?, @ViewBuilder _ panel: () -> V) {
+    func open<V: View>(_ id: String, at r: CGRect, of w: NSWindow?, size: CGSize, @ViewBuilder _ panel: () -> V) {
         let s = side(), m = model
-        Flyout.shared.show("color " + id, beside: s == .zero ? r : s, at: r, of: w, size: ColorPanel.size, keys: { e in m.map { Shortcuts.handle(e, $0) } ?? false }, stays: { m?.viewer.picking ?? false },
+        Flyout.shared.show("color " + id, beside: s == .zero ? r : s, at: r, of: w, size: size, keys: { e in m.map { Shortcuts.handle(e, $0) } ?? false }, stays: { m?.viewer.picking ?? false },
                            closed: { Recent.colors.keep() }, panel)
     }
 
     /// The colors of the project's clips, the most used first.
     func gather() -> [RGBA] {
-        var count: [RGBA: Int] = [:]
+        // By their hex numbers: what looks the same is the same.
+        var count: [String: Int] = [:]
         func see(_ props: [String: Prop]) {
             for p in props.values {
-                if case .color(let c) = p.value, c.a > 0 { count[c, default: 0] += 1 }
-                for k in p.keys.prefix(8) { if case .color(let c) = k.v, c.a > 0 { count[c, default: 0] += 1 } }
+                if case .color(let c) = p.value, c.a > 0 { count[c.hex, default: 0] += 1 }
+                for k in p.keys.prefix(8) { if case .color(let c) = k.v, c.a > 0 { count[c.hex, default: 0] += 1 } }
             }
         }
         for c in model?.project?.comps ?? [] {
-            if c.background != .black { count[c.background, default: 0] += 1 }
+            if c.background != .black { count[c.background.hex, default: 0] += 1 }
             for k in c.clips { see(k.props); for e in k.effects { see(e.params) } }
         }
-        return count.sorted { ($0.value, $1.key.hex) > ($1.value, $0.key.hex) }.prefix(18).map(\.key)
+        return count.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(18).compactMap { RGBA($0.key) }
     }
 }
 
@@ -154,20 +157,26 @@ final class Recent {
 
 /// The color panel: a square of saturation and brightness, strips for hue and see-through, fields, pickers and swatches.
 struct ColorPanel: View {
-    static let size = CGSize(width: 232, height: 446)
     let live: ColorWell.Live
     let source: ColorSource
     var clear = false
+    /// The colors the project uses.
+    let used: [RGBA]
     @State private var hsb = HSB(0, 0, 1)
     @State private var alpha = 1.0
     /// What this panel set last: another color comes from elsewhere (undo, an agent, a picker).
     @State private var mine: RGBA?
     @State private var first: RGBA?
-    @State private var project: [RGBA] = []
     @State private var typing = false
     @State private var text = ""
 
     private let wide: CGFloat = 208
+    /// As high as its swatches need.
+    static func size(_ used: Int) -> CGSize {
+        var h: CGFloat = 294
+        for n in [max(1, used), Recent.colors.list.count, theme.count] where n > 0 { h += 23 + CGFloat((n + 8) / 9) * 23 }
+        return CGSize(width: 232, height: h)
+    }
     static let theme: [RGBA] = [0xFFFFFF, 0xE3E0EA, 0x9F9AAC, 0x5A526D, 0x211F28, 0x000000, 0xB48EF7, 0x6A49B0, 0x93D4EE, 0x8EE6AB, 0xE2B062, 0xE8776A, 0xEE9CC2, 0xFFD9A0, 0x2F6BFF, 0xFF3B30, 0xFFD60A, 0x00C2A8].map { RGBA(hex: $0) }
 
     var body: some View {
@@ -185,7 +194,7 @@ struct ColorPanel: View {
                 .background(Checkers(size: 4, light: true)).clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.white.opacity(0.16))).frame(width: 40, height: 21)
                 hex
                 IconButton("eyedropper", "Pick from the picture", on: source.model?.viewer.picking ?? false, size: 21, glyph: 11) { pick() }
-                IconButton("eyedropper.halffull", "Pick from anywhere on the screen", size: 21, glyph: 11) { NSColorSampler().show { c in MainActor.assumeIsolated { if let c { take(RGBA(c)) } } } }
+                IconButton("display", "Pick from anywhere on the screen", size: 21, glyph: 11) { if !Saved.testing { NSColorSampler().show { c in MainActor.assumeIsolated { if let c { take(RGBA(c)) } } } } }
             }
             .padding(.top, 11)
             HStack(spacing: 5) {
@@ -202,13 +211,12 @@ struct ColorPanel: View {
                 if clear { TextButton("None", height: 21) { fade(0, true) }.frame(maxWidth: .infinity) } else { Color.clear.frame(height: 21) }
             }
             .padding(.top, 5)
-            Spacer(minLength: 0)
-            group("In This Project", project, empty: "Colors you use show here")
+            group("In This Project", used, empty: "Colors you use show here")
             group("Recent", Recent.colors.list.compactMap { RGBA($0) }, empty: "")
             group("Basics", ColorPanel.theme, empty: "")
         }
         .padding(12)
-        .onAppear { sync(); first = live.color; project = source.gather() }
+        .onAppear { sync(); first = live.color }
         .onChange(of: live.color) { if live.color != mine { sync() } }
     }
 
@@ -222,7 +230,7 @@ struct ColorPanel: View {
                 Rectangle().fill(LinearGradient(colors: [.white, .white.opacity(0)], startPoint: .leading, endPoint: .trailing))
                 Rectangle().fill(LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .compositingGroup().clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.08)))
             .overlay(Knob(color: hsb.rgba()).position(x: CGFloat(hsb.s) * s.width, y: CGFloat(1 - hsb.b) * s.height))
             .contentShape(Rectangle())
@@ -277,7 +285,7 @@ struct ColorPanel: View {
 
     @ViewBuilder private func group(_ title: String, _ list: [RGBA], empty: String) -> some View {
         if !list.isEmpty || !empty.isEmpty {
-            Label10(title, color: Theme.text3).padding(.top, 10).padding(.bottom, 5)
+            Label10(title, color: Theme.text3).frame(height: 12).padding(.top, 10).padding(.bottom, 5)
             if list.isEmpty { Text(empty).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).frame(height: 19) } else {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(0..<((list.count + 8) / 9), id: \.self) { y in

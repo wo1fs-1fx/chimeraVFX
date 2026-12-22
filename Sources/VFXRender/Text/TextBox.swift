@@ -7,12 +7,11 @@ enum TextBox {
     /// One line's own box.
     private static func rect(_ l: TextLayout.Line, _ t: TextLayout) -> CGRect {
         let pad = t.style.pad ?? 0
-        return CGRect(x: l.x - pad, y: l.baseline - t.cap - t.boxRoom, width: l.width + 2 * pad, height: t.cap + 2 * t.boxRoom)
+        return CGRect(x: l.x - pad, y: l.baseline - t.cap - t.above, width: l.width + 2 * pad, height: t.above + t.cap + t.below)
     }
 
-    /// The box behind these lines (all of them when nil). Lines without letters have none.
-    static func path(_ t: TextLayout, lines chosen: Set<Int>? = nil, perLine: Bool, round: Double) -> CGPath {
-        let list = t.lines.indices.filter { t.lines[$0].inked && chosen?.contains($0) != false }
+    /// The box behind these lines, which come from top to bottom.
+    static func path(_ t: TextLayout, lines list: [Int], perLine: Bool, round: Double) -> CGPath {
         let out = CGMutablePath()
         guard perLine else {
             let r = list.reduce(CGRect.null) { $0.union(rect(t.lines[$1], t)) }

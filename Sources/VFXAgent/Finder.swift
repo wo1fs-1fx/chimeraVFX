@@ -46,7 +46,7 @@ struct Slot {
     /// The value, or only this slot's part of it.
     func reading(_ v: Value) -> Value { part.map { .number($0 == 0 ? v.point.x : v.point.y) } ?? v }
 
-    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? spec.describe(v) }
+    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? Show.value(v, spec) }
 }
 
 /// Finds what a command talks about in a project: clips by id, name, lane or kind, media, moments, properties.
@@ -156,6 +156,7 @@ final class Finder {
             return (clips.filter { $0.contains(t) && $0.kind.isVisual }.max { $0.lane < $1.lane }.map { [$0] } ?? [], false)
         case "main", "mainlane", "maintrack", "primary", "storyline": return (Timeline.lane(0, of: comp), true)
         case "overlays", "above": return (clips.filter { $0.lane > 0 }, true)
+        case "captions", "subtitles", "allcaptions": let m = clips.filter { $0.notes == Structure.note }; if !m.isEmpty { return (m, true) }
         default: break
         }
         // "lane 1", "track -1", "lane:2"
@@ -183,12 +184,15 @@ final class Finder {
         func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
         let exact = list.filter { Easing.key($0.name) == k || bare($0.name) == k || $0.media == k }
         if !exact.isEmpty { return exact }
-        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k }.map(\.id))
+        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k || Finder.file($0) == k }.map(\.id))
         let used = list.filter { $0.media.map(items.contains) ?? false }
         if !used.isEmpty { return used }
         let part = list.filter { k.count > 1 && (Easing.key($0.name).contains(k) || Easing.key($0.props["text"]?.value.text ?? "").contains(k)) }
         return part
     }
+
+    /// The name of an item's file with its ending. Items are called without it, but it is what people see in a folder.
+    private static func file(_ m: MediaItem) -> String { Easing.key((m.path as NSString).lastPathComponent) }
 
     private func byID(_ s: String) throws -> Clip? {
         if let c = comp.clip(s) ?? comp.clip(s.lowercased()) { return c }
@@ -210,7 +214,7 @@ final class Finder {
     private func missing(_ w: String) -> String {
         let all = comp.clips
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
-        let near = Slug.nearest(w, in: all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
+        let near = Words.near(w, all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
         return "There is no clip “\(w)”.\(near.map { " Did you mean \($0.label)?" } ?? "") \(roster())"
     }
 
@@ -254,7 +258,7 @@ final class Finder {
         default: break
         }
         if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
-        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)
             if !m.isEmpty { return m }
         }
@@ -262,8 +266,7 @@ final class Finder {
     }
 
     func noMedia(_ w: String) -> String {
-        let near = Slug.nearest(w, in: project.media.map(\.name))
-        return "There is no media “\(w)” in this project.\(near.map { " Did you mean “\($0)”?" } ?? "") \(stock())"
+        return "There is no media “\(w)” in this project.\(Words.meant(w, project.media.map(\.name))) \(stock())"
     }
 
     func stock() -> String {
@@ -338,7 +341,7 @@ final class Finder {
         for e in c.effects { if let d = EffectRegistry.shared[e.type] { words += d.allParams.map { "\(e.type).\($0.id)" } } }
         if let m = c.masks.first { words += ClipProps.mask.map { "\(m.id).\($0.id)" } }
         let tail = name.split(separator: ".").last.map(String.init) ?? name
-        let near = Slug.nearest(name, in: words) ?? words.first { $0.hasSuffix("." + tail) }
+        let near = Words.near(name, words) ?? words.first { $0.hasSuffix("." + tail) }
         if name.contains("."), c.effects.isEmpty, near == nil || !name.lowercased().hasPrefix("mask") {
             throw CommandError("\(c.label) has no effects, so there is no “\(name)”. Add one first with add_effect. Its own properties: \(c.specs.map(\.id).joined(separator: ", ")).")
         }
@@ -409,6 +412,8 @@ final class Finder {
             if head.isEmpty, w.count == 1 { return slot("position", i) }
             if ["scale", "position", "pos", "anchor", "offset"].contains(head), let s = slot(["pos": "position", "offset": "position"][head] ?? head, i) { return s }
         }
+        // xPosition, y_scale
+        if let i = ["x": 0, "y": 1][k.prefix(1)], let id = ["position": "position", "pos": "position", "offset": "position", "scale": "scale", "anchor": "anchor"][k.dropFirst()] { return slot(id, i) }
         if k == "left" || k == "top" { return slot("position", k == "left" ? 0 : 1) }
         return nil
     }
@@ -422,7 +427,7 @@ final class Finder {
         // The one added last is the one people talk about.
         if let e = c.effects.last(where: { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = EffectRegistry.shared.find(s), let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
         return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
     }
 
@@ -481,9 +486,17 @@ enum Sizing {
     }
 
     /// The box around a clip in the frame (left, top, right, bottom from the frame's middle), with parents and turns. nil when it isn't there.
+    /// Around the letters of a text: the block they are in can be a lot wider.
     static func box(_ c: Clip, _ p: Project, _ comp: Comp, at time: Double) -> (min: Vec2, max: Vec2)? {
-        let e = Evaluator(project: p, comp: comp)
-        guard let q = Geometry.placement(c, size: natural(c, p, comp, at: time - c.start), e, time: time).corners else { return nil }
+        let e = Evaluator(project: p, comp: comp), t = time - c.start, n = natural(c, p, comp, at: t), place = Geometry.placement(c, size: n, e, time: time)
+        var r = CGRect(x: 0, y: 0, width: n.x, height: n.y)
+        if c.kind == .text {
+            let letters = TextDrawing.layout(e.values(c, at: t)).map(\.rect).filter { $0.width > 0 }
+            if let first = letters.first { r = letters.reduce(first) { $0.union($1) } }
+        }
+        r = r.offsetBy(dx: -n.x / 2, dy: -n.y / 2)
+        let q = [Vec2(r.minX, r.minY), Vec2(r.maxX, r.minY), Vec2(r.maxX, r.maxY), Vec2(r.minX, r.maxY)].compactMap { place.project($0) }
+        guard q.count == 4 else { return nil }
         let x = q.map(\.x), y = q.map(\.y)
         return (Vec2(x.min() ?? 0, y.min() ?? 0), Vec2(x.max() ?? 0, y.max() ?? 0))
     }

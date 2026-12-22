@@ -12,8 +12,11 @@ final class ViewerView: NSView, KeyTaker {
 
     /// Where the frame lies in this view.
     private(set) var map = StageMap()
-    /// The pointer, while it is over the view.
+    /// How large that is, for the bars around the picture.
+    let look = StageLook()
+    /// The pointer, while it is over the view, and the keys that were held when it was last looked at.
     private(set) var pointer: ViewPoint?
+    private(set) var held: NSEvent.ModifierFlags = []
     /// The handle under the pointer, and otherwise the clip.
     private(set) var grip: StageGrip?
     private(set) var over: ID?
@@ -22,7 +25,9 @@ final class ViewerView: NSView, KeyTaker {
     private var drag: StageDrag?
     var isDragging: Bool { drag != nil }
     /// The last place a click picked a clip: another one there picks the clip below.
-    private var picked: (at: ViewPoint, time: TimeInterval)?
+    private var picked: ViewPoint?
+    /// Going on to the clip below, once it is clear that no double-click was meant.
+    private var below: DispatchWorkItem?
 
     // What a drag has to say. Set by the handles, gone when the button goes up.
     var note: String?
@@ -40,7 +45,8 @@ final class ViewerView: NSView, KeyTaker {
     private(set) lazy var typing = TypingHandles(self)
     private(set) lazy var loupe = Loupe(self)
 
-    /// What a drop would do here, while something is dragged over the picture.
+    /// What is being dragged over the picture, and what a drop would do here.
+    var goods: StageGoods?
     var drop: StageDrop?
 
     init(_ model: AppModel) {
@@ -57,17 +63,22 @@ final class ViewerView: NSView, KeyTaker {
         watchers = [
             Watcher { [weak self] in
                 guard let self else { return }
-                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.comp.width, self.model.comp.height)
+                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.viewer.fullScreen, self.model.comp.width, self.model.comp.height)
                 self.place()
             },
             Watcher { [weak self] in
                 guard let self else { return }
                 let m = self.model, v = m.viewer
                 _ = (m.revision, m.compID, m.selection, m.lead, m.keys, m.effect, m.mask)
-                _ = (v.tool, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.picking, m.timeline.tool)
+                _ = (v.tool, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, m.timeline.tool)
                 // While playing there are no handles, so nothing has to follow the playhead.
                 if !m.player.playing { _ = (m.player.calm, m.player.peeking) }
                 self.changed()
+            },
+            Watcher { [weak self] in
+                guard let m = self?.model else { return }
+                let on = m.viewer.checker
+                if m.player.screen.checker != on { m.player.screen.checker = on; m.player.refresh() }
             },
             // Others ask for typing and cropping too: the inspector, the menus.
             Watcher { [weak self] in
@@ -80,12 +91,21 @@ final class ViewerView: NSView, KeyTaker {
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    /// (While something is typed, clicks leave the focus with the text.)
+    override var acceptsFirstResponder: Bool { typing.clip == nil }
 
     /// Brings the tools in line with what the rest of the app says.
     private func follow() {
+        let v = model.viewer
+        if v.tool != .select {
+            // A tool works on a picture that stands still, and takes the place of the timeline's hand and magnifier.
+            if model.player.playing { model.player.pause() }
+            if model.timeline.tool == .hand || model.timeline.tool == .zoom { model.timeline.tool = .select }
+            if v.tool == .crop, !crop.isUseful(scene) { v.tool = .select; model.say("Select a video or a picture to crop it.") }
+        }
         typing.follow()
         crop.follow()
+        loupe.follow()
         if model.viewer.tool != .pen, pen.isDrawing { pen.finish() }
         if let id = masks.shaping, model.selection != [id] { masks.shaping = nil }
         if let p = pointer, drag == nil { look(at: p, NSEvent.modifierFlags) }
@@ -96,10 +116,10 @@ final class ViewerView: NSView, KeyTaker {
     override func layout() { super.layout(); place() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); place() }
 
-    /// The largest size at which the whole frame shows, with a little air around it.
+    /// The largest size at which the whole frame shows, with a little air around it (not when there is only the picture).
     var fit: Double {
-        let c = model.comp
-        return max(0.001, min((Double(bounds.width) - 36) / Double(max(1, c.width)), (Double(bounds.height) - 32) / Double(max(1, c.height))))
+        let c = model.comp, air = model.viewer.fullScreen ? (0.0, 0.0) : (36, 32)
+        return max(0.001, min((Double(bounds.width) - air.0) / Double(max(1, c.width)), (Double(bounds.height) - air.1) / Double(max(1, c.height))))
     }
 
     private func place() {
@@ -115,6 +135,9 @@ final class ViewerView: NSView, KeyTaker {
         CATransaction.commit()
         screen.place(CGRect(x: x * k, y: y * k, width: w * k, height: h * k), in: CGSize(width: Double(bounds.width) * k, height: Double(bounds.height) * k), pixelated: z * k >= 3)
         model.player.density = z * k
+        let p = Int(percent.rounded()), fits = model.viewer.zoom == nil
+        if look.percent != p { look.percent = p }
+        if look.fits != fits { look.fits = fits }
         changed()
     }
 
@@ -128,7 +151,7 @@ final class ViewerView: NSView, KeyTaker {
         return s
     }
 
-    /// The scene after a change made this very moment.
+    /// The scene after a change made this very moment: clicks and keys start from this, watchers tell of changes a little later.
     var freshScene: StageScene { known = nil; return scene }
 
     /// Something is different: work everything out anew and draw.
@@ -171,18 +194,19 @@ final class ViewerView: NSView, KeyTaker {
     func redraw() {
         guard !waiting else { return }
         waiting = true
-        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.paint() } }
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { Meter.measure("viewer handles") { self?.paint() } } }
     }
 
     private func paint() {
         waiting = false
         guard bounds.width > 20, bounds.height > 20 else { return }
-        let start = CACurrentMediaTime()
         var ink = StageInk(k: Double(window?.backingScaleFactor ?? 2), size: bounds.size)
         aids(&ink)
-        if showsHandles {
+        // (What is dragged in from outside has the picture to itself.)
+        if showsHandles, drop == nil {
             let s = scene
-            if let id = over, drag == nil, !model.selection.contains(id), let k = s.comp.clip(id), let c = Rig(k, s.e, time: s.time)?.corners?.map(map.view) {
+            if let id = over, drag == nil, !model.selection.contains(id), let k = s.comp.clip(id), let r = Rig(k, s.e, time: s.time), !covers(r, s), let c = r.corners?.map(map.view) {
+                // (An outline around all of the picture says nothing.)
                 ink.path(c, closed: true, StageInk.accent, width: 1, rim: 0.4, ends: .square)
             }
             for h in active(s).reversed() { h.draw(&ink, s) }
@@ -191,12 +215,11 @@ final class ViewerView: NSView, KeyTaker {
                 ink.area(c, StageInk.color(Theme.accent, 0.1))
                 ink.path(c, closed: true, StageInk.accent, width: 0.5, ends: .square)
             }
-            lines(&ink)
         }
+        lines(&ink, guides)
         drop?.draw(&ink, scene)
         if let t = note, let p = pointer { ink.word(t, .value, at: p + ViewPoint(16, 20), hang: (0, 0)) }
         glass.show(ink)
-        cost = max(cost, CACurrentMediaTime() - start)
     }
 
     /// Safe areas, the grid and the middle.
@@ -221,10 +244,11 @@ final class ViewerView: NSView, KeyTaker {
         }
     }
 
-    /// What the moving thing sticks to.
-    private func lines(_ ink: inout StageInk) {
+    /// What a thing sticks to.
+    func lines(_ ink: inout StageInk, _ list: [StageGuide]) {
+        guard !list.isEmpty else { return }
         ink.raise()
-        for g in guides {
+        for g in list {
             let a = map.view(g.a), b = map.view(g.b), upright = abs(b.y - a.y) >= abs(b.x - a.x)
             if (b - a).length < 0.5 { ink.dot(a, 11, StageInk.none, edge: StageInk.bright, border: 1.5); continue }
             ink.line(a, b, StageInk.bright, width: 0.5, rim: 0.5)
@@ -233,14 +257,14 @@ final class ViewerView: NSView, KeyTaker {
                 ink.line(a - d, a + d, StageInk.bright, width: 0.5); ink.line(b - d, b + d, StageInk.bright, width: 0.5)
             }
             if let n = g.distance, (b - a).length > 8 {
-                ink.word(BoxHandles.round(n), .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
+                ink.word("\(Int(n.rounded()))", .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
             }
-            if let n = g.name { ink.word(n.count > 22 ? n.prefix(21) + "…" : n, .guide, at: upright ? ViewPoint(a.x, max(4, a.y) + 5) : ViewPoint(max(4, a.x) + 5, a.y), hang: upright ? (0.5, 0) : (0, 0.5)) }
+            if let n = g.name {
+                let start = ViewPoint(a.x.clamped(4, Double(bounds.width) - 4), a.y.clamped(4, Double(bounds.height) - 4)), way = (b - a).unit
+                ink.word(n.count > 22 ? n.prefix(21) + "…" : n, .guide, at: start + way * 5, hang: upright ? (0.5, way.y > 0 ? 0 : 1) : (way.x > 0 ? 0 : 1, 0.5))
+            }
         }
     }
-
-    // For checks: what drawing costs.
-    private(set) var cost = 0.0
 
     // MARK: The pointer
 
@@ -259,20 +283,22 @@ final class ViewerView: NSView, KeyTaker {
         redraw()
     }
     override func cursorUpdate(with e: NSEvent) { cursor.set() }
-    override func mouseMoved(with e: NSEvent) { look(at: point(e), e.modifierFlags) }
+    /// Giving the Mac a pointer costs more than all the rest of a movement: only when it is another one.
+    private func showCursor() { let c = cursor; if NSCursor.current !== c { c.set() } }
+    override func mouseMoved(with e: NSEvent) { Meter.measure("viewer pointer") { look(at: point(e), e.modifierFlags) } }
     override func flagsChanged(with e: NSEvent) {
-        if let d = drag, let p = pointer { d.move(map.stage(p), e.modifierFlags); changed(); cursor.set() } else if let p = pointer { look(at: p, e.modifierFlags) }
+        if let d = drag, let p = pointer { d.move(map.stage(p), e.modifierFlags); changed(); showCursor() } else if let p = pointer { look(at: p, e.modifierFlags) }
         super.flagsChanged(with: e)
     }
 
     /// Finds what is under the pointer.
     private func look(at p: ViewPoint, _ flags: NSEvent.ModifierFlags) {
-        pointer = p
+        pointer = p; held = flags
         let was = (grip?.id, over)
         grip = grip(at: p, flags)
         over = grip == nil && picks && showsHandles && !masks.isActive(scene) ? scene.hits(map.stage(p)).first : nil
-        if was != (grip?.id, over) { redraw() }
-        cursor.set()
+        if was != (grip?.id, over) || grip?.follows ?? false { redraw() }
+        showCursor()
     }
 
     private var cursor: NSCursor { dragCursor ?? drag?.cursor ?? press?.grip?.cursor ?? grip?.cursor ?? .arrow }
@@ -293,9 +319,10 @@ final class ViewerView: NSView, KeyTaker {
     // MARK: Clicks and drags
 
     override func mouseDown(with e: NSEvent) {
-        // While something is typed the focus stays with it; a click elsewhere ends it by itself.
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
+        below?.cancel(); below = nil
+        known = nil
         look(at: p, e.modifierFlags)
         let w = StagePress(at: map.stage(p), point: p, flags: e.modifierFlags, count: e.clickCount)
         press = (grip, w)
@@ -310,9 +337,9 @@ final class ViewerView: NSView, KeyTaker {
             begin()
         }
         guard let d = drag, let p = pointer else { return }
-        d.move(map.stage(p), e.modifierFlags)
+        Meter.measure("viewer drag") { d.move(map.stage(p), e.modifierFlags) }
         changed()
-        cursor.set()
+        showCursor()
     }
 
     private func begin() {
@@ -339,6 +366,13 @@ final class ViewerView: NSView, KeyTaker {
             return box.move(q, scene)
         }
         return marquee(q, s)
+    }
+
+    /// Moves what is selected, for a drag that starts on something else that lies on it.
+    func moveSelected(_ q: StagePress) -> StageDrag? {
+        isMoving = true
+        dragCursor = .arrow
+        return box.move(q, scene)
     }
 
     /// Option-drag: the clips stay where they are, copies of them move, above them on the timeline.
@@ -373,13 +407,17 @@ final class ViewerView: NSView, KeyTaker {
         if let was { was.end(); finish(); return }
         guard let q, (point(e) - q.where.point).length <= 3 else { finish(); return }
         // A click on the moving picture stops it; with nothing else around it is the play button.
-        if model.player.playing || (model.viewer.fullScreen && picks), q.grip == nil { if q.where.count == 1 { model.player.toggle() } } else if let c = q.grip?.click { c(q.where) } else if picks, showsHandles { click(q.where) }
+        if model.player.playing || (model.viewer.fullScreen && picks), q.grip == nil { if q.where.count == 1 { model.player.toggle() } } else if let c = q.grip?.click { c(q.where) } else if picks, showsHandles { click(q.where) } else if model.viewer.tool == .crop, q.grip == nil {
+            // Beside the crop: goes on with the clip there, or ends it.
+            if let id = scene.hits(q.where.at).first(where: { crop.takes($0, scene) }) { model.select(id) } else { model.viewer.tool = .select }
+        }
         finish()
     }
 
     private func finish() {
         isMoving = false
-        model.endGesture()
+        // (Clicks between the letters don't end what is being typed.)
+        if typing.clip == nil { model.endGesture() }
         note = nil; guides = []; dragCursor = nil
         changed()
         if let p = pointer { look(at: p, NSEvent.modifierFlags) }
@@ -392,17 +430,31 @@ final class ViewerView: NSView, KeyTaker {
         guard q.count == 1 else { return }
         // Beside the mask: the whole clip again, then whatever was clicked.
         if masks.isActive(s) { while masks.leave() {}; if hits.contains(where: { $0 == model.lead }) { return } }
-        if q.flags.contains(.shift) { if let id = hits.first(where: { !model.selection.contains($0) }) ?? hits.first { model.select(id, extending: true) }; return }
-        let again = picked.map { ($0.at - q.point).length < 4 } ?? false
-        picked = (q.point, ProcessInfo.processInfo.systemUptime)
+        if q.flags.contains(.shift) { if let id = hits.first { model.select(id, extending: true) }; return }
+        let again = picked.map { ($0 - q.point).length < 4 } ?? false
+        picked = q.point
         guard !hits.isEmpty else { model.clearSelection(); return }
-        if again, let l = model.lead, let i = hits.firstIndex(of: l), model.selection.count == 1 { model.select(hits[(i + 1) % hits.count]) } else { model.select(hits[0]) }
+        guard again, let l = model.lead, let i = hits.firstIndex(of: l), model.selection.count == 1 else { model.select(hits[0]); return }
+        let next = hits[(i + 1) % hits.count]
+        guard opens(l) else { model.select(next); return }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let m = self?.model, m.selection == [l] { m.select(next) } } }
+        below = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: w)
     }
+
+    /// A double-click on this clip does something.
+    private func opens(_ id: ID) -> Bool { model.comp.clip(id).map { $0.kind == .text || $0.kind == .comp || ($0.kind == .shape && $0.prop("shape").value.text == "path") } ?? false }
 
     /// A double click: text can be typed, a nested composition opens.
     private func open(_ hits: [ID], _ q: StagePress) {
         guard let id = model.lead.flatMap({ hits.contains($0) ? $0 : nil }) ?? hits.first, let k = model.comp.clip(id) else { return }
-        if k.kind == .text { typing.write(in: id, at: q.at) } else if k.kind == .comp, let c = k.comp { model.enter(c) } else if k.kind == .shape, k.prop("shape").value.text == "path" { model.select(id); masks.shaping = id }
+        if k.kind == .text { typing.write(in: id, at: q.at) } else if k.kind == .comp, let c = k.comp { model.enter(c) } else if k.kind == .shape, k.prop("shape").value.text == "path" { openPoints(k) }
+    }
+
+    /// Shows the points of a drawn shape. When there are none yet, they are drawn.
+    func openPoints(_ k: Clip) {
+        model.select(k.id)
+        if k.isBlankShape { model.viewer.tool = .pen } else { masks.shaping = k.id }
     }
 
     // MARK: Keys
@@ -418,7 +470,7 @@ final class ViewerView: NSView, KeyTaker {
             return true
         }
         guard showsHandles else { return false }
-        for h in active(scene) where h.key(e) { changed(); return true }
+        for h in active(freshScene) where h.key(e) { changed(); return true }
         return false
     }
 
@@ -434,7 +486,8 @@ final class ViewerView: NSView, KeyTaker {
         case 126: way = Vec2(0, -far)
         default: return super.performKeyEquivalent(with: e)
         }
-        if !masks.nudge(way) { box.nudge(way, scene) }
+        let s = freshScene
+        if !masks.nudge(way) { box.nudge(way, s) }
         changed()
         return true
     }
@@ -492,7 +545,7 @@ final class ViewerView: NSView, KeyTaker {
         let p = point(e)
         pointer = p
         drag = pan(StagePress(at: map.stage(p), point: p, flags: [], count: 1))
-        cursor.set()
+        showCursor()
     }
     override func otherMouseDragged(with e: NSEvent) { pointer = point(e); if let d = drag, let p = pointer { d.move(map.stage(p), []) } }
     override func otherMouseUp(with e: NSEvent) { drag = nil; finish() }

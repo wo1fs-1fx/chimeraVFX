@@ -3,12 +3,10 @@ import VFXCore
 /// Frames that turn the picture into something printed on paper.
 enum PaperEffects {
     /// Metal that they share.
-    static let paper = FrameEffects.frames + """
+    static let paper = FrameEffects.frames + DistortEffects.room + """
     static float rumple(float2 q) { return vnoise(q) - 0.5; }
     // Fine, uneven grain around 0; q in pixels. In small pictures it fades instead of turning into noise.
     static float grain(FX fx, float2 q) { q /= fx.px; return rumple(q * 0.7) * 0.5 * smoothstep(0.2, 0.9, fx.px) + rumple(q * 0.23 + 7.0) * 0.5 * smoothstep(0.05, 0.4, fx.px); }
-    // A photo or video, not a title or cutout: it is solid in all four corners.
-    static bool solid(FX fx) { return min(min(fx.src(float2(0.01)).a, fx.src(float2(0.99)).a), min(fx.src(float2(0.01, 0.99)).a, fx.src(float2(0.99, 0.01)).a)) > 0.5; }
     // A soft shadow by the distance to the edge of what throws it: half as dark right at the edge.
     static float fall(float d, float soft) { return 1.0 / (1.0 + exp(clamp(2.0 * d / soft, -20.0, 20.0))); }
     // A sheet of plain paper or card.
@@ -91,7 +89,7 @@ enum PaperEffects {
             EffectPreset("Old Newspaper", ["color": "#E6D8B5", "print": 100, "rate": 0, "back": "#4A4038"]),
         ],
         passes: [.run("edges"), .run("flood", times: { FrameEffects.doublings($0["width"] * 1.5 + 90) + 1 }), .run("effect")],
-        animated: true,
+        animated: true, still: { $0["rate"] == 0 },
         margin: { $0["width"] * 1.5 + $0["rough"] * 0.25 + 60 },
         shader: paper + FrameEffects.distances + """
         float4 edges(FX fx, P p) { return edgeStep(fx); }
@@ -241,19 +239,20 @@ enum PaperEffects {
           return p.depth * (up * ridge.x + over_ * ridge.y + 9.0 * rumple(r / 190.0) + 1.6 * rumple(r / 37.0));
         }
         float4 effect(FX fx, P p) {
-          float2 half_ = fx.size * 0.5 * (fx.margin ? 1.0 : p.size), q = fx.pos - fx.size * 0.5; float u = fx.px, R = 300.0 * u; bool wall = !fx.margin && p.size < 0.999;
+          float2 half_ = fx.size * 0.5 * (fx.margin ? 1.0 : p.size), q = fx.pos - fx.size * 0.5; float u = fx.px, R = 300.0 * u; bool wall = !fx.margin && p.size < 0.999, free_ = loose(fx);
           float2 light = float2(cos(p.light), sin(p.light)); float curl = fx.margin || wall ? p.curl : p.curl * 0.6;
           // Seen from the front, a corner that bends towards us moves inwards.
           float3 up = lifted(q, half_, R, curl); float2 at = q + up.yz * up.x * up.x * 34.0 * u;
           float2 n = float2(p.columns, p.rows), g = (waver(at, u) / half_ * 0.5 + 0.5) * n, lean = hash22(clamp(floor(g), 0.0, n - 1.0) + 11.0) - 0.5; // every panel leans its own way
           float h = height_(fx, p, at, half_); float2 slope = float2(height_(fx, p, at + float2(u, 0.0), half_), height_(fx, p, at + float2(0.0, u), half_)) - h + lean * 0.16 * p.depth;
-          float2 uv = at / half_ * 0.5 + 0.5; float4 c = fx.src(uv - slope * 2.2 * u / fx.size, 1);
+          float2 uv = at / half_ * 0.5 + 0.5 - slope * 2.2 * u / fx.size; float4 c = free_ ? fx.src(uv) : fx.src(uv, 1);
           float3 v = plain(c); float2 r = at / u;
           // Ink: matt, with the paper's grain in it.
           v = mix(v, v * 0.94 + 0.045, min(p.grain, 1.0)); v *= 1.0 + p.grain * (0.16 * grain(fx, at) + 0.07 * (fbm(r / 70.0, 3) - 0.5));
           // Where it was folded the ink has come off, most of all where folds cross.
           float2 d = abs(g - clamp(round(g), 1.0, max(n - 1.0, 1.0))) * half_ * 2.0 / n / u + (1.0 - step(1.5, n)) * 1e4;
-          float rough = vnoise(r * 0.33) * 0.6 + vnoise(r * 0.11 + 5.0) * 0.4, line = min(d.x, d.y), cross_ = length(d), rim = -max(abs(at.x) - half_.x, abs(at.y) - half_.y) / u;
+          float rough = vnoise(r * 0.33) * 0.6 + vnoise(r * 0.11 + 5.0) * 0.4, line = min(d.x, d.y), cross_ = length(d);
+          float rim = free_ ? 1e4 : -max(abs(at.x) - half_.x, abs(at.y) - half_.y) / u;
           float thick = p.wear * (1.0 + 4.2 * rough * rough), here = smoothstep(0.86 - 0.62 * p.wear, 1.0 - 0.5 * p.wear, rough + 0.22);
           float bare = clamp((thick - line) * u + 0.5, 0.0, 1.0) * min(thick * u * 2.0, 1.0) * here;
           bare = max(bare, smoothstep(0.0, 3.0, p.wear * 15.0 * rough - cross_)); bare = max(bare, 0.9 * clamp((p.wear * 7.0 * rough * rough - rim) * u, 0.0, 1.0));
@@ -261,13 +260,13 @@ enum PaperEffects {
           // Light: the slopes of the sheet, its curled corners, and a soft lamp.
           float shade = -dot(slope, light) * 0.72 - dot(up.yz, light) * up.x * 0.30; v = v * (1.0 + shade) + max(shade, 0.0) * 0.10;
           v *= 1.0 + 0.10 * dot(q / fx.size, light) * 2.0;
-          float in_ = clamp(0.5 - max(abs(at.x) - half_.x, abs(at.y) - half_.y), 0.0, 1.0);
-          float4 out_ = premul(clamp(v, 0.0, 1.0), c.a * (fx.margin || wall ? in_ : 1.0));
+          float in_ = free_ || !(fx.margin || wall) ? 1.0 : clamp(0.5 - max(abs(at.x) - half_.x, abs(at.y) - half_.y), 0.0, 1.0); // titles are not on a sheet
+          float4 out_ = premul(clamp(v, 0.0, 1.0), c.a * in_);
           if (!fx.margin && !wall) return out_;
           // The wall, and a shadow that widens under the lifted corners.
           float2 low = q + light * (7.0 + 24.0 * up.x) * u; float sd = card(low, half_ - 26.0 * up.x * up.x * u, 3.0 * u, 0.0);
           float4 back = wall ? tint(float4(sheet(fx, fx.pos, p.back.rgb) * (1.0 + 0.16 * dot(q / fx.size, light)), p.back.a), 1.0) : float4(0.0);
-          return over(out_, over(float4(0.0, 0.0, 0.0, solid(fx) ? 0.68 * fall(sd, (9.0 + 28.0 * up.x) * u) : 0.0), back));
+          return over(out_, over(float4(0.0, 0.0, 0.0, !free_ ? 0.68 * fall(sd, (9.0 + 28.0 * up.x) * u) : 0.0), back));
         }
         """)
 }

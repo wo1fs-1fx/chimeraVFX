@@ -32,12 +32,16 @@ public final class SoundStore: @unchecked Sendable {
         return try sound(url)
     }
 
-    public func sound(_ url: URL) throws -> DecodedSound {
+    /// A name for a file as it is now. When the file was changed it is another sound.
+    static func key(_ url: URL) throws -> String {
         var s = stat()
         guard stat(url.path, &s) == 0 else { throw CommandError("“\(url.lastPathComponent)” is missing (\(url.path)). Put the file back or relink it.") }
-        // A file that was changed is another sound.
         let mark = "\(url.path)|\(s.st_size)|\(s.st_mtimespec.tv_sec).\(s.st_mtimespec.tv_nsec)|\(DecodedSound.version)"
-        let key = SHA256.hash(data: Data(mark.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        return SHA256.hash(data: Data(mark.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func sound(_ url: URL) throws -> DecodedSound {
+        let key = try SoundStore.key(url)
         lock.lock(); defer { lock.unlock() }
         let now = Date()
         if let o = open[key] { open[key]?.used = now; return o.sound }
@@ -53,20 +57,26 @@ public final class SoundStore: @unchecked Sendable {
         cleaner.async { [self] in
             guard now || Date().timeIntervalSince(cleaned) > 60 else { return }
             cleaned = Date()
-            let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .contentModificationDateKey]
-            let files = (try? FileManager.default.contentsOfDirectory(at: folder(), includingPropertiesForKeys: Array(keys))) ?? []
-            var list = files.compactMap { u -> (url: URL, size: Int, date: Date)? in
-                guard let v = try? u.resourceValues(forKeys: keys) else { return nil }
-                return (u, v.totalFileAllocatedSize ?? 0, v.contentModificationDate ?? .distantPast)
-            }
-            list.sort { $0.date < $1.date }
-            var total = list.reduce(0) { $0 + $1.size }
-            for f in list where total > limit && SampleFile.isFree(f.url) {
-                try? FileManager.default.removeItem(at: f.url)
-                total -= f.size
-            }
+            SoundStore.prune(folder(), to: limit, SampleFile.isFree)
         }
     }
+
+    /// Removes the oldest files of a folder until it has no more than so many bytes.
+    static func prune(_ folder: URL, to limit: Int, _ isFree: (URL) -> Bool) {
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .contentModificationDateKey]
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
+        var list = files.compactMap { u -> (url: URL, size: Int, date: Date)? in
+            guard let v = try? u.resourceValues(forKeys: keys) else { return nil }
+            return (u, v.totalFileAllocatedSize ?? 0, v.contentModificationDate ?? .distantPast)
+        }
+        list.sort { $0.date < $1.date }
+        var total = list.reduce(0) { $0 + $1.size }
+        for f in list where total > limit && isFree(f.url) {
+            try? FileManager.default.removeItem(at: f.url)
+            total -= f.size
+        }
+    }
+
     /// For tests: returns when the cleaning asked for before is done.
     func waitForCleaning() { cleaner.sync {} }
 }
@@ -77,7 +87,7 @@ public final class SoundStore: @unchecked Sendable {
 /// rest of the file. The samples go to a file that is mapped into memory, so whatever is there can be read at any position at once.
 public final class DecodedSound: SampleSource, @unchecked Sendable {
     /// Counts up when the same file would be decoded differently.
-    static let version = 1
+    static let version = 2
     /// Samples in a chunk: 2.7 seconds.
     static let chunk = 1 << 17
     private static let missing: UInt8 = 0, there: UInt8 = 1, lost: UInt8 = 2
@@ -86,7 +96,8 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
     /// The same for the same content.
     public let key: String
     private let place: URL
-    private let store: SoundStore
+    private let near: OperationQueue, rest: OperationQueue
+    private weak var store: SoundStore?
 
     private let gate = NSCondition()
     // Guarded by the gate:
@@ -107,6 +118,7 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
 
     fileprivate init(_ url: URL, key: String, place: URL, store: SoundStore) {
         self.url = url; self.key = key; self.place = place; self.store = store
+        near = store.near; rest = store.rest
         if let f = SampleFile.open(place) { use(f) }
         gate.lock()
         if file == nil || left > 0 { start(urgent: false) }
@@ -194,7 +206,7 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         tickets += 1
         let ticket = tickets
         work = .queued(ticket, urgent: urgent)
-        (urgent ? store.near : store.rest).addOperation { [self] in run(ticket, urgent) }
+        (urgent ? near : rest).addOperation { [self] in run(ticket, urgent) }
     }
 
     private func run(_ ticket: Int, _ urgent: Bool) {
@@ -239,7 +251,7 @@ public final class DecodedSound: SampleSource, @unchecked Sendable {
         if isDone, let f {
             readers = nil
             tracks = nil
-            if unsaved > 0 { f.save(flags); unsaved = 0; store.clean() }
+            if unsaved > 0 { f.save(flags); unsaved = 0; store?.clean() }
         }
         return nil
     }

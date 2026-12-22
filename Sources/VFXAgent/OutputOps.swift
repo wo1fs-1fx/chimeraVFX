@@ -51,7 +51,8 @@ enum Output {
         let pictures = on.filter { $0.kind != .audio }.map { k -> String in
             let e = Evaluator(project: p, comp: c), o = e.value(k, "opacity", at: t - k.start).number
             let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = k.effects.filter(\.enabled).map { EffectRegistry.shared[$0.type]?.name ?? $0.type }
-            let with = fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))"
+            let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
+            let with = "\(inside.isEmpty ? "" : ", shown\(inside)")\(fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))")"
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
             guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.kind.rawValue), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
@@ -118,6 +119,7 @@ enum Output {
     private static func sheet(_ p: Project, _ c: Comp, _ at: [Double], _ call: Call) throws -> CommandResult {
         let times = at.map { $0.clamped(0, max(0, c.duration - c.frame)) }, wide = c.width >= c.height
         let columns = min(times.count, times.count <= 4 ? (wide ? 2 : 4) : (wide ? 4 : 7))
+        call.progress(0.05, "Drawing \(Read.count(times.count, "picture"))")
         let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: wide ? 1280 : 1120, engine: call.engine.tools.engine)
         let what = times.enumerated().map { n, t in "\(n + 1). \(Show.time(t)) \(c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + "))" }
         return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(what.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))

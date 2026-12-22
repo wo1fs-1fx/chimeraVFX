@@ -119,6 +119,18 @@ enum Montage {
     /// Even cuts without music.
     static func even(_ length: Double, _ n: Int) -> [Shot] { (0..<max(1, n)).map { Shot(start: length * Double($0) / Double(n), end: length * Double($0 + 1) / Double(n), level: 0.5) } }
 
+    /// Which of `n` files each shot shows: all of them as they come, then every other one first, so that it doesn't feel like a loop.
+    static func order(_ n: Int, _ count: Int) -> [Int] {
+        guard n > 0 else { return [] }
+        var out: [Int] = []
+        while out.count < count {
+            var row = (out.count / n) % 2 == 0 ? Array(0..<n) : Array(stride(from: 1, to: n, by: 2)) + Array(stride(from: 0, to: n, by: 2))
+            if n > 2, row[0] == out.last { row.swapAt(0, 1) }
+            out += row
+        }
+        return Array(out.prefix(count))
+    }
+
     // MARK: Moments
 
     /// Good places in a video, by looking at small frames all over it. Also says where it cuts, when it does.
@@ -189,9 +201,11 @@ enum Montage {
         if let s = song, s.kind != .audio, !s.hasAudio { throw CommandError("\(s.label) has no sound. “music” is a sound file.") }
         // What it shows.
         var items = try call["media"].map { try Media.sources($0, call, f) } ?? before.media
+        // (Files that aren't in the project yet have no id.)
+        func isSong(_ m: MediaItem) -> Bool { song.map { m.path == $0.path } ?? false }
         let sounds = items.filter { $0.kind == .audio }
-        items = items.filter { $0.kind != .audio && $0.id != song?.id }
-        if call.has("media"), sounds.contains(where: { $0.id != song?.id }) { call.warn("\(Read.list(sounds.filter { $0.id != song?.id }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
+        items = items.filter { $0.kind != .audio && !isSong($0) }
+        if call.has("media"), sounds.contains(where: { !isSong($0) }) { call.warn("\(Read.list(sounds.filter { !isSong($0) }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
         guard !items.isEmpty else { throw CommandError("There are no videos or pictures to show. Bring some in with import_media, or name files in “media”.") }
 
         var notes: [String] = [], energy: Energy?, beats: [Double] = [], bars: [Double] = []
@@ -200,7 +214,8 @@ enum Montage {
             do {
                 let b = try Analysis.beats(s, project: before.id)
                 beats = b.beats; bars = b.bars
-                song?.beats = b.beats; song?.bpm = b.bpm
+                song?.beats = b.beats; song?.bpm = b.found ? b.bpm : nil
+                if !b.found { notes.append("“\(s.name)” has no beat that can be followed, so it cuts evenly.") }
             } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(error)), so it cuts evenly.") } }
             energy = try? Energy(s, project: before.id)
             if beats.count < 8 { beats = [] }
@@ -253,7 +268,7 @@ enum Montage {
         if !videos.isEmpty, known.values.allSatisfy({ $0.moments.isEmpty }) { notes.append("The videos could not be looked at, so evenly spread parts of them were used.") }
 
         let cut = try call.text("transition").flatMap { ["none", "no", "cut", "cuts"].contains($0.lowercased()) ? nil : $0 }.map { try Transitions.def($0) }
-        let accent = ["flash", "whiteFlash", "lightFlash", "dipToWhite", "flashWhite"].compactMap { EffectRegistry.shared[$0] }.first { $0.kind == .transition }
+        let accent = EffectRegistry.shared["flashCut"]
         let still = Easing.key(try call.text("motion") ?? "") == "none", motions = still ? [] : call["motion"]?.strings ?? []
         for n in motions { _ = try Motion.preset(n) }
         let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
@@ -268,14 +283,14 @@ enum Montage {
             var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
             // Whole frames, counted from the start, so rounding never adds up.
             let marks = shots.map { c.snapToFrame($0.start) } + [c.snapToFrame(shots.last?.end ?? 0)]
-            var next = 0
+            let order = Montage.order(stock.count, shots.count)
             for (i, s) in shots.enumerated() {
                 let d = marks[i + 1] - marks[i]
                 guard d > c.frame * 0.5 else { continue }
-                var m = stock[next % stock.count]
+                let next = order[i]
+                var m = stock[next]
                 // Too short for this shot: another one that is long enough, if there is.
                 if m.kind == .video, m.duration < d + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= d + 0.1 }) { m = stock[(next + k) % stock.count] }
-                next += 1
                 var k = Edits.clip(m, id: p.newID("c"), c)
                 k.duration = d
                 k.muted = !sound
@@ -314,7 +329,7 @@ enum Montage {
             var music: ID?, markers = 0
             if let s = song {
                 let m = Edits.media(s, in: &p)
-                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats ?? m.beats; p.media[i].bpm = s.bpm ?? m.bpm }
+                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats ?? m.beats; p.media[i].bpm = s.bpm }
                 // The song may lie there already, from trying it out.
                 p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id && $0.start >= base - 0.01 } }
                 if base == 0 { p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id } } }
@@ -362,8 +377,9 @@ enum Montage {
         if k.kind == .image {
             if s.level > 0.74, s.length < 1.4 { zoom(turn % 2 == 0 ? 116 : 110, turn % 2 == 0 ? 104 : 103, "easeOut", over: k.duration); return }
             let far = min(16, 5 + s.length * 3)
-            // In and out by turns, drifting a little to alternate sides. Even speed: a zoom that stops looks like a mistake.
-            if turn % 2 == 0 { zoom(102, 102 + far, "linear", over: k.duration) } else { zoom(102 + far, 102, "linear", over: k.duration) }
+            // In and out by turns, drifting a little to alternate sides, never so far that an edge shows. Even speed: a zoom that stops looks
+            // like a mistake.
+            if turn % 2 == 0 { zoom(103, 103 + far, "linear", over: k.duration) } else { zoom(103 + far, 103, "linear", over: k.duration) }
             let side = Double([-1, 1, 1, -1][turn % 4]) * c.size.x * 0.012
             var q = Prop(ClipProps.position.def)
             Edits.animate(&q, ClipProps.position, [(0, .point(Vec2(-side, 0)), Easing.named("linear") ?? Easing.all[0]), (k.duration, .point(Vec2(side, 0)), Easing.named("linear") ?? Easing.all[0])])

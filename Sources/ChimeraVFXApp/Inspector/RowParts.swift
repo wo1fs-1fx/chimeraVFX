@@ -77,7 +77,7 @@ struct WordsRow: View {
     var place: String { "\(r.ref.owner) \(spec.id)" }
 
     var body: some View {
-        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }) { s, done in
+        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }, giveUp: { desk.giveUp() }) { s, done in
             if !r.mixed || !s.isEmpty { desk.set(r.ref, .text(s), done) }
         }
         .padding(.horizontal, 7).padding(.vertical, 3.5)
@@ -129,6 +129,7 @@ struct FileField: View {
     }
 
     private func choose() {
+        guard !Saved.testing else { return }
         let p = NSOpenPanel()
         p.allowedContentTypes = [UTType(filenameExtension: "cube")].compactMap { $0 }
         p.message = "Choose a color table (.cube)"
@@ -179,12 +180,13 @@ extension Desk {
 
     /// Drawn outlines are changed in the viewer: it gets the thing that owns this one, and the pen while nothing is drawn yet.
     func editOutline(_ r: PropRef) {
+        let isEmpty = model.value(r).outline.points.isEmpty
         switch r.owner {
         case .effect(let e): model.effect = e
         case .mask(let m): model.mask = m
-        default: break
+        default: model.viewer.shaping = isEmpty ? nil : r.clip
         }
         model.viewer.handles = true
-        model.viewer.tool = model.value(r).outline.points.isEmpty ? .pen : .select
+        model.viewer.tool = isEmpty ? .pen : .select
     }
 }

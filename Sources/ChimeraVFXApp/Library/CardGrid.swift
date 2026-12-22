@@ -6,14 +6,19 @@ import VFXRender
 /// The grid in SwiftUI.
 struct CardGridHost: NSViewRepresentable {
     let state: LibraryState
-    func makeNSView(context: Context) -> CardGrid { CardGrid(state) }
+    func makeNSView(context: Context) -> CardGrid {
+        #if DEBUG
+        if Saved.testing { return DrivenGrid(state) }
+        #endif
+        return CardGrid(state)
+    }
     func updateNSView(_ v: CardGrid, context: Context) {}
     static func dismantleNSView(_ v: CardGrid, coordinator: ()) { v.sheet.close() }
 }
 
 /// Shelves of cards that scroll. Only what is on screen exists as layers, and only that gets pictures.
 @MainActor
-final class CardGrid: NSScrollView {
+class CardGrid: NSScrollView {
     let sheet: CardSheet
 
     init(_ s: LibraryState) {
@@ -30,6 +35,7 @@ final class CardGrid: NSScrollView {
         documentView = sheet
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.scrolled), name: NSView.boundsDidChangeNotification, object: contentView)
+        NotificationCenter.default.addObserver(sheet, selector: #selector(CardSheet.endGlide), name: NSScrollView.willStartLiveScrollNotification, object: self)
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
@@ -37,13 +43,20 @@ final class CardGrid: NSScrollView {
         super.tile()
         sheet.widthChanged()
     }
-    override func scrollWheel(with e: NSEvent) {
-        sheet.endGlide()
-        super.scrollWheel(with: e)
-    }
     /// The person's setting for scroll bars that always show would take room from the cards.
     override var scrollerStyle: NSScroller.Style { get { .overlay } set { super.scrollerStyle = .overlay } }
 }
+
+#if DEBUG
+/// The system scrolls in time with the display, and test runs have none: here every event scrolls at once.
+@MainActor
+private final class DrivenGrid: CardGrid {
+    override func scrollWheel(with e: NSEvent) {
+        let most = max(0, sheet.frame.height - contentView.bounds.height)
+        sheet.scroll(NSPoint(x: 0, y: min(most, max(0, contentView.bounds.minY - e.scrollingDeltaY))))
+    }
+}
+#endif
 
 /// What the grid scrolls: titles and cards.
 @MainActor
@@ -58,7 +71,7 @@ final class CardSheet: NSView, KeyTaker {
     let files: FilePictures
     private var watchers: [Watcher] = []
     private var shown: LibraryState.Page
-    var shelves: [Shelf] { shown.shelves }
+    var shelves: [CardShelf] { shown.shelves }
     private(set) var slots: [Slot] = []
     private var starts: [(id: String, y: CGFloat)] = []
     private var places: [String: Int] = [:]
@@ -93,12 +106,15 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
             Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },
-            Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; self.wasUsed() },
+            // Later, so it isn't told about every other change of the selection too.
+            Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; DispatchQueue.main.async { [weak self] in self?.wasUsed() } },
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },
         ]
+        s.reveal = { [weak self] in self?.reveal($0) }
+        s.takeKeys = { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
         s.focusGrid = { [weak self] in
             guard let self else { return }
-            self.window?.makeFirstResponder(self)
+            self.state.takeKeys()
             if let c = self.state.lead { self.reveal(c.id) } else if let first = self.slots.first(where: { $0.frame.minY >= self.view.minY }) { self.state.pick([first.card.id]) }
         }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
@@ -127,13 +143,13 @@ final class CardSheet: NSView, KeyTaker {
         let w = clip?.bounds.width ?? 0
         guard w > 40, abs(w - width) > 0.5 else { return }
         width = w
-        keepingPlace { arrange() }
+        keepingPlace(hand: true) { arrange() }
     }
 
     private func show(_ p: LibraryState.Page) {
         guard p != shown || starts.isEmpty else { return }
         let same = p.tab == shown.tab && p.searching == shown.searching && !starts.isEmpty
-        if same, !p.searching { keepingPlace { shown = p; arrange() }; noteShelf(); return }
+        if same, !p.searching { keepingPlace(hand: p.shelves.map(\.id) != shown.shelves.map(\.id)) { shown = p; arrange() }; noteShelf(); return }
         if !shown.searching { spots[shown.tab] = view.minY }
         rest()
         if !same { for (_, f) in faces { put(away: f) }; faces = [:] }
@@ -144,6 +160,8 @@ final class CardSheet: NSView, KeyTaker {
         scroll(NSPoint(x: 0, y: min(y, max(0, frame.height - (clip?.bounds.height ?? 0)))))
         tile()
         noteShelf()
+        // The rest of the tab comes when nothing else is to do. (Test runs share the Mac with others.)
+        if !Saved.testing, !p.searching { state.thumbs.stock(slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene) } }) }
     }
 
     /// Works out where everything goes.
@@ -154,7 +172,8 @@ final class CardSheet: NSView, KeyTaker {
         slots = []; starts = []; places = [:]
         for h in heads { h.layer.removeFromSuperlayer() }
         heads = []
-        var y: CGFloat = 2
+        // A title brings its own air.
+        var y: CGFloat = shelves.first?.title.isEmpty ?? false ? 10 : 2
         for (n, s) in shelves.enumerated() {
             starts.append((s.id, n == 0 ? 0 : y))
             if !s.title.isEmpty {
@@ -187,8 +206,8 @@ final class CardSheet: NSView, KeyTaker {
         if frame.size != NSSize(width: width, height: height) { setFrameSize(NSSize(width: width, height: height)) }
     }
 
-    private func title(_ s: Shelf, _ y: CGFloat) -> CALayer {
-        let row = Quiet(), icon = Quiet(), words = Words()
+    private func title(_ s: CardShelf, _ y: CGFloat) -> CALayer {
+        let row = QuietLayer(), icon = QuietLayer(), words = Words()
         row.frame = CGRect(x: CardSheet.edge, y: y, width: width - CardSheet.edge * 2, height: CardSheet.head)
         icon.contentsScale = density
         icon.contentsGravity = .left
@@ -206,11 +225,15 @@ final class CardSheet: NSView, KeyTaker {
     }
     private final class Words: CATextLayer { override func action(forKey event: String) -> CAAction? { nil } }
 
-    /// Changes the layout without moving what people are looking at.
-    private func keepingPlace(_ change: () -> Void) {
-        let top = view.minY, mark = top > 4 ? slots.first { $0.frame.maxY > top + 4 } : nil
+    /// Changes the layout without moving what people are looking at: the first card in view, or with `hand` the one they point at or work with.
+    /// (The first thing that is used brings the shelf "Recent" to the top: the card that was clicked mustn't jump away from the pointer.)
+    private func keepingPlace(hand: Bool = false, _ change: () -> Void) {
+        let v = view, lead = holdsFocus ? slot(state.picked.last) : nil
+        var marks = hand ? [slotUnderPointer, lead].compactMap { $0 }.filter { v.intersects($0.frame) } : []
+        // At the very top new things may push the others down: they are there to be seen.
+        if v.minY > 4 || !marks.isEmpty { marks += slots[slots(from: v.minY + 4, to: v.maxY)] }
         change()
-        if let mark, let i = places[mark.card.id] { scroll(NSPoint(x: 0, y: max(0, slots[i].frame.minY - (mark.frame.minY - top)))) }
+        if let m = marks.first(where: { places[$0.card.id] != nil }), let i = places[m.card.id] { scroll(NSPoint(x: 0, y: max(0, slots[i].frame.minY - (m.frame.minY - v.minY)))) }
         rest()
         tile()
     }
@@ -283,13 +306,15 @@ final class CardSheet: NSView, KeyTaker {
         if case .media(let id) = c.item { f.show(files.poster(id), fading: false) } else if let w = wish(for: c), let i = state.thumbs.picture(w) { f.show(i, fading: f.picture != nil) }
     }
 
-    /// Asks for the pictures that are missing on screen, from the top; then for the next row.
+    /// Asks for the pictures that are missing on screen, from the top; then for a screen below and one above, so they are there on arrival.
     private func wish() {
-        let v = view
+        let v = view, h = v.height
         var list: [Thumbs.Wish] = [], media: [ID] = []
-        for i in slots(from: v.minY, to: v.maxY + 140) {
-            let c = slots[i].card
-            if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil { list.append(w) }
+        for (from, to) in [(v.minY, v.maxY), (v.maxY, v.maxY + h), (v.minY - h, v.minY)] {
+            for i in slots(from: from, to: to) {
+                let c = slots[i].card
+                if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil, !list.contains(w) { list.append(w) }
+            }
         }
         state.thumbs.want(list)
         files.want(media)
@@ -366,13 +391,14 @@ final class CardSheet: NSView, KeyTaker {
         glide = t
         RunLoop.main.add(t, forMode: .common)
     }
-    func endGlide() { glide?.invalidate(); glide = nil }
+    @objc func endGlide() { glide?.invalidate(); glide = nil }
 
     /// Scrolls just enough to show a card.
     func reveal(_ id: String) {
-        guard let s = slot(id) else { return }
-        let first = s.frame.minY < (starts.first { $0.id == shelves[s.shelf].id }?.y ?? 0) + CardSheet.head + 4
-        scrollToVisible(s.frame.insetBy(dx: 0, dy: -8).union(first ? CGRect(x: 0, y: s.frame.minY - CardSheet.head, width: 1, height: 1) : s.frame))
+        guard let s = slot(id), let start = starts.first(where: { $0.id == shelves[s.shelf].id })?.y else { return }
+        // The first row brings the title of its shelf along, and the first shelf everything above it.
+        let top = s.frame.minY < start + CardSheet.head + 14 ? (s.shelf == 0 ? 0 : start) : s.frame.minY - 8
+        scrollToVisible(NSRect(x: 0, y: top, width: 1, height: s.frame.maxY + 8 - top))
     }
 
     // MARK: The pointer
@@ -388,7 +414,7 @@ final class CardSheet: NSView, KeyTaker {
     func slot(at p: NSPoint) -> Slot? { slots[slots(from: p.y, to: p.y)].first { $0.frame.contains(p) } }
 
     func point(at p: NSPoint) {
-        guard let s = slot(at: p), let f = faces[s.card.id] else { rest(); return }
+        guard visibleRect.contains(p), let s = slot(at: p), let f = faces[s.card.id] else { rest(); return }
         let along: CGFloat = p.x - s.frame.minX - f.frame.minX, x = min(max(along / max(1, f.frame.width), 0), 1)
         if over != s.card.id {
             rest()
@@ -399,11 +425,15 @@ final class CardSheet: NSView, KeyTaker {
         if case .media(let id) = s.card.item { files.point(id, f, at: x) } else if case .element = s.card.item {} else { live.enter(s.card, f, at: x) }
     }
 
-    private func lookUnderPointer() {
-        guard let w = window, w.isKeyWindow, let c = clip else { return }
+    private func lookUnderPointer() { if let p = pointer { point(at: p) } }
+
+    /// Where the pointer is, when it is over the cards.
+    private var pointer: NSPoint? {
+        guard let w = window, w.isKeyWindow else { return nil }
         let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
-        if c.documentVisibleRect.contains(p) { point(at: p) }
+        return view.contains(p) ? p : nil
     }
+    private var slotUnderPointer: Slot? { pointer.flatMap { slot(at: $0) } }
 
     override func mouseMoved(with e: NSEvent) { point(at: convert(e.locationInWindow, from: nil)) }
     override func mouseExited(with e: NSEvent) { rest() }

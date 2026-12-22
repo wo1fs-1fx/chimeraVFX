@@ -9,13 +9,15 @@ final class EasePadView: NSView {
     /// The ease, and the ones of other selected moves that are different.
     private(set) var shape: EaseShape?
     private var others: [EaseShape] = []
-    /// Reports a drag: the new handles, and whether it is over.
-    var change: ((CubicEase, Bool) -> Void)?
+    /// Reports the handles as they are dragged, and whether the drag has just begun. False once it was given up with Escape.
+    var change: ((CubicEase, Bool) -> Bool)?
+    /// The handle was let go of.
+    var ended: (() -> Void)?
     /// A double-click on a handle.
     var reset: ((_ out: Bool) -> Void)?
 
     private let dot = CALayer(), rider = CALayer()
-    private var held: (out: Bool, off: CGPoint)?
+    private var held: (out: Bool, off: CGPoint, moved: Bool)?
     private var hot: Bool?
     private var lo = -0.25, hi = 1.25
     private var over = false
@@ -23,6 +25,7 @@ final class EasePadView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        clipsToBounds = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         for (l, size) in [(dot, 7.0), (rider, 8.0)] {
             l.bounds = CGRect(x: 0, y: 0, width: size, height: size)
@@ -57,14 +60,15 @@ final class EasePadView: NSView {
         for s in [shape].compactMap({ $0 }) + others {
             if case .handles(let c) = s { a = min(a, c.y1, c.y2); b = max(b, c.y1, c.y2) } else { let f = s.curve; for n in 0...60 { let v = f(Double(n) / 60); a = min(a, v); b = max(b, v) } }
         }
-        lo = max(-1.5, min(-0.22, a - 0.12)); hi = min(2.5, max(1.22, b + 0.12))
+        let air = bounds.height < 120 ? 0.1 : 0.2
+        lo = max(-1.5, min(-air, a - 0.1)); hi = min(2.5, max(1 + air, b + 0.1))
     }
     /// The square between the two keyframes; to its right the track of the rider.
-    private var area: NSRect { NSRect(x: 12, y: 6, width: bounds.width - 34, height: bounds.height - 12) }
+    private var area: NSRect { NSRect(x: 11, y: 5, width: bounds.width - 32, height: bounds.height - 10) }
     private func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: area.minX + x * area.width, y: area.maxY - (y - lo) / (hi - lo) * area.height) }
     private func knob(_ out: Bool) -> CGPoint? { if case .handles(let c)? = shape { return out ? at(c.x1, c.y1) : at(c.x2, c.y2) }; return nil }
 
-    override func layout() { super.layout(); needsDisplay = true; if shape != nil, over { run(once: false) } }
+    override func layout() { super.layout(); if held == nil { aim() }; needsDisplay = true; if shape != nil, over { run(once: false) } }
 
     // MARK: Drawing
 
@@ -172,22 +176,22 @@ final class EasePadView: NSView {
         let p = convert(e.locationInWindow, from: nil)
         guard let out = nearest(p), let k = knob(out) else { return }
         if e.clickCount == 2 { reset?(out); return }
-        held = (out, CGPoint(x: k.x - p.x, y: k.y - p.y))
+        held = (out, CGPoint(x: k.x - p.x, y: k.y - p.y), false)
         rest()
         needsDisplay = true
     }
 
-    override func mouseDragged(with e: NSEvent) { if held != nil { drag(convert(e.locationInWindow, from: nil), e.modifierFlags, done: false) } }
+    override func mouseDragged(with e: NSEvent) { if held != nil { drag(convert(e.locationInWindow, from: nil), e.modifierFlags) } }
     override func mouseUp(with e: NSEvent) {
-        guard held != nil else { return }
+        guard let h = held else { return }
         held = nil
-        if case .handles(let c)? = shape { change?(c, true) }
+        if h.moved { ended?() }
         aim()
         needsDisplay = true
         run(once: !over)
     }
 
-    private func drag(_ p: NSPoint, _ f: NSEvent.ModifierFlags, done: Bool) {
+    private func drag(_ p: NSPoint, _ f: NSEvent.ModifierFlags) {
         guard let h = held, case .handles(var c)? = shape else { return }
         let q = CGPoint(x: p.x + h.off.x, y: p.y + h.off.y)
         var x = ((q.x - area.minX) / area.width).clamped(0, 1), y = (lo + (area.maxY - q.y) / area.height * (hi - lo)).clamped(-1.4, 2.4)
@@ -203,9 +207,10 @@ final class EasePadView: NSView {
         // Option: the other handle mirrors it.
         if f.contains(.option) { if h.out { c.x2 = 1 - x; c.y2 = 1 - y } else { c.x1 = 1 - x; c.y1 = 1 - y } }
         guard .handles(c) != shape else { return }
-        shape = .handles(c)
         needsDisplay = true
-        change?(c, done)
+        guard change?(c, !h.moved) ?? false else { held = nil; return }
+        shape = .handles(c)
+        held?.moved = true
     }
 }
 
@@ -221,25 +226,27 @@ struct EasePad: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: EasePadView, context: Context) {
-        v.change = { c, done in state.shape(all: c, done) }
+        v.change = { c, first in state.shape(all: c, first) }
+        v.ended = { state.model.endGesture() }
         v.reset = { out in state.level(out) }
         v.show(shape, others)
     }
 }
 
 extension CurveState {
-    /// Gives every move the same two handles; each keeps its own values and times.
-    func shape(all c: CubicEase, _ done: Bool) {
-        if !done {
-            model.editMoves(moves, "Shape Ease", gesture: "ease pad") { p, i, path in
-                p.setHandle(i, out: true, x: c.x1, y: c.y1, path: path)
-                p.setHandle(i, out: false, x: c.x2, y: c.y2, path: path)
-            }
-        } else { model.endGesture() }
+    /// Gives every move the same two handles; each keeps its own values and times. False when the drag was given up.
+    func shape(all c: CubicEase, _ first: Bool) -> Bool {
+        if first { shaping = model.givenUp }
+        guard shaping == model.givenUp else { return false }
+        model.editMoves(moves, "Shape Ease", gesture: "ease pad") { p, m, path in
+            p.setHandle(m.index, out: true, x: c.x1, y: c.y1, path: path, dims: m.dims)
+            p.setHandle(m.index, out: false, x: c.x2, y: c.y2, path: path, dims: m.dims)
+        }
+        return true
     }
 
     /// One handle back to easy ease.
     func level(_ out: Bool) {
-        model.editMoves(moves, "Easy Ease") { p, i, path in p.setHandle(i, out: out, x: out ? 1.0 / 3 : 2.0 / 3, y: out ? 0 : 1, path: path) }
+        model.editMoves(moves, "Easy Ease") { p, m, path in p.setHandle(m.index, out: out, x: out ? 1.0 / 3 : 2.0 / 3, y: out ? 0 : 1, path: path, dims: m.dims) }
     }
 }

@@ -12,6 +12,9 @@ extension AppModel {
         guard !list.isEmpty else { return }
         let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time)
         if how == .free { insert(list, at: .playhead, name: name); return }
+        if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) { say("The main lane is locked."); return }
+        // Sound goes to the first lane below that is open.
+        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1
         var made: Set<ID> = []
         edit(name) { p in
             // Where the next one goes, on each of the two lanes.
@@ -19,8 +22,10 @@ extension AppModel {
             for k in list {
                 var n = k
                 n.id = p.newID("c")
-                n.lane = k.kind == .audio ? -1 : 0
+                n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
+                // Right at the playhead, also in the middle of a clip: that one is cut in two.
+                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) { Timeline.blade(under.id, at: n.start, comp: compID, in: &p) }
                 let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
                 next[n.lane] = put.end
                 made.insert(put.id)
@@ -33,10 +38,11 @@ extension AppModel {
 
     /// Imports files and folders, and shows them in the library.
     func bring(_ urls: [URL], _ s: LibraryState) {
-        let looks = urls.filter { $0.pathExtension.lowercased() == "json" }
+        let looks = urls.filter(LibraryState.isLook), rest = urls.filter { !LibraryState.isLook($0) }
         if !looks.isEmpty { s.addLooks(looks) }
-        let rest = urls.filter { $0.pathExtension.lowercased() != "json" }
         guard !rest.isEmpty else { return }
+        // The new files will be selected, and E or Q puts them on the timeline.
+        s.takeKeys()
         DispatchQueue.global(qos: .userInitiated).async {
             let list = MediaProbe.expand(rest)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
@@ -50,22 +56,28 @@ extension AppModel {
     }
 
     func chooseMedia(_ s: LibraryState) {
+        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", [.movie, .image, .audio, .folder], several: true)
+        if !list.isEmpty { bring(list, s) }
+    }
+
+    /// The system's window for choosing files. Test runs get what the script names: a window would wait for the person at the Mac.
+    private func choose(_ message: String, _ prompt: String, _ types: [UTType] = [], several: Bool = false) -> [URL] {
+        #if DEBUG
+        if Saved.testing { return (ProcessInfo.processInfo.environment["CHIMERAVFX_CHOOSE"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0)) } }
+        #endif
         let p = NSOpenPanel()
-        p.allowsMultipleSelection = true
-        p.canChooseDirectories = true
-        p.message = "Choose videos, pictures, sound, or whole folders"
-        p.prompt = "Import"
-        p.allowedContentTypes = [.movie, .image, .audio, .folder]
-        if p.runModal() == .OK { bring(p.urls, s) }
+        p.allowsMultipleSelection = several
+        p.canChooseDirectories = several
+        p.message = message
+        p.prompt = prompt
+        p.allowedContentTypes = types
+        return p.runModal() == .OK ? p.urls : []
     }
 
     /// The person shows where a missing file is now. Others that are missing are looked for next to it.
     func locate(_ id: ID, _ s: LibraryState) {
-        guard let m = project?.item(id) else { return }
-        let p = NSOpenPanel()
-        p.message = "Where is “\((m.path as NSString).lastPathComponent)” now?"
-        p.prompt = "Use This File"
-        if p.runModal() == .OK, let u = p.url { relink(id, to: u, s) }
+        guard let m = project?.item(id), let u = choose("Where is “\((m.path as NSString).lastPathComponent)” now?", "Use This File").first else { return }
+        relink(id, to: u, s)
     }
 
     func relink(_ id: ID, to u: URL, _ s: LibraryState) {
@@ -81,23 +93,22 @@ extension AppModel {
 
     /// Another file in place of this one: clips that use it show the new one.
     func replace(_ id: ID, _ s: LibraryState) {
-        let p = NSOpenPanel()
-        p.message = "Clips that use the old file will show the new one."
-        p.prompt = "Replace"
-        p.allowedContentTypes = [.movie, .image, .audio]
-        if p.runModal() == .OK, let u = p.url { swap([id: u], "Replace File", s) { _ in "Replaced" } }
+        guard let u = choose("Clips that use the old file will show the new one.", "Replace", [.movie, .image, .audio]).first else { return }
+        swap([id: u], "Replace File", s) { _ in "Replaced" }
     }
 
     private func swap(_ moves: [ID: URL], _ name: String, _ s: LibraryState, _ words: @escaping (Int) -> String) {
+        guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
             for (id, u) in moves { do { found[id] = try MediaProbe.inspect(u) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+                // (The same ids are other files in another project.)
+                guard let self, self.project?.id == project else { return }
                 if let failed { self.say(failed, bad: true) }
                 guard !items.isEmpty else { return }
-                self.edit(name) { p in
+                self.meanwhile { p in
                     for i in p.media.indices {
                         guard var n = items[p.media[i].id] else { continue }
                         n.id = p.media[i].id
@@ -105,11 +116,31 @@ extension AppModel {
                         if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
                         p.media[i] = n
                     }
+                    return ((), name)
                 }
                 s.lookAgain()
                 self.say(words(items.count))
             } }
         }
+    }
+
+    /// Takes files out of the project. Clips that use them go too, after a question.
+    func remove(files ids: Set<ID>) {
+        guard let p = project, !ids.isEmpty else { return }
+        let clips = p.comps.reduce(0) { $0 + $1.clips.filter { k in k.media.map(ids.contains) ?? false }.count }
+        func go() {
+            edit(ids.count == 1 ? "Remove File" : "Remove \(ids.count) Files") { p in
+                for c in p.comps {
+                    let gone = Set(c.clips.filter { k in k.media.map(ids.contains) ?? false }.map(\.id))
+                    if !gone.isEmpty { Timeline.remove(gone, comp: c.id, in: &p) }
+                }
+                p.media.removeAll { ids.contains($0.id) }
+            }
+        }
+        if clips == 0 { go(); return }
+        let one = ids.count == 1 ? ids.first.flatMap { p.item($0)?.name } : nil
+        panels.question = Question(title: "Remove \(one.map { "“\($0)”" } ?? "\(ids.count) files") and the \(clips == 1 ? "clip that uses" : "\(clips) clips that use") \(ids.count == 1 ? "it" : "them")?",
+                                   text: "Your files stay where they are on this Mac.", button: "Remove", danger: true) { go() }
     }
 
     // MARK: Beats and cuts
@@ -165,24 +196,18 @@ extension AppModel {
             } }
         }
     }
-
-    // MARK: Looks
-
-    /// The file of a look of one's own.
-    func lookFile(_ l: Look) -> URL? {
-        guard l.origin == .mine else { return nil }
-        let folder = Places.home.appendingPathComponent("Looks", isDirectory: true)
-        return ["\(l.id).json", "\(l.name).json"].map { folder.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
-    }
 }
 
 extension LibraryState {
     /// Selects files that were just added.
     func show(files ids: [ID]) {
         if let k = kind, ids.contains(where: { model.project?.item($0)?.kind != k }) { kind = nil }
-        let list = ids
-        // The grid gets the new cards first.
-        DispatchQueue.main.async { [weak self] in self?.pick(list.map { "files/media:\($0)" }) }
+        let list = ids.map { "files/media:\($0)" }
+        // The grid gets the new cards first, and the strip below its room.
+        DispatchQueue.main.async { [weak self] in
+            self?.pick(list)
+            DispatchQueue.main.async { if let last = list.last { self?.reveal(last) } }
+        }
     }
 
     func rename(_ c: Card, _ text: String) {
@@ -192,7 +217,8 @@ extension LibraryState {
             guard let l = LookStore.shared.find(id), l.name != text else { return }
             model.attempt {
                 let new = try LookStore.shared.save(l.json, name: text)
-                if new.id != l.id { try LookStore.shared.delete(l.id); replace(c.item, by: .look(new.id)) }
+                do { if new.id != l.id { try LookStore.shared.delete(l.id) } } catch { try? LookStore.shared.delete(new.id); throw error }
+                replace(c.item, by: .look(new.id))
             }
             looksChanged()
         default: break
@@ -201,65 +227,92 @@ extension LibraryState {
 
     // MARK: Looks
 
-    /// Look files that were dropped or chosen.
+    static func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
+
+    /// Look files and LUTs that were dropped or chosen.
     func addLooks(_ urls: [URL]) {
-        var added: [Look] = [], problem: String?
+        var added: [Look] = [], problems: [String] = []
         for u in urls {
-            do {
-                let json = try String(contentsOf: u, encoding: .utf8)
-                added.append(try LookStore.shared.save(try ChimeraFX.validate(json), name: u.deletingPathExtension().lastPathComponent))
-            } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" }
+            do { added += try LookStore.shared.add(u) } catch {
+                let why = "\(error)".replacingOccurrences(of: u.path + ": ", with: "").replacingOccurrences(of: u.path, with: u.lastPathComponent)
+                problems.append("“\(u.lastPathComponent)” could not be added: \(why)")
+            }
         }
-        if let problem { model.say(problem, bad: true) }
+        let news = added.isEmpty ? nil : (added.count == 1 ? "Added “\(added[0].name)” to your looks" : "Added \(added.count) looks")
+        let trouble = problems.count > 1 ? "\(problems.count) files could not be added" : problems.first
+        model.say([news, trouble].compactMap { $0 }.joined(separator: ". "), bad: added.isEmpty)
         guard let last = added.last else { return }
         looksChanged()
         model.panels.library = .looks
         query = ""
-        if problem == nil { model.say(added.count == 1 ? "Added “\(last.name)” to your looks" : "Added \(added.count) looks") }
-        DispatchQueue.main.async { [weak self] in self?.pick(["mine/look:\(last.id)"]) }
+        show(look: last)
     }
 
-    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip; what the person saves there under My
-    /// Looks shows up here by itself.
+    private func show(look l: Look) {
+        let id = "\(Catalog.shelf(of: l))/look:\(l.id)"
+        DispatchQueue.main.async { [weak self] in
+            self?.pick([id])
+            DispatchQueue.main.async { self?.reveal(id) }
+        }
+    }
+
+    /// What a window of the Studio has kept so far: pressing Apply there again replaces it.
+    @MainActor private final class Kept {
+        /// The name the look has in the Studio, and the one it is kept under.
+        var made: String?, name: String?
+    }
+
+    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip and keeps it with the person's own.
     func openStudio(_ look: Look?) {
         let m = model
         guard let p = m.project, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
-        let comp = m.compID
+        let comp = m.compID, kept = Kept()
+        // One's own look is changed, a built-in one is the start of a new one.
+        if let look, LookStore.shared.canDelete(look.id) { kept.made = look.name; kept.name = look.name }
         // Without the look it has now, so the new one starts from the footage.
         var bare = p
-        _ = bare.edit(m.compID) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
-        guard let c = bare.comp(m.compID), let clip = c.clip(k.id), let shot = Shot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
+        _ = bare.edit(comp) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
+        guard let c = bare.comp(comp), let clip = c.clip(k.id), let shot = OwnShot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
         let engine = RenderEngine(media: m.media), size = Double(max(1, max(shot.width, c.width)))
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 do {
-                    StudioWindow.open(picture: try r.get(), look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.put(json, on: k.id, in: comp) }
-                } catch { m.say("\(error.localizedDescription)", bad: true) }
+                    let picture = try r.get()
+                    #if DEBUG
+                    // Test runs open no windows. It is as if Apply had been pressed right away.
+                    if Saved.testing { print("studio: \(picture.width)×\(picture.height)"); self.take(look?.json ?? "{}", k, comp, kept); return }
+                    #endif
+                    StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.take(json, k, comp, kept) }
+                } catch { m.say("\(error)", bad: true) }
             } }
         }
     }
 
-    private func put(_ json: String, on clip: ID, in comp: ID) {
+    private func take(_ json: String, _ k: Clip, _ comp: ID, _ kept: Kept) {
         model.attempt {
-            // The person may have gone on working somewhere else in the meantime.
-            guard model.project?.comp(comp)?.clip(clip) != nil else { return }
-            let look = try ChimeraFX.check(json)
-            model.apply(look: Look(id: "clip", name: look.name, category: look.category, origin: .mine, json: look.json), to: [clip], in: comp)
+            let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
+            if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
+            kept.made = made.name
+            let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
             looksChanged()
+            if model.panels.library == .looks { show(look: look) }
+            // The person may have gone on working somewhere else in the meantime.
+            if model.project?.comp(comp)?.clip(k.id) != nil { model.apply(look: look, to: [k.id], in: comp) }
         }
     }
 
+    /// A name no look has yet: "Warm", "Warm 2", "Warm 3".
+    private func free(_ name: String) -> String {
+        let used = Set(LookStore.shared.all.map(\.name))
+        return used.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !used.contains($0) } ?? name : name
+    }
+
     func delete(_ look: Look) {
-        let a = NSAlert()
-        a.messageText = "Delete “\(look.name)”?"
-        a.informativeText = "Clips that use it keep their grade. The look itself can't be brought back."
-        a.addButton(withTitle: "Delete")
-        a.addButton(withTitle: "Cancel")
-        a.buttons.first?.hasDestructiveAction = true
-        guard Saved.testing || a.runModal() == .alertFirstButtonReturn else { return }
-        model.attempt { try LookStore.shared.delete(look.id) }
-        looksChanged()
+        model.panels.question = Question(title: "Delete “\(look.name)”?", text: "Clips that use it keep their grade. The file goes to the Trash.", button: "Delete Look", danger: true) { [weak self] in
+            self?.model.attempt { try LookStore.shared.delete(look.id) }
+            self?.looksChanged()
+        }
     }
 }

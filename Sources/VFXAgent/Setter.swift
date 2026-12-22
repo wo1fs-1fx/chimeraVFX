@@ -23,9 +23,7 @@ struct Setter {
             if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let f = failures.first { throw f.error }
-        for (m, group) in Dictionary(grouping: failures, by: { "\($0.error)".replacingOccurrences(of: $0.clip, with: "") }).sorted(by: { $0.key < $1.key }) {
-            call.warn(group.count == 1 ? "\(group[0].clip): \(group[0].error)" : "\(group.map(\.clip).joined(separator: ", ")): \(m)")
-        }
+        for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
     }
 
@@ -35,6 +33,11 @@ struct Setter {
         for s in settings {
             let v = Call.unpacked(s.value)
             if ["props", "properties", "style", "transform", "settings", "set", "values"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { ($0.key, $0.value) }) } else { flat.append((s.name, v)) }
+        }
+        // A new place is both at once: on the way there another clip could be in the way.
+        if let l = flat.lastIndex(where: { ["lane", "track", "layer"].contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) {
+            flat[s].value = ["time": flat[s].value, "lane": flat[l].value]
+            flat.remove(at: l)
         }
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
@@ -94,7 +97,11 @@ struct Setter {
             let s = Easing.key(v.text ?? "")
             if let x = T.allCases.first(where: { Easing.key($0.rawValue) == s }) ?? also[s] { return x }
             let all = T.allCases.map(\.rawValue)
-            throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Slug.nearest(s, in: all).map { " Did you mean “\($0)”?" } ?? "")")
+            throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Words.meant(s, all))")
+        }
+        func lane(_ j: JSON) throws -> Int {
+            guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            return n
         }
         switch key {
         case "name",
@@ -155,10 +162,10 @@ struct Setter {
             if key == "out" || key == "sourceout" || key == "outpoint" { t = k.start + (t - k.sourceIn) / k.speed }
             return try Setter.trim(k, atStart: false, to: t, call, comp, in: &p) ?? ""
         case "start", "at", "starttime":
-            let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v, name)
-            return Setter.move(k, to: t, lane: nil, call, comp, in: &p) ?? ""
+            let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v["time"] ?? v, name)
+            return Setter.move(k, to: t, lane: try v["lane"].map(lane), call, comp, in: &p) ?? ""
         case "lane", "track", "layer":
-            guard let n = Setter.lane(v, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            let n = try lane(v)
             return Setter.move(k, to: k.start, lane: n, call, comp, in: &p) ?? ""
         default: return nil
         }
@@ -200,6 +207,13 @@ struct Setter {
                 c.props["opacity"] = o
             }
             return "\(key == "fadein" ? "fades in" : "fades out") over \(Show.seconds(long)) (opacity keyframes)"
+        case "pan", "balance":
+            guard k.spec("pan") != nil, let side = ["left": -100.0, "l": -100, "right": 100, "r": 100, "center": 0, "centre": 0, "middle": 0, "c": 0][Easing.key(v.text ?? "")] else { return nil }
+            return try set(k.id, "pan", .number(side), in: &p) ?? ""
+        case "transparency", "transparent":
+            guard k.spec("opacity") != nil, let n = Read.number(v), n.value >= 0, n.value <= 100 else { return nil }
+            let part = n.unit.isEmpty && n.value > 0 && n.value < 1 ? n.value * 100 : n.value
+            return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
         case "center", "centered", "centre":
             guard k.spec("position") != nil, v.bool != false else { return nil }
             return try set(k.id, "position", "center", in: &p) ?? ""
@@ -288,7 +302,7 @@ struct Setter {
     static func move(_ k: Clip, to t: Double, lane: Int?, _ call: Call, _ comp: ID, in p: inout Project) -> String? {
         guard let c = p.comp(comp) else { return nil }
         let at = max(0, t)
-        Edits.move([k.id], by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp, in: &p)
+        Timeline.move([k.id], by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }

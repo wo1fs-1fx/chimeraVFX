@@ -97,7 +97,11 @@ struct TopTitle: View {
     var body: some View {
         if let p = model.project {
             HStack(spacing: 0) {
-                Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                if let why = model.saveProblem {
+                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11) { model.whenSaved {} }.padding(.trailing, 2).help("\(why) Click to try again.")
+                } else {
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                }
                 ProjectName(model: model, name: p.name)
                 ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)
@@ -134,24 +138,25 @@ private struct ProjectName: View {
                         .padding(.leading, 7).frame(height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
-                Menu { menu } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
-                    .plainMenu().accessibilityLabel("Project")
+                Button { Anchor.open(menu, under: "project") } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Project")
             }
-            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui))
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui)).background(Anchor("project"))
             .onHover { over = $0 }
         }
     }
 
-    @ViewBuilder private var menu: some View {
-        if let p = model.project {
-            Section("\(p.comps.reduce(0) { $0 + $1.clips.count }) clips, \(p.media.count) files, \(lengthText(p.mainComp.duration)) long") {
-                Button("Rename") { model.panels.renaming = true }
-                Button("Duplicate") { model.duplicateProject() }
-                Button("Show in Finder") { model.revealProject() }
-            }
-            Divider()
-            Button("Close Project") { model.close() }
-        }
+    private var menu: [Menus.Item] {
+        guard let p = model.project else { return [] }
+        let clips = p.comps.reduce(0) { $0 + $1.clips.count }, files = p.media.count
+        return [
+            .title("\(clips == 1 ? "1 clip" : "\(clips) clips"), \(files == 1 ? "1 file" : "\(files) files"), \(lengthText(p.mainComp.duration)) long"),
+            .act("Rename") { model.panels.renaming = true },
+            .act("Duplicate") { model.duplicateProject() },
+            .act("Show in Finder") { model.revealProject() },
+            .line,
+            .act("Close Project") { model.close() },
+        ]
     }
 }
 
@@ -162,7 +167,7 @@ private struct Crumb: View {
     @State private var over = false
     var body: some View {
         Button(action: action) { Text(name).font(Theme.font(13, here ? 640 : 560).ui).foregroundStyle((here || over ? Theme.text : Theme.text2).ui).truncationMode(.middle).frame(maxWidth: 150).fixedSize(horizontal: name.count < 18, vertical: false).frame(height: 24).contentShape(Rectangle()) }
-            .buttonStyle(.plain).onHover { over = $0 }.disabled(here)
+            .buttonStyle(.plain).onHover { over = $0 }.allowsHitTesting(!here).help("Back to “\(name)”")
     }
 }
 

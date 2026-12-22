@@ -54,26 +54,30 @@ final class TimelineState {
     /// The properties the curve editor shows, when they aren't simply the animated ones of the selected clip.
     var curves: Set<PropRef> = []
     var guide: Guide?
+    /// Set to type another name for a clip on the timeline.
+    var renaming: ID?
 
     func x(_ t: Double) -> Double { (t - left) * perSecond }
     func time(_ x: Double) -> Double { left + x / perSecond }
+    /// As far to the left as it goes: a little before the start, so that the first clip and the playhead on it are free of the edge.
+    var leftmost: Double { -12 / perSecond }
     /// Zooms so that the time under `x` stays there.
     func zoom(by k: Double, at x: Double) { zoom(to: perSecond * k, at: x) }
     func zoom(to p: Double, at x: Double) {
         let t = time(x)
         perSecond = p.clamped(0.5, 6000)
-        left = max(0, t - x / perSecond)
+        left = max(leftmost, t - x / perSecond)
     }
     /// Shows a span of time, with a little air around it.
     func fit(_ a: Double, _ b: Double) {
         let len = max(0.1, b - a)
         perSecond = (max(100, width - 48) / len).clamped(0.5, 6000)
-        left = max(0, a - 24 / perSecond)
+        left = max(leftmost, a - 24 / perSecond)
     }
     /// Scrolls just enough to show a time.
     func reveal(_ t: Double, margin: Double = 40) {
         let x = x(t)
-        if x < margin { left = max(0, t - margin / perSecond) } else if x > width - margin { left = max(0, t - (width - margin) / perSecond) }
+        if x < margin { left = max(leftmost, t - margin / perSecond) } else if x > width - margin { left = max(leftmost, t - (width - margin) / perSecond) }
     }
 }
 
@@ -92,12 +96,19 @@ final class ViewerState {
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
     /// Moved things stick to the frame's edges and middle, and to other clips.
     var snapping = Saved.bool("viewerSnapping", true) { didSet { Saved.set("viewerSnapping", snapping) } }
+    /// Squares show through where the picture is transparent, instead of the composition's background.
+    var checker = Saved.bool("checker", false) { didSet { Saved.set("checker", checker) } }
+    /// How the transport writes times.
+    enum Clock: String, CaseIterable { case timecode, seconds, frames }
+    var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
     /// Only the picture, over everything.
     var fullScreen = false
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
     var bypass: ID?
     /// Text being typed on the picture.
     var typing: ID?
+    /// The drawn shape whose points show on the picture instead of its frame.
+    var shaping: ID?
     /// Set to pick a color from the picture: the next click hands it over (nil when Escape is pressed).
     @ObservationIgnored private(set) var picked: ((RGBA?) -> Void)?
     private(set) var picking = false
@@ -158,13 +169,16 @@ struct Question {
     var text: String
     var button: String
     var danger = false
+    /// A third way out besides Cancel, on the left.
+    struct Other { let button: String; let action: @MainActor () -> Void }
+    var other: Other?
     let action: @MainActor () -> Void
 }
 
-/// Small choices that last between launches. (Runs of the test driver neither see nor change them.)
+/// Small choices that last between launches. (Test runs, of the driver and of the test suites, neither see nor change them.)
 @MainActor
 enum Saved {
-    static let testing = CommandLine.arguments.contains("--drive")
+    static let testing = CommandLine.arguments.contains { $0 == "--drive" || $0.contains(".xctest") }
     private static var memory: [String: Any] = [:]
     private static func get(_ k: String) -> Any? { testing ? memory[k] : UserDefaults.standard.object(forKey: k) }
     static func bool(_ k: String, _ fallback: Bool) -> Bool { get(k) as? Bool ?? fallback }

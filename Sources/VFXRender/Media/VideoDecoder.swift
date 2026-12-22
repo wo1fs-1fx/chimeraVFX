@@ -1,5 +1,6 @@
 import Accelerate
 import AVFoundation
+import os
 import VFXCore
 import VideoToolbox
 
@@ -13,10 +14,12 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
     private var generator: AVSampleBufferGenerator?
     private var session: VTDecompressionSession?
     private var plain: PlainReader?
+    /// VideoToolbox doesn't take these images (PNG, some kinds of Motion JPEG), but ImageIO does.
+    private let usesImageIO = OSAllocatedUnfairLock(initialState: false)
 
-    init(_ footage: Footage, viewer: ID, file: VideoFile) {
+    init(_ footage: Footage, viewer: ID, file: VideoFile, isSafe: Bool) {
         self.file = file
-        super.init(footage, viewer: viewer)
+        super.init(footage, viewer: viewer, isSafe: isSafe)
     }
 
     deinit { reset() }
@@ -33,10 +36,12 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
     override func feed(_ job: Job) {
         if let plain { return arrived(job, plain.picture(job.sample)) }
         guard let data = read(job.sample), let format = CMSampleBufferGetFormatDescription(data) else { return arrived(job, nil) }
+        if usesImageIO.withLock({ $0 }) { return DispatchQueue.global(qos: .userInitiated).async { [self] in arrived(job, VideoDecoder.image(data)) } }
         if job.onTheWay, file.codec == kCMVideoCodecType_H264, isSpare(data, format) { return skipped(job) }
         let status = file.isPlain ? kVTCouldNotFindVideoDecoderErr : open(format)
         guard status == noErr, let session else {
-            guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: true) }
+            guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: !isPassing(status)) }
+            if file.isImages { return finished(job, data, status, nil) }
             // Uncompressed video has no decoder; AVAssetReader knows how to unpack it.
             let p = PlainReader(file)
             plain = p
@@ -45,18 +50,26 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         // Otherwise pictures from before the jump could be mixed in: many cameras write groups that don't clear the decoder's memory.
         if job.jump, file.table.longestGroup > 1 { CMSetAttachment(data, key: kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, value: kCFBooleanTrue, attachmentMode: kCMAttachmentMode_ShouldPropagate) }
         let sent = VTDecompressionSessionDecodeFrame(session, sampleBuffer: data, flags: ._EnableAsynchronousDecompression, infoFlagsOut: nil) { [self] status, _, image, _, _ in
-            finished(job, status, image)
+            finished(job, data, status, image)
         }
-        if sent != noErr { finished(job, sent, nil) }
+        if sent != noErr { finished(job, data, sent, nil) }
     }
 
-    private func finished(_ job: Job, _ status: OSStatus, _ image: CVPixelBuffer?) {
-        switch status {
-        case kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr: failed(job)
-        default:
-            if let image, file.hasAlpha { Alpha.multiply(image) }
-            arrived(job, image)
+    private static func image(_ data: CMSampleBuffer) -> CVPixelBuffer? { (try? CMSampleBufferGetDataBuffer(data)?.dataBytes()).flatMap { ImageFile.picture(from: $0) } }
+
+    private func finished(_ job: Job, _ data: CMSampleBuffer, _ status: OSStatus, _ image: CVPixelBuffer?) {
+        if image == nil, file.isImages, let picture = VideoDecoder.image(data) {
+            usesImageIO.withLock { $0 = true }
+            return arrived(job, picture)
         }
+        if isPassing(status) { return failed(job) }
+        if let image, file.hasAlpha { Alpha.multiply(image) }
+        arrived(job, image)
+    }
+
+    /// Trouble with the decoder, not with what is decoded.
+    private func isPassing(_ status: OSStatus) -> Bool {
+        [kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr, kVTCouldNotCreateInstanceErr, kVTAllocationFailedErr].contains(status)
     }
 
     /// Whether no other picture is made from this one. H.264 says so in the first byte of each part, but most files don't repeat it where
@@ -99,9 +112,14 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
             reset()
         }
         let wanted: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: VideoDecoder.formats(file), kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]]
+        let how: [CFString: Any] = isSafe ? [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: false] : [:]
         var status = noErr
         for _ in 0..<3 {
-            status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: wanted as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
+            status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: how as CFDictionary, imageBufferAttributes: wanted as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
+            if status == noErr, let session, CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? Int == 2 {
+                // Interlaced: without this, things that move look like combs. The decoders for DV and MPEG-2 can do it, others don't mind being asked.
+                VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_FieldMode, value: kVTDecompressionProperty_FieldMode_DeinterlaceFields)
+            }
             if status == noErr || status == kVTCouldNotFindVideoDecoderErr { return status }
             // A Mac can only run so many at once: end the one that has been idle longest and try again.
             let store = FrameStore.shared
@@ -177,5 +195,6 @@ enum Alpha {
         defer { CVPixelBufferUnlockBaseAddress(image, []) }
         var b = vImage_Buffer(data: CVPixelBufferGetBaseAddress(image), height: vImagePixelCount(CVPixelBufferGetHeight(image)), width: vImagePixelCount(CVPixelBufferGetWidth(image)), rowBytes: CVPixelBufferGetBytesPerRow(image))
         vImagePremultiplyData_RGBA16F(&b, &b, vImage_Flags(kvImageNoFlags))
+        CVBufferSetAttachment(image, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_PremultipliedAlpha, .shouldPropagate)
     }
 }

@@ -7,6 +7,13 @@ import UniformTypeIdentifiers
 @testable import VFXAgent
 import VFXCore
 
+// Where these tests run: on threads of their own, one test at a time on each. They wait for decoders and files, and when waiting tests hold
+// all of Swift's few shared threads, AVFoundation has none left to finish what they wait for.
+@globalActor actor Lane1 { static let shared = Lane1(), queue = DispatchSerialQueue(label: "tests 1"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane1.queue.asUnownedSerialExecutor() } }
+@globalActor actor Lane2 { static let shared = Lane2(), queue = DispatchSerialQueue(label: "tests 2"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane2.queue.asUnownedSerialExecutor() } }
+@globalActor actor Lane3 { static let shared = Lane3(), queue = DispatchSerialQueue(label: "tests 3"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane3.queue.asUnownedSerialExecutor() } }
+@globalActor actor Lane4 { static let shared = Lane4(), queue = DispatchSerialQueue(label: "tests 4"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane4.queue.asUnownedSerialExecutor() } }
+
 /// A place of its own for a test: an engine that works on a temporary folder.
 final class Bench: @unchecked Sendable {
     /// One home for the whole run, set before anything asks where home is, and taken away at the end.
@@ -45,6 +52,46 @@ final class Bench: @unchecked Sendable {
         let b = try trip()
         for c in ["red", "green", "blue", "yellow", "white"] { b.ok(["op": "add_solid", "color": .string(c), "duration": 2]) }
         b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 2])
+        return b
+    }
+
+    /// A project with a bit of everything: videos c1 and c2, pictures c3 and c5, a group c7 on the main lane, a text c4 above and music c6 below;
+    /// c1 has a glow (e5) and a mask, c3 moves, c2 comes with a transition, and there are beats.
+    static func full() throws -> Bench {
+        let b = Bench(), t = b.engine.tools
+        var p = Project(id: "trip", name: "Trip", width: 640, height: 360, fps: 30)
+        for (id, name, u) in [("m1", "beach.mov", Material.beach), ("m2", "song.mp3", Material.song), ("m3", "street.mov", Material.street), ("m4", "sunset.jpg", Material.sunset), ("m8", "tower.png", Material.tower)] {
+            var m = try t.probe(u.path)
+            m.id = id; m.name = name
+            p.media.append(m)
+        }
+        func clip(_ id: ID, _ kind: ClipKind, _ name: String, _ a: Double, _ z: Double, lane: Int = 0, media: ID? = nil, _ more: (inout Clip) -> Void = { _ in }) -> Clip {
+            var c = Clip(id: id, kind: kind, name: name, lane: lane, start: a, duration: z - a)
+            c.media = media
+            more(&c)
+            return c
+        }
+        var inner = Comp(id: "comp1", name: "Intro", width: 640, height: 360, fps: 30)
+        inner.clips = [clip("c20", .solid, "Back", 0, 2), clip("c21", .text, "Inside", 0, 2, lane: 1) { $0.props["text"] = Prop(.text("Inside")) }]
+        p.comps.append(inner)
+        p.edit(p.main) { c in
+            c.clips = [
+                clip("c1", .video, "beach", 0, 5, media: "m1") { $0.effects = [Effect(id: "e4", type: "vignette"), Effect(id: "e5", type: "glow")]; $0.masks = [Mask(id: "k1", name: "Mask 1")] },
+                clip("c2", .video, "beach", 5, 9, media: "m1") { $0.transitionIn = Transition(type: "crossfade", duration: 0.5) },
+                clip("c3", .image, "sunset", 9, 13, media: "m4") {
+                    var s = Prop(.point(Vec2(100, 100))), q = Prop(.point(.zero))
+                    s.setKey(0, .point(Vec2(100, 100)), path: false); s.setKey(4, .point(Vec2(120, 120)), path: false)
+                    q.setKey(0, .point(.zero), path: false); q.setKey(4, .point(Vec2(30, 0)), path: false)
+                    $0.props = ["scale": s, "position": q]
+                },
+                clip("c5", .image, "tower", 13, 17, media: "m8"),
+                clip("c7", .comp, "Intro", 17, 19) { $0.comp = "comp1" },
+                clip("c4", .text, "Hello", 1, 4, lane: 1) { $0.props["text"] = Prop(.text("Hello")) },
+                clip("c6", .audio, "song", 0, 19, lane: -1, media: "m2"),
+            ]
+            c.markers = (0..<38).map { Marker(id: "b\($0)", t: Double($0) / 2, kind: .beat) }
+        }
+        try b.store.create(p)
         return b
     }
 
@@ -96,8 +143,8 @@ enum Material {
         return u
     }()
 
-    /// Four seconds, 320×180, 30 fps: a gray square moves over a color, which changes from blue to orange in the middle. With a tone.
-    static let beach: URL = made("beach.mov") { try movie($0, seconds: 4) }
+    /// Six seconds, 320×180, 30 fps: a gray square moves over a color, which changes from blue to orange in the middle. With a tone.
+    static let beach: URL = made("beach.mov") { try movie($0, seconds: 6) }
     /// Three seconds, upright, without sound.
     static let street: URL = made("street.mov") { try movie($0, width: 180, height: 320, seconds: 3, sound: false, hue: 0.35) }
     /// 24 seconds at 120 beats a minute, quiet for eight, loud for eight, quiet again.
@@ -107,6 +154,8 @@ enum Material {
     } }
     /// Words of a second each with pauses of a second between them: sound at 0–1, 2–3, 4–5, 6–7.
     static let voice: URL = made("voice.wav") { try wav($0, seconds: 8) { t in Int(t) % 2 == 0 ? 0.4 * sin(2 * .pi * 220 * t) * (0.7 + 0.3 * sin(2 * .pi * 5 * t)) : 0 } }
+    /// Someone who talks into the camera: a second of words, a second of silence, and so on.
+    static let talk: URL = made("talk.mov") { try movie($0, seconds: 12, hue: 0.2) { t in Int(t) % 2 == 0 ? 0.4 * sin(2 * .pi * 220 * t) * (0.7 + 0.3 * sin(2 * .pi * 5 * t)) : 0 } }
     static let sunset: URL = made("sunset.jpg") { try picture($0, 640, 360, hue: 0.08) }
     static let tower: URL = made("tower.png") { try picture($0, 240, 480, hue: 0.6) }
     static let srt: URL = made("words.srt") { try "1\n00:00:00,500 --> 00:00:01,900\nThis is <i>Rome</i>\n\n2\n00:00:02,000 --> 00:00:03,500\nin the summer\nof 1962\n".write(to: $0, atomically: true, encoding: .utf8) }
@@ -146,12 +195,13 @@ enum Material {
         guard CGImageDestinationFinalize(d) else { throw CommandError("not written") }
     }
 
-    static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6) throws {
+    static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6, tone: @escaping (Double) -> Double = { 0.3 * sin(2 * .pi * 440 * $0) }) throws {
         let out = try AVAssetWriter(outputURL: url, fileType: .mov)
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
         let fit = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
         out.add(v)
-        let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000])
+        let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                                                                                  AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         if sound { out.add(a) }
         guard out.startWriting() else { throw out.error ?? CommandError("not started") }
         out.startSession(atSourceTime: .zero)
@@ -184,7 +234,7 @@ enum Material {
             a.requestMediaDataWhenReady(on: DispatchQueue(label: "sound")) {
                 while a.isReadyForMoreMediaData {
                     guard at < count else { a.markAsFinished(); all.leave(); return }
-                    let n = min(4800, count - at), v = (0..<n).map { Float(0.3 * sin(2 * .pi * 440 * Double(at + $0) / 48000)) }
+                    let n = min(4800, count - at), v = (0..<n).map { Float(tone(Double(at + $0) / 48000)) }
                     var block: CMBlockBuffer?, s: CMSampleBuffer?
                     CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: n * 4, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: n * 4, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
                     guard let block else { continue }

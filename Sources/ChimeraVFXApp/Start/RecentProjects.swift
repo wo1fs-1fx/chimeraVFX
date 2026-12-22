@@ -95,7 +95,7 @@ private struct ProjectCard: View {
             Poster(image: state.posters.images[project.id], width: project.width, height: project.height)
                 .overlay(alignment: .bottomTrailing) { if project.duration > 0 { Text(lengthText(project.duration)).font(Theme.digits(10, .medium).ui).foregroundStyle(.white).padding(.horizontal, 5).frame(height: 16).background(RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.62))).padding(7) } }
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder((picked ? Theme.accent : (over ? Theme.edgeHover : Theme.edgeSoft)).ui, lineWidth: picked ? 2 : 1))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder((picked ? Theme.accent : (over ? Theme.accent.faded(0.55) : Theme.edgeSoft)).ui, lineWidth: picked ? 2 : 1))
             HStack(spacing: 5) {
                 if renaming { field } else { Text(project.name).font(Theme.font(12.5, 590).ui).foregroundStyle((picked ? Theme.accentBright : Theme.text).ui).truncationMode(.middle) }
                 Spacer(minLength: 0)
@@ -156,6 +156,6 @@ struct Poster: View {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.edge.ui, lineWidth: 1).aspectRatio(min(3, max(0.4, shape)), contentMode: .fit).padding(26)
                 }
             }
-        .clipped()
+        .clipped().animation(.easeOut(duration: 0.18), value: image == nil)
     }
 }

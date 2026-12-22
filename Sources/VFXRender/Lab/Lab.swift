@@ -17,10 +17,13 @@ public enum Lab {
         --width 1920  --height 1080  --time 1  --progress 0.5  --preset name  --set id=value (as often as needed)  --image p.jpg
         --crop x,y,w,h  only this part, in percent, enlarged
         --small         on a clip smaller than the frame: does light around it end softly?
-        --on picture    what it is shown on: picture, cutout or greenScreen, whatever the effect asks for
+        --on picture    what it is shown on: picture, cutout, dark (a cutout in the dark), title or greenScreen, whatever the effect asks for
     fxlab strip <effect> --out a.png      one effect at several moments (a transition: from 0 to 1)
         --steps 8  --from 0  --to 2
     fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160 (--preset, --set, --small and --on work here too)
+    fxlab audit [effects]                 every setting at both ends, every preset, two sizes: lists what does nothing, breaks, depends on the size or is slow
+        --all           also the effects nothing stands out about
+    fxlab find <words>                    what people and agents get who search for that ("old camcorder")
     fxlab list                            ids, names and settings
 
     [effects] is ids, categories (color, retro…) or "all", separated by spaces.
@@ -37,7 +40,7 @@ public enum Lab {
             while i < a.count {
                 if a[i].hasPrefix("--") {
                     let k = String(a[i].dropFirst(2))
-                    if ["presets", "bare", "small", "poster"].contains(k) { flags[k] = ["1"] } else if i + 1 < a.count { flags[k, default: []].append(a[i + 1]); i += 1 }
+                    if ["presets", "bare", "small", "poster", "all"].contains(k) { flags[k] = ["1"] } else if i + 1 < a.count { flags[k, default: []].append(a[i + 1]); i += 1 }
                 } else { words.append(a[i]) }
                 i += 1
             }
@@ -64,13 +67,18 @@ public enum Lab {
         Fonts.register(Places.resources)
         preview.small = o["small"] != nil
         if let s = o["on"] {
-            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "greenScreen": .greenScreen]
-            guard let on = stages[s] else { throw CommandError("--on is picture, cutout or greenScreen") }
+            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "dark": .dark, "title": .title, "greenScreen": .greenScreen]
+            guard let on = stages[s] else { throw CommandError("--on is picture, cutout, dark, title or greenScreen") }
             preview.stage = on
         }
         switch verb {
         case "list":
             for d in EffectRegistry.shared.all { print("\(d.id)  “\(d.name)”  [\(d.category.rawValue)]  \(d.params.map { "\($0.id)=\($0.describe($0.def))" }.joined(separator: " "))") }
+            return 0
+        case "find":
+            let found = EffectRegistry.shared.search(o.words.joined(separator: " "))
+            for d in found.prefix(10) { print("\(d.id)  “\(d.name)”  [\(d.category.rawValue)]  \(d.about)") }
+            if found.isEmpty { print("nothing") } else if found.count > 10 { print("… and \(found.count - 10) more") }
             return 0
         case "check":
             var bad = 0
@@ -89,6 +97,16 @@ public enum Lab {
                     line += String(format: "%4dp %7.2f ms   ", h, best)
                 }
                 print(line)
+            }
+            return 0
+        case "audit":
+            let audit = Audit(preview: preview)
+            for d in try effects(o.words) where d.kind != .audio && !d.custom {
+                do {
+                    let r = try audit.run(d)
+                    if r.notes.isEmpty, o["all"] == nil { continue }
+                    print(d.id.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%5.1f %%  %4.1f ms", r.strength, r.cost) + (r.notes.isEmpty ? "" : "\n    " + r.notes.joined(separator: "\n    ")))
+                } catch { print("\(d.id): \(error)") }
             }
             return 0
         case "view":
@@ -140,7 +158,7 @@ public enum Lab {
             v = q.values
         }
         for s in o.flags["set"] ?? [] {
-            let kv = s.split(separator: "=", maxSplits: 1).map(String.init)
+            let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard kv.count == 2, let spec = d.param(kv[0]) else { throw CommandError("no setting “\(kv.first ?? s)”: \(d.params.map(\.id).joined(separator: ", "))") }
             guard let x = spec.coerce(.text(kv[1])) else { throw CommandError("\(kv[0]) can't be “\(kv[1])”") }
             v[kv[0]] = x

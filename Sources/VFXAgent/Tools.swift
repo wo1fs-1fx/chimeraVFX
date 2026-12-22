@@ -96,7 +96,12 @@ final class Tools: @unchecked Sendable {
             let known = probed[url.path]
             lock.unlock()
             if let known, known.stamp == stamp { return known.item }
-            var m = try MediaProbe.inspect(url)
+            var m: MediaItem
+            do { m = try MediaProbe.inspect(url) } catch where "\(error)".contains("decode") {
+                // The Mac's video decoder is shared by all programs and can be out of breath for a moment.
+                Thread.sleep(forTimeInterval: 1.5)
+                m = try MediaProbe.inspect(url)
+            }
             if m.name.isEmpty { m.name = url.lastPathComponent }
             m.path = url.path
             if m.bookmark == nil { m.bookmark = try? url.bookmarkData(options: .minimalBookmark) }
@@ -108,7 +113,7 @@ final class Tools: @unchecked Sendable {
     /// A file with almost the same name in the same folder.
     private static func near(_ url: URL) -> String? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path))?.filter { !$0.hasPrefix(".") } ?? []
-        return Slug.nearest(url.lastPathComponent, in: names)
+        return Words.near(url.lastPathComponent, names)
     }
 
     /// Files in what was named: folders are opened (one level deep, in the order Finder shows them), other files taken as they are.

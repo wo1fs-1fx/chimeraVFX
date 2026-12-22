@@ -4,7 +4,7 @@ import VFXCore
 import VFXRender
 
 /// A clip alone in a frame of its own size, ready to be drawn.
-struct Shot: Sendable {
+struct OwnShot: Sendable {
     let project: Project
     let comp: ID
     let time: Double
@@ -84,14 +84,14 @@ final class OwnPicture {
         let m = state.model
         guard let p = m.project else { return }
         let k = m.aimed.first { $0.kind.isVisual }
-        guard let k, let shot = Shot(k, in: p, comp: m.comp, at: m.player.time) else { source = nil; show(.scene, []); return }
+        guard let k, let shot = OwnShot(k, in: p, comp: m.comp, at: m.player.time) else { source = nil; show(.scene, []); return }
         if let s = source, s.clip == k, abs(s.time - shot.time) < 0.02, k.kind != .adjustment, k.kind != .comp { return }
         source = (k, k.media, shot.time)
         turn += 1
         let turn = turn, painter = painter
         queue.async {
             let picture = autoreleasepool { try? painter.picture(shot) }
-            let tiny = picture.map(CardPainter.sample) ?? [], key = picture.map(OwnPicture.name) ?? ""
+            let tiny = picture.map { CardPainter.sample($0) } ?? [], key = picture.map(OwnPicture.name) ?? ""
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, self.turn == turn, self.state.own else { return }
                 // Black frames and plain colors would show nothing.

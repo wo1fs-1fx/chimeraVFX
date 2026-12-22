@@ -10,18 +10,21 @@ struct Row<Mark: View, Content: View>: View {
     var help = ""
     /// Something about it was changed: the label is a little brighter.
     var changed = false
+    /// How wide the control is when it doesn't fill its column: the label may run on up to it.
+    var small: CGFloat?
     var reset: (() -> Void)?
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let room = columns.wide - (small ?? columns.wide)
         HStack(spacing: 0) {
             ZStack { mark() }.frame(width: Columns.start, height: Columns.row)
             Text(label).font(Theme.font(11, 480).ui).foregroundStyle((changed ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail)
-                .frame(width: columns.label, height: Columns.row, alignment: .leading).contentShape(Rectangle())
+                .frame(width: columns.label + room, height: Columns.row, alignment: .leading).contentShape(Rectangle())
                 .help(help.isEmpty ? label : "\(label): \(help)")
                 .onTapGesture(count: 2) { reset?() }
-            content().frame(width: columns.wide, alignment: .trailing).padding(.leading, Columns.gap)
+            content().frame(width: columns.wide - room, alignment: .trailing).padding(.leading, Columns.gap)
         }
         .frame(width: columns.width, alignment: .leading)
         .frame(minHeight: Columns.row)
@@ -29,8 +32,8 @@ struct Row<Mark: View, Content: View>: View {
 }
 
 extension Row where Mark == EmptyView {
-    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.init(columns: columns, label: label, help: help, changed: changed, reset: reset, mark: { EmptyView() }, content: content)
+    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, small: CGFloat? = nil, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(columns: columns, label: label, help: help, changed: changed, small: small, reset: reset, mark: { EmptyView() }, content: content)
     }
 }
 
@@ -46,18 +49,19 @@ struct KeyMark: View {
     var body: some View {
         if r.mark != .fixed {
             ZStack {
-                Button { if NSEvent.modifierFlags.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
+                Button { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
                     Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
-                        .frame(width: 8, height: 8).frame(width: 13, height: 20).contentShape(Rectangle())
+                        .frame(width: 8, height: 8).frame(width: 15, height: 20).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).onHover { hot = $0 }
                 .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
                 .accessibilityLabel(r.mark == .here ? "Remove Keyframe" : "Add Keyframe")
                 if over, r.before || r.after {
-                    arrow("chevron.compact.left", -1, "Previous keyframe").offset(x: -9.5).opacity(r.before ? 1 : 0.25).disabled(!r.before)
-                    arrow("chevron.compact.right", 1, "Next keyframe").offset(x: 9.5).opacity(r.after ? 1 : 0.25).disabled(!r.after)
+                    arrow("chevron.compact.left", -1, "Previous keyframe").offset(x: -8).opacity(r.before ? 1 : 0.25).disabled(!r.before)
+                    arrow("chevron.compact.right", 1, "Next keyframe").offset(x: 8).opacity(r.after ? 1 : 0.25).disabled(!r.after)
                 }
             }
+            .offset(x: 1.5)
         }
     }
 
@@ -68,7 +72,7 @@ struct KeyMark: View {
         }
     }
     private func arrow(_ s: String, _ by: Int, _ help: String) -> some View {
-        Button { desk.model.jumpKey(r.ref, by) } label: { Image(systemName: s).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text2.ui).frame(width: 8, height: 20).contentShape(Rectangle()) }
+        Button { desk.model.jumpKey(r.ref, by) } label: { Image(systemName: s).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text2.ui).frame(width: 6, height: 20).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 
@@ -111,12 +115,12 @@ struct SettingBody: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
+            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
                 SettingControl(desk: desk, columns: columns, spec: spec, r: r)
             }
             if spec.kind == .curve {
                 ToneField(points: r.value.curve, lit: r.changed) { v, done in desk.set(r.ref, .curve(v), done) }
-                    .frame(width: columns.full - 14, height: 128).padding(7).well().padding(.leading, Columns.start).padding(.bottom, 6)
+                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.bottom, 6)
             }
             if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
         }
@@ -141,7 +145,7 @@ struct SettingControl: View {
         case .number: number
         case .angle:
             HStack(spacing: Columns.gap) {
-                Dial(value: r.value.number, lit: r.changed) { set(.number(spec.fit($0)), $1) }
+                Dial(value: r.value.number, up: ["rotation", "rotationX", "rotationY"].contains(spec.id), lit: r.changed) { set(.number(spec.fit($0)), $1) }
                 field(r.value.number, "") { set(.number($0), $1) }
             }
         case .point: if spec.isLinked || PointRow.sizes.contains(spec.id) { PointRow(desk: desk, columns: columns, spec: spec, r: r) } else { pair }
@@ -218,6 +222,17 @@ struct ChoiceField: View {
 }
 
 extension ParamSpec {
+    /// How wide its control is, when that is less than the column for it.
+    var small: CGFloat? {
+        switch kind {
+        case .toggle: return Switch.width
+        case .angle: return 21 + Columns.gap + Columns.value
+        case .number: return isSeed ? 21 + Columns.gap + Columns.value : nil
+        case .color: return ColorWell.swatch + Columns.gap + Columns.value
+        case .curve: return 20
+        default: return nil
+        }
+    }
     var isSeed: Bool { integer && (id == "seed" || id.hasSuffix("Seed")) }
     /// Digits after the point: enough to see a small step of the slider.
     var digits: Int {

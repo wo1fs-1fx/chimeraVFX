@@ -29,7 +29,7 @@ extension CurveGraph {
 
         let menu = NSMenu()
         menu.autoenablesItems = true
-        func add(_ i: NSMenuItem...) { i.forEach(menu.addItem) }
+        func add(_ list: NSMenuItem...) { for i in list where !i.isSeparatorItem || !(menu.items.last?.isSeparatorItem ?? true) { menu.addItem(i) } }
         func sub(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""), s = NSMenu(title: title)
             items.forEach(s.addItem)
@@ -40,17 +40,17 @@ extension CurveGraph {
 
         if !m.keys.isEmpty {
             let moves = state.moves, eases = here?.line.track.nature != .switching
-            add(ActionItem("Easy Ease", f9, []) { m.easyEase() }, ActionItem("Easy Ease In", f9, .shift) { m.easyEase(out: false) }, ActionItem("Easy Ease Out", f9, [.command, .shift]) { m.easyEase(into: false) },
-                ActionItem("Linear") { m.setSides(.linear) }, ActionItem("Smooth") { m.setSides(.auto) }, ActionItem("Hold", "h", [.command, .option]) { m.setSides(.hold) })
+            add(ActionItem("Easy Ease", f9, []) { state.ease(into: true, out: true) }, ActionItem("Easy Ease In", f9, .shift) { state.ease(into: true, out: false) }, ActionItem("Easy Ease Out", f9, [.command, .shift]) { state.ease(into: false, out: true) },
+                ActionItem("Linear") { state.side(.linear) }, ActionItem("Smooth") { state.side(.auto) }, ActionItem("Hold", "h", [.command, .option]) { state.side(.hold) })
             var curves: [NSMenuItem] = []
             for g in EaseGroup.all {
                 if !curves.isEmpty { curves.append(.separator()) }
                 curves += g.list.map { c in ActionItem(c.name, if: { eases }) { m.setEase(c, moves) } }
             }
             add(sub("Curve", curves), .separator(),
-                ActionItem("Copy Ease", if: { !moves.isEmpty }) { m.copyEase(moves.first) },
-                ActionItem("Paste Ease", if: { !moves.isEmpty && m.copiedEase != nil }) { if let c = m.copiedEase { m.setEase(c, moves) } },
-                ActionItem("Flatten Speed") { m.flattenKeys() },
+                ActionItem("Copy Ease", if: { !moves.isEmpty }) { state.copyEase() },
+                ActionItem("Paste Ease", if: { !moves.isEmpty && m.copiedEase != nil }) { if let c = m.copiedEase { m.setEase(c, moves, pasting: true) } },
+                ActionItem("Flatten Speed") { state.flatten() },
                 ActionItem("Reverse Keyframes") { m.reverseKeys() }, .separator())
         }
         if let here { add(ActionItem("Add Keyframe Here") { [weak self] in self?.add(here.line, here.t) }) }
@@ -61,8 +61,7 @@ extension CurveGraph {
                 ActionItem("Fit the Scale", on: { state.fitting }) { state.fitting.toggle() }, ActionItem("Normalize", on: { state.normalized }) { state.normalized.toggle() })
         }
         if let r = front, let t = state.track(r), t.spec?.isPosition ?? false, !state.locked(r) {
-            if !(menu.items.last?.isSeparatorItem ?? true) { add(.separator()) }
-            add(ActionItem(t.prop.split ? "Join x and y" : "Separate x and y") { m.separate(r, !t.prop.split) })
+            add(.separator(), ActionItem(t.prop.split ? "Join X and Y" : "Separate X and Y") { m.separate(r, !t.prop.split) })
         }
         if !m.keys.isEmpty { add(.separator(), ActionItem(m.keys.count == 1 ? "Delete Keyframe" : "Delete Keyframes", String(UnicodeScalar(NSBackspaceCharacter) ?? " "), []) { m.deleteKeys() }) }
         return menu

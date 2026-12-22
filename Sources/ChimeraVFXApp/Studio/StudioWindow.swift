@@ -16,7 +16,7 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     ///   - apply: puts a look (JSON) on the clip. Called every time the user presses Apply; the window stays open.
     static func open(picture: CGImage, look: String?, name: String, key: String? = nil, frame: (@MainActor @Sendable () async -> CGImage?)? = nil, apply: @escaping @MainActor (String) -> Void) {
         let key = key ?? name
-        if let w = windows[key] { w.again(picture, look, apply); return }
+        if let w = windows[key] { w.again(picture, look, frame, apply); return }
         do { windows[key] = try StudioWindow(picture, look, name, key, frame, apply) } catch {
             let a = NSAlert()
             a.messageText = "ChimeraFX Studio could not be opened."
@@ -54,6 +54,8 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     /// The app's menu commands are for the video. Pressed here, only those about windows and text go through to the menu, and only
     /// after the page had its turn.
     private final class Panel: NSWindow {
+        // Tests stay off the display.
+        override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { Saved.testing ? r : super.constrainFrameRect(r, to: s) }
         override func performKeyEquivalent(with e: NSEvent) -> Bool {
             if super.performKeyEquivalent(with: e) { return true }
             guard e.modifierFlags.contains(.command), !e.modifierFlags.contains(.control) else { return false }
@@ -97,7 +99,7 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.delegate = self
         web.navigationDelegate = self
         web.uiDelegate = self
-        if !window.setFrameUsingName(StudioWindow.place) { window.center() }
+        if Saved.testing { window.setFrameOrigin(NSPoint(x: -20000, y: -20000)) } else if !window.setFrameUsingName(StudioWindow.place) { window.center() }
         if let other = StudioWindow.windows.values.first(where: { $0.window.frame.origin == window.frame.origin }) {
             window.setFrameOrigin(NSPoint(x: other.window.frame.minX + 24, y: other.window.frame.minY - 24))
         }
@@ -106,9 +108,10 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.makeFirstResponder(web)
     }
 
-    private func again(_ picture: CGImage, _ look: String?, _ apply: @escaping (String) -> Void) {
+    private func again(_ picture: CGImage, _ look: String?, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) -> Void) {
         relay.apply = apply
         session.update(picture: picture)
+        if let frame { session.onReload(frame) }
         // The clip got another look while the window was open. Undo in the Studio brings back what was there.
         let new = look != known ? look.flatMap { l in l.hasPrefix("{") ? l : LookStore.shared.find(l)?.json } : nil
         known = look
@@ -179,8 +182,9 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.contentView = nil
     }
 
-    func windowDidMove(_ n: Notification) { window.saveFrame(usingName: StudioWindow.place) }
-    func windowDidEndLiveResize(_ n: Notification) { window.saveFrame(usingName: StudioWindow.place) }
+    func windowDidMove(_ n: Notification) { keepPlace() }
+    func windowDidEndLiveResize(_ n: Notification) { keepPlace() }
+    private func keepPlace() { if !Saved.testing { window.saveFrame(usingName: StudioWindow.place) } }
 
     // MARK: The page
 

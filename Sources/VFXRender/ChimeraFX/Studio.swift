@@ -151,8 +151,8 @@ public final class StudioSession: @unchecked Sendable {
             var image = JSON.null
             if let p = self.preview { image = ["width": .number(Double(p.width)), "height": .number(Double(p.height)), "url": .string("/api/image?v=\(self.serial)")] }
             let info: [String: JSON] = ["app": .string(StudioSession.app), "appName": .string(StudioSession.program), "docName": .string(self.name), "width": .number(Double(self.picture.width)), "height": .number(Double(self.picture.height))]
-            let last = (try? self.stored(StudioSession.work))?["look"], look = self.look ?? last ?? .null
-            return ["info": .object(info), "look": look.object == nil ? .null : look, "settings": (try? self.stored("gfxr.settings")) ?? [:], "image": image]
+            let last = (try? self.stored(StudioSession.work))?["look"], look = self.look ?? last ?? .null, settings = (try? self.stored("gfxr.settings")) ?? .null
+            return ["info": .object(info), "look": look.object == nil ? .null : look, "settings": settings.object == nil ? [:] : settings, "image": image]
         }
     }
 

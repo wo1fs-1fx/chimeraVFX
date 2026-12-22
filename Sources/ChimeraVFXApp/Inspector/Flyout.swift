@@ -108,7 +108,7 @@ enum Menus {
         var run: (@MainActor () -> Void)?
 
         static func act(_ t: String, on: Bool = false, enabled: Bool = true, image: NSImage? = nil, _ run: @escaping @MainActor () -> Void) -> Item { Item(title: t, on: on, enabled: enabled, image: image, run: run) }
-        static func more(_ t: String, enabled: Bool = true, image: NSImage? = nil, _ inside: [Item]) -> Item { Item(title: t, enabled: enabled && !inside.isEmpty, image: image, inside: inside) }
+        static func more(_ t: String, on: Bool = false, enabled: Bool = true, image: NSImage? = nil, _ inside: [Item]) -> Item { Item(title: t, on: on, enabled: enabled && !inside.isEmpty, image: image, inside: inside) }
         /// A quiet title over the items that follow.
         static func title(_ t: String) -> Item { Item(title: t, label: true) }
         static let line = Item(line: true)
@@ -194,7 +194,6 @@ struct MenuField<Label: View>: View {
     let items: () -> [Menus.Item]
     @ViewBuilder let label: () -> Label
     @State private var over = false
-    @Environment(\.isEnabled) private var enabled
     @Environment(\.hostWindow) private var window
 
     init(width: CGFloat? = nil, left: @escaping () -> Void = {}, items: @escaping () -> [Menus.Item], @ViewBuilder label: @escaping () -> Label) { self.width = width; self.left = left; self.items = items; self.label = label }
@@ -214,7 +213,7 @@ struct MenuField<Label: View>: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(width: width, height: 21).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)
+        .frame(width: width, height: 21).onHover { over = $0 }
     }
 }
 
