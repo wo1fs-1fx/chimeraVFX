@@ -87,14 +87,14 @@ enum BlurEffects {
             EffectPreset("Pulled In", ["amount": 70, "direction": "in", "fade": 90]),
         ],
         passes: LightKit.smearPasses,
-        margin: { $0["amount"] * 4 },
+        margin: { min($0["amount"] * 9.6, 900) },
         shader: LightKit.smear + """
         // Zooming adds up as powers, so equal steps of t are equal parts of the zoom.
         float2 way(FX fx, P p, float t) {
           float2 q = fx.centered(p.center); float free = smoothstep(p.sharp * 0.5, p.sharp * 1.2 + 0.02, length(q));
           return fx.uncentered(q * exp(t * log(1.0 + p.amount * mix(1.0, free, step(0.001, p.sharp)))), p.center);
         }
-        float4 effect(FX fx, P p) { return p.amount <= 0.0 ? fx.src() : smeared(fx, p); }
+        float4 effect(FX fx, P p) { return p.amount <= 0.0 ? fx.src() : smeared(fx, p) * room(fx); }
         """)
 
     static let spin = EffectDef(
@@ -115,13 +115,13 @@ enum BlurEffects {
             EffectPreset("Slight Turn", ["turn": 5]),
         ],
         passes: LightKit.smearPasses,
-        margin: { $0["turn"] * 4 },
+        margin: { min($0["turn"] * 17, 570) },
         shader: LightKit.smear + """
         float2 way(FX fx, P p, float t) {
           float2 q = fx.centered(p.center); float free = p.sharp > 0.001 ? smoothstep(p.sharp * 0.5, p.sharp * 1.2, length(q)) : 1.0;
           return fx.uncentered(turn(q, t * p.turn * free), p.center);
         }
-        float4 effect(FX fx, P p) { return p.turn <= 0.0 ? fx.src() : smeared(fx, p); }
+        float4 effect(FX fx, P p) { return p.turn <= 0.0 ? fx.src() : smeared(fx, p) * room(fx); }
         """)
 
     static let softFocus = EffectDef(
@@ -141,11 +141,11 @@ enum BlurEffects {
             EffectPreset("Just a Touch", ["amount": 35, "radius": 30, "glow": 30, "veil": 5, "warmth": 5]),
         ],
         passes: [.run("lit", scale: 0.5), .blur(scale: 0.5) { $0["radius"] * 0.5 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 2 }, .run("effect")],
-        margin: { $0["radius"] * 1.5 },
+        margin: { $0["radius"] * 2.5 },
         shader: LightKit.light + """
         float4 lit(FX fx, P p) { return asLight(fx.src(), 3.0 * p.glow); }
         float4 effect(FX fx, P p) {
-          float4 near = fx.pass(1, fx.uv), far = fx.pass(2, fx.uv), veil = mix(near, far, 0.35), c = toLinear(fx.src());
+          float4 near = fx.pass(1, fx.uv) * room(fx), far = fx.pass(2, fx.uv) * room(fx), veil = mix(near, far, 0.35), c = toLinear(fx.src());
           float3 warm = mix(float3(1.0), p.warmth > 0.0 ? float3(1.18, 0.98, 0.68) : float3(0.78, 0.98, 1.2), abs(p.warmth));
           veil.rgb = max(saturateColor(veil.rgb, 1.25), 0.0) * warm;
           // Part of the light passes the filter straight, the rest is scattered; the scattered part also adds up over and around bright parts.
@@ -175,7 +175,7 @@ enum BlurEffects {
             EffectPreset("Halo Turn", ["style": "round", "length": 240, "sharp": 40, "highlights": 80]),
             EffectPreset("Fine Fringe", ["length": 36, "sharp": 0]),
         ],
-        passes: LightKit.smearPasses, margin: { $0["length"] * 0.6 },
+        passes: LightKit.smearPasses, margin: { min($0["length"], 900) },
         shader: LightKit.light + """
         constant int LONG = 48;
         // Lengths are measured half a frame height from the center.
@@ -199,7 +199,7 @@ enum BlurEffects {
         float4 effect(FX fx, P p) {
           float4 c = 0.0;
           for (int i = -8; i <= 8; i++) { float x = float(i) / 9.0; c += around(fx, way(fx, p, x / float(LONG))) * (1.0 - abs(x)); }
-          return asPicture(mix(c / 9.0, fx.pass(0, fx.uv), p.sharp));
+          return asPicture(mix(c / 9.0, fx.pass(0, fx.uv), p.sharp)) * room(fx);
         }
         """)
 }

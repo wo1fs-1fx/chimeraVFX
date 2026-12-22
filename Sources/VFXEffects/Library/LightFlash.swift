@@ -117,7 +117,7 @@ enum LightFlash {
             EffectPreset("Subtle Breath", ["amount": 35, "punch": 2, "decay": 0.8]),
         ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { _ in 130 }, .run("effect")],
-        animated: true, margin: { 40 + $0["punch"] * 12 },
+        animated: true, margin: { 150 + $0["punch"] * 12 },
         shader: LightKit.light + """
         constant int LONG = 40;
         // 1 on the beat, then fading. Without beat markers it stays 0.
@@ -143,7 +143,7 @@ enum LightFlash {
         }
         float4 effect(FX fx, P p) {
           float e = hit(fx, p), k = e * p.amount; float4 c = fx.src(closer(fx, p, fx.uv)); if (k < 0.002) return c;
-          float3 v = toLinear(plain(c)), soft = fx.pass(3, fx.uv).rgb;
+          float3 v = toLinear(plain(c)), soft = fx.pass(3, fx.uv).rgb * room(fx);
           if (p.style == 0) return addLight(premul(toGamma(expose(v, 1.0 + 2.4 * k)), c.a), soft * 0.45 * k);
           // White burns out the bright parts first, as when a camera flash hits.
           if (p.style == 1) return premul(toGamma(mix(expose(v, 1.0 + 7.0 * k), float3(1.0), saturate(k * k * 0.92))), c.a);
@@ -152,7 +152,7 @@ enum LightFlash {
             float3 lamp = tint / max(glare(tint), 0.25); v = mix(v, luma(v) * (0.25 + lamp), 0.5 * saturate(k));
             return addLight(lightOn(premul(toGamma(expose(v, 1.0 + 2.6 * lamp * k)), c.a), lamp * 0.05 * k), lamp * soft * 0.5 * k);
           }
-          c = mix(c, asPicture(fx.pass(2, fx.uv)), 0.85 * saturate(k));
+          c = mix(c, asPicture(fx.pass(2, fx.uv)) * room(fx), 0.85 * saturate(k));
           return addLight(premul(toGamma(expose(toLinear(plain(c)), 1.0 + 0.6 * k)), c.a), soft * 0.35 * k);
         }
         """)
