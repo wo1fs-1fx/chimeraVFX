@@ -19,6 +19,8 @@ public final class RenderEngine: @unchecked Sendable {
     public var media: MediaSource?
     public var sound: SoundSource?
     public var subjects: SubjectSource?
+    /// Where each clip with a subject was in the frame before.
+    var subjectTimes: [String: Double] = [:]
 
     let memory = FeedbackMemory()
     let pictures = PictureCache()

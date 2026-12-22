@@ -58,7 +58,11 @@ struct TransitionPanel: View {
                         if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this transition. It plays as a cut, and stays in the project.", tint: Theme.warn).padding(.horizontal, 10).padding(.bottom, 4) }
                         rows(k, t, d, cut: before != nil)
                         if let d, !d.params.isEmpty { settings(k, t, d) }
-                        TextButton("Remove Transition", symbol: "trash", height: 24) { m.removeTransition(ref) }.help("Remove it (⌫)").padding(.leading, Columns.start).padding(.top, 14)
+                        HStack(spacing: 6) {
+                            if !m.cutsBeside(ref).isEmpty { TextButton("Use on All Cuts", height: 24) { m.useOnAllCuts(ref) }.help("The other cuts of this lane get the same transition, with these settings") }
+                            TextButton("Remove", symbol: "trash", height: 24) { m.removeTransition(ref) }.help("Remove the transition (⌫)")
+                        }
+                        .padding(.leading, Columns.start).padding(.top, 14)
                     }
                     .padding(.top, 8).padding(.bottom, 24).background(QuietScroller()).disabled(desk.isLocked(k))
                 }
@@ -227,8 +231,8 @@ struct CompPanel: View {
     @State private var keeps = Saved.bool("keepProportions", true)
 
     struct Format: Identifiable { let id: String; let w: Double; let h: Double; let help: String }
-    static let formats = [Format(id: "16:9", w: 16, h: 9, help: "Wide: YouTube, television"), Format(id: "9:16", w: 9, h: 16, help: "Tall: Shorts, Reels, TikTok"), Format(id: "1:1", w: 1, h: 1, help: "Square"), Format(id: "4:5", w: 4, h: 5, help: "Instagram posts"),
-                          Format(id: "21:9", w: 64, h: 27, help: "Cinema")]
+    static let formats = [Format(id: "16:9", w: 16, h: 9, help: "Wide: for television, computers and video sites"), Format(id: "9:16", w: 9, h: 16, help: "Tall: for phones, stories and short videos"), Format(id: "1:1", w: 1, h: 1, help: "Square: for posts and album covers"), Format(id: "4:5", w: 4, h: 5, help: "For posts that fill more of a phone"),
+                          Format(id: "21:9", w: 64, h: 27, help: "Very wide: for films and music videos")]
     static let rates = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120.0]
 
     var body: some View {
@@ -361,7 +365,7 @@ private struct FormatTile: View {
             .background(RoundedRectangle(cornerRadius: 7).fill((on ? Theme.accentDeep.faded(0.35) : (over ? Theme.hover.faded(0.6) : Theme.well)).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((on ? Theme.accent.faded(0.6) : Theme.edgeSoft).ui))
             .contentShape(Rectangle())
         }
-        .ownButton().onHover { over = $0 }.help(format.help)
+        .ownButton().onHover { over = $0 }.help(format.help).accessibilityLabel(format.id).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

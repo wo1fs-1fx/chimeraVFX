@@ -17,11 +17,11 @@ struct FrameFormat: Identifiable, Hashable {
     let use: String
 
     static let all = [
-        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "YouTube, TV, presentations"),
-        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "Reels, Shorts, TikTok, stories"),
-        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "Posts and album covers"),
-        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "Posts that fill more of a phone"),
-        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "Film and music videos"),
+        FrameFormat(id: "landscape", name: "Landscape", ratio: "16:9", width: 1920, height: 1080, use: "For television, computers and video sites"),
+        FrameFormat(id: "vertical", name: "Vertical", ratio: "9:16", width: 1080, height: 1920, use: "For phones: stories and short videos"),
+        FrameFormat(id: "square", name: "Square", ratio: "1:1", width: 1080, height: 1080, use: "For posts and album covers"),
+        FrameFormat(id: "portrait", name: "Portrait", ratio: "4:5", width: 1080, height: 1350, use: "For posts that fill more of a phone"),
+        FrameFormat(id: "cinema", name: "Cinema", ratio: "21:9", width: 2560, height: 1080, use: "For films and music videos"),
     ]
 
     func size(lines: Int) -> (width: Int, height: Int) { (width * lines / 1080, height * lines / 1080) }

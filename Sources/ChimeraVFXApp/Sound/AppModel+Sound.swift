@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -139,6 +140,20 @@ extension AppModel {
                 let n = r.data["captions"]?.int ?? ids.count
                 say(n == 1 ? "1 caption was added." : "\(n) captions, all selected: change their font, size or color together.", [undoing])
             }
+        }
+    }
+
+    var hasCaptions: Bool { comp.clips.contains { $0.notes == "caption" && $0.enabled } }
+
+    /// Captions as a file of their own: video sites take them beside the video, and people can switch them off there.
+    func saveCaptions() {
+        guard let p = project else { return }
+        if let u = Finder.save("\(p.name.replacingOccurrences(of: "/", with: "-")).srt", "Captions as a file of their own, for video sites and players", UTType(filenameExtension: "srt") ?? .text) { saveCaptions(to: u) }
+    }
+
+    func saveCaptions(to u: URL) {
+        helper.run("Save Captions", "Writing the captions…", ["op": "export_video", "format": "srt", "file": .string(u.path), "overwrite": true]) { [weak self] r in
+            self?.say(r.ok ? "Saved \(u.lastPathComponent)" : r.message, bad: !r.ok, r.ok ? [.init(title: "Show in Finder") { Finder.show([u]) }] : [])
         }
     }
 }

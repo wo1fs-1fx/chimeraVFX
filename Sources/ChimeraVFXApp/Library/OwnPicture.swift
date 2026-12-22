@@ -90,7 +90,7 @@ final class OwnPicture {
         guard let p = m.project else { return }
         var clip = m.aimed.first { $0.kind.isVisual }
         // A look takes the place of the one the clip has: they are all shown on the footage itself.
-        if state.tab == .looks { clip?.effects.removeAll { $0.type == ChimeraFX.effect } }
+        if state.tab == .looks { clip = clip?.ungraded }
         guard let k = clip, let shot = OwnShot(k, in: p, comp: m.comp, at: m.player.time) else { source = nil; show(.scene, []); return }
         if let s = source, s.clip == k, abs(s.time - shot.time) < 0.02, k.kind != .adjustment, k.kind != .comp { return }
         source = (k, k.media, shot.time)

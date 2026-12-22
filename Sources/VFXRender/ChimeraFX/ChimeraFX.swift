@@ -192,3 +192,16 @@ private extension FrameContext {
         return withMargin(Picture(tex: c, width: pic.width, height: pic.height, scale: pic.scale), pic.margin).tex
     }
 }
+
+extension Clip {
+    private var endsInBars: Bool { effects.last?.type == "cinemaBars" }
+    /// Adds a look, under cinema bars at the end: they stay black, whatever it does to the shadows.
+    public mutating func add(look e: Effect) { effects.insert(e, at: effects.count - (endsInBars ? 1 : 0)) }
+    /// What a new look starts from: the clip without the one it has, and without the bars over it.
+    public var ungraded: Clip {
+        var k = self
+        k.effects.removeAll { $0.type == ChimeraFX.effect }
+        if k.endsInBars { k.effects.removeLast() }
+        return k
+    }
+}

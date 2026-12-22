@@ -235,9 +235,11 @@ public struct ParamSpec: Identifiable, Sendable {
     public static func namedSpot(_ s: String) -> Vec2? {
         let k = s.lowercased()
         let words = Set(k.split(whereSeparator: { " -_".contains($0) }).map(String.init))
-        guard !words.isEmpty, words.isSubset(of: ["center", "centre", "middle", "top", "bottom", "left", "right", "upper", "lower"]) else { return nil }
+        guard !words.isEmpty, words.isSubset(of: ["center", "centre", "middle", "top", "bottom", "left", "right", "upper", "lower", "third"]) else { return nil }
         let x = words.contains("left") ? 0.0 : (words.contains("right") ? 100 : 50)
         let y = words.contains("top") || words.contains("upper") ? 0.0 : (words.contains("bottom") || words.contains("lower") ? 100 : 50)
+        // "lower third"
+        if words.contains("third") { return y == 50 ? nil : Vec2(x, y == 0 ? 100.0 / 6 : 500.0 / 6) }
         return Vec2(x, y)
     }
 
