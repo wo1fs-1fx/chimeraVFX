@@ -39,7 +39,7 @@ struct MaskHead: View {
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .onTapGesture { desk.pick(mask: id) }
-            .contextMenu { MenuItems(items: menu(m, i, k)) }
+            .contextMenu { MenuItems { menu(m, i, k) } }
             .padding(.bottom, on ? 0 : 5)
         }
     }
