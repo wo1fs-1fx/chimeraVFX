@@ -4,7 +4,7 @@ import VFXCore
 /// The larger families have files of their own (Generate….swift).
 enum GenerateEffects {
     static let all: [EffectDef] = [gradient, meshGradient, clouds, aurora, starfield, synthHorizon, plasma, lavaLamp, stripes, checkerboard, dotGrid, gridLines, tvStatic, smokeBackdrop, silk, blobs, bubblesY2K, paperTexture,
-                                       rain, snow, dust, bokehLights, confetti, sparks, fire, fog, lightning, petals, hearts]
+                                       rain, snow, dust, bokehLights, confetti, sparks, fire, fog, lightning, petals, hearts, audioBars, audioWave, audioRing]
 
     /// Metal helpers the generators share.
     static let kit = """

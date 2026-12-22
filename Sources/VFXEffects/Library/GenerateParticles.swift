@@ -280,7 +280,7 @@ extension GenerateEffects {
           if (shape == 0) return length(d);
           if (shape == 1) { d = abs(turn(d, 0.26)); return max(d.x * 0.866 + d.y * 0.5, d.y) * 1.08; }
           if (shape == 2) return 1.0 + sdHeart(d * 0.52 + float2(0.0, 0.03)) / 0.36;
-          return 1.0 + (sdStar(d, 1.0, 5, 0.30) - 0.06) / 0.62;
+          return 1.0 + (sdStar(d, 0.95, 5, 0.66) - 0.05) / 0.62;
         }
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(); float t = fx.time * p.speed, unit = 1.0 / fx.size.y, seed = float(p.seed) * 6.3; float3 sum = 0.0, a = toLinear(p.color1.rgb), b = toLinear(p.color2.rgb), c = toLinear(p.color3.rgb); const int N = 5;
