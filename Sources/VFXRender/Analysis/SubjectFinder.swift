@@ -305,15 +305,17 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         return SmallPicture(width: t.width, height: t.height, gray: gray, points: points)
     }
 
-    /// A frame at a few hundred points, to tell shots apart.
+    /// The colors of a frame in a few hundred places, to tell shots apart. Averages: of single pixels hardly one stays the same when a camera
+    /// shakes in front of leaves or windows, and that is no other shot.
     private static func look(_ t: MTLTexture, _ all: [UInt8]? = nil) -> [UInt8] {
-        let all = all ?? bytes(t)
-        var out: [UInt8] = []
-        for y in 0..<18 { for x in 0..<32 {
-            let i = ((y * 2 + 1) * t.height / 36 * t.width + (x * 2 + 1) * t.width / 64) * 4
-            out += [all[i], all[i + 1], all[i + 2]]
+        let w = t.width, h = t.height, all = all ?? bytes(t)
+        var sums = [Int](repeating: 0, count: 32 * 18 * 3), counts = [Int](repeating: 0, count: 32 * 18)
+        for y in 0..<h { for x in 0..<w {
+            let c = y * 18 / h * 32 + x * 32 / w, i = (y * w + x) * 4
+            for k in 0..<3 { sums[c * 3 + k] += Int(all[i + k]) }
+            counts[c] += 1
         } }
-        return out
+        return sums.indices.map { UInt8(sums[$0] / max(1, counts[$0 / 3])) }
     }
 
     /// 0…255

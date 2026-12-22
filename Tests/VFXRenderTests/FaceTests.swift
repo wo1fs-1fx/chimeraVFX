@@ -155,8 +155,8 @@ import Vision
         #expect(try #require(head([.leftEye: Vec2(520, 220), .rightEye: Vec2(480, 180)])?.tilt) > 0.7)
     }
 
-    /// Somebody (of the system's emoji, which Vision takes for a person), or nobody.
-    private static func scene(at x: Double?) throws -> CVPixelBuffer {
+    /// Somebody (of the system's emoji, which Vision takes for a person), or nobody. `leaves`: fine detail behind, that far to the side.
+    private static func scene(at x: Double?, leaves: Int? = nil) throws -> CVPixelBuffer {
         var made: CVPixelBuffer?
         CVPixelBufferCreate(nil, 960, 540, kCVPixelFormatType_32BGRA, [kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary, &made)
         let b = try #require(made)
@@ -165,6 +165,12 @@ import Vision
                                        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
         c.setFillColor(CGColor(red: 0.45, green: 0.6, blue: 0.5, alpha: 1))
         c.fill(CGRect(x: 0, y: 0, width: 960, height: 540))
+        if let leaves {
+            for i in 0..<140 { for j in 0..<68 where (i &* 7919 ^ j &* 104_729) &* 2_654_435_761 >> 16 & 1 == 0 {
+                c.setFillColor(CGColor(red: 0.2, green: 0.25, blue: 0.2, alpha: 1))
+                c.fill(CGRect(x: i * 8 - leaves, y: j * 8, width: 8, height: 8))
+            } }
+        }
         if let x {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
             ("\u{1F469}\u{1F3FD}" as NSString).draw(at: NSPoint(x: x, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 330)])
@@ -173,8 +179,8 @@ import Vision
         return b
     }
     /// Frame `n` of a film of 70, or a photo.
-    private static func frame(_ n: Int, at x: Double?, isPhoto: Bool = false) throws -> SourceFrame {
-        let b = try scene(at: x), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 960, height: 540, mipmapped: false)
+    private static func frame(_ n: Int, at x: Double?, leaves: Int? = nil, isPhoto: Bool = false) throws -> SourceFrame {
+        let b = try scene(at: x, leaves: leaves), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 960, height: 540, mipmapped: false)
         d.storageMode = .shared
         let t = try #require(GPU.shared.device.makeTexture(descriptor: d))
         CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
@@ -206,6 +212,14 @@ import Vision
         // When nobody was seen before either, it is said.
         eyes.isOpen = false
         #expect(throws: (any Error).self) { try FaceFinder().faces(of: frames[9], film: { frames[$0] }, quick: true) { _ in (eyes.pixels[0], small) } }
+    }
+
+    /// A camera that shakes in front of leaves still shows the same shot: who isn't found for a moment stays hidden there, too.
+    @Test func shakesInFrontOfLeaves() throws {
+        // (A cut comes with the 8th.)
+        @Sendable func frame(_ n: Int) -> SourceFrame? { try? Self.frame(n, at: n == 3 || n == 6 || n > 7 ? nil : 300, leaves: n > 7 ? nil : n * 5) }
+        let finder = SubjectFinder()
+        for n in 0...8 { #expect(try finder.faces(of: try #require(frame(n)), film: frame, quick: false, device: GPU.shared.device).list.count == (n < 8 ? 1 : 0), "\(n)") }
     }
 
     /// The whole way: somebody walks through a film. Every frame has its faces in the same places, whichever comes first.
