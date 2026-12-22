@@ -127,6 +127,8 @@ extension AppModel {
     }
 
     func hasGaps(_ lane: Int) -> Bool {
+        // (The magnetic lane has only gaps that somebody wanted. The menu bar asks with every key.)
+        if lane == 0, comp.magnetic { return comp.clips.contains { $0.lane == 0 && Timeline.isGap($0) } }
         var t = 0.0
         for k in Timeline.lane(lane, of: comp) { if Timeline.isGap(k) || k.start - t > comp.frame * 0.51 { return true }; t = max(t, k.end) }
         return false
