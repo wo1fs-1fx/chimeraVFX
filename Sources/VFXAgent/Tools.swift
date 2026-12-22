@@ -65,6 +65,26 @@ final class Tools: @unchecked Sendable {
         return r.image
     }
 
+    /// Notes about clips with an effect that looks for a person or a main thing, at a moment when there is none.
+    func deserted(_ clips: [Clip], _ p: Project, _ c: Comp, at t: Double) -> [String] {
+        let e = Evaluator(project: p, comp: c)
+        return clips.filter { $0.enabled && $0.contains(t) && [.video, .image].contains($0.kind) }.compactMap { k in
+            let looking = k.effects.compactMap { fx -> EffectDef? in
+                guard fx.enabled, let d = EffectRegistry.shared[fx.type] else { return nil }
+                return d.assets.contains { a in
+                    switch a {
+                    case .subject: return true
+                    case .when(let needed, .subject): return needed(e.values(fx, d, clip: k, at: t - k.start))
+                    default: return false
+                    }
+                } ? d : nil
+            }.first
+            guard let d = looking, let m = p.item(k.media), let f = kit.pool.frame(m, project: p.id, at: e.sourceTime(k, at: t - k.start), viewer: "\(c.id).\(k.id)", longSide: 1280) else { return nil }
+            guard kit.subjects.subject(of: f, device: GPU.shared.device) == nil else { return nil }
+            return "\(k.label): \(d.name) looks for a person or a thing that stands out, and at \(Show.time(t)) there is none, so all of the picture counts as background."
+        }
+    }
+
     /// The picture as a file in memory. JPEG gets smaller until it fits `limit` bytes: models have small mouths.
     static func encode(_ i: CGImage, png: Bool = false, limit: Int = 900_000) throws -> Data {
         func data(_ i: CGImage, _ type: UTType, _ q: Double) throws -> Data {
@@ -81,6 +101,23 @@ final class Tools: @unchecked Sendable {
             if out.count <= limit { return out }
         }
         return out
+    }
+
+    // MARK: Speech
+
+    /// Writes down what is said in a file. Tests put in ears of their own.
+    var listen: @Sendable (MediaItem, ID, String?) throws -> Captions = { try Analysis.transcribe($0, project: $1, language: $2) }
+    private var heard: [String: (stamp: ProjectStore.Stamp, words: [Captions.Word])] = [:]
+
+    /// The words in a file with their times. It takes a while, so the same file is only listened to once.
+    func words(in m: MediaItem, project: ID, language: String?) throws -> [Captions.Word] {
+        guard let url = Places.file(m, project: project), let stamp = ProjectStore.Stamp(url) else { throw CommandError("The file of \(m.label) is gone: \(m.path). Say where it is now with relink_media.") }
+        let key = "\(url.path)|\(language ?? "")"
+        lock.lock(); let known = heard[key]; lock.unlock()
+        if let known, known.stamp == stamp { return known.words }
+        let words = try listen(m, project, language).cues.flatMap(\.words)
+        lock.lock(); heard[key] = (stamp, words); lock.unlock()
+        return words
     }
 
     // MARK: Files

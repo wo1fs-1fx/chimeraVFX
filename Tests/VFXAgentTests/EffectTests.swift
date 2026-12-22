@@ -22,6 +22,28 @@ import VFXRender
         #expect(Words.look("cinematic")?.name == "Golden Reel" && Words.look("nothing like it") == nil)
     }
 
+    /// Whoever looks for something doesn't know on which list it is: a crossfade is a transition, a slow zoom is a movement.
+    @Test func oneQuestionLooksEverywhere() throws {
+        let b = try Bench.trip()
+        let places: [(words: String, first: String, command: String)] = [
+            ("crossfade", "crossfade", "add_transition"), ("old tape", "vhs", "add_effect"), ("slow zoom", "Slow Push In", "apply_motion"), ("lower third", "", "add_title"), ("countdown", "countdown", "add_generator"), ("reverb", "reverb", "add_effect"),
+        ]
+        for p in places {
+            let r = b.ok(["op": "list_effects", "query": .string(p.words)]), lines = r.message.components(separatedBy: "\n")
+            #expect(lines.first?.contains(p.command) == true, "\(p.words): \(lines.first ?? "")")
+            if !p.first.isEmpty { #expect(r.data["results"]?.strings?.first == p.first, "\(p.words): \(r.data["results"]?.strings?.prefix(3) ?? [])") }
+            #expect(r.message.count < 7000 && r.warnings.isEmpty, "\(p.words)")
+        }
+        // The names of the lists work as the question and as the category, too.
+        for j in [["query": "transition"], ["query": "transitions"], ["category": "transitions"], ["kind": "transitions"]] as [[String: JSON]] {
+            #expect(b.ok(.object(j.merging(["op": "list_effects"]) { a, _ in a })).message.contains("whipPan"), "\(j)")
+        }
+        // What can be done with a property is said, too; and a category that is too narrow doesn't hide what there is.
+        #expect(b.ok(["op": "list_effects", "query": "fade"]).message.contains("\"op\": \"animate\""))
+        #expect(b.ok(["op": "list_effects", "query": "grain", "category": "color"]).message.contains("filmGrain"))
+        #expect(b.ok(["op": "list_effects", "query": "vhs", "kind": "effects"]).data["results"]?.strings?.first == "vhs")
+    }
+
     @Test func listsAreShortEnoughToRead() throws {
         let b = try Bench.trip()
         for j in [["op": "list_effects"], ["op": "list_effects", "query": "glow"], ["op": "list_generators"], ["op": "list_transitions"], ["op": "list_motions"], ["op": "list_looks"], ["op": "list_easings"], ["op": "list_effects", "category": "retro"], ["op": "list_effects", "kind": "sounds", "query": "voice"]] as [JSON] {
@@ -167,10 +189,31 @@ import VFXRender
         b.no(["op": "set_mask", "clip": "c1", "feather": 2], "no mask")
     }
 
+    /// Who can't see the picture has to be told that a cutout has nothing to cut out.
+    @Test func nobodyToCutOut() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2, "effect": "cutout"])
+        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject looks for a person") && $0.contains("there is none") })
+        #expect(b.ok(["op": "check"]).message.contains("there is none"))
+        b.ok(["op": "remove_effect", "clip": "all", "effect": "cutout"])
+        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty)
+    }
+
+    @Test func titlesThatNeedNoWords() throws {
+        let b = try Bench.colors()
+        let bar = b.ok(["op": "add_title", "title": "progress bar"])
+        #expect(try bar.clips.allSatisfy { try abs(b.clip($0).end - 10) < 0.05 }, "\(bar.message)")
+        b.ok(["op": "add_title", "title": "countdown", "at": 0, "duration": 4])
+        b.ok(["op": "add_title", "title": "subscribe", "at": 5])
+        #expect(b.no(["op": "add_title", "title": "Clean Title"]).message.contains("texts"))
+    }
+
     @Test func mattes() throws {
         let b = try Bench.colors()
         b.ok(["op": "set_matte", "clip": "c1", "by": "Hello"])
         #expect(try b.clip("c1").matte == Matte(clip: "c6", kind: .alpha, inverted: false))
+        // Who can't see the picture reads that only the letters show it.
+        #expect(b.ok(["op": "render_frame", "at": 1]).message.contains("only inside c6 “Hello”"))
         b.no(["op": "set_matte", "clip": "c1", "by": "c1"], "own matte")
         b.ok(["op": "set_matte", "clip": "c1", "by": "none"])
         #expect(try b.clip("c1").matte == nil)
@@ -256,6 +299,13 @@ import VFXRender
         b.no(["op": "add_transition", "clip": "c2", "transition": "Golden Reel"], "use apply_look")
         b.ok(["op": "remove_transition", "clip": "all"])
         #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
+        // Clips that begin with their file: both pictures move when it lies after the cut. Those that have footage on both sides get it over the cut.
+        let v = try Bench.trip()
+        for a in [0, 0, 1] { v.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": .number(Double(a)), "duration": 3]) }
+        let r = v.ok(["op": "add_transition", "clip": "all"])
+        #expect(try v.comp.clips.map { $0.transitionIn?.align } == [nil, .start, .center] && r.warnings.isEmpty, "\(r.warnings)")
+        let still = v.ok(["op": "add_transition", "clip": .string(try v.comp.clips[1].id), "align": "center"]).warnings
+        #expect(still.contains { $0.contains("stands still") && $0.contains("Trim the clips there by 0.2") }, "\(still)")
         b.no(["op": "remove_transition", "clip": "all"], "None of these 6 clips")
         try Bench.full().no(["op": "add_transition", "at": 2.5], "no cut near")
     }

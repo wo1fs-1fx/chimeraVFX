@@ -74,6 +74,7 @@ struct WordsRow: View {
     let r: Reading
     @State private var typing = false
     @State private var handle = TextBox.Handle()
+    @Environment(\.isEnabled) private var enabled
     var place: String { "\(r.ref.owner) \(spec.id)" }
 
     var body: some View {
@@ -82,6 +83,7 @@ struct WordsRow: View {
         }
         .padding(.horizontal, 7).padding(.vertical, 3.5)
         .well(typing, radius: 5)
+        .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { handle.focus() })
         .padding(.vertical, 1.5)
     }

@@ -133,14 +133,16 @@ public final class StudioSession: @unchecked Sendable {
         return j
     }
 
-    /// A file of the Studio. The engine is the one the renderer uses, so both always agree.
+    /// A file of the Studio, or the engine the renderer uses.
     private func page(_ path: String) -> LoopbackServer.Answer {
         guard let rel = path.removingPercentEncoding else { return .error(400, "Bad path.") }
+        if rel == LookScript.engine[0], let parts = try? LookScript.engine.map({ try Data(contentsOf: LookScript.folder.appendingPathComponent($0)) }) {
+            return .init(type: StudioSession.types["js"] ?? "", body: Data(parts.joined(separator: [10])))
+        }
         let base = StudioSession.pages.resolvingSymlinksInPath().standardizedFileURL
-        let wanted = rel == "chimerafx-engine.js" ? LookScript.folder.appendingPathComponent(rel) : base.appendingPathComponent(rel)
-        let file = wanted.resolvingSymlinksInPath().standardizedFileURL
+        let file = base.appendingPathComponent(rel).resolvingSymlinksInPath().standardizedFileURL
         var folder: ObjCBool = false
-        guard rel == "chimerafx-engine.js" || file.path.hasPrefix(base.path + "/"), FileManager.default.fileExists(atPath: file.path, isDirectory: &folder), !folder.boolValue, let data = try? Data(contentsOf: file) else { return .error(404, "Not found.") }
+        guard file.path.hasPrefix(base.path + "/"), FileManager.default.fileExists(atPath: file.path, isDirectory: &folder), !folder.boolValue, let data = try? Data(contentsOf: file) else { return .error(404, "Not found.") }
         return .init(type: StudioSession.types[file.pathExtension.lowercased()] ?? "application/octet-stream", body: data)
     }
 

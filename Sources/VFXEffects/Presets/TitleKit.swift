@@ -182,6 +182,7 @@ struct Board {
     let comp: Comp, start: Double, duration: Double
     /// The one color in a title: ours unless somebody wants another.
     let accent: RGBA
+    static let purple = RGBA(hex: 0xB48EF7)
     private let said: [String?]
     /// Times in a design are for titles of a comfortable length. A short one goes through them faster.
     private let pace: Double
@@ -195,7 +196,7 @@ struct Board {
     init(_ texts: [String], _ fields: [TitlePreset.Field], _ ctx: TitlePreset.Context, least: Double) {
         comp = ctx.comp; start = ctx.start.isFinite ? ctx.start : 0
         duration = ctx.duration.isFinite ? max(ctx.comp.frame, ctx.duration) : 4
-        accent = ctx.color ?? RGBA(hex: 0xB48EF7)
+        accent = ctx.color ?? Board.purple
         pace = min(1, duration / least)
         // Nothing typed at all: the examples show what goes where. Otherwise a line that is empty, or only a space, is left out.
         let typed = texts.map { $0.replacingOccurrences(of: "\\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -222,12 +223,11 @@ struct Board {
 
     func says(_ i: Int) -> String? { i < said.count ? said[i] : nil }
 
-    /// Sets a text as large as designed if it fits, in up to `lines` lines. Longer ones get smaller, and then more lines. Lines
-    /// come out about equally long, and no word is cut in two.
+    /// Sets a text as large as designed if it fits, in up to `lines` lines, or as many as somebody typed. Longer ones get smaller, and
+    /// then more lines. Lines come out about equally long, and no word is cut in two.
     func fit(_ text: String?, _ face: Face, _ size: Double, room: Double? = nil, lines most: Int = 1, height: Double? = nil, least: Double = 0.45) -> Copy? {
-        guard var text else { return nil }
-        // Line breaks people typed stay, except where there is only one line.
-        if most == 1 { text = text.split(separator: "\n").joined(separator: " ") }
+        guard let text else { return nil }
+        // Line breaks people typed stay.
         let room = max(8, (room ?? inner).rounded(.down)), high = height ?? h * 0.7, most = max(most, text.components(separatedBy: "\n").count)
         let ruler = Ruler(text, face), cap = ruler.capital, word = ruler.word / 100
         var s = min(size * u, word > 0 ? room * 0.985 / word : .infinity), rows: [Double] = []
@@ -266,7 +266,7 @@ struct Board {
 
     /// One line that is exactly this wide, as large as that makes it.
     func fill(_ text: String, _ face: Face, width: Double) -> Copy {
-        let ruler = Ruler(text, face), long = ruler.lines()[0], s = min(4000, width / max(long, 1) * 100)
+        let ruler = Ruler(text, face), long = ruler.lines()[0], s = min(4000, width / max(long, 30) * 100)
         return Copy(text: text, face: face, size: s, room: (width * 1.02 + 2).rounded(.up), lines: [long * s / 100], capital: ruler.capital * s)
     }
 

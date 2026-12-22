@@ -59,7 +59,8 @@ extension PrintEffects {
             float2 c = turn(pos, angle) / cell, d = fract(c) - 0.5; float e = dotDistance(d, share, p.tint == 1 ? 0 : 2) * cell;
             k = smoothstep(0.7, -0.7, e);
           }
-          k = mix(share, k, smoothstep(0.6, 1.4, cell));
+          // Too fine to be drawn: an even tint with as much ink as the grain or the dots would have.
+          k = p.tint == 0 ? mix(smoothstep(0.09, 0.91, share), k, smoothstep(0.6, 1.4, cell)) : mix(share, k, smoothstep(1.6, 3.2, cell));
           return k * (1.0 - thinInk(q + float(which) * 371.0, p.uneven)) * (0.97
               - 0.06 * p.uneven * vnoise(float2(3.0, q.y * 0.02 + float(which) * 9.0)));
         }

@@ -26,8 +26,8 @@ PARTS=()
 for a in "$@"; do if [ "$a" = "--slow" ]; then SLOW=1; else PARTS+=("$a"); fi; done
 # The longest suites come first, so none of them is left alone at the end.
 if [ ${#PARTS[@]} -eq 0 ]; then
-	while read -r s; do PARTS+=("$s"); done < <(cat Tests/*/*.swift | grep -oE "(struct|class) [A-Za-z]+Tests\b" | awk '{print $2}' | sort -u |
-		awk '{ r = ($1 ~ /^(LookTests|RenderTests|LibraryTests|ExportTests)$/) ? 0 : 1; print r, $1 }' | sort | awk '{print $2}')
+	while read -r s; do PARTS+=("$s"); done < <(cat Tests/*/*.swift | grep -oE "(struct|class) [A-Za-z0-9]+Tests\b" | awk '{print $2}' | sort -u |
+		awk '{ r = ($1 ~ /^(LookTests|RenderTests|LibraryTests|EffectsInOrder[0-9]Tests|TransitionEnds[0-9]Tests|ExportTests)$/) ? 0 : 1; print r, $1 }' | sort | awk '{print $2}')
 fi
 
 swift build ${FLAGS[@]+"${FLAGS[@]}"} --build-tests 2>&1 | grep -E "error:|Build complete" | sort -u | tail -20

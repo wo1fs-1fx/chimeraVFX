@@ -194,7 +194,8 @@ enum MainMenu {
             ActionItem("Easy Ease Out", f(9), [.command, .shift], if: keyed) { m.easyEase(into: false) },
             ActionItem("Linear", if: keyed) { m.setSides(.linear) },
             ActionItem("Smooth", if: keyed) { m.setSides(.auto) },
-            ActionItem("Hold", "h", [.command, .option], if: keyed) { m.setSides(.hold) },
+            // (With ⌘ it is the system's: Hide Others.)
+            ActionItem("Hold", "h", .option, if: keyed) { m.setSides(.hold) },
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
             line,

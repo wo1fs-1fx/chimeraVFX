@@ -30,7 +30,7 @@ enum Prelude {
       float4 end;     // is the last step, mix, has a margin, has an effect mask
       float4 extra;   // curve rows, lut size, echo count, loudness
       float4 room;    // texture width, texture height, how wide its ends fade out, which assets there are (bits)
-      float4 beat;    // seconds since the last beat, output width, output height, beats so far
+      float4 beat;    // seconds since the last beat, how much of the texture's ends is unused, -, beats so far
     };
 
     // What an effect reads. uv runs from (0, 0) at the top left of the picture to (1, 1) at the bottom right.
@@ -254,7 +254,7 @@ enum Prelude {
           c = select(c, float4(0.0), isnan(c) || isinf(c));
           if (u.end.x > 0.5) {
             // Light that would reach past the room it has fades out instead of being cut off.
-            if (u.room.z > 0.5) { float2 e = min(in.uv, 1.0 - in.uv) * u.room.xy; c *= smoothstep(0.0, u.room.z, min(e.x, e.y)); }
+            if (u.room.z > 0.5) { float2 e = min(in.uv, 1.0 - in.uv) * u.room.xy - u.beat.y; c *= smoothstep(0.0, u.room.z, min(e.x, e.y)); }
             float k = u.end.y;
             if (u.end.w > 0.5) k *= maskT.sample(smpZero, in.uv).r;
             if (k < 0.9999) c = mix(srcT.sample(smpClamp, in.uv), c, k);

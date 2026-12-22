@@ -66,6 +66,12 @@ enum LookShaders {
     """
 
     private static let color = """
+    // The engine's pictures hold video values, ChimeraFX works with sRGB: a little different numbers for the same light. This is the
+    // curve macOS shows video with. The Studio gets its picture through it as well, so a look is the same there and on the clip.
+    static float3 lightOf(float3 video) { video = max(video, 0.0); return max(video / 16.0, pow(video, 1.9609375)); }
+    static float3 videoOf(float3 light) { light = max(light, 0.0); return min(light * 16.0, pow(light, 1.0 / 1.9609375)); }
+    static float3 opened(float4 c) { return c.a > 0.0 ? c.rgb / c.a : float3(0.0); }
+
     // Where a linear value sits along the side of a look's table: display values fill the first 80 %,
     // what is brighter than white, up to four stops, the rest.
     static float3 tablePlace(float3 x) {
@@ -99,29 +105,25 @@ enum LookShaders {
     fragment Rounded look_step(VOut in [[stage_in]], constant float4 &u [[buffer(0)]], constant float &masked [[buffer(1)]],
                               texture2d<float> picture [[texture(0)]], texture2d<float> work [[texture(1)]], texture2d<float> mask [[texture(2)]], texture3d<float> table [[texture(3)]]) {
       uint2 xy = uint2(in.position.xy);
-      float4 before = picture.read(xy);
-      float4 c;
-      if (u.x > 0.5) {
-        float3 shown = before.a > 0.0 ? before.rgb / before.a : float3(0.0);
-        c = float4(toLinear(shown), saturate(before.a));
-        if (u.y > 0.5) c.rgb = tableColor(table, select(tablePlace(c.rgb), 0.8 * max(shown, 0.0), shown <= 1.0));
-      } else {
-        c = work.read(xy);
-        if (u.y > 0.5) c.rgb = tableColor(table, tablePlace(c.rgb));
-      }
+      float4 before = picture.read(xy), c = u.x > 0.5 ? float4(lightOf(opened(before)), saturate(before.a)) : work.read(xy);
+      if (u.y > 0.5) c.rgb = tableColor(table, tablePlace(c.rgb));
       if (u.z < 0.5) return c;
       float k = u.w * (masked > 0.5 ? mask.read(xy).r : 1.0);
-      return mix(before, float4(toGamma(c.rgb) * c.a, c.a), k);
+      if (k <= 0.0) return before;
+      // Less than all of it is mixed in ChimeraFX's display values, as its own Strength is.
+      if (k < 1.0) {
+        c = mix(premul(toGamma(lightOf(opened(before))), before.a), premul(toGamma(c.rgb), c.a), k);
+        c.rgb = toLinear(opened(c));
+      }
+      return premul(videoOf(c.rgb), c.a);
     }
-
-    static float3 opened(float4 c) { return c.a > 0.0 ? c.rgb / c.a : float3(0.0); }
 
     // The look's strength, mixed in display values, before the tools that finish the picture.
     fragment Rounded look_flatten(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> picture [[texture(1)]]) {
       uint2 xy = uint2(in.position.xy);
       float4 c = work.read(xy);
       float3 shown = saturate(toGamma(c.rgb));
-      if (p[0] < 1.0) shown = mix(saturate(opened(picture.read(xy))), shown, p[0]);
+      if (p[0] < 1.0) shown = mix(saturate(toGamma(lightOf(opened(picture.read(xy))))), shown, p[0]);
       return float4(toLinear(shown), c.a);
     }
 

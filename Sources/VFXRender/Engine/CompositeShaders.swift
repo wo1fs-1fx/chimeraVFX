@@ -12,6 +12,7 @@ enum CompositeShaders {
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
       float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
+      float4 chroma;    // where color samples are looked up: offset x, y from where brightness is
       float4 pad;       // as in EngineU
     };
 
@@ -82,11 +83,11 @@ enum CompositeShaders {
       int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
       if (u.uvB.w > 0.5) {
         float2 s = stored(uv, u);
-        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s).rg);
+        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
       } else {
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
           float2 s = stored(uv + ((float2(x, y) + 0.5) / float(n) - 0.5) / u.size.xy, u);
-          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s).rg);
+          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
         }
         sum /= float(n * n);
       }

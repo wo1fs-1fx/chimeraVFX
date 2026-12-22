@@ -124,6 +124,31 @@ struct UndoTests {
         #expect(m.project?.name == "C")
     }
 
+    /// Undo shows where the change was made.
+    @Test func undoGoesBackToTheComposition() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 60)]
+            p.comps.append(Comp(id: "comp2", name: "Other"))
+            p.comps[1].clips = [.plain("b", 0, 4)]
+        }
+        m.enter("comp2")
+        m.player.seek(3)
+        m.select("b")
+        m.deleteSelection()
+        m.leave(to: 0)
+        m.player.seek(50)
+        m.undo()
+        #expect(m.compID == "comp2" && m.player.time == 3 && m.selection == ["b"])
+        m.redo()
+        #expect(m.comp.clips.isEmpty && m.selection.isEmpty)
+        // One that is gone after it isn't on the timeline any more.
+        m.leave(to: 0)
+        m.edit("New") { $0.comps.append(Comp(id: "comp3", name: "New")) }
+        m.enter("comp3")
+        m.undo()
+        #expect(m.trail.isEmpty && m.comp.id == "main")
+    }
+
     @Test func whatChangesNothingLeavesNoStep() async throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4, .video)] }
         m.edit("A") { $0.name = "A" }

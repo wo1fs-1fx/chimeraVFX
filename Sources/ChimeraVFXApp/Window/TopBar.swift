@@ -98,7 +98,7 @@ struct TopTitle: View {
         if let p = model.project {
             HStack(spacing: 0) {
                 if let why = model.saveProblem {
-                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11) { model.whenSaved {} }.padding(.trailing, 2).help("\(why) Click to try again.")
+                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
                     Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
                 }
@@ -196,7 +196,7 @@ struct TopRight: View {
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
                 IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
                 ExportButton(model: model).rests(dim)
-            } else if model.exports.running != nil { ExportButton(model: model).rests(dim) }
+            } else if !model.exports.running.isEmpty { ExportButton(model: model).rests(dim) }
         }
         .padding(.horizontal, 4)
     }
@@ -229,7 +229,7 @@ private struct ExportButton: View {
     var body: some View {
         let q = model.exports
         ZStack {
-            if let j = q.running {
+            if let j = q.running.first {
                 Button { model.panels.toggle(.exports) } label: {
                     HStack(spacing: 7) {
                         Ring(value: j.progress, size: 13)

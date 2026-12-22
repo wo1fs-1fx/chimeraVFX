@@ -49,7 +49,7 @@ enum Words {
         watercolor: water color, watercolour, aquarelle
         pencilSketch: sketch, pencil, drawing, hand drawn, handdrawn
         inkDrawing: ink, line art
-        vhs: vcr, tape, video tape, videotape, retro tape
+        vhs: vcr, tape, old tape, video tape, old video tape, videotape, retro tape
         crt: tv, old tv, retro tv, television, monitor, scan lines, scanlines
         securityCam: cctv, security camera, surveillance
         filmGrain: grain, grainy, noise, film noise
