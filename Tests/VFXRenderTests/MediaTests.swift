@@ -37,8 +37,9 @@ private final class Stage {
     /// Writes a video. Its pictures carry their number as 16 black and white blocks along the top, unless `paint` draws something else.
     @discardableResult
     func film(_ name: String, _ codec: AVVideoCodecType = .h264, times: [CMTime], group: Int = 60, format: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-              turn: CGAffineTransform = .identity, more: [String: Any] = [:], compression: [String: Any] = [:], sound: Bool = false, first: Int = 0, paint: ((CVPixelBuffer, Int) -> Void)? = nil) async throws -> MediaItem {
+              turn: CGAffineTransform = .identity, more: [String: Any] = [:], compression: [String: Any] = [:], sound: Bool = false, first: Int = 0, streams: Bool = false, paint: ((CVPixelBuffer, Int) -> Void)? = nil) async throws -> MediaItem {
         let url = file(name), w = try AVAssetWriter(outputURL: url, fileType: name.hasSuffix(".mov") ? .mov : .mp4)
+        w.shouldOptimizeForNetworkUse = streams
         var settings: [String: Any] = [AVVideoCodecKey: codec, AVVideoWidthKey: Stage.width, AVVideoHeightKey: Stage.height]
         if codec == .h264 || codec == .hevc {
             let usual: [String: Any] = [AVVideoAverageBitRateKey: 3_000_000, AVVideoMaxKeyFrameIntervalKey: group, AVVideoAllowFrameReorderingKey: true]
@@ -807,14 +808,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         try Data("Dear diary".utf8).write(to: stage.file("diary.txt"))
         #expect(problem(stage.file("diary.txt")).contains("is not a video, picture or sound"))
         try Data("Dear diary".utf8).write(to: stage.file("diary.mp4"))
-        #expect(problem(stage.file("diary.mp4")).contains("damaged, incomplete, or not really a .mp4"))
+        #expect(problem(stage.file("diary.mp4")).contains("is a text file, although its name ends in .mp4"))
+        try Data("<!DOCTYPE html>\n<html><body>Not found</body></html>".utf8).write(to: stage.file("page.mov"))
+        #expect(problem(stage.file("page.mov")).contains("is a web page"))
+        try Data([0, 1, 2, 3] + [UInt8](repeating: 9, count: 400)).write(to: stage.file("noise.mp4"))
+        #expect(problem(stage.file("noise.mp4")).contains("damaged, incomplete, or not really a .mp4"))
         // The start of an MKV file.
         try Data([0x1A, 0x45, 0xDF, 0xA3] + [UInt8](repeating: 0, count: 60)).write(to: stage.file("it's.mkv"))
         let mkv = problem(stage.file("it's.mkv"))
         #expect(mkv.contains("an MKV (Matroska) file, which macOS can't open. Convert it first, for example: ffmpeg -i '") && mkv.contains("it'\\''s.mp4'"))
         #expect(MediaProbe.needsConversion(stage.file("it's.mkv")) && !MediaProbe.needsConversion(stage.file("diary.mp4")) && !MediaProbe.needsConversion(sound))
-        try FileManager.default.copyItem(at: stage.file("My clip.v2.mp4"), to: stage.file("noending"))
-        #expect(problem(stage.file("noending")).contains("Rename it to “noending.mp4”"))
         // The pictures for a podcast's chapters are in a track that is switched off: it is sound. Without sound, they are what there is.
         try await stage.film("silent.mp4", times: beat(30))
         for (name, kind) in [("My clip.v2", MediaKind.audio), ("silent", .video)] {
@@ -828,6 +831,54 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         chmod(sound.path, 0)
         if getuid() != 0 { #expect(problem(sound).contains("may not read “s.wav”")) }
         #expect(MediaProbe.extensions.isSuperset(of: ["mov", "mp4", "m4v", "jpg", "png", "heic", "gif", "wav", "mp3"]) && !MediaProbe.extensions.contains("mkv"))
+    }
+
+    /// Names end wrongly, films carry a mark macOS doesn't know, downloads break off.
+    @Test func filesForWhatTheyAre() async throws {
+        let film = try await stage.film("film.mp4", times: beat(60), sound: true), data = try Data(contentsOf: stage.file("film.mp4"))
+        for name in ["noending", "film.avi", "film.mp3", "film.jpg", "film.mpg"] {
+            try data.write(to: stage.file(name))
+            let m = try stage.item(stage.file(name))
+            #expect(m.kind == .video && m.hasAudio && m.duration == film.duration && numbers(m, [0, 1, 59 / 30.0]) == [0, 30, 59], "\(name)")
+            #expect(MediaProbe.flaw(m, project: "p") == nil)
+        }
+        // HEVC as ffmpeg and many sites write it: 'hev1'.
+        try await stage.film("hevc.mp4", .hevc, times: beat(60))
+        var d = try Data(contentsOf: stage.file("hevc.mp4"))
+        let mark = try #require(d.range(of: Data("hvc1".utf8), options: .backwards))
+        d.replaceSubrange(mark, with: Data("hev1".utf8))
+        try d.write(to: stage.file("hev1.mp4"))
+        let odd = try stage.item(stage.file("hev1.mp4"))
+        #expect(odd.width == Stage.width && odd.fps == 30 && numbers(odd, (0..<60).map { Double($0) / 30 }) == Array(0..<60))
+        // Half a download: what is there can be used.
+        try await stage.film("whole.mp4", times: beat(60), group: 10, streams: true)
+        let whole = try Data(contentsOf: stage.file("whole.mp4"))
+        try whole.prefix(whole.count * 7 / 10).write(to: stage.file("half.mp4"))
+        let half = try stage.item(stage.file("half.mp4")), last = Int((half.duration * 30).rounded()) - 1
+        #expect((10..<55).contains(last) && numbers(half, [0, Double(last) / 30]) == [0, last], "\(half.duration)")
+        #expect(MediaProbe.flaw(half, project: "p")?.contains("is cut off: only its first") ?? false)
+    }
+
+    @Test func halfPicturesAndDrawings() throws {
+        let picture = try Stage.corners(600, 400)
+        for (name, type) in [("a.jpg", UTType.jpeg), ("b.png", .png), ("c.heic", .heic)] {
+            try Stage.write([picture], type, to: stage.file(name))
+            #expect(MediaProbe.flaw(try stage.item(stage.file(name)), project: "p") == nil)
+            try Data(contentsOf: stage.file(name)).dropLast(40).write(to: stage.file("half " + name))
+            guard let m = try? stage.item(stage.file("half " + name)) else { continue }
+            #expect(MediaProbe.flaw(m, project: "p")?.contains("a part of the picture is missing") ?? false, "\(name)")
+        }
+        // Drawings are as sharp as a large screen shows them, whatever size they say they have. What isn't drawn is transparent.
+        try Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#00f\"/></svg>".utf8).write(to: stage.file("logo.svg"))
+        var box = CGRect(x: 0, y: 0, width: 100, height: 200)
+        let pdf = try #require(CGContext(stage.file("page.pdf") as CFURL, mediaBox: &box, nil))
+        pdf.beginPDFPage(nil); pdf.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); pdf.fill(CGRect(x: 0, y: 100, width: 100, height: 100)); pdf.endPDFPage(); pdf.closePDF()
+        for (name, w, h, codec, at) in [("logo.svg", 3840, 1920, "SVG", (100, 960)), ("page.pdf", 1920, 3840, "PDF", (960, 100))] {
+            let m = try stage.item(stage.file(name)), f = try #require(pool.frame(m, project: "p", at: 0, viewer: "v", longSide: 3840))
+            #expect(m.kind == .image && m.width == w && m.height == h && m.codec == codec && f.width == w && f.height == h, "\(name)")
+            let b = try #require(f.pixels), there = Stage.color(b, at.0, at.1), not = Stage.color(b, w - 100, h - 100)
+            #expect(there[3] > 0.99 && not[3] < 0.01, "\(name) \(there) \(not)")
+        }
     }
 
     @Test func filesInFolders() throws {

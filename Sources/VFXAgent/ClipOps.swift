@@ -442,7 +442,7 @@ enum Adding {
             if !empty, k.lane == 0, !filling.contains(def.id), !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
             _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
-            if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Edits.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
+            if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Timeline.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
                 call.warn("\(def.name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, end))). To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]])). To show it between the clips instead: undo, then add_generator with “after” and a clip of the main lane.")
             }
             return ((k.id, c.id, p), "Add \(def.name)")

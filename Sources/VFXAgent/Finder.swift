@@ -164,11 +164,11 @@ final class Finder {
             if let c = project.comp(o.comp) { try enter(c) }
             return (o.selection.compactMap { comp.clip($0) }, true)
         case "last", "newest", "latest", "lastclip", "it", "that":
-            let list = project.comps.flatMap(\.clips), real = list.filter { !Edits.isGap($0) }
+            let list = project.comps.flatMap(\.clips), real = list.filter { !Timeline.isGap($0) }
             guard let c = (real.isEmpty ? list : real).max(by: { number($0.id) < number($1.id) }) else { return ([], false) }
             if let home = project.comps.first(where: { $0.clip(c.id) != nil }) { try enter(home) }
             return ([c], false)
-        case "first", "firstclip": return ((Timeline.lane(0, of: comp).first { !Edits.isGap($0) } ?? clips.first).map { [$0] } ?? [], false)
+        case "first", "firstclip": return ((Timeline.lane(0, of: comp).first { !Timeline.isGap($0) } ?? clips.first).map { [$0] } ?? [], false)
         case "playhead", "current", "atplayhead":
             guard let t = open?.playhead else { break }
             return (clips.filter { $0.contains(t) && $0.kind.isVisual }.max { $0.lane < $1.lane }.map { [$0] } ?? [], false)

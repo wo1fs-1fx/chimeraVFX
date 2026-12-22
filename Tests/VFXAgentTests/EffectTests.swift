@@ -12,6 +12,7 @@ import VFXRender
     @Test func everydayWordsLeadToTheRightThing() {
         _ = CommandEngine.library
         for (w, id, kind) in Words.all { #expect(EffectRegistry.shared[id]?.kind == kind, "“\(w)” leads to \(id)") }
+        for (w, n) in Words.allPresets { #expect(Words.sound(w)?.preset?.name == n, "“\(w)” leads to the preset “\(n)”") }
         for (w, n) in Words.allTitles { #expect(PresetRegistry.shared.titles.contains { $0.name == n }, "“\(w)” leads to the title “\(n)”") }
         for (w, n) in Words.allStacks { #expect(PresetRegistry.shared.stacks.contains { $0.name == n }, "“\(w)” leads to the stack “\(n)”") }
         for (w, n) in Words.allLooks { #expect(LookStore.shared.all.contains { $0.name == n }, "“\(w)” leads to the look “\(n)”") }
@@ -138,7 +139,7 @@ import VFXRender
         #expect(r.warnings.contains { $0.contains("c6 “song”") })
         for id in ["c1", "c2", "c3", "c5", "c7", "c4"] { #expect(try b.clip(id).effects.last?.type == "vhs") }
         b.no(["op": "add_effect", "clip": "c2", "effect": "vhs", "preset": "Blue Moon"], "Presets: ")
-        b.no(["op": "add_effect", "clip": "c6", "effect": "vhs"], "changes pictures")
+        b.no(["op": "add_effect", "clip": "c6", "effect": "glow"], "changes pictures")
         b.ok(["op": "add_effect", "clip": "c6", "effect": "reverb"])
         #expect(try b.clip("c6").effects.map(\.type) == ["reverb"])
         b.ok(["op": "add_effect", "clip": "c2", "effect": "grain, vignette"])

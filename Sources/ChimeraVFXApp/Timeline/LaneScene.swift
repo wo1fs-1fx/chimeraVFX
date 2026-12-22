@@ -66,12 +66,24 @@ final class Block {
         return one
     }
 
+    /// How slow and how fast a clip gets whose speed is keyframed: "25–200 %".
+    private static func ramp(_ k: Clip) -> Badge {
+        let help = "Time remap: its speed is keyframed", q = k.prop("timeRemap"), n = 60, d = k.duration / Double(n)
+        guard q.keys.count > 1, q.expression == nil else { return .symbol("timelapse", help) }
+        let at: [Double] = (0...n).map { q.keyed(at: Double($0) * d, path: false).number }
+        // In steps of 5 %.
+        let all: [Int] = (0..<n).map { i in let v = (at[i + 1] - at[i]) / d; return Int((v * 20).rounded()) * 5 }
+        guard let lo = all.min(), let hi = all.max() else { return .symbol("timelapse", help) }
+        let words = lo == hi ? "\(lo) %" : "\(lo) – \(hi) %"
+        return .text(words.replacingOccurrences(of: "-", with: "\u{2212}"), "\(help), from \(lo) to \(hi) %")
+    }
+
     private static func badges(_ k: Clip) -> [Badge] {
         var b: [Badge] = []
         if k.locked { b.append(.symbol("lock.fill", "Locked")) }
         if k.solo { b.append(.symbol("headphones", "Solo: only this plays")) }
         if k.muted && k.kind.hasAudio { b.append(.symbol("speaker.slash.fill", "Muted")) }
-        if k.hasTimeCurve { b.append(.symbol("timelapse", "Time remap: its speed is keyframed")) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
+        if k.hasTimeCurve { b.append(ramp(k)) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
         if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
@@ -85,6 +97,7 @@ final class Block {
         return b
     }
 
+    private(set) lazy var isGap = Timeline.isGap(clip)
     /// It makes its own picture: a gradient, noise, fire.
     private(set) lazy var makes = clip.kind == .solid && clip.effects.contains { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .generator }
     /// Another number for every other look.

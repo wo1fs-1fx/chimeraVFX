@@ -21,6 +21,12 @@ struct Pointer {
     var option: Bool { flags.contains(.option) }
     /// Held to keep a drag from sticking.
     var command: Bool { flags.contains(.command) }
+    var adds: Bool { flags.adds }
+}
+
+extension NSEvent.ModifierFlags {
+    /// With Shift or Command a click adds to the selection, or takes away from it.
+    var adds: Bool { !isDisjoint(with: [.shift, .command]) }
 }
 
 /// Something being done with the mouse button down, from the press until letting go.
@@ -87,21 +93,37 @@ class Hold {
 /// What dragged edges stick to: sorted, so that thousands of keyframes cost nothing while dragging.
 struct Snapper {
     private let targets: [SnapTarget]
+    /// What it holds on to now, and with which of the edges.
+    private var held: (edge: Int, target: SnapTarget)?
     init(_ t: [SnapTarget]) { targets = t.sorted { $0.t < $1.t } }
 
-    /// The nearest target within `tolerance` seconds of any of the edges. Beats and keyframes that lie closer together than one can aim are left
-    /// out: one of them would always be nearer than the cut beside them.
-    func snap(_ edges: [Double], _ tolerance: Double) -> (shift: Double, target: SnapTarget)? {
-        var near: [SnapTarget] = []
-        for e in edges {
-            var lo = 0, hi = targets.count
-            while lo < hi { let m = (lo + hi) / 2; if targets[m].t < e - tolerance { lo = m + 1 } else { hi = m } }
-            let first = lo
-            while lo < targets.count, targets[lo].t <= e + tolerance { lo += 1 }
-            let here = targets[first..<lo], dense = [.beat, .keyframe].filter { kind in Snapper.isDense(here.lazy.filter { $0.kind == kind }) }
-            near += dense.isEmpty ? Array(here) : here.filter { !dense.contains($0.kind) }
+    /// The nearest target within `reach` seconds of any of the edges. Cuts, markers and the playhead win over beats, keyframes and the ends of
+    /// transitions that are hardly nearer. What it holds on to it lets go a little later than it caught it, and not for another one that is just
+    /// as near: nothing trembles between two of them.
+    mutating func snap(_ edges: [Double], _ reach: Double) -> (shift: Double, target: SnapTarget)? {
+        var best: (far: Double, edge: Int, target: SnapTarget)?
+        for (n, e) in edges.enumerated() {
+            for t in near(e, reach) {
+                let d = abs(t.t - e), mine = held.map { $0.edge == n && $0.target == t } ?? false
+                guard d <= (mine ? reach * 1.3 : reach) else { continue }
+                let far = d + reach * ((t.kind >= .beat ? 0.35 : 0) - (mine ? 0.2 : 0))
+                if let b = best, far > b.far + 1e-9 || far > b.far - 1e-9 && t.kind >= b.target.kind { continue }
+                best = (far, n, t)
+            }
         }
-        return Timeline.snap(edges, to: near, tolerance: tolerance)
+        held = best.map { ($0.edge, $0.target) }
+        return best.map { ($0.target.t - edges[$0.edge], $0.target) }
+    }
+
+    /// The targets around an edge. Beats and keyframes that lie closer together than one can aim are left out: one of them would always be
+    /// nearer than the cut beside them.
+    private func near(_ e: Double, _ reach: Double) -> [SnapTarget] {
+        var lo = 0, hi = targets.count
+        while lo < hi { let m = (lo + hi) / 2; if targets[m].t < e - reach * 1.3 { lo = m + 1 } else { hi = m } }
+        let first = lo
+        while lo < targets.count, targets[lo].t <= e + reach * 1.3 { lo += 1 }
+        let here = targets[first..<lo], dense = [.beat, .keyframe].filter { kind in Snapper.isDense(here.lazy.filter { $0.kind == kind && abs($0.t - e) <= reach }) }
+        return dense.isEmpty ? Array(here) : here.filter { !dense.contains($0.kind) }
     }
 
     /// More than three moments within reach.

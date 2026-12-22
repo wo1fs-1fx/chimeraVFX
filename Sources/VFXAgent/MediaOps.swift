@@ -47,15 +47,17 @@ enum Media {
 
     /// Looks at files in parallel. What can't be read is told instead of stopping the rest.
     static func probe(_ paths: [String], _ call: Call) throws -> [MediaItem] {
-        var out: [MediaItem] = [], bad: [String] = []
+        var out: [MediaItem] = [], bad: [String] = [], odd = false
         let tools = call.engine.tools
-        for r in Tools.parallel(paths, { p in Result { try tools.probe(p) } }) {
+        for (p, r) in zip(paths, Tools.parallel(paths) { p in Result { try tools.probe(p) } }) {
             switch r {
             case .success(let m): out.append(m)
-            case .failure(let e): bad.append("\(e)")
+            case .failure(let e):
+                bad.append("\(e)")
+                odd = odd || MediaProbe.converter != nil && MediaProbe.needsConversion(URL(fileURLWithPath: p))
             }
         }
-        let hint = MediaProbe.converter != nil && paths.contains { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) } ? "import_media with \"convert\": true makes a copy that works." : nil
+        let hint = odd ? "import_media with \"convert\": true makes a copy that works." : nil
         if out.isEmpty, let e = bad.first { throw CommandError((bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") + (hint.map { " Or: \($0)" } ?? "")) }
         bad.prefix(8).forEach(call.warn)
         if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read either.") }
@@ -137,10 +139,12 @@ enum Media {
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
+        // What lies in the project's own folder goes wherever the project goes.
+        for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
+        let order = Dictionary(items.enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
         func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
         let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
         if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }
-        let order = Dictionary(found.files.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         items.sort { (order[$0.path] ?? 0) < (order[$1.path] ?? 0) }
         let (all, new): ([MediaItem], Int) = try call.edit { p in
             let n = p.media.count
