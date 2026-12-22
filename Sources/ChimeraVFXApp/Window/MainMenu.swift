@@ -249,6 +249,8 @@ enum MainMenu {
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
             ActionItem("Trim Start to Playhead", "[", .option, if: clips) { m.trimToPlayhead(atStart: true) },
             ActionItem("Trim End to Playhead", "]", .option, if: clips) { m.trimToPlayhead(atStart: false) },
+            ActionItem("Move Start to Playhead", "[", [], if: some) { m.moveToPlayhead(atStart: true) },
+            ActionItem("Move End to Playhead", "]", [], if: some) { m.moveToPlayhead(atStart: false) },
             line,
             sub("Speed", speeds),
             sub("Sound", hearing),

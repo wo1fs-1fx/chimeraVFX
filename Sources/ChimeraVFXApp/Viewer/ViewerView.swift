@@ -389,6 +389,7 @@ final class ViewerView: NSView, KeyTaker {
 
     /// A drag that starts on no handle: moves what is under the pointer, or draws a frame around clips to select them.
     private func take(_ q: StagePress, _ s: StageScene) -> StageDrag? {
+        if let d = masks.marquee(q, s) { return d }
         let hits = s.hits(q.at)
         if hits.contains(where: { model.selection.contains($0) }) || s.onSelected(q.point) {
             isMoving = true
@@ -423,7 +424,7 @@ final class ViewerView: NSView, KeyTaker {
         StageBox(s.comp.size * -0.5, s.comp.size * 0.5).corners.allSatisfy { c in r.picture.under(c).map { $0.x >= r.low.x - 1 && $0.x <= r.high.x + 1 && $0.y >= r.low.y - 1 && $0.y <= r.high.y + 1 } ?? false }
     }
 
-    private(set) var band: (Vec2, Vec2)?
+    var band: (Vec2, Vec2)?
     private func marquee(_ q: StagePress, _ s: StageScene) -> StageDrag? {
         let before = q.flags.contains(.shift) ? model.selection : [], live = s.comp.clips.filter { $0.contains(s.time) && $0.enabled && $0.kind != .adjustment && !s.isLocked($0) && !s.comp.lane($0.lane).hidden }
         let boxes = live.compactMap { k in Rig(k, s.e, time: s.time).flatMap { r in covers(r, s) ? nil : r.corners.flatMap { StageBox($0) } }.map { (k.id, $0) } }
@@ -510,6 +511,9 @@ final class ViewerView: NSView, KeyTaker {
         for h in active(freshScene) where h.key(e) { changed(); return true }
         return false
     }
+
+    /// All points, while those of an outline are worked on.
+    func selectEverything() -> Bool { showsHandles && masks.pickAll() }
 
     /// ⌘ and the arrows move what is selected by a pixel, with Shift by ten: wherever the focus is, except while something is typed.
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
