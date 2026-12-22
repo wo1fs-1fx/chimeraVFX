@@ -76,7 +76,7 @@ public final class RenderEngine: @unchecked Sendable {
         public let unfinished: Bool
         public let commands: MTLCommandBuffer
         /// Everything that was sent for the frame; `commands` are the last of them.
-        fileprivate let sent: [MTLCommandBuffer]
+        let sent: [MTLCommandBuffer]
     }
 
     /// Draws a composition at a time.
