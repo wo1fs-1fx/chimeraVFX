@@ -83,17 +83,31 @@ final class LibraryState {
     @ObservationIgnored private var asked = ""
     @ObservationIgnored private var following: DispatchWorkItem?
 
-    /// The best hit is selected, so Return uses it. Back in the shelves, the selection stays on the same thing.
+    /// The hit that was selected by itself, and what was selected before the search.
+    @ObservationIgnored private var guess: String?
+    @ObservationIgnored private var before: [Tab: [String]] = [:]
+
+    /// The best hit is selected, so Return uses it. Back in the shelves, a hit that was picked or used is shown where it belongs; otherwise
+    /// everything is as it was before the search.
     func follow() {
         guard let w = following else { return }
         w.cancel()
         following = nil
-        if searching { pick(shelves.first?.cards.first.map { [$0.id] } ?? []); return }
+        if searching {
+            if let old = chosen[tab], !(old.last?.hasPrefix("found/") ?? false) { before[tab] = old }
+            let best = shelves.first?.cards.first?.id
+            pick(best.map { [$0] } ?? [])
+            guess = best
+            return
+        }
         for t in Tab.allCases {
             guard let last = chosen[t]?.last, last.hasPrefix("found/") else { continue }
-            let key = last.dropFirst("found/".count)
-            chosen[t] = t == tab ? shelves.lazy.flatMap(\.cards).first { $0.item.key == key }.map { [$0.id] } : nil
+            let key = last.dropFirst("found/".count), home = t == tab && last != guess ? shelves.lazy.flatMap(\.cards).first { $0.item.key == key }?.id : nil
+            chosen[t] = home.map { [$0] } ?? before[t]
+            if let home { DispatchQueue.main.async { [weak self] in self?.reveal(home) } }
         }
+        guess = nil
+        before = [:]
     }
 
     /// The tab's shelves, with favorites and recently used things first.
@@ -187,6 +201,7 @@ final class LibraryState {
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 
     func pick(_ ids: [String]) {
+        guess = nil
         guard ids != picked else { return }
         chosen[tab] = ids
         added = nil
@@ -217,6 +232,7 @@ final class LibraryState {
         guard model.revision != before else { return }
         note(c.item)
         added = nil
+        guess = nil
         if case .effect(let type, _) = c.item {
             let new = model.aimed.compactMap { k in k.effects.last.flatMap { $0.type == type ? (clip: k.id, effect: $0.id) : nil } }
             if !new.isEmpty { added = (c.item.key, new) }
