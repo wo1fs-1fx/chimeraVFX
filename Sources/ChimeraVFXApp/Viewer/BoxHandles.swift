@@ -113,10 +113,7 @@ final class BoxHandles: StageHandles {
     /// Moves the selected clips. `making` is the step that has just made them, for copies: moving belongs to it.
     func move(_ press: StagePress, _ s: StageScene, making: String? = nil) -> StageDrag? {
         let list = s.movable
-        guard !list.isEmpty else {
-            if !s.rigs.isEmpty, s.rigs.contains(where: { !$0.fixed }) { model.say("This clip is locked.") }
-            return nil
-        }
+        guard !list.isEmpty else { sayLocked(s); return nil }
         let g = making ?? view.gesture("move"), snap = StageSnap(s, moving: Set(s.rigs.map(\.id)), stops: list.count == 1 ? list[0].stops(around: s.local(list[0].clip)) : [])
         let starts = list.compactMap { r in r.picture.seen(r.anchor).map { (rig: r, at: $0) } }
         let around = list.count == 1 ? list[0].corners.flatMap { StageBox($0) } : s.frame(around: list), one = starts.count == 1 ? starts[0] : nil
@@ -136,10 +133,13 @@ final class BoxHandles: StageHandles {
         })
     }
 
+    /// Why nothing moves, with a way out.
+    private func sayLocked(_ s: StageScene) { let list = s.rigs.filter { !$0.fixed }.map(\.clip); if !list.isEmpty { _ = model.unlocked(list) } }
+
     /// Moves by whole pixels, from the keyboard. Presses that follow each other are one step.
     func nudge(_ by: Vec2, _ s: StageScene) {
         let list = s.movable
-        guard !list.isEmpty else { return }
+        guard !list.isEmpty else { sayLocked(s); return }
         if model.gesture != stroke { stroke = view.gesture("nudge") }
         rest?.cancel()
         let end = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let self, self.model.gesture == self.stroke { self.model.endGesture() } } }
