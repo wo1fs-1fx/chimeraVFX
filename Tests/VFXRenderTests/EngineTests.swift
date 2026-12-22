@@ -442,9 +442,14 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(!GPU.shared.isReady(now))
         // It is played.
         _ = try engine.render(p, at: 0, draft: true)
-        let end = Date() + 30
-        while !GPU.shared.isReady(now), Date() < end { usleep(5000) }
-        #expect(GPU.shared.isReady(now))
+        func soon(_ d: EffectDef) -> Bool { let end = Date() + 30; while !GPU.shared.isReady(d), Date() < end { usleep(5000) }; return GPU.shared.isReady(d) }
+        #expect(soon(now))
+        // Or it is opened in the app.
+        EffectRegistry.shared.register([EffectDef("t4", "T4", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return fx.src(); } // \(UUID())")])
+        let next = try #require(EffectRegistry.shared["t4"])
+        #expect(!GPU.shared.isReady(next))
+        ChimeraFX.prepare(p)
+        #expect(soon(next))
     }
 
     @Test func dissolvedClipsDontHideEachOther() throws {
