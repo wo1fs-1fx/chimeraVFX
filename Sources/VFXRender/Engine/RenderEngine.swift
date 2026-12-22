@@ -13,7 +13,7 @@ import VFXCore
 /// so they don't wait for each other; compiled shaders are shared.
 public final class RenderEngine: @unchecked Sendable {
     public let gpu = GPU.shared
-    let queue: MTLCommandQueue
+    private(set) var queue: MTLCommandQueue
     let pool: TexturePool
     /// Where pictures, sound levels and cutouts come from.
     public var media: MediaSource?
@@ -167,6 +167,8 @@ public final class RenderEngine: @unchecked Sendable {
         turn.lock(); defer { turn.unlock() }
         memory.clear(); pictures.clear(); curveCache = [:]; maskCache = [:]; lineCache = [:]
         pool.drain()
+        // (See `GPUQueue`. What is still under way in the old one keeps its own textures.)
+        queue = gpu.device.makeCommandQueue() ?? queue
     }
 
     // MARK: Effects drawn by Swift code

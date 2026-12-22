@@ -119,6 +119,7 @@ public final class Exporter: @unchecked Sendable {
             func write() throws -> [ID: String] {
                 try LostFrame.again {
                     try? FileManager.default.removeItem(at: target.temp)
+                    engine.forget()
                     let frames = FrameMaker(project, plan, engine)
                     switch plan.format {
                     case .gif: try GIFExport.run(frames, to: target.temp, tick)
