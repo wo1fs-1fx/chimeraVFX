@@ -28,7 +28,7 @@ extension GenerateEffects {
     static let confetti = EffectDef(
         "confetti", "Confetti", .generate, kind: .generator,
         about: "Tumbling paper confetti and streamers that rain down, burst from a point or shoot out of both lower corners, for birthdays, wins and grand finales.",
-        tags: ["party", "celebration", "birthday", "winner", "new year", "burst", "streamers", "particles", "overlay"],
+        tags: ["party", "celebration", "birthday", "winner", "new year", "burst", "streamers", "particles", "overlay", "year's eve", "graduation", "money", "cash", "dollars", "make it rain", "jackpot"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How many pieces"),
             .choice("mode", "From", "fall", [("fall", "Falling"), ("burst", "Burst"), ("cannons", "Two Cannons")]),
@@ -129,7 +129,7 @@ extension GenerateEffects {
     static let petals = EffectDef(
         "petals", "Falling Petals", .generate, kind: .generator,
         about: "Blossom petals, rose petals or autumn leaves that sail down turning in the wind, for weddings, spring, autumn and romantic scenes.",
-        tags: ["cherry blossom", "sakura", "rose", "leaves", "autumn", "fall", "spring", "wedding", "flowers", "overlay"],
+        tags: ["cherry blossom", "sakura", "rose", "autumn", "fall", "spring", "wedding", "flowers", "overlay", "falling leaves"],
         params: [
             .percent("amount", "Amount", 62, 0...100, "How many"),
             .choice("kind", "Kind", "blossom", [("blossom", "Blossom"), ("rose", "Rose Petals"), ("leaf", "Leaves")]),
@@ -211,7 +211,7 @@ extension GenerateEffects {
     static let hearts = EffectDef(
         "hearts", "Floating Hearts", .generate, kind: .generator,
         about: "Hearts, stars or bubbles that pop up at the bottom and float away to the top, over the whole frame or as a stream of reactions in a corner.",
-        tags: ["love", "valentine", "likes", "reactions", "live", "stars", "bubbles", "cute", "romantic", "overlay"],
+        tags: ["love", "valentine", "likes", "reactions", "live", "bubbles", "cute", "romantic", "overlay"],
         params: [
             .percent("amount", "Amount", 45, 0...100, "How many"),
             .choice("kind", "Kind", "heart", [("heart", "Hearts"), ("star", "Stars"), ("bubble", "Bubbles")]),
@@ -440,7 +440,7 @@ extension GenerateEffects {
     static let fire = EffectDef(
         "fire", "Fire", .generate, kind: .generator,
         about: "Real-looking flames that blaze up from the bottom edge, for intense titles, drops, dares and disaster scenes.",
-        tags: ["flames", "burning", "hot", "hell", "inferno", "blaze", "torch", "overlay", "danger", "heat"],
+        tags: ["flames", "burning", "hot", "hell", "inferno", "blaze", "torch", "overlay", "danger", "heat", "campfire", "bonfire"],
         params: [
             .percent("height", "Height", 60, 5...200, "How far up the flames reach"),
             .percent("bright", "Brightness", 100, 0...250),

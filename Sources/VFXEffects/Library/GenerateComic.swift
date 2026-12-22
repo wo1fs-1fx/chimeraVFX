@@ -5,7 +5,7 @@ extension GenerateEffects {
     static let speedLines = EffectDef(
         "speedLines", "Speed Lines", .generate, kind: .generator,
         about: "Sharp comic rays that shoot toward a point or race past sideways and flicker from drawing to drawing, for impact, speed or shock.",
-        tags: ["manga", "anime", "comic", "action", "focus", "impact", "zoom", "rush", "rays", "overlay"],
+        tags: ["manga", "anime", "comic", "action", "focus", "impact", "zoom", "rush", "rays", "overlay", "fight", "motion lines"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How many lines"),
             .choice("mode", "Direction", "focus", [("focus", "To a Point"), ("side", "Sideways")]),
@@ -63,7 +63,7 @@ extension GenerateEffects {
     static let burstShapes = EffectDef(
         "burstShapes", "Comic Burst", .generate, kind: .generator,
         about: "A comic explosion with spikes or puffy clouds, printed dots and an outline that pops up behind a title, a price or a sound word.",
-        tags: ["explosion", "starburst", "pow", "boom", "sticker", "badge", "comic", "pop art", "sale", "title", "overlay"],
+        tags: ["explosion", "starburst", "pow", "boom", "sticker", "badge", "comic", "pop art", "sale", "title", "overlay", "fight", "bang"],
         params: [
             .percent("size", "Size", 64, 5...200),
             .choice("shape", "Shape", "spikes", [("spikes", "Spikes"), ("cloud", "Cloud")]),
@@ -148,7 +148,7 @@ extension GenerateEffects {
     static let scribbles = EffectDef(
         "scribbles", "Scribbles", .generate, kind: .generator,
         about: "Hand-drawn circles, underlines, arrows, hearts, crowns and other marks that wobble like a flip book, one around something or many all over the frame.",
-        tags: ["doodle", "hand drawn", "marker", "chalk", "boil", "sketch", "arrow", "circle", "underline", "music video", "overlay"],
+        tags: ["doodle", "hand drawn", "marker", "chalk", "boil", "sketch", "arrow", "circle", "underline", "music video", "overlay", "highlight", "notes"],
         params: [
             .percent("draw", "Drawn", 100, 0...100, "How much of it is there; keyframe this to draw it on"),
             .number("in", "Draws Itself In", 0.6, 0...10, .seconds, "At the start of the clip; 0 is there at once", slider: 0...3),
