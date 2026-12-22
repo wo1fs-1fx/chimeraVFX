@@ -9,7 +9,7 @@ enum TransitionsGraphic {
     static let colorLayers = EffectDef(
         "colorLayers", "Color Layers", .transition, kind: .transition,
         about: "Bands of flat color sweep over the picture one after another, with the next picture behind the last, as in logo stings, sports graphics and channel trailers.",
-        tags: ["motion graphics", "flat", "shapes", "liquid", "stinger", "sting", "sports", "channel", "logo", "corporate", "colorful", "swoosh", "drip", "circle", "shape"],
+        tags: ["motion graphics", "flat", "shapes", "stinger", "sting", "sports", "channel", "logo", "corporate", "colorful", "swoosh", "drip", "circle", "shape", "mask", "liquid shapes"],
         params: [
             .choice("shape", "Edge", "curve", [("straight", "Straight"), ("curve", "Curve"), ("waves", "Waves"), ("zigzag", "Zigzag"), ("drips", "Drips"), ("circle", "Growing Circle")], "What the front of each layer looks like"),
             .integer("count", "Layers", 3, 1...3, "Bands of color before the next picture"),
