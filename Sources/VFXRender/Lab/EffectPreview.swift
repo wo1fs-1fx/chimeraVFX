@@ -65,8 +65,8 @@ public final class EffectPreview: @unchecked Sendable {
         case .cutout, .dark: return clear || subject != nil
         case .greenScreen, .face: return subject != nil
         case .close: return true
-        // Nobody wants to see their own picture made worse, and a close-up of it needn't have an edge in it.
-        case .noisy, .flickering, .edge: return false
+        // Nothing walks through a still, nobody wants to see their own picture made worse, and a close-up of it needn't have an edge in it.
+        case .walking, .noisy, .flickering, .edge: return false
         case .picture, .moments: return subject != nil || !def.assets.contains { if case .subject = $0 { return true } else { return false } }
         }
     }
@@ -220,7 +220,7 @@ public final class EffectPreview: @unchecked Sendable {
         }
         let all = try frame.map { try fitted(ctx, $0, w, h, t, sways) } ?? SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
         switch stage {
-        case .picture, .moments, .face, .upright: return all
+        case .picture, .moments, .walking, .face, .upright: return all
         // The scene is drawn sharp at any size; footage that needs sharpening isn't.
         case .close: return frame == nil ? part(ctx, of: try SampleScene.picture(ctx, width: w / 3, height: h / 3, at: t), w, h, around: nil) : all
         case .noisy: return trouble(ctx, all, specks: 0.2, light: 0.85, t)

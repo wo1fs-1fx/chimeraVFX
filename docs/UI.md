@@ -2,7 +2,7 @@
 
 chimeraVFX is a native Mac app: AppKit for the canvases (timeline, curve editor, viewer), SwiftUI for the panels, Metal for the
 picture. It should feel like Final Cut Pro's timeline with After Effects' animation tools: simple to start with, deep when wanted.
-Everything a person can do here, an agent can do through commands (`docs/AGENTS.md`), on the same project, at the same time.
+Everything a person can do here, an agent can do through commands (`AGENTS.md`), on the same project, at the same time.
 
 ## How it hangs together
 

@@ -153,7 +153,7 @@ enum MainMenu {
             line,
             ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
-            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { !m.clips(after: m.now).isEmpty }) { m.select(after: m.now) },
+            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { let t = m.now; return m.comp.clips.contains { $0.start >= t - 1e-6 } }) { m.select(after: m.now) },
             line,
             ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])

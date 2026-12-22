@@ -384,11 +384,11 @@ extension AppModel {
         if atStart, timeline.skim == nil, let n = comp.clip(first.id) { player.seek(n.start) }
     }
 
-    /// Moves what was chosen last by frames: keyframes, an edge, or clips.
+    /// Moves what was chosen last by frames: keyframes, an edge, the cut under a transition, or clips.
     func nudge(_ frames: Int) {
         let d = Double(frames) * comp.frame, id = compID
         if !keys.isEmpty { moveKeys(by: d, from: keys, gesture: "nudge keys"); endGesture(); return }
-        if let e = edge, comp.clip(e.clip) != nil { nudge(e, by: d); return }
+        if let e = edge ?? transition.map({ ClipEdge($0.clip, atStart: $0.atStart, rolls: true) }), comp.clip(e.clip) != nil { nudge(e, by: d); return }
         let free = unlocked(clips), before = comp
         guard !free.isEmpty else { return }
         if timeline.tool == .slip {
@@ -554,11 +554,15 @@ extension AppModel {
         if !player.playing, !made.contains(where: { $0.0.contains(now) }), let near = made.map(\.1).min(by: { abs($0 - now) < abs($1 - now) }) { player.seek(near) }
     }
 
-    /// Where a transition goes when no place was given: the selected one, the cuts between the selected clips and their neighbours, or the cut
-    /// nearest to the playhead. The open ends of clips only count where there is no cut: hardly anybody wants the first picture to come out of the dark.
+    /// Where a transition goes when no place was given: the selected one, the edge clicked last, the cuts between the selected clips and their
+    /// neighbours, or the cut nearest to the playhead. The open ends of clips only count where there is no cut: hardly anybody wants the first
+    /// picture to come out of the dark.
     var transitionPlaces: [TransitionRef] {
         if let t = transition { return [t] }
-        let c = comp, some = clips.filter { $0.kind.isVisual || $0.kind == .audio }, list = some.isEmpty ? c.clips.filter { $0.kind.isVisual } : some
+        let c = comp
+        // (At a cut it belongs to the clip after it.)
+        if let e = edge, let k = c.clip(e.clip) { return [(e.atStart ? nil : Timeline.neighbor(k, after: true, in: c)).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: e.atStart)] }
+        let some = clips.filter { $0.kind.isVisual || $0.kind == .audio }, list = some.isEmpty ? c.clips.filter { $0.kind.isVisual } : some
         // Of two neighbours only the cut between them.
         if some.count == 2, let a = some.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: c), some.contains(b) { return [TransitionRef(b.id, atStart: true)] }
         var places: [(t: Double, lane: Int, at: TransitionRef)] = []
@@ -568,7 +572,7 @@ extension AppModel {
         }
         if places.isEmpty { places = list.flatMap { k in [(k.start, k.lane, TransitionRef(k.id, atStart: true)), (k.end, k.lane, TransitionRef(k.id, atStart: false))] } }
         guard some.isEmpty else { return places.map(\.at) }
-        return places.min { (abs($0.t - player.time), abs($0.lane)) < (abs($1.t - player.time), abs($1.lane)) }.map { [$0.at] } ?? []
+        return places.min { (abs($0.t - now), abs($0.lane)) < (abs($1.t - now), abs($1.lane)) }.map { [$0.at] } ?? []
     }
 
     func removeTransition(_ r: TransitionRef) {

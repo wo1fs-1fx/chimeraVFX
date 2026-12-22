@@ -219,8 +219,8 @@ final class CommandList {
         // "add glow", "change the speed": what only says that something is to be done counts where it fits as well.
         let thing = words.filter { !Matcher.filler.contains($0.typed) }
         if !thing.isEmpty, thing.count < words.count {
-            // (One that fits all of it and only can't be done now is still what was meant.)
-            let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : 40) }.max() ?? 0
+            // (One that fits all of it and only can't be done now is still what was meant: "extract audio" is Detach Audio.)
+            let fewer = ranked(thing, Array(thing.map(\.all).joined(separator: [32]))), best = found.map { $0.score + (entries[$0.i].needs == nil ? 0 : Self.notNow) }.max() ?? 0
             if let a = fewer.first, a.score > best + 12 { words = thing; found = fewer }
         }
         hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
@@ -240,6 +240,9 @@ final class CommandList {
         return found.filter { $0.score > 86 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
     }
 
+    /// How far back stands what can't be done now.
+    private static let notNow = 40.0
+
     private func ranked(_ words: [Matcher.Word], _ whole: [UInt8]) -> [(score: Double, i: Int)] {
         var found: [(score: Double, i: Int)] = []
         let chosen = !(model?.selection.isEmpty ?? true), used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
@@ -252,7 +255,7 @@ final class CommandList {
             if e.aside { s -= 5 } else if e.kind.isEmpty { s += 6 }
             // What can't be done now comes after what can, unless that only fits by a word on the side. But whoever types just its name should
             // read what it needs, and not get another command with Return.
-            if texts[i].isAll(whole) { s += e.aside ? 4 : (e.kind.isEmpty ? 10 : 8) } else if e.needs != nil { s -= 40 }
+            if texts[i].isAll(whole) { s += e.aside ? 4 : (e.kind.isEmpty ? 10 : 8) } else if e.needs != nil { s -= Self.notNow }
             // With something selected, what changes it is likelier than what adds something new. (Not by the name of a look: "After the Rain" isn't rain.)
             if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Background", "Overlay"]).contains(e.kind) { s += 4 }
             found.append((s, i))
