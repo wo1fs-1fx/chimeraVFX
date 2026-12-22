@@ -102,7 +102,8 @@ enum Check {
             out += place(k, p, c).map { Item(text: $0, clips: [k.id], time: settled(k)) }
             let letters = letterHeight(k, p, c), least = min(c.size.x, c.size.y) * 0.022
             if letters < least { out.append(Item(text: "\(k.label) is hard to read: its letters are only \(Int(letters)) px high in a frame of \(c.width)×\(c.height). \(Int((least * 1.6).rounded())) or more is comfortable.", clips: [k.id], time: k.start, fix: ["op": "set", "project": .string(p.id), "clip": .string(k.id), "set": ["size": .number((k.prop("size").value.number * least * 1.6 / max(1, letters)).rounded())]])) }
-            let n = k.prop("text").value.text.filter { !$0.isWhitespace }.count, need = 0.35 + Double(n) / 24
+            // What is said at the same time is read faster.
+            let n = k.prop("text").value.text.filter { !$0.isWhitespace }.count, need = k.notes == "caption" ? 0.2 + Double(n) / 30 : 0.35 + Double(n) / 24
             if k.duration < need, n > 3 { out.append(Item(text: "\(k.label) shows for only \(Show.seconds(k.duration)), too short to read \(n) letters. \(Show.seconds((need * 1.5 * 10).rounded(.up) / 10)) would do.", clips: [k.id], time: k.start)) }
         }
         var told: Set<String> = []
@@ -122,6 +123,7 @@ enum Check {
     /// Text and pictures that aren't in the frame, or stick out of it.
     static func place(_ k: Clip, _ p: Project, _ c: Comp) -> [String] {
         guard k.enabled, [.text, .shape, .video, .image, .comp].contains(k.kind), k.duration > 0, let b = Sizing.box(k, p, c, at: settled(k)) else { return [] }
+        if Evaluator(project: p, comp: c).value(k, "opacity", at: settled(k) - k.start).number < 5 { return [] }
         let w = c.size.x / 2, h = c.size.y / 2
         if b.max.x <= -w || b.min.x >= w || b.max.y <= -h || b.min.y >= h {
             return ["\(k.label) is outside the frame at \(Show.time(settled(k))): positions count from the middle, so x goes from \(Int(-w)) to \(Int(w)) and y from \(Int(-h)) to \(Int(h))."]
@@ -135,14 +137,19 @@ enum Check {
     private static func crossing(_ k: Clip, _ p: Project, _ c: Comp, except: Set<ID>) -> [Clip] {
         guard isText(k, c) else { return [] }
         return c.clips.filter { o in
-            guard o.id != k.id, !except.contains(o.id), isText(o, c), o.link == nil || o.link != k.link else { return false }
-            let a = max(k.start, o.start), b = min(k.end, o.end)
-            guard b - a > 0.15, let x = Sizing.box(k, p, c, at: (a + b) / 2), let y = Sizing.box(o, p, c, at: (a + b) / 2) else { return false }
-            let wide = min(x.max.x, y.max.x) - max(x.min.x, y.min.x), high = min(x.max.y, y.max.y) - max(x.min.y, y.min.y)
-            guard wide > 0, high > 0 else { return false }
-            let small = min((x.max.x - x.min.x) * (x.max.y - x.min.y), (y.max.x - y.min.x) * (y.max.y - y.min.y))
-            return small > 0 && wide * high / small > 0.12
+            guard o.id != k.id, !except.contains(o.id), isText(o, c), o.link == nil || o.link != k.link, min(k.end, o.end) - max(k.start, o.start) > 0.15 else { return false }
+            return shared(k, o, p, c) > 0.12
         }
+    }
+
+    /// How much of the smaller of two clips the other one covers, 0…1, in the middle of the time they have in common.
+    private static func shared(_ k: Clip, _ o: Clip, _ p: Project, _ c: Comp) -> Double {
+        let t = (max(k.start, o.start) + min(k.end, o.end)) / 2
+        guard let x = Sizing.box(k, p, c, at: t), let y = Sizing.box(o, p, c, at: t) else { return 0 }
+        let wide = min(x.max.x, y.max.x) - max(x.min.x, y.min.x), high = min(x.max.y, y.max.y) - max(x.min.y, y.min.y)
+        guard wide > 0, high > 0 else { return 0 }
+        let small = min((x.max.x - x.min.x) * (x.max.y - x.min.y), (y.max.x - y.min.x) * (y.max.y - y.min.y))
+        return small > 0 ? wide * high / small : 0
     }
 
     static func overlaps(_ k: Clip, _ p: Project, _ c: Comp, except: Set<ID> = []) -> [String] {
@@ -181,7 +188,12 @@ enum Check {
 
     /// Letters that have nearly the brightness of what is behind them.
     private static func contrast(_ p: Project, _ c: Comp, _ tools: Tools) -> [Item] {
-        let list = c.clips.filter { isText($0, c) && $0.effects.isEmpty && $0.prop("strokeWidth").value.number < 2 && $0.prop("boxColor").value.color.a < 0.4 }
+        let all = c.clips.filter { isText($0, c) }
+        let list = all.filter { k in
+            guard k.effects.isEmpty, k.prop("strokeWidth").value.number < 2, k.prop("boxColor").value.color.a < 0.4 else { return false }
+            // The second color of a design lies on letters that take care of that already.
+            return k.link == nil || !all.contains { $0.id != k.id && $0.link == k.link && $0.start < k.end && $0.end > k.start && shared(k, $0, p, c) > 0.5 }
+        }
         let step = max(1, list.count / 10)
         return stride(from: 0, to: list.count, by: step).compactMap { i in
             let k = list[i], t = settled(k)

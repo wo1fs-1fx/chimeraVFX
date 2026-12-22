@@ -22,7 +22,7 @@ struct ClipPainter {
         static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
-    private static let nameFont = Theme.font(10.5, 560)
+    static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
     static let brightest = Theme.hex(0xF1E8FF)
     private static let shade = Theme.hex(0x0F0E13, 0.55)
@@ -99,8 +99,11 @@ struct ClipPainter {
         return CGRect(x: r.minX + head, y: r.minY, width: max(0, r.width - head - tail), height: r.height)
     }
 
-    /// Where the name begins: at the clip's edge, or at the view's when the clip begins further left.
+    /// Where the symbol before the name begins: at the clip's edge, or at the view's when the clip begins further left.
     private static func nameStart(_ r: CGRect, _ view: CGRect) -> CGFloat { max(r.minX, min(view.minX, r.maxX - 60)) + 6 }
+
+    /// Where a clip's name is, for a field that takes its place.
+    static func nameLeft(_ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (r.width > 60 ? 15 : 0) }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
     /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`.
@@ -412,10 +415,18 @@ struct ClipPainter {
                 let t = Double(x - r.minX) / per, u = t + 1 / per
                 let s0: Double, s1: Double
                 if remapped { s0 = k.sourceTime(at: t); s1 = k.sourceTime(at: u) } else if k.reversed { s0 = k.sourceIn + (k.duration - u) * k.speed; s1 = s0 + k.speed / per } else { s0 = k.sourceIn + t * k.speed; s1 = s0 + k.speed / per }
-                let a = Int(min(s0, s1) * Waveform.rate).clamped(0, count - 1), n = max(1, min(count - a, Int((abs(s1 - s0) * Waveform.rate).rounded(.up))))
+                let span = abs(s1 - s0) * Waveform.rate
                 var hi: Float = 0, avg: Float = 0
-                if let q = top.baseAddress { vDSP_maxv(q + a, 1, &hi, vDSP_Length(n)) }
-                if let q = mean.baseAddress, a + n <= mean.count { vDSP_meanv(q + a, 1, &avg, vDSP_Length(n)) }
+                if span < 1 {
+                    // Closer than the values are apart: a line from one to the next instead of steps.
+                    let at = max(0, (s0 + s1) / 2 * Waveform.rate - 0.5), a = min(Int(at), count - 1), n = min(a + 1, count - 1), f = Float(min(1, at - Double(a)))
+                    hi = top[a] + (top[n] - top[a]) * f
+                    if n < mean.count { avg = mean[a] + (mean[n] - mean[a]) * f }
+                } else {
+                    let a = Int(min(s0, s1) * Waveform.rate).clamped(0, count - 1), n = max(1, min(count - a, Int(span.rounded(.up))))
+                    if let q = top.baseAddress { vDSP_maxv(q + a, 1, &hi, vDSP_Length(n)) }
+                    if let q = mean.baseAddress, a + n <= mean.count { vDSP_meanv(q + a, 1, &avg, vDSP_Length(n)) }
+                }
                 let g = plain ? still : gain(k, volume, t), h = Double(hi) * g
                 peaks.addLine(to: CGPoint(x: x, y: base - max(0.5, ClipPainter.loudness(h) * high)))
                 body.addLine(to: CGPoint(x: x, y: base - max(0.5, ClipPainter.loudness(Double(avg) * g) * high)))

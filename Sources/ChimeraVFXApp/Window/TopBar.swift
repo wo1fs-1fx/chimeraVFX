@@ -97,8 +97,8 @@ struct TopTitle: View {
     var body: some View {
         if let p = model.project {
             HStack(spacing: 0) {
-                if let e = model.saveProblem {
-                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11) { model.whenSaved {} }.padding(.trailing, 2).help("\(e.localizedDescription) Click to try again.")
+                if let why = model.saveProblem {
+                    LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11) { model.whenSaved {} }.padding(.trailing, 2).help("\(why) Click to try again.")
                 } else {
                     Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
                 }
@@ -167,7 +167,7 @@ private struct Crumb: View {
     @State private var over = false
     var body: some View {
         Button(action: action) { Text(name).font(Theme.font(13, here ? 640 : 560).ui).foregroundStyle((here || over ? Theme.text : Theme.text2).ui).truncationMode(.middle).frame(maxWidth: 150).fixedSize(horizontal: name.count < 18, vertical: false).frame(height: 24).contentShape(Rectangle()) }
-            .buttonStyle(.plain).onHover { over = $0 }.disabled(here)
+            .buttonStyle(.plain).onHover { over = $0 }.allowsHitTesting(!here).help("Back to “\(name)”")
     }
 }
 

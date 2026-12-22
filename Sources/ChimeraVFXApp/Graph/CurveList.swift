@@ -35,7 +35,7 @@ struct CurveList: View {
             row.hidden = Set((0..<t.dims).filter { state.hidden.contains(CurveID(prop: r, dim: $0)) })
             row.front = r == front
             row.keyed = t.isAnimated
-            row.locked = k.locked || c.lane(k.lane).locked
+            row.locked = model.isLocked(k)
             row.position = t.spec?.isPosition ?? false
             row.split = t.prop.split
             row.expression = t.prop.expression?.isEmpty == false
@@ -124,7 +124,8 @@ struct CurveList: View {
             .onTapGesture {
                 let f = NSApp.currentEvent?.modifierFlags ?? []
                 state.active = row.id
-                if row.locked { state.model.say("\(state.model.comp.clip(row.id.clip)?.name ?? "The clip") is locked."); return }
+                // (Says so, with a button to unlock it.)
+                if row.locked { _ = state.model.comp.clip(row.id.clip).map { state.model.unlocked([$0]) }; return }
                 if (NSApp.currentEvent?.clickCount ?? 1) == 2 { state.toggle(row.id, dims, only: true) } else { state.pickAll(row.id, adding: f.contains(.shift) || f.contains(.command)) }
             }
             .help(row.locked ? "Locked" : "Click to select its keyframes, double-click to see only this one")
@@ -198,7 +199,7 @@ struct CurveNote: View {
                     }
                 }
                 .padding(.top, 4)
-                .disabled(k.locked || model.comp.lane(k.lane).locked)
+                .disabled(model.isLocked(k))
             } else {
                 Text("Select a clip to see its curves").font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
                 Text("Every keyframed property gets one: how it changes, and how fast.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)

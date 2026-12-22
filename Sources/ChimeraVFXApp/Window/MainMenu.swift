@@ -120,6 +120,7 @@ enum MainMenu {
             line,
             ActionItem("Import Media…", "i", if: open) { m.chooseFiles() },
             ActionItem("Export…", "e", if: { open() && clips() }) { m.panels.showExport = true },
+            ActionItem("Recent Exports", if: { open() && !m.exports.jobs.isEmpty }) { m.panels.over = .exports },
             line,
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
             ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
@@ -179,6 +180,8 @@ enum MainMenu {
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
             ActionItem("Detach Audio", "s", [.control, .shift], if: some) { m.detachAudio() },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
+            ActionItem("Open Nested Clip", "]", if: { m.clip?.kind == .comp }) { if let c = m.clip?.comp { m.enter(c) } },
+            ActionItem("Leave Nested Clip", "[", if: { !m.trail.isEmpty }) { m.leave(to: m.trail.count - 1) },
             line,
             ActionItem("Rename…", "\r", [], if: some) { m.timeline.renaming = m.lead },
         ])
