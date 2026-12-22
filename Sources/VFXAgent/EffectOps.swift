@@ -20,7 +20,7 @@ extension Op {
             let d = try Effects.def(try call.text("effect") ?? "", nil, "effect")
             return CommandResult(Library.describe(d), data: ["effect": .string(d.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, $0.def.json) }, uniquingKeysWith: { a, _ in a }))])
         },
-        Op("add_effect", .effects, .changes, "Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects finds them). For colors use apply_look", [
+        Op("add_effect", .effects, .changes, "Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look", [
             .clips, .need("effect", .text, "Id or name, like \"vhs\"", aliases: ["name", "type", "filter", "effect_name", "fx", "effects"]), .settings, .preset,
             Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .comp,
         ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
@@ -44,7 +44,7 @@ extension Op {
         ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], run: Effects.stack),
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
-        Op("apply_look", .effects, .changes, "Changes the colors of clips with a ChimeraFX look: by name, as JSON, or made from simple values. For filters like VHS or oil paint use add_effect", [
+        Op("apply_look", .effects, .changes, "Changes the colors of clips with a ChimeraFX look: by name, as JSON, or made from simple values. Filters like VHS: add_effect", [
             .clips, Arg("look", .value, "Name of a look (list_looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json", "style", "grade", "look_name", "filter", "type", "mood", "color_grade", "theme"]),
             Arg("strength", .number, "How much of it shows, 0 to 100 %", aliases: ["amount", "intensity", "mix", "opacity"]),
             Arg("exposure", .number, "Without a look, or to change it: -100 darker to 100 brighter; 50 is one stop", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "-100 gray to 100"),
