@@ -109,6 +109,11 @@ A still frame doesn't wait for a look that is new: it is drawn with a coarse one
 What takes longer than a frame is begun before it is needed: files (`MediaPool.prepare`), shaders (`GPU.prepare`), looks (`ChimeraFX.prepare`; finished
 tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
 
+A video that is slowed down, or has fewer pictures a second than the project, is often between two of its pictures: `FrameContext.moment` says so.
+What is shown then is `Clip.slowMotion`. For Optical Flow `Ways` finds how everything gets from one picture to the next, once for each two, and
+`between` lets it go its part of the way. What belongs to a picture (cutouts, faces) is asked for at both and goes the same ways, or it would lag
+behind. The default repeats pictures, so that old projects stay as they are; what makes a new ramp (`AppModel.remapTime`, `speed_ramp`) sets it.
+
 ### Hearing
 
 `SoundPlayer` mixes 0.15 s ahead on a thread of its own; `player.time` comes from the clock of the sound device while it plays. What changes is heard
