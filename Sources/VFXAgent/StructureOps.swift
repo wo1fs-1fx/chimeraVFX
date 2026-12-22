@@ -129,13 +129,16 @@ enum Structure {
     /// The mark on clips that came from add_captions, so they can be found again.
     static let note = "caption"
 
+    /// Whoever has the words, but not when they are said.
+    private static let untimed = " When they are said: without “captions” they are written down with their times, and analyze_media with “find”: “silence” tells where the pauses are."
+
     /// Captions from a file, its text, or a list.
     private static func read(_ j: JSON, _ f: Finder) throws -> [Captions.Cue] {
         if let a = j.array {
             return try a.enumerated().map { i, c in
                 let t = (c.field("text", "caption", "content", "line", "sentence", "word")?.text ?? c.array?.last?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines), stamp = c.field("timestamp", "timestamps", "time", "times")?.array
                 func start(_ j: JSON) -> JSON? { j.field("start", "start_time", "from", "begin", "at") ?? j.field("timestamp", "timestamps", "time", "times").flatMap { $0.array?.first ?? $0 } ?? j.array?.first }
-                guard let s = start(c), !t.isEmpty else { throw CommandError("Caption \(i + 1) needs “start”, “end” and “text”: {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}.") }
+                guard let s = start(c), !t.isEmpty else { throw CommandError("Caption \(i + 1) needs “start”, “end” and “text”: {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}.\(t.isEmpty ? "" : untimed)") }
                 let from = try f.time(s, "start"), e: JSON? = c.field("end", "end_time", "to", "until") ?? (stamp?.count == 2 ? stamp?.last : c.array?.count == 3 ? c.array?[1] : .none)
                 // Without an end it stays until the next one, or as long as it takes to read.
                 let next: Double? = i + 1 < a.count ? try start(a[i + 1]).map { try f.time($0, "start") } : nil
@@ -148,7 +151,7 @@ enum Structure {
         guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
         if s.contains("-->") { return try Captions(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")).cues }
         let path = (s as NSString).expandingTildeInPath
-        guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.") }
+        guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.\(untimed)") }
         return try Files.patiently("“\((path as NSString).lastPathComponent)”") { try Captions(contentsOf: URL(fileURLWithPath: path)).cues }
     }
 
