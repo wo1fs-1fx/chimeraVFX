@@ -47,6 +47,23 @@ struct AddingTests {
         #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true)
     }
 
+    /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
+    @Test func titlesAreDraggedAsAWhole() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
+        m.addTitle(PresetRegistry.shared.title("lowerBar")!)
+        let was = m.comp.clips.filter { $0.id != "a" }, first = was.min { $0.end < $1.end }!
+        #expect(was.count > 2 && Set(was.map(\.end)).count > 1)
+        for by in [-3.0, 1, 4] { m.drag("Trim End", "trim") { p in Timeline.trim(first.id, atStart: false, to: first.end + by, comp: "main", in: &p) } }
+        m.endGesture()
+        for k in was {
+            let now = m.comp.clip(k.id)!
+            #expect(abs(now.end - k.end - 4) < 1e-6 && now.start == k.start, "\(k.name)")
+            for (id, p) in k.props where p.keys.count > 1 && p.keys.last!.t > k.duration - 0.3 { #expect(abs(now.prop(id).keys.last!.t - p.keys.last!.t - 4) < 1e-3, "\(k.name).\(id)") }
+        }
+        m.undo()
+        #expect(m.comp.clips.filter { $0.id != "a" } == was)
+    }
+
     /// A new transition is as long as its kind usually is, and leaves each clip half of its time. Put in the place of another one it takes
     /// over what somebody chose for that, and only that.
     @Test func transitionsHaveTheirUsualLength() throws {

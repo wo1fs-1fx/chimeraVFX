@@ -71,7 +71,7 @@ final class TrimHold: Hold {
         stick(hit)
 
         let id = id, all = [id] + others, comp = base.id
-        model.drag(atStart ? "Trim Start" : "Trim End", "trim") { [atStart] q in Timeline.trim(Set(all), atStart: atStart, to: to, comp: comp, in: &q) }
+        model.drag(atStart ? "Trim Start" : "Trim End", "trim", edges: !from.option) { [atStart] q in Timeline.trim(Set(all), atStart: atStart, to: to, comp: comp, in: &q) }
         let edge = atStart ? clip.start : clip.end, d = to - edge
         if ripples, atStart {
             scene.held = waiting
