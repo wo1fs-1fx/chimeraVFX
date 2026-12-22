@@ -101,7 +101,7 @@ public final class RenderEngine: @unchecked Sendable {
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
-            if wait, let e = ctx.error { throw LostFrame.reason(e) }
+            if wait, let e = ctx.error { throw LostFrame(e) }
             return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
         } }
     }
@@ -111,7 +111,7 @@ public final class RenderEngine: @unchecked Sendable {
         try LostFrame.again { try frame(project, scale, draft) { ctx in
             let r = try work(ctx)
             ctx.flush(wait: true)
-            if let e = ctx.error { throw LostFrame.reason(e) }
+            if let e = ctx.error { throw LostFrame(e) }
             return r
         } }
     }

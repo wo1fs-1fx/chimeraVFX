@@ -11,7 +11,7 @@ extension AppModel {
     func place(media ids: [ID], _ how: Timeline.Placement) {
         let list = ids.compactMap { project?.item($0) }.map { clip(for: $0) }
         guard !list.isEmpty else { return }
-        let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(player.time), before = revision
+        let name = list.count == 1 ? "Add \(list[0].name)" : "Add \(list.count) Clips", now = comp.snapToFrame(now), before = revision
         // On to the end of what was put in, so that the next one goes after it. (Music under it all says nothing about where one goes on.)
         defer { if clips.contains(where: { $0.kind != .audio }), revision != before, let end = clips.map(\.end).max() { player.seek(end); timeline.reveal(end) } }
         if how == .free { insert(list, at: .playhead, name: name); return }

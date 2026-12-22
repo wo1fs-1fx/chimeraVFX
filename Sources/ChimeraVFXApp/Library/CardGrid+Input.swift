@@ -86,18 +86,20 @@ extension CardSheet {
     }
 
     /// Keys for the file people look at, wherever the focus is and without a click: the viewer shows it large. And the four ways to put the
-    /// chosen files on the timeline: the strip below the cards names their keys, so they do that also after a click into the timeline.
+    /// chosen files on the timeline: they do that also after a click into the timeline. Over the picture Q and W are its tools.
     func look(_ e: NSEvent) -> Bool {
         let m = state.model, key = e.charactersIgnoringModifiers?.lowercased()
         guard e.modifierFlags.isDisjoint(with: [.shift, .option, .command, .control]) else { return false }
-        guard !m.player.playing, let now = files.now, let c = slots.first(where: { $0.card.item == .media(now.id) })?.card else { return m.panels.showLibrary && key != "r" && put(key) }
+        guard !m.player.playing, let now = files.now, let c = slots.first(where: { $0.card.item == .media(now.id) })?.card else {
+            return m.panels.showLibrary && key != "r" && !(m.viewer.isPointedAt && ["q", "w"].contains(key)) && put(key)
+        }
         switch key {
         case " ": files.toggle(now.id, face(c.id))
-        case "i", "o": m.mark(now.id, start: key == "i", at: now.time)
         case "x": if m.parts[now.id] == nil { return false }; m.parts[now.id] = nil
-        case "e", "q", "w", "d", "r":
+        case "i", "o", "e", "q", "w", "d", "r":
+            // A part that is marked waits: the pointer goes to its place on the timeline first, and then the key is pressed.
             if !state.picked.contains(c.id) { state.pick([c.id], passing: true) }
-            return put(key)
+            if key == "i" || key == "o" { m.mark(now.id, start: key == "i", at: now.time) } else { return put(key) }
         default: return false
         }
         return true

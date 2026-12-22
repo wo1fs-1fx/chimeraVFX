@@ -357,6 +357,25 @@ final class MaskHandles: StageHandles {
         }, cursor: StageCursor.pen(.bend))
     }
 
+    /// A frame drawn around points selects them. (The clip would move by accident here.)
+    func marquee(_ q: StagePress, _ s: StageScene) -> StageDrag? {
+        guard let t = target(s), t.form == nil, !BoxHandles.inside(q.point, t.line.compactMap { t.rig.picture.seen($0).map(s.map.view) }) else { return nil }
+        let was = picked, before = q.flags.contains(.shift) ? was : [], places = t.outline.points.map { t.rig.picture.seen(t.rig.point(percent: $0.p)) }
+        return StageDrag(move: { [weak self] to, _ in
+            guard let self, let b = StageBox([q.at, to]) else { return }
+            self.view.band = (b.low, b.high)
+            self.picked = before.union(places.indices.filter { i in places[i].map { $0.x >= b.low.x && $0.x <= b.high.x && $0.y >= b.low.y && $0.y <= b.high.y } ?? false })
+        }, end: { [weak self] in self?.view.band = nil }, cancel: { [weak self] in self?.view.band = nil; self?.picked = was })
+    }
+
+    /// Selects all points of the outline. False when none is being edited.
+    func pickAll() -> Bool {
+        guard let t = target(view.freshScene), t.form == nil else { return false }
+        picked = Set(t.outline.points.indices)
+        view.changed()
+        return true
+    }
+
     private func convert(_ t: Target, _ list: [Int], smooth: Bool? = nil) {
         let make = smooth ?? list.allSatisfy { t.outline.points[$0].isCorner }
         var n = t.outline
