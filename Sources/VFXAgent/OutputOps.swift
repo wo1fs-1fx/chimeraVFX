@@ -72,15 +72,16 @@ enum Output {
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
             guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.what), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
-            // Audio bars or snow are as large as the frame and hide nothing.
-            let through = covers && k.kind == .solid && k.prop("color").value.color.a <= 0.01 && !k.effects.contains { Adding.filling.contains($0.type) }
-            let place = through ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
+            let place = covers && isClear(k) ? "all over the frame, and what is behind it shows through" : covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
             return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
         }
         let sounds = on.filter { k in !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
         let list = pictures.isEmpty ? "nothing is on screen" : pictures.joined(separator: "; ")
         return "From front to back: \(list).\(sounds.isEmpty ? "" : " Sound: \(sounds.map(\.label).joined(separator: ", ")).")"
     }
+
+    /// Audio bars or snow are as large as the frame and hide nothing.
+    static func isClear(_ k: Clip) -> Bool { k.kind == .solid && k.prop("color").value.color.a <= 0.01 && !k.effects.contains { Adding.filling.contains($0.type) } }
 
     /// "in the lower left"
     private static func spot(_ q: Vec2, _ size: Vec2) -> String {

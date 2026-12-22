@@ -95,6 +95,15 @@ import VFXCore
             #expect(try b.clip(song).prop("fadeOut").value.number == 1 && r.warnings.contains { $0.contains("fades out with it") }, "\(r.all)")
             #expect(try ends() == ["c5", title].sorted(), "\(call) \(r.all)")
         }
+        // Only the picture dips to black. Words would turn black by themselves before it, so they dissolve, and so does the look when all is dark.
+        b.ok(["op": "add_adjustment", "look": "Teal Punch"])
+        let look = try #require(try b.comp.clips.first { $0.kind == .adjustment }?.id), r = b.ok(["op": "add_transition", "transition": "fade to black", "at": "end", "duration": 1.5])
+        #expect(try b.clip("c5").transitionOut?.type == "dipToColor" && b.clip(title).transitionOut?.type == "crossfade" && b.clip(title).transitionOut?.duration == 1.5 && b.clip(look).transitionOut?.type == "crossfade" && b.clip(look).transitionOut?.ease == "rush", "\(r.all)")
+        #expect(r.message.contains("“The End” and \(look) “Teal Punch” dissolve with it.") && !r.message.contains("every"), "\(r.message)")
+        b.ok(["op": "add_transition", "at": "end"])
+        #expect(try b.clip("c5").transitionOut?.type == "crossfade" && b.clip(look).transitionOut?.ease == "rush")
+        b.ok(["op": "add_transition", "transition": "fade from black", "at": 0])
+        #expect(try b.clip("c1").transitionIn?.type == "dipToColor" && b.clip("c6").transitionIn?.type == "crossfade")
         // Nothing to join: the way to a fade is told, and works.
         let c = try Bench.trip()
         c.ok(["op": "add_solid", "color": "teal", "duration": 4])
