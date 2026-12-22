@@ -41,9 +41,10 @@ extension ViewerView {
         func bar(_ name: String, _ title: String? = nil) -> NSMenuItem { MainMenu.item("Clip/Transform/\(name)", title) }
         for i in [bar("Fit to Frame"), bar("Fill Frame"), bar("Picture in Picture"), bar("Split Screen"),
                   sub("Center", [bar("Center in Frame", "Both Ways"), bar("Center Horizontally", "Horizontally"), bar("Center Vertically", "Vertically"), .separator(), bar("Center Anchor", "Anchor in the Picture")]),
+                  s.movable.count > 1 ? bar("Line Up") : nil,
                   sub("Flip", [bar("Flip Horizontally", "Horizontally"), bar("Flip Vertically", "Vertically")]),
                   sub("Rotate", [bar("Rotate 90° Right", "90° Right"), bar("Rotate 90° Left", "90° Left"), bar("Rotate 180°", "180°")]),
-                  bar("Reset Transform"), .separator(), bar("Bring Forward"), bar("Send Backward"), .separator()] { menu.addItem(i) }
+                  bar("Reset Transform"), .separator(), bar("Bring Forward"), bar("Send Backward"), .separator()].compactMap({ $0 }) { menu.addItem(i) }
         if let k = lead, s.rigs.count == 1, k.kind != .null {
             menu.addItem(sub("Add Mask", [
                 ActionItem("Rectangle", if: can) { m.addMask(.rectangle, on: k.id) },
@@ -86,13 +87,13 @@ extension ViewerView {
 // MARK: Arranging
 
 extension AppModel {
-    /// Whether something selected lies on the picture now and can be moved there.
-    var canArrange: Bool {
-        let t = StageScene.shown(self)
-        return clips.contains { $0.kind != .audio && $0.kind != .adjustment && $0.contains(t) && !isLocked($0) }
+    /// The selected clips that lie on the picture now and can be moved there by themselves.
+    var arrangeable: [Clip] {
+        let t = StageScene.shown(self), c = comp, chosen = selection
+        return clips.filter { $0.kind != .audio && $0.kind != .adjustment && $0.contains(t) && !isLocked($0) && !c.follows($0, chosen) }
     }
     /// (Where it lies in the view doesn't matter here.)
-    private var stage: StageScene { StageScene(self, StageMap()) }
+    var stage: StageScene { StageScene(self, StageMap()) }
 
     /// Brings each selected clip into another state, all in one step. The closure also gets the frame's size.
     func arrange(_ name: String, _ change: (Rig, Vec2) -> Rig?) {

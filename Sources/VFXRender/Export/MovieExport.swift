@@ -25,7 +25,7 @@ class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done(o.error ?? $0.error) }
+            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame.reason($0, "frame \(n + 1)") }) }
             c.commit()
         }
     }
@@ -49,7 +49,7 @@ enum MovieExport {
                     // the frame that was lost.
                     if let l = try writer.lost(n == plan.frames, { try tick(far) }) {
                         lost = (l.n, l.n == lost.n ? lost.times + 1 : 1)
-                        guard lost.times < 3 else { throw CommandError("The graphics processor gave up on frame \(l.n + 1): \(l.why.localizedDescription)") }
+                        guard lost.times < 3 else { throw l.why }
                         frames.engine.forget()
                         n = l.n
                     }
@@ -93,8 +93,9 @@ enum MovieExport {
             var c: [String: Any] = [
                 AVVideoAverageBitRateKey: p.bitRate,
                 // Only a hint. With a quarter of the real rate the encoder spends more on the first frame, which it otherwise makes
-                // worse than the rest (41 dB instead of 61, plain colors off by 3). The file gets no larger.
-                AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / 4).rounded()),
+                // worse than the rest (41 dB instead of 61, plain colors off by 3). The file gets no larger, or hardly: where each
+                // byte counts it is told the truth.
+                AVVideoExpectedSourceFrameRateKey: max(1, (p.rate.value / (p.room == nil ? 4 : 1)).rounded()),
                 AVVideoMaxKeyFrameIntervalKey: max(1, Int((2 * p.rate.value).rounded())),
                 AVVideoMaxKeyFrameIntervalDurationKey: 2,
                 // The best picture for the size, however long it takes. (See `expectsMediaDataInRealTime`.)

@@ -122,6 +122,16 @@ struct ClipEditTests {
         #expect(abs(m.comp.clip("b")!.duration - 4 - f) < 1e-6 && abs(m.comp.clip("c")!.start - 8 - f) < 1e-6)
         m.select("a")
         #expect(m.edge == nil)
+        // What is locked doesn't give way, and that is said.
+        m.undo()
+        m.editClip("c", "Lock") { $0.locked = true }
+        let was = m.comp
+        m.select("b")
+        m.nudge(3)
+        #expect(m.comp == was && m.toast?.text.contains("is locked") ?? false)
+        m.edge = ClipEdge("b", atStart: false, rolls: true)
+        m.nudge(1)
+        #expect(m.comp == was && m.done.last?.name == "Lock")
     }
 
     @Test func gapsAndRanges() throws {
