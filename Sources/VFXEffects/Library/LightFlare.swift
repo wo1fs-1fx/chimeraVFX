@@ -4,7 +4,7 @@ enum LightFlare {
     static let lensFlare = EffectDef(
         "lensFlare", "Lens Flare", .light,
         about: "A bright light shining into the lens: glow, rays, a rainbow ring, a streak and ghosts that wander through the picture opposite to the light.",
-        tags: ["sun", "anamorphic", "ghosts", "starburst", "halo", "sci-fi", "headlight", "optical"],
+        tags: ["sun", "anamorphic", "ghosts", "starburst", "halo", "sci-fi", "headlight", "optical", "flares", "sunlight", "rays"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the flare is"),
             .spot("position", "Position", 31, 45, "Where the light is; keyframe it to follow the sun or a lamp"),
