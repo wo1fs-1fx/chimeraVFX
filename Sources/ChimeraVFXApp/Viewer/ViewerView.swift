@@ -12,7 +12,7 @@ final class ViewerView: NSView, KeyTaker {
 
     /// Where the frame lies in this view.
     private(set) var map = StageMap()
-    /// How large that is, for the bars around the picture.
+    /// What the bars around the picture have to know.
     let look = StageLook()
     /// The pointer, while it is over the view, and the keys that were held when it was last looked at.
     private(set) var pointer: ViewPoint?
@@ -83,6 +83,7 @@ final class ViewerView: NSView, KeyTaker {
                 let on = m.viewer.checker
                 if m.player.screen.checker != on { m.player.screen.checker = on; m.player.refresh() }
             },
+            Watcher { [weak self] in self?.tell() },
             // Others ask for typing and cropping too: the inspector, the menus.
             Watcher { [weak self] in
                 guard let self else { return }
@@ -96,6 +97,16 @@ final class ViewerView: NSView, KeyTaker {
     override var isFlipped: Bool { true }
     /// (While something is typed, clicks leave the focus with the text.)
     override var acceptsFirstResponder: Bool { typing.clip == nil }
+
+    /// Tells the bars what is different for them.
+    private func tell() {
+        let m = model, c = m.comp, open = m.project != nil, length = StageClock.show(c.duration, m.viewer.clock, c.rate), hint = hint
+        let affected = c.clip(m.lead).flatMap { $0.effects.contains(where: \.enabled) ? $0.id : nil }
+        if look.isOpen != open { look.isOpen = open }
+        if look.length != length { look.length = length }
+        if look.hint != hint { look.hint = hint }
+        if look.affected != affected { look.affected = affected }
+    }
 
     /// Brings the tools in line with what the rest of the app says.
     private func follow() {

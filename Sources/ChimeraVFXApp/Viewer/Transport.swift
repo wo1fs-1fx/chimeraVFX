@@ -17,7 +17,7 @@ struct TransportBar: View {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     ClockField(model: model)
-                    if r.total { TotalTime(model: model) }
+                    if r.total { TotalTime(look: view.look) }
                 }
                 .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
                 buttons(r)
@@ -36,7 +36,7 @@ struct TransportBar: View {
             .padding(.horizontal, 10).frame(width: g.size.width, height: g.size.height)
         }
         .background(Theme.panel.ui)
-        .disabled(model.project == nil)
+        .disabled(!view.look.isOpen)
     }
 
     private func buttons(_ r: Room) -> some View {
@@ -230,10 +230,9 @@ private struct ClockText: NSViewRepresentable {
 }
 
 private struct TotalTime: View {
-    let model: AppModel
+    let look: StageLook
     var body: some View {
-        let t = StageClock.show(model.player.duration, model.viewer.clock, model.comp.rate)
-        Text(t).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().help("How long the composition is").accessibilityLabel("Length").accessibilityValue(t)
+        Text(look.length).font(Theme.digits(11.5).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).fixedSize().help("How long the composition is").accessibilityLabel("Length").accessibilityValue(look.length)
     }
 }
 

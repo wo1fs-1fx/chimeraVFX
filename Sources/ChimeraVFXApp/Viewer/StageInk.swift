@@ -116,7 +116,8 @@ struct StageInk {
         /// What a drop will do.
         case action
 
-        var font: NSFont { self == .value ? Theme.digits(11, .medium) : (self == .guide ? Theme.digits(10, .medium) : Theme.font(self == .action ? 11 : 10.5, 600)) }
+        private static let fonts = [Theme.digits(11, .medium), Theme.digits(10, .medium), Theme.font(10.5, 600), Theme.font(11, 600)]
+        var font: NSFont { Style.fonts[rawValue] }
         var ink: NSColor { self == .guide ? Theme.accentBright : (self == .action ? Theme.accentInk : (self == .name ? Theme.warn : Theme.text)) }
         var ground: NSColor { self == .action ? Theme.accent : Theme.void.withAlphaComponent(self == .guide ? 0.78 : 0.86) }
         var pad: CGSize { self == .guide || self == .name ? CGSize(width: 4, height: 2) : CGSize(width: 7, height: 4) }
