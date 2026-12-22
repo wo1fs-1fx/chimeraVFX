@@ -115,8 +115,8 @@ struct ShellTests {
         // What isn't here gets an honest answer, and nothing else does.
         for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }
         for q in ["stabilize", "Stabilise", "video stabilization"] { #expect(CommandWords.missing(q)?.contains("steady") == true, "\(q)") }
-        for (q, says) in ["track motion": "by hand", "roving keyframes": "Auto", "expressions": "⌥-click", "track matte": "Matte", "trim paths": "Trim and Dash", "3D layer": "3D"] { #expect(CommandWords.missing(q)?.contains(says) == true, "\(q)") }
-        for q in ["", "voice", "vinyl record", "shake", "handheld", "improve", "camera", "matte", "tracking", "keyframes"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
+        for (q, says) in ["track motion": "by hand", "frame blending": "60 fps", "Optical Flow": "longer", "pixel motion blur": "Real Motion Blur", "roving keyframes": "Auto", "expressions": "⌥-click", "track matte": "Matte", "trim paths": "Trim and Dash", "3D layer": "3D"] { #expect(CommandWords.missing(q)?.contains(says) == true, "\(q)") }
+        for q in ["", "voice", "vinyl record", "shake", "handheld", "improve", "camera", "matte", "tracking", "keyframes", "motion blur", "blend mode", "frame rate"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
 
         // In the list of other words stand only names that exist.
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }

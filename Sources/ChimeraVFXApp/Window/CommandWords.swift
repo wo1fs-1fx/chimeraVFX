@@ -24,6 +24,10 @@ enum CommandWords {
         if has("motion track", "track motion", "track camera", "camera track", "tracker", "planar track", "point track") {
             return "What moves in a video can’t be followed by itself. Set keyframes for Position by hand: at the start, at the end, and where it strays in between."
         }
+        if has("frame blend", "optical flow", "frame interpol", "interpolate frame", "in between frame") {
+            return "Frames in between can’t be made here: slow motion shows each frame longer. It looks smoother from a video with 60 fps or more."
+        }
+        if has("pixel motion", "force motion blur") { return "The effect Real Motion Blur finds what moves inside a video and blurs it along its way." }
         if has("roving", "rove across") { return "Keyframes can’t rove here. Make the ones in the middle Auto, or delete them: then the movement glides through." }
         if has("expression") { return "⌥-click the diamond of a setting to write its expression, in the inspector or on the timeline." }
         if has("track matte", "alpha matte", "luma matte", "clipping mask") { return "Matte, under Blending in the inspector, shows a clip only inside another one: a video in big letters." }
