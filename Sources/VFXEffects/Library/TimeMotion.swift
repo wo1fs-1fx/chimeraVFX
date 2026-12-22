@@ -68,7 +68,7 @@ extension TimeEffects {
             .number("delay", "Delay", 0.1, 0.02...10, .seconds, "Compares with the picture this long ago: short for quick movements, long for clouds, shadows and plants", slider: 0.03...2),
             .percent("least", "Ignore Small", 6, 0...60, "Hides noise and faint changes", slider: 0...30),
             .toggle("tinted", "One Color", false, "Paints everything that moves in one color"),
-            .color("tint", "Color", "#FF3B1F").when("tinted", "true"),
+            .color("tint", "Color", "#FF3B1F", "The color of what moves").when("tinted", "true"),
         ],
         presets: [
             EffectPreset("Night Sensor", ["look": "black", "strength": 300, "tinted": true, "tint": "#59FF7A"]),
