@@ -124,6 +124,28 @@ struct ClipEditTests {
         #expect(m.edge == nil)
     }
 
+    /// What is locked doesn't give way to a clip beside it that is moved by keys, and says so.
+    @Test func lockedNeighborsStay() throws {
+        let m = try film { p in for i in p.mainComp.clips.indices where ["c", "s"].contains(p.mainComp.clips[i].id) { p.mainComp.clips[i].locked = true } }
+        let was = m.project!
+        func refused() -> Bool { defer { m.endToast() }; return m.project!.same(as: was) && m.done.isEmpty && m.toast?.buttons.first?.title == "Unlock" }
+        m.select("b")
+        m.nudge(3)
+        #expect(refused())
+        m.edge = ClipEdge("b", atStart: false, rolls: true)
+        m.nudge(-1)
+        #expect(refused())
+        // The cut on its other side is free, and in the slip tool the picture goes without its sound.
+        m.edge = ClipEdge("b", atStart: true, rolls: true)
+        m.nudge(-1)
+        #expect(m.done.count == 1 && m.comp.clip("b")!.start < 4 && m.comp.clip("s") == was.mainComp.clip("s"))
+        m.undo()
+        m.edge = nil
+        m.timeline.tool = .slip
+        m.nudge(5)
+        #expect(m.comp.clip("b")!.sourceIn != 20 && m.comp.clip("s") == was.mainComp.clip("s"))
+    }
+
     @Test func gapsAndRanges() throws {
         let m = try film(), whole = m.comp.duration
         m.player.seek(5)

@@ -354,6 +354,14 @@ import Testing
         #expect(Timeline.slide(["c3"], by: 20, comp: "main", in: &p) == 11 && Timeline.slide(["c1"], by: 1, comp: "main", in: &p) == 0)
         p = was
         #expect(Timeline.slide(["c2", "c3"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("c3")!.start == 9 && p.comps[0].clip("c3")!.duration == 4)
+        // A locked one doesn't give way. A locked sound of one that does stays as it is.
+        p = was
+        p.comps[0].clips[p.comps[0].index("c3")!].locked = true
+        let shut = p
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 0 && p.same(as: shut))
+        p = was
+        p.comps[0].clips[p.comps[0].index("sc1")!].locked = true
+        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("c1")!.duration == 5 && p.comps[0].clip("sc1")!.duration == 4)
     }
 
     @Test func liftLeavesAGap() {

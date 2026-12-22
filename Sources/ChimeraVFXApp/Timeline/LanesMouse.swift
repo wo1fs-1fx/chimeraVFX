@@ -38,9 +38,12 @@ extension LanesView {
         case .zoom: pane.start(ZoomHold(pane, p), e)
         case .blade: pane.start(nil, e); cut(p)
         case .slip:
-            guard let id = spot(at: p.p, [.option]).clip, let b = scene.blocks[id], !isLocked(b.clip) else { pane.start(MarqueeHold(pane, p, inRows: false), e); break }
+            guard let id = spot(at: p.p, [.option]).clip, let k = scene.blocks[id]?.clip else { pane.start(MarqueeHold(pane, p, inRows: false), e); break }
             if !model.selection.contains(id) { pick(id, p.flags.subtracting(.option)) }
-            if p.option { pane.start(SlideHold(pane, p, id, Set(model.clips.filter { $0.lane == b.clip.lane }.map(\.id))), e) } else { pane.start(SlipHold(pane, p, id), e) }
+            let ids = Set(model.clips.filter { $0.lane == k.lane && !isLocked($0) }.map(\.id))
+            // What is locked says so: the clip itself, or one beside it that would have to give way.
+            if let shut = isLocked(k) ? k : (p.option ? model.lockedBeside(ids) : nil) { pane.start(LockedHold(pane, p, shut), e) }
+            else if p.option { pane.start(SlideHold(pane, p, id, ids), e) } else { pane.start(SlipHold(pane, p, id), e) }
         case .select:
             let s = spot(at: p.p, p.flags)
             if e.clickCount == 2, open(s) { pane.start(nil, e); return }
@@ -68,7 +71,7 @@ extension LanesView {
             guard let k = scene.blocks[id]?.clip else { return nil }
             if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift, .command])) }
             if p.option, p.shift { return StretchHold(pane, p, id, atStart: start) }
-            if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp), !isLocked(n) { return RollHold(pane, p, start ? n : k, start ? k : n) }
+            if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp) { return isLocked(n) ? LockedHold(pane, p, n) : RollHold(pane, p, start ? n : k, start ? k : n) }
             return TrimHold(pane, p, id, atStart: start)
         case .transition(let t), .transitionEnd(let t, _):
             model.select(transition: t)
