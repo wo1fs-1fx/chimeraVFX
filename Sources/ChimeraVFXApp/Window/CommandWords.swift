@@ -59,6 +59,8 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
+        Move Start to Playhead: layer begin here shift slide
+        Move End to Playhead: layer finish here shift slide
         Speed: slow motion fast up down slower faster retime timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas

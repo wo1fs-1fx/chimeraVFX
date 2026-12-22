@@ -242,6 +242,17 @@ struct LibraryPanelTests {
         m.undo()
         put(.overwrite, ["m2"], at: 1)
         #expect(main().prefix(2) == ["m1", "m2"] && abs(m.comp.duration - long * 2) < 1e-6)
+        m.undo()
+        // While the pointer looks through the clips, they go where it is; the next one goes behind the first.
+        m.player.seek(0)
+        m.timeline.skim = 1
+        m.place(media: ["m2"], .insert)
+        m.place(media: ["m1"], .insert)
+        #expect(main() == ["m1", "m2", "m1", "m1", "m2"] && m.clip?.start == 1 + long)
+        m.undo(); m.undo()
+        m.timeline.skim = 2
+        m.use(.element("solid"))
+        #expect(m.clip?.start == 2 && m.clip?.lane == 1)
         m.undo(); m.undo()
         #expect(m.comp.clips.isEmpty)
     }
@@ -264,6 +275,17 @@ struct LibraryPanelTests {
         for k in ["e", "q", "w", "d"] { #expect(try press(k), "\(k)") }
         #expect(m.done.count == n + 4 && m.comp.clips.contains { $0.lane > 0 })
         #expect(try !press("r") && m.done.count == n + 4)
+        // With the pointer over the picture Q and W are its tools.
+        m.viewer.isPointedAt = true
+        #expect(try !press("q") && !press("w") && m.done.count == n + 4)
+        #expect(try press("e") && m.done.count == n + 5)
+        m.viewer.isPointedAt = false
+        // Marking a part chooses its file: the pointer can go to the timeline before the key is pressed that puts it there.
+        s.look("m2", 0)
+        #expect(try press("i"))
+        s.look("m2", nil)
+        m.player.seek(1)
+        #expect(try press("q") && m.clip?.media == "m2" && m.clip?.start == 1)
     }
 
     /// Keys over a card that is only pointed at don't open the strip below, which would push the cards away from under the pointer. A click does.

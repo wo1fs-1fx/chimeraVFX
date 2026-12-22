@@ -165,7 +165,7 @@ extension AppModel {
     }
 
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
-        var start = comp.snapToFrame(player.time), lane = 1
+        var start = comp.snapToFrame(now), lane = 1
         if case .lane(let l, let at, _) = place { start = at; lane = max(1, l) }
         var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
@@ -226,10 +226,10 @@ extension AppModel {
         return (p.edit(compID) { lineUp(new, at: place, in: &$0) } ?? []).map(\.id)
     }
 
-    /// Puts clips one after another where a drop says, or at the playhead, and gives them back as they lie then. The timeline does the
+    /// Puts clips one after another where a drop says, or where commands act, and gives them back as they lie then. The timeline does the
     /// same on a copy, to show where they will be.
     func lineUp(_ list: [Clip], at place: Place, in c: inout Comp) -> [Clip] {
-        var t = c.snapToFrame(player.time), lane: Int?, how = Timeline.Placement.free
+        var t = c.snapToFrame(now), lane: Int?, how = Timeline.Placement.free
         // The first picture of a project starts the main lane; later ones lie over it at the playhead.
         let empty = !c.clips.contains { $0.lane == 0 }
         if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }

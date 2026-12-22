@@ -189,7 +189,7 @@ import VFXRender
         b.ok(["op": "add_markers", "at": 3.5, "name": "Chorus"])
         b.ok(["op": "add_markers", "at": [1, 2], "kind": "beat"])
         let p = try b.project, call = try Call(try #require(Op.find("get_clip")), ["project": "trip", "clip": "c1"], engine: b.engine, who: "x"), f = Finder(project: p, comp: p.mainComp, open: nil, call: call)
-        for (s, t) in ["3.5": 3.5, "0:03.5": 3.5, "15f": 0.5, "50%": 5, "end": 10, "end-1": 9, "start": 0, "Chorus": 3.5, "Chorus+0.5": 4, "beat 2": 2, "end of c2": 4, "c3": 4, "c3.end": 6, "middle of c1": 1, "2s": 2] {
+        for (s, t) in ["3.5": 3.5, "0:03.5": 3.5, "15f": 0.5, "50%": 5, "end": 10, "end-1": 9, "start": 0, "Chorus": 3.5, "Chorus+0.5": 4, "beat 2": 2, "bar 1": 1, "end of c2": 4, "c3": 4, "c3.end": 6, "middle of c1": 1, "2s": 2] {
             let got = try f.time(.string(s))
             #expect(abs(got - t) < 1e-6, "\(s) → \(got)")
         }
