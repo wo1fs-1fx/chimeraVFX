@@ -49,6 +49,8 @@ final class DriverApplication: NSApplication {
 ///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
 ///   {"front": true}                            as if the person came back from another program
 ///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
+///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
+///                                              can be done with it, and where it is. What has no name shows as "?"
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -236,6 +238,7 @@ enum Driver {
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
         // Writing it takes a while with a large project: that isn't the interface's fault.
+        if let p = s["spoken"]?.text { spoken(p) }
         if let p = s["state"]?.text { state(p); await pause(0.05); _ = pulse.take() }
     }
 
@@ -445,6 +448,40 @@ enum Driver {
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
+    }
+
+    /// Asked for the way VoiceOver does it: SwiftUI answers nobody else.
+    private static func spoken(_ path: String) {
+        func get(_ e: AXUIElement, _ a: String) -> Any? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil }
+        func words(_ e: AXUIElement, _ a: String) -> String? { get(e, a).flatMap { ($0 as? String) ?? ($0 as? NSNumber)?.stringValue }.flatMap { $0.isEmpty ? nil : $0 } }
+        func frame(_ e: AXUIElement) -> CGRect {
+            var r = CGRect.zero, v: CFTypeRef?
+            if AXUIElementCopyAttributeValue(e, "AXFrame" as CFString, &v) == .success, let v, CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(unsafeBitCast(v, to: AXValue.self), .cgRect, &r) }
+            return r
+        }
+        let high = NSScreen.screens.first?.frame.height ?? 0, home = CGRect(x: front.frame.minX, y: high - front.frame.maxY, width: front.frame.width, height: front.frame.height)
+        var out: [String] = []
+        func walk(_ e: AXUIElement, _ deep: Int) {
+            guard deep < 80, out.count < 4000 else { return }
+            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            // The system's own parts know what they are; groups only matter when they have a name.
+            if role == "AXScrollBar" || role == "AXSplitter" { return }
+            if name != nil || value != nil || !["AXGroup", "AXWindow", "AXSheet", "AXScrollArea", "AXToolbar", "AXSplitGroup"].contains(role), words(e, "AXSubrole")?.hasSuffix("Button") != true {
+                var l = String(repeating: "  ", count: min(deep, 20)) + role.dropFirst(2) + " " + (name ?? (value == nil ? "?" : ""))
+                if let value { l += " = \(value)" }
+                if get(e, "AXSelected") as? Bool == true { l += " (selected)" }
+                if get(e, "AXEnabled") as? Bool == false { l += " (off)" }
+                var a: CFArray?
+                if AXUIElementCopyActionNames(e, &a) == .success, let a = a as? [String] { l += a.filter { $0.hasPrefix("AX") && $0 != "AXPress" && $0 != "AXShowMenu" && $0 != "AXScrollToVisible" }.map { " +" + $0.dropFirst(2) }.joined() }
+                out.append("\(l)  [\(Int(f.minX - home.minX)), \(Int(f.minY - home.minY)), \(Int(f.width)) × \(Int(f.height))]")
+            }
+            for c in get(e, "AXChildren") as? [AXUIElement] ?? [] { walk(c, deep + 1) }
+        }
+        let windows = get(AXUIElementCreateApplication(getpid()), "AXWindows") as? [AXUIElement] ?? []
+        let all = windows + windows.flatMap { (get($0, "AXChildren") as? [AXUIElement] ?? []).filter { words($0, "AXRole") == "AXSheet" } }
+        guard let w = all.last(where: { let f = frame($0); return abs(f.minX - home.minX) < 2 && abs(f.width - home.width) < 2 && abs(f.height - home.height) < 2 }) else { print("driver: VoiceOver doesn't find the window"); return }
+        walk(w, 0)
+        do { try out.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8); print("driver: \(path) \(out.count) things") } catch { print("driver: \(error)") }
     }
 
     private static func state(_ path: String) {
