@@ -95,7 +95,7 @@ public enum ShapeDrawing {
         let masks = try painter.masks(w + 2 * margin, h + 2 * margin, [
             !look.filled ? nil : { g in
                 place(g)
-                if let p = look.body { g.addPath(p); g.fillPath() }
+                if let p = look.body { g.fillExactly(p) }
             },
             look.lines.isEmpty && look.head == nil ? nil : { g in
                 place(g)
@@ -104,11 +104,10 @@ public enum ShapeDrawing {
                 g.setMiterLimit(PathMeter.Stroke.limit)
                 for l in look.lines {
                     g.setLineWidth(l.width)
-                    g.addPath(l.path)
-                    g.strokePath()
-                    if let p = l.needles { g.addPath(p); g.fillPath() }
+                    g.strokeExactly(l.path)
+                    if let p = l.needles { g.fillExactly(p) }
                 }
-                if let p = look.head { g.addPath(p); g.fillPath() }
+                if let p = look.head { g.fillExactly(p) }
             },
         ])
         painter.paint(fill: masks[0], line: masks[1], look.colors, into: picture, ctx)

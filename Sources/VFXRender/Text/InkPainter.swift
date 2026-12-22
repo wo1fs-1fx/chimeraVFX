@@ -14,6 +14,31 @@ extension ParamValues {
     }
 }
 
+extension CGContext {
+    /// Fills a path with exact edges. Core Graphics rounds an edge up to a whole pixel when it is a hair over one and all there is to see
+    /// is a rectangle, as in a tile that holds only one side of a box. A speck, far too small to show, keeps it from doing so.
+    func fillExactly(_ p: CGPath) {
+        addPath(p)
+        fillExactly()
+    }
+
+    /// The line along a path, without the faint seams that Core Graphics leaves in long ones when it draws them itself.
+    func strokeExactly(_ p: CGPath) {
+        addPath(p)
+        replacePathWithStrokedPath()
+        fillExactly()
+    }
+
+    private func fillExactly() {
+        let all = boundingBoxOfClipPath, speck = convertToUserSpace(CGSize(width: 0.01, height: 0.01))
+        move(to: CGPoint(x: all.midX, y: all.midY))
+        addLine(to: CGPoint(x: all.midX + speck.width, y: all.midY))
+        addLine(to: CGPoint(x: all.midX, y: all.midY + speck.height))
+        closePath()
+        fillPath()
+    }
+}
+
 /// Something that moves on its own: a letter, a word, a whole title, a box. Coordinates are composition pixels, y down.
 struct InkSprite {
     struct Sign { let font: CTFont; let glyph: CGGlyph; let at: CGPoint }
@@ -232,14 +257,13 @@ final class InkSheet: @unchecked Sendable {
             return
         }
         g.setFillColor(gray: 1, alpha: 1)
-        g.setStrokeColor(gray: 1, alpha: 1)
         g.setLineWidth(outline * 2)
         g.setLineJoin(.round)
         g.setLineCap(.round)
         let here = g.boundingBoxOfClipPath
         for p in s.parts where p.box.insetBy(dx: -outline, dy: -outline).intersects(here) {
-            g.addPath(p.path)
-            if j.plane == .line { g.drawPath(using: .fillStroke) } else { g.fillPath() }
+            g.fillExactly(p.path)
+            if j.plane == .line { g.strokeExactly(p.path) }
         }
     }
 
@@ -322,7 +346,7 @@ final class InkPainter: @unchecked Sendable {
     }
 
     /// Coverage over a whole picture, one texture for each of these; nil where there is nothing to draw. Contexts have
-    /// (0, 0) at the top left, y down, and draw white. Every one of them is one strip of the picture, and strips are drawn at the same time.
+    /// (0, 0) at the top left, y down, and fill with white. Every one of them is one strip of the picture, and strips are drawn at the same time.
     func masks(_ w: Int, _ h: Int, _ draw: [((CGContext) -> Void)?]) throws -> [MTLTexture?] {
         let step = device.minimumLinearTextureAlignment(for: .r8Unorm), row = (w + step - 1) / step * step
         let memory = try draw.map { d -> InkSheet.Memory? in
@@ -338,7 +362,6 @@ final class InkPainter: @unchecked Sendable {
             g.translateBy(x: 0, y: CGFloat(bottom))
             g.scaleBy(x: 1, y: -1)
             g.setFillColor(gray: 1, alpha: 1)
-            g.setStrokeColor(gray: 1, alpha: 1)
             d(g)
         }
         let jobs = strips * draw.count
