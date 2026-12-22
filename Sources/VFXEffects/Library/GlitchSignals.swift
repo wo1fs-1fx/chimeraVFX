@@ -197,12 +197,14 @@ extension GlitchEffects {
         float4 mono(FX fx, P p) { return float4(float3(lightOf(fx, p, fx.uv) + fx.aux(0, fx.uv).a * 0.9), 1.0); }
         float4 screen(FX fx, P p) {
           float t = fx.time, k = floor(t * 24.0), jitter = (hash12(float2(floor(fx.pos.y / max(p.line, 1.0)), k)) - 0.5) * 1.6 * fx.px + 26.0 * fx.px * step(0.985, hash11(floor(t * 9.0))) * (vnoise(float2(fx.uv.y * 14.0, k)) - 0.5);
-          float2 uv = fx.uv + float2(jitter / fx.size.x, 0.0); float words = fx.aux(0, uv).a, l = lightOf(fx, p, uv) * (1.0 - 0.75 * fx.aux(0, uv + float2(0.0, 1.0) * fx.unit()).a);
+          float2 uv = fx.uv + float2(jitter / fx.size.x, 0.0); float words = fx.aux(0, uv).a, dark = 0.0;
+          if (p.code) for (int i = 0; i < 8; i++) dark += fx.aux(0, uv + turn(float2(4.0, 0.0), float(i) * PI / 4.0) * fx.unit()).a; // the picture steps back behind the letters
+          float l = lightOf(fx, p, uv) * (1.0 - 0.8 * min(max(words, dark * 0.45), 1.0));
           l += fx.pass(1, uv).r * 0.25 * p.glow + fx.pass(2, uv).r * 0.55 * p.glow;
           // Behind the beam the screen is freshly lit and fades.
           float behind = fract(t * p.sweep - fx.uv.y); l *= p.sweep > 0.0 ? 0.80 + 0.55 * exp(-7.0 * behind) : 1.0; l += p.sweep > 0.0 ? 0.10 * exp(-90.0 * behind) : 0.0;
           float rows = mix(0.72, 0.34 + 0.66 * pow(0.5 + 0.5 * cos(TAU * fx.pos.y / max(p.line, 2.0)), 0.7), smoothstep(1.4, 2.6, p.line));
-          l = (l + 0.035 * (hash13(float3(floor(fx.pos / max(1.0, 2.0 * fx.px)), k)) - 0.3)) * rows * 1.35 + words * 0.95;
+          l = (l + 0.035 * (hash13(float3(floor(fx.pos / max(1.0, 2.0 * fx.px)), k)) - 0.3)) * rows * 1.35 + words * 1.25;
           float2 q = fx.uv - 0.5; l *= p.amount * (1.0 - 0.55 * smoothstep(0.25, 0.75, length(q * float2(1.0, 0.95)))) * (0.97 + 0.03 * hash11(k));
           // Weak light has the pure color, strong light burns out to white.
           float3 c = p.color.rgb * l + (1.0 - p.color.rgb) * smoothstep(0.75, 1.7, l) * 0.75;
