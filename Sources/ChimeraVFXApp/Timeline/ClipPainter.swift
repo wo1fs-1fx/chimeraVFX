@@ -106,13 +106,14 @@ struct ClipPainter {
     static func nameLeft(_ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (r.width > 60 ? 15 : 0) }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
-    /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`.
-    static func badges(_ b: Block, _ r: CGRect, view: CGRect) -> [Sign] {
-        guard !b.badges.isEmpty else { return [] }
+    /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`; `lane` is what the clip lies on.
+    static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> [Sign] {
+        let badges = lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] + b.badges : b.badges
+        guard !badges.isEmpty else { return [] }
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view) + 15
         let name = Ink.line(b.name, nameFont, b.tint.ink).width
         var x = end, out: [Sign] = []
-        for g in b.badges {
+        for g in badges {
             let w: CGFloat
             switch g {
             case .symbol: w = 11
@@ -134,7 +135,7 @@ struct ClipPainter {
             Ink.draw(Ink.symbol(b.symbol, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), in: c)
             x += 15
         }
-        for g in ClipPainter.badges(b, r, view: view) {
+        for g in ClipPainter.badges(b, r, on: scene.comp.lane(b.clip.lane), view: view) {
             switch g.badge {
             case .symbol(let s, _): Ink.draw(Ink.symbol(s, 8, ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: 0.8, in: c)
             case .text(let s, _):
