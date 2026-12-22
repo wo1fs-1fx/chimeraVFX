@@ -106,8 +106,11 @@ public final class Exporter: @unchecked Sendable {
     public static func export(_ project: Project, comp: ID? = nil, to url: URL, _ settings: ExportSettings, media: MediaSource, sound: SoundMixing & SoundSource, subjects: SubjectSource?,
                               progress: (Double) -> Bool = { _ in true }) throws -> Result {
         let plan = try ExportPlan(project, comp: comp, settings), began = Date()
-        // Movies are written twice: once as the pictures come, once with the index moved to the front.
-        let target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes * (plan.format.hasSound && plan.format != .wav ? 2 : 1))
+        let target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
+        if let used = project.media.first(where: { i in Places.file(i, project: project.id).map { target.replaces($0) } ?? false }) {
+            target.discard()
+            throw CommandError("\(target.final.path) is a file this project uses (“\(used.name)”). Exporting there would destroy it: choose another name.")
+        }
         // Keeps the Mac awake and the app at full speed until the file is done.
         let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Exporting “\(project.name)”")
         defer { ProcessInfo.processInfo.endActivity(awake) }
@@ -268,8 +271,9 @@ public struct ExportPlan: Sendable {
     var bytes: Int {
         let pixels = Double(width * height * frames)
         switch format {
-        case .gif: return Int(pixels * quality.pick(0.2, 0.35, 0.55, 0.65))
-        case .png: return Int(pixels * (quality == .best ? 4.5 : 1.7))
+        // Between flat graphics (a fifth of it) and photos in motion (half as much again).
+        case .gif: return Int(pixels * quality.pick(0.25, 0.32, 0.4, 0.4))
+        case .png: return Int(pixels * (quality == .best ? 2.8 : 1.2))
         case .m4a: return Int(seconds * Double(MovieExport.soundRate(quality)) / 8)
         case .wav: return Int(seconds * Mixer.rate) * 6
         default:
