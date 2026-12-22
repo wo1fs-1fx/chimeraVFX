@@ -34,9 +34,12 @@ enum Style {
         }
         /// The second of the clip where it shows well.
         var moment: Double { defs.map(\.poster).max() ?? 1 }
+        /// It is about the screen or the tape the video plays from, so titles belong under it, too.
+        var isScreen: Bool { [.effect, .stack].contains(kind) && defs.contains { [.retro, .glitch].contains($0.category) } }
 
         var json: JSON {
-            ["words": .string(words), "kind": .string(kind.rawValue), "name": .string(name), "ops": .array(ops.map { .object($0) }), "moves": .bool(moves), "moment": .number(moment), "common": .bool(isCommon)]
+            ["words": .string(words), "kind": .string(kind.rawValue), "name": .string(name), "category": .string(kind == .effect ? defs.first?.category.rawValue ?? "" : kind.rawValue),
+             "ops": .array(ops.map { .object($0) }), "moves": .bool(moves), "moment": .number(moment), "screen": .bool(isScreen)]
         }
     }
 
@@ -94,6 +97,7 @@ enum Style {
         effect thermal: predator, heat camera
         effect autoEnhance: enhance, enhanced, better, nicer, improve, improved, professional, clean, crisp, better colors, fix the colors, fix the lighting
         effect cutout: without background, no background, without the background, transparent background, remove the background, remove its background, cut out, background removed
+        effect backgroundBlur: blur the background, blurred background, blurry background, background blur, blur background, out of focus background, portrait mode
         effect bling: sparkly, sparkles, sparkling, glittering
         effect shake: shake, shaking, shaky
         effect sharpen: sharper, crisper, less blurry
