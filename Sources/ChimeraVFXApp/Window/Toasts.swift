@@ -16,6 +16,7 @@ struct ToastView: View {
                     .frame(maxWidth: 640)
                     .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .scale(scale: 0.97).combined(with: .opacity)))
                     .id(t.id)
+                    .onAppear { Aloud.say(t.text.typeset) }
             }
         }
         .padding(.bottom, 22)
@@ -46,6 +47,14 @@ private struct ToastCard: View {
         .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Theme.edgeHover.faded(0.8).ui, lineWidth: 1).allowsHitTesting(false))
         .onHover(perform: held)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Tells people who work with VoiceOver what comes up without the keyboard going there: messages, questions, what the palette found.
+@MainActor enum Aloud {
+    static func say(_ s: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled, let w = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        NSAccessibility.post(element: w, notification: .announcementRequested, userInfo: [.announcement: s, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 }
 

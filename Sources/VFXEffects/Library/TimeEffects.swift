@@ -2,12 +2,12 @@ import VFXCore
 
 /// Effects that look back in time. These two build on their own last picture; TimeEchoes.swift has those that show earlier moments, TimeHolds.swift those that hold and repeat them.
 enum TimeEffects {
-    static let all: [EffectDef] = [trails, echo, longExposure, velocity, slitScan, ghostFrames, motionOnly, stopMotion, stutter, strobeFrames]
+    static let all: [EffectDef] = [trails, echo, longExposure, velocity, slitScan, ghostFrames, motionOnly, stopMotion, stutter, strobeFrames, deflicker]
 
     static let trails = EffectDef(
         "trails", "Trails", .time,
         about: "Moving things pull a fading trail behind them, like comet tails on lights or smoke behind a dancer; the trail can drift away, grow, blur and change color.",
-        tags: ["echo", "ghost", "motion", "afterimage", "light trails", "comet", "smear", "smoke", "persistence"],
+        tags: ["echo", "ghost", "motion", "afterimage", "light trails", "comet", "smear", "smoke", "persistence", "light painting", "lights", "tracers", "long", "dance", "painting"],
         params: [
             .number("length", "Length", 1, 0.05...3, .seconds, "How long the trail takes to fade", slider: 0.1...2),
             .choice("blend", "What Leaves Trails", "normal", [("normal", "Everything"), ("lighten", "Bright Things"), ("darken", "Dark Things")], "Bright Things is for lights at night, Dark Things for someone in front of a bright wall"),
@@ -63,7 +63,7 @@ enum TimeEffects {
     static let longExposure = EffectDef(
         "longExposure", "Long Exposure", .time,
         about: "Like a camera whose shutter stays open for seconds: water turns to silk, crowds melt into haze and lights draw glowing lines, while still things stay sharp.",
-        tags: ["silky water", "light trails", "motion blur", "shutter", "smooth", "waterfall", "traffic", "average", "night"],
+        tags: ["silky water", "light trails", "motion blur", "shutter", "smooth", "waterfall", "traffic", "average", "night", "trails", "lights", "light painting", "star trails", "silky", "blur", "painting"],
         params: [
             .number("time", "Exposure", 1.5, 0.05...4, .seconds, "How long the shutter stays open", slider: 0.1...4),
             .percent("lights", "Light Trails", 55, 0...100, "How strongly bright things burn in; at 0 fast lights almost vanish"),

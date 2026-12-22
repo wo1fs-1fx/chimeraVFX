@@ -26,6 +26,13 @@ enum RetroKit {
     }
     """
 
+    /// Big square dots on a grid that doesn't fit the pixels of this render: each is drawn as far as it covers a pixel. Drawn whole or not at all,
+    /// some would come out wider than others, and a pattern of them would show stripes and checks that aren't there.
+    static let dots = """
+    static float2 covered(float2 at, float2 from, float2 to) { return clamp(min(at + 0.5, to) - max(at - 0.5, from), 0.0, 1.0); }
+
+    """
+
     /// The way through a home video recorder, for effects whose first step picks the picture for every scan line. Goes with `RetroKit.video`.
     static let tape = """
     // Color has a tenth of the detail of the brightness. The recorder smears it to the right, and a comb filter mixes neighboring lines.

@@ -21,7 +21,7 @@ extension ColorEffects {
     static let infrared = EffectDef(
         "infrared", "Infrared", .color,
         about: "Shows the world as infrared film sees it: leaves and grass glow in pink or white, skies go dark and everything looks like a dream.",
-        tags: ["false color", "pink trees", "surreal", "foliage", "dream", "ir"],
+        tags: ["false color", "pink trees", "surreal", "foliage", "dream", "ir", "pink", "aesthetic", "dreamy"],
         params: [
             .percent("strength", "Strength", 100, 0...100, "How completely green parts change"),
             .color("leaves", "Leaves", "#FF5C9E", "What green things turn into"),
@@ -64,7 +64,7 @@ extension ColorEffects {
     static let thermal = EffectDef(
         "thermal", "Heat Camera", .color,
         about: "Looks like a heat camera: cold parts are blue and black, warm ones glow orange to white, with the soft picture of such a sensor.",
-        tags: ["thermal", "heat vision", "temperature", "infrared", "surveillance", "false color"],
+        tags: ["thermal", "heat vision", "temperature", "infrared", "surveillance", "false color", "body heat", "sensor", "hunter"],
         params: [
             .choice("palette", "Colors", "iron", [("iron", "Glowing Iron"), ("rainbow", "Rainbow"), ("ice", "Ice and Fire"), ("white", "White Is Hot"), ("black", "Black Is Hot")], "From cold to hot: the scale the camera shows"),
             .percent("heat", "Heat", 0, -100...100, "Makes everything colder or hotter"),
@@ -104,7 +104,7 @@ extension ColorEffects {
     static let nightVision = EffectDef(
         "nightVision", "Night Vision", .color,
         about: "The green, grainy, glowing picture of a night-vision scope, with sparkling noise and an optional round view.",
-        tags: ["green", "military", "scope", "goggles", "spy", "surveillance", "phosphor"],
+        tags: ["green", "military", "scope", "goggles", "spy", "surveillance", "phosphor", "night", "dark", "soldier", "infrared", "camera"],
         params: [
             .percent("gain", "Gain", 55, 0...100, "How far the dark is lit up; the scope sets the rest itself"),
             .color("color", "Color", "#4DFF6A", "Green for old tubes, pale blue for new ones"),
@@ -166,7 +166,7 @@ extension ColorEffects {
     static let posterize = EffectDef(
         "posterize", "Posterize", .color,
         about: "Reduces the picture to a few flat tones with clean edges, like a screen-printed poster or a vector drawing.",
-        tags: ["poster", "flat", "steps", "banding", "vector", "pop art", "reduce colors"],
+        tags: ["poster", "flat", "steps", "banding", "vector", "pop art", "reduce colors", "comic", "fewer colors"],
         params: [
             .integer("steps", "Steps", 7, 2...24, "How many tones are left", slider: 2...12),
             .choice("by", "Steps Of", "light", [("light", "Light and Hue"), ("channels", "Red, Green, Blue")], "The first stays close to the real colors; the second mixes louder ones"),
@@ -282,7 +282,7 @@ extension ColorEffects {
     static let lut = EffectDef(
         "lut", "LUT", .color,
         about: "Applies a color look from a .cube file, the format looks and camera conversions are shared in; without a file it changes nothing.",
-        tags: ["cube", "lookup table", "look", "grade", "log conversion", "preset file"],
+        tags: ["cube", "lookup table", "look", "grade", "log conversion", "preset file", "luts", "filter", "preset", "color grade", "footage"],
         params: [
             ParamSpec(id: "file", name: "LUT File", kind: .lut, def: .text(""), help: "A .cube file"),
             .percent("strength", "Strength", 100, 0...150, "How much of the look is applied; above 100 exaggerates it"),
