@@ -24,7 +24,9 @@ final class ViewerView: NSView, KeyTaker {
     private var drag: StageDrag?
     var isDragging: Bool { drag != nil }
     /// The last place a click picked a clip: another one there picks the clip below.
-    private var picked: (at: ViewPoint, time: TimeInterval)?
+    private var picked: ViewPoint?
+    /// Going on to the clip below, once it is clear that no double-click was meant.
+    private var below: DispatchWorkItem?
 
     // What a drag has to say. Set by the handles, gone when the button goes up.
     var note: String?
@@ -316,6 +318,7 @@ final class ViewerView: NSView, KeyTaker {
     override func mouseDown(with e: NSEvent) {
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
+        below?.cancel(); below = nil
         known = nil
         look(at: p, e.modifierFlags)
         let w = StagePress(at: map.stage(p), point: p, flags: e.modifierFlags, count: e.clickCount)
@@ -424,12 +427,20 @@ final class ViewerView: NSView, KeyTaker {
         guard q.count == 1 else { return }
         // Beside the mask: the whole clip again, then whatever was clicked.
         if masks.isActive(s) { while masks.leave() {}; if hits.contains(where: { $0 == model.lead }) { return } }
-        if q.flags.contains(.shift) { if let id = hits.first(where: { !model.selection.contains($0) }) ?? hits.first { model.select(id, extending: true) }; return }
-        let again = picked.map { ($0.at - q.point).length < 4 } ?? false
-        picked = (q.point, ProcessInfo.processInfo.systemUptime)
+        if q.flags.contains(.shift) { if let id = hits.first { model.select(id, extending: true) }; return }
+        let again = picked.map { ($0 - q.point).length < 4 } ?? false
+        picked = q.point
         guard !hits.isEmpty else { model.clearSelection(); return }
-        if again, let l = model.lead, let i = hits.firstIndex(of: l), model.selection.count == 1 { model.select(hits[(i + 1) % hits.count]) } else { model.select(hits[0]) }
+        guard again, let l = model.lead, let i = hits.firstIndex(of: l), model.selection.count == 1 else { model.select(hits[0]); return }
+        let next = hits[(i + 1) % hits.count]
+        guard opens(l) else { model.select(next); return }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let m = self?.model, m.selection == [l] { m.select(next) } } }
+        below = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: w)
     }
+
+    /// A double-click on this clip does something.
+    private func opens(_ id: ID) -> Bool { model.comp.clip(id).map { $0.kind == .text || $0.kind == .comp || ($0.kind == .shape && $0.prop("shape").value.text == "path") } ?? false }
 
     /// A double click: text can be typed, a nested composition opens.
     private func open(_ hits: [ID], _ q: StagePress) {
