@@ -1,0 +1,163 @@
+import Foundation
+import Testing
+@testable import VFXCore
+
+@Suite struct TimelineTests {
+    /// Three 4-second clips from a 20-second video on the main lane, and a title over the second one.
+    func project(magnetic: Bool = true) -> Project {
+        var p = Project(id: "p", name: "Test")
+        p.media = [MediaItem(id: "m1", name: "Take", kind: .video, path: "/x.mov", duration: 20, width: 1920, height: 1080, fps: 30, hasAudio: true)]
+        p.comps[0].magnetic = magnetic
+        for i in 0..<3 {
+            var c = Clip(id: "c\(i + 1)", kind: .video, name: "Take \(i + 1)", lane: 0, start: Double(i) * 4, duration: 4)
+            c.media = "m1"
+            c.sourceIn = 5
+            p.comps[0].clips.append(c)
+        }
+        p.comps[0].clips.append(Clip(id: "t1", kind: .text, name: "Title", lane: 1, start: 5, duration: 2))
+        return p
+    }
+
+    func starts(_ p: Project) -> [String: Double] { Dictionary(uniqueKeysWithValues: p.comps[0].clips.map { ($0.id, ($0.start * 1000).rounded() / 1000) }) }
+
+    @Test func bladeKeepsContentAndKeyframes() {
+        var p = project()
+        p.comps[0].clips[0].props["opacity"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(4, 100)])
+        p.comps[0].clips[0].effects = [Effect(id: "e9", type: "blur")]
+        let right = Timeline.blade("c1", at: 1.5, comp: "main", in: &p)!
+        let a = p.comps[0].clip("c1")!, b = p.comps[0].clip(right)!
+        #expect(a.duration == 1.5 && b.start == 1.5 && b.duration == 2.5)
+        #expect(b.sourceIn == 6.5)
+        // The fade carries on through the cut.
+        #expect(abs(b.prop("opacity").keyed(at: 0, path: false).number - 37.5) < 0.01)
+        #expect(b.effects[0].id != "e9")
+        #expect(Timeline.blade("c1", at: 9, comp: "main", in: &p) == nil)
+    }
+
+    @Test func magneticTrimRipples() {
+        var p = project()
+        Timeline.trim("c1", atStart: false, to: 3, comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c2": 3, "c3": 7, "t1": 4])
+        Timeline.trim("c1", atStart: true, to: 1, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c1")!.sourceIn == 6)
+        #expect(starts(p) == ["c1": 0, "c2": 2, "c3": 6, "t1": 3])
+    }
+
+    @Test func trimStopsAtSourceAndNeighbours() {
+        var p = project(magnetic: false)
+        Timeline.trim("c1", atStart: false, to: 30, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c1")!.duration == 4)
+        Timeline.trim("c3", atStart: false, to: 40, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c3")!.duration == 15)
+        Timeline.trim("c3", atStart: true, to: 100, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c3")!.duration > 0.03)
+    }
+
+    @Test func deleteClosesTheGap() {
+        var p = project()
+        Timeline.remove(["c2"], comp: "main", in: &p)
+        #expect(starts(p) == ["c1": 0, "c3": 4, "t1": 5])
+        var q = project(magnetic: false)
+        Timeline.remove(["c2"], comp: "main", in: &q)
+        #expect(starts(q)["c3"] == 8)
+        q = project(magnetic: false)
+        Timeline.remove(["c2"], ripple: true, comp: "main", in: &q)
+        #expect(starts(q)["c3"] == 4)
+    }
+
+    @Test func movingReordersTheMainLane() {
+        var p = project()
+        Timeline.move(["c1"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c2"] == 0 && starts(p)["c1"] == 4 && starts(p)["c3"] == 8)
+        // The title was over c2, and stays over it.
+        #expect(starts(p)["t1"] == 1)
+    }
+
+    @Test func movingFloatsToAFreeLane() {
+        var p = project()
+        p.comps[0].clips.append(Clip(id: "s1", kind: .shape, name: "Box", lane: 1, start: 0, duration: 2))
+        Timeline.move(["s1"], by: 4.5, lanes: 0, comp: "main", in: &p)
+        let s = p.comps[0].clip("s1")!
+        #expect(s.lane == 2 && s.start == 4.5)
+    }
+
+    @Test func placing() {
+        var p = project()
+        var c = p.comps[0]
+        let k = Timeline.place(Clip(id: "n1", kind: .image, lane: 0, start: 4.4, duration: 2), .insert, in: &c)
+        #expect(k.start == 4)
+        #expect(c.clip("c2")!.start == 6)
+        let title = Timeline.place(Clip(id: "n2", kind: .text, lane: 1, start: 6.5, duration: 2), .free, in: &c)
+        #expect(title.lane == 2)
+        Timeline.place(Clip(id: "n3", kind: .audio, lane: -1, start: 0, duration: 9), .free, in: &c)
+        let more = Timeline.place(Clip(id: "n4", kind: .audio, lane: -1, start: 3, duration: 9), .free, in: &c)
+        #expect(more.lane == -2)
+        p.comps[0] = c
+    }
+
+    @Test func overwriteCutsWhatIsUnderneath() {
+        var p = project(magnetic: false)
+        var c = p.comps[0]
+        Timeline.place(Clip(id: "n1", kind: .solid, lane: 0, start: 5, duration: 1), .overwrite, in: &c)
+        let main = Timeline.lane(0, of: c)
+        #expect(main.map(\.start) == [0, 4, 5, 6, 8])
+        #expect(main[3].sourceIn == 7)
+        p.comps[0] = c
+    }
+
+    @Test func speedChangesLength() {
+        var p = project()
+        p.comps[0].clips[1].props["opacity"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(4, 100)])
+        Timeline.setSpeed("c2", 2, comp: "main", in: &p)
+        let k = p.comps[0].clip("c2")!
+        #expect(k.duration == 2 && k.sourceTime(at: 1) == 7)
+        #expect(k.props["opacity"]!.keys[1].t == 2)
+        #expect(starts(p)["c3"] == 6)
+    }
+
+    @Test func rollAndSlip() {
+        var p = project()
+        Timeline.roll("c1", "c2", to: 5, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c1")!.duration == 5 && p.comps[0].clip("c2")!.sourceIn == 6 && p.comps[0].clip("c2")!.end == 8)
+        Timeline.slip("c3", by: -20, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c3")!.sourceIn == 0)
+    }
+
+    @Test func transitionWindows() {
+        var p = project()
+        p.comps[0].clips[1].transitionIn = Transition(type: "dissolve", duration: 1)
+        p.comps[0].clips[0].transitionIn = Transition(type: "fade", duration: 0.5)
+        p.comps[0].clips[2].transitionOut = Transition(type: "fade", duration: 0.5)
+        let w = Timeline.transitions(p.comps[0])
+        #expect(w.count == 3)
+        let cut = w.first { $0.from == "c1" && $0.to == "c2" }!
+        #expect(cut.start == 3.5 && cut.end == 4.5 && abs(cut.progress(at: 4) - 0.5) < 1e-6)
+        #expect(w.contains { $0.from == nil && $0.to == "c1" && $0.start == 0 })
+        #expect(w.contains { $0.from == "c3" && $0.to == nil && $0.end == 12 })
+    }
+
+    @Test func snapping() {
+        var p = project()
+        p.comps[0].markers = [Marker(id: "k1", t: 6.03, kind: .beat)]
+        let t = Timeline.snapTargets(p.comps[0], playhead: 6.1, moving: ["t1"])
+        let s = Timeline.snap([6.0, 8.2], to: t, tolerance: 0.15)!
+        #expect(s.target.kind == .beat && abs(s.shift - 0.03) < 1e-9)
+        #expect(Timeline.snap([2.0], to: t, tolerance: 0.1) == nil)
+        #expect(Timeline.snap([7.95], to: t, tolerance: 0.1)?.target.kind == .clipEdge)
+    }
+
+    @Test func projectFilesRoundTrip() throws {
+        var p = project()
+        p.comps[0].lanes[1] = Lane(name: "Titles", muted: true)
+        p.comps[0].clips[0].masks = [Mask(id: "k3", props: ["feather": 20])]
+        p.comps[0].clips[0].effects = [Effect(id: "e4", type: "vhs", params: ["wear": Prop(20, keys: [Keyframe(0, 0), Keyframe(1, 60)])])]
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let q = try dec.decode(Project.self, from: enc.encode(p))
+        #expect(q.comps == p.comps && q.media == p.media)
+        // Old or hand-written files with fields missing still open.
+        let thin = try dec.decode(Project.self, from: Data(#"{"name":"Hand made","comps":[{"id":"main","clips":[{"id":"a","kind":"text","start":0,"duration":2,"props":{"text":"Hi"}}]}]}"#.utf8))
+        #expect(thin.mainComp.clips[0].prop("text").value.text == "Hi")
+        #expect(p.newID("c") != "c1")
+    }
+}

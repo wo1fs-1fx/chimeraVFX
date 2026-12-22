@@ -1,0 +1,605 @@
+import Foundation
+
+public typealias ID = String
+
+// MARK: - Clips
+
+public enum ClipKind: String, Codable, Sendable, CaseIterable {
+    case video, image, audio, text, shape, solid
+    /// Its effects change everything below it.
+    case adjustment
+    /// Another composition, played as one clip.
+    case comp
+    /// Draws nothing; other clips follow it as their parent.
+    case null
+
+    /// Kinds that have a picture.
+    public var isVisual: Bool { self != .audio && self != .null }
+    public var hasAudio: Bool { self == .audio || self == .video || self == .comp }
+    /// Kinds that play a source with its own length.
+    public var hasSourceTime: Bool { self == .video || self == .audio || self == .comp }
+}
+
+public enum BlendMode: String, Codable, Sendable, CaseIterable {
+    case normal, dissolve
+    case darken, multiply, colorBurn, linearBurn
+    case lighten, screen, colorDodge, add
+    case overlay, softLight, hardLight, vividLight, linearLight, pinLight, hardMix
+    case difference, exclusion, subtract, divide
+    case hue, saturation, color, luminosity
+    /// Keeps what is below only where this clip is (or isn't).
+    case stencil, silhouette
+
+    public var name: String {
+        switch self {
+        case .colorBurn: return "Color Burn"
+        case .linearBurn: return "Linear Burn"
+        case .colorDodge: return "Color Dodge"
+        case .softLight: return "Soft Light"
+        case .hardLight: return "Hard Light"
+        case .vividLight: return "Vivid Light"
+        case .linearLight: return "Linear Light"
+        case .pinLight: return "Pin Light"
+        case .hardMix: return "Hard Mix"
+        default: return rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+        }
+    }
+}
+
+/// How a picture fills the frame at 100 % scale.
+public enum FitMode: String, Codable, Sendable, CaseIterable {
+    /// All of it shows.
+    case fit
+    /// The frame is covered.
+    case fill
+    case stretch
+    /// One source pixel is one frame pixel.
+    case none
+}
+
+/// Another clip whose picture decides where this one shows.
+public struct Matte: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable, CaseIterable { case alpha, luma }
+    public var clip: ID
+    public var kind: Kind
+    public var inverted: Bool
+    public init(clip: ID, kind: Kind = .alpha, inverted: Bool = false) { self.clip = clip; self.kind = kind; self.inverted = inverted }
+}
+
+public struct Mask: Codable, Hashable, Sendable, Identifiable {
+    public enum Shape: String, Codable, Sendable, CaseIterable { case rectangle, ellipse, path }
+    public enum Mode: String, Codable, Sendable, CaseIterable { case add, subtract, intersect, difference }
+
+    public var id: ID
+    public var name: String
+    public var shape: Shape
+    public var mode: Mode
+    public var inverted: Bool
+    public var enabled: Bool
+    /// See ClipProps.mask.
+    public var props: [String: Prop]
+
+    public init(id: ID, name: String = "Mask", shape: Shape = .ellipse, mode: Mode = .add, inverted: Bool = false, enabled: Bool = true, props: [String: Prop] = [:]) {
+        self.id = id; self.name = name; self.shape = shape; self.mode = mode; self.inverted = inverted; self.enabled = enabled; self.props = props
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, shape, mode, inverted, enabled, props }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(ID.self, forKey: .id), name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Mask",
+                  shape: (try? c.decodeIfPresent(Shape.self, forKey: .shape)) ?? .ellipse, mode: (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .add,
+                  inverted: (try? c.decodeIfPresent(Bool.self, forKey: .inverted)) ?? false, enabled: (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true,
+                  props: (try? c.decodeIfPresent([String: Prop].self, forKey: .props)) ?? [:])
+    }
+}
+
+/// An effect on a clip: which one, and its settings (only those that differ from the defaults).
+public struct Effect: Codable, Hashable, Sendable, Identifiable {
+    public var id: ID
+    /// An `EffectDef.id`.
+    public var type: String
+    public var enabled: Bool
+    public var params: [String: Prop]
+    /// Only inside this mask of the clip.
+    public var mask: ID?
+
+    public init(id: ID, type: String, enabled: Bool = true, params: [String: Prop] = [:], mask: ID? = nil) {
+        self.id = id; self.type = type; self.enabled = enabled; self.params = params; self.mask = mask
+    }
+
+    enum CodingKeys: String, CodingKey { case id, type, enabled, params, mask }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(ID.self, forKey: .id), type: try c.decode(String.self, forKey: .type), enabled: (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true,
+                  params: (try? c.decodeIfPresent([String: Prop].self, forKey: .params)) ?? [:], mask: try? c.decodeIfPresent(ID.self, forKey: .mask))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(type, forKey: .type)
+        if !enabled { try c.encode(false, forKey: .enabled) }
+        if !params.isEmpty { try c.encode(params, forKey: .params) }
+        try c.encodeIfPresent(mask, forKey: .mask)
+    }
+}
+
+/// A transition at the start or end of a clip. At a cut it belongs to the incoming clip (`Clip.transitionIn`)
+/// and mixes the two; at a free edge it brings the clip in from nothing or takes it away.
+public struct Transition: Codable, Hashable, Sendable {
+    public enum Align: String, Codable, Sendable, CaseIterable {
+        /// Half on each side of the cut.
+        case center
+        /// Starts at the cut.
+        case start
+        /// Ends at the cut.
+        case end
+    }
+    /// An `EffectDef.id` of kind transition.
+    public var type: String
+    public var duration: Double
+    public var align: Align
+    /// A curve for its progress (see Easing).
+    public var ease: String
+    public var params: [String: Prop]
+
+    public init(type: String, duration: Double = 0.5, align: Align = .center, ease: String = "easyEase", params: [String: Prop] = [:]) {
+        self.type = type; self.duration = duration; self.align = align; self.ease = ease; self.params = params
+    }
+
+    enum CodingKeys: String, CodingKey { case type, duration, align, ease, params }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(type: try c.decode(String.self, forKey: .type), duration: (try? c.decodeIfPresent(Double.self, forKey: .duration)) ?? 0.5,
+                  align: (try? c.decodeIfPresent(Align.self, forKey: .align)) ?? .center, ease: (try? c.decodeIfPresent(String.self, forKey: .ease)) ?? "easyEase",
+                  params: (try? c.decodeIfPresent([String: Prop].self, forKey: .params)) ?? [:])
+    }
+}
+
+public struct Marker: Codable, Hashable, Sendable, Identifiable {
+    public enum Kind: String, Codable, Sendable, CaseIterable { case marker, beat, chapter, todo }
+    public var id: ID
+    public var t: Double
+    public var name: String
+    public var kind: Kind
+    /// A name from Palette, or nil for the theme's.
+    public var color: String?
+
+    public init(id: ID, t: Double, name: String = "", kind: Kind = .marker, color: String? = nil) {
+        self.id = id; self.t = t; self.name = name; self.kind = kind; self.color = color
+    }
+
+    enum CodingKeys: String, CodingKey { case id, t, name, kind, color }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(ID.self, forKey: .id), t: try c.decode(Double.self, forKey: .t), name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "",
+                  kind: (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .marker, color: try? c.decodeIfPresent(String.self, forKey: .color))
+    }
+}
+
+/// A clip on the timeline (a layer): something shown or heard from `start` for `duration` seconds.
+public struct Clip: Hashable, Sendable, Identifiable {
+    public var id: ID
+    public var name: String
+    public var kind: ClipKind
+    /// The media item it plays (video, image, audio).
+    public var media: ID?
+    /// The composition it plays (kind comp).
+    public var comp: ID?
+    /// 0 is the main lane, 1, 2… lie above it (in front), -1, -2… below (behind; usual for sound).
+    public var lane: Int
+    /// Seconds from the start of the composition.
+    public var start: Double
+    public var duration: Double
+    /// The first second of the source that is used.
+    public var sourceIn: Double
+    /// 2 plays twice as fast, 0.5 at half speed.
+    public var speed: Double
+    public var reversed: Bool
+    /// Keeps voices at their pitch when the speed changes.
+    public var keepPitch: Bool
+    public var enabled: Bool
+    public var locked: Bool
+    public var muted: Bool
+    public var solo: Bool
+    /// A name from Palette, or nil for the kind's own color.
+    public var color: String?
+    /// Moves, turns and scales with this clip.
+    public var parent: ID?
+    public var blend: BlendMode
+    public var fit: FitMode
+    public var matte: Matte?
+    public var motionBlur: Bool
+    /// See ClipProps.
+    public var props: [String: Prop]
+    public var masks: [Mask]
+    public var effects: [Effect]
+    public var transitionIn: Transition?
+    public var transitionOut: Transition?
+    /// Clips with the same link move together (a video and its detached sound).
+    public var link: ID?
+    public var notes: String?
+
+    public init(id: ID, kind: ClipKind, name: String = "", lane: Int = 0, start: Double = 0, duration: Double = 5) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.lane = lane
+        self.start = start
+        self.duration = duration
+        sourceIn = 0; speed = 1; reversed = false; keepPitch = true
+        enabled = true; locked = false; muted = false; solo = false
+        blend = .normal; fit = .fit; motionBlur = false
+        props = [:]; masks = []; effects = []
+    }
+
+    public var end: Double { start + duration }
+
+    /// True while the clip is on screen (its end belongs to the next clip).
+    public func contains(_ t: Double) -> Bool { t >= start - 1e-9 && t < end - 1e-9 }
+
+    /// The setting a property id stands for, on this kind of clip.
+    public func spec(_ id: String) -> ParamSpec? { ClipProps.spec(id, kind) }
+    public var specs: [ParamSpec] { ClipProps.specs(for: kind) }
+
+    /// A property, or its default when it was never touched.
+    public func prop(_ id: String) -> Prop { props[id] ?? Prop(spec(id)?.def ?? .number(0)) }
+
+    /// The moment of the source that shows `t` seconds into the clip (before frame rounding; can be outside the source).
+    public func sourceTime(at t: Double) -> Double {
+        if let r = props["timeRemap"], !r.keys.isEmpty { return r.keyed(at: t, path: false).number }
+        return reversed ? sourceIn + (duration - t) * speed : sourceIn + t * speed
+    }
+
+    /// Seconds of source the clip uses.
+    public var sourceDuration: Double { duration * speed }
+}
+
+extension Clip: Codable {
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, media, comp, lane, start, duration, `in`, speed, reversed, keepPitch, enabled, locked, muted, solo, color, parent, blend, fit, matte, motionBlur
+        case props, masks, effects, transitionIn, transitionOut, link, notes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
+        self.init(id: try c.decode(ID.self, forKey: .id), kind: try c.decode(ClipKind.self, forKey: .kind), name: opt(String.self, .name) ?? "",
+                  lane: opt(Int.self, .lane) ?? 0, start: try c.decode(Double.self, forKey: .start), duration: try c.decode(Double.self, forKey: .duration))
+        media = opt(ID.self, .media)
+        comp = opt(ID.self, .comp)
+        sourceIn = opt(Double.self, .in) ?? 0
+        speed = max(0.001, opt(Double.self, .speed) ?? 1)
+        reversed = opt(Bool.self, .reversed) ?? false
+        keepPitch = opt(Bool.self, .keepPitch) ?? true
+        enabled = opt(Bool.self, .enabled) ?? true
+        locked = opt(Bool.self, .locked) ?? false
+        muted = opt(Bool.self, .muted) ?? false
+        solo = opt(Bool.self, .solo) ?? false
+        color = opt(String.self, .color)
+        parent = opt(ID.self, .parent)
+        blend = opt(BlendMode.self, .blend) ?? .normal
+        fit = opt(FitMode.self, .fit) ?? .fit
+        matte = opt(Matte.self, .matte)
+        motionBlur = opt(Bool.self, .motionBlur) ?? false
+        props = opt([String: Prop].self, .props) ?? [:]
+        masks = opt([Mask].self, .masks) ?? []
+        effects = opt([Effect].self, .effects) ?? []
+        transitionIn = opt(Transition.self, .transitionIn)
+        transitionOut = opt(Transition.self, .transitionOut)
+        link = opt(ID.self, .link)
+        notes = opt(String.self, .notes)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(media, forKey: .media)
+        try c.encodeIfPresent(comp, forKey: .comp)
+        try c.encode(lane, forKey: .lane)
+        try c.encode(start.tidy, forKey: .start)
+        try c.encode(duration.tidy, forKey: .duration)
+        if sourceIn != 0 { try c.encode(sourceIn.tidy, forKey: .in) }
+        if speed != 1 { try c.encode(speed.tidy, forKey: .speed) }
+        if reversed { try c.encode(true, forKey: .reversed) }
+        if !keepPitch { try c.encode(false, forKey: .keepPitch) }
+        if !enabled { try c.encode(false, forKey: .enabled) }
+        if locked { try c.encode(true, forKey: .locked) }
+        if muted { try c.encode(true, forKey: .muted) }
+        if solo { try c.encode(true, forKey: .solo) }
+        try c.encodeIfPresent(color, forKey: .color)
+        try c.encodeIfPresent(parent, forKey: .parent)
+        if blend != .normal { try c.encode(blend, forKey: .blend) }
+        if fit != .fit { try c.encode(fit, forKey: .fit) }
+        try c.encodeIfPresent(matte, forKey: .matte)
+        if motionBlur { try c.encode(true, forKey: .motionBlur) }
+        if !props.isEmpty { try c.encode(props, forKey: .props) }
+        if !masks.isEmpty { try c.encode(masks, forKey: .masks) }
+        if !effects.isEmpty { try c.encode(effects, forKey: .effects) }
+        try c.encodeIfPresent(transitionIn, forKey: .transitionIn)
+        try c.encodeIfPresent(transitionOut, forKey: .transitionOut)
+        try c.encodeIfPresent(link, forKey: .link)
+        try c.encodeIfPresent(notes, forKey: .notes)
+    }
+}
+
+// MARK: - Media
+
+public enum MediaKind: String, Codable, Sendable, CaseIterable { case video, image, audio }
+
+/// A file the project uses. Videos stay where they are; pasted or generated files are kept in the project's assets folder.
+public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
+    public var id: ID
+    public var name: String
+    public var kind: MediaKind
+    /// A full path, or "asset:<name>" for a file in the project's assets folder.
+    public var path: String
+    /// Finds the file again after it was moved or renamed.
+    public var bookmark: Data?
+    /// Seconds (0 for images).
+    public var duration: Double
+    /// Pixels as shown (after rotation).
+    public var width: Int
+    public var height: Int
+    public var fps: Double
+    public var hasAudio: Bool
+    public var hdr: Bool
+    public var codec: String?
+    public var bytes: Int?
+    /// What analysis found, kept so it isn't done twice.
+    public var beats: [Double]?
+    public var bpm: Double?
+    public var scenes: [Double]?
+    /// What the picture shows (for agents that can't look at it).
+    public var labels: [String]?
+    public var notes: String?
+
+    public init(id: ID, name: String, kind: MediaKind, path: String, duration: Double = 0, width: Int = 0, height: Int = 0, fps: Double = 0, hasAudio: Bool = false) {
+        self.id = id; self.name = name; self.kind = kind; self.path = path; self.duration = duration; self.width = width; self.height = height; self.fps = fps
+        self.hasAudio = hasAudio; hdr = false
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, labels, notes }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
+        self.init(id: try c.decode(ID.self, forKey: .id), name: opt(String.self, .name) ?? "", kind: try c.decode(MediaKind.self, forKey: .kind), path: try c.decode(String.self, forKey: .path),
+                  duration: opt(Double.self, .duration) ?? 0, width: opt(Int.self, .width) ?? 0, height: opt(Int.self, .height) ?? 0, fps: opt(Double.self, .fps) ?? 0, hasAudio: opt(Bool.self, .hasAudio) ?? false)
+        bookmark = opt(Data.self, .bookmark)
+        hdr = opt(Bool.self, .hdr) ?? false
+        codec = opt(String.self, .codec)
+        bytes = opt(Int.self, .bytes)
+        beats = opt([Double].self, .beats)
+        bpm = opt(Double.self, .bpm)
+        scenes = opt([Double].self, .scenes)
+        labels = opt([String].self, .labels)
+        notes = opt(String.self, .notes)
+    }
+}
+
+// MARK: - Compositions
+
+/// Settings of one lane, when they differ from the defaults.
+public struct Lane: Codable, Hashable, Sendable {
+    public var name: String?
+    public var muted: Bool
+    public var hidden: Bool
+    public var locked: Bool
+    public init(name: String? = nil, muted: Bool = false, hidden: Bool = false, locked: Bool = false) { self.name = name; self.muted = muted; self.hidden = hidden; self.locked = locked }
+
+    enum CodingKeys: String, CodingKey { case name, muted, hidden, locked }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: try? c.decodeIfPresent(String.self, forKey: .name), muted: (try? c.decodeIfPresent(Bool.self, forKey: .muted)) ?? false,
+                  hidden: (try? c.decodeIfPresent(Bool.self, forKey: .hidden)) ?? false, locked: (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? false)
+    }
+}
+
+/// A frame with a timeline of clips. A project has a main one; more can be nested in it as clips.
+public struct Comp: Hashable, Sendable, Identifiable {
+    public var id: ID
+    public var name: String
+    public var width: Int
+    public var height: Int
+    public var fps: Double
+    public var background: RGBA
+    public var clips: [Clip]
+    public var markers: [Marker]
+    public var lanes: [Int: Lane]
+    /// The main lane (0) closes its gaps by itself, and clips above follow the ones they are attached to.
+    public var magnetic: Bool
+    /// Degrees the shutter is open, for clips with motion blur. 180 looks like film.
+    public var shutter: Double
+    /// A part to play and export, instead of everything.
+    public var rangeIn: Double?
+    public var rangeOut: Double?
+    /// A fixed length, instead of ending with the last clip.
+    public var fixedDuration: Double?
+
+    public init(id: ID, name: String, width: Int = 1920, height: Int = 1080, fps: Double = 30) {
+        self.id = id; self.name = name; self.width = width; self.height = height; self.fps = fps
+        background = .black; clips = []; markers = []; lanes = [:]; magnetic = true; shutter = 180
+    }
+
+    public var size: Vec2 { Vec2(Double(width), Double(height)) }
+    /// Seconds in one frame.
+    public var frame: Double { 1 / rate.value }
+    public var rate: FrameRate { FrameRate(fps) }
+    /// How many comp pixels make one reference pixel (effects are set for a 1080-line frame).
+    public var unit: Double { Double(min(width, height)) / 1080 }
+
+    /// Where the last clip ends (or the fixed length).
+    public var duration: Double { fixedDuration ?? clips.reduce(0) { max($0, $1.end) } }
+
+    public func clip(_ id: ID?) -> Clip? { id.flatMap { i in clips.first { $0.id == i } } }
+    public func index(_ id: ID?) -> Int? { id.flatMap { i in clips.firstIndex { $0.id == i } } }
+
+    /// The nearest frame boundary.
+    public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
+    public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
+}
+
+extension Comp: Codable {
+    enum CodingKeys: String, CodingKey { case id, name, width, height, fps, background, clips, markers, lanes, magnetic, shutter, rangeIn, rangeOut, fixedDuration }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
+        self.init(id: try c.decode(ID.self, forKey: .id), name: opt(String.self, .name) ?? "Main", width: opt(Int.self, .width) ?? 1920, height: opt(Int.self, .height) ?? 1080, fps: opt(Double.self, .fps) ?? 30)
+        background = opt(String.self, .background).flatMap { RGBA($0) } ?? .black
+        clips = try c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
+        markers = opt([Marker].self, .markers) ?? []
+        lanes = Dictionary((opt([String: Lane].self, .lanes) ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { a, _ in a })
+        magnetic = opt(Bool.self, .magnetic) ?? true
+        shutter = opt(Double.self, .shutter) ?? 180
+        rangeIn = opt(Double.self, .rangeIn)
+        rangeOut = opt(Double.self, .rangeOut)
+        fixedDuration = opt(Double.self, .fixedDuration)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(width, forKey: .width)
+        try c.encode(height, forKey: .height)
+        try c.encode(fps, forKey: .fps)
+        try c.encode(background.hex, forKey: .background)
+        try c.encode(clips, forKey: .clips)
+        if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
+        let used = lanes.filter { $0.value != Lane() }
+        if !used.isEmpty { try c.encode(Dictionary(uniqueKeysWithValues: used.map { (String($0.key), $0.value) }), forKey: .lanes) }
+        try c.encode(magnetic, forKey: .magnetic)
+        if shutter != 180 { try c.encode(shutter, forKey: .shutter) }
+        try c.encodeIfPresent(rangeIn?.tidy, forKey: .rangeIn)
+        try c.encodeIfPresent(rangeOut?.tidy, forKey: .rangeOut)
+        try c.encodeIfPresent(fixedDuration?.tidy, forKey: .fixedDuration)
+    }
+}
+
+/// A frame rate, exact for the film and TV rates (23.976, 29.97, 59.94).
+public struct FrameRate: Hashable, Sendable {
+    public let num: Int
+    public let den: Int
+
+    public init(_ fps: Double) {
+        let f = fps.isFinite && fps > 0 ? fps.clamped(1, 240) : 30
+        for whole in [24, 30, 48, 60, 120] where abs(f - Double(whole) * 1000 / 1001) < 0.012 {
+            num = whole * 1000; den = 1001
+            return
+        }
+        if abs(f - f.rounded()) < 1e-4 { num = Int(f.rounded()); den = 1 } else { num = Int((f * 1000).rounded()); den = 1000 }
+    }
+
+    public var value: Double { Double(num) / Double(den) }
+    public func time(ofFrame n: Int) -> Double { Double(n) * Double(den) / Double(num) }
+    public func nearestFrame(_ t: Double) -> Int { Int((t * value).rounded()) }
+    /// The frame on screen at a time.
+    public func frame(at t: Double) -> Int { Int((t * value + 1e-4).rounded(.down)) }
+
+    public var name: String { den == 1 ? "\(num)" : (value * 1000).rounded() / 1000 == (value * 100).rounded() / 100 ? String(format: "%.2f", value) : String(format: "%.3f", value) }
+}
+
+// MARK: - Projects
+
+public struct Project: Codable, Hashable, Sendable, Identifiable {
+    public static let formatVersion = 1
+
+    public var id: ID
+    public var name: String
+    public var version: Int
+    public var created: Date
+    public var modified: Date
+    public var media: [MediaItem]
+    public var comps: [Comp]
+    /// The composition that is exported (the first one).
+    public var main: ID
+    public var notes: String?
+    /// Counts up for new ids.
+    public var counter: Int
+    /// What happened, newest last: who changed what.
+    public var log: [LogLine]
+
+    public struct LogLine: Codable, Hashable, Sendable {
+        public var at: Date
+        public var who: String
+        public var what: String
+        public init(at: Date = Date(), who: String, what: String) { self.at = at; self.who = who; self.what = what }
+    }
+
+    public init(id: ID, name: String, width: Int = 1920, height: Int = 1080, fps: Double = 30) {
+        self.id = id
+        self.name = name
+        version = Project.formatVersion
+        created = Date()
+        modified = created
+        media = []
+        comps = [Comp(id: "main", name: "Main", width: width, height: height, fps: fps)]
+        main = "main"
+        counter = 0
+        log = []
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, version, created, modified, media, comps, main, notes, counter, log }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { try? c.decodeIfPresent(type, forKey: k) }
+        self.init(id: opt(ID.self, .id) ?? "project", name: opt(String.self, .name) ?? "Untitled")
+        version = opt(Int.self, .version) ?? 1
+        created = opt(Date.self, .created) ?? Date()
+        modified = opt(Date.self, .modified) ?? created
+        media = try c.decodeIfPresent([MediaItem].self, forKey: .media) ?? []
+        comps = try c.decodeIfPresent([Comp].self, forKey: .comps) ?? comps
+        if comps.isEmpty { comps = [Comp(id: "main", name: "Main")] }
+        main = opt(ID.self, .main) ?? comps[0].id
+        if !comps.contains(where: { $0.id == main }) { main = comps[0].id }
+        notes = opt(String.self, .notes)
+        counter = opt(Int.self, .counter) ?? 0
+        log = opt([LogLine].self, .log) ?? []
+    }
+
+    public var mainComp: Comp {
+        get { comps.first { $0.id == main } ?? comps[0] }
+        set { if let i = comps.firstIndex(where: { $0.id == main }) { comps[i] = newValue } else { comps[0] = newValue } }
+    }
+
+    public func comp(_ id: ID?) -> Comp? { id.flatMap { i in comps.first { $0.id == i } } }
+    public func item(_ id: ID?) -> MediaItem? { id.flatMap { i in media.first { $0.id == i } } }
+
+    /// Changes a composition in place.
+    public mutating func edit<R>(_ comp: ID, _ change: (inout Comp) throws -> R) rethrows -> R? {
+        guard let i = comps.firstIndex(where: { $0.id == comp }) else { return nil }
+        return try change(&comps[i])
+    }
+
+    /// A new short id: clips c1, c2…, effects e3…, media m4… One counter, so no two things share a number.
+    public mutating func newID(_ prefix: String) -> ID {
+        counter += 1
+        while isUsed("\(prefix)\(counter)") { counter += 1 }
+        return "\(prefix)\(counter)"
+    }
+
+    private func isUsed(_ id: ID) -> Bool {
+        media.contains { $0.id == id } || comps.contains { c in
+            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
+        }
+    }
+
+    /// True when `inner` is, or plays, `outer` somewhere inside (nesting it there would never end).
+    public func comp(_ inner: ID, contains outer: ID) -> Bool {
+        if inner == outer { return true }
+        guard let c = comp(inner) else { return false }
+        return c.clips.contains { $0.comp.map { comp($0, contains: outer) } ?? false }
+    }
+
+    public mutating func note(_ who: String, _ what: String) {
+        log.append(LogLine(who: who, what: String(what.prefix(400))))
+        if log.count > 200 { log.removeFirst(log.count - 200) }
+    }
+}
+
+/// The names of the colors clips and markers can be tagged with.
+public enum Palette {
+    public static let names = ["violet", "ice", "green", "amber", "brick", "rose", "slate"]
+}
