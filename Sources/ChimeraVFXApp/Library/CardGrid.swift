@@ -297,13 +297,15 @@ final class CardSheet: NSView, KeyTaker {
         if case .media(let id) = c.item { f.show(files.poster(id), fading: false) } else if let w = wish(for: c), let i = state.thumbs.picture(w) { f.show(i, fading: f.picture != nil) }
     }
 
-    /// Asks for the pictures that are missing on screen, from the top; then for the next row.
+    /// Asks for the pictures that are missing on screen, from the top; then for a screen below and one above, so they are there on arrival.
     private func wish() {
-        let v = view
+        let v = view, h = v.height
         var list: [Thumbs.Wish] = [], media: [ID] = []
-        for i in slots(from: v.minY, to: v.maxY + 140) {
-            let c = slots[i].card
-            if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil { list.append(w) }
+        for (from, to) in [(v.minY, v.maxY), (v.maxY, v.maxY + h), (v.minY - h, v.minY)] {
+            for i in slots(from: from, to: to) {
+                let c = slots[i].card
+                if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil, !list.contains(w) { list.append(w) }
+            }
         }
         state.thumbs.want(list)
         files.want(media)

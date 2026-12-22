@@ -94,12 +94,14 @@ final class CardPainter: @unchecked Sendable {
     init() {
         engine = RenderEngine(media: easel)
         scene = EffectPreview(engine: engine)
+        scene.draft = true
     }
 
     private func preview(_ b: Backdrop) -> EffectPreview {
         guard let p = b.picture else { return scene }
         if let o = own, o.key == b.key { return o.preview }
         let made = EffectPreview(engine: engine, picture: p)
+        made.draft = true
         own = (b.key, made, nil)
         return made
     }

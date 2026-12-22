@@ -6,6 +6,8 @@ import VFXRender
 struct DetailStrip: View {
     let state: LibraryState
     let card: Card
+    /// What the tools in a look do, by its card. ChimeraFX needs a moment to say so.
+    @State private var told: (card: String, text: String)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -26,6 +28,10 @@ struct DetailStrip: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.panel.ui)
+        .task(id: card.id) {
+            guard case .look(let id) = card.item, let l = LookStore.shared.find(id) else { return }
+            told = (card.id, await Task.detached { ChimeraFX.describe(l) }.value)
+        }
     }
 
     private var verb: String {
@@ -36,6 +42,7 @@ struct DetailStrip: View {
     }
 
     private var about: String {
+        if case .look = card.item { return told?.card == card.id ? told?.text ?? "" : " \n " }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
         let used = state.uses(m.id)
@@ -54,7 +61,7 @@ struct DetailStrip: View {
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
         case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
-        case .look(let id): if let l = LookStore.shared.find(id) { TextButton(l.origin == .mine ? "Edit in ChimeraFX Studio" : "Edit a Copy in ChimeraFX Studio", height: 22) { state.openStudio(l) } }
+        case .look(let id): if let l = LookStore.shared.find(id) { TextButton(LookStore.shared.canDelete(id) ? "Edit in ChimeraFX Studio" : "Edit a Copy in ChimeraFX Studio", height: 22) { state.openStudio(l) } }
         case .effect, .transition, .generator: if !card.item.presets.isEmpty { presets }
         case .element: Color.clear
         }
