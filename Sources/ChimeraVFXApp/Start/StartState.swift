@@ -110,14 +110,18 @@ final class StartState {
         }
     }
 
-    func open(_ id: ID) { renaming = nil; model?.open(id) }
+    func open(_ id: ID) { renaming = nil; settle(); model?.open(id) }
 
-    /// Runs file work in the background and reads the list again. Says why when it fails.
+    @ObservationIgnored private let files = DispatchQueue(label: "vfx.projects", qos: .userInitiated)
+    /// Waits until a rename, a copy… is done.
+    func settle() { files.sync {} }
+
+    /// Runs file work in the background, one thing after another, and reads the list again. Says why when it fails.
     private func work<R: Sendable>(_ f: @escaping @Sendable (ProjectStore) throws -> R, then done: @escaping @MainActor (R) -> Void = { _ in }) {
         // (With a store of its own: should the person open the project in the meantime, the model's store sees that the file is newer.)
         guard let folder = model?.store.folder else { return }
         let store = ProjectStore(folder: folder)
-        DispatchQueue.global(qos: .userInitiated).async {
+        files.async {
             let r = Result { try f(store) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 switch r {

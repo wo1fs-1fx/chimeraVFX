@@ -96,8 +96,6 @@ private struct ProjectCard: View {
     let state: StartState
     @State private var over = false
     @State private var tapped = Date.distantPast
-    @State private var name = ""
-    @FocusState private var typing: Bool
 
     var body: some View {
         let picked = state.picked == project.id, renaming = state.renaming == project.id
@@ -142,12 +140,8 @@ private struct ProjectCard: View {
     }
 
     private var field: some View {
-        TextField("", text: $name).textFieldStyle(.plain).font(Theme.font(12.5, 590).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
+        NameLine(project.name, Theme.font(12.5, 590)) { new in if let new { state.rename(project.id, new) } else { state.renaming = nil } }
             .padding(.horizontal, 5).frame(height: 20).well(true, radius: 5).padding(.leading, -5)
-            .onAppear { name = project.name; DispatchQueue.main.async { typing = true } }
-            .onSubmit { state.rename(project.id, name) }
-            .onExitCommand { state.renaming = nil }
-            .onChange(of: typing) { if !typing, state.renaming == project.id { state.rename(project.id, name) } }
     }
 }
 
