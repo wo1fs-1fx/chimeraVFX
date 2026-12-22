@@ -85,6 +85,7 @@ final class StartState {
         watcher = Watcher { [weak self] in
             guard let self, let m = self.model else { return }
             if m.project == nil { self.follow() } else { m.tour.startOnce() }
+            if self.reading?.id != m.project?.id { self.followFile() }
         }
     }
 
@@ -93,13 +94,25 @@ final class StartState {
         reload()
         guard watch == nil else { return }
         try? FileManager.default.createDirectory(at: Places.projects, withIntermediateDirectories: true)
-        let f = Darwin.open(Places.projects.path, O_EVTONLY)
-        guard f >= 0 else { return }
+        // The folder itself goes away: from then on the one that takes its place counts.
+        watch = events(of: Places.projects) { [weak self] what in if !what.isDisjoint(with: [.rename, .delete]) { self?.watch?.cancel(); self?.watch = nil } }
+    }
+
+    /// And the file of the open project: some programs write into it where it is, and the folder says nothing about that.
+    private func followFile() {
+        reading?.events?.cancel()
+        reading = model?.project.map { p in (p.id, events(of: Places.projects.appendingPathComponent("\(p.id).json"))) }
+    }
+    @ObservationIgnored private var reading: (id: ID, events: DispatchSourceFileSystemObject?)?
+
+    /// Something happens to a file or folder: a moment later `changed` looks what it was.
+    private func events(of u: URL, first: @escaping @MainActor (DispatchSource.FileSystemEvent) -> Void = { _ in }) -> DispatchSourceFileSystemObject? {
+        let f = Darwin.open(u.path, O_EVTONLY)
+        guard f >= 0 else { return nil }
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
-        s.setEventHandler { [weak self] in MainActor.assumeIsolated {
+        s.setEventHandler { [weak self, unowned s] in MainActor.assumeIsolated {
             guard let self else { return }
-            // The folder itself went away: from now on the one that takes its place counts.
-            if !s.data.isDisjoint(with: [.rename, .delete]) { s.cancel(); self.watch = nil }
+            first(s.data)
             self.pending?.cancel()
             let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.changed() } }
             self.pending = w
@@ -107,13 +120,15 @@ final class StartState {
         } }
         s.setCancelHandler { close(f) }
         s.resume()
-        watch = s
+        return s
     }
 
     /// - Parameter sure: it was like this a moment ago already.
     private func changed(sure: Bool = false) {
         if watch == nil { follow() }
         guard let m = model, let p = m.project else { return reload() }
+        // (Saving puts a new file there.)
+        followFile()
         // Unsaved work finds out by itself when it is saved.
         guard !m.unsaved, m.store.changedByOthers(p.id) else { return }
         let store = m.store
