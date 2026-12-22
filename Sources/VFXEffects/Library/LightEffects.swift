@@ -151,8 +151,8 @@ enum LightEffects {
             .percent("detail", "Detail", 55, 0...100, "From only the strongest outlines to every small edge"),
             .percent("darken", "Darken Picture", 80, 0...100, "How dark the picture behind the tubes gets"),
             .choice("coloring", "Colors", "picture", [("picture", "From the Picture"), ("one", "One Color"), ("two", "Two Colors"), ("rainbow", "Rainbow")], "What color the tubes have"),
-            .color("color", "Color", "#FF3DAE").when("coloring", "one", "two"),
-            .color("color2", "Second Color", "#29D8FF").when("coloring", "two"),
+            .color("color", "Color", "#FF3DAE", "The color of the tubes").when("coloring", "one", "two"),
+            .color("color2", "Second Color", "#29D8FF", "The other tubes have this one").when("coloring", "two"),
             .number("speed", "Color Speed", 0.15, 0...4, .times, "How fast the rainbow travels", slider: 0...1).when("coloring", "rainbow"),
         ],
         presets: [
