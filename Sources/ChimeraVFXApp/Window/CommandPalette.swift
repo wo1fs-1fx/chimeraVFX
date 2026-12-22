@@ -32,6 +32,7 @@ final class CommandList {
         /// What else it is called, and more words to find it by.
         var names = "", tags = ""
         let run: @MainActor () -> Void
+        fileprivate var text: Matcher.Text { Matcher.Text(title, "\(tags) \(detail)", names: names, menu: menu) }
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
 
@@ -59,7 +60,7 @@ final class CommandList {
         let own = commands() + clips() + projects()
         let lib = model?.project == nil ? (entries: [], texts: []) : things()
         entries = own + lib.entries
-        texts = own.map { Matcher.Text($0.title, "\($0.tags) \($0.detail)", names: $0.names, menu: $0.menu) } + lib.texts
+        texts = own.map(\.text) + lib.texts
         query = ""
         search()
     }
@@ -223,6 +224,20 @@ final class CommandList {
             if let a = fewer.first, a.score > best + 12 { words = thing; found = fewer }
         }
         hits = moments(q).map { Hit(entry: $0, marks: []) } + found.prefix(60).map { Hit(entry: entries[$0.i], marks: Matcher.marks(words, entries[$0.i].title)) }
+    }
+
+    /// The menus as they are right now, for the search in the library. (What the Insert menu has, the library has, too.)
+    struct Menus { fileprivate let entries: [Entry], texts: [Matcher.Text] }
+    func menus() -> Menus {
+        let all = commands().filter { !$0.aside && !$0.detail.hasPrefix("Insert") }
+        return Menus(entries: all, texts: all.map(\.text))
+    }
+
+    /// What in the menus is called just that, the best first: there is no effect for slow motion, and who looks for one should find it all the same.
+    static func called(_ q: String, in menus: Menus) -> [Entry] {
+        let all = Matcher.words(q), thing = all.filter { !Matcher.filler.contains($0.typed) }, words = thing.isEmpty ? all : thing
+        let found = menus.texts.indices.compactMap { i in Matcher.score(words, menus.texts[i]).map { (score: $0 + Double(menus.texts[i].title.count) * Matcher.length - (menus.entries[i].place ?? 0), i: i) } }
+        return found.filter { $0.score > 74 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
     }
 
     private func ranked(_ words: [Matcher.Word], _ whole: [UInt8]) -> [(score: Double, i: Int)] {

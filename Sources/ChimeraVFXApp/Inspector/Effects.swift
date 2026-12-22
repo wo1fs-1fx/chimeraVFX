@@ -246,7 +246,7 @@ struct AddEffectRow: View {
                 let layout = columns.width >= 318 || !grade ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
                 layout {
                     AddEffectButton(desk: desk, words: true)
-                    if grade { WideButton(title: "Color Grade with ChimeraFX…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.frame(width: columns.width >= 318 ? 196 : nil).help("Grade the clip’s colors in ChimeraFX Studio") }
+                    if grade { WideButton(title: "Grade in ChimeraFX…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.frame(width: columns.width >= 318 ? 196 : nil).help("Grade the clip’s colors in ChimeraFX Studio") }
                 }
             }
             .padding(.horizontal, Columns.card).padding(.top, k.effects.isEmpty ? 0 : 1)

@@ -80,7 +80,7 @@ private struct ExportOptions: View {
                         NumberField(Double(h), range: 2...8192, step: 2, integer: true, width: 60) { v, _ in form.choices.size = .custom(w, Int(v)) }.help("Other proportions add bars").environment(\.controlName, "Height")
                     }
                 }
-                row("Frame rate") {
+                row("Frame Rate") {
                     menu(c.fps.map { "\(FrameRate($0).name) fps" } ?? "\(form.plan?.rate.name ?? form.comp.rate.name) fps, \(form.kind == .gif ? "as suits a GIF" : "like the project")") {
                         let own = Menus.Item.act(form.kind == .gif ? "As suits a GIF" : "Like the project (\(form.comp.rate.name) fps)", on: c.fps == nil) { form.choices.fps = nil }
                         return [own, .line] + (form.kind == .gif ? [10, 12, 15, 20, 25] : [23.976, 24, 25, 29.97, 30, 50, 60]).map { f in .act("\(FrameRate(f).name) fps", on: c.fps == f) { form.choices.fps = f } }
