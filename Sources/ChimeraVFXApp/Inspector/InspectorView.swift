@@ -108,6 +108,7 @@ struct ClipPanel: View {
                     .overlay { LandingGlow(desk: desk) }
             }
         }
+        .onChange(of: desk.model.panels.writes, initial: true) { _, on in if on { desk.beginTitle() } }
     }
 }
 

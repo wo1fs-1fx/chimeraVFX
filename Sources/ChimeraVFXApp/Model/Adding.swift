@@ -54,7 +54,10 @@ extension AppModel {
             if at.isEmpty { say("Add clips first: a transition goes between two of them, or at the start or end of one.") } else { addTransition(type, preset: preset, at: at) }
         case .title(let id):
             guard let t = PresetRegistry.shared.title(id) else { return }
+            // Whoever adds words wants to write them. (Those that are put on a lane may lie far from the playhead.)
+            if case .playhead = place { player.pause() }
             addTitle(t, at: place)
+            if case .playhead = place { writeTitle() }
         case .motion(let id):
             guard let m = PresetRegistry.shared.motion(id) else { return }
             aim(at: place)
@@ -63,9 +66,14 @@ extension AppModel {
             var k = element(kind)
             if case .picture(let p) = place { k.props["position"] = Prop(.point(p)) }
             insert([k], at: place, name: "Add \(k.name)")
-            // Whoever adds a text wants to write it. (One that is put on a lane may lie far from the playhead.)
             if case .playhead = place, clip?.kind == .text { viewer.typing = clip?.id }
         }
+    }
+
+    /// The words of a new title come next: in the inspector, which has a field for each of its lines, or on the picture when that is hidden.
+    func writeTitle() {
+        guard let k = clip, k.kind == .text else { return }
+        if panels.showInspector { panels.writes = true } else { viewer.typing = k.id }
     }
 
     /// What is dropped on a clip is for that one, and the inspector shows it. On one of the selected clips it is for all of them.
