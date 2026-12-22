@@ -450,7 +450,7 @@ struct LibraryPanelTests {
         try json.write(to: good, atomically: true, encoding: .utf8)
         try "{ no".write(to: bad, atomically: true, encoding: .utf8)
         s.addLooks([good, bad])
-        #expect(s.model.toast?.text.contains("“Broken.json” could not be added") ?? false)
+        #expect(await ModelBench.until { s.model.toast?.text.contains("“Broken.json” could not be added") ?? false })
         #expect(await ModelBench.until { s.tab == .looks && s.lead != nil })
         let own = try #require(s.shelves.first { $0.symbol == "person.crop.circle" })
         #expect(own.cards.count == 1 && s.picked == [own.cards[0].id])
