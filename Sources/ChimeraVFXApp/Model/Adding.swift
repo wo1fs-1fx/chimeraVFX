@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import UniformTypeIdentifiers
 import VFXCore
 import VFXRender
@@ -286,14 +287,19 @@ extension AppModel {
     func importFiles(_ urls: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
         guard let home = project, !urls.isEmpty else { return }
         importing += urls.count
-        let list = urls
         DispatchQueue.global(qos: .userInitiated).async {
-            var found: [MediaItem] = [], failed: [String] = []
-            for u in list { do { found.append(try MediaProbe.inspect(try AppModel.kept(u, in: home.id))) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
-            let items = found, problems = failed
+            // The count goes down with every file. The last one goes when they are all in the project.
+            let looks = AppModel.look(at: urls, for: home.id) { DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.importing -= 1 } } }
+            var found: [MediaItem] = [], failed: [String] = [], others: [URL] = []
+            for (u, r) in zip(urls, looks) {
+                do { found.append(try r.get()) } catch {
+                    if MediaProbe.converter != nil, MediaProbe.needsConversion(u) { others.append(u) } else { failed.append(MediaWords.why(error, u)) }
+                }
+            }
+            let items = found, problems = failed, foreign = others
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
-                self.importing = max(0, self.importing - list.count)
+                self.importing = max(0, self.importing - 1)
                 guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
                 let ids: [ID] = items.isEmpty ? [] : self.meanwhile { p in
                     let ids = items.map { m -> ID in
@@ -309,15 +315,36 @@ extension AppModel {
                 } ?? []
                 if let f = problems.first { self.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
                 if !ids.isEmpty { done?(ids) }
+                if !foreign.isEmpty { self.offerToConvert(foreign) { [weak self] in self?.importFiles($0, step: also == nil ? nil : AppModel.adding($0), then: done, also: also) } }
             } }
         }
     }
 
+    /// Looks at files, four at a time: opening a video takes a moment. `one` is called after each of them, except for the last.
+    private nonisolated static func look(at urls: [URL], for project: ID, _ one: @escaping @Sendable () -> Void) -> [Result<MediaItem, Error>] {
+        let found = OSAllocatedUnfairLock(initialState: [Int: Result<MediaItem, Error>]()), q = OperationQueue()
+        q.maxConcurrentOperationCount = 4
+        q.qualityOfService = .userInitiated
+        for (i, u) in urls.enumerated() {
+            // (One after another: copies look for a name that is free.)
+            let file = Result { try kept(u, in: project) }
+            q.addOperation {
+                let r = file.flatMap { f in Result { try MediaProbe.inspect(f) } }
+                if found.withLock({ $0[i] = r; return $0.count }) < urls.count { one() }
+            }
+        }
+        q.waitUntilAllOperationsAreFinished()
+        return found.withLock { f in urls.indices.compactMap { f[$0] } }
+    }
+
+    /// What the step is called that puts files on the timeline.
+    private static func adding(_ files: [URL]) -> String { files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips" }
+
     /// Files dropped on the timeline or the picture: imported and placed, as one step.
     func place(files: [URL], at place: Place) {
-        let there = compID, step = files.count == 1 ? "Add \(files[0].deletingPathExtension().lastPathComponent)" : "Add \(files.count) Clips"
+        let there = compID
         var made: [ID] = []
-        importFiles(files, step: step) { [weak self] _ in
+        importFiles(files, step: AppModel.adding(files)) { [weak self] _ in
             guard let self else { return }
             if made.isEmpty { self.say("The files are in the library now, but not on the timeline: it shows another composition.") }
             // (Someone who is dragging or typing goes on with that.)
@@ -328,13 +355,16 @@ extension AppModel {
         }
     }
 
+    /// What can be chosen for import: what macOS knows, and what can be converted. (It has no name of its own for some of those, like MKV.)
+    static let importable: [UTType] = [.movie, .image, .audio] + MediaProbe.convertible.sorted().compactMap { UTType(filenameExtension: $0) }
+
     func chooseFiles() {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
         p.canChooseDirectories = false
         p.message = "Choose videos, pictures or sound"
         p.prompt = "Import"
-        p.allowedContentTypes = [.movie, .image, .audio]
+        p.allowedContentTypes = AppModel.importable
         if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
     }
 

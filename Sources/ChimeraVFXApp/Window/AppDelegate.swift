@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import VFXCore
 import VFXEffects
 import VFXRender
@@ -8,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var model: AppModel!
     private var window: MainWindow!
     private var keys: Any?
+    private var effects: AnyCancellable?
 
     func applicationWillFinishLaunching(_ n: Notification) {
         Fonts.register(Places.resources)
@@ -15,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ChimeraFX.install()
         model = AppModel()
         NSApp.mainMenu = MainMenu.build(model, self)
+        // Effects that agents write are in its lists too. (Not while a menu is open: the run loop is in another mode then.)
+        effects = NotificationCenter.default.publisher(for: EffectRegistry.changed).debounce(for: 0.3, scheduler: RunLoop.main).sink { [weak self] _ in
+            if let self { NSApp.mainMenu = MainMenu.build(self.model, self) }
+        }
         NSApp.appearance = NSAppearance(named: .darkAqua)
     }
 
