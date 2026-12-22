@@ -61,6 +61,8 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         root.wantsLayer = true
         root.model = model
         window.contentView = root
+        // Otherwise the first field there is gets the keyboard: the search of the library, and space would type into it.
+        window.initialFirstResponder = root
         for v in [start, editor.view, overlay, toast] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
@@ -98,7 +100,15 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         if !window.setFrameUsingName("main"), let s = NSScreen.main?.visibleFrame {
             window.setFrame(NSRect(x: s.midX - min(1680, s.width * 0.94) / 2, y: s.midY - min(1040, s.height * 0.94) / 2, width: min(1680, s.width * 0.94), height: min(1040, s.height * 0.94)), display: true)
         }
+        lookOver()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// A project that opened before there was a window: the timeline shows all of it, now that it knows how wide it is.
+    func lookOver() {
+        guard model.project != nil else { return }
+        window.layoutIfNeeded()
+        model.timeline.fit(0, max(10, model.comp.duration))
     }
 
     func windowDidChangeOcclusionState(_ n: Notification) { model.player.screen.setVisible(window.occlusionState.contains(.visible) || window.pretends) }

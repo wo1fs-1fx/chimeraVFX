@@ -385,12 +385,14 @@ enum Montage {
             for id in ids {
                 for n in motions { if let k = p.comp(c.id)?.clip(id), try Motion.preset(n).kinds.contains(k.kind) { _ = try Motion.apply(n, to: id, c.id, call, in: &p) } }
             }
-            // Transitions where shots are long enough to see them.
+            // Transitions where shots are long enough to see them, each as long as it usually is.
             var joins = 0
             for (i, id) in ids.enumerated().dropFirst() {
                 let s = shots[min(i, shots.count - 1)], short = min(row[i].duration, row[i - 1].duration)
-                if let d = cut, short >= 0.6 { Edits.change(id, c.id, in: &p) { $0.transitionIn = Transition(type: d.id, duration: min(0.5, short * 0.45)) }; joins += 1 }
-                else if cut == nil, s.drop, let d = accent { Edits.change(id, c.id, in: &p) { $0.transitionIn = Transition(type: d.id, duration: 0.3) }; joins += 1 }
+                guard let d = cut ?? (s.drop ? accent : nil), short >= 0.6 || cut == nil else { continue }
+                var t = Transition(type: d.id)
+                t.duration = min(t.duration, short * 0.45)
+                Edits.change(id, c.id, in: &p) { $0.transitionIn = t }; joins += 1
             }
             for id in ids { if let k = p.comp(c.id)?.clip(id), Structure.hasBars(k, p, c) { Structure.backdrop(id, c.id, in: &p) } }
             let end = p.comp(c.id).map(Edits.pictureEnd) ?? base
@@ -415,7 +417,7 @@ enum Montage {
                 music = k.id
                 if let b = s.beats, !b.isEmpty { markers = Timeline.markBeats(b, of: m.id, in: &p) }
                 // The picture goes out with the music.
-                if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 0.6, ease: "linear") } }
+                if end - base > 6, let d = EffectRegistry.shared["crossfade"], let last = ids.last { Edits.change(last, c.id, in: &p) { $0.transitionOut = Transition(type: d.id, duration: 1, ease: "linear") } }
             }
             if let grade, let d = EffectRegistry.shared[ChimeraFX.effect] {
                 var k = Clip(id: p.newID("c"), kind: .adjustment, name: grade.name, start: base, duration: end - base)
