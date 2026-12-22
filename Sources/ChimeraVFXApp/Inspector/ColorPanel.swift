@@ -64,7 +64,7 @@ struct ColorWell: View {
         HStack(spacing: Columns.gap) {
             GeometryReader { g in
                 Button { open(g.frame(in: .global)) } label: { Swatch(color: color, over: over).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).onHover { over = $0 }.help("Choose a color").accessibilityLabel("Color")
+                    .ownButton().onHover { over = $0 }.help("Choose a color").accessibilityLabel("Color")
             }
             .frame(width: ColorWell.swatch, height: 19)
             Group {
@@ -303,7 +303,7 @@ struct ColorPanel: View {
         let color: RGBA
         let action: () -> Void
         @State private var over = false
-        var body: some View { Button(action: action) { Swatch(color: color, radius: 4, over: over).frame(width: 19, height: 19) }.buttonStyle(.plain).onHover { over = $0 }.help(color.hex) }
+        var body: some View { Button(action: action) { Swatch(color: color, radius: 4, over: over).frame(width: 19, height: 19) }.ownButton().onHover { over = $0 }.help(color.hex) }
     }
 
     // MARK: Changing

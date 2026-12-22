@@ -106,7 +106,7 @@ extension ParamSpec {
     /// The same value, or what it means here when it is of another kind: text for a number, a number for a point, a title that looks like a color.
     func fitting(_ v: Value) -> Value {
         switch (kind, v) {
-        case (.number, .number), (.angle, .number), (.point, .point), (.color, .color), (.toggle, .bool), (.curve, .curve), (.outline, .outline),
+        case (.number, .number), (.angle, .number), (.point, .point), (.color, .color), (.toggle, .bool), (.outline, .outline),
              (.choice, .text), (.text, .text), (.font, .text), (.lut, .text), (.media, .text), (.look, .text): return v
         default: return coerce(v) ?? v
         }
@@ -123,7 +123,7 @@ extension Comp {
 
     /// What can only be put right once everything is read: every id is there once, references lead somewhere, and no composition plays
     /// itself. Returns the counter for new ids.
-    static func putRight(_ comps: inout [Comp], media: inout [MediaItem], main: ID, counter: Int, notes: ReadingNotes?) -> Int {
+    static func putRight(_ comps: inout [Comp], media: inout [MediaItem], main: Int, counter: Int, notes: ReadingNotes?) -> Int {
         var used = Set(media.map(\.id) + comps.flatMap { [$0.id] + $0.ids }), n = max(0, counter), taken: Set<ID> = []
         /// The id itself, or a new one when it is missing or another thing has it.
         func own(_ id: ID, _ prefix: String, _ what: String) -> ID {
@@ -139,6 +139,11 @@ extension Comp {
         taken = []
         for i in comps.indices { comps[i].renumber(own, notes) }
         openLoops(&comps, main: main, notes)
+        // What a clip plays and isn't there stays named, so that it can be put back.
+        let all = comps.flatMap(\.clips), files = Set(media.map(\.id)), names = Set(comps.map(\.id))
+        for (what, missing) in [("file", Dictionary(grouping: all.filter { $0.media.map { !files.contains($0) } ?? false }) { $0.media ?? "" }), ("composition", Dictionary(grouping: all.filter { $0.comp.map { !names.contains($0) } ?? false }) { $0.comp ?? "" })] {
+            for (id, clips) in missing.sorted(by: { $0.key < $1.key }) { notes?.add([], "the \(what) “\(id)” isn't there, so \(clips.prefix(5).map(\.id).joined(separator: ", "))\(clips.count > 5 ? " and \(clips.count - 5) more" : "") can't show it") }
+        }
         return n
     }
 
@@ -175,7 +180,7 @@ extension Comp {
     }
 
     /// Empties clips that play a composition they are in themselves, however deep: that would never end.
-    private static func openLoops(_ comps: inout [Comp], main: ID, _ notes: ReadingNotes?) {
+    private static func openLoops(_ comps: inout [Comp], main: Int, _ notes: ReadingNotes?) {
         var done: Set<ID> = []
         func visit(_ i: Int, _ way: [ID]) {
             for j in comps[i].clips.indices {
@@ -188,6 +193,6 @@ extension Comp {
             done.insert(comps[i].id)
         }
         // From the main one down, so that the clip that leads back up is the one that goes.
-        for i in comps.indices.filter({ comps[$0].id == main }) + Array(comps.indices) where !done.contains(comps[i].id) { visit(i, [comps[i].id]) }
+        for i in [main] + Array(comps.indices) where !done.contains(comps[i].id) { visit(i, [comps[i].id]) }
     }
 }

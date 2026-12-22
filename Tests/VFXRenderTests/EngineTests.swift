@@ -16,6 +16,7 @@ final class TestReel: MediaSource, @unchecked Sendable {
     var missing = false
     /// It has only got something similar for now.
     var isLate = false
+    var transfer = SourceFrame.Transfer.sdr
     /// White lines on black instead, each one pixel wide, across or down: what turns into patterns when pixels are skipped.
     var lines: (across: Bool, width: Int, height: Int)?
     /// Red, green, blue (0…255) at a time.
@@ -44,6 +45,7 @@ final class TestReel: MediaSource, @unchecked Sendable {
         var f = SourceFrame(planes: .rgba(t), width: 20, height: 10, identity: Int((time * 1000).rounded()) &* 31 &+ Int(c.0) &* 65536 &+ Int(c.1) &* 256 &+ Int(c.2))
         f.hasAlpha = hasAlpha
         f.isStandIn = isLate
+        f.transfer = transfer
         return f
     }
     func forget() { lock.lock(); asked = []; sides = []; lock.unlock() }
@@ -379,6 +381,23 @@ final class TestReel: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// Recordings of the screen have other numbers for the same light. They look like a picture file with these colors.
+    @Test func screenRecordingsKeepTheirColors() throws {
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        for (r, g, b) in [(128, 128, 128), (32, 200, 5), (255, 0, 90)] as [(UInt8, UInt8, UInt8)] {
+            let reel = TestReel(), engine = RenderEngine(media: reel)
+            reel.color = { _ in (r, g, b) }
+            reel.transfer = .srgb
+            var c = Clip(id: "v", kind: .video, start: 0, duration: 1), p = project([])
+            c.media = "m"; c.fit = .fill
+            p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 8, width: 20, height: 10, fps: 30)]
+            p.edit("main") { $0.clips = [c] }
+            let got = Shot(try engine.render(p, at: 0).texture).at(100, 50), color = try #require(CGColor(colorSpace: sRGB, components: [Double(r) / 255, Double(g) / 255, Double(b) / 255, 1]))
+            let want = try #require(color.converted(to: RenderEngine.colorSpace, intent: .relativeColorimetric, options: nil)?.components)
+            for i in 0..<3 { #expect(abs(Double(got[i]) - Double(want[i]) * 255) < 1.6, "\(got) \(want.map { $0 * 255 })") }
+        }
+    }
+
     // MARK: Caches
 
     @Test func roomForEffectsFollowsTheScale() throws {
@@ -467,6 +486,10 @@ final class TestReel: MediaSource, @unchecked Sendable {
         var k = solid("a", "#FFFFFF")
         k.effects = [Effect(id: "e", type: "t3")]
         #expect(try shot(project([k])).near(100, 50, [128, 128, 128, 255]))
+        // And how much of it was cut off before.
+        k.effects[0].ahead = 2
+        #expect(try shot(project([k])).near(100, 50, [191, 191, 191, 255]))
+        k.effects[0].ahead = 0
         k.duration = 8
         #expect(try shot(project([k])).near(100, 50, [255, 255, 255, 255]))
     }

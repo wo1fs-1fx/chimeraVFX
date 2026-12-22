@@ -57,6 +57,12 @@ final class Player {
             guard gate.enter() else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { gate.leave(); self?.moved(to: t) } }
         }
+        // While scrubbing a picture close by shows until the right one is decoded.
+        let door = Gate()
+        media.arrived = { [weak self] in
+            guard door.enter() else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { door.leave(); if self?.playing == false { self?.refresh() } } }
+        }
         // Nobody wants to hear it go on when the Mac is opened again somewhere else.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.pause() } }
     }

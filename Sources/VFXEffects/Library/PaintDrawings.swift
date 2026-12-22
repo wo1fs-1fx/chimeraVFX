@@ -53,7 +53,7 @@ extension PaintEffects {
           float2 miss = hand(q, 1.0) * p.loose * 6.0 * fx.px, again = hand(q * 0.8, 21.0) * p.loose * 10.0 * fx.px;
           float line = outline(fx, p, shaken + miss) + 0.7 * smoothstep(0.0, 0.3, p.loose) * outline(fx, p, again - shaken.yx);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.0 + 13.0 * fx.px;
+          float w = max(p.weight, 1.5), reach = p.weight * 4.0 + 13.0 * fx.px;
           Graphite g;
           g.field = fx.passT[3]; g.origin = fx.padO; g.uvPerPixel = fx.padS / fx.size; g.was = -1e6; g.sum = 0.0;
           // reach / w strokes lie over each other on average, half of each at full strength.
@@ -118,7 +118,7 @@ extension PaintEffects {
           float2 q = fx.pos / fx.px;
           float2 shaken = tremble(fx, p.shake);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.5 + 7.5 * fx.px;
+          float w = max(p.weight, 1.5), reach = p.weight * 4.5 + 7.5 * fx.px;
           Pencils k;
           k.colors = fx.passT[6]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.was = -1e6; k.sum = 0.0; k.variety = p.variety; k.light = exposure(fx);
           float press = mix(0.30, 1.1, p.pressure);

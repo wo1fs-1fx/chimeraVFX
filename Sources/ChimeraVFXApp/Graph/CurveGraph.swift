@@ -27,6 +27,8 @@ final class CurveGraph: NSView {
         func up(_ v: Double) -> Double { fit.up(v) }
         func down(_ g: Double) -> Double { fit.down(g) }
         func with(_ t: CurveTrack) -> Line { var l = self; l.track = t; return l }
+        /// The dimensions of a keyframe that a click on this line means. The speed along a path stands for all of them.
+        func own(_ speed: Bool) -> Set<Int> { speed && track.path ? Set(0..<track.dims) : Set(dims) }
     }
 
     /// The bar with the times.
@@ -49,6 +51,7 @@ final class CurveGraph: NSView {
     var note: Tag?
     var edgeTimer: Timer?
     var scrollAxis: NSUserInterfaceLayoutOrientation?
+    let spoken = HeardParts()
 
     /// A thin line that shows what a drag has snapped to.
     struct GuideLine { var time: Double?; var value: Double? }
@@ -80,7 +83,6 @@ final class CurveGraph: NSView {
         for l in [playhead, head] { l.zPosition = 10; layer?.addSublayer(l) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Curves")
         watchers = [
             Watcher { [weak self] in Meter.measure("curves refresh") { self?.refresh() } },
             Watcher { [weak self] in self?.placePlayhead() },
@@ -124,7 +126,11 @@ final class CurveGraph: NSView {
         rate = c.rate
         markers = c.markers
         state.cache.keep(Set(refs))
-        chosen = Dictionary(model.keyGroups.map { ($0.prop, Set($0.indexes)) }, uniquingKeysWith: { a, _ in a })
+        let picked = Dictionary(model.keyGroups.map { ($0.prop, Set($0.indexes)) }, uniquingKeysWith: { a, _ in a })
+        if picked != chosen {
+            chosen = picked
+            if gesture == nil, NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: self, notification: .selectedChildrenChanged) }
+        }
         // While something is dragged or the scale was set by hand, the ranges stay: nothing may move under the pointer by itself.
         let follows = gesture == nil && state.fitting || snapScale
         var list: [Line] = []

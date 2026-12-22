@@ -20,8 +20,8 @@ extension PrintEffects {
             .color("tint", "Cast color", "#D8B27A").in("Color").when("cast", over: 0),
             .percent("scale", "Texture size", 100, 25...400, "How large all of the damage is").in("Texture"),
             .choice("change", "Change", "still", [("still", "Never"), ("step", "In steps"), ("slow", "Slowly")], "Whether the wear stays, jumps like in stop motion or creeps").in("Texture"),
-            .number("rate", "Changes", 6, 0.1...30, .fps, "", slider: 1...15).in("Texture").when("change", "step"),
-            .number("speed", "Speed", 1, 0...10, .times, "", slider: 0...4).in("Texture").when("change", "slow"),
+            .number("rate", "Changes", 6, 0.1...30, .fps, "How often a second the wear jumps to other places", slider: 1...15).in("Texture").when("change", "step"),
+            .number("speed", "Speed", 1, 0...10, .times, "How fast the wear creeps on", slider: 0...4).in("Texture").when("change", "slow"),
             .seed().in("Texture"),
         ],
         presets: [

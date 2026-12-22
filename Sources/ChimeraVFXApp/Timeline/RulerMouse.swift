@@ -142,6 +142,6 @@ struct MarkerCard: View {
                 .overlay(Circle().strokeBorder((on ? Theme.text : .clear).ui, lineWidth: 1.5))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The usual color of its kind")
+        .ownButton().help(n.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "The usual color of its kind")
     }
 }

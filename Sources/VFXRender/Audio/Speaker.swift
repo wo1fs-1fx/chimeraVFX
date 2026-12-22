@@ -110,26 +110,69 @@ final class Reel: @unchecked Sendable {
     }
 }
 
-/// Plays reels: to the sound device in use, or, without one, to a clock.
+/// A sound device that is open and asks for samples.
+struct SoundDevice {
+    typealias Play = @Sendable (_ count: Int, _ host: Double, _ l: Samples, _ r: Samples) -> Void
+
+    let id: AudioObjectID
+    /// Seconds from the moment it takes a sample to the moment it is heard.
+    let latency: Double
+    let isRunning: () -> Bool
+    let stop: () -> Void
+
+    /// The output device the user has chosen.
+    static var chosen: AudioObjectID? {
+        var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var what = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let answer = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &what, 0, nil, &size, &id)
+        return answer == noErr && id != kAudioObjectUnknown ? id : nil
+    }
+
+    /// Opens that one. `play` fills its samples, and `changed` is called when something about it is different. This takes 0.02 seconds, or
+    /// more than one when the Mac is busy or the device sleeps.
+    static func open(_ play: @escaping Play, _ changed: @escaping @Sendable () -> Void) -> SoundDevice? {
+        guard let id = chosen else { return nil }
+        let engine = AVAudioEngine(), out = engine.outputNode.outputFormat(forBus: 0)
+        guard out.channelCount > 0, out.sampleRate > 0, let format = AVAudioFormat(standardFormatWithSampleRate: Mixer.rate, channels: 2) else { return nil }
+        let node = AVAudioSourceNode(format: format) { _, stamp, count, list in
+            let sides = UnsafeMutableAudioBufferListPointer(list)
+            guard sides.count == 2, let l = sides[0].mData, let r = sides[1].mData else { return noErr }
+            play(Int(count), AVAudioTime.seconds(forHostTime: stamp.pointee.mHostTime), l.assumingMemoryBound(to: Float.self), r.assumingMemoryBound(to: Float.self))
+            return noErr
+        }
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        // The engine stops by itself when the device's format changes. It must not be touched here, on a thread of its own.
+        let observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in changed() }
+        let stop = { NotificationCenter.default.removeObserver(observer); engine.stop() }
+        engine.prepare()
+        do { try engine.start() } catch { stop(); return nil }
+        return SoundDevice(id: id, latency: min(2, max(0, node.outputPresentationLatency)), isRunning: { engine.isRunning }, stop: stop)
+    }
+}
+
+/// Plays reels: to the sound device in use, or, without one and until it is there, to a clock.
 final class Speaker: @unchecked Sendable {
     /// Seconds of the host's clock.
     static var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
 
     /// Called when the device needs attention.
     var changed: @Sendable () -> Void = {}
-    var useDevice: Bool
+    /// Opens the device. Without this there is none.
+    private let opener: ((@escaping SoundDevice.Play, @escaping @Sendable () -> Void) -> SoundDevice?)?
     private let desk = Desk()
 
     // Only for the player's thread:
-    private(set) var engine: AVAudioEngine?
-    private var observer: NSObjectProtocol?
-    private var device: AudioObjectID?
+    private var device: SoundDevice?
+    /// The device while it is being opened, and the number its calls have.
+    private var coming: Later<SoundDevice?>?
+    private var number = 0
     private var opened = 0.0, looked = 0.0, failed = -Double.infinity
     /// The moment up to which the clock has taken its samples.
     private var clock: Double?
     private let nowhere = Stereo(Desk.size)
 
-    init(useDevice: Bool) { self.useDevice = useDevice }
+    init(_ opener: ((@escaping SoundDevice.Play, @escaping @Sendable () -> Void) -> SoundDevice?)?) { self.opener = opener }
 
     // MARK: For everyone
 
@@ -147,54 +190,48 @@ final class Speaker: @unchecked Sendable {
 
     // MARK: For the player's thread
 
-    /// Gets the device ready, which takes about 0.05 seconds the first time.
+    var hasDevice: Bool { device != nil }
+
+    /// Gets the device ready, on the side: until it is there the clock plays.
     func open() {
         // One that has just failed gets half a second to recover.
-        guard useDevice, engine == nil, Speaker.now - failed > 0.5 else { return }
-        failed = Speaker.now
-        guard let used = Speaker.device() else { return }
-        let new = AVAudioEngine(), out = new.outputNode.outputFormat(forBus: 0)
-        guard out.channelCount > 0, out.sampleRate > 0, let format = AVAudioFormat(standardFormatWithSampleRate: Mixer.rate, channels: 2) else { return }
-        let node = AVAudioSourceNode(format: format) { [desk] _, stamp, count, list in
-            let sides = UnsafeMutableAudioBufferListPointer(list)
-            guard sides.count == 2, let l = sides[0].mData, let r = sides[1].mData else { return noErr }
-            desk.play(Int(count), AVAudioTime.seconds(forHostTime: stamp.pointee.mHostTime), l.assumingMemoryBound(to: Float.self), r.assumingMemoryBound(to: Float.self))
-            return noErr
+        guard let opener, device == nil, coming == nil, Speaker.now - failed > 0.5 else { return }
+        number += 1
+        desk.needsLook = false
+        let n = number, desk = desk
+        coming = Later { [weak self] in
+            opener({ desk.play($0, $1, $2, $3, by: n) }, { desk.needsLook = true; self?.changed() })
         }
-        new.attach(node)
-        new.connect(node, to: new.mainMixerNode, format: format)
-        // The engine stops by itself when the device's format changes. It must not be touched here, on a thread of its own.
-        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: new, queue: nil) { [weak self] _ in
-            self?.desk.needsLook = true
-            self?.changed()
-        }
-        new.prepare()
-        do { try new.start() } catch {
-            stop(new)
-            return
-        }
-        engine = new
-        device = used
+    }
+
+    /// Waits for it, but not beyond that moment. Most are there at once, and then not a single sample is lost.
+    func wait(until end: Double) {
+        guard let coming, let made = coming.value(until: end) else { return }
+        self.coming = nil
+        guard let made else { failed = Speaker.now; return }
+        device = made
         opened = Speaker.now
         failed = -.infinity
-        desk.latency = min(2, max(0, node.outputPresentationLatency))
-        desk.needsLook = false
+        clock = nil
+        desk.latency = made.latency
+        desk.owner = number
     }
 
     /// Called again and again: follows the user to another device, and lets the clock take over while there is none.
     func tend(isBusy: Bool) {
         desk.clean()
+        wait(until: 0)
         let now = Speaker.now
         if desk.needsLook || now - looked > 0.4 {
             looked = now
-            if let e = engine, desk.needsLook || !e.isRunning || Speaker.device() != device || now - max(opened, desk.called) > 0.6 { close() }
+            if let d = device, desk.needsLook || !d.isRunning() || SoundDevice.chosen != d.id || now - max(opened, desk.called) > 0.6 { close() }
             if isBusy { open() }
         }
-        guard engine == nil else { clock = nil; return }
+        guard device == nil else { return }
         // Like a device, it takes samples a little before they are heard.
         var at = max(clock ?? now, now - 0.25)
         while at < now + 0.02 {
-            desk.play(480, at, nowhere.l, nowhere.r)
+            desk.play(480, at, nowhere.l, nowhere.r, by: 0)
             at += 0.01
         }
         clock = at
@@ -202,22 +239,13 @@ final class Speaker: @unchecked Sendable {
     }
 
     func close() {
-        if let engine { stop(engine) }
-        engine = nil
-    }
-
-    private func stop(_ e: AVAudioEngine) {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
-        e.stop()
-    }
-
-    /// The output device the user has chosen.
-    private static func device() -> AudioObjectID? {
-        var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
-        var what = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let answer = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &what, 0, nil, &size, &id)
-        return answer == noErr && id != kAudioObjectUnknown ? id : nil
+        desk.owner = 0
+        device?.stop()
+        device = nil
+        guard let late = coming else { return }
+        coming = nil
+        // One that is still on its way is closed when it comes.
+        DispatchQueue.global(qos: .utility).async { late.value?.stop() }
     }
 }
 
@@ -237,7 +265,7 @@ private final class Desk: @unchecked Sendable {
     /// Reels that are over, for someone with more time to throw away.
     private var done: [Reel] = []
     private var wanted: Float = 1, level: Float = 1
-    private var delay = 0.0, last = 0.0, isStale = false
+    private var delay = 0.0, last = 0.0, isStale = false, taker = 0
     private var ear: (@Sendable (UnsafePointer<Float>, UnsafePointer<Float>, Int) -> Void)?
     private let part = Stereo(Desk.size)
 
@@ -250,6 +278,11 @@ private final class Desk: @unchecked Sendable {
     var listener: (@Sendable (UnsafePointer<Float>, UnsafePointer<Float>, Int) -> Void)? { get { locked { ear } } set { locked { ear = newValue } } }
     /// When the device asked for sound the last time.
     var called: Double { locked { last } }
+    /// Who takes the samples: the clock, 0, or the device with this number. Others get silence. What plays then comes in softly.
+    var owner: Int {
+        get { locked { taker } }
+        set { locked { if taker != newValue { taker = newValue; for i in tracks.indices { tracks[i].gain = 0 } } } }
+    }
     var volume: Float {
         get { locked { wanted } }
         set { locked { wanted = newValue; if tracks.isEmpty { level = newValue } } }
@@ -269,9 +302,10 @@ private final class Desk: @unchecked Sendable {
     }
 
     /// Fills `count` samples that are heard from the moment `host` on.
-    func play(_ count: Int, _ host: Double, _ l: Samples, _ r: Samples) {
+    func play(_ count: Int, _ host: Double, _ l: Samples, _ r: Samples, by who: Int) {
         l.clear(count); r.clear(count)
         lock.lock(); defer { lock.unlock() }
+        guard who == taker else { return }
         last = Speaker.now
         for i in stride(from: 0, to: count, by: Desk.size) {
             let n = min(Desk.size, count - i), at = host + Double(i) / Mixer.rate

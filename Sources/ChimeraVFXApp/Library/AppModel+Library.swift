@@ -35,8 +35,10 @@ extension AppModel {
                 n.id = p.newID("c")
                 n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
-                // Right at the playhead, also in the middle of a clip: that one is cut in two.
-                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) { Timeline.blade(Timeline.linked([under.id], in: c), at: n.start, comp: compID, in: &p) }
+                // Right at the playhead, also in the middle of a clip: that one is cut in two, with what is linked to it and not locked.
+                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) {
+                    Timeline.blade(Timeline.linked([under.id], in: c).filter { i in c.clip(i).map { !isLocked($0) } ?? false }, at: n.start, comp: compID, in: &p)
+                }
                 // One that goes on after what is written over it is cut there first: then its other half has all it needs.
                 if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
                    let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
@@ -57,18 +59,9 @@ extension AppModel {
         guard !rest.isEmpty else { return }
         // The new files will be selected, and E or Q puts them on the timeline.
         s.takeKeys()
-        s.gathering += 1
-        DispatchQueue.global(qos: .userInitiated).async {
-            let list = MediaProbe.expand(rest)
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                s.gathering -= 1
-                guard let self else { return }
-                guard !list.isEmpty else { self.say("There are no videos, pictures or sounds in there."); return }
-                self.panels.library = .media
-                s.query = ""
-                self.importFiles(list) { ids in s.show(files: ids) }
-            } }
-        }
+        panels.library = .media
+        s.query = ""
+        importFiles(rest) { ids in s.show(files: ids) }
     }
 
     func chooseMedia(_ s: LibraryState) {
@@ -117,7 +110,7 @@ extension AppModel {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
-            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(try AppModel.kept(u, in: project)) } catch { problem = MediaWords.why(error, u) } }
+            for (id, u) in moves { do { found[id] = try AppModel.item(from: u, for: project) } catch { problem = MediaWords.why(error, u) } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 // (The same ids are other files in another project.)
@@ -128,7 +121,6 @@ extension AppModel {
                     for i in p.media.indices {
                         guard var n = items[p.media[i].id] else { continue }
                         n.id = p.media[i].id
-                        n.path = Places.path(URL(fileURLWithPath: n.path), project: p.id)
                         // A name someone gave it stays.
                         if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
                         p.media[i] = n

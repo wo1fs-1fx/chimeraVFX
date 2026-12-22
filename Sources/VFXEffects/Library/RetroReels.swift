@@ -96,7 +96,7 @@ extension RetroEffects {
             .percent("amount", "Burn", 43, 0...100, "How much of the picture is gone. Keyframe it from 0 to 100"),
             .choice("start", "Starts", "side", [("side", "From a Side"), ("spot", "From a Spot")], "Where the film catches fire"),
             .angle("angle", "Direction", 160, "The way it eats; 0 goes to the right").when("start", "side"),
-            .spot("center", "Center", 56, 46).when("start", "spot"),
+            .spot("center", "Center", 56, 46, "Where the first hole melts open").when("start", "spot"),
             .percent("rough", "Unevenness", 55, 0...100, "How ragged the edge of the burn is"),
             .percent("melt", "Melting", 55, 0...100, "How much the picture runs and bends near the heat"),
             .percent("glow", "Glow", 60, 0...200, "Light from the burning edge"),

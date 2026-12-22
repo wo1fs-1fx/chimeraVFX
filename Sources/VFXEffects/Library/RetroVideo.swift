@@ -153,7 +153,7 @@ extension RetroEffects {
     static let badReception = EffectDef(
         "badReception", "Bad Reception", .retro,
         about: "A television with a poor aerial: snow, ghosts, torn lines, waves of interference, a rolling picture and color that comes and goes.",
-        tags: ["tv", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal", "television", "horror", "rolling picture", "static noise", "lost picture"],
+        tags: ["tv", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal", "television", "horror", "scary", "creepy", "rolling picture", "static noise", "lost picture"],
         params: [
             .percent("amount", "Bad Signal", 50, 0...100, "How weak the signal is. At 100 there is hardly more than snow"),
             .percent("snow", "Snow", 60, 0...100, "White and black specks from an empty channel"),

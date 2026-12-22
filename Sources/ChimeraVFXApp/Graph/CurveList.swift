@@ -100,7 +100,13 @@ struct CurveList: View {
             }
             .help(row.locked ? "Locked" : "Click to select its keyframes, double-click to see only this one")
             .contextMenu { menu }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .combine).accessibilityLabel(row.name).accessibilityValue(said).accessibilityAddTraits(row.front ? .isSelected : [])
+        }
+
+        /// What VoiceOver says after the name.
+        private var said: String {
+            let values = row.keyed || row.expression ? (row.marks.isEmpty ? row.values : zip(row.marks, row.values).map { "\($0) \($1)" }) : ["no keyframes yet"]
+            return (values + (off ? ["hidden"] : []) + (row.locked ? ["locked"] : [])).joined(separator: ", ")
         }
 
         @ViewBuilder private var menu: some View {
