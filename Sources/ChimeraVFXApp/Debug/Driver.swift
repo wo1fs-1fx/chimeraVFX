@@ -387,6 +387,10 @@ enum Driver {
         o["undo"] = .array(model.done.map { .string($0.name) })
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)
+        o["top"] = .number(model.timeline.top)
+        o["opened"] = .array(model.timeline.opened.sorted().map { .string($0) })
+        o["transition"] = model.transition.map { .string($0.clip + ($0.atStart ? " in" : " out")) } ?? .null
+        o["marker"] = model.marker.map { .string($0) } ?? .null
         o["left"] = .number(model.timeline.left)
         o["lead"] = model.lead.map { .string($0) } ?? .null
         let v = model.viewer

@@ -93,7 +93,8 @@ final class HeadsView: NSView {
         case .number(let d):
             if s.kind == .toggle { return Texts(parts: [d != 0 ? "On" : "Off"]) }
             return Texts(parts: [n(d) + (s.unit == .percent || s.unit == .degrees ? s.unit.rawValue : "")])
-        case .point(let p): return Texts(parts: [n(p.x), n(p.y)])
+        // Two of them have little room: whole pixels will do.
+        case .point(let p): return Texts(parts: [p.x, p.y].map { s.unit == .px ? Calc.text($0, digits: 0) : n($0) })
         case .color(let c): return Texts(swatch: c.ns)
         default: return Texts(parts: [String(s.describe(v).prefix(24))])
         }
@@ -208,8 +209,8 @@ final class HeadsView: NSView {
                 left = min(left, q.minX)
             }
             let mine = lit.contains(ref), color = over == .name(b.lane, i) ? Theme.text : (mine ? Theme.accentBright : Theme.text2)
-            Ink.draw(Ink.line(k.title(ref), HeadsView.rowFont, color), at: CGPoint(x: 16, y: base), width: left - 16 - 7, ground: near ? Theme.hex(0x222029) : Theme.hex(0x18171E), in: c)
-            if mine { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 7, y: r.midY - 2, width: 4, height: 4)) }
+            Ink.draw(Ink.line(k.title(ref), HeadsView.rowFont, color), at: CGPoint(x: 14, y: base), width: left - 14 - 5, ground: near ? Theme.hex(0x222029) : Theme.hex(0x18171E), in: c)
+            if mine { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 5, y: r.midY - 2, width: 4, height: 4)) }
             arrows(b.lane, i, ref, k, r, near, c)
         }
     }
