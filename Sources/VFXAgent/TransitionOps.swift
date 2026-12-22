@@ -24,22 +24,23 @@ enum Transitions {
     /// One end of a clip.
     struct Edge: Hashable { let clip: ID; let start: Bool }
 
-    static func def(_ name: String?) throws -> EffectDef {
+    static func def(_ name: String?, note: ((String) -> Void)? = nil) throws -> EffectDef {
         if let name, !name.isEmpty {
-            if let d = EffectRegistry.shared.find(name, kinds: [.transition]) { return d }
-            // The usual words for it, whatever ours is called.
-            if ["fade", "dissolve", "crossfade", "crossdissolve", "mix", "fadein", "fadeout", "default"].contains(Easing.key(name)), let d = EffectRegistry.shared["crossfade"] { return d }
-            return try Effects.def(name, [.transition], "transition")
+            return try Effects.def(name, [.transition], "transition", note: note)
         }
         guard let d = EffectRegistry.shared["crossfade"] ?? Effects.known([.transition]).first else { throw CommandError("There are no transitions in this version.") }
         return d
     }
 
     static func add(_ call: Call) throws -> CommandResult {
-        let d = try def(try call.text("transition")), ease = try call.text("ease").map(Motion.curve), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
+        let name = try call.text("transition"), d = try def(name, note: call.warn), easeText = try call.text("ease"), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
+        // A curve of one's own is kept as it was written.
+        let ease = try easeText.map(Motion.curve).map { $0.id == "custom" ? easeText ?? "easyEase" : $0.id } ?? "easyEase"
         let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end", "begin": "start", "beginning": "start", "before": "start", "after": "end", "startandend": "both"])
         var settings = call["settings"]?.object ?? [:]
         for r in call.takeRest() { settings[r.name] = r.value }
+        // "Fade to white" names its color.
+        if let c = d.params.first(where: { $0.kind == .color }), settings[c.id] == nil, settings["color"] == nil, let w = ["white", "black"].first(where: { Easing.key(name ?? "").contains($0) }), Easing.key(d.name).contains(w) == false { settings[c.id] = .string(w) }
         let presetName = try call.text("preset")
         let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, long = try f.length("duration") ?? 0.5, main = Timeline.lane(0, of: c)
@@ -70,12 +71,13 @@ enum Transitions {
                 guard let s = Finder.setting(n, d, note: call.warn) else { call.warn("“\(d.name)” has no setting “\(n)”, so it was ignored.\(d.params.isEmpty ? "" : " It has: \(d.params.map(\.id).joined(separator: ", ")).")"); continue }
                 made.params[s.id] = Prop(try Read.value(v, s, old: s.def, name: "\(d.id).\(s.id)", Read.Scene(frame: c.size, rate: c.rate), note: call.warn))
             }
-            var said: [String] = [], tight: [String] = [], short: [String] = []
+            var said: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0
             for e in edges {
                 guard let k = c.clip(e.clip) else { continue }
                 let other = Timeline.neighbor(k, after: !e.start, in: c), most = min(k.duration, other?.duration ?? .infinity) * (other == nil ? 1 : 0.9), dur = max(c.frame * 2, min(long, most))
                 if long > most + 1e-6 { short.append(e.clip) }
-                let t = Transition(type: d.id, duration: dur, align: align.flatMap(Transition.Align.init) ?? .center, ease: ease?.id ?? "easyEase", params: made.params)
+                longest = max(longest, dur)
+                let t = Transition(type: d.id, duration: dur, align: align.flatMap(Transition.Align.init) ?? .center, ease: ease, params: made.params)
                 Edits.change(k.id, c.id, in: &p) { if e.start { $0.transitionIn = t } else { $0.transitionOut = t } }
                 // One cut has one transition.
                 if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
@@ -85,10 +87,10 @@ enum Transitions {
                     said.append("\(a.id) → \(b.id) at \(Show.time(b.start))")
                 } else { said.append(e.start ? "start of \(k.id)" : "end of \(k.id)") }
             }
-            if ease?.id == "custom" { call.warn("Transitions take named eases only, so “easyEase” was used.") }
-            if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): the clips there are too short for more.") }
+            if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
             if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the picture stands still for a moment during the transition. Trim the clips there by \(Show.seconds(long / 2)) to avoid it.") }
-            let what = "\(d.name) (\(Show.seconds(long)))"
+            let own = made.params.sorted { $0.key < $1.key }.compactMap { k, v in d.param(k).map { "\(k) \(Show.value(v.value, $0))" } }
+            let what = "\(d.name) (\(([Show.seconds(longest)] + own).joined(separator: ", ")))"
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").", edges, c.id), "Add \(d.name)")
         }
         _ = comp
@@ -111,7 +113,7 @@ enum Transitions {
                     if let o = Timeline.neighbor(k, after: true, in: f.comp), p.comp(f.comp.id)?.clip(o.id)?.transitionIn != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
                 }
             }
-            if n == 0 { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no transition\(side == "both" ? "" : " at the \(side)").") }
+            if n == 0 { throw CommandError("\(clips.count == 1 ? "\(clips[0].label) has no transition" : "None of these \(clips.count) clips has a transition")\(side == "both" ? "" : " at the \(side)").") }
             return ((n, clips.map(\.id)), "Remove transitions")
         }
         return CommandResult("Removed \(Read.count(n, "transition")).", data: Editing.data(ids))
