@@ -169,6 +169,13 @@ import VFXCore
         #expect(try b.clip("c2").duration == 3)
         b.ok(["op": "trim", "clip": "c2", "end": "+0.5"])
         #expect(try b.clip("c2").duration == 3.5)
+        // So do “in” and “out”: a second less of the file.
+        b.ok(["op": "trim", "clip": "c2", "out": -1])
+        #expect(try b.clip("c2").duration == 2.5)
+        b.ok(["op": "trim", "clip": "c2", "in": 0, "out": "+1"])
+        #expect(try b.clip("c2").sourceIn == 0 && b.clip("c2").duration == 4)
+        b.ok(["op": "trim", "clip": "c2", "in": "+0.5"])
+        #expect(try b.clip("c2").sourceIn == 0.5 && b.clip("c2").duration == 3.5)
         let most = b.ok(["op": "trim", "clip": "c2", "duration": 20])
         #expect(try b.clip("c2").duration == 5.5)
         #expect(most.warnings.contains { $0.contains("no more of its source") })
