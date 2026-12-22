@@ -2,7 +2,7 @@ import VFXCore
 
 /// Effects that look back in time. These two build on their own last picture; TimeEchoes.swift has those that show earlier moments, TimeHolds.swift those that hold and repeat them.
 enum TimeEffects {
-    static let all: [EffectDef] = [trails, echo, longExposure, slitScan, ghostFrames, stopMotion, stutter, strobeFrames]
+    static let all: [EffectDef] = [trails, echo, longExposure, velocity, slitScan, ghostFrames, motionOnly, stopMotion, stutter, strobeFrames]
 
     static let trails = EffectDef(
         "trails", "Trails", .time,
@@ -10,10 +10,10 @@ enum TimeEffects {
         tags: ["echo", "ghost", "motion", "afterimage", "light trails", "comet", "smear", "smoke", "persistence"],
         params: [
             .number("length", "Length", 1, 0.05...3, .seconds, "How long the trail takes to fade", slider: 0.1...2),
-            .choice("blend", "What Leaves Trails", "normal", [("normal", "Everything"), ("lighten", "Bright Things"), ("darken", "Dark Things")]),
+            .choice("blend", "What Leaves Trails", "normal", [("normal", "Everything"), ("lighten", "Bright Things"), ("darken", "Dark Things")], "Bright Things is for lights at night, Dark Things for someone in front of a bright wall"),
             .px("soft", "Softness", 16, 0...200, "How blurred the trail is at its end", slider: 0...80),
             .px("drift", "Drift", 0, 0...3000, "How far the trail floats away in a second", slider: 0...500),
-            .angle("angle", "Drift Direction", -90, "-90 is up, 0 is to the right"),
+            .angle("angle", "Drift Direction", -90, "-90 is up, 0 is to the right").when("drift", over: 0),
             .percent("grow", "Grow", 0, -90...300, "How much larger the trail gets in a second"),
             .angle("hue", "Color Turn", 0, "Turns the trail's colors as it fades; 360 goes through the whole rainbow"),
             .color("tint", "Fades To", "#FFFFFF", "The color the trail takes on; white and gray keep its own"),
