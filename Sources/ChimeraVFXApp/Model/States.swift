@@ -130,6 +130,8 @@ final class ViewerState {
     var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
     /// Only the picture, over everything.
     var fullScreen = false
+    /// The pointer is over the picture.
+    @ObservationIgnored var isPointedAt = false
     /// A file of the library that plays over the picture.
     var film: AVPlayer?
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.

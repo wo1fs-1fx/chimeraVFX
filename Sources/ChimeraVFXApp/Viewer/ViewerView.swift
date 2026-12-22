@@ -16,7 +16,7 @@ final class ViewerView: NSView, KeyTaker {
     /// What the bars around the picture have to know.
     let look = StageLook()
     /// The pointer, while it is over the view, and the keys that were held when it was last looked at.
-    private(set) var pointer: ViewPoint?
+    private(set) var pointer: ViewPoint? { didSet { model.viewer.isPointedAt = pointer != nil } }
     private(set) var held: NSEvent.ModifierFlags = []
     /// The handle under the pointer, and otherwise the clip.
     private(set) var grip: StageGrip?

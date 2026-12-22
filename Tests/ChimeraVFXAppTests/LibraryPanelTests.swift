@@ -249,6 +249,17 @@ struct LibraryPanelTests {
         for k in ["e", "q", "w", "d"] { #expect(try press(k), "\(k)") }
         #expect(m.done.count == n + 4 && m.comp.clips.contains { $0.lane > 0 })
         #expect(try !press("r") && m.done.count == n + 4)
+        // With the pointer over the picture Q and W are its tools.
+        m.viewer.isPointedAt = true
+        #expect(try !press("q") && !press("w") && m.done.count == n + 4)
+        #expect(try press("e") && m.done.count == n + 5)
+        m.viewer.isPointedAt = false
+        // Marking a part chooses its file: the pointer can go to the timeline before the key is pressed that puts it there.
+        s.look("m2", 0)
+        #expect(try press("i"))
+        s.look("m2", nil)
+        m.player.seek(1)
+        #expect(try press("q") && m.clip?.media == "m2" && m.clip?.start == 1)
     }
 
     /// Keys over a card that is only pointed at don't open the strip below, which would push the cards away from under the pointer. A click does.
