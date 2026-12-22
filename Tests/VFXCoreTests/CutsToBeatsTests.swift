@@ -40,6 +40,7 @@ import Testing
         let there = p.comps[0].markers.filter { $0.t > 0.99 && $0.t < 4 }
         #expect(there.map(\.t) == [1.25, 1.75, 2.25, 2.75, 3.25, 3.75].map(p.comps[0].snapToFrame) && there.map { $0.bar == true } == [true, false, false, true, false, false])
         #expect(Timeline.bars(p.comps[0].markers) == [1.25, 2.75].map(p.comps[0].snapToFrame))
+        #expect(Timeline.snapTargets(p.comps[0]).filter { $0.kind == .bar }.map(\.label) == ["bar 1", "bar 2"])
     }
 
     @Test func aClipThatIsOverEndsEarlier() {

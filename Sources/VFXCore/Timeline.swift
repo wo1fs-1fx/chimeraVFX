@@ -35,7 +35,7 @@ public struct TransitionWindow: Hashable, Sendable {
 public struct SnapTarget: Hashable, Sendable {
     /// What people aim at first comes first.
     public enum Kind: Int, Sendable, Comparable {
-        case playhead = 0, clipEdge, marker, range, boundary, beat, transition, keyframe
+        case playhead = 0, clipEdge, marker, range, boundary, bar, beat, transition, keyframe
         public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
     }
     public let t: Double
@@ -194,10 +194,14 @@ public enum Timeline {
             out.append(SnapTarget(w.start, .transition, "start of \(name)", clip: w.owner))
             out.append(SnapTarget(w.end, .transition, "end of \(name)", clip: w.owner))
         }
-        var beat = 0
+        var beat = 0, bar = 0
         for m in c.markers.sorted(by: { $0.t < $1.t }) {
-            if m.kind == .beat { beat += 1 }
-            out.append(SnapTarget(m.t, m.kind == .beat ? .beat : .marker, m.name.isEmpty ? (m.kind == .beat ? "beat \(beat)" : "marker") : m.name))
+            var (kind, name) = (SnapTarget.Kind.marker, "marker")
+            if m.kind == .beat {
+                beat += 1; (kind, name) = (.beat, "beat \(beat)")
+                if m.bar == true { bar += 1; (kind, name) = (.bar, "bar \(bar)") }
+            }
+            out.append(SnapTarget(m.t, kind, m.name.isEmpty ? name : m.name))
         }
         if let a = c.rangeIn { out.append(SnapTarget(a, .range, "range start")) }
         if let b = c.rangeOut { out.append(SnapTarget(b, .range, "range end")) }
