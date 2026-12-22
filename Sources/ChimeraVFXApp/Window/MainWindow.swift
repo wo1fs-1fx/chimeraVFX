@@ -30,7 +30,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     init(_ model: AppModel) {
         self.model = model
         window = Window(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 920), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        start = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
+        start = StartBox(model)
         editor = EditorController(model)
         toast = ToastHost(model)
         overlay = OverlayHost(model)

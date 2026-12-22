@@ -38,7 +38,7 @@ final class LanesView: NSView {
         strips.changed = { [weak self] in self?.needsDisplay = true }
         strips.made.changed = { [weak self] id in if let self, let b = self.scene.blocks[id] { self.setNeedsDisplay(self.rect(b)) } }
         strips.made.rests = { model.player.playing }
-        registerForDraggedTypes([Dragged.type, .fileURL])
+        registerForDraggedTypes([Dragged.type] + Dragged.files)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
         setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
