@@ -28,7 +28,7 @@ enum TransitionsGraphic {
             EffectPreset("Ocean Waves", ["shape": "waves", "angle": -90, "color1": "#CFF6FF", "color2": "#4CC9F0", "color3": "#1D6FD8", "depth": 60]),
             EffectPreset("Team Colors", ["shape": "zigzag", "count": 2, "color1": "#E4002B", "color2": "#FFFFFF", "spread": 35, "angle": 12]),
         ],
-        shader: kit + """
+        length: 0.8, shader: kit + """
         // How far the front of layer i runs ahead (in frame heights) at the place v across its way.
         static float front(P p, float v, float half_, float i, float t) {
           float k = p.depth;
@@ -83,7 +83,7 @@ enum TransitionsGraphic {
             EffectPreset("Barcode", ["way": "upright", "count": 36, "move": "random", "order": "random", "stagger": 160, "bounce": 0]),
             EffectPreset("Two Halves", ["count": 2, "stagger": 0, "bounce": 40]),
         ],
-        shader: kit + """
+        length: 0.7, shader: kit + """
         // How far a strip has gone at its time u: past the end and back.
         static float gone(float u, float bounce) {
           u = clamp(u, 0.0, 1.0); float e = easeInOut(u), k = u < 0.55 ? 0.0 : (u - 0.55) / 0.45; e = mix(e, easeInOut(min(u / 0.72, 1.0)), min(bounce * 2.0, 1.0));
