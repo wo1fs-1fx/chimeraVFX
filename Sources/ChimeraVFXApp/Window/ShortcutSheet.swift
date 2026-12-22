@@ -7,13 +7,14 @@ struct ShortcutSheet: View {
     let model: AppModel
     @State private var query = ""
     @State private var groups: [ShortcutGroup] = []
+    @FocusState private var typing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 Text("Keyboard Shortcuts").font(Theme.font(16, 680, width: 106).ui).foregroundStyle(Theme.text.ui)
                 Spacer()
-                SearchField("Search", text: $query).frame(width: 220)
+                SearchField("Search", text: $query).frame(width: 220).focused($typing)
                 IconButton("xmark", "Close (Esc)", glyph: 11) { model.panels.over = nil }
             }
             .padding(.horizontal, 22).frame(height: 58)
@@ -28,17 +29,18 @@ struct ShortcutSheet: View {
         }
         .frame(maxWidth: 940, maxHeight: 640)
         .panelShape(14).padding(30)
-        .onAppear { groups = ShortcutGroup.all() }
+        .onAppear { groups = ShortcutGroup.all(); DispatchQueue.main.async { typing = true } }
         .transition(.scale(scale: 0.985).combined(with: .opacity))
     }
 
     private var found: [ShortcutGroup] {
         let words = Matcher.words(query)
         guard !words.isEmpty else { return groups }
+        var seen: Set<[[String]]> = []
         return groups.compactMap { g in
-            // A group whose name fits shows all it has.
-            if Matcher.score(words, Matcher.Text(g.name, "")) ?? 0 > 80 { return g }
-            let l = g.lines.filter { Matcher.score(words, Matcher.Text($0.words, $0.keys.joined(separator: " "))) ?? 0 > 20 }
+            // A group whose name fits shows all it has. What two groups have is found once.
+            let all = Matcher.score(words, Matcher.Text(g.name, "")) ?? 0 > 80
+            let l = g.lines.filter { (all || Matcher.score(words, Matcher.Text($0.words, $0.keys.joined(separator: " "))) ?? 0 > 20) && seen.insert($0.ways).inserted }
             return l.isEmpty ? nil : ShortcutGroup(name: g.name, lines: l)
         }
     }
@@ -57,11 +59,11 @@ struct ShortcutSheet: View {
                 Label10(group.name, color: Theme.accent).padding(.bottom, 6)
                 ForEach(group.lines) { l in
                     HStack(spacing: 8) {
-                        Text(l.words).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.tail)
+                        Text(l.words).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
                         Spacer(minLength: 6)
                         HStack(spacing: 7) { ForEach(l.ways.indices, id: \.self) { Keycaps(l.ways[$0]) } }
                     }
-                    .frame(height: 26)
+                    .frame(minHeight: 26)
                 }
             }
         }
@@ -80,7 +82,7 @@ struct ShortcutGroup: Identifiable {
     let lines: [Line]
     var id: String { name }
 
-    /// The keys that work outside of menus first, then menu by menu. What is in both is listed once.
+    /// The keys that work outside of menus first, then menu by menu. A group whose keys are all in menus is left to them.
     @MainActor static func all() -> [ShortcutGroup] {
         var menus: [ShortcutGroup] = [], known: Set<String> = []
         func walk(_ m: NSMenu, _ out: inout [Line]) {
@@ -98,12 +100,11 @@ struct ShortcutGroup: Identifiable {
             walk(s, &l)
             if !l.isEmpty { menus.append(ShortcutGroup(name: s.title == "chimeraVFX" ? "App" : s.title, lines: l)) }
         }
+        // The app's own menu has the least to do with editing.
+        if menus.first?.name == "App" { menus.append(menus.removeFirst()) }
         let single = Shortcuts.list.compactMap { g -> ShortcutGroup? in
-            let l = g.items.compactMap { keys, words -> Line? in
-                let ways = keys.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "or" }.map(split)
-                return ways.allSatisfy({ known.contains($0.joined()) }) ? nil : Line(words: words, ways: ways)
-            }
-            return l.isEmpty ? nil : ShortcutGroup(name: g.group, lines: l)
+            let l = g.items.map { keys, words in Line(words: words, ways: keys.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "or" }.map(split)) }
+            return l.allSatisfy { $0.ways.allSatisfy { known.contains($0.joined()) } } ? nil : ShortcutGroup(name: g.group, lines: l)
         }
         return single + menus
     }
