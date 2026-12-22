@@ -46,6 +46,8 @@ public struct SourceFrame: @unchecked Sendable {
     public var place: (film: Int, number: Int)?
     /// Not the picture that was asked for, only one near it, because that one takes longer (while scrubbing). What is made with it isn't kept.
     public var isStandIn = false
+    /// Set where a moment between it and the next one is shown: what is looked for in it has to be looked for in both.
+    var between: Between?
     /// Keeps the decoder's memory alive while the picture is used.
     public var owner: AnyObject?
     /// For analysis that reads the picture on the CPU (subject cutout).
@@ -65,9 +67,13 @@ public protocol MediaSource: AnyObject, Sendable {
     func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame?
     /// The picture of a video if it happens to be decoded already. Doesn't wait, and nobody goes to get it.
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame?
+    /// Where a time is between two pictures of a video: when the next one appears, how far on the way to it the time is (0…1), and how many
+    /// pictures a second it has, 0 when they are unevenly spaced. nil when nothing comes after it. Decodes nothing.
+    func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)?
 }
 public extension MediaSource {
     func ready(_ item: MediaItem, project: ID, at time: Double) -> SourceFrame? { nil }
+    func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)? { nil }
 }
 
 /// What the renderer asks about the sound (for sound-reactive effects and expressions).

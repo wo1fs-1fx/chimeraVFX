@@ -61,6 +61,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         return f.ready(at: time)
     }
 
+    public func way(_ item: MediaItem, project: ID, at time: Double) -> (next: Double, part: Double, rate: Double)? {
+        guard item.kind == .video, case .footage(let f)? = OpenFiles.shared.open(item, project: project) else { return nil }
+        return f.table.way(at: time).map { ($0.next, $0.part, f.table.steady ? f.table.rate : 0) }
+    }
+
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.
     /// Call it for every frame while playing.
     /// - Parameter ahead: how many seconds to look ahead. Less than 0 when playing backwards.

@@ -25,6 +25,7 @@ public final class RenderEngine: @unchecked Sendable {
     let memory = FeedbackMemory()
     let pictures = PictureCache()
     let luts = LUTStore()
+    let ways = WayMemory()
     var curveCache: [Int: Tex] = [:]
     var maskCache: [Int: Tex] = [:]
     var lineCache: [Int: Tex] = [:]
@@ -168,7 +169,7 @@ public final class RenderEngine: @unchecked Sendable {
     /// Lets go of everything that can be made again.
     public func forget() {
         turn.lock(); defer { turn.unlock() }
-        memory.clear(); pictures.clear(); curveCache = [:]; maskCache = [:]; lineCache = [:]
+        memory.clear(); pictures.clear(); ways.clear(); curveCache = [:]; maskCache = [:]; lineCache = [:]
         pool.drain()
         // (See `GPUQueue`. What is still under way in the old one keeps its own textures.)
         queue = gpu.device.makeCommandQueue() ?? queue
