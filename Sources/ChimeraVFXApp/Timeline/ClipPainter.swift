@@ -71,7 +71,7 @@ struct ClipPainter {
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
             c.fill(r)
-            Ink.stripes(ClipPainter.shade, step: 7, line: 2, in: r.intersection(dirty), c)
+            Ink.stripes(ClipPainter.shade, step: 7, line: 2, in: r, dirty: dirty, c)
         } else if look.contains(.silent) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.5).cgColor)
             c.fill(inner)
@@ -158,10 +158,11 @@ struct ClipPainter {
         for t in size == .small ? b.keys : b.plainKeys {
             guard t >= -1e-4, t <= b.clip.duration + 1e-4 else { continue }
             let x = (origin + CGFloat(t * per)).clamped(r.minX + h + 1, r.maxX - h - 1)
-            // Closer than this they would only smear.
-            if x - last < h * 2 + 1 || x < dirty.minX - 4 { continue }
-            if x > dirty.maxX + 4 { break }
+            // Closer than this they would only smear. (Which ones are left out must not depend on the part that is drawn.)
+            if x - last < h * 2 + 1 { continue }
             last = x
+            if x < dirty.minX - 4 { continue }
+            if x > dirty.maxX + 4 { break }
             c.move(to: CGPoint(x: x, y: y - h))
             c.addLine(to: CGPoint(x: x + h, y: y))
             c.addLine(to: CGPoint(x: x, y: y + h))
@@ -222,7 +223,7 @@ struct ClipPainter {
             guard size != .small, color.a > 0.02 else { return }
             c.setFillColor(color.ns.cgColor)
             c.fill(r)
-        case .adjustment: Ink.stripes(b.tint.edge.withAlphaComponent(0.2), step: 8, line: 1.5, in: r.intersection(dirty), c)
+        case .adjustment: Ink.stripes(b.tint.edge.withAlphaComponent(0.2), step: 8, line: 1.5, in: r, dirty: dirty, c)
         case .comp: stack(b, r)
         case .null:
             guard size != .small else { return }
