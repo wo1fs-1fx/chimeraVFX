@@ -234,20 +234,27 @@ struct ClipPainter {
         }
     }
 
+    /// Which second of its source a clip shows at a time, also when an expression says it.
+    private func source(_ k: Clip) -> (Double) -> Double {
+        guard k.props["timeRemap"]?.expression != nil, let p = scene.project else { return k.sourceTime }
+        let e = Evaluator(project: p, comp: scene.comp)
+        return { e.sourceTime(k, at: $0) }
+    }
+
     private func film(_ b: Block, _ r: CGRect, grid: CGFloat) {
         guard let m = b.item, let p = scene.project, m.width > 0, m.height > 0, r.height > 8 else { return }
         let k = b.clip
         let w = max(12, Ink.snap(r.height * CGFloat((Double(m.width) / Double(m.height)).clamped(0.5, 2.4))))
         let from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
         guard to > from else { return }
-        let spacing = Double(w) / per * k.speed, still = k.kind == .image
+        let spacing = Double(w) / per * k.speed, still = k.kind == .image, source = source(k)
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
         while grid + n * w < to {
             let x = grid + n * w
             let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, k.duration)
-            if let i = strips.picture(m, p.id, at: still ? 0 : k.sourceTime(at: t), spacing: spacing, height: r.height) {
+            if let i = strips.picture(m, p.id, at: still ? 0 : source(t), spacing: spacing, height: r.height) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
                 c.setFillColor(ClipPainter.shade.cgColor)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))
@@ -401,7 +408,7 @@ struct ClipPainter {
             c.fill(CGRect(x: from, y: r.maxY - 3, width: to - from, height: 1))
             return
         }
-        let volume = k.props["volume"], remapped = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
+        let volume = k.props["volume"], remapped = k.props["timeRemap"]?.isAnimated ?? false, source = source(k)
         let plain = (volume?.keys.isEmpty ?? true) && k.props["fadeIn"] == nil && k.props["fadeOut"] == nil
         let still = gain(k, volume, k.duration / 2)
         let high = r.height - 3, base = r.maxY
@@ -410,11 +417,11 @@ struct ClipPainter {
         body.move(to: CGPoint(x: from, y: base))
         let count = w.peaks.count
         w.peaks.withUnsafeBufferPointer { top in w.levels.withUnsafeBufferPointer { mean in
-            var x = from
+            var x = from, next = remapped ? source(Double(from - r.minX) / per) : 0
             while x < to {
                 let t = Double(x - r.minX) / per, u = t + 1 / per
                 let s0: Double, s1: Double
-                if remapped { s0 = k.sourceTime(at: t); s1 = k.sourceTime(at: u) } else if k.reversed { s0 = k.sourceIn + (k.duration - u) * k.speed; s1 = s0 + k.speed / per } else { s0 = k.sourceIn + t * k.speed; s1 = s0 + k.speed / per }
+                if remapped { s0 = next; s1 = source(u); next = s1 } else if k.reversed { s0 = k.sourceIn + (k.duration - u) * k.speed; s1 = s0 + k.speed / per } else { s0 = k.sourceIn + t * k.speed; s1 = s0 + k.speed / per }
                 let span = abs(s1 - s0) * Waveform.rate
                 var hi: Float = 0, avg: Float = 0
                 if span < 1 {

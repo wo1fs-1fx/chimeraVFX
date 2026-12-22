@@ -299,6 +299,44 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(try shot(p, 1).near(100, 16, [0, 0, 0, 255]))
     }
 
+    // MARK: Which picture
+
+    /// Which picture of its source a clip shows: along its time remap with its expression, and backwards from the last one of its part.
+    @Test func picturesFollowTheTime() throws {
+        let reel = TestReel(), engine = RenderEngine(media: reel)
+        // The color says which one it is.
+        reel.color = { t in let n = Int((t * 30 + 0.01).rounded(.down)); return (UInt8(n % 16 * 16 + 8), UInt8(n / 16 % 16 * 16 + 8), 0) }
+        /// The numbers of the pictures in ten frames.
+        func shown(nested: Bool, _ change: (inout Clip) -> Void) throws -> [Int] {
+            var c = Clip(id: "v", kind: .video, start: 1, duration: 1.0 / 3), p = project([])
+            c.media = "m"; c.fit = .fill
+            p.media = [MediaItem(id: "m", name: "M", kind: .video, path: "/m.mov", duration: 8, width: 20, height: 10, fps: 30)]
+            if nested {
+                var inner = Comp(id: "in", name: "In", width: 200, height: 100, fps: 30)
+                c.start = 0; c.duration = 8
+                inner.clips = [c]
+                p.comps.append(inner)
+                c = Clip(id: "n", kind: .comp, start: 1, duration: 1.0 / 3)
+                c.comp = "in"
+            }
+            change(&c)
+            p.edit("main") { $0.clips = [c] }
+            return try (0..<10).map { i in
+                let o = try engine.render(p, at: FrameRate(30).time(ofFrame: 30 + i))
+                #expect(o.problems.isEmpty)
+                let x = Shot(o.texture).at(100, 50)
+                return Int(x[0]) / 16 + Int(x[1]) / 16 * 16
+            }
+        }
+        for nested in [false, true] {
+            #expect(try shown(nested: nested) { $0.sourceIn = 2 } == Array(60..<70))
+            #expect(try shown(nested: nested) { $0.sourceIn = 2; $0.reversed = true } == (60..<70).reversed())
+            let loop = Prop(0, keys: [Keyframe(0, 1), Keyframe(0.1, 1.1)], expression: "loopOut('cycle')")
+            #expect(try shown(nested: nested) { $0.props["timeRemap"] = loop } == [30, 31, 32, 30, 31, 32, 30, 31, 32, 30])
+            #expect(try shown(nested: nested) { $0.props["timeRemap"] = Prop(0, expression: "value + 5"); $0.sourceIn = 1 } == Array(180..<190))
+        }
+    }
+
     // MARK: Caches
 
     @Test func roomForEffectsFollowsTheScale() throws {

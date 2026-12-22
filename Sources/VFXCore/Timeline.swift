@@ -263,11 +263,12 @@ public enum Timeline {
     /// Two clips from one, or nil when the time isn't inside it. The left part keeps the id.
     public static func split(_ clip: Clip, at t: Double, id: ID) -> (Clip, Clip)? {
         guard t > clip.start + 1e-6, t < clip.end - 1e-6 else { return nil }
-        var a = trimmed(clip, start: clip.start, end: t), b = trimmed(clip, start: t, end: clip.end)
+        // Movements by chance go on in the right part as they were, in copies of the two as well.
+        var k = clip
+        k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
+        var a = trimmed(k, start: clip.start, end: t), b = trimmed(k, start: t, end: clip.end)
         a.transitionOut = nil
         b.transitionIn = nil
-        // Movements by chance go on in the right part as they were.
-        b.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
         b.id = id
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }

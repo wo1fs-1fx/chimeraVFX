@@ -89,6 +89,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             if let id = w.from { ends[id] = max(ends[id] ?? w.end, w.end) }
         }
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+        let e = Evaluator(project: project, comp: comp)
         for clip in near.clips {
             let start = min(clip.start, starts[clip.id] ?? .infinity), end = max(clip.end, ends[clip.id] ?? 0)
             guard start < last, end > first else { continue }
@@ -103,20 +104,20 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                 guard isComing, let item = project.item(clip.media), isDue(viewer) else { continue }
                 if clip.kind == .image {
                     // As large as the renderer will want it at most.
-                    let grow = max(1, Geometry.largestScale(clip, Evaluator(project: project, comp: comp)))
+                    let grow = max(1, Geometry.largestScale(clip, e))
                     let longSide = Int(Double(max(comp.width, comp.height)) * grow) + 1
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .still(let s)? = OpenFiles.shared.open(item, project: project.id) { s.prepare(longSide: longSide) }
                     }
                 } else {
-                    let time = clip.sourceTime(at: enters), isBackward = clip.sourceTime(at: leaves) < time
+                    let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < time
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward) }
                     }
                 }
             case .comp:
                 guard let inner = project.comp(clip.comp) else { continue }
-                prepare(project, inner, from: clip.sourceTime(at: enters), to: clip.sourceTime(at: leaves), isNew: isComing, depth: depth + 1)
+                prepare(project, inner, from: e.sourceTime(clip, at: enters), to: e.sourceTime(clip, at: leaves), isNew: isComing, depth: depth + 1)
             default: break
             }
         }
