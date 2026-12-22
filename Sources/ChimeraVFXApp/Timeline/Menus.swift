@@ -67,7 +67,7 @@ struct TimelineMenus {
             bar("File/Import Media…"),
             line,
         ]
-        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil }) { m.closeGap(lane, at: t) }] : empty
+        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil && !m.comp.lane(lane).locked }) { m.closeGap(lane, at: t) }] : empty
         list += [ActionItem("Select Everything After This", if: { !m.clips(after: t).isEmpty }) { m.select(after: t) }, line,
                  ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() }, bar("View/Zoom to Fit")]
         return menu(list)

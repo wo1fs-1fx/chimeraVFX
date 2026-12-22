@@ -377,7 +377,7 @@ public enum Timeline {
         for i in c.clips.indices where ids.contains(c.clips[i].id) && !used.contains(c.clips[i].id) { hide(&c.clips[i]) }
     }
     /// (What can be heard of it still is.)
-    private static func hide(_ k: inout Clip) { if k.kind.hasAudio, !k.muted { k.props["opacity"] = Prop(0) } else { k.enabled = false } }
+    static func hide(_ k: inout Clip) { if k.kind.hasAudio, !k.muted { k.props["opacity"] = Prop(0) } else { k.enabled = false } }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.
     static func renewed(_ k: Clip, _ newID: (String) -> ID) -> Clip {
@@ -1068,14 +1068,16 @@ public enum Timeline {
     /// Clear solids carry generators; on their own they are gaps.
     public static func isGap(_ k: Clip) -> Bool { k.kind == .solid && k.effects.isEmpty && k.prop("color").value.color.a <= 0.01 }
 
-    /// Gaps next to each other are one gap, and one at the very end is none.
+    /// Gaps next to each other are one gap, and one at the very end is none. (One that is locked stays as it is.)
     public static func joinGaps(_ c: inout Comp) {
-        var before: ID?
+        var before: ID?, gone: Set<ID> = []
         for k in lane(0, of: c) {
-            guard isGap(k), k.name == "Gap" else { before = nil; continue }
-            if let b = before, let i = c.index(b) { c.clips[i].duration = c.snapToFrame(c.clips[i].duration + k.duration); c.clips.removeAll { $0.id == k.id } } else { before = k.id }
+            guard isGap(k), k.name == "Gap", !c.isLocked(k) else { before = nil; continue }
+            if let b = before, let i = c.index(b) { c.clips[i].duration = c.snapToFrame(c.clips[i].duration + k.duration); gone.insert(k.id) } else { before = k.id }
         }
-        if let b = before { c.clips.removeAll { $0.id == b } }
+        if let b = before { gone.insert(b) }
+        c.clips.removeAll { gone.contains($0.id) }
+        forget(gone, in: &c)
     }
 
     /// Takes clips out and leaves everything else where it is, also on the magnetic main lane: there a gap takes their place.
@@ -1085,7 +1087,7 @@ public enum Timeline {
         p.edit(comp) { c in
             c.clips = c.clips.compactMap { gaps[$0.id] ?? (ids.contains($0.id) ? nil : $0) }
             forget(ids, in: &c)
-            joinGaps(&c)
+            if !gaps.isEmpty { joinGaps(&c) }
         }
     }
 

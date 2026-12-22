@@ -82,7 +82,7 @@ extension AppModel {
 
     /// Clips that are linked are selected, moved and cut together.
     func setLinked(_ on: Bool) {
-        let ids = selection
+        let ids = Set(unlocked(clips).map(\.id))
         edit(on ? "Link Clips" : "Unlink Clips") { p in
             let l: ID? = on ? p.newID("l") : nil
             p.edit(compID) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].link = l } }
@@ -114,7 +114,7 @@ extension AppModel {
 
     /// Closes the empty stretch of a lane at a time: what comes after it moves up.
     func closeGap(_ lane: Int, at t: Double) {
-        guard let g = gap(lane, at: t) else { return }
+        guard !comp.lane(lane).locked, let g = gap(lane, at: t) else { return }
         editComp("Close Gap") { Timeline.close(g, lane: lane, in: &$0) }
     }
 
@@ -136,7 +136,7 @@ extension AppModel {
 
     /// Moves the clips of some lanes together, from the start on.
     func closeGaps(_ lanes: [Int]) {
-        let id = compID, wanted = Set(comp.clips.filter { lanes.contains($0.lane) && Timeline.isGap($0) && !$0.locked }.map(\.id))
+        let id = compID, lanes = lanes.filter { !comp.lane($0).locked }, wanted = Set(comp.clips.filter { lanes.contains($0.lane) && Timeline.isGap($0) && !$0.locked }.map(\.id))
         edit("Close Gaps") { p in
             Timeline.remove(wanted, ripple: true, comp: id, in: &p)
             p.edit(id) { c in
