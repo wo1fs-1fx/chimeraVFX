@@ -450,6 +450,6 @@ The function gives the color of the pixel at fx.uv, multiplied by its alpha.
 ## Files
 
 Everything is in `~/Library/Application Support/chimeraVFX`: `Projects/<id>.json` is a project (its media stay where they are),
-`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Looks` saved color grades. Finished videos go to
-`~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline in order, lock the file against
-others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
+`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
+saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
+in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
