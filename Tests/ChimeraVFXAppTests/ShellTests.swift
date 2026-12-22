@@ -90,6 +90,12 @@ struct ShellTests {
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }
         let there = Set(names(bar))
         for name in CommandWords.all.keys where !there.contains(name) { #expect(found(name).first == name) }
+        // A command that two people have added at the same time stands in its menu once.
+        func doubles(_ menu: NSMenu) -> [String] {
+            let all = menu.items.compactMap { ($0 as? ActionItem)?.plain }
+            return Dictionary(grouping: all) { $0 }.filter { $0.value.count > 1 }.map(\.key) + menu.items.flatMap { $0.submenu.map(doubles) ?? [] }
+        }
+        #expect(doubles(bar) == [])
 
         // Menus change the title of Undo; it is offered all the same.
         m.edit("Move Clips") { $0.mainComp.clips[0].name = "Moved" }

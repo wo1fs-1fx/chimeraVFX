@@ -121,7 +121,6 @@ enum CommandWords {
         Go to End: last
         Play: pause preview
         Loop: repeat cycle
-        Sound While Scrubbing: audio hear
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
         Zoom to Fit: whole timeline back
