@@ -8,6 +8,8 @@ enum PanelLine: Hashable {
     case end(Part)
     case heading(PropRef.Owner, String)
     case setting(PropRef.Owner, String)
+    /// A line of a ready-made title, by its number.
+    case words(Int)
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
@@ -135,7 +137,7 @@ extension Desk {
             var group = p.settings(k.kind).first?.group
             for s in p.settings(k.kind) where !idle(s.id, k) {
                 if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
-                out.append(.setting(.clip, s.id))
+                if s.id == "text", let t = title { out += t.preset.fields.indices.map { .words($0) } } else { out.append(.setting(.clip, s.id)) }
             }
             if p == .transform {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
@@ -215,6 +217,7 @@ extension Desk {
     /// The fields a line can be typed into, in order, for the Tab key.
     func places(_ lines: [PanelLine], _ k: Clip) -> [String] {
         lines.flatMap { l -> [String] in
+            if case .words(let n) = l { return ["words \(n)"] }
             guard case .setting(let o, let id) = l, let s = k.spec(PropRef(k.id, id, o)) else { return [] }
             let n = "\(o) \(id)"
             switch s.kind {

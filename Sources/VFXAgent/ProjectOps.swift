@@ -101,9 +101,9 @@ extension Op {
         Op("list_projects", .projects, .none, "All projects, the newest first", [Arg("query", .text, "Only those with this in the name", aliases: ["search", "name", "filter"])], aliases: ["projects", "ls", "list"], order: ["query"]) { call in
             let q = try call.text("query").map(Easing.key), all = try call.engine.host.projects(), open = call.engine.host.open?.project
             let list = all.filter { q == nil || Easing.key($0.name).contains(q ?? "") || Easing.key($0.id).contains(q ?? "") }
-            guard !list.isEmpty else { return CommandResult(all.isEmpty ? "There are no projects yet. Make one with create_project." : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []]) }
+            let bad = call.engine.host.store.problems().map(\.text)
+            guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
             let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
-            let bad = call.engine.host.store.problems().map { Unreadable(name: $0.isNewer ? $0.name : "\($0.id).json", isNewer: $0.isNewer, why: $0.why).description }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
         },
@@ -304,6 +304,8 @@ extension Op {
         }
         guard let v = all.first(where: { $0.number == n }) else { throw CommandError("There is no version \(n). versions without “restore” lists them.") }
         let old = try store.version(v, of: id)
+        // A damaged file has to be one again before it can be changed.
+        if store.problems().contains(where: { $0.id == id }) { try store.repair(id) }
         let c = try call.edit { p in p.goBack(to: old); return (p.mainComp, "Go back to how it was \(Show.ago(v.head.at))") }
         return CommandResult("The project is as it was \(Show.ago(v.head.at)): \(Read.count(c.clips.count, "clip")), \(Show.time(c.duration)). undo takes this back.", project: id)
     }

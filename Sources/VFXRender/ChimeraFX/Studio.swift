@@ -144,8 +144,11 @@ public final class StudioSession: @unchecked Sendable {
         let file = base.appendingPathComponent(rel).resolvingSymlinksInPath().standardizedFileURL
         var folder: ObjCBool = false
         guard file.path.hasPrefix(base.path + "/"), FileManager.default.fileExists(atPath: file.path, isDirectory: &folder), !folder.boolValue, let data = try? Data(contentsOf: file) else { return .error(404, "Not found.") }
-        return .init(type: StudioSession.types[file.pathExtension.lowercased()] ?? "application/octet-stream", body: data)
+        return .init(type: StudioSession.types[file.pathExtension.lowercased()] ?? "application/octet-stream", body: data, headers: ["Content-Security-Policy": StudioSession.policy])
     }
+
+    /// The page needs nothing but its own files. Whatever the name of a stranger's look may contain, it runs no code and sends nothing anywhere.
+    static let policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 
     /// What the page starts with: the picture, the look and the Studio's settings.
     private func start() -> LoopbackServer.Answer {

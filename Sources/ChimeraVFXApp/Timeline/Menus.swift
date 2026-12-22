@@ -34,7 +34,7 @@ struct TimelineMenus {
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         list.append(bar("Clip/Nest Clips"))
-        if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Composition") { m.enter(c) }) }
+        if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Nested Clip", "]") { m.enter(c) }) }
         list += [line, bar("Animate/Show Keyframes"), bar("Clip/Rename…"), bar("Clip/Label Color"), line, bar("Clip/Enabled")]
         if heard { list.append(bar("Clip/Muted")) }
         list += [bar("Clip/Solo"), bar("Clip/Locked")]
@@ -85,7 +85,7 @@ struct TimelineMenus {
         list += [ActionItem("Select Clips", if: { !clips.isEmpty && !now.locked }) { pane.selectLane(l, adding: false) }]
         let ids = Set(clips.map(\.id).filter { !(pane.scene.blocks[$0]?.keys.isEmpty ?? true) }), open = !ids.isEmpty && ids.isSubset(of: m.timeline.opened)
         list.append(ActionItem("Show Keyframes", if: { !ids.isEmpty }, on: { open }) { m.showRows(ids, !open) })
-        if l != 0 || !m.comp.magnetic || m.hasGaps(l) { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Main Lane")) }
+        if l != 0 || !m.comp.magnetic || m.hasGaps(l) { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Lane")) }
         return menu(list)
     }
 
@@ -171,7 +171,7 @@ struct TimelineMenus {
 
     private var clearing: [NSMenuItem] {
         let beats = m.comp.markers.filter { $0.kind == .beat }.count, others = m.comp.markers.count - beats
-        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Remove All Beats")] : [])
+        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Fit Cuts to Beats"), bar("Mark/Remove All Beats")] : [])
     }
 }
 

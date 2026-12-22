@@ -215,6 +215,8 @@ final class Call {
         args[arg] = nil
         args.merge(more) { _, b in b }
         args["project"] = ref.map { .string($0) }
+        // ("over": "c2" is its clip.)
+        if let c = other.arg("clip"), !args.keys.contains(where: { c.answers(to: Easing.key($0)) }), let k = args.keys.first(where: Finder.isClip) { args["clip"] = args.removeValue(forKey: k) }
         guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }
         return Detour(op: other, args: args, note: note)
     }

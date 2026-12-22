@@ -122,6 +122,11 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },
         ]
         s.reveal = { [weak self] in self?.reveal($0) }
+        s.look = { [weak self] id, t in
+            guard let self else { return }
+            if let t { self.files.point(id, self.face(of: id), at: t) } else { self.files.leave() }
+        }
+        s.play = { [weak self] id in if let self { if let id { self.files.toggle(id, self.face(of: id)) } else { self.files.stop() } } }
         s.model.looked = { [weak self] e in self?.look(e) ?? false }
         s.takeKeys = { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
         s.focusGrid = { [weak self] in
@@ -296,6 +301,8 @@ final class CardSheet: NSView, KeyTaker {
     }
 
     func face(_ id: String?) -> CardFace? { id.flatMap { faces[$0] } }
+    /// The card of a file, while it is near the screen.
+    private func face(of file: ID) -> CardFace? { faces.values.first { $0.card?.item == .media(file) } }
     func slot(_ id: String?) -> Slot? { id.flatMap { places[$0] }.map { slots[$0] } }
 
     private func dress(_ f: CardFace, _ c: Card) {
@@ -457,7 +464,7 @@ final class CardSheet: NSView, KeyTaker {
             f.over = true
             toolTip = [s.card.name, s.card.about].filter { !$0.isEmpty }.joined(separator: "\n")
         }
-        if case .media(let id) = s.card.item { files.point(id, f, at: x) } else if case .element = s.card.item {} else { live.enter(s.card, f, at: x) }
+        if case .media(let id) = s.card.item { files.point(id, f, at: Double(x) * (state.file(s.card.item)?.duration ?? 0)) } else if case .element = s.card.item {} else { live.enter(s.card, f, at: x) }
     }
 
     private func lookUnderPointer() { if let p = pointer { point(at: p) } }

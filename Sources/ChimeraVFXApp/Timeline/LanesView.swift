@@ -266,7 +266,7 @@ final class LanesView: NSView {
         c.addPath(CGPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil))
         c.strokePath()
         c.setLineDash(phase: 0, lengths: [])
-        let l = Ink.line("Drop videos, pictures or music here, or add a text with the buttons above.", Theme.font(12, 500), Theme.text2)
+        let l = Ink.line(model.gist.media.isEmpty ? "Drop videos, pictures or music here, or add a text with the buttons above." : "Drag your files here from the library, or double-click them there.", Theme.font(12, 500), Theme.text2)
         Ink.draw(l, at: CGPoint(x: r.minX + 16, y: Ink.snap(r.midY + 4)), width: r.width - 24, ground: LanesView.mainBand, in: c)
     }
 }

@@ -169,12 +169,19 @@ final class StartState {
         work({ s in try s.remove(id) }) { [weak self] in self?.removed($0) }
     }
 
+    /// What the person threw away here, for ⌘Z.
+    private(set) var thrown: [ProjectStore.Removed] = []
+
     /// A project is in the Trash now, by an agent's hand or the person's own.
     func removed(_ r: ProjectStore.Removed, by who: String? = nil) {
         posters.forget(r.id)
-        model?.say(who.map { "\($0) moved “\(r.name)” to the Trash." } ?? "“\(r.name)” is in the Trash.", [.init(title: "Undo") { [weak self] in
-            self?.work({ s in try s.bringBack(r) }) { self?.picked = $0 }
-        }])
+        if who == nil { thrown.append(r) }
+        model?.say(who.map { "\($0) moved “\(r.name)” to the Trash." } ?? "“\(r.name)” is in the Trash.", [.init(title: "Undo") { [weak self] in self?.bringBack(r) }])
+    }
+    func bringBack(_ r: ProjectStore.Removed) {
+        thrown.removeAll { $0.id == r.id }
+        model?.endToast()
+        work({ s in try s.bringBack(r) }) { [weak self] in self?.picked = $0 }
     }
 
     /// Says why a project can't be opened, and what can be done about it.
@@ -269,7 +276,7 @@ final class StartState {
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
-                    if let c = urls.first(where: Intake.isCaptions) { m.writeCaptions(from: c) }
+                    if let c = Intake.captions(in: urls) { m.writeCaptions(from: c) }
                 }
                 m.tell(looked)
                 // What has to be converted joins the others later. Alone, it makes the project when it is ready.

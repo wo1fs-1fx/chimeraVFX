@@ -105,7 +105,7 @@ extension LanesView {
     }
 
     private func clip(_ k: Clip) -> HeardPart {
-        let id = k.id, opens = k.kind == .comp ? "Open the Composition" : (k.kind == .text ? "Edit the Words" : "Show or Hide Keyframes")
+        let id = k.id, opens = k.kind == .comp ? "Open the Nested Clip" : (k.kind == .text ? "Edit the Words" : "Show or Hide Keyframes")
         return spoken.part("clip \(id)") {
             HeardPart(.layoutItem, "\(Theme.word(k.kind).lowercased()) clip", in: self, at: { v in v.scene.blocks[id].map { v.rect($0) } ?? .zero },
                        press: { $0.pick(id, []) }, menu: { $0.pick(id, []); return TimelineMenus($0.pane).clip(id) },

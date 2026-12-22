@@ -34,6 +34,7 @@ final class CommandList {
         /// What it is in the library.
         var item: LibraryItem?
         var run: @MainActor () -> Void
+        fileprivate var text: Matcher.Text { Matcher.Text(title, "\(tags) \(detail)", names: names, menu: menu) }
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
 
@@ -61,7 +62,7 @@ final class CommandList {
         let own = commands() + clips() + projects()
         let lib = model?.project == nil ? (entries: [], texts: []) : things()
         entries = own + lib.entries
-        texts = own.map { Matcher.Text($0.title, "\($0.tags) \($0.detail)", names: $0.names, menu: $0.menu) } + lib.texts
+        texts = own.map(\.text) + lib.texts
         query = ""
         search()
     }
@@ -89,12 +90,12 @@ final class CommandList {
                        "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
                        "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first",
-                       "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
+                       "Find Beats": "No sound on the timeline yet", "Fit Cuts to Beats": "Find or add beats first", "Find Scene Cuts": "Select a video first", "Close Gaps": "There are no gaps here", "Range Around Selected Clips": "Select a clip first",
                        "Remove All Markers": "There are no markers", "Next Marker": "There are no markers", "Previous Marker": "There are no markers", "Remove All Beats": "There are no beats",
                        "Clear Range": "There is no range", "Delete Range": "There is no range", "Stagger": "Select several clips first", "Turn Along Its Path": none ? "Select a clip first" : "This clip doesn’t move yet", "Select Everything After Playhead": "Nothing comes after the playhead",
                        "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
         let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
-        let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
+        let skip: Set<String> = ["Effects", "Title", "Background", "Overlay", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
         func walk(_ m: NSMenu, _ path: [String], but said: Set<String> = []) {
             for i in m.items where !i.isSeparatorItem && !i.isHidden && !i.isAlternate {
@@ -167,13 +168,13 @@ final class CommandList {
             case .transition:
                 let keys = d.id == "crossfade" ? Keycaps.of(MainMenu.item("Insert/Cross Dissolve")) : []
                 add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, in: d.category.name, presets: d.presets, keys: keys)
-            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags, in: d.category.name, presets: d.presets)
+            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", Adding.filling.contains(d.id) ? "Background" : "Overlay", d.category.symbol, d.tags + ["generator"], in: d.category.name, presets: d.presets)
             }
         }
         for x in r.titles { add(.title(x.id), x.id, x.name, x.group.name, "Title", "textformat", x.tags) }
         // ("Blur In" needn't say that it is one of the ways in.)
         for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags, in: x.group.name) }
-        for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Stack", "square.stack.3d.down.right", x.tags) }
+        for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects at once", "Stack", "square.stack.3d.down.right", x.tags) }
         for x in LookStore.shared.all { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
         return (out.count, out, words)
     }
@@ -236,6 +237,20 @@ final class CommandList {
         return e
     }
 
+    /// What the menus can do to a video right now, for the search in the library. (What the Insert menu has, the library has, too.)
+    struct Menus { let entries: [Entry], texts: [Matcher.Text] }
+    func menus() -> Menus {
+        let all = commands().filter { e in !e.aside && ["Clip", "Animate", "Mark", "On the Picture", "Keyframes"].contains { e.detail.hasPrefix($0) } || ["Project Format", "Blade Tool"].contains(e.title) }
+        return Menus(entries: all, texts: all.map(\.text))
+    }
+
+    /// What in the menus is called just that, the best first: there is no effect for slow motion, and who looks for one should find it all the same.
+    static func called(_ q: String, in menus: Menus) -> [Entry] {
+        let all = Matcher.words(q), thing = all.filter { !Matcher.filler.contains($0.typed) }, words = thing.isEmpty ? all : thing
+        let found = menus.texts.indices.compactMap { i in Matcher.score(words, menus.texts[i]).map { (score: $0 + Double(menus.texts[i].title.count) * Matcher.length - (menus.entries[i].place ?? 0), i: i) } }
+        return found.filter { $0.score > 86 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
+    }
+
     /// How far back stands what can't be done now.
     private static let notNow = 40.0
 
@@ -255,7 +270,7 @@ final class CommandList {
             // With a sound selected "underwater" is something to hear.
             if ears, ["Effect", "Stack", "Motion", "Look"].contains(e.kind), e.detail != EffectCategory.audio.name { s -= Self.notNow }
             // With something selected, what changes it is likelier than what adds something new. (Not by the name of a look: "After the Rain" isn't rain.)
-            if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
+            if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Background", "Overlay"]).contains(e.kind) { s += 4 }
             found.append((s, i))
         }
         return found.sorted { $0.score > $1.score || ($0.score == $1.score && $0.i < $1.i) }
@@ -474,7 +489,7 @@ struct CommandPalette: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 11) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3.ui)
+                Image(systemName: "magnifyingglass").accessibilityHidden(true).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3.ui)
                 TextField("", text: $palette.query, prompt: Text("Search commands, effects, clips and projects").foregroundStyle(Theme.text3.ui))
                     .textFieldStyle(.plain).font(Theme.font(16, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
             }

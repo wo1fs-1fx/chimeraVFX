@@ -552,7 +552,7 @@ enum Driver {
         var out: [String] = []
         func walk(_ e: AXUIElement, _ deep: Int) {
             guard deep < 80, out.count < 4000 else { return }
-            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValueDescription") ?? words(e, "AXValue") ?? words(e, "AXPlaceholderValue")
             if let wanted, name == wanted, found == nil, let d = does(e) { found = (e, d) }
             // The system's own parts know what they are; groups only matter when they have a name.
             if role == "AXScrollBar" || role == "AXSplitter" { return }

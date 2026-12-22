@@ -570,6 +570,10 @@ import Testing
         #expect(v[0].words.map(\.text) == ["Good", "evening", "all"] && v[0].words.map(\.start) == [1, 1.5, 2.25] && v[0].words.map(\.end) == [1.5, 2.25, 3], "\(v[0].words)")
 
         for t in ["", "Just a letter.\nNothing else.", "WEBVTT\n\nNOTE nothing"] { #expect(throws: CommandError.self) { try Captions(t) } }
+        // Beside a drone's videos lie its notes, one for every frame.
+        for t in ["FrameCnt: 1, DiffTime: 33ms\n2024-06-12 14:41:51.000\n[iso: 100] [shutter: 1/2000.0] [rel_alt: 1.000 abs_alt: 50.000]", "HOME(149.02,-20.25) 2017.08.05 14:11:51\nGPS(149.0251,-20.2533,16) BAROMETER:1.9"] {
+            #expect(throws: CommandError.self) { try Captions("1\n00:00:00,000 --> 00:00:00,033\n<font size=\"28\">\(t)</font>\n") }
+        }
         // Old encodings.
         #expect(try Captions(Captions.text(Data("1\n00:00:01,000 --> 00:00:02,000\nCaf\u{E9}\n".unicodeScalars.map { UInt8($0.value) }))).cues[0].text == "Café")
         #expect(Captions.text(Data([0xFF, 0xFE, 0x41, 0, 0xE9, 0])) == "Aé")
