@@ -244,10 +244,10 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
                 var c = p.comps[0].clips[0]
                 c.start = r.time(ofFrame: 11); c.sourceIn = r.time(ofFrame: first); c.duration = r.time(ofFrame: count); c.speed = speed
                 func shown() -> [Int] { (0..<count).map { Int((e.pictureTime(c, at: r.time(ofFrame: 11 + $0) - c.start) * r.value + 0.01).rounded(.down)) } }
-                let there = shown(), last = first + Int(Double(count) * speed) - 1
+                let there = shown()
                 #expect(there == (0..<count).map { first + Int(Double($0) * speed) }, "\(fps) fps, \(speed)×")
                 c.reverse()
-                #expect(shown().first == last && shown().allSatisfy { (first...last).contains($0) } && (speed > 1 || shown() == there.reversed()), "\(fps) fps, \(speed)×, backwards: \(shown())")
+                #expect(shown() == there.reversed(), "\(fps) fps, \(speed)×, backwards: \(shown())")
                 // The same with a time remap that runs down.
                 c.reversed = false
                 c.props["timeRemap"] = Prop(0, keys: [Keyframe(0, .number(r.time(ofFrame: first + count))), Keyframe(c.duration, .number(r.time(ofFrame: first)))])
