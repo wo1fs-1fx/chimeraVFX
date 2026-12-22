@@ -88,7 +88,7 @@ final class HeadsView: NSView {
     }
     private func ref(_ r: LaneLayout.Row) -> PropRef? {
         let t = model.player.calm
-        return r.refs.first { $0.clip == model.lead } ?? r.refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? r.refs.first
+        return r.refs.first { $0.clip == pane.sight.lead } ?? r.refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? r.refs.first
     }
 
     /// What a row says: worked out once for each change, for drawing and for the pointer.

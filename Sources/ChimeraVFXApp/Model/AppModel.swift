@@ -594,9 +594,11 @@ final class AppModel {
         leaving()
         letGo()
         change(\.selection, ids)
-        change(\.lead, l ?? lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
+        change(\.lead, l ?? leader(ids))
         prune()
     }
+    /// The one of these clips that leads: the one that does already, or else the first.
+    func leader(_ ids: Set<ID>) -> ID? { lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id }
 
     func select(transition t: TransitionRef?) { clearSelection(); transition = t }
     func select(marker m: ID?) { clearSelection(); marker = m }
