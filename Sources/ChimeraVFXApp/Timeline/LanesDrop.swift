@@ -31,9 +31,9 @@ final class Incoming {
             if !clips.isEmpty { kind = .clips } else if case .transition? = list.first { kind = .transition } else { kind = .onClip }
         case .files(let urls):
             kind = .clips
-            // (macOS has no name for some kinds that can be converted.)
+            // Whole folders too. (macOS has no name for some kinds that can be converted.)
             let usable = urls.filter { u in
-                MediaProbe.convertible.contains(u.pathExtension.lowercased()) || UTType(filenameExtension: u.pathExtension).map { t in t.conforms(to: .audiovisualContent) || t.conforms(to: .audio) || t.conforms(to: .image) } ?? false
+                (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true || MediaProbe.convertible.contains(u.pathExtension.lowercased()) || UTType(filenameExtension: u.pathExtension).map { t in t.conforms(to: .audiovisualContent) || t.conforms(to: .audio) || t.conforms(to: .image) } ?? false
             }
             guard !usable.isEmpty else { return nil }
             set(usable.map { u in m.project?.media.first { $0.path == u.path } ?? Incoming.guess(u) }, m)
@@ -41,9 +41,9 @@ final class Incoming {
             guard usable.contains(where: { !known.contains($0.path) }) else { return }
             // How long they really are is read in the background; the ghosts grow or shrink when it is known.
             DispatchQueue.global(qos: .userInitiated).async {
-                let found = usable.map { u in (try? MediaProbe.inspect(u)) ?? (MediaProbe.needsConversion(u) ? Incoming.guess(u) : nil) }
+                let files = MediaProbe.expand(usable), found = files.map { u in (try? MediaProbe.inspect(u)) ?? (MediaProbe.needsConversion(u) ? Incoming.guess(u) : nil) }
                 DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                    let good = zip(usable, found).compactMap { u, i in m.project?.media.first { $0.path == u.path } ?? i }
+                    let good = zip(files, found).compactMap { u, i in m.project?.media.first { $0.path == u.path } ?? i }
                     // When none of them can be read, letting go says why.
                     if !good.isEmpty { self?.set(good, m) }
                     changed()
