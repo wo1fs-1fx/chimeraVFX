@@ -15,7 +15,7 @@ enum PanelLine: Hashable {
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
     case mask(ID), maskEnd(ID), noMasks
 
-    enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+    enum Extra: Hashable { case fit, bars, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
 
     /// The effect whose card it belongs to.
     var card: ID? {
@@ -141,6 +141,7 @@ extension Desk {
             }
             if p == .transform {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
+                if model.hasBars(k) { out.append(.extra(.bars)) }
                 out.append(.extra(.parent))
             }
         }

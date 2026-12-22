@@ -140,7 +140,7 @@ enum Catalog {
         switch tab {
         case .media:
             return [shelf("elements", "Elements", "square.on.circle", elements.map { .element($0.id) }, .tiles),
-                    mine("My Generators") { $0.kind == .generator ? .generator($0.id, preset: nil) : nil },
+                    mine("My Overlays") { $0.kind == .generator ? .generator($0.id, preset: nil) : nil },
                     shelf("backgrounds", "Backgrounds", "photo.artframe", pictures(filling: true).map { .generator($0.id, preset: nil) }),
                     shelf("overlays", "Overlays", "sparkles.rectangle.stack", pictures(filling: false).map { .generator($0.id, preset: nil) })].compactMap { $0 }
         case .effects:

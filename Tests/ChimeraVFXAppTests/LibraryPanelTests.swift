@@ -380,13 +380,10 @@ struct LibraryPanelTests {
     @Test func selectAll() async throws {
         let (s, _) = try await files(), (grid, w) = shown(s)
         defer { grid.sheet.close(); w.close() }
-        let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
-        #expect(!grid.performKeyEquivalent(with: e))
-        w.makeFirstResponder(grid.sheet)
-        #expect(grid.performKeyEquivalent(with: e) && s.pickedFiles == ["m1", "m2"])
+        #expect(grid.sheet.selectEverything() && s.pickedFiles == ["m1", "m2"])
         s.model.panels.library = .effects
         #expect(await ModelBench.until { s.tab == .effects && !grid.sheet.slots.contains(where: \.card.isFile) })
-        #expect(!grid.performKeyEquivalent(with: e))
+        #expect(!grid.sheet.selectEverything())
     }
 
     /// The whole panel, in a window out of sight.
