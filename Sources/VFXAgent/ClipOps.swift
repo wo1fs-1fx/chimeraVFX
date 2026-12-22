@@ -3,12 +3,12 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let at = Arg("at", .time, "Start on the timeline: seconds, \"0:03.5\", \"beat 8\", \"end of c2\"", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
+    static let at = Arg("at", .time, "When it starts: seconds, \"beat 8\", \"end of c2\"", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
     static let end = Arg("end", .time, "End on the timeline, instead of a duration", aliases: ["end_time", "until", "to"])
     static let duration = Arg("duration", .time, "Length in seconds", aliases: ["length", "dur", "seconds"])
     static let after = Arg("after", .clip, "Right after this clip", aliases: ["behind"])
     static let before = Arg("before", .clip, "Right before this clip")
-    static let lane = Arg("lane", .integer, "0 is the main lane; 1, 2… lie above it, in front; -1, -2… below", aliases: ["track", "layer"])
+    static let lane = Arg("lane", .integer, "0 is the main lane; 1, 2… lie over it, -1, -2… below", aliases: ["track", "layer"])
     static let how = Arg("how", .choice(["append", "insert", "overwrite", "connect"]), "append: at the end; insert: push later clips on; overwrite: replace what is there; connect: on a free lane, nothing else moves", aliases: ["placement", "mode", "insert_mode", "place"])
     static let comp = Arg("comp", .text, "Composition, when it isn't the main one", aliases: ["composition"])
     static let motion = Arg("motion", .text, "Ready-made movement (list_motions), or several with commas", aliases: ["animation", "enter", "motions", "anim"])
@@ -45,7 +45,7 @@ extension Op {
         }, run: Adding.text),
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
             Arg("title", .text, "Which design (list_titles); Clean Title without it"),
-            Arg("texts", .list, "What it says: a list of lines in the order of its fields, or {\"Name\": \"…\", \"Role\": \"…\"}", aliases: ["text", "fields", "lines", "content"]),
+            Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
         ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
@@ -93,12 +93,17 @@ struct Spot {
         guard let c = p.comp(f.comp.id) else { return clip }
         var k = clip
         var how = try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
-        let lane = try call["lane"].map { j -> Int in
+        var lane = try call["lane"].map { j -> Int in
             guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
             return l
         }
         let t = try f.moment("at")
         let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }
+        // On the main lane there would be no picture for as long as it plays.
+        if usual == .sound, how == nil, lane == 0 || (lane == nil && next.map { $0.lane >= 0 } == true) {
+            if lane == 0 { call.warn("Sound goes below the pictures, so it is on lane -1. On the main lane the picture would be black while it plays.") }
+            (lane, how) = (-1, "connect")
+        }
         if let lane, c.lane(lane).locked { throw CommandError("\(Show.lane(lane).prefix(1).uppercased() + Show.lane(lane).dropFirst()) is locked. Use another one, or unlock it with set_lane.") }
         if let a = next {
             k.lane = lane ?? a.lane
@@ -492,14 +497,21 @@ enum Adding {
     /// The texts of a title, by the order or the names of its fields.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call) throws -> [String] {
         var out = t.fields.map { _ in "" }
-        if let o = j?.object {
-            for (k, v) in o {
-                guard let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(k) }) ?? Int(k).map({ $0 - 1 }), out.indices.contains(i) else { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", "))."); continue }
-                out[i] = v.text ?? ""
+        func field(_ k: String) -> Int? { (t.fields.firstIndex { Easing.key($0.name) == Easing.key(k) } ?? Int(k).map { $0 - 1 }).flatMap { out.indices.contains($0) ? $0 : nil } }
+        /// {"Name": "Ada"}, but also {"Text": "Ada", "Field": "Name"}: what is the name of a field says where, the rest what.
+        func put(_ o: [String: JSON], _ i: Int?) {
+            func add(_ s: String, _ i: Int) { out[i] += (out[i].isEmpty ? "" : " ") + s }
+            let named = o.filter { field($0.key) != nil && $0.value.text != nil }
+            if !named.isEmpty { for (k, v) in named { if let i = field(k) { add(v.text ?? "", i) } } } else {
+                let said = o.sorted { $0.key < $1.key }.compactMap { k, v in v.text.map { (key: k, text: $0) } }, place = said.first { Int($0.text) == nil && field($0.text) != nil }
+                guard let s = said.first(where: { $0.key != place?.key }), let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) else { return }
+                add(s.text, i)
             }
-        } else if let a = j?.array {
-            if a.count > out.count { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
-            for (i, v) in a.prefix(out.count).enumerated() { out[i] = v.text ?? v.first("text", "value")?.text ?? "" }
+            for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
+        }
+        if let o = j?.object { put(o, nil) } else if let a = j?.array {
+            if a.count > out.count, !a.contains(where: { $0.object != nil }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
+            for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } }
         } else if let s = j?.text?.replacingOccurrences(of: "\\n", with: "\n") {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.
             let role = t.fields.count == 2 && t.fields[0].name == "Name", mark: Character = s.contains("\n") || out.count < 2 ? "\n" : s.contains("|") ? "|" : role && s.contains(",") ? "," : "\n"
