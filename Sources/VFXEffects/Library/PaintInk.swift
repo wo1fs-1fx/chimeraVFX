@@ -130,7 +130,7 @@ extension PaintEffects {
             .run("tensor", scale: 0.5),
             .blur(scale: 0.5) { $0["size"] * 0.12 + 7 },
             .blur(scale: 0.5, input: -1) { $0["size"] * 0.05 + 1 },
-            .run("areas", scale: 0.5, times: { _ in 2 }),
+            .run("areas", scale: 0.5),
             .run("edges"),
             .run("trace"),
             .run("draw"),
@@ -138,7 +138,7 @@ extension PaintEffects {
         shader: PaintKit.flow + PaintKit.calm + PaintKit.paper + PaintKit.lines + """
         // Flat areas of color.
         float4 areas(FX fx, P p) {
-          float4 t = fx.pass(1, fx.uv), c = calmColor(fx, fx.prevT, flowField(t.xyz, t.xyz, float2(1, 0), 1.0), max(p.size * 0.22, 1.5 * fx.px), 200.0);
+          float4 t = fx.pass(1, fx.uv), c = calmColor(fx, fx.prevT, flowField(t.xyz, t.xyz, float2(1, 0), 1.0), max(p.size * 0.28, 1.5 * fx.px), 200.0);
           return premul(c.rgb, step(0.0001, c.a));
         }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, 3.0 * fx.px, false); }
