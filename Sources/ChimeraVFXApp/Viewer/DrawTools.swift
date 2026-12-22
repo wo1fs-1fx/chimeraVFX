@@ -50,7 +50,7 @@ final class FormTool: StageHandles {
             let middle = flags.contains(.option)
             self.sketch = (StageForm(center: middle ? a : a + d * 0.5, half: Vec2(abs(d.x), abs(d.y)) * (middle ? 1 : 0.5), angle: 0, ellipse: oval), sheet)
             self.view.guides = flags.contains(.shift) ? [] : snap.guides
-            self.view.note = self.sketch.map { "\(BoxHandles.round($0.form.half.x * 2)) × \(BoxHandles.round($0.form.half.y * 2))" }
+            self.view.note = self.sketch.map { "\(BoxHandles.round(($0.form.half.x * 2).rounded())) × \(BoxHandles.round(($0.form.half.y * 2).rounded()))" }
         }, end: { [weak self] in self?.finish() }, cancel: { [weak self] in self?.sketch = nil })
     }
 

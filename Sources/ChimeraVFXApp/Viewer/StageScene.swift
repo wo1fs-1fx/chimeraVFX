@@ -128,10 +128,10 @@ extension Comp {
                 let k = Vec2(a.scale.x == 0 ? 1 : b.scale.x / a.scale.x, a.scale.y == 0 ? 1 : b.scale.y / a.scale.y), was = clips[i].prop("shapeSize").keyed(at: t, path: false).point
                 put(PropRef(id, "shapeSize"), .point(Vec2((was.x * k.x).tidy, (was.y * k.y).tidy)), at: t)
                 if a.anchor != .zero { put(PropRef(id, "anchor"), .point(Vec2(a.anchor.x * k.x, a.anchor.y * k.y)), at: t) }
-            } else { put(PropRef(id, "scale"), .point(b.scale * 100), was: .point(a.scale * 100), at: t) }
+            } else { put(PropRef(id, "scale"), .point((b.scale * 100).tidied), was: .point(a.scale * 100), at: t) }
         }
-        if a.rotation != b.rotation { put(PropRef(id, "rotation"), .number(b.rotation), was: .number(a.rotation), at: t) }
-        if a.anchor != b.anchor { put(PropRef(id, "anchor"), .point(b.anchor), was: .point(a.anchor), at: t) }
+        if a.rotation != b.rotation { put(PropRef(id, "rotation"), .number((b.rotation * 1000).rounded() / 1000), was: .number(a.rotation), at: t) }
+        if a.anchor != b.anchor { put(PropRef(id, "anchor"), .point(b.anchor.tidied), was: .point(a.anchor), at: t) }
         if a.depth != b.depth { put(PropRef(id, "depth"), .number(b.depth), was: .number(a.depth), at: t) }
         guard a.position != b.position else { return }
         if everywhere, var p = clips[i].props["position"], !p.keys.isEmpty {
@@ -139,7 +139,7 @@ extension Comp {
             for n in p.keys.indices { p.keys[n].v = .point(p.keys[n].v.point + way) }
             p.value = .point(p.value.point + way)
             clips[i].props["position"] = p
-        } else { put(PropRef(id, "position"), .point(b.position), was: .point(a.position), at: t) }
+        } else { put(PropRef(id, "position"), .point(b.position.tidied), was: .point(a.position), at: t) }
     }
 }
 

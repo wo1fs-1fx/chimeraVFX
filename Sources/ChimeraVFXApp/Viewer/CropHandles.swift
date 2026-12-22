@@ -58,7 +58,7 @@ final class CropHandles: StageHandles {
         func share(_ v: Double) -> Double { (v * 1000).rounded() / 10 }
         let v = [low.x / r.size.x + 0.5, low.y / r.size.y + 0.5, 0.5 - high.x / r.size.x, 0.5 - high.y / r.size.y].map(share), id = model.compID, t = view.scene.local(r.clip), was = model.comp.clip(r.id)
         model.drag("Crop", g) { p in _ = p.edit(id) { c in for (n, x) in zip(CropHandles.sides, v) where was?.prop(n).isAnimated ?? false || x != 0 || was?.props[n] != nil { c.put(PropRef(r.id, n), .number(x), at: t) } } }
-        view.note = "\(BoxHandles.round(high.x - low.x)) × \(BoxHandles.round(high.y - low.y))"
+        view.note = "\(BoxHandles.round((high.x - low.x).rounded())) × \(BoxHandles.round((high.y - low.y).rounded()))"
     }
 
     /// Shift keeps the proportions, Option cuts both sides.
