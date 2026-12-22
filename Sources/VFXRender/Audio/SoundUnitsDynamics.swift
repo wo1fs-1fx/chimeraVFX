@@ -154,10 +154,15 @@ public enum Voices {
     /// The words that make something a voice.
     private static let words: Set<String> = ["voice", "voiceover", "vo", "narration", "narrator", "dialog", "dialogue", "speech", "interview", "talk", "talking", "podcast", "mic", "speaker"]
 
-    /// Whether somebody speaks in a clip, going by the effects it has and what it, its lane or its file is called.
-    public static func isVoice(_ k: Clip, _ c: Comp, _ p: Project) -> Bool {
-        if k.effects.contains(where: { $0.type == "voiceBoost" || $0.type == "voiceIsolation" && $0.params["keep"]?.value != .text("rest") }) { return true }
-        return [k.name, c.lane(k.lane).name, p.item(k.media)?.name].contains { n in n?.lowercased().split { !$0.isLetter }.contains { words.contains(String($0)) } ?? false }
+    /// Whether somebody speaks in a clip, going by its effects and by names, and by what was heard in its file.
+    public static func isVoice(_ k: Clip, _ c: Comp, _ p: Project, depth: Int = 0) -> Bool {
+        func says(_ name: String?) -> Bool { name?.lowercased().split { !$0.isLetter }.contains { words.contains(String($0)) } ?? false }
+        if let isolates = k.effects.last(where: { $0.enabled && $0.type == "voiceIsolation" }) { return isolates.params["keep"]?.value != .text("rest") }
+        let file = p.item(k.media)
+        // A name somebody gave says more than the one a file came with: a listen can prove that wrong, as with a song called “Talk”.
+        if k.effects.contains(where: { $0.type == "voiceBoost" }) || says(c.lane(k.lane).name) || k.name != file?.name && says(k.name) { return true }
+        if let inside = p.comp(k.comp) { return depth < 12 && inside.clips.contains { p.isHeard($0, in: inside) && isVoice($0, inside, p, depth: depth + 1) } }
+        return file?.spoken ?? says(file?.name)
     }
 
     /// Who a sound gets quieter for when it makes room for `by`: "voice", a lane, or the name of a clip.
@@ -252,8 +257,8 @@ final class DuckingUnit: SoundUnit {
         func names(_ v: Voice) -> [String] { [v.clip.name, plan.comp.lane(v.clip.lane).name ?? "", plan.project.item(v.clip.media)?.name ?? "", v.clip.id].map { $0.lowercased() } }
         if word.isEmpty || word == "voice" || word == "voices" {
             let spoken = all.filter { Voices.isVoice($0.clip, plan.comp, plan.project) }
-            // Nobody said which one it is: whatever else can be heard, but not other music that makes room itself.
-            return spoken.isEmpty ? all.filter { v in v.clip.lane != voice.clip.lane && !v.clip.effects.contains { $0.type == "ducking" } } : spoken
+            // Nobody knows which one it is: whatever else can be heard, but not other music that makes room itself.
+            return spoken.isEmpty ? all.filter { v in v.clip.lane != voice.clip.lane && plan.project.item(v.clip.media)?.spoken == nil && !v.clip.effects.contains { $0.type == "ducking" } } : spoken
         }
         if let lane = Int(word.replacingOccurrences(of: "lane", with: "").trimmingCharacters(in: .whitespaces)) { return all.filter { $0.clip.lane == lane } }
         let same = all.filter { names($0).contains(word) }

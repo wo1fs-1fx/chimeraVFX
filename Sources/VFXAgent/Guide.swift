@@ -99,8 +99,9 @@ enum Guide {
 
     ## Sound
     - Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
-    - Under a voice it is quiet: the effect ducking on the music, or "volume": 30.
-    - voiceBoost makes speech clear, lowCut takes rumble out.
+    - match_loudness makes voices and music as loud as they should be; duck_music then turns the music down while somebody speaks.
+    - voiceBoost makes speech clear, voiceIsolation takes noise and rooms away, lowCut takes rumble out.
+    - Music that is longer than the video: end_with_picture.
     - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
     ## Is it done?
@@ -150,7 +151,9 @@ enum Guide {
       {"op": "remove_silence"},
       {"op": "add_effect", "clip": "main lane", "effect": "voiceBoost"},
       {"op": "add_title", "title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3},
-      {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "volume": 60, "fadeOut": 2, "effect": "ducking"},
+      {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "fadeOut": 2},
+      {"op": "match_loudness", "clip": "main lane"},
+      {"op": "duck_music"},
       {"op": "render_frame", "at": 2}
     ]}
     ```

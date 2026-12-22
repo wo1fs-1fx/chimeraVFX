@@ -46,7 +46,7 @@ enum MediaReading {
 
     /// The sound of a file, all its tracks and channels in one, as blocks of samples that follow each other without a gap.
     /// `use` returns false when it has heard enough.
-    static func sound(_ item: MediaItem, project: ID, rate: Double, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws {
+    static func sound(_ item: MediaItem, project: ID, rate: Double, from: Double = 0, _ use: (UnsafeBufferPointer<Float>) throws -> Bool) throws {
         let a = try open(item, project: project), t = tracks(a, .audio)
         guard !t.isEmpty else { throw CommandError("“\(item.name)” has no sound.") }
         let r = try AVAssetReader(asset: a)
@@ -56,6 +56,7 @@ enum MediaReading {
         o.alwaysCopiesSampleData = false
         guard r.canAdd(o) else { throw CommandError("The sound of “\(item.name)” can't be read.") }
         r.add(o)
+        if from > 0 { r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), duration: .positiveInfinity) }
         guard r.startReading() else { throw broken(item, r) }
         defer { r.cancelReading() }
         var at = 0, mono: [Float] = []
