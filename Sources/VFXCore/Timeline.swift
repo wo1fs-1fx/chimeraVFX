@@ -492,7 +492,7 @@ public enum Timeline {
         func hangs(_ k: Clip, on m: Clip) -> Bool { let h = head(k); return (groups[k] != nil && groups[k] == groups[m]) || min(h.end, m.end) - h.start >= h.duration * 0.5 - 1e-6 }
     }
 
-    private static func linked(_ a: Clip, _ b: Clip) -> Bool { a.link != nil && a.link == b.link }
+    static func linked(_ a: Clip, _ b: Clip) -> Bool { a.link != nil && a.link == b.link }
     /// Linked, and from the same source: a picture and its sound have to stay in step.
     private static func inStep(_ a: Clip, _ b: Clip) -> Bool { linked(a, b) && a.kind.hasSourceTime && b.kind.hasSourceTime && a.media == b.media && a.comp == b.comp }
 

@@ -110,8 +110,8 @@ enum CommandWords {
         Range Around Selected Clips: mark in out clip selection work area
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
-        Find Beats: detect detection music rhythm tempo bpm sync
-        Fit Cuts to Beats: sync align snap edit music rhythm automatic auto beat
+        Find Beats: detect detection music rhythm tempo bpm sync metronome
+        Fit Cuts to Beats: cut to the beat sync align snap edit music rhythm montage automatic auto move
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area

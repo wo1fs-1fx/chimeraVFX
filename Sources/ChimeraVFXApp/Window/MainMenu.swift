@@ -293,7 +293,7 @@ enum MainMenu {
             ActionItem("Add Marker", "m", [], if: open) { m.addMarker() },
             ActionItem("Add Beat", "m", .option, if: open) { m.addMarker(.beat) },
             ActionItem("Find Beats", if: { m.music != nil }) { m.findBeats() },
-            ActionItem("Fit Cuts to Beats", if: { m.comp.markers.contains { $0.kind == .beat } && m.comp.clips.contains { $0.lane == 0 } }) { m.fitCuts() },
+            ActionItem("Fit Cuts to Beats", if: { m.canFitCuts }) { m.fitCuts() },
             ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { if let id = m.clip?.media { m.findScenes(id) } },
             ActionItem("Remove All Markers", if: { m.comp.markers.contains { $0.kind != .beat } }) { m.clearMarkers(beats: false) },
             ActionItem("Remove All Beats", if: { m.comp.markers.contains { $0.kind == .beat } }) { m.clearMarkers(beats: true) },
