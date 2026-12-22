@@ -31,7 +31,7 @@ public enum ShapeDrawing {
 
     /// How thick the outline is. Lines are never without: they would be invisible.
     private static func thickness(_ v: ParamValues, _ s: Vec2) -> Double {
-        var t = v["strokeWidth"].isFinite ? v["strokeWidth"].clamped(0, 2000) : 0
+        var t = v.within("strokeWidth", 0, 2000, 0)
         if t <= 0, ShapeForm.isLine(v) {
             let usual = max(2, max(s.x, s.y) * 0.02)
             t = s.y > 0 ? min(usual, s.y) : usual
@@ -62,14 +62,14 @@ public enum ShapeDrawing {
             if body != nil, fill.a > 0.001 || second.a > 0.001 {
                 filled = true
                 bounds = edge.boundingBoxOfPath
-                colors.fill(fill, second, angle: v["fillAngle"], across: CGRect(x: 0, y: 0, width: s.x, height: s.y), density: density)
+                colors.fill(fill, second, angle: v.within("fillAngle", -36_000, 36_000, 90), across: CGRect(x: 0, y: 0, width: s.x, height: s.y), density: density)
             }
             // A line without a color of its own takes the other one.
             let ink = line && stroke.a <= 0.001 ? fill : stroke
             guard width > 0, ink.a > 0.001 else { return }
             colors.line = InkColors.color(ink)
-            var pen = PathMeter.Pen(width: width, round: round, pointed: join == .miter, from: v["trimStart"] / 100, to: v["trimEnd"] / 100, offset: v["trimOffset"] / 360, dash: v["dash"], gap: v["gap"])
-            pen.offset = pen.offset.isFinite ? pen.offset : 0
+            let pen = PathMeter.Pen(width: width, round: round, pointed: join == .miter, from: v.within("trimStart", 0, 100, 0) / 100, to: v.within("trimEnd", 0, 100, 100) / 100,
+                                    offset: v.within("trimOffset", -1e6, 1e6, 0) / 360, dash: v.within("dash", 0, 1e5, 0), gap: v.within("gap", 0, 1e5, 12))
             let meter = PathMeter(edge, corners: form.corners.isEmpty ? nil : form.corners)
             if v.text("shape") == "arrow" { (lines, head) = ShapeForm.arrow(meter, pen) } else { lines = meter.strokes(pen) }
             if let head { bounds = bounds.union(head.boundingBoxOfPath) }
