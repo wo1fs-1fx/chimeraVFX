@@ -29,6 +29,8 @@ final class CurveState {
     var saved = SavedEase.load() { didSet { SavedEase.store(saved) } }
     /// The saved ease whose name is being typed.
     var naming: Int?
+    /// How many gestures had been given up when a drag in the pad began.
+    @ObservationIgnored var shaping = 0
     /// Where a drag in the time field began.
     @ObservationIgnored var timing: (keys: Set<KeyRef>, time: Double)?
     /// Goes up to ask the graph to show all keyframes from left to right.
