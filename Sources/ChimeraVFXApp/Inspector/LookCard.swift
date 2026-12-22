@@ -94,21 +94,15 @@ extension Desk {
         guard grading == nil else { return }
         grading = k.id
         let json = e?.params["look"]?.value.text ?? "", known = json.isEmpty ? nil : (json.hasPrefix("{") ? Look(id: "clip", name: lookName(json) ?? "Look", category: "", origin: .mine, json: json) : LookStore.shared.find(json))
-        let id = k.id, title = k.title, comp = model.compID, project = model.project?.id
+        let model = model, id = k.id, comp = model.compID, project = model.project?.id
         Task { @MainActor in
             let i = await draw(k, without: e?.id, width: nil)
             grading = nil
             guard let i else { model.say("The clip’s picture could not be drawn. Is its file still there?", bad: true); return }
-            StudioWindow.open(picture: i, look: known?.json, name: title, key: id, frame: { [weak self] in
+            StudioWindow.open(picture: i, look: known?.json, name: k.title, key: id, frame: { [weak self] in
                 guard let self, self.model.project?.id == project, self.model.compID == comp, let k = self.model.comp.clip(id) else { return nil }
                 return await self.draw(k, without: k.effects.first { $0.type == ChimeraFX.effect }?.id, width: nil)
-            }) { [weak self] json in
-                // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
-                guard let self, self.model.project?.id == project, self.model.project?.comp(comp)?.clip(id) != nil else {
-                    throw CommandError("“\(title)” isn’t in the open project any more. Save the look to My Looks to keep it.")
-                }
-                self.model.apply(look: Look(id: "clip", name: self.lookName(json) ?? title, category: "", origin: .mine, json: json), to: [id], in: comp)
-            }
+            }) { try model.take(look: $0, for: k, in: comp, of: project) }
         }
     }
 

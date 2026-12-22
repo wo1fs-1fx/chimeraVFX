@@ -158,7 +158,7 @@ private struct LookMaker: View {
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder((over ? Theme.accent.faded(0.6) : Theme.edge).ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help("Grade the picture at the playhead. The look is kept here and put on the clip.")
+        .buttonStyle(.plain).onHover { over = $0 }.help("Grade the picture at the playhead. Apply puts the look on the clip, Save keeps it here.")
         .padding(.horizontal, 10).padding(.top, 1).padding(.bottom, 9)
     }
 

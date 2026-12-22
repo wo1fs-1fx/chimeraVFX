@@ -192,6 +192,15 @@ extension AppModel {
         }
     }
 
+    /// What ChimeraFX Studio made goes on its clip. The person may have gone on working somewhere else in the meantime.
+    func take(look json: String, for k: Clip, in comp: ID, of project: ID?) throws {
+        // (In another project the same id is another clip.)
+        guard self.project?.id == project, self.project?.comp(comp)?.clip(k.id) != nil else {
+            throw CommandError("“\(k.title)” isn’t in the open project any more. Save the look to My Looks to keep it.")
+        }
+        apply(look: Look(id: "clip", name: (try? JSON.parse(json))?["name"]?.text ?? k.title, category: "", origin: .mine, json: json), to: [k.id], in: comp)
+    }
+
     // MARK: Masks
 
     func editMask(_ m: ID, _ name: String, _ f: (inout Mask) -> Void) {
