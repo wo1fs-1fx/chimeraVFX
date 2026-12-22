@@ -337,6 +337,21 @@ import VFXCore
         #expect(message("holiday.mp4").contains("there is tower.png") && b.no(["op": "import_media", "files": [.string(b.folder.path + "/clip/tower.png")]]).message.contains("/clips/tower.png”"))
     }
 
+    /// Both clips get the movement, although its end is after that of the shorter one, just where that begins on the timeline.
+    @Test func oneMovementForClipsOfDifferentLengths() throws {
+        let b = try Bench.trip(), move: [String: JSON] = ["op": "animate", "clip": "c1, c2", "property": "scale", "from": 100, "to": 120]
+        for d in [6, 4] { b.ok(["op": "add_solid", "color": "teal", "duration": .num(d)]) }
+        for times: JSON in [["start": 0, "end": 6], ["end": "6"], ["keyframes": [["time": 0, "value": 100], ["time": 6, "value": 120]]]] {
+            let r = b.ok(.object(move.merging(times.object ?? [:]) { _, b in b }))
+            for id in ["c1", "c2"] { #expect(try b.clip(id).props["scale"]?.keys.map(\.t) == [0, 6], "\(times) \(r.all)") }
+            #expect(r.warnings.contains { $0.contains("c2 is only 4 s long, so the movement (until 6 s) is cut off") }, "\(r.all)")
+            b.ok(["op": "undo"])
+        }
+        // A time that can only be one of the timeline still is.
+        b.ok(.object(move.merging(["clip": "c2", "start": 7, "end": 8]) { _, b in b }))
+        #expect(try b.clip("c2").props["scale"]?.keys.map(\.t) == [1, 2])
+    }
+
     @Test func timesInTheWrongUnit() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
