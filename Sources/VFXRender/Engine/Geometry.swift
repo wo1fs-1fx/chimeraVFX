@@ -28,10 +28,10 @@ public struct Placement3D: Sendable {
         return simd_double3x3(SIMD3(m[0].x, m[0].y, m[0].w), SIMD3(m[1].x, m[1].y, m[1].w), SIMD3(m[3].x, m[3].y, m[3].w)).inverse
     }
 
-    /// Frame point (centered) → picture point.
+    /// Frame point (centered) → picture point. nil where only the part of its plane behind the camera would be.
     public func unproject(_ p: Vec2) -> Vec2? {
         let h = inverse * SIMD3(p.x, p.y, 1)
-        return abs(h.z) > 1e-9 ? Vec2(h.x / h.z, h.y / h.z) : nil
+        return h.z > 1e-9 ? Vec2(h.x / h.z, h.y / h.z) : nil
     }
 
     /// True when the picture covers the whole frame.
@@ -64,6 +64,8 @@ public enum Geometry {
 
     /// The clip's own move, turn and scale, without its parent's.
     public static func local(_ clip: Clip, _ e: Evaluator, at t: Double) -> simd_double4x4 {
+        // Adjustment clips and sounds have no place of their own; what hangs on them stays where it is.
+        guard clip.spec("scale") != nil else { return matrix_identity_double4x4 }
         let p = e.value(clip, "position", at: t).point, a = e.value(clip, "anchor", at: t).point, s = e.value(clip, "scale", at: t).point
         let z = e.value(clip, "depth", at: t).number, k = e.value(clip, "skew", at: t).number
         let r = rotate(x: e.value(clip, "rotationX", at: t).number, y: e.value(clip, "rotationY", at: t).number, z: e.value(clip, "rotation", at: t).number)
@@ -109,13 +111,14 @@ public enum Geometry {
         var k = 1.0, c: Clip? = clip, seen: Set<ID> = []
         while let x = c, !seen.contains(x.id) {
             seen.insert(x.id)
+            defer { c = e.comp.clip(x.parent) }
+            guard x.spec("scale") != nil else { continue }
             let p = x.prop("scale")
             var m = p.keys.isEmpty ? max(abs(p.value.point.x), abs(p.value.point.y)) : p.keys.map { max(abs($0.v.point.x), abs($0.v.point.y)) }.max() ?? 100
             if p.expression != nil { m *= 1.25 }
             let z = x.prop("depth"), near = max(z.value.number, z.keys.map { $0.v.number }.max() ?? -.infinity)
             if near > 0 { m *= camera(e.comp) / max(1, camera(e.comp) - near) }
             k *= m / 100
-            c = e.comp.clip(x.parent)
         }
         return k
     }
