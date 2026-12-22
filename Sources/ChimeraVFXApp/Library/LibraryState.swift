@@ -18,7 +18,7 @@ final class LibraryState {
 
     var query = ""
     /// Files are held over the library.
-    var dropping = false
+    var dropping: String?
 
     /// What the grid shows. The tab and its shelves change together, so nothing flashes in between.
     struct Page: Equatable { var tab: Tab; var searching = false; var shelves: [CardShelf] = [] }

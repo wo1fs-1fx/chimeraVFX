@@ -143,13 +143,13 @@ final class CardSheet: NSView, KeyTaker {
         let w = clip?.bounds.width ?? 0
         guard w > 40, abs(w - width) > 0.5 else { return }
         width = w
-        keepingPlace { arrange() }
+        keepingPlace(hand: true) { arrange() }
     }
 
     private func show(_ p: LibraryState.Page) {
         guard p != shown || starts.isEmpty else { return }
         let same = p.tab == shown.tab && p.searching == shown.searching && !starts.isEmpty
-        if same, !p.searching { keepingPlace { shown = p; arrange() }; noteShelf(); return }
+        if same, !p.searching { keepingPlace(hand: p.shelves.map(\.id) != shown.shelves.map(\.id)) { shown = p; arrange() }; noteShelf(); return }
         if !shown.searching { spots[shown.tab] = view.minY }
         rest()
         if !same { for (_, f) in faces { put(away: f) }; faces = [:] }
@@ -225,13 +225,15 @@ final class CardSheet: NSView, KeyTaker {
     }
     private final class Words: CATextLayer { override func action(forKey event: String) -> CAAction? { nil } }
 
-    /// Changes the layout without moving what people are looking at: the card they point at or work with, else the first one in view.
+    /// Changes the layout without moving what people are looking at: the first card in view, or with `hand` the one they point at or work with.
     /// (The first thing that is used brings the shelf "Recent" to the top: the card that was clicked mustn't jump away from the pointer.)
-    private func keepingPlace(_ change: () -> Void) {
-        let top = view.minY, lead = holdsFocus ? slot(state.picked.last).flatMap { view.intersects($0.frame) ? $0 : nil } : nil
-        let mark = slotUnderPointer ?? lead ?? (top > 4 ? slots.first { $0.frame.maxY > top + 4 } : nil)
+    private func keepingPlace(hand: Bool = false, _ change: () -> Void) {
+        let v = view, lead = holdsFocus ? slot(state.picked.last) : nil
+        var marks = hand ? [slotUnderPointer, lead].compactMap { $0 }.filter { v.intersects($0.frame) } : []
+        // At the very top new things may push the others down: they are there to be seen.
+        if v.minY > 4 || !marks.isEmpty { marks += slots[slots(from: v.minY + 4, to: v.maxY)] }
         change()
-        if let mark, let i = places[mark.card.id] { scroll(NSPoint(x: 0, y: max(0, slots[i].frame.minY - (mark.frame.minY - top)))) }
+        if let m = marks.first(where: { places[$0.card.id] != nil }), let i = places[m.card.id] { scroll(NSPoint(x: 0, y: max(0, slots[i].frame.minY - (m.frame.minY - v.minY)))) }
         rest()
         tile()
     }

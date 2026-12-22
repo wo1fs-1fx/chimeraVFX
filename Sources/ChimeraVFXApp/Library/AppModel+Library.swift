@@ -38,8 +38,7 @@ extension AppModel {
 
     /// Imports files and folders, and shows them in the library.
     func bring(_ urls: [URL], _ s: LibraryState) {
-        func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
-        let looks = urls.filter(isLook), rest = urls.filter { !isLook($0) }
+        let looks = urls.filter(LibraryState.isLook), rest = urls.filter { !LibraryState.isLook($0) }
         if !looks.isEmpty { s.addLooks(looks) }
         guard !rest.isEmpty else { return }
         // The new files will be selected, and E or Q puts them on the timeline.
@@ -225,16 +224,24 @@ extension LibraryState {
 
     // MARK: Looks
 
+    static func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
+
     /// Look files and LUTs that were dropped or chosen.
     func addLooks(_ urls: [URL]) {
-        var added: [Look] = [], problem: String?
-        for u in urls { do { added += try LookStore.shared.add(u) } catch { problem = "\(error)" } }
-        if let problem { model.say(problem, bad: true) }
+        var added: [Look] = [], problems: [String] = []
+        for u in urls {
+            do { added += try LookStore.shared.add(u) } catch {
+                let why = "\(error)".replacingOccurrences(of: u.path + ": ", with: "").replacingOccurrences(of: u.path, with: u.lastPathComponent)
+                problems.append("“\(u.lastPathComponent)” could not be added: \(why)")
+            }
+        }
+        let news = added.isEmpty ? nil : (added.count == 1 ? "Added “\(added[0].name)” to your looks" : "Added \(added.count) looks")
+        let trouble = problems.count > 1 ? "\(problems.count) files could not be added" : problems.first
+        model.say([news, trouble].compactMap { $0 }.joined(separator: ". "), bad: added.isEmpty)
         guard let last = added.last else { return }
         looksChanged()
         model.panels.library = .looks
         query = ""
-        if problem == nil { model.say(added.count == 1 ? "Added “\(last.name)” to your looks" : "Added \(added.count) looks") }
         show(look: last)
     }
 
