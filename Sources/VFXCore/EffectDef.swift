@@ -180,6 +180,10 @@ public struct EffectDef: Sendable, Identifiable {
     public let poster: Double
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]
+    /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
+    /// it: somebody who changes an effect of their own keeps its id.
+    public let version = EffectDef.count.next()
+    private static let count = Counter()
 
     public enum Stage: Sendable {
         /// The whole sample picture.
@@ -213,20 +217,32 @@ public struct EffectDef: Sendable, Identifiable {
     }
 }
 
+/// Counts, on any thread.
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+}
+
 /// Every effect the app knows. Filled once at startup by VFXEffects.
 public final class EffectRegistry: @unchecked Sendable {
     public static let shared = EffectRegistry()
     private let lock = NSLock()
     private var list: [EffectDef] = []
     private var index: [String: EffectDef] = [:]
+    private var count = 0
 
     public func register(_ defs: [EffectDef]) {
         lock.lock(); defer { lock.unlock() }
         for d in defs {
+            if index[d.id]?.version != d.version { count += 1 }
             if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
             index[d.id] = d
         }
     }
+
+    /// Goes up whenever an effect is new or another one than before.
+    public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }
 
     public var all: [EffectDef] { lock.lock(); defer { lock.unlock() }; return list }
     public subscript(_ id: String) -> EffectDef? { lock.lock(); defer { lock.unlock() }; return index[id] }
@@ -244,30 +260,44 @@ public final class EffectRegistry: @unchecked Sendable {
 
     /// Search results, best first: matches in the name, then tags, then the description.
     public func search(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [EffectDef] {
-        let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        ranked(query, kinds: kinds, category: category).map { $0.def }
+    }
+
+    /// The same, with how well each one fits. Without words everything fits.
+    public func ranked(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [(def: EffectDef, score: Int)] {
+        let words = EffectRegistry.words(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
-        if words.isEmpty { return pool }
+        if words.isEmpty { return pool.map { ($0, 0) } }
         var ranked: [(def: EffectDef, score: Int)] = []
         for d in pool {
             let s = EffectRegistry.score(d, words)
             if s > 0 { ranked.append((d, s)) }
         }
         ranked.sort { a, b in a.score == b.score ? a.def.name < b.def.name : a.score > b.score }
-        return ranked.map { $0.def }
+        return ranked
     }
 
+    /// The words of a question.
+    public static func words(_ query: String) -> [String] { query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
+
     private static func score(_ d: EffectDef, _ words: [String]) -> Int {
-        let name = d.name.lowercased(), id = d.id.lowercased(), about = d.about.lowercased(), category = d.category.name.lowercased()
+        score(words, name: d.name, id: d.id, tags: d.tags, about: d.about, groups: [d.category.name, d.category.rawValue], details: d.params.map(\.name) + d.presets.map(\.name))
+    }
+
+    /// How well words fit anything that has a name: 12 for the name itself down to 1 for a detail, for every word. The rest of the library
+    /// (movements, titles, looks) is judged by this, too, so that all of it can be on one list.
+    public static func score(_ words: [String], name: String, id: String, tags: [String], about: String, groups: [String] = [], details: [String] = []) -> Int {
+        let name = name.lowercased(), id = id.lowercased(), about = about.lowercased()
         let nameWords: [String] = name.split(separator: " ").map(String.init)
-        let tags: [String] = d.tags.map { $0.lowercased() }
-        let details: [String] = d.params.map { $0.name.lowercased() } + d.presets.map { $0.name.lowercased() }
+        let tags: [String] = tags.map { $0.lowercased() }, groups: [String] = groups.map { $0.lowercased() }
+        let details: [String] = details.map { $0.lowercased() }
         var total = 0
         for w in words {
             if name == w || id == w { total += 12 }
             else if nameWords.contains(where: { $0.hasPrefix(w) }) { total += 8 }
             else if name.contains(w) || id.contains(w) { total += 6 }
             else if tags.contains(where: { $0.hasPrefix(w) }) { total += 5 }
-            else if category.contains(w) || d.category.rawValue.hasPrefix(w) { total += 3 }
+            else if groups.contains(where: { $0.contains(w) }) { total += 3 }
             else if about.contains(w) { total += 2 }
             else if details.contains(where: { $0.contains(w) }) { total += 1 }
         }

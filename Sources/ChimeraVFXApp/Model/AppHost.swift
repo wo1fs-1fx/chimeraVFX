@@ -90,7 +90,7 @@ final class AppHost: CommandHost, @unchecked Sendable {
         try onMain {
             guard let m = model else { throw CommandError("The app is closing.") }
             if let project, m.project?.id != project {
-                guard m.saveNow() else { throw CommandError("“\(m.project?.name ?? "")” is open in the app and can't be saved at the moment, so it stays there. \(m.saveProblem?.localizedDescription ?? "Another program changed its file.") Try again, or ask the person to close it.") }
+                guard m.saveNow() else { throw CommandError("“\(m.project?.name ?? "")” is open in the app and can't be saved at the moment, so it stays there. \(m.saveProblem ?? "Another program changed its file.") Try again, or ask the person to close it.") }
                 m.open(try store.load(project))
             }
             guard m.project != nil else { throw CommandError("No project is open. Say which one to show.") }

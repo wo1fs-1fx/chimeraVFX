@@ -27,7 +27,7 @@ struct AgentsView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).disabled(a.log.isEmpty)
+                    .buttonStyle(.plain).allowsHitTesting(!a.log.isEmpty)
                     if open { ConnectAgent(model: model) }
                 }
                 .padding(16)

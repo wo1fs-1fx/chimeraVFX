@@ -1,6 +1,7 @@
 import AVFoundation
 import Accelerate
 import Foundation
+import os
 import Testing
 @testable import VFXCore
 @testable import VFXEffects
@@ -67,7 +68,8 @@ enum Studio {
         return url
     }
 
-    /// A movie or an M4A with AAC sound, as cameras and other programs make them. `from` cuts off its beginning with an edit list.
+    /// A movie or an M4A with AAC sound, as cameras and other programs make them. Only a MOV can have a picture. `from` cuts off its
+    /// beginning with an edit list.
     static func movie(_ name: String, _ tracks: [(samples: [Float], start: Double)], picture: Bool, from: Double = 0) async throws -> URL {
         let url = folder.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: url.path) { return url }
@@ -78,33 +80,36 @@ enum Studio {
             writer.add(input)
             inputs.append((input, [try buffer(t.samples, at: t.start)]))
         }
-        var frames: AVAssetWriterInputPixelBufferAdaptor?
         if picture {
-            let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+            // Uncompressed: starting an encoder takes seconds.
+            let frames = try (0..<Int(30 * (tracks.map { $0.start + Double($0.samples.count) / 48_000 }.max() ?? 1))).map(frame)
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: frames[0].formatDescription)
             writer.add(input)
-            frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64])
+            inputs.append((input, frames))
         }
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: CMTime(seconds: from, preferredTimescale: 48_000))
         for (input, buffers) in inputs {
             for b in buffers {
-                while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
+                for _ in 0..<5000 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
                 #expect(input.append(b))
             }
             input.markAsFinished()
         }
-        if let frames {
-            for i in 0..<Int(30 * (tracks.map { $0.start + Double($0.samples.count) / 48_000 }.max() ?? 1)) {
-                while !frames.assetWriterInput.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
-                var p: CVPixelBuffer?
-                CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &p)
-                #expect(frames.append(try #require(p), withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30)))
-            }
-            frames.assetWriterInput.markAsFinished()
-        }
         await writer.finishWriting()
         #expect(writer.status == .completed, "\(String(describing: writer.error))")
         return url
+    }
+
+    /// A small picture, one of thirty a second.
+    private static func frame(_ i: Int) throws -> CMSampleBuffer {
+        var pixels: CVPixelBuffer?, format: CMFormatDescription?, sample: CMSampleBuffer?
+        CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pixels)
+        let p = try #require(pixels)
+        CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: p, formatDescriptionOut: &format)
+        var time = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: CMTime(value: CMTimeValue(i), timescale: 30), decodeTimeStamp: .invalid)
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: p, formatDescription: try #require(format), sampleTiming: &time, sampleBufferOut: &sample)
+        return try #require(sample)
     }
 
     private static func buffer(_ x: [Float], at start: Double) throws -> CMSampleBuffer {
@@ -260,7 +265,8 @@ enum Studio {
         for rate in [44_100.0, 48_000, 96_000, 22_050] { try check(try Studio.wav("blips\(Int(rate))", [Studio.blips(times, 1.5, rate: rate)], rate: rate), "WAV at \(rate)", times) }
         let b = Studio.blips(times, 1.5)
         try check(try await Studio.movie("blips.m4a", [(b, 0)], picture: false), "M4A", times)
-        try check(try await Studio.movie("blips.mp4", [(b, 0)], picture: true), "MP4", times)
+        try check(try await Studio.movie("blips.mp4", [(b, 0)], picture: false), "MP4", times)
+        try check(try await Studio.movie("blips.mov", [(b, 0)], picture: true), "MOV", times)
         try check(try await Studio.movie("late.mov", [(b, 0.5)], picture: true), "a track that begins late", times.map { $0 + 0.5 })
         try check(try await Studio.movie("cut.mov", [(b, 0)], picture: true, from: 0.5), "a cut beginning", [0.2, 0.8])
         try check(try Studio.mp3(), "MP3", [0.1, 0.3])
@@ -491,6 +497,34 @@ extension SoundTests {
         #expect(S.rms(mix(ring, 0, 2).l[...]) > 0.01)
     }
 
+    /// Sixteen compositions at once, each with six files that nobody has decoded yet, asked for by several threads: everybody waits for
+    /// the decoders, which must still find a thread to work on.
+    @Test func manyFilesInManyCompositions() throws {
+        let files = try (0..<96).map { try S.wav("small\($0)", [S.tone(200 + 10 * Double($0), 0.2, 0.01)]) }
+        var clips: [Clip] = []
+        for i in 0..<16 { var c = Clip(id: "c\(i)", kind: .comp, lane: i, start: 0, duration: 0.2); c.comp = "k\(i)"; clips.append(c) }
+        var p = try project(clips)
+        for i in 0..<16 {
+            var k = Comp(id: "k\(i)", name: "k\(i)", width: 200, height: 100, fps: 30)
+            k.magnetic = false
+            k.clips = (0..<6).map { clip("k\(i)-\($0)", files[i * 6 + $0], 0, 0.2, lane: $0) }
+            p.comps.append(k)
+        }
+        for f in files { p.media.append(MediaItem(id: f.path, name: f.lastPathComponent, kind: .audio, path: f.path, duration: 0.2, hasAudio: true)) }
+        let place = S.folder.appendingPathComponent("Fresh", isDirectory: true), all = p, results = OSAllocatedUnfairLock(initialState: [[Float]]())
+        let group = DispatchGroup()
+        for _ in 0..<4 {
+            DispatchQueue.global().async(group: group) {
+                let x = Mixer(store: SoundStore { place }).mix(all, comp: "main", from: 0, count: 9600)
+                results.withLock { $0.append(x) }
+            }
+        }
+        #expect(group.wait(timeout: .now() + 60) == .success)
+        let x = results.withLock { $0 }, left = stride(from: 0, to: 19_200, by: 2).map { x.first?[$0] ?? 0 }
+        #expect(x.count == 4 && x.allSatisfy { $0 == x[0] })
+        for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
+    }
+
     @Test func whoIsHeard() throws {
         let tones = [300.0, 500, 700, 900], files = try tones.map { try S.wav("tone\(Int($0))", [S.tone($0, 1, 0.1)]) }
         func heard(_ change: (inout Comp) -> Void) throws -> [Double] {
@@ -516,5 +550,422 @@ extension SoundTests {
         #expect(S.peak(loud[...]) <= 0.98 && S.level(loud[9600..<57_600], 440) > 0.9)
         // Turned down as a whole, not cut off.
         for k in [2.0, 3, 5] { #expect(S.level(loud[9600..<57_600], 440 * k) < 0.003) }
+    }
+}
+
+// MARK: Effects
+
+extension SoundTests {
+    /// How many dB louder an effect makes each of a few tones that sound together.
+    private func change(_ e: Effect, _ tones: [Double]) throws -> [Double] {
+        let rows = tones.map { S.tone($0, 2, 0.04) }
+        let x = rows.dropFirst().reduce(rows[0]) { vDSP.add($0, $1) }, name = "chord" + tones.map { "\(Int($0))" }.joined(separator: "-")
+        let y = try through(e, try S.wav(name, [x]), 2).l
+        return tones.map { S.dB(S.level(y[24_000..<90_000], $0) / S.level(x[24_000..<90_000], $0)) }
+    }
+    private func near(_ a: [Double], _ b: [Double], _ off: Double) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < off } }
+
+    @Test func filtersDoWhatTheirSettingsSay() throws {
+        let tones = [50.0, 250, 1000, 4000, 12_000]
+        // The gain is reached in the middle of a band, and the others are left alone.
+        let eq = try change(try effect("equalizer", ["low": 12, "lowFrequency": 200, "mid": -9, "midWidth": 1, "high": 6]), tones)
+        #expect(abs(eq[0] - 12) < 0.5 && abs(eq[2] + 9) < 0.6 && abs(eq[4] - 6) < 0.6, "\(eq)")
+        #expect(near(try change(try effect("equalizer"), tones), [0, 0, 0, 0, 0], 0.001))
+        #expect(near(try change(try effect("equalizer", ["gain": -6]), tones), [-6, -6, -6, -6, -6], 0.001))
+        // Butterworth: 3 dB down at the frequency itself, and 12, 24 or 48 dB per octave below.
+        for (kind, order) in [("soft", 2.0), ("normal", 4), ("steep", 8)] {
+            let cut = try change(try effect("lowCut", ["frequency": 100, "steepness": Prop(stringLiteral: kind)]), [50, 100, 1000])
+            #expect(near(cut, [-10 * log10(1 + pow(2, 2 * order)), -3.01, 0], 0.2), "\(kind) \(cut)")
+        }
+        let phone = try change(try effect("telephone", ["noise": 0, "grit": 0]), tones)
+        #expect(phone[0] < -45 && phone[4] < -30 && abs(phone[2]) < 9, "\(phone)")
+        let wall = try change(try effect("muffled", ["amount": 60, "boom": 0]), tones)
+        #expect(abs(wall[0]) < 0.5 && wall[3] < -45 && wall[4] < -60, "\(wall)")
+        // At 0 it isn't there. On the way it opens like a door, without a crackle.
+        let noise = S.noise(4), url = try S.wav("noise", [noise])
+        #expect(S.apart(try through(try effect("muffled", ["amount": 0]), url, 1).l[200..<47_800], noise[200..<47_800]) == 0)
+        let door = try through(try effect("muffled", ["amount": Prop(100, keys: [Keyframe(0.2, 100), Keyframe(1.8, 0)])]), try S.wav("tone", [S.tone(440, 6)]), 2).l
+        #expect(S.level(door[4800..<9600], 440) < 0.01 && abs(S.level(door[88_000..<95_000], 440) - 0.3) < 0.001 && S.steepest(door[...]) < 0.018)
+    }
+
+    @Test func loudAndQuietComeCloser() throws {
+        // A second at -6 dB, then a second at -26 dB.
+        let x = S.tone(1000, 1, 0.5) + S.tone(1000, 1, 0.05), url = try S.wav("steps", [x])
+        func levels(_ e: Effect) throws -> (Double, Double) {
+            let y = try through(e, url, 2).l
+            return (S.dB(S.level(y[24_000..<43_200], 1000)), S.dB(S.level(y[76_800..<93_600], 1000)))
+        }
+        // What is 24 dB over the threshold comes 12 dB down, what is 4 dB over (where the knee ends) 2 dB: 20 dB become 10.
+        let hand = try levels(try effect("compressor", ["manual": true, "threshold": -30, "ratio": 2]))
+        #expect(abs(hand.0 - hand.1 - 10) < 0.3, "\(hand)")
+        let auto = try levels(try effect("compressor", ["amount": 60]))
+        #expect(auto.0 - auto.1 < 9 && auto.0 - auto.1 > 4 && auto.0 > -12, "\(auto)")
+        #expect(try levels(try effect("compressor", ["amount": 0])).0 + 6.02 < 0.05)
+        // The gate leaves what is loud alone and turns the rest down by exactly as much as it says, after its time to stay open.
+        let e = try effect("noiseGate", ["threshold": -16, "reduction": 30, "hold": 0.3, "release": 0.1])
+        let gate = try levels(e), y = try through(e, url, 2).l
+        #expect(abs(gate.0 + 6.02) < 0.05 && abs(gate.1 + 56.02) < 0.2, "\(gate)")
+        #expect(abs(S.dB(S.level(y[50_400..<60_000], 1000)) + 26.02) < 0.3)
+        // Speech: quiet words come up, loud ones stay about where they are, pauses don't.
+        let words = S.tone(500, 2, 0.3) + S.tone(500, 2, 0.03) + S.noise(2, 0.0005)
+        let z = try through(try effect("voiceBoost"), try S.wav("words", [words]), 6).l
+        let loud = S.dB(S.rms(z[48_000..<90_000])), quiet = S.dB(S.rms(z[150_000..<186_000])), pause = S.dB(S.rms(z[250_000..<285_000]) / S.rms(words[250_000..<285_000]))
+        #expect(loud - quiet < 12 && loud > -20 && loud < -10 && pause < 8, "\(loud) \(quiet) \(pause)")
+    }
+
+    @Test func musicMakesRoomForAVoice() throws {
+        let music = try S.wav("tone", [S.tone(440, 6)]), voice = try S.wav("high", [S.tone(1100, 6)])
+        func level(_ t: Double, _ e: Effect, _ change: (inout Comp) -> Void = { _ in }) throws -> Double {
+            let p = try project([clip("Song", music, 0, 6) { $0.effects = [e] }, clip("Anna", voice, 2, 1, lane: 1)], change), i = Int(t * 48_000)
+            return S.dB(S.level(mix(p, 0, 6).l[(i - 1200)..<(i + 1200)], 440) / 0.3)
+        }
+        let e = try effect("ducking", ["by": "1", "amount": 12])
+        // It is down when the first word comes, waits half a second after the last one, and is back 0.8 seconds later.
+        for (t, want) in [(1.5, 0.0), (2.05, -12), (2.9, -12), (3.4, -12), (4.5, 0)] { #expect(abs(try level(t, e) - want) < 0.3, "\(t)") }
+        #expect(try level(1.88, e) < -3)
+        #expect(abs(try level(2.5, try effect("ducking", ["by": "anna", "amount": 20])) + 20) < 0.3)
+        // Without a name it finds the voice by the name of its lane. What can't be heard doesn't count.
+        #expect(abs(try level(2.5, try effect("ducking")) { $0.lanes[1] = Lane(name: "Voice Over") } + 12) < 0.3)
+        #expect(abs(try level(2.5, e) { $0.clips[1].muted = true }) < 0.01)
+        #expect(abs(try level(2.5, try effect("ducking", ["by": "7"]))) < 0.01)
+    }
+
+    @Test func roomsRingAsLongAsTheySay() throws {
+        let burst = S.noise(0.5, 0.5) + [Float](repeating: 0, count: 24_000), url = try S.wav("burst", [burst]), silent = try S.wav("silent", [[Float](repeating: 0, count: 96_000)])
+        for decay in [0.8, 3] {
+            let y = try through(try effect("reverb", ["amount": 100, "decay": Prop(.number(decay)), "brightness": 100]), url, 0.5 + decay, length: 0.6)
+            // From how steeply it falls between -5 and -35 dB or so.
+            func level(_ t: Double) -> Double { let i = Int(t * 48_000); return S.dB(S.rms(y.l[(i - 2400)..<(i + 2400)])) }
+            let a = 0.5 + decay * 0.15, b = 0.5 + decay * 0.6, seconds = 60 * (b - a) / (level(a) - level(b))
+            #expect(abs(seconds / decay - 0.95) < 0.12, "\(decay): \(seconds)")
+            // Both sides are different, but equally loud, and together about as loud as the sound itself.
+            #expect(abs(S.dB(S.rms(y.l[...]) / S.rms(y.r[...]))) < 1.5 && S.apart(y.l[...], y.r[...]) > 0.05)
+        }
+        let steady = try through(try effect("reverb", ["amount": 100, "brightness": 100]), try S.wav("noise", [S.noise(4)]), 4).l
+        #expect(abs(S.dB(S.rms(steady[96_000..<190_000]) / S.rms(S.noise(4)[...]))) < 3)
+        // It rings on after the clip, unless something follows or it isn't wanted.
+        let ring = try effect("reverb"), dry = try effect("reverb", ["ringOut": false])
+        func after(_ e: Effect, _ more: [Clip] = []) throws -> Float { S.peak(mix(try project([clip("a", url, 0, 0.5) { $0.effects = [e] }] + more), 0, 4).l[24_200...]) }
+        #expect(try after(ring) > 0.02)
+        #expect(try after(dry) == 0)
+        #expect(try after(ring, [clip("b", silent, 0.5, 1)]) == 0)
+        #expect(try after(ring, [clip("b", silent, 0.5, 1, lane: 1)]) > 0.02)
+    }
+
+    @Test func echoesComeBackInTime() throws {
+        let url = try S.wav("one", [S.blips([0.1], 0.5)])
+        let e = try effect("echo", ["time": 0.35, "feedback": 40, "amount": 50, "darker": 0]), y = try through(e, url, 2, length: 0.3).l
+        for k in 0..<4 {
+            let t = 0.1 + 0.35 * Double(k), i = Int(t * 48_000), at = try #require(S.blip(y.map { $0 * Float(pow(2.6, Double(k))) }, near: t))
+            #expect(abs(at - t * 48_000) < 0.6, "\(k): \(at - t * 48_000)")
+            // Half as loud, and from then on 0.4 times each time.
+            #expect(abs(Double(S.peak(y[(i - 100)..<(i + 100)])) / (k == 0 ? 0.8 : 0.4 * pow(0.4, Double(k - 1))) - 1) < 0.05)
+        }
+        let p = try through(try effect("echo", preset: "Ping Pong"), url, 2, length: 0.3)
+        func sides(_ k: Int) -> (Float, Float) { let i = Int((0.1 + 0.375 * Double(k)) * 48_000); return (S.peak(p.l[(i - 100)..<(i + 100)]), S.peak(p.r[(i - 100)..<(i + 100)])) }
+        #expect(sides(1).0 > 0.1 && sides(1).1 < 0.001 && sides(2).0 < 0.001 && sides(2).1 > 0.05 && sides(3).0 > 0.02 && sides(3).1 < 0.001, "\((1...3).map(sides))")
+    }
+
+    @Test func pitchChangesWithoutTheSpeed() throws {
+        let url = try S.wav("tone", [S.tone(440, 6)]), beats = try S.wav("beats", [S.blips([0.5, 1, 1.5, 2, 2.5], 3)])
+        for (semitones, fine) in [(12.0, 0.0), (-12, 0), (-4, 0), (3, 50)] {
+            let e = try effect("pitch", ["semitones": Prop(.number(semitones)), "fine": Prop(.number(fine))]), want = 440 * pow(2, (semitones + fine / 100) / 12)
+            let y = try through(e, url, 3).l
+            // Right to 5 hundredths of a semitone at each moment.
+            for i in stride(from: 24_000, to: 120_000, by: 12_000) {
+                let part = y[i..<(i + 12_000)], f = S.frequency(part, near: want), loud = S.dB(S.level(part, want) / 0.3)
+                #expect(abs(f / want - 1) < 0.003 && abs(loud) < 0.5, "\(semitones) at \(i): \(f) for \(want), \(loud) dB")
+            }
+            let b = try through(e, beats, 3).l
+            for t in [0.5, 1, 1.5, 2, 2.5] {
+                // A pulse at another pitch isn't the same pulse any more: its middle is where its energy is.
+                let i = Int(t * 48_000), part = b[(i - 720)..<(i + 720)].map { Double($0 * $0) }, all = part.reduce(0, +)
+                let middle = zip(part.indices, part).reduce(0) { $0 + Double($1.0) * $1.1 } / max(1e-9, all) - 720
+                #expect(all > 1 && abs(middle) < 150, "\(semitones), \(t): \(middle)")
+            }
+        }
+        // Up an octave over two seconds: each moment has its pitch, and nothing clicks.
+        let slide = try through(try effect("pitch", ["semitones": Prop(0, keys: [Keyframe(0.5, 0), Keyframe(2.5, 12)])]), url, 3.5).l
+        #expect(abs(S.frequency(slide[2400..<21_600], near: 440) - 440) < 1 && abs(S.frequency(slide[124_000..<160_000], near: 880) - 880) < 1)
+        let half = 440 * pow(2, 0.5)
+        #expect(abs(S.frequency(slide[70_800..<73_200], near: half) - half) < 12 && S.steepest(slide[200...]) < 0.05)
+    }
+
+    @Test func characterEffects() throws {
+        let tone = try S.wav("tone", [S.tone(440, 6)]), silent = try S.wav("silent", [[Float](repeating: 0, count: 96_000)])
+        // The robot has the lines of its own note, whatever is sung.
+        let robot = try through(try effect("robot", ["metal": 0]), tone, 2).l
+        let own = [420.0, 525].map { S.level(robot[24_000..<90_000], $0) }, sung = S.level(robot[24_000..<90_000], 440)
+        #expect(own.min() ?? 0 > sung * 10, "\(own) \(sung)")
+        // Hard distortion adds odd harmonics, and nothing folds back from above the highest frequency: 3 × 11 kHz would come out at 15 kHz.
+        let hard = try through(try effect("distortion", ["kind": "hard", "drive": 70, "tone": 20_000]), tone, 2).l, body = hard[24_000..<90_000]
+        #expect(S.level(body, 1320) > 0.03 && S.level(body, 2200) > 0.01 && S.level(body, 880) < 0.001)
+        let high = try through(try effect("distortion", ["kind": "hard", "drive": 70, "tone": 20_000]), try S.wav("eleven", [S.tone(11_000, 2)]), 2).l
+        #expect(S.level(high[24_000..<90_000], 15_000) < S.level(high[24_000..<90_000], 11_000) / 1000)
+        // Three bits are steps of a quarter, and at 8 kHz each value stays for six samples.
+        let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), tone, 1).l[4800..<43_200]
+        #expect(Set(crushed) == [-0.25, 0, 0.25])
+        #expect(zip(crushed, crushed.dropFirst()).filter { $0 != $1 }.count <= 38_400 / 6)
+        // The pitch of a tape strays, but not far, and comes back.
+        let tape = try through(try effect("tapeWobble", ["wow": 60, "flutter": 30, "age": 0, "hiss": 0]), tone, 6).l
+        let pitches = stride(from: 4800, to: 280_000, by: 2400).map { S.frequency(tape[$0..<($0 + 2400)], near: 440) / 440 - 1 }
+        #expect((pitches.max() ?? 0) > 0.004 && (pitches.max() ?? 1) < 0.03 && (pitches.min() ?? 0) < -0.004 && (pitches.min() ?? -1) > -0.03 && abs(vDSP.mean(pitches)) < 0.003)
+        // Hiss and crackle are there while the clip is, and the same each time.
+        for e in [try effect("tapeWobble", preset: "Worn Out"), try effect("vinyl", preset: "Dusty Loop"), try effect("telephone", preset: "Walkie-Talkie")] {
+            let p = try project([clip("a", silent, 0.5, 1) { $0.effects = [e] }]), y = mix(p, 0, 2)
+            #expect(S.peak(y.l[..<23_800]) == 0 && S.peak(y.l[73_000...]) == 0 && S.rms(y.l[24_000..<72_000]) > 0.0003, "\(e.type)")
+            let again = Mixer(store: S.store).mix(p, comp: "main", from: 1, count: 12_000)
+            #expect(S.apart(stride(from: 0, to: 24_000, by: 2).map { again[$0] }[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
+        }
+    }
+
+    @Test func effectsForTheSides() throws {
+        let two = try S.wav("sides", [S.tone(440, 2), S.tone(880, 2)]), one = try S.wav("noise", [S.noise(4)])
+        func level(_ s: Sides, _ f: Double) -> (Double, Double) { (S.level(s.l[9600..<86_400], f), S.level(s.r[9600..<86_400], f)) }
+        let mono = try through(try effect("stereoWidth", preset: "Mono"), two, 2)
+        #expect(S.apart(mono.l[...], mono.r[...]) == 0 && abs(level(mono, 440).0 - 0.15) < 0.001)
+        // Twice as wide: what was on one side is half as loud on the other, upside down.
+        let wide = try through(try effect("stereoWidth", ["width": 200, "monoBelow": 0]), two, 2)
+        #expect(abs(level(wide, 440).0 - 0.45) < 0.001 && abs(level(wide, 440).1 - 0.15) < 0.001)
+        // A mono sound gets sides, and played on one speaker they cancel out.
+        let spread = try through(try effect("stereoWidth", ["spread": 80]), one, 2)
+        #expect(S.apart(spread.l[...], spread.r[...]) > 0.05 && S.apart(vDSP.multiply(0.5, vDSP.add(spread.l, spread.r))[200..<95_000], S.noise(4)[200..<95_000]) < 1e-5)
+        // Around the head, one turn a second: to the right first, then behind, then left.
+        let orbit = try through(try effect("pan8D", ["speed": 60, "distance": 100, "room": 0]), one, 2)
+        func lean(_ t: Double) -> Double { let i = Int(t * 48_000); return S.dB(S.rms(orbit.r[(i - 1200)..<(i + 1200)]) / S.rms(orbit.l[(i - 1200)..<(i + 1200)])) }
+        #expect(lean(0.25) > 6 && lean(0.75) < -6 && lean(1.25) > 6 && abs(lean(0.5)) < 1.5 && abs(lean(1)) < 1.5, "\([0.25, 0.5, 0.75, 1, 1.25].map(lean))")
+        #expect(S.apart(try through(try effect("pan8D", ["distance": 0, "room": 0]), one, 1).l[200..<47_800], S.noise(4)[200..<47_800]) < 1e-6)
+        // Copies that waver, different on both sides.
+        let choir = try through(try effect("chorus", preset: "Eighties"), one, 2)
+        #expect(S.apart(choir.l[...], choir.r[...]) > 0.05 && abs(S.dB(S.rms(choir.l[...]) / S.rms(S.noise(4)[...]))) < 3)
+    }
+
+    /// Each effect with each of its presets, on something like music.
+    @Test func everyPresetSoundsRight() throws {
+        var x = vDSP.add(S.tone(110, 3, 0.2), S.tone(440, 3, 0.12))
+        for (i, v) in S.noise(3, 0.15, seed: 9).enumerated() { x[i] += v * exp(-Float(i % 24_000) / 3000) }
+        let url = try S.wav("music", [x]), level = S.rms(x[...])
+        for d in EffectRegistry.shared.all where d.kind == .audio {
+            #expect(SoundUnits.make(Effect(id: "e", type: d.id)) != nil || d.id == "pitch", "\(d.id) has nothing that does its work")
+            for name in [nil] + d.presets.map({ Optional($0.name) }) {
+                let p = try project([clip("a", url, 0, 1.2, in: 0.3) { $0.effects = [try! effect(d.id, preset: name)] }]), y = mix(p, 0, 1.2)
+                let change = S.dB(S.rms(y.l[4800..<52_800]) / level), what = "\(d.id) \(name ?? "")"
+                #expect(y.l.allSatisfy(\.isFinite) && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
+                #expect(change > -14 && change < 6, "\(what): \(change) dB")
+                // Another mixer that starts in the middle gets the same.
+                let late = Mixer(store: S.store).mix(p, comp: "main", from: 0.7, count: 4800)
+                #expect(S.apart(stride(from: 0, to: 9600, by: 2).map { late[$0] }[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
+            }
+        }
+    }
+}
+
+// MARK: For pictures
+
+extension SoundTests {
+    @Test func picturesHearTheSound() async throws {
+        let tone = try S.wav("tone", [S.tone(440, 6)]), p = try project([clip("a", tone, 1, 2)])
+        func loud(_ t: Double, _ q: Project? = nil) -> Double { mixer.loudness(q ?? p, comp: "main", at: t) }
+        // A sine of 0.3 has a level of 0.212, over 0.3 and a little bent: 0.758. At its beginning half of the 50 ms are silent.
+        #expect(abs(loud(2) - 0.758) < 0.005 && abs(loud(1) - 0.758 * pow(0.5, 0.4)) < 0.02 && loud(0.9) == 0 && loud(3.1) == 0 && loud(-5) == 0 && loud(1e12) == 0)
+        var half = p
+        half.edit("main") { $0.clips[0].props["volume"] = 50 }
+        #expect(abs(loud(2, half) - 0.758 * pow(0.5, 0.8)) < 0.005)
+        // The same in any order, from anyone.
+        let other = Mixer(store: S.store), times = [2.71, 0.98, 1.5, 2.999, 1.01, 1.5]
+        #expect(times.map { other.loudness(p, comp: "main", at: $0) } == times.map { loud($0) } && times.reversed().map { loud($0) } == times.reversed().map { other.loudness(p, comp: "main", at: $0) })
+        // The main thread doesn't wait for long; soon it gets the same answer.
+        let answer = await Task { @MainActor in
+            let fresh = Mixer(store: S.store)
+            var v = 0.0
+            for _ in 0..<200 { v = fresh.loudness(p, comp: "main", at: 2); if v > 0 { break }; try? await Task.sleep(for: .milliseconds(10)) }
+            return v
+        }.value
+        #expect(answer == loud(2))
+
+        // Bars: the tone stands out where it belongs, they fall after its end, and silence is flat.
+        for (f, band, height) in [(440.0, 25, 0.42), (1100, 35, 0.33)] {
+            let q = try project([clip("a", try S.wav(f == 440 ? "tone" : "high", [S.tone(f, 6)]), 0, 2)]), s = mixer.spectrum(q, comp: "main", at: 1)
+            #expect(s.bands.count == 64 && s.wave.count == 64 && s.bands.allSatisfy { $0 >= 0 && $0 <= 1 } && s.bands.indices.max { s.bands[$0] < s.bands[$1] } == band)
+            #expect(s.bands[band] > 0.7 && s.bands[band - 8] < 0.2 && s.bands[band + 8] < 0.2)
+            // Each point of the wave is the mean of a third of a millisecond, which smooths high tones a little.
+            #expect(abs(Double(S.peak(s.wave[...])) - height) < 0.03)
+            let falling = [2.05, 2.15, 2.25].map { mixer.spectrum(q, comp: "main", at: $0).bands[band] }
+            #expect(falling[0] > falling[1] && falling[1] > falling[2] && S.peak(mixer.spectrum(q, comp: "main", at: 2.8).bands[...]) == 0)
+            let again = other.spectrum(q, comp: "main", at: 1)
+            #expect(again.bands == s.bands && again.wave == s.wave)
+        }
+        // An expression may follow the sound it changes: it hears it as it would be without expressions.
+        var follow = p
+        follow.edit("main") { $0.clips[0].props["volume"] = Prop(100, expression: "audio(time) * 100") }
+        #expect(abs(S.level(mix(follow, 0, 3).l[72_000..<120_000], 440) - 0.3 * 0.758) < 0.005)
+    }
+
+    @Test func outlinesOfFiles() async throws {
+        let quiet = [Float](repeating: 0, count: 48_000)
+        var x = quiet + S.tone(1000, 1, 0.5)
+        x += S.blips([0.5], 1)
+        let url = try S.wav("outline", [x, quiet + quiet + quiet]), place = S.folder.appendingPathComponent("Waveforms", isDirectory: true)
+        let item = MediaItem(id: "w", name: "outline.wav", kind: .audio, path: url.path, duration: 3, hasAudio: true)
+        let waves = Waveforms(S.store) { place }
+        #expect(waves.cached(item, project: "p") == nil)
+        // Asked for several times at once, everybody is told, on the main thread.
+        await withTaskGroup(of: Void.self) { g in
+            for _ in 0..<5 { g.addTask { await withCheckedContinuation { c in waves.request(item, project: "p") { dispatchPrecondition(condition: .onQueue(.main)); c.resume() } } } }
+        }
+        let w = try #require(waves.cached(item, project: "p"))
+        #expect(w.peaks.count == 600 && w.levels.count == 600)
+        #expect(S.peak(w.peaks[..<200]) == 0 && w.peaks[201..<399].allSatisfy { abs($0 - 0.5) < 0.005 })
+        // The other side is silent, so the average is half the power.
+        #expect(w.levels[201..<399].allSatisfy { abs($0 - 0.25) < 0.005 })
+        let top = try #require(w.peaks.indices.max { w.peaks[$0] < w.peaks[$1] })
+        #expect((499...500).contains(top) && abs(w.peaks[top] - 0.8) < 0.01)
+        // The next time it comes from the small file, without decoding anything.
+        let untouched = S.folder.appendingPathComponent("Untouched", isDirectory: true)
+        let again = try Waveforms(SoundStore { untouched }) { place }.load(item, project: "p")
+        #expect(S.apart(again.peaks[...], w.peaks[...]) < 1e-4 && S.apart(again.levels[...], w.levels[...]) < 1e-4 && !FileManager.default.fileExists(atPath: untouched.path))
+        // Another file in its place has another outline.
+        try FileManager.default.removeItem(at: url)
+        _ = try S.wav("outline", [S.tone(1000, 1, 0.1)])
+        #expect(abs(try waves.load(item, project: "p").peaks[100] - 0.1) < 0.005)
+        // Nothing to see where there is no sound: an empty outline, and an error for whoever wants to know.
+        let gone = MediaItem(id: "x", name: "gone.wav", kind: .audio, path: "/nowhere/gone.wav", duration: 1, hasAudio: true)
+        await withCheckedContinuation { c in waves.request(gone, project: "p") { c.resume() } }
+        #expect(waves.cached(gone, project: "p")?.peaks.isEmpty == true)
+        #expect(throws: CommandError.self) { try waves.load(gone, project: "p") }
+    }
+}
+
+// MARK: Playing
+
+/// Writes down what a player plays.
+private final class Tape: @unchecked Sendable {
+    private let lock = NSLock()
+    private var l: [Float] = []
+    init(_ player: SoundPlayer) {
+        player.volume = 0
+        player.speaker.listener = { [weak self] x, _, n in
+            guard let self else { return }
+            self.lock.lock()
+            self.l.append(contentsOf: UnsafeBufferPointer(start: x, count: n))
+            self.lock.unlock()
+        }
+    }
+    var all: [Float] { lock.lock(); defer { lock.unlock() }; return l }
+    /// From the first sound on. The clock takes 480 samples at a time.
+    var sound: ArraySlice<Float> { let x = all; return x[((x.firstIndex { $0 != 0 } ?? x.count) / 480 * 480)...] }
+}
+
+extension SoundTests {
+    /// A player that nothing is heard of: it runs by the clock instead of a sound device.
+    private func player() -> (SoundPlayer, Tape) { let p = SoundPlayer(mixer: Mixer(store: S.store), useDevice: false); return (p, Tape(p)) }
+    /// Waits for something, but not forever.
+    private func wait(_ seconds: Double = 10, for what: () -> Bool) async throws {
+        for _ in 0..<Int(seconds * 200) { if what() { return }; try await Task.sleep(for: .milliseconds(5)) }
+        Issue.record("nothing happened for \(seconds) seconds")
+    }
+
+    /// A device that takes 512 samples at a time, and is off by up to a millisecond when it says when they will be heard.
+    @Test func theTimeIsSmoothWhateverTheDeviceSays() {
+        let reel = Reel(from: 2, step: 1 / 48_000), s = Stereo(1024), wrong = S.noise(0.1, 0.001)
+        #expect(reel.time(at: 100) == nil)
+        var before = 2.0, most = 0.0
+        for k in 0..<900 {
+            // Once it runs out of sound for a while: the time stands still, and goes on with the sound.
+            if !(400..<420).contains(k) { while reel.waiting < 2048 { reel.write(s.l, s.r, 1024, peaks: (0.5, 0)) } }
+            let at = 100 + Double(k) * 512 / 48_000
+            reel.take(512, at + Double(wrong[k]), s.l, s.r)
+            for j in 0..<4 {
+                let now = at + Double(j) / 4 * 512 / 48_000, t = reel.time(at: now) ?? .nan
+                #expect(t >= before && t - before < 0.006)
+                if (50..<400).contains(k) { most = max(most, abs(t - 2 - (now - 100))) }
+                before = t
+            }
+        }
+        #expect(most < 0.0008)
+        #expect(reel.ranShort() && !reel.ranShort() && reel.levels(at: 110) == (0.5, 0))
+    }
+
+    @Test func theTimeRunsLikeAClock() async throws {
+        let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)])
+        for (rate, from) in [(1.0, 1.0), (2, 0.5), (-1, 4)] {
+            let (player, tape) = player()
+            #expect(player.time == nil && !player.isPlaying)
+            player.play(p, comp: "main", from: from, rate: rate)
+            #expect(player.isPlaying && player.time == from)
+            try await wait { player.time != from }
+            var seen: [(host: Double, time: Double)] = []
+            for _ in 0..<120 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
+            let levels = player.levels
+            // It never goes back. When the machine is busy the sound can come late, and the time with it, but then it runs on just as evenly.
+            #expect(zip(seen, seen.dropFirst()).allSatisfy { ($1.time - $0.time) * rate >= 0 })
+            let off = seen.map { ($0.time - from) / rate - $0.host }, even = off.map { o in off.filter { abs($0 - o) < 0.002 }.count }.max() ?? 0
+            #expect(even > 30, "\(rate)")
+            #expect(abs(levels.left - 0.3) < 0.02 && abs(levels.right - 0.3) < 0.02, "\(levels)")
+            player.stop()
+            #expect(player.time == nil && !player.isPlaying && player.levels == (0, 0))
+            // The pitch stays at any speed.
+            let x = tape.sound.dropFirst(4800).prefix(19_200)
+            #expect(x.count == 19_200 && abs(S.frequency(x, near: 440) - 440) < 1.5, "\(rate)")
+        }
+        // Without any sound, without the composition, and with the real device: the time runs all the same.
+        for (q, comp, device) in [(try project([]), "main", false), (p, "nothing", false), (p, "main", true)] {
+            let player = SoundPlayer(mixer: Mixer(store: S.store), useDevice: device)
+            player.volume = 0
+            player.play(q, comp: comp, from: 1)
+            try await wait { (player.time ?? 0) > 1.2 }
+            player.stop()
+        }
+    }
+
+    @Test func thePlayerPlaysTheMix() async throws {
+        let noise = try S.wav("noise", [S.noise(4)]), p = try project([clip("a", noise, 0, 4)]), whole = mix(p, 0, 4).l
+        let (player, tape) = player()
+        player.play(p, comp: "main", from: 0.5)
+        try await wait { tape.sound.count > 30_000 }
+        // An edit is heard soon, without a gap: what was before goes over into what comes after within 10 ms.
+        var half = p
+        half.edit("main") { $0.clips[0].props["volume"] = 50 }
+        let before = tape.sound.count
+        player.update(half)
+        try await wait { let x = tape.sound; return x.count > 40_000 && abs(S.rms(x.suffix(2400)) / S.rms(whole[24_000..<48_000]) - 0.5) < 0.05 }
+        player.stop()
+        let x = Array(tape.sound), n = x.count - 960
+        let edit = try #require((128..<n).first { abs(x[$0] - whole[24_000 + $0]) > 1e-6 })
+        #expect(edit > before - 9600)
+        #expect(S.apart(x[(edit + 480)..<n], vDSP.multiply(0.5, whole[(24_000 + edit + 480)..<(24_000 + n)])[...]) < 1e-6)
+        for i in edit..<(edit + 480) { #expect(abs(x[i]) <= abs(whole[24_000 + i]) + 1e-6 && abs(x[i]) >= abs(whole[24_000 + i]) / 2 - 1e-6) }
+    }
+
+    @Test func loopsHaveNoGap() async throws {
+        let noise = try S.wav("noise", [S.noise(4)]), p = try project([clip("a", noise, 0, 4)]), whole = mix(p, 0, 4).l
+        let (player, tape) = player()
+        // 0.3 seconds round and round, from the middle of it.
+        player.play(p, comp: "main", from: 1.1, loop: 1...1.3)
+        var times: [Double] = []
+        try await wait { times.append(player.time ?? .nan); return tape.sound.count > 48_000 }
+        player.stop()
+        #expect(times.allSatisfy { $0 >= 1 && $0 <= 1.3 } && zip(times, times.dropFirst()).filter { $1 < $0 }.count >= 3)
+        let x = Array(tape.sound.prefix(48_000))
+        #expect(S.apart(x[128..<(9600 - 240)], whole[(52_800 + 128)..<(62_400 - 240)]) == 0)
+        for k in 0..<2 { let i = 9600 + k * 14_400; #expect(S.apart(x[i..<(i + 14_400 - 240)], whole[48_000..<(62_400 - 240)]) == 0, "\(k)") }
+        // Where it goes round, nothing is louder than the sound itself, and nothing is missing.
+        #expect(S.peak(x[...]) <= S.peak(whole[...]) * 1.01 && S.rms(x[9360..<9600]) > S.rms(whole[...]) * 0.6)
+    }
+
+    @Test func draggingPlaysShortPieces() async throws {
+        let noise = try S.wav("noise", [S.noise(4)]), p = try project([clip("a", noise, 0, 4)]), whole = mix(p, 0, 4).l
+        let (player, tape) = player()
+        player.scrub(p, comp: "main", at: 2)
+        try await wait { let x = tape.sound; return x.count > 4800 && S.peak(x.suffix(960)) == 0 }
+        let x = tape.sound, i = x.startIndex
+        #expect(!player.isPlaying && player.time == nil)
+        #expect(S.apart(x[(i + 200)..<(i + 1900)], whole[96_200..<97_900]) == 0 && S.peak(x[(i + 2880)...]) == 0)
+        // Dragged on quickly, it goes from piece to piece without getting louder; and playing right after that works.
+        for k in 0..<40 { player.scrub(p, comp: "main", at: 1 + Double(k) * 0.02); try await Task.sleep(for: .milliseconds(5)) }
+        player.play(p, comp: "main", from: 3)
+        try await wait { (player.time ?? 0) > 3.2 }
+        player.stop()
+        #expect(S.peak(tape.all[...]) <= S.peak(whole[...]) * 1.01)
     }
 }

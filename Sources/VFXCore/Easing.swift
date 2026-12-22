@@ -91,13 +91,30 @@ public enum Easing {
         .init(id: "elastic", name: "Elastic", about: "springs past the end and wobbles to a stop", shape: .function(elastic)),
         .init(id: "spring", name: "Spring", about: "a soft spring: one clear overshoot, quick settle", shape: .function { spring($0) }),
         .init(id: "wobble", name: "Wobble", about: "a loose spring with several swings", shape: .function { spring($0, damping: 3.2, cycles: 3.5) }),
-        .init(id: "steps", name: "Steps", about: "moves in six jumps, like stop motion", shape: .function { ($0 * 6).rounded(.down) / 6 }),
+        .init(id: "steps", name: "Steps", about: "moves in six jumps, like stop motion", shape: .function { ($0 * 6 + 1e-4).rounded(.down) / 6 }),
         .init(id: "stutter", name: "Stutter", about: "moves, sticks, moves on: a glitchy start-stop", shape: .function(stutter)),
     ]
 
+    /// The curves handles can't draw, the other way round: "bounceIn" bounces at the start. Keyframes that were reversed need them; the
+    /// menu doesn't show them.
+    private static let turned: [EaseCurve] = all.compactMap { e in
+        guard case .function(let f) = e.shape else { return nil }
+        return EaseCurve(id: e.id + "In", name: e.name + " In", about: e.about + ", backwards", shape: .function { 1 - f(1 - $0) })
+    }
+
+    /// The name of a keyframe's curve when it plays backwards.
+    static func backwards(_ name: String) -> String {
+        guard let c = named(name) else { return name }
+        switch c.shape {
+        case .function: return turned.contains { $0.id == c.id } ? String(c.id.dropLast(2)) : c.id + "In"
+        case .bezier(let b): return CubicEase(1 - b.x2, 1 - b.y2, 1 - b.x1, 1 - b.y1).text
+        case .linear, .hold: return name
+        }
+    }
+
     private static let byKey: [String: EaseCurve] = {
         var m: [String: EaseCurve] = [:]
-        for e in all { m[key(e.id)] = e; m[key(e.name)] = e }
+        for e in all + turned { m[key(e.id)] = e; m[key(e.name)] = e }
         let more = [
             "ease": "easyEase", "easeinout": "easyEase", "inout": "easyEase", "f9": "easyEase", "default": "easyEase", "easyeaseinout": "easyEase", "sine": "easyEase",
             "in": "easeIn", "slowin": "easeIn", "accelerate": "easeIn", "quadin": "easeIn", "cubicin": "easeIn", "easyeaseout": "easeIn",
@@ -106,7 +123,7 @@ public enum Easing {
             "expo": "snappy", "expoout": "snappy", "easeoutexpo": "snappy", "quintout": "snappy", "quartout": "snappy", "circout": "snappy", "fast": "snappy", "punch": "snappy", "pop": "overshoot",
             "expoinout": "whip", "easeinoutexpo": "whip", "expoin": "rush", "easeinexpo": "rush", "quintin": "rush", "circin": "rush",
             "back": "overshoot", "backout": "overshoot", "easeoutback": "overshoot", "backin": "anticipate", "easeinback": "anticipate", "easeinoutback": "backInOut",
-            "bounceout": "bounce", "easeoutbounce": "bounce", "elasticout": "elastic", "easeoutelastic": "elastic", "springy": "spring", "jelly": "wobble", "gentle": "glide",
+            "bounceout": "bounce", "easeoutbounce": "bounce", "elasticout": "elastic", "easeoutelastic": "elastic", "easeinbounce": "bounceIn", "easeinelastic": "elasticIn", "springy": "spring", "jelly": "wobble", "gentle": "glide",
         ]
         for (k, v) in more where m[k] == nil { m[k] = m[key(v)] }
         return m

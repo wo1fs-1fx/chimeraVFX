@@ -126,6 +126,10 @@ final class MixSession {
     private let evaluator: Evaluator
     private var active: [VoicePlayer] = []
     private var upcoming: ArraySlice<Voice>
+    /// How many mixes in the whole program may work on several clips at once, each with as many threads as there are cores. They can
+    /// all have to wait for files to be decoded: with compositions inside compositions they could otherwise take all 64 threads that
+    /// the system gives out for such work, and leave none to the decoders.
+    private static let wide = DispatchSemaphore(value: max(1, 40 / ProcessInfo.processInfo.activeProcessorCount))
 
     /// Starts at the block that holds a sample.
     init(_ plan: SoundPlan, at sample: Int, _ pool: SourcePool, waits: Bool) {
@@ -144,7 +148,10 @@ final class MixSession {
         // Several clips are worked out side by side, and then added up in the same order each time. Expressions stay on this thread,
         // which has a JavaScript context for them.
         let free = active.filter { !$0.hasExpressions }
-        if free.count > 2 { DispatchQueue.concurrentPerform(iterations: free.count) { free[$0].render(at, wait: waits) } } else { for v in free { v.render(at, wait: waits) } }
+        if free.count > 2, MixSession.wide.wait(timeout: .now()) == .success {
+            DispatchQueue.concurrentPerform(iterations: free.count) { free[$0].render(at, wait: waits) }
+            MixSession.wide.signal()
+        } else { for v in free { v.render(at, wait: waits) } }
         for v in active where v.hasExpressions { v.render(at, wait: waits) }
         var whole = true
         for v in active where !v.add(at, l, r) { whole = false }

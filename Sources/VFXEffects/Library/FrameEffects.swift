@@ -97,7 +97,7 @@ enum FrameEffects {
             .toggle("only", "Shadow Only", false, "Hides the picture itself"),
         ],
         presets: [
-            EffectPreset("Flat Icon", ["fade": 0, "length": 1550, "opacity": 26]),
+            EffectPreset("Flat Icon", ["fade": 0, "length": 1400, "opacity": 26]),
             EffectPreset("Block Letters", ["length": 46, "fade": 0, "opacity": 100, "color": "#E8458B", "paint": "shade"]),
             EffectPreset("Pulled Out", ["length": 260, "fade": 100, "opacity": 100, "paint": "picture", "angle": 20]),
             EffectPreset("Low Sun", ["length": 1100, "angle": 12, "opacity": 50, "color": "#0A0A12"]),
@@ -159,7 +159,7 @@ enum FrameEffects {
         ],
         passes: [.run("edges"), .run("flood", times: { doublings($0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 4) + 1 }), .run("effect")],
         margin: { $0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 3 },
-        stage: .cutout,
+        stage: .dark,
         shader: frames + distances + """
         float4 edges(FX fx, P p) { return edgeStep(fx); }
         float4 flood(FX fx, P p) { return askAround(fx, p.width + p.second + p.gap + p.soft + 4.0); }

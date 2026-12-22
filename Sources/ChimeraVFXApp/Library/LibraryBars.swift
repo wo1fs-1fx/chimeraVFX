@@ -86,8 +86,8 @@ private struct QueryInput: NSViewRepresentable {
     final class Boss: NSObject, NSTextFieldDelegate {
         let state: LibraryState
         var focused: (Bool) -> Void = { _ in }
-        var finds: Int
-        init(_ s: LibraryState) { state = s; finds = s.model.panels.finds }
+        var finds: Int, tab: PanelState.Library
+        init(_ s: LibraryState) { state = s; finds = s.model.panels.finds; tab = s.tab }
 
         func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { state.query = f.stringValue } }
         func controlTextDidEndEditing(_ n: Notification) { focused(false) }
@@ -128,10 +128,15 @@ private struct QueryInput: NSViewRepresentable {
         if f.stringValue != state.query { f.stringValue = state.query }
         f.placeholderAttributedString = NSAttributedString(string: "Search \(state.tab.name)", attributes: [.font: Theme.font(12, 480), .foregroundColor: Theme.text3])
         f.toolTip = "Search (⌘F)"
-        let finds = state.model.panels.finds
-        guard finds != context.coordinator.finds else { return }
-        context.coordinator.finds = finds
-        DispatchQueue.main.async { f.window?.makeFirstResponder(f); f.currentEditor()?.selectAll(nil) }
+        let boss = context.coordinator, finds = state.model.panels.finds
+        if finds != boss.finds {
+            DispatchQueue.main.async { f.window?.makeFirstResponder(f); f.currentEditor()?.selectAll(nil) }
+        } else if boss.tab != state.tab, let at = f.currentEditor()?.selectedRange {
+            // While someone types, the field keeps showing the name of the tab it began in: it has to begin again.
+            DispatchQueue.main.async { f.window?.makeFirstResponder(f); f.currentEditor()?.selectedRange = at }
+        }
+        boss.finds = finds
+        boss.tab = state.tab
     }
 }
 
@@ -166,6 +171,9 @@ struct LibraryTools: View {
 /// The shelves as chips: a click goes there, and the one on screen is lit. While searching, what the other tabs have.
 struct LibraryChips: View {
     let state: LibraryState
+    /// How high they may get when all of them are shown. In a narrow library they'd leave no room for the cards.
+    let most: CGFloat
+    @State private var tall: CGFloat = 0
 
     var body: some View {
         if state.searching { hits } else if state.allChips, state.tab != .media { all } else { row }
@@ -179,7 +187,7 @@ struct LibraryChips: View {
 
     private var row: some View {
         HStack(spacing: 0) {
-            ScrollViewReader { r in
+            following {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         if state.tab == .media { kinds }
@@ -192,7 +200,6 @@ struct LibraryChips: View {
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
                 })
-                .onChange(of: state.current) { if let c = state.current { withAnimation(.easeOut(duration: 0.2)) { r.scrollTo(c, anchor: .center) } } }
             }
             if state.tab != .media, titled.count > 3 { more }
         }
@@ -201,10 +208,23 @@ struct LibraryChips: View {
 
     private var all: some View {
         HStack(alignment: .top, spacing: 0) {
-            ChipFlow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
+            following {
+                ScrollView(.vertical, showsIndicators: false) {
+                    ChipFlow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { tall = g.size.height } })
+                }
+                .scrollBounceBehavior(.basedOnSize).frame(height: min(tall, most))
+            }
             more
         }
         .padding(.bottom, 8)
+    }
+
+    /// Keeps the chip of the shelf at the top of the grid in view.
+    private func following(@ViewBuilder _ chips: @escaping () -> some View) -> some View {
+        ScrollViewReader { r in
+            chips().onChange(of: state.current) { if let c = state.current { withAnimation(.easeOut(duration: 0.2)) { r.scrollTo(c, anchor: .center) } } }
+        }
     }
 
     private var more: some View {

@@ -85,8 +85,11 @@ final class ExportQueue {
                     let now = CACurrentMediaTime()
                     if now - told > 0.1 || x >= 1 {
                         told = now
-                        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.moved(j, x) } }
-                        window?.show(start + x * length) { image in DispatchQueue.main.async { MainActor.assumeIsolated { j.picture = image } } }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                            self?.moved(j, x)
+                            // Only while somebody looks: it takes time from the export.
+                            if self?.model?.panels.over == .exports { window?.show(start + x * length) { image in DispatchQueue.main.async { MainActor.assumeIsolated { j.picture = image } } } }
+                        } }
                     }
                     return !stop.isSet
                 }
@@ -140,7 +143,7 @@ final class ExportQueue {
 /// Draws the frame an export is at, small, now and then.
 private final class LiveFrame: @unchecked Sendable {
     private let project: Project, comp: ID, scale: Double
-    private let queue = DispatchQueue(label: "vfx.export.picture", qos: .utility)
+    private let queue = DispatchQueue(label: "vfx.export.picture", qos: .userInitiated)
     private let lock = NSLock()
     private var busy = false, last = 0.0
     private lazy var engine = RenderEngine(media: MediaPool(), sound: Mixer(), subjects: SubjectFinder())
