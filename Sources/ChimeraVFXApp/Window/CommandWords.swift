@@ -67,6 +67,7 @@ enum CommandWords {
         Solo: only
         Locked: protect unlock
         Follow a New Null: parent parenting group controller rig camera pick whip
+        Turn Along Its Path: auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio

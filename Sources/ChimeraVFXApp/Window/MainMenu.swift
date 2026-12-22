@@ -254,6 +254,7 @@ enum MainMenu {
             ActionItem("Hold", "h", .option, if: keyed) { m.setSides(.hold) },
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
+            ActionItem("Turn Along Its Path", if: { m.canTurnAlongPath }, on: { m.turnsAlongPath }) { m.turnAlongPath() },
             line,
             ActionItem("Next Keyframe", "k", [], if: clips) { m.jumpKey(nil, 1) },
             ActionItem("Previous Keyframe", "k", .shift, if: clips) { m.jumpKey(nil, -1) },
