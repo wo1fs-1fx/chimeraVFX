@@ -25,6 +25,7 @@ struct LibraryPanelTests {
         }
         let shown = Set([PanelState.Library.media, .effects, .transitions].flatMap { Catalog.shelves($0).flatMap(\.cards).map(\.item.name) })
         for d in EffectRegistry.shared.all where d.id != ChimeraFX.effect { #expect(shown.contains(d.id), "\(d.id) is on no shelf") }
+        #expect(Catalog.shelves(.transitions).first?.id == "basics" && !Catalog.shelves(.transitions).contains { $0.id == "more" }, "a transition has no place")
         let r = PresetRegistry.shared
         #expect(Catalog.shelves(.titles).flatMap(\.cards).count == r.titles.count)
         #expect(Catalog.shelves(.motion).flatMap(\.cards).count == r.motions.count)

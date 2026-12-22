@@ -390,12 +390,22 @@ extension FrameContext {
             let (w, h2, d) = pixels(s)
             h.combine(v)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
-                let p = clip.kind == .text ? try TextDrawing.picture(v, size: s, density: d, self) : try ShapeDrawing.picture(v, size: s, density: d, self)
+                let p = clip.kind == .text ? try self.shadowed(TextDrawing.picture(v, size: s, density: d, self), v, clip, comp, at: t) : try ShapeDrawing.picture(v, size: s, density: d, self)
                 return mask(p.margin).map { self.masked(p, $0) } ?? p
             })
         case .adjustment, .audio, .null:
             return nil
         }
+    }
+
+    /// The soft shadow of a text. The thinner and smaller its letters are, the fuller it has to be.
+    private func shadowed(_ p: Picture, _ v: ParamValues, _ clip: Clip, _ comp: Comp, at t: Double) throws -> Picture {
+        let dark = v.within("shadow", 0, 100, 0)
+        guard dark > 0, let def = EffectRegistry.shared["dropShadow"] else { return p }
+        let size = v.within("size", 1, 4000, 96) / comp.unit, thin = max((800 - v.within("weight", 1, 1000, 700)) / 500, 1 - size / 120).clamped(0, 1)
+        let own: [String: Value] = ["distance": .number(size * 0.025), "angle": 90, "soft": .number((size * 0.26).clamped(12, 36)), "spread": .number(20 + 40 * thin), "opacity": .number(dark), "color": .color(RGBA(hex: 0x000000))]
+        let all = Dictionary(def.allParams.map { ($0.id, $0.def) }) { $1 }.merging(own) { $1 }
+        return try apply(Effect(id: clip.id + ".shadow", type: def.id), def, ParamValues(all), to: p, moment: EffectMoment(clip: clip, comp: comp, t: t, progress: 0, duration: clip.duration, zero: clip.start), covers: false, source: nil, earlier: nil)
     }
 
     private func cropValues(_ clip: Clip, _ e: Evaluator, _ t: Double) -> ParamValues? {
