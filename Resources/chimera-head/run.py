@@ -965,7 +965,8 @@ def understand(wish, steps):
         more = steps.pop(0).get("parts", [])
         # Only when no name was in the words. (One wish for a look is enough of a guess.)
         parts += [p for p in more if p["kind"] == "motion" and not any(q["kind"] == "motion" for q in parts)] + (looks(more)[:1] if not looks(parts) else [])
-        wish.setdefault("unknown", []).extend(asked for _ in [0] if not more and not parts)
+        if not more and not parts:
+            wish.setdefault("unknown", []).append(asked)
     wish["parts"], wish["without"] = parts, without
     if wish.get("design"):
         r = steps.pop(0).get("results", [])
@@ -1098,11 +1099,11 @@ PACES = {"slow": 8, "quick": 2, "every": 1}
 
 
 class Maker:
-    """Turns a plan into commands, runs them and says what came of it."""
+    """Turns a plan into commands."""
 
-    def __init__(self, tool, plan, out, library):
-        self.tool, self.plan, self.out, self.library = tool, plan, out, library
-        self.notes, self.files, self.made = [], [], []
+    def __init__(self, plan, out):
+        self.plan, self.out = plan, out
+        self.notes, self.files = [], []
 
     def start(self):
         """The project with its media. Asks for their sizes and lengths on the way."""
@@ -1179,6 +1180,29 @@ class Maker:
             return []
         return [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": name}] + self.put(parts, "$%s.clip" % name)
 
+    def played(self, name, whole):
+        """Where something of so many seconds starts and ends, and how fast it plays. It sets how long the video is."""
+        plan, (a, b) = self.plan, self.plan.get("part") or (0, None)
+        a, b = max(0.0, whole + a) if a < 0 else a, whole + b if b and b < 0 else b
+        if a >= whole:
+            raise JobError("“%s” is only %s seconds long, so there is nothing at %s seconds. Name a part inside it." % (name, short(whole), short(a)), 2)
+        if b and b > whole + 0.1:
+            self.notes.append("It ends at %s seconds, so this does, too." % short(whole))
+        b, speed, most = min(b or whole, whole), plan.get("speed") or 1, plan.get("seconds") or LONGEST
+        self.length = (b - a) / speed
+        if self.length > most:
+            if not plan.get("seconds"):
+                self.notes.append("It is the first %d seconds; name a part, like “from 3:00 to 5:00”, for another." % LONGEST)
+            elif not plan.get("part"):
+                self.notes.append("It is the beginning; for another part say, for example, “from %d:%02d on”." % divmod(whole / 2, 60))
+            b, self.length = a + most * speed, most
+        elif most > self.length + 0.5 and plan.get("seconds"):
+            self.notes.append("There are no more than %s seconds of it." % short(self.length))
+        return round(a, 3), round(b, 3), speed
+
+    def way(self):
+        return ([{"op": "reverse", "clip": "$main.clip", "on": True}] if self.plan.get("reverse") else []) + ([{"op": "speed_ramp", "clip": "$main.clip", "style": "hero"}] if self.plan.get("ramp") else [])
+
     def scene(self, info):
         """One picture or clip."""
         plan, m = self.plan, info["media"][0]
@@ -1191,35 +1215,13 @@ class Maker:
                 moves = [{"ops": [{"op": "apply_motion", "motion": "Slow Push In"}], "name": "Slow Push In", "assumed": True}]
                 self.notes.append("I let it slowly push in; name another movement to change that.")
         else:
-            whole, (a, b) = m["duration"], plan.get("part") or (0, None)
-            a, b = max(0.0, whole + a) if a < 0 else a, whole + b if b and b < 0 else b
-            if a >= whole:
-                raise JobError("“%s” is only %s seconds long, so there is nothing at %s seconds. Name a part inside it." % (plan["clips"][0]["name"], short(whole), short(a)), 2)
-            if b and b > whole + 0.1:
-                self.notes.append("The clip ends at %s seconds, so this does, too." % short(whole))
-            b, speed = min(b or whole, whole), plan.get("speed") or 1
-            length = (b - a) / speed
-            most = plan.get("seconds") or LONGEST
-            if length > most:
-                if not plan.get("seconds"):
-                    self.notes.append("It is the first %d seconds; name a part, like “from 3:00 to 5:00”, for another." % LONGEST)
-                elif not plan.get("part"):
-                    self.notes.append("It is the beginning of the clip; for another part say, for example, “from %d:%02d on”." % divmod(whole / 2, 60))
-                b, length = a + most * speed, most
-            elif plan.get("seconds") and plan.get("seconds") > length + 0.5:
-                self.notes.append("The clip has no more than %s seconds." % short(length))
-            self.length = length
-            op.update({"in": round(a, 3), "out": round(b, 3)})
-            if speed != 1:
-                op["speed"] = speed
+            start, end, speed = self.played(plan["clips"][0]["name"], m["duration"])
+            op.update({"in": start, "out": end, "speed": speed})
             if plan.get("mute"):
                 op["volume"] = 0
             elif plan.get("music") and m["sound"]:
                 op["volume"] = 60
-            if plan.get("reverse"):
-                ops.append({"op": "reverse", "clip": "$main.clip", "on": True})
-            if plan.get("ramp"):
-                ops.append({"op": "speed_ramp", "clip": "$main.clip", "style": "hero"})
+            ops += self.way()
         ops += self.put([p for p in plan["looks"] if p["kind"] == "turn"], "$main.clip")
         wide, high, turn = m["width"], max(1, m["height"]), plan.get("turn")
         if turn:
@@ -1260,6 +1262,8 @@ class Maker:
             op["every"] = PACES[plan["pace"]]
         if plan["motions"]:
             op["motion"] = plan["motions"][0]["name"]
+        if plan.get("speed"):
+            op["speed"] = plan["speed"]
         if plan.get("transition"):
             op["transition"] = plan["transition"]
         if plan.get("mute") is False:
@@ -1282,9 +1286,13 @@ class Maker:
         return ops
 
     def project(self, info):
-        """One of the person's own projects, in our home folder. Its shape and speed stay unless something else is asked for."""
-        self.length = min(info["duration"], LONGEST)
-        return []
+        """One of the person's own projects, in our home folder. For a part of it, another speed or a movement it becomes one clip."""
+        plan, start, end, speed = self.plan, *self.played(self.plan["project"], info["duration"])
+        ops = [{"op": "trim", "clip": "$main.clip", "in": start, "out": end}] if end - start < info["duration"] - 0.05 else []
+        if speed != 1 or plan.get("mute"):
+            ops.append({"op": "set", "clip": "$main.clip", "set": {"speed": speed, "volume": 0 if plan.get("mute") else 100}})
+        ops += self.way() + self.put(plan["motions"], "$main.clip")
+        return [{"op": "group", "clip": "all", "name": self.label, "as": "main"}] + ops if ops else []
 
     def design(self):
         """The title's design: the one asked for, or one that suits the rest."""
@@ -1537,11 +1545,11 @@ def summary_of(plan, maker, wish):
     """One or two sentences: what it is, and what was assumed."""
     kind, clips, title, speed = plan["kind"], plan.get("clips") or [], plan.get("title"), plan.get("speed") or 1
     shape = {"vertical": "vertical ", "square": "square ", "landscape": "landscape ", "portrait": "4:5 "}.get(plan.get("shape") or "", "")
-    long = short(maker.length)
+    long, pace = short(maker.length), {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2))
     a = "%s %s-second %s" % ("an" if re.match(r"8|11$|18$", long) else "a", long, shape)
     if kind == "montage":
         text = "%smontage of %d %s%s" % (a, len(clips), "clips" if any(c["kind"] == "video" for c in clips) else "photos", " from “%s”" % plan["topic"] if plan.get("topic") else "")
-        text += ", cut to “%s”" % plan["music"]["name"] if plan.get("music") else ""
+        text += pace + (", cut to “%s”" % plan["music"]["name"] if plan.get("music") else "")
     elif kind == "title":
         text = a + ("title" if title else "video")
     else:
@@ -1553,7 +1561,7 @@ def summary_of(plan, maker, wish):
             text = "the last %s seconds of %s" % (short(-x), text) if x < 0 else "%s without its last %s seconds" % (text, short(-y)) if y and y < 0 else "%s from %d:%02d%s" % (text, x // 60, x % 60, " to %d:%02d" % (y // 60, y % 60) if y else " on")
         if plan["output"] != "picture":
             text += " as %s%s" % (a, "GIF" if plan["output"] == "gif" else "video")
-        text += {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2)) + (", backwards" if plan.get("reverse") else "")
+        text += pace + (", backwards" if plan.get("reverse") else "")
     changed_by = lambda *names: next((", " + c.split()[-1] for c in wish.get("change", []) if c in names), "")
     how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]] + (["turned by %d°" % abs(plan["turn"])] if plan.get("turn") else [])
     if title:
@@ -1632,7 +1640,7 @@ def work_on(request, attachment, out, cache, work):
         plan["topic"] = topic(plan["clips"])
     plan["output"] = output_of(plan, request, wish)
     note("plan " + json.dumps(plan, ensure_ascii=False)[:4000])
-    maker = Maker(tool, plan, out, library)
+    maker = Maker(plan, out)
     info = open_project(tool, maker, plan) if plan["kind"] == "project" else media_info(tool, maker, plan)
     ops = maker.build(info) + maker.exports()
     plan["length"] = maker.length

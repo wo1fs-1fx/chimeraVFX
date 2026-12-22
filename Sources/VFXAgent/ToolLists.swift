@@ -51,7 +51,7 @@ enum ToolLists {
     import_media: describe
     look_at_media:
     analyze_media: language markers
-    cut_to_beat: keep_sound music_start fit
+    cut_to_beat: keep_sound music_start fit speed
     add_clip: how effect
     add_title: scale lane end
     add_text: effect lane

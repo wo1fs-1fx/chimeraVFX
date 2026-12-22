@@ -303,7 +303,7 @@ enum Montage {
         }
         let cropped = items.filter { $0.kind == .image && crops($0, before.mainComp) }
         let stills = Dictionary(Tools.parallel(cropped, width: 3) { m in (m.path, (try? tools.picture(of: m, project: project, at: 0)).map(Analysis.focus)) }) { a, _ in a }
-        let sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
+        let speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1, sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
         /// The files as they are, one after the other: whoever put them there meant them for this.
         func isRaw(_ c: Comp, _ p: Project) -> Bool {
             c.clips.allSatisfy { k in
@@ -325,12 +325,12 @@ enum Montage {
             let marks = shots.map { c.snapToFrame($0.start) } + [c.snapToFrame(shots.last?.end ?? 0)]
             let order = Montage.order(stock.count, shots.count)
             for (i, s) in shots.enumerated() {
-                let d = marks[i + 1] - marks[i]
+                let d = marks[i + 1] - marks[i], need = d * speed
                 guard d > c.frame * 0.5 else { continue }
                 let next = order[i]
                 var m = stock[next]
                 // Too short for this shot: another one that is long enough, if there is.
-                if m.kind == .video, m.duration < d + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= d + 0.1 }) { m = stock[(next + k) % stock.count] }
+                if m.kind == .video, m.duration < need + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= need + 0.1 }) { m = stock[(next + k) % stock.count] }
                 var k = Edits.clip(m, id: p.newID("c"), c)
                 k.duration = d
                 k.muted = !sound
@@ -338,7 +338,7 @@ enum Montage {
                 times[m.id] = turn + 1
                 if m.kind == .video {
                     let info = known[m.path], had = used[m.id] ?? []
-                    if m.duration < d { k.speed = max(0.2, (m.duration - c.frame) / d) }
+                    k.speed = m.duration < need ? min(speed, max(0.2, (m.duration - c.frame) / d)) : speed
                     k.sourceIn = pick(d * k.speed, in: m.duration, info?.moments ?? [], cuts: info?.cuts ?? m.scenes ?? [], used: had, level: s.level, spare: cut == nil && accent == nil ? 0 : 0.35)
                     used[m.id] = had + [k.sourceIn...(k.sourceIn + d * k.speed)]
                 }
