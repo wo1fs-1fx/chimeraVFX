@@ -114,10 +114,18 @@ final class Finder {
         case .object: return j.first("id", "clip", "name").flatMap(\.text).map { [$0] } ?? []
         default:
             let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+            // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
+            let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
+            func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
+            if parts.count > 1, parts.allSatisfy(isID) { return parts }
+            if let r = s.range(of: #"^[cC]\d+\s*(-|–|to|\.\.+)\s*[cC]\d+$"#, options: .regularExpression), !r.isEmpty {
+                let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
+                if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]), a.lane == b.lane { return Timeline.lane(a.lane, of: comp).filter { $0.start >= min(a.start, b.start) && $0.start <= max(a.start, b.start) }.map(\.id) }
+            }
             // A name can have a comma in it.
             if !s.contains(",") { return s.isEmpty ? [] : [s] }
             if let r = try? find(s), !r.clips.isEmpty { return [s] }
-            return s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0)) }
         }
     }
 
@@ -334,7 +342,7 @@ final class Finder {
         if name.contains("."), c.effects.isEmpty, near == nil || !name.lowercased().hasPrefix("mask") {
             throw CommandError("\(c.label) has no effects, so there is no “\(name)”. Add one first with add_effect. Its own properties: \(c.specs.map(\.id).joined(separator: ", ")).")
         }
-        throw CommandError("\(c.label) is \(c.kind.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(words.joined(separator: ", ")).")
+        throw UnknownProperty(clip: c, name: name, near: near, all: words)
     }
 
     static func slot(_ name: String, _ c: Clip, value: JSON? = nil, note: (String) -> Void) -> Slot? {
@@ -479,4 +487,11 @@ enum Sizing {
         let x = q.map(\.x), y = q.map(\.y)
         return (Vec2(x.min() ?? 0, y.min() ?? 0), Vec2(x.max() ?? 0, y.max() ?? 0))
     }
+}
+
+/// A clip has nothing by this name. Commands that make clips go on without it.
+struct UnknownProperty: Error, CustomStringConvertible {
+    let clip: Clip, name: String, near: String?, all: [String]
+    var description: String { "\(clip.label) is \(clip.kind.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
+    var short: String { "“\(name)” isn't a property of \(clip.kind.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all." }
 }

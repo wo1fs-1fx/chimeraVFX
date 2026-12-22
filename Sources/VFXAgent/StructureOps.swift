@@ -184,7 +184,7 @@ enum Structure {
                 p.edit(c.id) { $0.clips.append(k) }
                 ids.append(k.id)
             }
-            if !more.isEmpty { _ = try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, in: &p) }
+            if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
             return ((ids, c.id, p), "Add \(list.count) captions")
         }
         let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0
