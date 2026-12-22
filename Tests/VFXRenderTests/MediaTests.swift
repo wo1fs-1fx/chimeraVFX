@@ -533,6 +533,22 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         forgetPictures()
         MediaPool().prepare(p, comp: "main", at: 0.5, ahead: 0.35)
         #expect(try await soon { here(1, 39) && here(1, 42) })
+
+        // Images are read as large as they will be drawn. This one is cut to fill a square, which is shown at half its size: 750 pixels wide.
+        try Stage.write([try Stage.corners(3000, 2000)], .jpeg, to: stage.file("photo.jpg"))
+        var photo = try stage.item(stage.file("photo.jpg")), e = Clip(id: "e", kind: .image, name: "e", start: 1, duration: 1), f = Clip(id: "f", kind: .comp, name: "f", duration: 2)
+        photo.id = "photo"
+        var q = Project(id: "q", name: "Q", width: 500, height: 500, fps: 30), square = Comp(id: "square", name: "Square", width: 1000, height: 1000, fps: 30)
+        q.media = [photo]
+        e.media = "photo"; e.fit = .fill
+        square.clips = [e]
+        f.comp = "square"
+        q.comps.append(square)
+        q.edit("main") { $0.clips = [f] }
+        forgetPictures()
+        MediaPool().prepare(q, comp: "main", at: 0.5)
+        #expect(try await soon { store.lock.withLock { store.bytes } > 0 })
+        #expect(abs(store.lock.withLock { store.bytes } - 1024 * 683 * 4) < 100_000)
     }
 
     // MARK: Files that come and go
