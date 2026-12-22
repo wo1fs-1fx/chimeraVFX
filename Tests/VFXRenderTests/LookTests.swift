@@ -643,6 +643,44 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
     }
 
+    /// Nonsense and masses of it, from a stranger: drawn, or refused in words, and never for ever.
+    @Test(.timeLimit(.minutes(2))) func hostileLooks() throws {
+        func tools(_ n: Int, _ t: String) -> String { #"{"format":"chimerafx.look","version":2,"name":"x","passes":[{"name":"p","tools":["# + Array(repeating: t, count: n).joined(separator: ",") + "]}]}" }
+        let points = (0..<200_000).map { "[\(Double($0) / 200_000),\($0 % 2)]" }.joined(separator: ",")
+        let looks = [tools(20_000, #"{"type":"exposure","params":{"stops":0.001}}"#), tools(1, #"{"type":"curves","params":{"master":[\#(points)],"rgb":[\#(points)]}}"#),
+                     tools(1, #"{"type":"exposure","params":{"stops":1e999}}"#), tools(1, #"{"type":"exposure","params":{"stops":"NaN","__proto__":{"a":1}}}"#),
+                     tools(1, #"{"type":"lut","params":{"lut":{"size":100000,"data":"AAAA"},"strength":1}}"#), tools(1, #"{"type":"lut","params":{"lut":{"size":-3,"data":"\#(String(repeating: "A", count: 3_000_000))"}}}"#),
+                     String(repeating: "[", count: 100_000), String(repeating: #"{"passes":["#, count: 5_000), "null", "[]", "{}", tools(0, "")]
+        let engine = RenderEngine()
+        for (i, l) in looks.enumerated() {
+            let from = Date()
+            _ = try? ChimeraFX.check(l)
+            var k = Clip(id: "s", kind: .solid, duration: 2)
+            k.effects = [Effect(id: "e", type: ChimeraFX.effect, params: ["look": Prop(.text(l))])]
+            var p = Project(id: "p", name: "P", width: 64, height: 36, fps: 30)
+            p.edit(p.main) { $0.clips = [k] }
+            _ = try engine.render(p, at: 1)
+            #expect(Date().timeIntervalSince(from) < 60, "look \(i)")
+        }
+    }
+
+    /// What a project names as a LUT can be a device or a pipe: that would be read until the memory is full.
+    @Test(.timeLimit(.minutes(1))) func filesWithoutAnEnd() async throws {
+        try await temporary { root in
+            let pipe = root.appendingPathComponent("p.cube")
+            #expect(mkfifo(pipe.path, 0o600) == 0)
+            try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("z.cube"), withDestinationURL: URL(fileURLWithPath: "/dev/zero"))
+            for u in [pipe, root.appendingPathComponent("z.cube"), URL(fileURLWithPath: "/dev/zero"), root] {
+                #expect { try CubeFile(contentsOf: u) } throws: { "\($0)".contains("no file") }
+                #expect { try ChimeraFX.importCube(u) } throws: { "\($0)".contains("no file") }
+                #expect { try Captions(contentsOf: u) } throws: { "\($0)".contains("no file") }
+                #expect((Places.file(MediaItem(id: "m", name: "x", kind: .video, path: u.path), project: "p") == nil) == (u != pipe))
+            }
+            try write("LUT_3D_SIZE 4000\n0 0 0\n", "b.cube", in: root)
+            #expect { try CubeFile(contentsOf: root.appendingPathComponent("b.cube")) } throws: { "\($0)".contains("129 is the most") }
+        }
+    }
+
     @Test func looksFromWords() throws {
         let j = try ChimeraFX.build(from: ["name": "Evening", "exposure": -10, "temperature": 25, "contrast": "20%", "shadowColor": "teal", "shadowAmount": 30, "highlights": ["color": "#FFC080", "level": 15], "Grain": 20, "vignette": 30, "letterbox": "2.35:1"])
         let c = try ChimeraFX.check(j), types = try JSON.parse(j)["passes"]?.array?.first?["tools"]?.array?.compactMap { $0["type"]?.text } ?? []

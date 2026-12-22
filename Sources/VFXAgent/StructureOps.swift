@@ -146,11 +146,7 @@ enum Structure {
         if s.contains("-->") { return try Captions(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")).cues }
         let path = (s as NSString).expandingTildeInPath
         guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.") }
-        return try Files.patiently("“\((path as NSString).lastPathComponent)”") {
-            guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int else { throw CommandError("There is no file at \(path).") }
-            guard size < 10_000_000 else { throw CommandError("\(path) isn't a text file with subtitles.") }
-            return try Captions(contentsOf: URL(fileURLWithPath: path)).cues
-        }
+        return try Files.patiently("“\((path as NSString).lastPathComponent)”") { try Captions(contentsOf: URL(fileURLWithPath: path)).cues }
     }
 
     /// Captions written down from what is said on the timeline: by the clips that are named, or by whoever speaks.
@@ -384,8 +380,8 @@ enum Structure {
         let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
         var idle = ""
         let (done, made, comp, new): ([ID], [ID], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), c = f.comp, asked = call.has("clip")
-            let all = try asked ? f.editable() : c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
+            let f = try call.finder(p), asked = call.has("clip"), named = try asked ? f.editable() : [], c = f.comp
+            let all = asked ? named : c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
             var list = all.filter { hasBars($0, p, c) }
             // Who wants a blurred copy behind clips that were cropped before wants to see all of them again.
             if call.has("style"), style == "blur", list.isEmpty {
