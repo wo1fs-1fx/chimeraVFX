@@ -273,7 +273,7 @@ import simd
     // MARK: Transitions and names
 
     @Test func aTransitionIsOneOfAllOfIt() throws {
-        let b = try bench(), r = b.ok(["op": "add_transition", "clip": "c3", "transition": "crossfade", "side": "both"])
+        let b = try bench(), r = b.ok(["op": "add_transition", "clip": "c3", "transition": "crossfade", "side": "both", "duration": 0.5])
         #expect(r.message.contains("start of the title c1–c4") && r.message.contains("end of the title c1–c4") && r.message.components(separatedBy: "start of").count == 2, "\(r)")
         #expect(["c1", "c3", "c4"].allSatisfy { b.k($0).transitionIn != nil && b.k($0).transitionOut != nil } && b.k("c2").transitionIn == nil)
         #expect(b.ok(["op": "read_project"]).message.contains("<starts with Cross Dissolve 0.5 s> <ends with Cross Dissolve 0.5 s>"))
