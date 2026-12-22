@@ -151,6 +151,7 @@ struct Dial: View {
     @State private var turn: (last: Double, sum: Double)?
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlName) private var name
     private let size: CGFloat = 19
 
     private func angle(_ p: CGPoint) -> Double {
@@ -187,6 +188,8 @@ struct Dial: View {
         })
         .opacity(enabled ? 1 : 0.55)
         .help("Turn it. Shift turns in steps of 15°")
+        .accessibilityElement().accessibilityLabel(name).accessibilityValue(Calc.text(value, digits: 1) + "°")
+        .accessibilityAdjustableAction { change(value + ($0 == .increment ? 15 : -15), true) }
     }
 }
 
