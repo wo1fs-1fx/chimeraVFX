@@ -1,5 +1,5 @@
 import VFXCore
 
 enum PrintEffects {
-    static let all: [EffectDef] = []
+    static let all: [EffectDef] = [dither, halftone, twoInk]
 }
