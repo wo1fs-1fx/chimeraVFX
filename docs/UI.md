@@ -79,6 +79,14 @@ A still frame doesn't wait for a look that is new: it is drawn with a coarse one
 What takes longer than a frame is begun before it is needed: files (`MediaPool.prepare`), shaders (`GPU.prepare`), looks (`ChimeraFX.prepare`; finished
 tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
 
+### Hearing
+
+`SoundPlayer` mixes 0.15 s ahead on a thread of its own; `player.time` comes from the clock of the sound device while it plays. What changes is heard
+0.2 s later, without a gap: the project's edits by themselves, and what is only tried out through `player.tryOut { comp in … }`. Dragging the playhead
+plays short pieces (`hear`). Whatever adds sound goes through `Mixer`, so that playing, exports, the meters and `mixer.measure` agree.
+The commands about sound (`Sound/AppModel+Sound.swift`: Duck Under Voice, Match Loudness, End with the Picture, Cut Out Pauses, captions) are the agents'
+commands, run by `Helper` as an edit of the person; so are their words. Speech recognition is only started from the sheet that explains it first.
+
 What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
 and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
 Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.

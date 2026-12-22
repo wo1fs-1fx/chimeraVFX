@@ -31,6 +31,7 @@ struct TimelineMenus {
         if heard { list.append(bar("Clip/Sound")) }
         if heard, k.kind != .comp { list.append(bar("Mark/Find Beats")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
+        if k.kind == .audio, [true, false].contains(where: { Timeline.neighbor(k, after: $0, in: m.comp) != nil }) { list.append(bar("Insert/Cross Dissolve", "Crossfade")) }
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         list.append(bar("Clip/Nest Clips"))
@@ -134,8 +135,7 @@ struct TimelineMenus {
         }
         // The shelf of the present one is marked too.
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
-        return menu([
-            sub("Change To", others),
+        return menu((m.isCrossfade(r) ? [] : [sub("Change To", others)]) + [
             sub("Length", lengths), sub("Position", sides), ActionItem("Use on All Cuts", if: { !m.cutsBeside(r).isEmpty }) { m.useOnAllCuts(r) }, line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])
