@@ -493,9 +493,10 @@ def read_title_style(req, wish, has_title):
     changed = r"\b(?:make|turn|set|change)\s+(?:the\s+)?%s\s+(?:to\s+|into\s+)?((?:(?!(?:to|the|an?|at|on|in|and|with|bigger|larger|smaller|say|says|read|come|appear|go|stay|last|longer|shorter|start|end|move|fade|slide|a)\b)[\w'-]+\s*){1,3})(?=[,.;!|]|\band\b|$)" % about.replace("|it", "")
     for pattern in (changed if has_title else r"(?!)", r"\b(?:the|its)\s+%s\s+(%s)\b" % (about.replace("|it", ""), "|".join(COLORS)) if has_title else r"(?!)", r"\|\s*in\s+(?:an?\s+|the\s+)?((?:[\w'-]+\s+){1,3}?)(?:style|look)\b",
                     r"\b(?:in|with|as|using)\s+(?:an?\s+|the\s+|some\s+)?((?:(?!(?:with|without|no|but|of|my|from)\b)[\w'-]+\s+){1,4}?)(?<!\band\s)(?:letters?|lettering|text|type|font|typeface|writing|script|handwriting|titles?|captions?|headline)\b",
-                    r"\b(?:an?|the|with|some)\s+((?:(?!(?:with|the|that|of|and|for|to|in|on|at|my|an?)\b)[\w'-]+\s+){1,3}?)(?:letters?|lettering|font|typeface|titles?|text|captions?|headline)\b"):
+                    r"\b(?:an?|the|with|some)\s+(?:%s\s*-?\s*%s\s+)?((?:(?!(?:with|the|that|of|and|for|to|in|on|at|my|an?)\b)[\w'-]+\s+){1,3}?)(?:letters?|lettering|font|typeface|titles?|text|captions?|headline)\b" % (NUM, UNIT)):
         m = re.search(pattern, req.left, re.I)
-        if m and not re.search(r"\|", m.group(1)):
+        # (“A 5 second title” is about its length, “a 5 second neon title” about both.)
+        if m and not re.search(r"(?i)\||\b%s\s*-?\s*%s" % (NUM, UNIT), m.group(1)):
             own = [w for w in m.group(1).split() if w.lower() not in PLAIN]
             size = re.search(r"(?i)\b(?:(big|large|huge|giant)|(small|tiny|little))\b", m.group(1))
             if own or size:
@@ -504,7 +505,7 @@ def read_title_style(req, wish, has_title):
                     wish["design"] = "big headline"
                 elif size:
                     wish["title_scale"] = 1.35 if size.group(1) else 0.7
-                req.cut(*m.span())
+                req.cut(m.start(1) if re.search(r"\d|\b(?i:%s)" % UNIT, req.left[m.start():m.start(1)]) else m.start(), m.end())
                 break
     m = req.take(r"\b(?:as\s+|in\s+)?(?:an?\s+|the\s+)?(" + DESIGNS + r")(?:\s+style)?\b") if has_title else None
     if m:

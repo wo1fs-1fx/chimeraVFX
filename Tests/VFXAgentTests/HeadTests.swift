@@ -117,6 +117,8 @@ import VFXRender
         #expect(r.ok && r.files.map(\.lastPathComponent) == ["harbour.mp4"] && r.said.contains("“HARBOUR” in Chrome Y2K") && r.said.contains("Starfield"), "\(r.said)")
         let film = try probe(r.files.first)
         #expect(film.width == 1920 && film.height == 1080 && abs(film.duration - 2) < 0.1)
+        // The length isn't the name of a lettering.
+        #expect(try ask("a 1 second neon title that says HALLO").said.contains("1-second title: “HALLO” in Neon Sign"))
     }
 
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aMontageOfClipsNamedInTheWords() throws {
