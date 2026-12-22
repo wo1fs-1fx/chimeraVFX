@@ -88,14 +88,17 @@ final class CardPainter: @unchecked Sendable {
     private let engine: RenderEngine
     private let scene: EffectPreview
     private lazy var sounds = SoundPicture()
-    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?)?
+    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?, suits: [String: Bool])?
     /// Settings that show what an effect does, by its id.
     private var told: [String: [String: Value]] = [:]
     /// The little project behind the title or motion that is playing.
     private var staged: (key: String, project: Project, view: CGRect)?
 
+    /// Finds who is in the person's own pictures. (Not the viewer's: that one would have to wait for it.)
+    private static let subjects = SubjectFinder()
+
     init() {
-        engine = RenderEngine(media: easel)
+        engine = RenderEngine(media: easel, subjects: CardPainter.subjects)
         scene = EffectPreview(engine: engine)
         scene.draft = true
     }
@@ -105,8 +108,25 @@ final class CardPainter: @unchecked Sendable {
         if let o = own, o.key == b.key { return o.preview }
         let made = EffectPreview(engine: engine, picture: p)
         made.draft = true
-        own = (b.key, made, nil)
+        own = (b.key, made, nil, [:])
         return made
+    }
+
+    /// Where an effect shows what it does: on the person's own picture, or on the scene when theirs has nobody to cut out, no edge to go
+    /// around, or nothing the effect would change.
+    private func preview(_ b: Backdrop, for def: EffectDef) -> EffectPreview {
+        let mine = preview(b)
+        guard mine !== scene else { return scene }
+        if let known = own?.suits[def.id] { return known ? mine : scene }
+        var good = mine.suits(def)
+        if good, def.stage != .title, def.stage != .picture || def.category == .key {
+            mine.stage = def.stage
+            let plain = tiny(nil, [:], on: mine)
+            mine.stage = nil
+            if let plain, let shown = tiny(def, def.showcase.isEmpty ? telling(def) : def.showcase, on: mine) { good = CardPainter.difference(plain, shown) >= 1 }
+        }
+        own?.suits[def.id] = good
+        return good ? mine : scene
     }
 
     // MARK: Stills
@@ -118,8 +138,8 @@ final class CardPainter: @unchecked Sendable {
             let (def, values) = try settings(item), turn = def.kind == .transition
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
             // Effects know themselves how they are shown best. Only with a preset, or when they'd show nothing, it's done here.
-            if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b).poster(def, width: CardPainter.width, height: CardPainter.height) }
-            return try preview(b).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
+            if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b, for: def).poster(def, width: CardPainter.width, height: CardPainter.height) }
+            return try preview(b, for: def).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
             guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
@@ -143,7 +163,7 @@ final class CardPainter: @unchecked Sendable {
         if item.def?.kind == .audio { return try sounds.draw(nil, [:], width: CardPainter.width, height: CardPainter.height) }
         guard let def = try? settings(item).0, def.kind == .filter else { return try plain(b) }
         // The same way through the engine with nothing of the effect: cut out where the effect works on cutouts.
-        return try preview(b).image(def, values: ["mix": .number(0)], width: CardPainter.width, height: CardPainter.height, at: def.poster)
+        return try preview(b, for: def).image(def, values: ["mix": .number(0)], width: CardPainter.width, height: CardPainter.height, at: def.poster)
     }
 
     // MARK: Moving
@@ -160,7 +180,7 @@ final class CardPainter: @unchecked Sendable {
                 let run = 0.9, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2)
                 progress = CardPainter.ease(((u - rest * 0.6) / run).clamped(0, 1))
             }
-            return try preview(b).image(def, values: values.merging(over) { $1 }, width: CardPainter.width, height: CardPainter.height, at: def.poster + t, progress: progress)
+            return try preview(b, for: def).image(def, values: values.merging(over) { $1 }, width: CardPainter.width, height: CardPainter.height, at: def.poster + t, progress: progress)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment + t)
         case .title(let id):
             guard let t2 = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
@@ -192,16 +212,16 @@ final class CardPainter: @unchecked Sendable {
     private func telling(_ def: EffectDef) -> [String: Value] {
         if let t = told[def.id] { return t }
         var out: [String: Value] = [:]
-        if def.kind == .filter, !def.presets.isEmpty, let plain = tiny(nil, [:]), let start = tiny(def, [:]), CardPainter.difference(plain, start) < 2 {
-            out = def.presets.first { p in tiny(def, p.values).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
+        if def.kind == .filter, !def.presets.isEmpty, let plain = tiny(nil, [:], on: scene), let start = tiny(def, [:], on: scene), CardPainter.difference(plain, start) < 2 {
+            out = def.presets.first { p in tiny(def, p.values, on: scene).map { CardPainter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
         }
         told[def.id] = out
         return out
     }
 
-    private func tiny(_ def: EffectDef?, _ values: [String: Value]) -> [UInt8]? {
+    private func tiny(_ def: EffectDef?, _ values: [String: Value], on p: EffectPreview) -> [UInt8]? {
         let w = 64, h = 36, t = CardPainter.target(w, h)
-        guard (try? scene.draw(def, values: values, into: t, at: CardPainter.moment)) != nil else { return nil }
+        guard (try? p.draw(def, values: values, into: t, at: CardPainter.moment)) != nil else { return nil }
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
         return bytes

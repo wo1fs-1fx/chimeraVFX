@@ -35,7 +35,7 @@ final class RulerView: NSView {
 
     override func draw(_ dirty: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
-        let comp = pane.scene.comp, t = model.timeline, h = bounds.height
+        let comp = pane.scene.comp, t = pane.sight, h = bounds.height
         c.setFillColor(Theme.window.cgColor)
         c.fill(bounds)
         drawRange(c, comp)
@@ -62,7 +62,7 @@ final class RulerView: NSView {
 
     private func drawRange(_ c: CGContext, _ comp: Comp) {
         guard comp.rangeIn != nil || comp.rangeOut != nil else { return }
-        let a = CGFloat(model.timeline.x(comp.rangeIn ?? 0)), b = CGFloat(model.timeline.x(comp.rangeOut ?? comp.duration))
+        let a = CGFloat(pane.sight.x(comp.rangeIn ?? 0)), b = CGFloat(pane.sight.x(comp.rangeOut ?? comp.duration))
         guard b > a else { return }
         c.setFillColor(Theme.accentDeep.withAlphaComponent(0.32).cgColor)
         c.fill(CGRect(x: a, y: 0, width: b - a, height: bounds.height))
@@ -73,7 +73,7 @@ final class RulerView: NSView {
 
     /// Flags with their names, as far as the next one leaves room.
     private func drawMarkers(_ c: CGContext, _ comp: Comp) {
-        let t = model.timeline, h = bounds.height
+        let t = pane.sight, h = bounds.height
         c.setFillColor(Theme.accent.withAlphaComponent(0.75).cgColor)
         for b in pane.scene.beats {
             let x = Ink.snap(t.x(b))
@@ -86,7 +86,7 @@ final class RulerView: NSView {
             let room = i + 1 < flags.count ? CGFloat(t.x(flags[i + 1].t)) - x - 3 : CGFloat.infinity
             let r = flag(m, x, room)
             guard r.maxX > -4 else { continue }
-            let on = model.marker == m.id, color = RulerView.color(m)
+            let on = t.marker == m.id, color = RulerView.color(m)
             c.setFillColor(color.cgColor)
             c.fill(CGRect(x: x - 0.5, y: r.minY + 2, width: 1, height: h - r.minY - 2))
             c.addPath(CGPath(roundedRect: r, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))

@@ -42,10 +42,10 @@ extension Y2KEffects {
             .color("color", "Color", "#8A5CFF", "The color of the metal").when("metal", "own"),
             .percent("contrast", "Contrast", 65, 0...100, "Hard edges in the reflection; lower looks brushed"),
             .percent("ripples", "Ripples", 40, 0...100, "Waves that run through the metal"),
-            .px("size", "Ripple Size", 260, 40...2000, "From one wave to the next", slider: 80...800),
+            .px("size", "Ripple Size", 260, 40...2000, "From one wave to the next", slider: 80...800).when("ripples", over: 0),
             .percent("relief", "Picture Relief", 50, 0...100, "Light and dark of the picture become hills and valleys"),
             .angle("turn", "Turn Reflection", 0, "Rotates the room that is mirrored"),
-            .number("speed", "Speed", 0.5, 0...5, .times, "How fast the metal flows; 0 stands still"),
+            .number("speed", "Speed", 0.5, 0...5, .times, "How fast the metal flows; 0 stands still").when("ripples", over: 0),
         ],
         presets: [
             EffectPreset("Pop Star Pink", ["metal": "pink", "ripples": 25, "round": 100]),
@@ -161,7 +161,8 @@ extension Y2KEffects {
         params: [
             .percent("amount", "Foil", 80, 0...100, "How much of the surface is foil instead of picture"),
             .choice("pattern", "Pattern", "squares", [("smooth", "Smooth"), ("ice", "Cracked Ice"), ("squares", "Prism Squares"), ("glitter", "Fine Glitter"), ("stars", "Stars"), ("lines", "Light Pillars"), ("hearts", "Hearts")], "What is pressed into the foil"),
-            .px("size", "Pattern Size", 110, 6...600, "Size of one facet or shape", slider: 12...240),
+            .px("size", "Pattern Size", 110, 6...600, "Size of one facet or shape", slider: 12...240)
+                .when("pattern", "ice", "squares", "glitter", "stars", "lines", "hearts"),
             .px("bands", "Rainbow Width", 620, 60...6000, "From one red to the next", slider: 150...2000),
             .percent("color", "Color", 75, 0...100, "From plain silver to full rainbow"),
             .percent("flash", "Flashes", 65, 0...100, "Facets that light up as the foil turns"),

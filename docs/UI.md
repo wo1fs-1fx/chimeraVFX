@@ -30,6 +30,9 @@ Sources/ChimeraVFXApp/
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a
   change that isn't made (an effect while the pointer is on its thumbnail); `viewer.bypass = id` shows the picture without an effect. Pass nil to end them.
+- What other panels can ask of the picture: `viewer.typing = clip` writes in a text, `viewer.shaping = clip` opens the points of a drawn shape,
+  `viewer.tool` puts a tool in the hand, `viewer.pick { color in … }` lets the person click a color, `model.takePicture { image in … }` gives
+  the frame that shows, at its full size.
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 

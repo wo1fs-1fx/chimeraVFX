@@ -12,7 +12,7 @@ extension Y2KEffects {
             .percent("sharp", "Sharpening", 60, 0...150, "Bright and dark lines around edges"),
             .percent("noise", "Color Noise", 50, 0...100, "Colored speckles, mostly in the shadows"),
             .choice("cast", "Color Cast", "green", [("none", "None"), ("green", "Cool Green"), ("magenta", "Magenta"), ("blue", "Blue"), ("yellow", "Lamp Yellow")], "The white balance it got wrong"),
-            .percent("tint", "Cast Strength", 50, 0...100, "How wrong the white balance is"),
+            .percent("tint", "Cast Strength", 50, 0...100, "How wrong the white balance is").when("cast", "green", "magenta", "blue", "yellow"),
             .percent("smear", "Light Smear", 40, 0...100, "Thin upright streaks through bright lights"),
             .text("date", "Date", "'03 08 14", "Printed in orange at the bottom right; empty for none"),
         ],
@@ -241,7 +241,8 @@ extension Y2KEffects {
           // Twelve spokes, the brightest one step further twelve times a second.
           float turn_ = atan2(q.x, -q.y) / TAU * 12.0, spoke = floor(turn_ + 0.5), age = fmod(floor(s * 12.0) - spoke + 24.0, 12.0) / 12.0; float2 d = turn(q, -spoke / 12.0 * TAU);
           float on = edge((sdSegment(d, float2(0.0, -38.0), float2(0.0, -66.0)) - 7.0) * fx.px) * mix(1.0, 0.22, pow(age, 0.6)), words = fx.aux(0, fx.uv).a, soft = exp(-max(length(q) - 66.0, 0.0) / 70.0) * 0.3;
-          c.rgb *= 1.0 - soft; return float4(mix(c.rgb, float3(c.a), max(on, words)), c.a);
+          // The sign stands over a title's letters and between them alike.
+          float sign = max(on, words); c.rgb *= 1.0 - soft; return float4(mix(c.rgb, float3(1.0), sign), max(c.a, sign));
         }
         """)
 }

@@ -15,13 +15,16 @@ final class TimelinePane: NSView {
     private lazy var navigator = NavigatorView(model, self)
     private lazy var scroller = LaneScroller(self)
     private let strip: NSView, corner: NSView
-    private let curves: CurvePane
+    /// Made when it is opened for the first time. While it is closed it isn't in the window, so that it doesn't work along.
+    private lazy var curves = CurvePane(model)
     private let divider = CurveDivider()
     private var watchers: [Watcher] = []
     private let mover = Ticker()
 
     private static let stripHeight: CGFloat = 30, navigatorHeight: CGFloat = 18
     private var state: TimelineState { model.timeline }
+    /// What everything here is drawn from.
+    private(set) var sight = Sight()
 
     init(_ model: AppModel) {
         func hosted<V: View>(_ v: V) -> NSView {
@@ -32,11 +35,10 @@ final class TimelinePane: NSView {
         self.model = model
         strip = hosted(ToolStrip(model: model))
         corner = hosted(TimeCorner(model: model))
-        curves = CurvePane(model)
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        for v in [lanes, heads, ruler, corner, overlay, scroller, curves, divider, navigator, strip] as [NSView] { addSubview(v) }
+        for v in [lanes, heads, ruler, corner, overlay, scroller, divider, navigator, strip] as [NSView] { addSubview(v) }
         divider.drag = { [weak self] y in self?.setCurves(top: y) }
         divider.reset = { [weak self] in Saved.set("curveHeight", nil); self?.needsLayout = true }
         watch()
@@ -47,61 +49,30 @@ final class TimelinePane: NSView {
     // MARK: Following the model
 
     private func watch() {
+        let m = model, t = state
         watchers = [
-            Watcher { [weak self] in
-                guard let self else { return }
-                _ = (self.model.revision, self.model.trail, self.model.project?.id, self.state.opened, self.state.shown, self.state.rows)
-                self.sync()
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                _ = (self.state.left, self.state.perSecond, self.state.top)
-                self.moved()
-            },
-            Watcher { [weak self] in self?.followPlayhead() },
-            Watcher { [weak self] in
-                guard let self else { return }
-                _ = (self.model.selection, self.model.lead, self.model.transition, self.model.marker, self.state.curves)
-                self.lanes.needsDisplay = true
-                self.heads.needsDisplay = true
-                self.ruler.needsDisplay = true
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                _ = self.model.keys
-                self.lanes.keysChanged()
-                self.heads.needsDisplay = true
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                let g = self.state.guide
-                self.overlay.show(guide: g, at: g.map { CGFloat(self.state.x($0.t)) } ?? 0)
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                _ = self.model.player.calm
-                if self.scene.layout.bands.contains(where: { $0.open > 0 }) { self.heads.needsDisplay = true }
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                self.lanes.glow.follow(self.model.glowing, self.lanes)
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                let on = self.model.panels.showCurves
-                if self.curves.isHidden == on { self.curves.isHidden = !on; self.divider.isHidden = !on; self.needsLayout = true }
-            },
-            Watcher { [weak self] in
-                guard let self else { return }
-                _ = self.state.tool
-                self.lanes.toolChanged()
-            },
-            Watcher { [weak self] in
-                guard let self, let id = self.state.renaming else { return }
-                self.state.renaming = nil
+            Watcher({ _ = (m.revision, m.trail, m.project?.id, t.opened, t.shown, t.rows) }, then: { [weak self] in self?.sync() }),
+            Watcher({ _ = (t.left, t.perSecond, t.top) }, then: { [weak self] in self?.moved() }),
+            Watcher({ _ = (m.selection, m.lead, m.transition, m.marker, t.curves, m.panels.showCurves) }, then: { [weak self] in self?.chosen() }),
+            Watcher({ _ = m.keys }, then: { [weak self] in self?.lanes.keysChanged() }),
+            Watcher({ _ = m.player.time }, then: { [weak self] in self?.followPlayhead() }),
+            Watcher({ _ = m.player.calm }, then: { [weak self] in self?.heads.refresh() }),
+            Watcher({ _ = t.guide }, then: { [weak self] in self?.guide = t.guide }),
+            Watcher({ _ = m.glowing }, then: { [weak self] in if let self { self.lanes.glow.follow(m.glowing, self.lanes) } }),
+            Watcher({ _ = t.tool }, then: { [weak self] in self?.lanes.toolChanged() }),
+            Watcher({ _ = m.panels.showCurves }, then: { [weak self] in
+                let on = m.panels.showCurves
+                guard let self, self.divider.isHidden == on else { return }
+                self.divider.isHidden = !on
+                if on { self.addSubview(self.curves, positioned: .below, relativeTo: self.divider) } else { self.curves.removeFromSuperview() }
+                self.needsLayout = true
+            }),
+            Watcher({ _ = t.renaming }, then: { [weak self] in
+                guard let self, let id = t.renaming else { return }
+                t.renaming = nil
                 self.sync()
                 self.lanes.rename(id)
-            },
+            }),
         ]
     }
 
@@ -110,22 +81,56 @@ final class TimelinePane: NSView {
 
     /// Takes in what changed since the last time. Drags call it right after a change, so that everything on screen belongs together.
     func sync() {
+        chosen()
+        moved()
         let now = Seen(revision: model.revision, project: model.project?.id, comp: model.compID, opened: state.opened, shown: state.shown, rows: state.rows)
         guard now != seen else { return }
         let fresh = now.project != seen.project || now.comp != seen.comp
         seen = now
-        Meter.measure("scene") { scene.update(model, room: lanes.bounds.height, soft: press?.softens ?? true) }
+        sight.opened = now.opened
+        sight.shown = now.shown
+        sight.rows = now.rows
+        Meter.measure("scene") { go(to: scene.update(model, sight, room: lanes.bounds.height, soft: press?.softens ?? true)) }
         if fresh { center() }
+        moved()
+        heads.refresh()
         redraw()
         animate()
+        lanes.lookAgain()
+    }
+
+    /// Something else is selected, or another curve is open.
+    private func chosen() {
+        var s = sight
+        s.selection = model.selection
+        s.lead = model.lead
+        s.transition = model.transition
+        s.marker = model.marker
+        s.curves = model.panels.showCurves ? state.curves : []
+        guard s != sight else { return }
+        sight = s
+        lanes.needsDisplay = true
+        ruler.needsDisplay = true
+        heads.refresh()
     }
 
     /// While something is dragged in from elsewhere, the lanes show what letting go would do; nil shows them as they are.
     func preview(_ next: Comp?, _ media: [MediaItem] = []) {
         scene.frozen = next != nil
-        scene.update(model, showing: next, media, room: lanes.bounds.height, soft: true)
+        go(to: scene.update(model, sight, showing: next, media, room: lanes.bounds.height, soft: true))
         redraw()
         animate()
+    }
+
+    /// Where the lanes lie now that there is more or less room for them, or that a drag is over.
+    private func arrange(soft: Bool) { go(to: scene.arrange(sight, room: lanes.bounds.height, soft: soft)) }
+
+    /// Scrolls to where the lanes have to be, so that what someone looks at doesn't move.
+    private func go(to top: Double) {
+        guard top != sight.top else { return }
+        state.top = top
+        sight.top = top
+        place()
     }
 
     func redraw() {
@@ -153,29 +158,43 @@ final class TimelinePane: NSView {
     private func center() {
         let l = scene.goal, h = lanes.bounds.height
         guard let m = l.band(0) else { return }
-        state.top = Double((m.y + m.height / 2 - h * 0.6).clamped(0, max(0, l.height - h)))
+        go(to: Double((m.y + m.height / 2 - h * 0.6).clamped(0, max(0, l.height - h))))
     }
 
-    /// After scrolling and zooming.
-    private func moved() {
+    /// Takes over where the view was scrolled and zoomed to: at once when it was done here, else by the watcher.
+    func moved() {
+        let down = sight.top != state.top
+        guard down || sight.left != state.left || sight.perSecond != state.perSecond else { return }
+        sight.left = state.left
+        sight.perSecond = state.perSecond
+        sight.top = state.top
         lanes.needsDisplay = true
         ruler.needsDisplay = true
-        heads.scrolled(to: CGFloat(state.top))
+        if down { heads.needsDisplay = true }
+        place()
+        lanes.lookAgain()
+    }
+
+    /// Puts what lies over the lanes and around them where it belongs.
+    private func place() {
         navigator.moved()
         scroller.follow()
         placePlayhead(shownTime)
+        placeGuide()
         lanes.glow.place(lanes)
-        if let g = state.guide { overlay.show(guide: g, at: CGFloat(state.x(g.t))) }
     }
+
+    private var guide: TimelineState.Guide? { didSet { placeGuide() } }
+    private func placeGuide() { overlay.show(guide: guide, at: guide.map { CGFloat(sight.x($0.t)) } ?? 0) }
 
     // MARK: The playhead
 
     private func placePlayhead(_ t: Double) {
-        overlay.movePlayhead(to: CGFloat(state.x(t)))
+        overlay.movePlayhead(to: CGFloat(sight.x(t)))
         navigator.movePlayhead(to: t)
     }
 
-    /// The time the playhead shows. Everything else reads this one: who reads the player's own time runs again at every frame.
+    /// The time the playhead shows.
     private(set) var shownTime = 0.0
     /// The only place that follows the playhead's time as it runs: it moves two layers, nothing is drawn.
     private func followPlayhead() {
@@ -201,7 +220,7 @@ final class TimelinePane: NSView {
         let bottom = h - TimelinePane.navigatorHeight, above = top + rulerHeight
         navigator.frame = CGRect(x: 0, y: bottom, width: w, height: TimelinePane.navigatorHeight)
         var end = bottom
-        if model.panels.showCurves {
+        if !divider.isHidden {
             let c = min(max(110, curveHeight), max(80, bottom - above - 64)).rounded()
             end = bottom - c
             curves.frame = CGRect(x: 0, y: end + 1, width: w, height: c - 1)
@@ -213,13 +232,15 @@ final class TimelinePane: NSView {
         lanes.frame = CGRect(x: side, y: above, width: max(10, w - side), height: max(1, end - above))
         overlay.frame = CGRect(x: side, y: top, width: max(10, w - side), height: max(1, end - top))
         scroller.frame = CGRect(x: w - 11, y: above, width: 11, height: max(1, end - above))
-        let grew = abs(state.width - Double(w - side)) > 0.5
-        if grew { state.width = max(100, Double(w - side)) }
+        let wide = max(100, Double(w - side))
+        if wide != sight.width { sight.width = wide; state.width = wide }
         if let s = window?.backingScaleFactor { Ink.scale = s }
-        scene.arrange(model, room: lanes.bounds.height, soft: false)
-        state.top = clampTop(state.top)
+        arrange(soft: false)
+        go(to: clampTop(sight.top))
         redraw()
-        moved()
+        place()
+        // (Not from here: the pointer looks at more than layout may.)
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.lanes.lookAgain() } }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -247,11 +268,13 @@ final class TimelinePane: NSView {
         let z = model.zooms
         state.zoom(to: (state.perSecond * k).clamped(z.lowerBound, z.upperBound), at: x)
         state.left = clampLeft(state.left)
+        moved()
     }
 
     func scrollBy(_ dx: Double, _ dy: Double) {
         if dx != 0 { let l = clampLeft(state.left - dx / state.perSecond); if l != state.left { state.left = l } }
         if dy != 0 { let t = clampTop(state.top - dy); if t != state.top { state.top = t } }
+        moved()
     }
 
     private enum Axis { case free, across, down }
@@ -338,8 +361,8 @@ final class TimelinePane: NSView {
     private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
     private let roller = Ticker()
 
-    private func pointer() -> Pointer { Pointer(lanes.convert(latest, from: nil), flags, state) }
-    func pointer(_ e: NSEvent) -> Pointer { Pointer(lanes.convert(e.locationInWindow, from: nil), e.modifierFlags, state) }
+    private func pointer() -> Pointer { Pointer(lanes.convert(latest, from: nil), flags, sight) }
+    func pointer(_ e: NSEvent) -> Pointer { Pointer(lanes.convert(e.locationInWindow, from: nil), e.modifierFlags, sight) }
 
     func start(_ p: Hold?, _ e: NSEvent) {
         press = p
@@ -403,7 +426,7 @@ final class TimelinePane: NSView {
         sync()
         scene.release()
         scene.frozen = false
-        scene.arrange(model, room: lanes.bounds.height, soft: true)
+        arrange(soft: true)
         redraw()
         animate()
     }
@@ -446,6 +469,7 @@ final class TimelinePane: NSView {
     func scrollBeyond(_ dx: Double, _ dy: Double) {
         state.left = max(state.leftmost, state.left + dx / state.perSecond)
         state.top = clampTop(state.top + dy)
+        moved()
     }
 }
 
@@ -491,14 +515,14 @@ final class LaneScroller: NSView {
 
     private var thumb: CGRect {
         let h = bounds.height - 4, size = max(24, h * bounds.height / max(1, content)), room = max(1, content - bounds.height)
-        return CGRect(x: over || grab != nil ? 2 : 4, y: 2 + (h - size) * CGFloat(pane.model.timeline.top) / room, width: over || grab != nil ? 7 : 5, height: size)
+        return CGRect(x: over || grab != nil ? 2 : 4, y: 2 + (h - size) * CGFloat(pane.sight.top) / room, width: over || grab != nil ? 7 : 5, height: size)
     }
 
     func follow() {
         guard scrolls else { bar.opacity = 0; return }
         bar.frame = thumb
         bar.cornerRadius = bar.frame.width / 2
-        let top = pane.model.timeline.top
+        let top = pane.sight.top
         if abs(top - lastTop) > 0.5 { lastTop = top; show() }
     }
 
@@ -522,6 +546,7 @@ final class LaneScroller: NSView {
         guard let grab else { return }
         let y = convert(e.locationInWindow, from: nil).y - grab - 2, t = thumb, room = max(1, bounds.height - 4 - t.height)
         pane.model.timeline.top = pane.clampTop(Double(y / room * (content - bounds.height)))
+        pane.moved()
         follow()
     }
     override func mouseUp(with e: NSEvent) { grab = nil; follow(); show() }

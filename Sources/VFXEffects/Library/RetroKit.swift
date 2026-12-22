@@ -74,10 +74,12 @@ enum RetroKit {
       float2 c = (cell + 0.5) * d + o, e = float2(0.25, -0.25) * d;
       return 0.25 * (fx.aux(i, (c + e.xx) / fx.size) + fx.aux(i, (c + e.xy) / fx.size) + fx.aux(i, (c + e.yx) / fx.size) + fx.aux(i, (c + e.yy) / fx.size));
     }
+    // On words and cut-outs the text would float in the air: with room around the picture, all of its corners have to be filled.
+    static bool roomy(FX fx) { return !fx.margin || min(min(fx.src(float2(0.05)).a, fx.src(float2(0.95, 0.05)).a), min(fx.src(float2(0.05, 0.95)).a, fx.src(float2(0.95)).a)) > 0.9; }
     // Draws text `i` with a dark outline over `under`. `m` is how far it sits from the picture's edges (0..1), so that the blocks line up
-    // with it in every corner. Where blocks would be finer than pixels the text stays smooth. Titles don't get any.
+    // with it in every corner. Where blocks would be finer than pixels the text stays smooth.
     static float4 letters(FX fx, int i, float2 m, float block, float4 under) {
-      if (fx.margin) return under;
+      if (!roomy(fx)) return under;
       float d = block * fx.px; float2 e = d / fx.size, o = select(m, 1.0 - m, fx.uv > 0.5) * fx.size, cell = floor((fx.pos - o) / d);
       bool fine = d < 1.8; float2 at = fine ? fx.uv : ((cell + 0.5) * d + o) / fx.size;
       float4 t = fine ? fx.aux(i, fx.uv) : letterBlock(fx, i, cell, o, d); float ink = fine ? t.a : smoothstep(0.42, 0.52, t.a), rim = ink;

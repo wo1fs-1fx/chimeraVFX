@@ -131,9 +131,13 @@ final class AppModel {
     /// Back to the start screen.
     func close() { whenSaved { [weak self] in self?.forget() } }
 
-    /// Lets go of the open project, saved or not.
+    /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
         player.pause()
+        player.tryOut(nil)
+        viewer.endPick(nil)
+        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        Flyout.shared.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
@@ -142,7 +146,7 @@ final class AppModel {
         undone = []; done = []
         clearSelection()
         problems = [:]
-        timeline.opened = []
+        timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }
 
@@ -217,12 +221,16 @@ final class AppModel {
     /// both versions are here now.
     @discardableResult
     func saveNow() -> Bool {
+        endTyping()
         guard unsaved, let p = project else { return true }
         let store = store
         // (A version that is being written at this moment comes first.)
         saved(revision, disk.sync { Result { try store.save(p) } })
         return !unsaved
     }
+
+    /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
+    func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
 
     /// Runs what takes the open project away once all of it is on disk. When it can't be saved it stays, and the person is asked.
     func whenSaved(_ next: @escaping @MainActor () -> Void) { if saveNow() { next() } else { askAboutSaving(next) } }
@@ -416,7 +424,12 @@ final class AppModel {
         } else { effect = nil; mask = nil }
         if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
-        if !keys.isEmpty { keys = keys.filter { r in c.clip(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
+        if !keys.isEmpty {
+            var props: [PropRef: Prop] = [:]
+            for r in Set(keys.map(\.prop)) { props[r] = c.clip(r.clip)?.stored(r) }
+            let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
+            if there.count < keys.count { keys = there }
+        }
         // (Clips of the other compositions stay open for when one comes back to them.)
         if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
     }
@@ -476,11 +489,11 @@ final class AppModel {
         player.pause()
         let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
         let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        let inside = door.map { evaluator.sourceTime($0, at: $0.contains(t) ? t - $0.start : 0) } ?? t
         doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
         timeline.fit(0, max(5, self.comp.duration))
-        let inside = door.map { $0.sourceTime(at: $0.contains(t) ? t - $0.start : 0) } ?? t
         player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
     }
@@ -506,10 +519,10 @@ final class AppModel {
     private func place(_ k: Clip, showing s: Double) -> Double {
         var x = (s - k.sourceIn) / max(0.001, k.speed)
         if k.reversed { x = k.duration - x }
-        if let r = k.props["timeRemap"], !r.keys.isEmpty {
+        if k.props["timeRemap"]?.isAnimated ?? false {
             // This can't be turned around: the nearest of its frames is looked for.
-            let step = max(comp.frame, k.duration / 2000)
-            x = stride(from: 0, to: k.duration, by: step).min { abs(k.sourceTime(at: $0) - s) < abs(k.sourceTime(at: $1) - s) } ?? 0
+            let step = max(comp.frame, k.duration / 2000), e = evaluator
+            x = stride(from: 0, to: k.duration, by: step).map { ($0, abs(e.sourceTime(k, at: $0) - s)) }.min { $0.1 < $1.1 }?.0 ?? 0
         }
         return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
     }

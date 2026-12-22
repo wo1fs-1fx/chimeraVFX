@@ -304,7 +304,7 @@ final class CurveGraph: NSView {
                 guard to > from else { continue }
                 out[r] = (0...n).map { i in
                     let t = from + (to - from) * Double(i) / Double(n) - k.start
-                    return (t, e.value(k.stored(r), s, clip: k, at: t, key: "\(r.clip).\(r.id)").components ?? [])
+                    return (t, e.value(k.stored(r), s, clip: k, at: t, key: k.key(r)).components ?? [])
                 }
             }
             DispatchQueue.main.async { [weak self, out] in
@@ -326,6 +326,13 @@ final class CurveGraph: NSView {
     func line(_ id: CurveID) -> Line? { lines.first { $0.id == id } }
 
     func point(_ l: Line, _ t: Double, _ v: Double) -> CGPoint { CGPoint(x: space.x(l.start + t), y: space.y(l.up(v))) }
+
+    /// The place on a curve that is next to the pointer. Where it is steep or jumps, that is at the pointer's height.
+    func place(_ l: Line, _ t: Double) -> CGPoint {
+        var p = point(l, t, l.track.height(t, l.dim, speed: speed))
+        if let q = pointer, abs(q.y - p.y) > 9 { p.y = q.y }
+        return p
+    }
 
     /// Where a keyframe shows: once in the value graph; in the speed graph once for each side whose speed is different.
     func spots(_ l: Line, _ i: Int) -> [(at: CGPoint, into: Bool?)] {
@@ -356,15 +363,14 @@ final class CurveGraph: NSView {
                 for into in [true, false] {
                     let s = into ? i - 1 : i
                     guard s >= 0, s < keys.count - 1 else { continue }
-                    let c = l.track.piece(s).speed[d]
-                    guard !c.hold, c.function == nil else { continue }
+                    guard let c = speed ? l.track.piece(s).speed[d] : l.track.piece(s).value[d], !c.hold, c.function == nil else { continue }
                     let h = into ? c.h1 : c.h0, v = into ? c.v1 : c.v0, t = into ? c.t1 : c.t0
                     let side = into ? keys[i].into : keys[i].out
                     if speed {
                         let s = (h.v - v) / (h.t - t)
                         out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, s), at: point(l, h.t, s), quiet: side != .bezier))
                     } else {
-                        out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, l.track.nature == .progress ? v : l.track.value(i, l.dim)), at: point(l, h.t, h.v), quiet: side != .bezier))
+                        out.append(Knob(line: l.id, key: i, into: into, from: point(l, t, l.track.value(i, l.dim)), at: point(l, h.t, h.v), quiet: side != .bezier))
                     }
                 }
             }
@@ -472,7 +478,8 @@ final class CurveGraph: NSView {
     private func levels(_ l: Line?) -> (step: Double, list: [Double]) {
         // A switch is off or on. Texts and choices have no scale: their keyframes say what they are.
         if let t = l?.track, t.nature == .switching { return (1, speed ? [0] : (t.isToggle ? [0, 1] : [])) }
-        let k = abs(l?.scale ?? 1), step = units.step(least: (space.bottom - space.top < 220 ? 26 : 38) * space.perPoint / k)
+        let k = abs(l?.scale ?? 1), steps = l?.track.nature == .progress && !speed
+        let step = max(steps ? 1 : 0, units.step(least: (space.bottom - space.top < 220 ? 26 : 38) * space.perPoint / k))
         let a = l?.down(space.lo) ?? space.lo, b = l?.down(space.hi) ?? space.hi
         let from = Int((min(a, b) / step).rounded(.up).clamped(-1e12, 1e12)), to = Int((max(a, b) / step).rounded(.down).clamped(-1e12, 1e12))
         return (step, from <= to && to - from < 80 ? (from...to).map { Double($0) * step } : [])
@@ -524,7 +531,9 @@ final class CurveGraph: NSView {
         return all.list.map { v in
             let y = space.y(l.up(v)), room = y > space.top + 7 && y < space.bottom - 5
             guard room, !(speed && l.track.nature == .switching) else { return (v, y, nil) }
-            return (v, y, NSAttributedString(string: l.track.isToggle ? (v == 0 ? "off" : "on") : u.text(v, step: all.step), attributes: CurveGraph.label))
+            // Outlines are counted: the first, the second…
+            let word = l.track.isToggle ? (v == 0 ? "off" : "on") : (l.track.nature == .progress && !speed ? "\(Int(v) + 1)" : u.text(v, step: all.step))
+            return (v, y, NSAttributedString(string: word, attributes: CurveGraph.label))
         }
     }
 
@@ -757,7 +766,7 @@ final class CurveGraph: NSView {
     /// The handles of the box: across and down, -1 to 1.
     func boxHandles(_ b: NSRect) -> [(x: Int, y: Int, at: NSPoint)] {
         var out: [(Int, Int, NSPoint)] = []
-        let flat = b.height < 26, thin = b.width < 26
+        let flat = b.height < 26 || !lines.contains { chosen[$0.ref] != nil && $0.track.nature == .numbers && !$0.locked }, thin = b.width < 26
         for x in -1...1 { for y in -1...1 where x != 0 || y != 0 {
             if speed && y != 0 || flat && y != 0 || thin && x != 0 { continue }
             out.append((x, y, NSPoint(x: b.midX + b.width / 2 * Double(x), y: b.midY + b.height / 2 * Double(y))))
@@ -796,7 +805,7 @@ final class CurveGraph: NSView {
     /// What is under the pointer: a dot on the curve with its value.
     private func drawPointer(_ g: CGContext) {
         guard gesture == nil, case .curve(let id, _, let t) = under, let l = line(id) else { return }
-        let p = point(l, t, l.track.height(t, l.dim, speed: speed))
+        let p = place(l, t)
         g.setFillColor(Theme.canvas.cgColor); g.fillEllipse(in: CGRect(x: p.x - 4.5, y: p.y - 4.5, width: 9, height: 9))
         g.setFillColor(l.color.cgColor); g.fillEllipse(in: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
     }

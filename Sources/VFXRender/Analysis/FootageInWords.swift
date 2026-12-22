@@ -47,7 +47,7 @@ extension Analysis {
             return Footage(shots: [Footage.Shot(start: 0, end: 0, seen: seen, moment: 0)], best: [], labels: seen.labels.map(\.name))
         }
         let asset = try MediaReading.open(item, project: project)
-        guard !MediaReading.tracks(asset, .video).isEmpty else { throw CommandError("“\(item.name)” has no picture to describe. Use beats, energy or sounds for what can be heard.") }
+        guard try !MediaReading.tracks(asset, .video).isEmpty else { throw CommandError("“\(item.name)” has no picture to describe. Use beats, energy or sounds for what can be heard.") }
         let length = try MediaReading.length(item, project: project)
         guard length > 0 else { throw CommandError("“\(item.name)” is empty.") }
 

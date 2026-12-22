@@ -58,7 +58,7 @@ extension TrippyEffects {
         tags: ["tracer", "light painting", "comet", "motion", "ghost", "extrude", "retro", "seventies"],
         params: [
             .number("length", "Length", 1.2, 0.05...4, .seconds, "How long the trails are", slider: 0.1...3),
-            .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")]),
+            .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")], "What leaves a trail behind"),
             .percent("threshold", "Threshold", 57, 0...100, "How bright, or how much in motion, something has to be"),
             .px("drift", "Drift", 180, 0...4000, "How far trails are blown in a second, so still things have them too", slider: 0...800),
             .angle("direction", "Direction", -90, "Where they drift to"),
@@ -141,17 +141,17 @@ extension TrippyEffects {
             .number("speed", "Speed", 1.4, 0.1...20, .none, "New outlines per second", slider: 0.2...6),
             .percent("reach", "Reach", 55, -90...400, "How much larger an outline gets before it is gone; negative goes inwards"),
             .spot("center", "Center", 50, 50, "Where they spread from"),
-            .px("width", "Line Width", 6, 0.5...40, "", slider: 1...16),
+            .px("width", "Line Width", 7, 0.5...40, "How thick the outlines are", slider: 1...16),
             .percent("detail", "Detail", 45, 0...100, "Only strong edges, or fine ones too"),
-            .color("color", "Color", "#FF2BB8"),
+            .color("color", "Color", "#FF2BB8", "Color of the first outline"),
             .angle("hue", "Color Steps", 48, "How far the color moves from one outline to the next"),
-            .percent("dark", "Darken Picture", 65, 0...100),
+            .percent("dark", "Darken Picture", 65, 0...100, "Darkens the picture so that the outlines glow"),
         ],
         presets: [
             EffectPreset("Single Halo", ["echoes": 2, "speed": 0.8, "reach": 30, "color": "#7DF9FF", "hue": 0, "dark": 40]), EffectPreset("Rainbow Radar", ["echoes": 8, "speed": 4, "reach": 120, "hue": 45, "dark": 85]),
             EffectPreset("Falling In", ["echoes": 7, "speed": 2, "reach": -70, "color": "#FFB000", "hue": -20]), EffectPreset("Only Light", ["dark": 100, "detail": 65, "width": 4, "color": "#22E0FF", "hue": 25]),
         ],
-        passes: [.run("first", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * 0.14 }, .run("second", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * 0.14 },
+        passes: [.run("first", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * $0["detail"] * 0.0014 }, .run("second", scale: 0.5), .blur(scale: 0.5) { 16 - $0["detail"] * $0["detail"] * 0.0014 },
                  .run("lines"), .blur(scale: 0.25) { $0["width"] * 5 }, .run("effect")],
         // Every outline is a snapshot from the moment it left.
         memory: .frames { p, _, t in let v = max(0.05, p["speed"]), k = (t * v).rounded(.down); return (0..<Int(p["echoes"])).map { (k - Double($0)) / v - t } }, animated: true, margin: { max(0, $0["reach"]) * 4 + 80 },
@@ -163,12 +163,12 @@ extension TrippyEffects {
         static float at(FX fx, int i, float2 uv) { return i < 4 ? fx.pass(1, uv)[i] : fx.pass(3, uv)[i - 4]; }
         static float2 slope(FX fx, int i, float2 uv, float2 e) { return float2(at(fx, i, uv + float2(e.x, 0)) - at(fx, i, uv - float2(e.x, 0)), at(fx, i, uv + float2(0, e.y)) - at(fx, i, uv - float2(0, e.y))); }
         float4 lines(FX fx, P p) {
-          float t = fract(fx.time * p.speed), born = floor(fx.time * p.speed), low = mix(0.14, 0.025, sqrt(p.detail)), w = max((16.0 - p.detail * 14.0) * 0.6 * fx.px, 2.2); float2 q = fx.centered(p.center), e = w / fx.size; float4 sum = float4(0.0);
+          float t = fract(fx.time * p.speed), born = floor(fx.time * p.speed), low = mix(0.14, 0.025, p.detail), near = (16.0 - p.detail * p.detail * 14.0) * 0.6 * fx.px, w = max(near, 2.2), even = pow(near / w, 0.33); float2 q = fx.centered(p.center), e = w / fx.size; float4 sum = float4(0.0);
           for (int i = 0; i < p.echoes; i++) {
             float age = (float(i) + t) / float(p.echoes), grow = max(1.0 + p.reach * age, 0.03); float2 uv = fx.uncentered(q / grow, p.center);
             // An outline runs where the slope is steepest: how far away that is comes from the slopes on both sides.
-            float2 g = slope(fx, i, uv, e); float s = length(g); if (s < low * 0.5 || (!fx.margin && fx.inside(uv) < 0.5)) continue;
-            float2 n = g / s * e; float a = length(slope(fx, i, uv - n, e)), b = length(slope(fx, i, uv + n, e)), curve = min(a + b - 2.0 * s, -1e-4), off = 0.5 * (a - b) / curve;
+            float2 g = slope(fx, i, uv, e) * even; float s = length(g); if (s < low * 0.5 || (!fx.margin && fx.inside(uv) < 0.5)) continue;
+            float2 n = g / s * e; float a = length(slope(fx, i, uv - n, e)) * even, b = length(slope(fx, i, uv + n, e)) * even, curve = min(a + b - 2.0 * s, -1e-4), off = 0.5 * (a - b) / curve;
             float d = abs(off) * w * grow - p.width * 0.5, line = edge(d) * smoothstep(low, low * 1.5, s - 0.25 * (a - b) * off) * smoothstep(0.0, 0.10, age) * (1.0 - age * age);
             float3 c = mix(hueShift(p.color.rgb, p.hue * (float(i) - born)), float3(1.0), 0.65 * smoothstep(-0.12, -0.4, d / p.width));
             sum = max(sum, float4(c, 1.0) * line);
@@ -189,7 +189,7 @@ extension TrippyEffects {
             .number("delay", "Delay", 0.12, 0...2, .seconds, "From one color to the next", slider: 0...0.5),
             .choice("colors", "Colors", "rgb", [("rgb", "Red, Green, Blue"), ("bgr", "Blue, Green, Red"), ("rainbow", "Rainbow"), ("warmcool", "Orange and Blue")], "The order they arrive in"),
             .px("sway", "Sway", 26, 0...400, "The picture floats around, so that still ones split up too", slider: 0...120),
-            .number("speed", "Sway Speed", 1, 0...20, .times, "", slider: 0...4),
+            .number("speed", "Sway Speed", 1, 0...20, .times, "How fast the picture floats around", slider: 0...4).when("sway", over: 0),
             .percent("boost", "Vividness", 25, 0...100, "Stronger colors where moments differ"),
         ],
         presets: [

@@ -216,7 +216,7 @@ extension GenerateEffects {
             .color("color1", "Color 1", "#3DA5FF", "At the start").in("Colors"),
             .color("color2", "Color 2", "#B14DFF", "At the tip").in("Colors"),
             .color("track", "Track", "#FFFFFF2E", "The empty part").in("Colors"),
-            .color("ink", "Number Color", "#FFFFFF").in("Colors"),
+            .color("ink", "Number Color", "#FFFFFF").when("number", "true").in("Colors"),
         ],
         presets: [
             EffectPreset("Thin White", ["thickness": 6, "color1": "#FFFFFF", "color2": "#FFFFFF", "glow": 0]),
