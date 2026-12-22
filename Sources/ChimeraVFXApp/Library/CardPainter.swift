@@ -200,7 +200,7 @@ final class CardPainter: @unchecked Sendable {
             guard let m = PresetRegistry.shared.motions.first(where: { $0.id == id }) else { throw CommandError("There is no motion “\(id)”.") }
             let p = try project(m, on: b), long = p.mainComp.clip("sample")?.duration ?? 1
             return try draw(p, at: (t * (m.group == .camera ? 1.6 : 1)).truncatingRemainder(dividingBy: long + 0.5))
-        case .element, .media: throw CommandError("This doesn't move.")
+        case .element, .media: throw CommandError("This doesn’t move.")
         }
     }
 

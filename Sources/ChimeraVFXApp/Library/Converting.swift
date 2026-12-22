@@ -39,7 +39,7 @@ extension AppModel {
     func offerToConvert(_ files: [URL], then: @escaping ([URL]) -> Void) {
         let one = files.count == 1, home = project?.id
         panels.question = Question(title: "Convert \(one ? "“\(files[0].lastPathComponent)”" : "\(files.count) files")?",
-                                   text: "macOS can't open \(one ? "it" : "them") as \(one ? "it is. A copy" : "they are. Copies") that can be edited \(one ? "is" : "are") kept with the project. Your file\(one ? " stays" : "s stay") untouched.",
+                                   text: "macOS can’t open \(one ? "it" : "them") as \(one ? "it is. A copy" : "they are. Copies") that can be edited \(one ? "is" : "are") kept with the project. Your file\(one ? " stays" : "s stay") untouched.",
                                    button: "Convert") { [weak self] in
             guard let self, self.project?.id == home else { return }
             self.conversions.append(Conversion(files, for: home, then: then))

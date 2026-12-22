@@ -69,7 +69,7 @@ struct EffectFinder: View {
                 Spacer()
                 Button("Browse the Library") {
                     Flyout.shared.close()
-                    desk.model.panels.library = .effects; desk.model.panels.showLibrary = true
+                    desk.model.browse(.effects)
                     if kinds == [.audio] { desk.model.library?.go(to: EffectCategory.audio.rawValue) }
                 }
                     .ownButton().font(Theme.font(11, 580).ui).foregroundStyle(Theme.accentBright.ui)
@@ -89,7 +89,7 @@ struct EffectFinder: View {
                         Text(e.def.name).font(Theme.font(12, 560).ui).foregroundStyle(Theme.text.ui)
                         if let p = e.preset { Text(p.name).font(Theme.font(11, 500).ui).foregroundStyle(Theme.accentBright.ui) }
                     }
-                    Text(e.def.about).font(Theme.font(10.5, 450).ui).foregroundStyle((lit || hot ? Theme.text2 : Theme.text3).ui)
+                    Text(e.def.about.typeset).font(Theme.font(10.5, 450).ui).foregroundStyle((lit || hot ? Theme.text2 : Theme.text3).ui)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -98,7 +98,7 @@ struct EffectFinder: View {
             .background(RoundedRectangle(cornerRadius: 6).fill((lit ? Theme.wash : (hot ? Theme.hover.faded(0.55) : .clear)).ui))
             .padding(.horizontal, 5).contentShape(Rectangle())
         }
-        .ownButton().id(e.id).help(e.def.about)
+        .ownButton().id(e.id).help(e.def.about.typeset)
         .onHover { h in if h { over = e.id; tryOut(e) } else if over == e.id { over = nil; desk.model.player.tryOut(nil) } }
     }
 
