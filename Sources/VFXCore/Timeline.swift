@@ -788,7 +788,7 @@ public enum Timeline {
     /// picture, and on the magnetic main lane so does what lies over it.
     public static func setSpeed(_ id: ID, _ speed: Double, keepLength: Bool = false, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let k = c.clip(id) else { return }
-        let s = speed.clamped(0.01, 100), remapped = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
+        let s = speed.clamped(Clip.speeds.lowerBound, Clip.speeds.upperBound), remapped = !(k.props["timeRemap"]?.keys.isEmpty ?? true)
         // The source there is from the first picture on. (At high speeds whole frames are a lot of it: a clip can seem to use more.)
         let source = sourceLength(k, in: p).map { k.reversed ? min($0, k.sourceIn + k.sourceDuration) : $0 - k.sourceIn } ?? .infinity
         let room = remapped ? .infinity : source / s
