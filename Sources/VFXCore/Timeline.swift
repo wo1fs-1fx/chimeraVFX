@@ -105,7 +105,7 @@ public enum Timeline {
         while !isFree(l, a, b, in: c, except: except) || c.lane(l).locked || (l != lane && !isOpen(l, in: c)) { l += down ? -1 : 1; if l == 0 { l += down ? -1 : 1 } }
         return l
     }
-    private static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
+    static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
 
     /// The lanes for a composition made of some clips, `down` by so many, when it lies on `lane` as a clip: what is hidden or muted with its
     /// lane stays so in there, unless all of it is by that lane.
@@ -380,7 +380,7 @@ public enum Timeline {
     private static func hide(_ k: inout Clip) { if k.kind.hasAudio, !k.muted { k.props["opacity"] = Prop(0) } else { k.enabled = false } }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.
-    private static func renewed(_ k: Clip, _ newID: (String) -> ID) -> Clip {
+    static func renewed(_ k: Clip, _ newID: (String) -> ID) -> Clip {
         var k = k
         for i in k.effects.indices { k.effects[i].id = newID("e") }
         for i in k.masks.indices {
@@ -988,7 +988,7 @@ public enum Timeline {
     /// Makes room on the lanes that clips go to. When they go down, what is in the way there rises until it is in front of them, and what is
     /// in the way of that rises too: everything else keeps its order. When they go up, it falls behind them, if nothing is there; otherwise
     /// they have to go further up themselves. What is locked, or lies on a closed lane, stays.
-    private static func giveWay(to new: [Clip], up: Bool, in c: inout Comp) {
+    static func giveWay(to new: [Clip], up: Bool, in c: inout Comp) {
         let e = c.frame * 0.51, low = c.magnetic ? 1 : 0, all = c, coming = new.filter { $0.kind != .audio && $0.lane >= low }
         /// Clips of a lane that transitions tie to each other go together.
         struct Run { var clips: [Clip], lane: Int; let stays: Bool }
@@ -1088,11 +1088,19 @@ public enum Timeline {
     }
 
     /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are. Those in `whole`
-    /// aren't cut in two: they begin with what they began with, and get shorter at their end.
+    /// aren't cut in two: they begin with what they began with, and get shorter at their end. Their sound, and what gives them their shape,
+    /// stays with them.
     public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], whole: Set<ID> = [], comp: ID, in p: inout Project) {
         guard let c = p.comp(comp) else { return }
-        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, spared = keep.union(whole)
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, row = whole.isEmpty ? nil : Row(c.clips, magnetic: c.magnetic)
         guard d > e else { return }
+        /// The picture that a sound, or a matte, belongs to.
+        func picture(_ k: Clip) -> ID? {
+            guard let row, let x = row.groups.line(k).last else { return nil }
+            let l = x.kind == .audio ? partner(x, in: (row.families[x.link ?? ""] ?? []).filter { $0.kind != .audio && inStep($0, x) }) ?? x : x
+            return l.id == k.id ? nil : l.id
+        }
+        let whole = whole.union(c.clips.filter { picture($0).map(whole.contains) ?? false }.map(\.id)).subtracting(keep), spared = keep.union(whole)
         // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
         var shapes = mattes(c)
         let middle = blade(Set(c.clips.filter { !spared.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
@@ -1108,13 +1116,23 @@ public enum Timeline {
         now.clips.removeAll { gone.contains($0.id) }
         for l in Set(c.clips.map(\.lane)).sorted() { gone.formUnion(emptied(l, a, b, keep: spared, in: &now) { p.newID("c") }) }
         func moved(_ t: Double) -> Double { t < b - e ? min(t, a) : max(0, c.snapToFrame(t - d)) }
+        let there = now
         for i in now.clips.indices where !keep.contains(now.clips[i].id) && now.clips[i].end > a + e {
-            let k = now.clips[i], length = c.snapToFrame(moved(k.end) - moved(k.start))
-            if whole.contains(k.id), length < k.duration - e {
+            let k = now.clips[i]
+            var start = moved(k.start), end = moved(k.end)
+            if whole.contains(k.id) {
+                // With a picture that isn't cut it goes just as far as that, and it only gets shorter where that does.
+                if let m = there.clip(picture(k)), whole.contains(m.id) || m.start > b - e || m.end < a + e, moved(m.end) - moved(m.start) > e {
+                    start = k.start + moved(m.start) - m.start
+                    if k.end < m.end - e { end = min(k.end + moved(m.start) - m.start, moved(m.end)) }
+                }
+                // (Nothing is before the start of the timeline.)
+                let first = max(0, start), length = c.snapToFrame(end - first)
                 if length < e { gone.insert(k.id); continue }
-                now.clips[i] = trimmed(k, start: k.start, end: k.start + length)
+                if length < k.duration - e { now.clips[i] = trimmed(k, start: k.start + first - start, end: k.start + first - start + length) }
+                start = c.snapToFrame(first)
             }
-            now.clips[i].start = moved(k.start)
+            now.clips[i].start = start
         }
         now.clips.removeAll { gone.contains($0.id) }
         // What isn't there any more to be shown through, or to show through others, leaves nothing to be seen that wasn't before.
@@ -1202,7 +1220,7 @@ public enum Timeline {
             n.sourceIn = max(0, n.sourceIn)
         }
         p.edit(comp) { c in if let i = c.index(id) { c.clips[i] = n } }
-        if let all = sourceLength(n, in: p), case let room = (all - n.sourceIn) / n.speed, room < n.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
+        if let all = sourceLength(n, in: p), case let room = (all - n.sourceIn) / n.speed, room < n.duration - c.frame + 1e-6 { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
     }
 
     /// A clip whose length has changed. On the magnetic main lane the others make room, and what lies over it goes where its `moment` is now.

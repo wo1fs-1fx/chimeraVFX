@@ -226,8 +226,8 @@ enum Words {
         """
 
     private static let looks = """
-        Golden Reel: cinematic, warm cinematic, cinematic warm, cinema, movie, film look, filmic, kodak, 90s, 1990s
-        Soft Negative: fuji, portrait film, analog, analogue
+        Golden Reel: cinematic, warm cinematic, cinematic warm, cinema, movie, film look, film, warm film, film stock, filmic, kodak, 90s, 1990s
+        Soft Negative: fuji, portra, portra 400, portrait, portrait film, negative, analog, analogue
         Teal Punch: teal and orange, orange and teal, teal orange, blockbuster, action, hollywood
         Honey Hour: golden hour, golden, sunset, sunny, summer
         North Light: cold, blue, winter, icy
@@ -471,7 +471,9 @@ enum Words {
         }
         // "dark and moody", "warm vintage": the first word that says something.
         let parts = Op.words(word)
-        return parts.count > 1 && parts.count < 5 ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
+        guard parts.count > 1, parts.count < 5 else { return nil }
+        if let n = parts.lazy.compactMap({ looksByWord[$0] }).first, let l = all.first(where: { $0.name == n }) { return l }
+        return parts.lazy.filter { !["look", "color", "colors", "grade", "tone", "tones", "style", "and", "with", "the"].contains($0) }.compactMap { LookStore.shared.find($0) }.first
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)

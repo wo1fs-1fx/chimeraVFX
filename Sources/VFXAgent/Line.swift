@@ -42,6 +42,9 @@ public enum Line {
                 if i < words.count, !words[i].hasPrefix("--"), !flag || JSON.string(words[i]).bool != nil { put(body, value(words[i])); i += 1 } else { put(body, true) }
             } else if let eq = w.firstIndex(of: "="), eq > w.startIndex, w[..<eq].allSatisfy({ $0.isLetter || $0.isNumber || "_-.".contains($0) }), w[w.startIndex].isLetter {
                 put(String(w[..<eq]), value(String(w[w.index(after: eq)...])))
+            } else if w.hasPrefix("{"), let all = value(w).object {
+                // add_clip '{"project": "trip", "media": "beach.mp4"}': the arguments as an agent has them.
+                for (k, v) in all { put(k, v) }
             } else { free.append(w) }
         }
         if op.use != .none, o["project"] == nil {

@@ -161,6 +161,8 @@ final class PanelState {
             }
         }
         var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        /// Goes there, with ⌘.
+        var key: String { String((Library.allCases.firstIndex(of: self) ?? 0) + 1) }
     }
     var library = Library(rawValue: Saved.text("library", "media")) ?? .media { didSet { Saved.set("library", library.rawValue) } }
     var showLibrary = Saved.bool("showLibrary", true) { didSet { Saved.set("showLibrary", showLibrary) } }

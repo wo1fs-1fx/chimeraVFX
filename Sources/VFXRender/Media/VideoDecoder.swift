@@ -13,6 +13,7 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
     private var place = 0
     private var generator: AVSampleBufferGenerator?
     private var session: VTDecompressionSession?
+    private var isInterlaced = false
     private var plain: PlainReader?
     /// VideoToolbox doesn't take these images (PNG, some kinds of Motion JPEG), but ImageIO does.
     private let usesImageIO = OSAllocatedUnfairLock(initialState: false)
@@ -49,7 +50,8 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         }
         // Otherwise pictures from before the jump could be mixed in: many cameras write groups that don't clear the decoder's memory.
         if job.jump, file.table.longestGroup > 1 { CMSetAttachment(data, key: kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, value: kCFBooleanTrue, attachmentMode: kCMAttachmentMode_ShouldPropagate) }
-        let sent = VTDecompressionSessionDecodeFrame(session, sampleBuffer: data, flags: ._EnableAsynchronousDecompression, infoFlagsOut: nil) { [self] status, _, image, _, _ in
+        let sent = VTDecompressionSessionDecodeFrame(session, sampleBuffer: data, flags: ._EnableAsynchronousDecompression, infoFlagsOut: nil) { [self, isInterlaced] status, _, image, _, _ in
+            if isInterlaced, let image { CVBufferSetAttachment(image, kCVImageBufferFieldCountKey, 2 as CFNumber, .shouldPropagate) }
             finished(job, data, status, image)
         }
         if sent != noErr { finished(job, data, sent, nil) }
@@ -116,10 +118,8 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         var status = noErr
         for _ in 0..<3 {
             status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: how as CFDictionary, imageBufferAttributes: wanted as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
-            if status == noErr, let session, CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? Int == 2 {
-                // Interlaced: without this, things that move look like combs. The decoders for DV and MPEG-2 can do it, others don't mind being asked.
-                VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_FieldMode, value: kVTDecompressionProperty_FieldMode_DeinterlaceFields)
-            }
+            // Some decoders could put that right, but they mix the two moments: the compositor does it better, and for all of them.
+            if status == noErr { isInterlaced = Interlaced.has(format) }
             if status == noErr || status == kVTCouldNotFindVideoDecoderErr { return status }
             // A Mac can only run so many at once: end the one that has been idle longest and try again.
             let store = FrameStore.shared

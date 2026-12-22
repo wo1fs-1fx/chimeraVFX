@@ -114,7 +114,7 @@ struct EaseActions: View {
         var body: some View {
             IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.copyEase() }.disabled(off)
             IconButton("doc.on.clipboard", "Paste an ease here", size: 22, glyph: 10) { state.pasteEase() }.disabled(off)
-            IconButton("plus", "Keep this ease: it joins the others at the end", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
+            IconButton("plus", "Keep this ease: it is at the top of the list then", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
         }
     }
 }
@@ -202,14 +202,9 @@ private struct EaseShelf: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(EaseGroup.all) { g in
-                Label10(g.name).padding(.top, g.id == EaseGroup.all.first?.id ? 0 : 5)
-                LazyVGrid(columns: grid, spacing: 5) {
-                    ForEach(g.list) { e in EaseTile(ease: e, name: EaseTile.short[e.id] ?? e.name, on: on == e.id, hover: hover) { use(e) }.help(e.name + ": " + e.about) }
-                }
-            }
+            // Those that somebody kept are the ones they use.
             if !saved.isEmpty {
-                Label10("Yours").padding(.top, 5)
+                Label10("Yours")
                 LazyVGrid(columns: grid, spacing: 5) {
                     ForEach(saved) { s in
                         if let e = s.curve {
@@ -219,6 +214,12 @@ private struct EaseShelf: View, Equatable {
                                 .id(s.tile)
                         }
                     }
+                }
+            }
+            ForEach(EaseGroup.all) { g in
+                Label10(g.name).padding(.top, saved.isEmpty && g.id == EaseGroup.all.first?.id ? 0 : 5)
+                LazyVGrid(columns: grid, spacing: 5) {
+                    ForEach(g.list) { e in EaseTile(ease: e, name: EaseTile.short[e.id] ?? e.name, on: on == e.id, hover: hover) { use(e) }.help(e.name + ": " + e.about) }
                 }
             }
             if !off, saved.isEmpty { Text("The + above keeps an ease you like.").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).padding(.top, 2) }

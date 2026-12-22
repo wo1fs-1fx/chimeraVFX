@@ -114,14 +114,27 @@ final class Footage: FrameOwner, @unchecked Sendable {
             store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? min(0.5, silence) : 0.005))
         }
         decoder?.forget(wanted, picture)
-        let c = colors ?? found ?? .usual(width: result?.width ?? 0, height: result?.height ?? 0)
+        let c = colors ?? found
         store.lock.unlock()
+        var f = result.flatMap { source($0, picture, c) }
+        f?.isStandIn = isStandIn
+        return f
+    }
 
-        guard var f = result?.source(c, identity: identity(picture)) else { return nil }
-        f.turns = turns
-        f.mirrored = mirrored
-        f.hasAlpha = hasAlpha
-        f.isStandIn = isStandIn
+    /// The same picture if it is here already. Doesn't wait and tells no decoder.
+    func ready(at time: Double) -> SourceFrame? {
+        store.lock.lock()
+        let picture = intact(table.picture(at: time)), frame = picture.flatMap { store[id, Int(table.samples[$0])] }, c = colors ?? found
+        store.lock.unlock()
+        guard let picture, let frame else { return nil }
+        return source(frame, picture, c)
+    }
+
+    private func source(_ d: DecodedFrame, _ picture: Int, _ c: ColorInfo?) -> SourceFrame? {
+        var f = d.source(c ?? .usual(width: d.width, height: d.height), identity: identity(picture))
+        f?.turns = turns
+        f?.mirrored = mirrored
+        f?.hasAlpha = hasAlpha
         return f
     }
 

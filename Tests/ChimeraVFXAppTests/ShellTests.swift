@@ -74,8 +74,17 @@ struct ShellTests {
         for (typed, name) in usual { #expect(found(typed).first == name, "\(typed)") }
         #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
         #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // What all things of a kind are called leads to their place in the library, and to them.
+        for t in PanelState.Library.allCases {
+            m.panels.library = t == .media ? .looks : .media
+            m.panels.showLibrary = false
+            #expect(found(t.name).first == t.name && p.hits.first?.entry.keys == ["⌘", t.key])
+            p.hits.first?.entry.run()
+            #expect(m.panels.library == t && m.panels.showLibrary)
+        }
+        #expect(found("effect").prefix(20).contains("Glow") && found("background").prefix(3).contains("Gradient") && found("overlays").contains("Snow") && found("elements").contains("Star"))
         // The name of a submenu leads to what is in it.
-        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Picture in Picture"])
         // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
         m.clearSelection()
         p.open()
@@ -119,7 +128,6 @@ struct ShellTests {
         #expect(!other.palette.hits.contains { $0.entry.kind == "Clip" })
     }
 
-    /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
     /// The sheet with all shortcuts answers “how do I …” and “what does this key do”.
     @Test func shortcutsAreFoundByWordsAndByKeys() throws {
         _ = NSApplication.shared
@@ -137,6 +145,7 @@ struct ShellTests {
         #expect(found(" ").count == found("").count && found("").count > 80 && found("zzz").isEmpty)
     }
 
+    /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
     @Test func clipsAreArrangedFromTheMenuBar() throws {
         _ = NSApplication.shared
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 0, 1, lane: 1) { $0.props["position"] = Prop(.point(Vec2(200, 100))) }, .plain("c", 2, 3, lane: 1)] }, bar = MainMenu.build(m, AppDelegate())

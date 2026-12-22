@@ -175,7 +175,7 @@ struct Dice {
         var ids: Set<ID> = [k.id]
         while d.chance(0.4) { ids.insert(d.pick(c.clips).id) }
         let family = Timeline.linked(ids, in: c), mine = Timeline.linked([k.id], in: c), t = d.number(-1...end + 2)
-        switch d.int(0...(more ? 40 : 22)) {
+        switch d.int(0...(more ? 41 : 22)) {
         case 23, 24, 25:
             // Another file in a clip, and in the sound that was taken off it, as the app does it.
             guard [.video, .image, .audio].contains(k.kind) else { return Edit(what: "nothing") }
@@ -208,9 +208,12 @@ struct Dice {
             return Edit(what: "clear \(a)–\(b) on lane \(l)", takes: true)
         case 36, 37:
             let a = t, b = a + d.number(0.1...2), keep: Set<ID> = d.chance(0.5) ? ["s1"] : []
+            // (Pictures that were put over somebody who talks stay in one piece, with their sound.)
+            var whole: Set<ID> = d.chance(0.4) ? Timeline.linked(Set(c.clips.filter { $0.lane > 0 && !$0.locked }.map(\.id)), in: c) : []
+            whole = whole.filter { !keep.contains($0) && c.clip($0)?.lane != 0 }
             guard end > 6 else { return Edit(what: "nothing") }
-            Timeline.cutOut(a, b, keep: keep, comp: c.id, in: &p)
-            return Edit(what: "cut \(a)–\(b) out of all\(keep.isEmpty ? "" : " but \(keep)")", ids: keep, parts: true, changes: true, pushes: true, takes: true)
+            Timeline.cutOut(a, b, keep: keep, whole: whole, comp: c.id, in: &p)
+            return Edit(what: "cut \(a)–\(b) out of all\(keep.isEmpty ? "" : " but \(keep)")\(whole.isEmpty ? "" : ", \(whole.sorted()) in one piece")", ids: keep, parts: !keep.isEmpty, changes: true, pushes: true, takes: true)
         case 38:
             Timeline.part(k.lane, at: c.snapToFrame(t), comp: c.id, in: &p)
             return Edit(what: "part lane \(k.lane) at \(t)")
@@ -218,6 +221,12 @@ struct Dice {
             let by = d.chance(0.5) ? 0 : d.number(-4...4), dl = d.pick([1, -1, 2, -2])
             Timeline.move(family, by: by, lanes: dl, trading: true, comp: c.id, in: &p)
             return Edit(what: "move \(family.sorted()) by \(by), \(dl) lanes, trading", ids: family)
+        case 41:
+            // (With beats all over the film.)
+            let every = d.number(0.2...0.9)
+            for i in 0..<min(60, Int(end / every)) { let id = p.newID("b"); p.edit(c.id) { $0.markers.append(Marker(id: id, t: $0.snapToFrame(Double(i) * every), kind: .beat)) } }
+            let n = Timeline.fitCuts(d.chance(0.5) ? family : [], comp: c.id, in: &p)
+            return Edit(what: "\(n) cuts to beats \(every) apart", ids: Set(c.clips.filter { $0.lane == 0 }.map(\.id)), pushes: true)
         case 0, 1, 2, 3:
             let s = d.chance(0.5), at = d.number((s ? k.start : k.end) - 2...(s ? k.start : k.end) + 2), r = d.chance(0.25), alone = d.chance(0.5)
             // Linked clips that have the same edge go with it, and those that also lie at that time.

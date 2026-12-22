@@ -62,7 +62,7 @@ final class HeadsView: NSView {
             if kinds == [.adjustment] { return "Adjustments" }
             if kinds == [.shape] { return "Shapes" }
             if kinds == [.null] { return "Nulls" }
-            if kinds == [.comp] { return "Compositions" }
+            if kinds == [.comp] { return "Nested Clips" }
             if kinds.isSubset(of: [.video, .image]) { return "Pictures" }
             if kinds.isSubset(of: [.text, .shape, .solid]) { return "Graphics" }
             return l > 0 ? "Lane \(l)" : "Lower \(-l)"

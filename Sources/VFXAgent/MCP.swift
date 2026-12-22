@@ -168,7 +168,7 @@ public final class MCPServer: @unchecked Sendable {
             if go { send(["jsonrpc": "2.0", "method": "notifications/progress", "params": ["progressToken": token, "progress": .number((k * 1000).rounded() / 1000), "total": 1, "message": .string(text)]]) }
         }
         if let op {
-            r = echo.hear(op, command, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }).message }
+            r = echo.hear(op, command, r) { id in self.run(["op": "read_project", "project": .string(id)], who, { _, _ in }) }
             if forgot, !echo.told, r.ok, op.use == .changes, let p = command["project"]?.text { r.warnings.append("Without “project” it goes on with “\(p)”."); echo.told = true }
         }
         return MCPServer.content(r)

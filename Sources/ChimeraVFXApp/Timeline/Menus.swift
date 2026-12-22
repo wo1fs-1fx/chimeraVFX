@@ -34,7 +34,7 @@ struct TimelineMenus {
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         list.append(bar("Clip/Nest Clips"))
-        if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Nested Clip", "]") { m.enter(c) }) }
+        if k.kind == .comp, let c = k.comp { list += [bar("Clip/Unnest Clips"), ActionItem("Open Nested Clip", "]") { m.enter(c) }] }
         list += [line, bar("Animate/Show Keyframes"), bar("Clip/Rename…"), bar("Clip/Label Color"), line, bar("Clip/Enabled")]
         if heard { list.append(bar("Clip/Muted")) }
         list += [bar("Clip/Solo"), bar("Clip/Locked")]
@@ -136,7 +136,7 @@ struct TimelineMenus {
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
         return menu([
             sub("Change To", others),
-            sub("Length", lengths), sub("Position", sides), line,
+            sub("Length", lengths), sub("Position", sides), ActionItem("Use on All Cuts", if: { !m.cutsBeside(r).isEmpty }) { m.useOnAllCuts(r) }, line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])
     }

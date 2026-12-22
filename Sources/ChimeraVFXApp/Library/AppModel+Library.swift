@@ -234,7 +234,9 @@ extension LibraryState {
     /// Selects files that were just added.
     func show(files ids: [ID]) {
         if let k = kind, ids.contains(where: { model.project?.item($0)?.kind != k }) { kind = nil }
-        let list = ids.map { "files/media:\($0)" }
+        show(cards: ids.map { "files/media:\($0)" })
+    }
+    func show(cards list: [String]) {
         // The grid gets the new cards first, and the strip below its room.
         DispatchQueue.main.async { [weak self] in
             self?.pick(list)
@@ -248,6 +250,9 @@ extension LibraryState {
         case .look(let id):
             guard c.name != text else { return }
             model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
+        case .stack(let id):
+            guard c.name != text else { return }
+            model.attempt { replace(c.item, by: .stack(try CustomStacks.rename(id, to: text))) }
         default: break
         }
     }
@@ -301,9 +306,7 @@ extension LibraryState {
 
     /// A clip at the playhead without the look it has, so a new one starts from the footage. nil when it is gone or has no picture.
     private func footage(_ id: ID, _ comp: ID, _ project: ID) async throws -> CGImage? {
-        guard let p = model.project, p.id == project, let c = p.comp(comp), var k = c.clip(id) else { return nil }
-        k.effects.removeAll { $0.type == ChimeraFX.effect }
-        guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
+        guard let p = model.project, p.id == project, let c = p.comp(comp), let k = c.clip(id), let shot = OwnShot(k.ungraded, in: p, comp: c, at: model.player.time) else { return nil }
         let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
         return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
     }
@@ -317,7 +320,7 @@ extension LibraryState {
     // MARK: One's own effects
 
     func delete(_ def: EffectDef) {
-        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        let word = def.kind == .generator ? (Adding.filling.contains(def.id) ? "Background" : "Overlay") : def.kind == .transition ? "Transition" : "Effect"
         model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
             self?.model.attempt { try CustomEffects.delete(def.id) }
         }

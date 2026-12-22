@@ -12,7 +12,10 @@ extension Op {
             Arg("width", .integer, "How wide the picture is, up to 1920; 960 without it", aliases: ["size", "resolution"]),
             Arg("file", .file, "Also saves it in full size there, as PNG or JPEG", aliases: ["path", "save", "output", "out"]),
             Arg("transparent", .flag, "Leaves the background out (PNG)"), .comp,
-        ], aliases: ["preview", "screenshot", "render", "snapshot", "frame", "view_frame", "get_frame", "look"], order: ["at"], example: ["project": "trip", "at": 3.5], run: Output.frame),
+        ], aliases: ["preview", "screenshot", "render", "snapshot", "frame", "view_frame", "get_frame", "look"], order: ["at"], example: ["project": "trip", "at": 3.5], reading: { given, rest in
+            // "clip": "c3": the middle of it
+            if given["at"] == nil, let k = rest.keys.first(where: { ["clip", "clipid", "clipname", "of"].contains(Easing.key($0)) }), let c = rest[k]?.text { (given["at"], rest[k]) = (.string("middle of \(c)"), nil) }
+        }, run: Output.frame),
         Op("contact_sheet", .output, .reads, "The whole video at a glance: one small picture for each shot, with times", [
             Arg("count", .integer, "How many pictures, evenly spread, instead of one for each shot", aliases: ["frames", "n"]), Arg("from", .time, "Only after this time"), Arg("to", .time, "Only before this time"), .comp,
         ], aliases: ["storyboard", "overview", "sheet", "filmstrip"], order: ["count"], example: ["project": "trip"], run: Output.sheet),
@@ -26,7 +29,14 @@ extension Op {
             Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
             Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
-        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], reading: { given, _ in
+        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], reading: { given, rest in
+            // "output": {"path": "a.mp4", "width": 640, "height": 360}
+            if let o = given["file"].map(Call.unpacked)?.object, let op = Op.find("export_video") {
+                given["file"] = nil
+                for (k, v) in o { if let a = op.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
+            }
+            if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
+            else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(Int(x.value)) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
             // "quality": "1080p" is a size.
             if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
         }, run: Output.export),
@@ -118,8 +128,14 @@ enum Output {
             return (0..<n).map { a + (Double($0) + 0.5) * step }
         }
         if let n = try call.integer("count", 1...60) { return try sheet(p, c, even(n), call) }
+        /// The middle of a shot, or the moment when a title that comes in it can be read.
+        let words = c.clips.filter { Check.isText($0, c) && $0.notes != Structure.note }.map { $0.start + $0.duration / 2 }
+        func best(_ k: Clip) -> Double {
+            let x = max(a, k.start), y = min(b, k.end), middle = (x + y) / 2
+            return words.filter { $0 > x && $0 < y }.min { abs($0 - middle) < abs($1 - middle) } ?? middle
+        }
         // One for each shot; long single shots get a few.
-        if shots.count >= 4, shots.count <= 40 { return try sheet(p, c, shots.map { (max(a, $0.start) + min(b, $0.end)) / 2 }, call) }
+        if shots.count >= 4, shots.count <= 40 { return try sheet(p, c, shots.map(best), call) }
         return try sheet(p, c, even(shots.count > 40 ? 40 : 12), call)
     }
 
@@ -130,8 +146,12 @@ enum Output {
         let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: wide ? 1280 : 1120, engine: call.engine.tools.engine)
         // The lines and boxes of a title go without saying.
         let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id))
-        let what = times.enumerated().map { n, t in "\(n + 1). \(Show.time(t)) \(c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment && !extras.contains($0.id) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + "))" }
-        return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(what.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))
+        func seen(_ t: Double) -> String { c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment && !extras.contains($0.id) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
+        // Pictures of the same clips in a row are one line.
+        var what: [(from: Int, to: Int, what: String)] = []
+        for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
+        let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
+        return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))
     }
 
     // MARK: check
@@ -162,7 +182,7 @@ enum Output {
     }
 
     private static let formats: [String: ExportSettings.Format] = ["mp4": .h264, "hevc": .hevc, "prores": .prores422, "prores4444": .prores4444, "gif": .gif, "png": .png, "m4a": .m4a, "wav": .wav]
-    private static let words = ["h264": "mp4", "avc": "mp4", "video": "mp4", "m4v": "mp4", "h265": "hevc", "x265": "hevc", "mov": "prores", "prores422": "prores", "alpha": "prores4444", "pngsequence": "png", "frames": "png", "images": "png", "sequence": "png",
+    private static let words = ["libx264": "mp4", "x264": "mp4", "avc1": "mp4", "libx265": "hevc", "proreshq": "prores", "proresks": "prores", "jpg": "png", "jpeg": "png", "h264": "mp4", "avc": "mp4", "video": "mp4", "m4v": "mp4", "h265": "hevc", "x265": "hevc", "mov": "prores", "prores422": "prores", "alpha": "prores4444", "pngsequence": "png", "frames": "png", "images": "png", "sequence": "png",
                                 "aac": "m4a", "audio": "m4a", "mp3": "m4a", "wave": "wav", "animatedgif": "gif"]
 
     static func export(_ call: Call) throws -> CommandResult {
@@ -170,6 +190,8 @@ enum Output {
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to export yet.") }
         var s = ExportSettings()
         let path = try call.text("file"), ending = ((path ?? "") as NSString).pathExtension.lowercased()
+        // "video/mp4"
+        if let s = call["format"]?.text, let i = s.lastIndex(of: "/") { return try export(call.but("format", .string(String(s[s.index(after: i)...])))) }
         let named = try call.choice("format", (formats.keys + captions).sorted(), also: words)
         if captions.contains(named ?? ending) { return try subtitles(call, f, path, named ?? ending) }
         // The ending of the file says it as well.
@@ -199,9 +221,9 @@ enum Output {
         }
         url = try free(url, named: path != nil, call)
         let bad = Check.structure(p).filter { $0.level == .problem }
-        bad.prefix(4).forEach { call.warn($0.text) }
+        bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
-        Check.unused(p).map { call.warn($0.text) }
+        Check.unused(p).map { call.warn($0.line) }
         let wait = try call.number("wait") ?? call.engine.patience, x = call.engine.exports
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
@@ -260,6 +282,8 @@ enum Output {
         if ["hd", "fullhd"].contains(k) { return by(1080 / short) }
         if ["2k", "1440p", "qhd"].contains(k) { return by(1440 / short) }
         if k == "half" { return by(0.5) }
+        // "640 wide" keeps the shape.
+        for (word, full) in [("wide", c.width), ("high", c.height)] { if k.hasSuffix(word), let n = Double(k.dropLast(4)), n >= 16, n <= 8192 { return by(n / Double(full)) } }
         if k.hasSuffix("p"), let n = Double(k.dropLast()), n >= 100 { return by(n / short) }
         if let n = Read.numbers(.string(s)), let a = n.first {
             if n.count == 1, a.unit == "%" { return by((a.value / 100).clamped(0.05, 4)) }
@@ -297,8 +321,9 @@ enum Output {
         // Some send the parts of it side by side.
         let more = call.takeRest()
         if var d = o.object { for m in more where d[m.name] == nil { d[m.name] = m.value }; o = .object(d) }
-        let d = try CustomEffects.save(o)
-        return CommandResult("“\(d.name)” works and is saved: use it as \"\(d.id)\".\n\(Library.describe(d))", data: ["effect": .string(d.id)])
+        let (d, time, before) = try CustomEffects.save(o)
+        let slow = time > 40 ? " It takes about \(Int(time)) ms for a picture in HD, so it won't play smoothly." : ""
+        return CommandResult("“\(d.name)” works and is saved: use it as \"\(d.id)\".\(slow)\(before.map { " The one it takes the place of is kept: \($0.path)." } ?? "")\n\(Library.describe(d))", data: ["effect": .string(d.id)])
     }
 
     static func delete(_ call: Call) throws -> CommandResult {

@@ -211,7 +211,8 @@ struct MenuItems: View {
         let items = items()
         ForEach(items.indices, id: \.self) { i in
             let it = items[i]
-            if it.line { Divider() } else if it.label { Section(it.title) {} } else if let inside = it.inside { Menu(it.title) { MenuItems { inside } }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
+            // (Not a Section: next to another one it has two lines.)
+            if it.line { Divider() } else if it.label { if i > 0, !items[i - 1].line { Divider() }; Text(it.title) } else if let inside = it.inside { Menu(it.title) { MenuItems { inside } }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
         }
     }
 }

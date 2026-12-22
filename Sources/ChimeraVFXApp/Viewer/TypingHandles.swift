@@ -22,23 +22,29 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     private var lit = true
     /// Where the next click by `write(in:at:)` put the cursor.
     private var start: Vec2?
-    /// The upper edge of the box that was drawn for a new text: it grows downwards from there, not around its middle.
-    private var top: Double?
+    /// The point that stays where it is while a text grows, and where in the text it lies: -1 is its left or upper edge, 0 the middle, 1 the right
+    /// edge. nil: it grows around its middle.
+    private struct Hold { var at: Vec2, x: Double, y: Double }
+    private var hold: Hold?
 
     // MARK: Beginning and ending
 
-    /// Makes a new text around a point of the frame and starts writing.
-    func write(at p: Vec2) { write(at: p, wrap: nil, top: nil) }
+    /// Makes a new text at a point of the frame and starts writing. Left of the middle its lines begin there, right of it they end there: it
+    /// stays in the frame as long as it can.
+    func write(at p: Vec2) {
+        let part = Double(model.comp.width) / 6
+        write(Hold(at: p, x: p.x < -part ? -1 : (p.x > part ? 1 : 0), y: 0), wrap: nil)
+    }
 
     /// Makes a new text that fills a box from the top. It breaks into lines at the width of the box.
-    func write(in b: StageBox) { write(at: b.middle, wrap: b.size.x, top: b.low.y) }
+    func write(in b: StageBox) { write(Hold(at: Vec2(b.middle.x, b.low.y), x: 0, y: -1), wrap: b.size.x) }
 
-    private func write(at p: Vec2, wrap: Double?, top: Double?) {
-        self.top = top
+    private func write(_ h: Hold, wrap: Double?) {
+        hold = h
         var k = model.element("text"), made: ID?
         let id = model.compID
         k.props["text"] = Prop(.text(""))
-        k.props["position"] = Prop(.point(Vec2(p.x.rounded(), p.y.rounded())))
+        if h.x != 0 { k.props["align"] = Prop(.text(h.x < 0 ? "left" : "right")) }
         if let wrap { k.props["wrap"] = Prop(.number(wrap.rounded())) }
         k.start = model.comp.snapToFrame(StageScene.shown(model))
         gesture = view.gesture("typing")
@@ -46,7 +52,12 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         model.edit("Add Text", gesture: gesture) { p in
             k.id = p.newID("c")
             let whole = p
-            made = p.edit(id) { c in let put = Timeline.place(k, .free, in: &c); self.hang(put.id, 0, in: &c, of: whole); return put.id }
+            made = p.edit(id) { c in
+                let put = Timeline.place(k, .free, in: &c), size = self.hang(put.id, 0, in: &c, of: whole)
+                // More lines go below the first one, but around the middle of the frame.
+                if h.y == 0, abs(h.at.y) >= 1, let size { self.hold = Hold(at: h.at - Vec2(0, size.y / 2), x: h.x, y: -1) }
+                return put.id
+            }
         }
         model.viewer.tool = .select
         guard let made else { return }
@@ -55,13 +66,27 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         follow()
     }
 
-    /// Keeps the first line of a text in a drawn box at the top of it.
-    private func hang(_ id: ID, _ t: Double, in c: inout Comp, of p: Project) {
-        guard let top, let i = c.index(id) else { return }
+    /// Puts a text where its held point is again. Returns its size.
+    @discardableResult private func hang(_ id: ID, _ t: Double, in c: inout Comp, of p: Project) -> Vec2? {
+        guard let hold, let i = c.index(id) else { return nil }
         var k = c.clips[i]
-        if k.prop("text").value.text.isEmpty { k.props["text"] = Prop(.text("|")) }
-        let size = TextDrawing.size(Evaluator(project: p, comp: c).values(k, at: t)), x = k.prop("position").value.point.x
-        c.clips[i].props["position"] = Prop(.point(Vec2(x, (top + size.y / 2).rounded())))
+        if k.prop("text").keyed(at: t, path: false).text.isEmpty { k.props["text"] = Prop(.text("|")) }
+        let v = Evaluator(project: p, comp: c).values(k, at: t), size = TextDrawing.size(v), q = hold.at - TypingHandles.arm(Vec2(hold.x * size.x, hold.y * size.y) * 0.5, v)
+        c.clips[i].props["position"] = Prop(.point(Vec2(q.x.rounded(), q.y.rounded())))
+        return size
+    }
+
+    /// From where a text is put to a point of its picture, turned and scaled as it is.
+    private static func arm(_ q: Vec2, _ v: ParamValues) -> Vec2 {
+        let s = v.point("scale"), d = q - v.point("anchor"), x = d.x * s.x / 100, y = d.y * s.y / 100, a = v["rotation"] * .pi / 180
+        return Vec2(x * cos(a) - y * sin(a), x * sin(a) + y * cos(a))
+    }
+
+    /// Lines that begin or end at a side still do when a text that is there already gets longer.
+    private func held(_ k: Clip) -> Hold? {
+        let s = view.scene, v = s.e.values(k, at: s.local(k)), size = TextDrawing.size(v)
+        guard let x = ["left": -1.0, "right": 1][v.text("align")], v["wrap"] == 0, !k.prop("position").isAnimated, v["rotationX"] == 0, v["rotationY"] == 0, v["skew"] == 0 else { return nil }
+        return Hold(at: v.point("position") + TypingHandles.arm(Vec2(x * size.x, -size.y) * 0.5, v), x: x, y: -1)
     }
 
     /// Goes on writing in a text, at the letter under a point.
@@ -90,10 +115,11 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         guard let k = model.comp.clip(id), k.kind == .text, let w = view.window else { model.viewer.typing = nil; return }
         guard !model.unlocked([k]).isEmpty else { model.viewer.typing = nil; return }
         model.player.pause()
-        if !k.contains(StageScene.shown(model)) { model.player.seek(k.start + min(1, k.duration / 2)) }
+        // Nobody can write what can't be seen.
+        if !isSeen(k, at: StageScene.shown(model)) { model.player.seek(k.showing) }
         if model.selection != [id] { model.select(id) }
         clip = id
-        if !fresh { gesture = view.gesture("typing") }
+        if !fresh { gesture = view.gesture("typing"); hold = held(k) }
         let f = TypingField(self)
         f.string = model.value(PropRef(id, "text"), at: view.scene.local(k)).text
         field = f
@@ -104,6 +130,14 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         start = nil
         rest()
         view.changed()
+    }
+
+    /// Whether a text can be read at that moment: it isn't on its way in or out, and hasn't rolled out of the frame.
+    private func isSeen(_ k: Clip, at t: Double) -> Bool {
+        let f = model.comp.frame, stands = k.settled(frame: f), half = model.comp.size * 0.5
+        guard k.contains(t), t - k.start > stands.lowerBound - f / 2, t - k.start < stands.upperBound + f / 2 else { return false }
+        guard let b = Rig(k, model.evaluator, time: t)?.corners.flatMap({ StageBox($0) }) else { return true }
+        return b.low.x < half.x && b.high.x > -half.x && b.low.y < half.y && b.high.y > -half.y
     }
 
     /// Stops writing. An empty text that was made for it goes away without a trace.
@@ -121,7 +155,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
             if empty, let k = model.comp.clip(id), k.lane != 0, k.props["text"]?.keys.isEmpty ?? true { model.edit("Delete Text", gesture: gesture) { Timeline.remove([id], comp: c, in: &$0) } }
             if model.gesture == gesture { model.endGesture() }
         }
-        fresh = false; top = nil
+        fresh = false; hold = nil
         if model.viewer.typing == id { model.viewer.typing = nil }
         if let f { if view.window?.firstResponder === f { view.window?.makeFirstResponder(view) }; f.removeFromSuperview() }
         view.changed()

@@ -227,6 +227,8 @@ public final class Expressions: @unchecked Sendable {
     private typealias Asks = @convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool
     private typealias Limit = @convention(c) (JSContextGroupRef?, Double, Asks?, UnsafeMutableRawPointer?) -> Void
     private static let limit: Limit? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupSetExecutionTimeLimit").map { unsafeBitCast($0, to: Limit.self) }
+    /// Ends every call into a script that has kept the processor busy for so many seconds.
+    public static func end(_ c: JSContext, after seconds: Double) { limit?(JSContextGetGroup(c.jsGlobalContextRef), seconds, nil, nil) }
 
     private final class Box {
         let ctx = JSContext()!
