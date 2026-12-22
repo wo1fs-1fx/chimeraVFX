@@ -358,7 +358,7 @@ enum FrameEffects {
         params: [
             .choice("ratio", "Shape", "239", [("239", "2.39 : 1, Wide Cinema"), ("200", "2 : 1, Series"), ("185", "1.85 : 1, Cinema"), ("169", "16 : 9"),
                                               ("43", "4 : 3, Old Television"), ("11", "1 : 1, Square"), ("916", "9 : 16, Phone"), ("custom", "Custom")],
-                    "The shape that stays open between the bars"),
+                    "The shape that stays open between the bars. In an upright video the cinema shapes take away as much as in a wide one"),
             .number("custom", "Custom Shape", 2.76, 0.1...10, .none, "Width divided by height", slider: 0.4...4).when("ratio", "custom"),
             .percent("amount", "Slide In", 100, 0...200, "0 is open, 100 the chosen shape, 200 completely closed"),
             .color("color", "Color", "#000000", "What the bars are made of; clear colors let the picture shine through"),
@@ -372,6 +372,7 @@ enum FrameEffects {
         shader: frames + """
         float4 effect(FX fx, P p) {
           float ratios[8] = { 2.39, 2.0, 1.85, 16.0 / 9.0, 4.0 / 3.0, 1.0, 9.0 / 16.0, p.custom }, want = ratios[clamp(p.ratio, 0, 7)];
+          if (p.ratio < 3 && fx.aspect < 1.0) want *= fx.aspect * 9.0 / 16.0; // a real 2.39 would leave a narrow strip of an upright video
           bool flat = want >= fx.aspect; // bars above and below, or left and right
           float whole = flat ? fx.size.y : fx.size.x, open = 0.5 * (flat ? fx.size.x / want : fx.size.y * want);
           float half_ = p.amount <= 1.0 ? mix(whole * 0.5 + p.soft, open, p.amount) : open * (2.0 - p.amount) - p.soft * (p.amount - 1.0);
