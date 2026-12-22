@@ -34,7 +34,7 @@ enum GlitchEffects {
             .percent("smear", "Smear", 0, 0...100, "Turns the hard copies into soft color streaks"),
             .percent("clean", "Clean Middle", 0, 0...100, "Keeps the middle sharp and splits only toward the edges"),
             .percent("jumps", "Jumps", 40, 0...100, "How often the split leaps to another strength and angle; 0 stands still"),
-            .number("speed", "Jump Speed", 10, 1...60, .times, "Chances to jump per second", slider: 2...30),
+            .number("speed", "Jump Speed", 10, 1...60, .times, "Chances to jump per second", slider: 2...30).when("jumps", over: 0),
         ],
         presets: [
             EffectPreset("Subtle Lens", ["amount": 9, "mode": "center", "smear": 60, "jumps": 0]),
@@ -101,9 +101,9 @@ enum GlitchEffects {
             if (r.x < amount * (i == 2 ? 0.16 : 0.34)) { at.x += (r.y - 0.5) * (size * 3.0 + 70.0 * fx.px) * amount * (r.z < 0.3 ? 2.6 : 1.2); hit = max(hit, 0.3 + 0.7 * r.z); }
           }
           // Damage comes in patches of whole blocks, in three sizes, that take their picture from somewhere near.
-          float2 cell = size * float2(4.0, 2.0), shift = hash22(float2(k, s)) * cell * 4.0, id = 0.0;
-          for (int i = 0; i < 3; i++) { id = floor((pos + shift) / cell); if (i == 2 || hash13(float3(id, k + s + float(i))) < 0.4) break; cell *= 0.5; }
-          float4 r = float4(hash33(float3(id, k + s + cell.x)), hash13(float3(id.yx, k + s + 4.0)));
+          float2 cell = size * float2(4.0, 2.0), shift = hash22(float2(k, s)) * cell * 4.0, id = 0.0; float of = 0.0; // which of the three
+          for (; of < 3.0; of += 1.0) { id = floor((pos + shift) / cell); if (of > 1.5 || hash13(float3(id, k + s + of)) < 0.4) break; cell *= 0.5; }
+          float4 r = float4(hash33(float3(id, k + s + 7.3 * of)), hash13(float3(id.yx, k + s + 4.0)));
           float zone = vnoise(float3(((id + 0.5) * cell - shift) / (size * float2(2.0, 0.8) + float2(230.0, 80.0) * fx.px), k * 5.7 + s));
           float3 tint = 0.0; bool bits = false;
           if (zone > 1.0 - amount * 0.62 && r.x < 0.75) {
@@ -178,7 +178,7 @@ enum GlitchEffects {
         tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt"],
         params: [
             .px("amount", "Amount", 18, 0...600, "How far single lines are thrown", slider: 0...120),
-            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16),
+            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16).when("amount", over: 0),
             .px("sway", "Sway", 14, 0...600, "Slow waves that bend the whole picture", slider: 0...120),
             .percent("tear", "Tearing", 45, 0...100, "Now and then a wide band breaks away"),
             .percent("roll", "Rolling", 0, 0...100, "The picture slips up or down and catches itself again"),

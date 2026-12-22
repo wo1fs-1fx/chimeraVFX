@@ -10,8 +10,8 @@ enum BlurLens {
         .run("spots", scale: 0.25), .blur(scale: 0.25) { max($0["radius"], 12) }, .run("lights", scale: 0.5), .run("net", scale: 0.5),
         .run("across", scale: 0.5), .run("down", scale: 0.5), .run("effect")]
 
-    private static let shared = LightKit.light + """
-    float wide(FX fx, P p);
+    /// What every lens needs, the one behind a person too: finding lamps, and drawing the opening of the lens for every point. `size` is the opening's radius in pixels.
+    static let bokeh = LightKit.light + """
     float opening(P p, float2 q);
     // A lamp is found by its light in a square of 4 reference pixels, the same for every size this is drawn in: `cell` is that light around a point.
     static float3 cell(FX fx, float2 uv) {
@@ -19,6 +19,35 @@ enum BlurLens {
       return c / max(a, 0.01);
     }
     static float2 inCell(int i, int n, FX fx, float side) { return fx.uv + ((float2(i % n, i / n) + 0.5) / float(n) - 0.5) * side * fx.texel(); }
+    // A lamp (y) is much brighter than what is around it (near). A bright sky isn't.
+    static float lamp(float y, float near) { return smoothstep(1.6, 2.8, y / (near + 0.03)) * smoothstep(0.12, 0.6, y); }
+    // The opening as a net of points a few whole pixels apart, then two short smears exactly as wide as the net's gaps.
+    // That adds up to a filled, even shape: no dots, no noise.
+    static float2 grain(FX fx) { return 1.0 / (float2(fx.prevT.get_width(), fx.prevT.get_height()) * fx.padS); }
+    // Where the blur changes across the picture, gaps only double: a smear for the wider gap evens out the narrower one too.
+    static float gap(float r) { return CHANGES ? exp2(ceil(log2(max(r / float(NET), 1.0)))) : max(1.0, ceil(r / float(NET))); }
+    static float4 netted(FX fx, P p, float size) {
+      float2 t = grain(fx); float r = size / fx.size.y / t.y; if (r < 0.3) return fx.prev();
+      float g = gap(r); int m = int(ceil(r / g)); float4 c = 0.0; float n = 0.0;
+      for (int y = -m; y <= m; y++) for (int x = -m; x <= m; x++) {
+        float2 q = float2(x, y) * g; float d = opening(p, q / r), w = clamp(0.5 - d * r / g, 0.0, 1.0);
+        if (w <= 0.0) continue;
+        w *= 1.0 + 3.0 * RING * smoothstep(-0.34, -0.12, d);
+        c += around(fx, fx.uv - q * t) * w; n += w;
+      }
+      return c / n;
+    }
+    static float4 between(FX fx, float size, float2 dir) {
+      float2 t = grain(fx); float g = gap((CHANGES ? 1.1 : 1.0) * size / fx.size.y / t.y); if (g < 1.5) return fx.prev();
+      float4 c = 0.0;
+      for (float x = 1.0 - g; x < g; x += 1.0) c += around(fx, fx.uv + dir * x * t) * (g - abs(x));
+      return c / (g * g);
+    }
+
+    """
+
+    private static let shared = bokeh + """
+    float wide(FX fx, P p);
     // How much light there is in bright spots (r) and how bright the place is (g); blurred, they tell what is nearby.
     float4 spots(FX fx, P p) {
       int n = clamp(int(1.0 / fx.px + 0.5), 1, 4); float4 sum = 0.0;
@@ -29,42 +58,19 @@ enum BlurLens {
       return sum / float(n * n);
     }
     // Light at half size. Lamps get back what the camera clipped, enough to light up a whole shape: one alone a lot, many side by side less.
-    // A lamp is much brighter than what is around it. A bright sky isn't, and stays as it is.
     float4 lights(FX fx, P p) {
       float4 c = 0.0, near = max(fx.prev(), 0.0); near /= max(near.a, 0.01);
       float few = max(1.0 - sqrt(near.r), 0.0), gain = 110.0 * p.highlights * p.highlights * few * few / (1.0 + 90.0 * p.highlights * near.r);
       int n = clamp(int(0.5 / fx.px + 0.5), 1, 2);
       for (int i = 0; i < n * n; i++) {
         float2 uv = inCell(i, n, fx, 2.0); float4 s = fx.src(uv); float y = toGamma(glare(cell(fx, uv)));
-        float lamp = smoothstep(1.6, 2.8, y / (near.g + 0.03)) * smoothstep(0.12, 0.6, y);
-        c += float4(toLinear(plain(s)) * (1.0 + gain * lamp), 1.0) * s.a;
+        c += float4(toLinear(plain(s)) * (1.0 + gain * lamp(y, near.g)), 1.0) * s.a;
       }
       return c / float(n * n);
     }
-    // The opening as a net of points a few whole pixels apart, then two short smears exactly as wide as the net's gaps.
-    // That adds up to a filled, even shape: no dots, no noise.
-    static float2 grain(FX fx) { return 1.0 / (float2(fx.prevT.get_width(), fx.prevT.get_height()) * fx.padS); }
-    // Where the blur changes across the picture, gaps only double: a smear for the wider gap evens out the narrower one too.
-    static float gap(P p, float r) { return CHANGES ? exp2(ceil(log2(max(r / float(NET), 1.0)))) : max(1.0, ceil(r / float(NET))); }
-    float4 net(FX fx, P p) {
-      float2 t = grain(fx); float r = p.radius * wide(fx, p) / fx.size.y / t.y; if (r < 0.3) return fx.prev();
-      float g = gap(p, r); int m = int(ceil(r / g)); float4 c = 0.0; float n = 0.0;
-      for (int y = -m; y <= m; y++) for (int x = -m; x <= m; x++) {
-        float2 q = float2(x, y) * g; float d = opening(p, q / r), w = clamp(0.5 - d * r / g, 0.0, 1.0);
-        if (w <= 0.0) continue;
-        w *= 1.0 + 3.0 * RING * smoothstep(-0.34, -0.12, d);
-        c += around(fx, fx.uv - q * t) * w; n += w;
-      }
-      return c / n;
-    }
-    static float4 between(FX fx, P p, float2 dir) {
-      float2 t = grain(fx); float g = gap(p, (CHANGES ? 1.1 : 1.0) * p.radius * wide(fx, p) / fx.size.y / t.y); if (g < 1.5) return fx.prev();
-      float4 c = 0.0;
-      for (float x = 1.0 - g; x < g; x += 1.0) c += around(fx, fx.uv + dir * x * t) * (g - abs(x));
-      return c / (g * g);
-    }
-    float4 across(FX fx, P p) { return between(fx, p, float2(1, 0)); }
-    float4 down(FX fx, P p) { return between(fx, p, float2(0, 1)); }
+    float4 net(FX fx, P p) { return netted(fx, p, p.radius * wide(fx, p)); }
+    float4 across(FX fx, P p) { return between(fx, p.radius * wide(fx, p), float2(1, 0)); }
+    float4 down(FX fx, P p) { return between(fx, p.radius * wide(fx, p), float2(0, 1)); }
     static float4 focused(FX fx, P p) { return mix(fx.src(), asPicture(fx.prev()), smoothstep(0.8, 3.0, p.radius * wide(fx, p))); }
 
     """

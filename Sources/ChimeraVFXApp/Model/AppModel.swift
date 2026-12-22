@@ -426,7 +426,12 @@ final class AppModel {
         }
         if let t = transition { let k = free(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
-        if !keys.isEmpty { keys = keys.filter { r in free(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
+        if !keys.isEmpty {
+            var props: [PropRef: Prop] = [:]
+            for r in Set(keys.map(\.prop)) { props[r] = free(r.clip)?.stored(r) }
+            let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
+            if there.count < keys.count { keys = there }
+        }
         // (Clips of the other compositions stay open for when one comes back to them.)
         if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
     }
@@ -486,11 +491,11 @@ final class AppModel {
         player.pause()
         let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
         let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        let inside = door.map { evaluator.sourceTime($0, at: $0.contains(t) ? t - $0.start : 0) } ?? t
         doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
         timeline.fit(0, max(5, self.comp.duration))
-        let inside = door.map { $0.sourceTime(at: $0.contains(t) ? t - $0.start : 0) } ?? t
         player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
     }
@@ -516,10 +521,10 @@ final class AppModel {
     private func place(_ k: Clip, showing s: Double) -> Double {
         var x = (s - k.sourceIn) / max(0.001, k.speed)
         if k.reversed { x = k.duration - x }
-        if let r = k.props["timeRemap"], !r.keys.isEmpty {
+        if k.props["timeRemap"]?.isAnimated ?? false {
             // This can't be turned around: the nearest of its frames is looked for.
-            let step = max(comp.frame, k.duration / 2000)
-            x = stride(from: 0, to: k.duration, by: step).min { abs(k.sourceTime(at: $0) - s) < abs(k.sourceTime(at: $1) - s) } ?? 0
+            let step = max(comp.frame, k.duration / 2000), e = evaluator
+            x = stride(from: 0, to: k.duration, by: step).map { ($0, abs(e.sourceTime(k, at: $0) - s)) }.min { $0.1 < $1.1 }?.0 ?? 0
         }
         return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
     }

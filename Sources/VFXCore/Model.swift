@@ -249,14 +249,45 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// A property, or its default when it was never touched.
     public func prop(_ id: String) -> Prop { props[id] ?? Prop(spec(id)?.def ?? .number(0)) }
 
-    /// The moment of the source that shows `t` seconds into the clip (before frame rounding; can be outside the source).
+    /// Keyframes say which second of its source shows when, instead of its speed.
+    public var hasTimeCurve: Bool { !(props["timeRemap"]?.keys.isEmpty ?? true) }
+
+    /// The moment of the source that plays `t` seconds into the clip (before frame rounding; can be outside the source). This is the time
+    /// of sound; pictures go by `pictureTime`.
     public func sourceTime(at t: Double) -> Double {
         if let r = props["timeRemap"], !r.keys.isEmpty { return r.keyed(at: t, path: false).number }
         return reversed ? sourceIn + (duration - t) * speed : sourceIn + t * speed
     }
 
+    /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Backwards that is
+    /// where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
+    public func pictureTime(at t: Double, frame: Double) -> Double {
+        reversed && !hasTimeCurve ? sourceTime(at: t + frame) : sourceTime(at: t)
+    }
+
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+
+    /// Plays it backwards, or forwards again: what shows at its end comes first. With a time remap, its keyframes are turned round.
+    public mutating func reverse() {
+        guard var r = props["timeRemap"], let a = r.keys.first?.t, let b = r.keys.last?.t else { reversed.toggle(); return }
+        r.reverseKeys(path: false)
+        // They may reach past the clip or fill only a part of it. (A loop goes round between them, wherever they are.)
+        if r.expression == nil { r.shiftKeys(by: duration - a - b) }
+        props["timeRemap"] = r
+    }
+
+    /// For a copy that has its new id: random numbers of its own. The parts of a clip that was cut share theirs, so that a wiggle goes on
+    /// from one to the next, and so do their copies: `ids` says which clip became which.
+    public mutating func reseed(_ ids: inout [ID: ID]) {
+        let me = id
+        eachProp { _, p in
+            guard let s = p.seed else { return }
+            let dot = s.firstIndex(of: ".") ?? s.endIndex, from = String(s[..<dot])
+            if ids[from] == nil { ids[from] = me }
+            p.seed = (ids[from] ?? me) + s[dot...]
+        }
+    }
 
     /// Changes all its properties, those of its effects and masks too, each with the key its errors and random numbers go by.
     public mutating func eachProp(_ change: (_ key: String, inout Prop) -> Void) {
@@ -450,22 +481,7 @@ public struct Comp: Hashable, Sendable, Identifiable {
 
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
-    /// A time as it was before a file rounded it: exactly on the frame it is next to. Others stay as they are.
-    func unrounded(_ t: Double) -> Double { let s = snapToFrame(t); return abs(s - t) < .sameTime ? s : t }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
-
-    /// Clips that follow another one, or show through it, stand alone when it isn't in here. Returns which did.
-    @discardableResult
-    public mutating func untie() -> [Clip] {
-        let here = Set(clips.map(\.id))
-        var out: [Clip] = []
-        for (i, k) in clips.enumerated() {
-            if let x = k.parent, !here.contains(x) { clips[i].parent = nil }
-            if let m = k.matte, !here.contains(m.clip) { clips[i].matte = nil }
-            if clips[i] != k { out.append(k) }
-        }
-        return out
-    }
 }
 
 extension Comp: Codable {
@@ -630,7 +646,7 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     private func isUsed(_ id: ID) -> Bool {
         media.contains { $0.id == id } || comps.contains { c in
-            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
+            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.link == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
         }
     }
 

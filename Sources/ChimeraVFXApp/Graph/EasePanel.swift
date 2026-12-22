@@ -12,8 +12,8 @@ struct EasePanel: View {
         let others = shapes.dropFirst().reduce(into: [EaseShape]()) { out, s in if let f = first, !s.isNear(f), !out.contains(s), out.count < 6 { out.append(s) } }
         GeometryReader { g in
             // The pad stays where it is as long as that leaves the shelf some rows.
-            let stays = g.size.height > 230
-            let pad = Pad(state: state, shape: first, others: others, moves: moves, tall: g.size.height > 380)
+            let stays = g.size.height > 230, air = g.size.height < 108 ? 8.0 : 10
+            let pad = Pad(state: state, shape: first, others: others, moves: moves, tall: g.size.height > 380, height: (g.size.height - 2 * air).clamped(50, 88))
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
                     if stays { pad.padding(10); Line() }
@@ -22,7 +22,7 @@ struct EasePanel: View {
                             if !stays { pad }
                             EaseShelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
                         }
-                        .padding(10)
+                        .padding(.horizontal, 10).padding(.vertical, air)
                     }
                     .scrollIndicators(.automatic)
                 }
@@ -42,10 +42,12 @@ struct EasePanel: View {
         let others: [EaseShape]
         let moves: [CurveState.Move]
         let tall: Bool
+        /// How high the pad is when it isn't tall. The lowest pane has room for little more.
+        let height: CGFloat
 
         var body: some View {
-            let pad = EasePad(state: state, shape: shape, others: others), sides = EaseSides(state: state, off: moves.isEmpty && state.model.keys.isEmpty)
-            let facts = Facts(state: state, shape: shape, mixed: !others.isEmpty, moves: moves, short: !tall)
+            let pad = EasePad(state: state, shape: shape, others: others), sides = EaseSides(state: state, off: shape == nil && (state.model.keys.isEmpty || !moves.isEmpty))
+            let facts = Facts(state: state, shape: shape, mixed: !others.isEmpty, moves: moves, lines: tall ? 3 : (height < 84 ? 1 : 2))
             if tall {
                 VStack(spacing: 8) {
                     pad.frame(height: 144)
@@ -53,8 +55,8 @@ struct EasePanel: View {
                 }
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    pad.frame(width: 118, height: 88)
-                    VStack(alignment: .leading, spacing: 8) { sides; facts }
+                    pad.frame(width: 118, height: height)
+                    VStack(alignment: .leading, spacing: height < 84 ? 4 : 8) { sides; facts }
                 }
             }
         }
@@ -66,17 +68,19 @@ struct EasePanel: View {
         let shape: EaseShape?
         let mixed: Bool
         let moves: [CurveState.Move]
-        let short: Bool
+        /// How much there is room for.
+        let lines: Int
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
                 if let shape {
                     Text(mixed ? "Different" : state.name(shape) ?? "Custom").font(Theme.font(11.5, 620).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-                    Text(moves.count == 1 ? (state.model.keys.isEmpty ? "at the playhead" : "1 move") : "\(moves.count) moves").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                    if lines > 1 { Text(moves.count == 1 ? (state.model.keys.isEmpty ? "at the playhead" : "1 move") : "\(moves.count) moves").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1) }
                 } else {
                     let locked = moves.isEmpty && (state.front.map(state.locked) ?? false)
                     let why = locked ? "Locked: its keyframes can be looked at, not changed." : (moves.isEmpty ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease.")
-                    Text(!short ? why : (locked ? "Locked" : (moves.isEmpty ? "Select two keyframes" : "Nothing to ease: it jumps"))).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
+                    let brief = locked ? "Locked" : (moves.isEmpty ? (lines == 1 ? "No move here" : "Select two keyframes") : (lines == 1 ? "It jumps" : "Nothing to ease: it jumps"))
+                    Text(lines == 3 ? why : brief).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
                 }
             }
         }
@@ -87,7 +91,7 @@ struct EasePanel: View {
 struct EaseActions: View {
     let state: CurveState
     var body: some View {
-        let off = state.moves.isEmpty
+        let off = !state.moves.contains { state.shape($0) != nil }
         IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.copyEase() }.disabled(off)
         IconButton("doc.on.clipboard", "Paste an ease here", size: 22, glyph: 10) { state.pasteEase() }.disabled(off)
         IconButton("plus", "Keep this ease: it joins the others at the end", size: 22, glyph: 11) { state.saveEase() }.disabled(off)

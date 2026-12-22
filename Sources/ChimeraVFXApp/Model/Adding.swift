@@ -361,7 +361,7 @@ extension AppModel {
         /// Where they were copied.
         var project: ID?
     }
-    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe] }; var rows: [Row] }
+    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe]; var split: Bool? }; var rows: [Row] }
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
@@ -376,7 +376,7 @@ extension AppModel {
                 let p = k.prop(g.prop)
                 var type: String?
                 if case .effect(let e) = g.prop.owner { type = k.effect(e)?.type }
-                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x })
+                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x }, split: p.split)
             }
             b.clearContents()
             if let d = try? JSONEncoder().encode(KeyClippings(rows: rows)) { b.setData(d, forType: AppModel.keyType) }
@@ -445,11 +445,12 @@ extension AppModel {
                     if let type = r.effect { guard let e = c.clips[i].effects.first(where: { $0.type == type }) else { continue }; owner = .effect(e.id) } else { owner = .clip }
                     let ref = PropRef(clip.id, r.id, owner)
                     guard c.clips[i].spec(ref) != nil else { continue }
-                    var p = c.clips[i].prop(ref)
-                    let new = r.keys.map { var x = $0; x.t += t; return x }
-                    p.keys.removeAll { old in new.contains { abs(old.t - $0.t) < c.frame * 0.51 } }
-                    p.keys = (p.keys + new).sorted { $0.t < $1.t }
-                    made.formUnion(new.map { KeyRef(ref, $0.t) })
+                    var p = c.clips[i].prop(ref), new = Prop(p.value, keys: r.keys.map { var x = $0; x.t += t; return x }, split: r.split ?? false)
+                    // Eases of x and y mean something else than one along the path.
+                    if p.keys.isEmpty { p.split = new.split } else { new.setSplit(p.split) }
+                    p.keys.removeAll { old in new.keys.contains { abs(old.t - $0.t) < c.frame * 0.51 } }
+                    p.keys = (p.keys + new.keys).sorted { $0.t < $1.t }
+                    made.formUnion(new.keys.map { KeyRef(ref, $0.t) })
                     c.clips[i].store(ref, p)
                 }
             }
@@ -500,8 +501,9 @@ extension Project {
     /// same when it is one of the clips they will lie `beside`; else nothing.
     mutating func renewed(_ list: [Clip], files: [ID: ID] = [:], comps: [ID: ID] = [:], beside: [Clip] = []) -> [Clip] {
         var ids: [ID: ID] = [:], links: [ID: ID] = [:]
-        for k in beside { ids[k.id] = k.id }
         for k in list { ids[k.id] = newID("c") }
+        var seeds = ids
+        for k in beside where ids[k.id] == nil { ids[k.id] = k.id }
         return list.map { k in
             var n = k
             n.id = ids[k.id]!
@@ -516,6 +518,7 @@ extension Project {
                 n.masks[i].id = newID("k")
                 for j in n.effects.indices where n.effects[j].mask == old { n.effects[j].mask = n.masks[i].id }
             }
+            n.reseed(&seeds)
             return n
         }
     }

@@ -33,7 +33,7 @@ extension TimeEffects {
             EffectPreset("Tunnel", ["copies": 8, "delay": 0.05, "fade": 18, "blend": "lighten", "grow": 14]),
             EffectPreset("Paper Chain", ["copies": 6, "delay": 0.12, "fade": 10, "shift": 90, "color": "one"]),
         ],
-        passes: [.run("calm", scale: 0.125), .blur(scale: 0.125) { _ in 95 }, .run("plate", scale: 0.125, times: { $0.text("blend") == "moving" ? 30 : 1 }), .run("still"), .run("moved", scale: 0.25, times: { _ in 2 }), .run("moved2", scale: 0.25, times: { _ in 2 }), .run("moved3", scale: 0.25, times: { _ in 2 }), .run("effect")],
+        passes: [.run("calm", scale: 0.125), .blur(scale: 0.125) { _ in 95 }, .run("plate", scale: 0.125, times: { $0.text("blend") == "moving" ? 30 : 1 }), .run("still"), .run("moved", scale: 0.125, times: { _ in 2 }), .run("moved2", scale: 0.125, times: { _ in 2 }), .run("moved3", scale: 0.125, times: { _ in 2 }), .run("effect")],
         memory: .frames { p, _, _ in (1...(p.text("blend") == "moving" ? 8 : max(1, Int(p["copies"])))).map { -Double($0) * p["delay"] } },
         margin: { p in min(1200, 4 + p["copies"] * p["shift"] + 300 * max(0, pow(1 + p["grow"] / 100, p["copies"]) - 1)) },
         shader: moments + """
@@ -46,6 +46,8 @@ extension TimeEffects {
           float4 c[9], s = 0.0; float d = 0.0; for (int i = 0; i < 9; i++) { c[i] = coarse(fx, i); s += c[i] / 9.0; }
           for (int i = 0; i < 9; i++) d = max(d, most(c[i] - s)); d = 1.0 - smoothstep(0.03, 0.12, d); return float4(s.rgb * d, d);
         }
+        // How much two moments are alike here. A background that stands still is exactly the same each time, a coat that moves only nearly.
+        static float alike(float d) { return saturate(1.0 - 8.0 * d) + 2.0 * saturate(1.0 - 40.0 * d); }
         static float4 cell(FX fx, texture2d<float> t, float2 at) { return t.sample(smpNearest, fx.map(at)); }
         static int when(float4 cell) { return int((cell.a - 1.0) * 16.0 + 0.5); }
         // The place without the things that move through it, coarsely. It starts from wide calm areas and grows into the busy ones: there it takes what is seen most at the moments when the known
@@ -57,7 +59,7 @@ extension TimeEffects {
           if (fx.iter == fx.iters - 1) {
             // Still open: take what is seen most, unless that is here right now and looks like the thing that stands nearby.
             float4 c[9]; float best = -1.0, like = 9.0; int t = 0; for (int i = 0; i < 9; i++) c[i] = coarse(fx, i);
-            for (int i = 0; i < 9; i++) { float s = 0.0; for (int j = 0; j < 9; j++) s += saturate(1.0 - 8.0 * most(c[i] - c[j])); if (s > best) { best = s; t = i; } }
+            for (int i = 0; i < 9; i++) { float s = 0.0; for (int j = 0; j < 9; j++) s += alike(most(c[i] - c[j])); if (s > best) { best = s; t = i; } }
             for (int k = 0; k < 24; k++) { float2 q = fx.uv + turn(float2(20.0 + 5.0 * float(k), 0.0), float(k) * 2.4) * fx.unit(); float4 v = cell(fx, fx.prevT, q); if (v.a > 0.4 && most(float4(fx.src(q).rgb - v.rgb, 0.0)) > 0.12) like = min(like, most(fx.src(q) - c[0])); }
             return most(c[0] - c[t]) < 0.12 && like < 0.12 ? old : float4(c[t].rgb, 1.0 + float(t) / 16.0);
           }
@@ -73,7 +75,7 @@ extension TimeEffects {
             c[i] = coarse(fx, i).rgb; float s = 0.0; for (int k = 0; k < 8; k++) if (was[k].a > 0.0) s += saturate(1.4 - 14.0 * most(float4(moment(fx, i, at[k]).rgb - was[k].rgb, 0.0)));
             clear[i] = s / sure; clear[i] *= clear[i];
           }
-          for (int i = 0; i < 9; i++) { float s = 0.0; for (int j = 0; j < 9; j++) s += (clear[j] + 0.02) * saturate(1.0 - 8.0 * most(float4(c[i] - c[j], 0.0))); if (s > best) { best = s; t = i; } }
+          for (int i = 0; i < 9; i++) { float s = 0.0; for (int j = 0; j < 9; j++) s += (clear[j] + 0.02) * alike(most(float4(c[i] - c[j], 0.0))); if (s > best) { best = s; t = i; } }
           // Unlike its neighbors: is it like what covers them at other moments, has it at least been covered itself, is it calm around, or is there no telling?
           float off = 9.0, thing = 9.0, spread = 0.0;
           for (int k = 0; k < 8; k++) if (was[k].a > 0.0) {
@@ -85,38 +87,52 @@ extension TimeEffects {
           return float4(c[t], off > 0.12 && fx.pass(1, fx.uv).a < 0.7 ? 0.2 : 1.0 + float(t) / 16.0);
         }
         // The same in full detail: each spot from the moment chosen for its cell or one next to it, whichever fits best.
+        // Alpha says how restless the background is there by itself (water, leaves, noise): so much must a thing differ from it at least.
         float4 still(FX fx, P p) {
-          if (p.blend > 0) return fx.src();
+          if (p.blend > 0 || fx.pass(0, fx.uv).a > 0.999) return float4(fx.src().rgb, 0.0); // nothing ever moves here
           float4 g = fx.pass(2, fx.uv), s = g; float best = cell(fx, fx.passT[2], fx.uv).a > 0.9 ? 9.0 : 0.2;
           for (int k = 0; k < 5; k++) {
             float2 o = float2(k == 1 ? 1.0 : (k == 2 ? -1.0 : 0.0), k == 3 ? 1.0 : (k == 4 ? -1.0 : 0.0)) * 6.0 * fx.texel(); float4 c = cell(fx, fx.passT[2], fx.uv + o); if (c.a < 0.9) continue;
             float4 m = moment(fx, when(c), fx.uv); float d = most(float4(m.rgb - g.rgb, 0.0)) + (k == 0 ? 0.0 : 0.03); if (d < best) { best = d; s = m; }
           }
-          return float4(s.rgb, 1.0);
+          float d[9], rest = 0.0; for (int i = 0; i < 9; i++) d[i] = most(float4(moment(fx, i, fx.uv).rgb - s.rgb, 0.0));
+          for (int n = 0; n < 4; n++) { rest = d[0]; for (int i = 1; i < 9; i++) rest = min(rest, d[i]); bool gone = false; for (int i = 0; i < 9; i++) if (!gone && d[i] == rest) { d[i] = 9.0; gone = true; } }
+          return float4(s.rgb, rest); // the fourth-best of 9 moments: things that pass by cover less than half of them
         }
-        static float differs(FX fx, int i, float2 at) { return smoothstep(0.05, 0.16, most(float4(moment(fx, i, at).rgb - fx.pass(3, at).rgb, 0.0))); }
+        // Whether the still picture is any good there.
+        static float known(FX fx, float2 at) { return smoothstep(0.35, 0.45, fx.pass(2, at).a); }
+        static float strange(float d, float rest) { return smoothstep(0.05, 0.16, d - 1.5 * rest); }
+        static float differs(FX fx, int i, float2 at) { float4 b = fx.pass(3, at); return strange(most(float4(moment(fx, i, at).rgb - b.rgb, 0.0)), b.a); }
         // How much around here is unlike anything the still picture shows nearby. A camera that sways a little only moves colors to the side, so it does no harm.
         static float nearby(FX fx, int i) {
           float s = 0.0, wide = 2.0 + 4.0 * float(max(i, 1));
           for (int k = 0; k < 8; k++) {
-            float2 at = fx.uv + turn(float2(k & 1 ? 9.0 : 3.0, 0.0), float(k) * 0.7854) * fx.unit(); float3 c = moment(fx, i, at).rgb; float d = most(float4(c - fx.pass(3, at).rgb, 0.0));
+            float2 at = fx.uv + turn(float2(k & 1 ? 9.0 : 3.0, 0.0), float(k) * 0.7854) * fx.unit(); float3 c = moment(fx, i, at).rgb; float4 b = fx.pass(3, at); float d = most(float4(c - b.rgb, 0.0));
             for (int j = 0; j < 8 && d > 0.05; j++) d = min(d, most(float4(c - fx.pass(3, at + turn(float2(j & 1 ? wide : 0.5 * wide, 0.0), float(j) * 0.7854 + 0.3) * fx.unit()).rgb, 0.0)));
-            s += 0.125 * smoothstep(0.05, 0.16, d);
+            s += 0.125 * strange(d, b.a) * known(fx, at);
           }
           return s;
         }
-        // Where something moves, at four moments. The second round closes holes: what has a moving thing on all sides belongs to it, even if it looks like the background.
+        // Where something moves, at four moments. The second round closes holes: what has a moving thing on nearly all sides belongs to it, even if it looks like the background (dark hair in front of a dark house).
+        // People are often cut off by the lower border of the picture: there it counts as a side too, if the thing reaches it on the left and on the right.
         static float4 four(FX fx, P p, int i) {
           if (p.blend > 0 || i > p.copies) return 0.0;
           if (fx.iter == 0) return float4(nearby(fx, i), i < 8 ? float3(nearby(fx, i + 1), nearby(fx, i + 2), nearby(fx, i + 3)) : float3(0.0));
-          float4 n = 0.0; for (int k = 0; k < 12; k++) { float2 d = turn(float2(14.0, 0.0), float(k) * TAU / 12.0) * fx.unit(); float4 hit = 0.0; for (int j = 1; j < 9; j++) hit = max(hit, fx.prev(fx.uv + d * float(j))); n += step(0.6, hit); }
+          float4 n = 0.0, left = 0.0, right = 0.0; float reach[18]; for (int j = 0; j < 18; j++) reach[j] = 9.0 * float(j + 1) * (1.0 + 0.05 * float(j + 1));
+          float low_ = 1.0 - 12.0 * fx.unit().y; for (int j = 0; j < 18; j++) { left = max(left, fx.prev(float2(fx.uv.x - reach[j] * fx.unit().x, low_))); right = max(right, fx.prev(float2(fx.uv.x + reach[j] * fx.unit().x, low_))); }
+          float4 cut = min(left, right);
+          for (int k = 0; k < 12; k++) {
+            float2 d = turn(float2(1.0, 0.0), (float(k) + 0.5) * TAU / 12.0) * fx.unit(); float4 hit = 0.0;
+            for (int j = 0; j < 18; j++) { float2 at = fx.uv + d * reach[j]; if (at.y > 1.0) { hit = max(hit, cut); break; } hit = max(hit, fx.prev(at)); }
+            n += smoothstep(0.4, 0.6, hit);
+          }
           return max(fx.prev(), smoothstep(8.5, 10.5, n));
         }
         float4 moved(FX fx, P p) { return four(fx, p, 0); }
         float4 moved2(FX fx, P p) { return four(fx, p, 4); }
         float4 moved3(FX fx, P p) { return four(fx, p, 8); }
         // Exact at the outline, without holes inside.
-        static float solid(FX fx, int i, float2 at) { float around = fx.pass(4 + i / 4, at)[i & 3]; return max(differs(fx, i, at) * smoothstep(0.12, 0.4, around), smoothstep(0.62, 0.9, around)); }
+        static float solid(FX fx, int i, float2 at) { float around = fx.pass(4 + i / 4, at)[i & 3]; if (around < 0.12) return 0.0; return max(differs(fx, i, at) * known(fx, at) * smoothstep(0.12, 0.4, around), smoothstep(0.62, 0.9, around)); }
         // Where copy i takes its picture from.
         static float2 place(FX fx, P p, int i) {
           float k = float(i + 1); float2 q = (fx.centered() - float2(cos(p.angle), sin(p.angle)) * p.shift * k / fx.size.y) / pow(1.0 + p.grow, k); return fx.uncentered(q, float2(0.5));
@@ -126,19 +142,21 @@ extension TimeEffects {
           float3 v = plain(c); float3 k = p.color == 1 ? p.tint.rgb : saturate(rainbow(float(i) / 8.0 + 0.95) * 1.15); return premul(k * (0.22 + 0.95 * sqrt(luma(v))), c.a);
         }
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(), s = c, light = c; bool cut = cutout(fx); float total = 1.0; if (cut && p.blend == 0) s = 0.0;
+          float4 c = fx.src(), s = c, light = c; bool cut = cutout(fx), things = p.blend == 0 && !cut; float total = 1.0, calm_ = 0.0; if (cut && p.blend == 0) s = 0.0;
+          // Where the camera moves too, nothing is calm: then there are no things to cut out, and the copies lighten the picture.
+          if (things) { for (int k = 0; k < 9; k++) calm_ += fx.pass(1, (float2(k % 3, k / 3) + 0.5) / 3.0).a / 9.0; calm_ = smoothstep(0.25, 0.45, calm_); }
           for (int i = p.copies - 1; i >= 0; i--) { // the oldest first
-            float2 at = place(fx, p, i); float in_ = fx.margin ? 1.0 : fx.inside(at), w = pow(1.0 - p.fade, float(i + 1)) * in_; float4 e = paint(p, fx.echo(i, at), i); light = max(light, e * w);
+            float2 at = place(fx, p, i); float in_ = fx.margin ? 1.0 : fx.inside(at), w = pow(1.0 - p.fade, float(i + 1)) * in_, is = things ? solid(fx, i + 1, at) : 1.0;
+            if (w <= 0.0 || (is <= 0.0 && calm_ >= 1.0)) continue;
+            float4 e = paint(p, fx.echo(i, at), i); light = max(light, e * w);
             if (p.blend == 2) s.rgb = min(s.rgb, mix(float3(1.0), e.rgb, w * e.a));
             else if (p.blend == 3) { s += e * w; total += w; }
             else if (cut) s = over(e * w, s);
-            else if (p.blend == 0) s = mix(s, e, w * smoothstep(0.35, 0.45, fx.pass(2, at).a) * solid(fx, i + 1, at));
+            else if (p.blend == 0) s = mix(s, e, w * is);
           }
           if (p.blend > 0) return p.blend == 1 ? light : s / total;
           if (cut) return over(c, s);
-          // Today's things stand in front of the copies. Where the camera moves too, nothing is calm: then lighten.
-          s = mix(s, c, solid(fx, 0, fx.uv));
-          float calm_ = 0.0; for (int k = 0; k < 9; k++) calm_ += fx.pass(1, (float2(k % 3, k / 3) + 0.5) / 3.0).a / 9.0; return mix(light, s, smoothstep(0.25, 0.45, calm_));
+          return mix(light, mix(s, c, solid(fx, 0, fx.uv)), calm_); // today's things stand in front of the copies
         }
         """)
 

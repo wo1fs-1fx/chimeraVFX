@@ -40,8 +40,6 @@ final class StartState {
     var search = "" { didSet { if search != oldValue { picked = search.isEmpty ? nil : shown.first?.id } } }
     var picked: ID?
     var renaming: ID?
-    /// Goes up when typing should land in the search field.
-    private(set) var searching = 0
     /// Cards in a row, for the arrow keys.
     @ObservationIgnored var columns = 3
     @ObservationIgnored private var watch: DispatchSourceFileSystemObject?
@@ -286,8 +284,16 @@ final class StartState {
 
     /// Arrows move, Return opens, letters search. True when the key was used.
     func handle(_ e: NSEvent) -> Bool {
-        guard let m = model, m.project == nil, m.panels.question == nil, !(e.window?.firstResponder is NSText), e.modifierFlags.isDisjoint(with: [.control, .option]) else { return false }
+        guard let m = model, m.project == nil, m.panels.question == nil, e.modifierFlags.isDisjoint(with: [.control, .option]) else { return false }
         let list = shown
+        if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "f" { return find(nil) }
+        if let t = e.window?.firstResponder as? NSText {
+            // Down goes from the search field to what it found.
+            guard e.keyCode == 125, !list.isEmpty, let f = Anchor.field("projects"), t.delegate === f else { return false }
+            e.window?.makeFirstResponder(nil)
+            picked = picked ?? list[0].id
+            return true
+        }
         if e.modifierFlags.contains(.command) {
             guard e.keyCode == 51, let p = picked else { return false }
             askToTrash(p)
@@ -299,8 +305,23 @@ final class StartState {
         case 53: if !search.isEmpty { search = "" } else { picked = nil }
         default:
             guard list.count > 1 || !search.isEmpty, let c = e.characters, c.count == 1, let u = c.unicodeScalars.first, CharacterSet.alphanumerics.contains(u) else { return false }
-            search += c
-            searching += 1
+            return find(c)
+        }
+        return true
+    }
+
+    /// After a click on a project the keys are about it, no longer about the search.
+    func pick(_ id: ID) {
+        picked = id
+        if let f = Anchor.field("projects"), f.currentEditor() != nil { f.window?.makeFirstResponder(nil) }
+    }
+
+    /// Goes to the search field, and types a letter behind what is there.
+    private func find(_ letter: String?) -> Bool {
+        guard let f = Anchor.field("projects"), f.window?.makeFirstResponder(f) ?? false, let t = f.currentEditor() as? NSTextView else { return false }
+        if let letter {
+            t.selectedRange = NSRange(location: t.string.utf16.count, length: 0)
+            t.insertText(letter, replacementRange: t.selectedRange)
         }
         return true
     }

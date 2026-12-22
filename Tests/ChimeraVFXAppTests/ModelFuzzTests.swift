@@ -84,7 +84,7 @@ struct ModelFuzzTests {
     // MARK: What can happen
 
     /// What is done how often.
-    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
+    private static let work = "select 8, select several 2, seek 9, split 5, split all, delete 2, delete ripple, trim 3, nudge 2, lanes 2, hide, lock, lock lane, speed 2, freeze 4, nest 2, enter 3, leave 2, duplicate, copy 2, paste 3, cut, effect, double effect, work on 2, mask, marker, media 3, transition 2, keys 4, key 2, stopwatch, set, ease 2, curve, reverse keys, move keys 2, detach, parent, matte, range, undo 3, redo 4, agent, drag 9"
         .components(separatedBy: ", ").flatMap { w -> [String] in
             let n = w.split(separator: " ").last.flatMap { Int($0) }
             return Array(repeating: n == nil ? w : w.components(separatedBy: " ").dropLast().joined(separator: " "), count: n ?? 1)
@@ -130,6 +130,10 @@ struct ModelFuzzTests {
         case "work on": if let k { m.effect = d.one(of: k.effects)?.id; m.mask = d.one(of: k.masks)?.id; return ("work on \(m.effect ?? "no effect") \(m.mask ?? "no mask")", nil) }
         case "mask": if let k { m.addMask(.ellipse, on: k.id) }
         case "marker": m.addMarker()
+        case "media":
+            let how = d.one(of: [Timeline.Placement.free, .insert, .overwrite, .append])!, ids = ["m1", "m2", "m3"].filter { _ in d.chance(0.5) }
+            m.place(media: ids, how)
+            return ("\(how) \(ids)", nil)
         case "transition": m.addTransition(EffectRegistry.shared.all.first { $0.kind == .transition }!.id, at: m.transitionPlaces)
         case "keys": return ("\(m.keys.count) keys", nil)
         case "key": if let r = opacity { m.toggleKey(r) }

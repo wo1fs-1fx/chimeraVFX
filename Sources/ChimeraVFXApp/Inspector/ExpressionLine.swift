@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import VFXCore
 
-/// The expression of a setting: code that works its value out, with what it gives right now beside it.
+/// The expression of a setting: code that works its value out, with what it gives right now beside it, or below when the code needs the room.
 struct ExpressionLine: View {
     let desk: Desk
     let columns: Columns
@@ -10,30 +10,35 @@ struct ExpressionLine: View {
     let r: Reading
     @State private var draft: String?
     @State private var typing = false
+    /// The pointer is on the button with the useful ones.
+    @State private var choosing = false
     @State private var handle = TextBox.Handle()
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         let code = draft ?? r.code ?? "", outcome = desk.outcome(of: code, r.ref, spec)
+        let result = (try? outcome?.get()).map { "= " + spec.brief($0) }, beside = result.map { fits(code, $0) } ?? true
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: 5) {
                 TextBox(text: code, prompt: "wiggle(2, 30)", code: true, handle: handle, focus: { typing = $0 }) { s, done in
                     draft = done ? nil : s
                     guard done else { return }
-                    if s.isEmpty { desk.expressions.remove(r.ref) }
+                    // Left empty, it goes away. Not under a click on its own button, though.
+                    if s.isEmpty, !choosing { desk.expressions.remove(r.ref) }
                     if s != r.code ?? "" { desk.model.setExpression(r.ref, s) }
                 }
                 .padding(.vertical, 4)
-                if case .success(let v) = outcome {
-                    Text("= " + spec.brief(v)).font(Theme.digits(10.5, .medium).ui).foregroundStyle(Theme.accentBright.ui).lineLimit(1).fixedSize().padding(.top, 4).help("What it gives at the playhead")
-                }
-                MenuButton("function", "Useful expressions", size: 20, glyph: 11) { desk.recipes(r.ref, spec) }.padding(.top, 1)
+                if let result, beside { answer(result).fixedSize().padding(.top, 4) }
+                MenuButton("function", "Useful expressions", size: 20, glyph: 11) { desk.recipes(r.ref, spec) }.onHover { choosing = $0 }.padding(.top, 1)
             }
             .padding(.leading, 7).padding(.trailing, 2)
             .well(typing, radius: 5)
+            .opacity(enabled ? 1 : 0.55)
+            if let result, !beside { answer(result) }
             if case .failure(let e) = outcome {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 8.5))
-                    Text(e.text).font(Theme.font(10.5, 480).ui).fixedSize(horizontal: false, vertical: true)
+                    Text(e.text.typeset).font(Theme.font(10.5, 480).ui).fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(Theme.bad.ui).textSelection(.enabled)
             } else if typing {
@@ -43,6 +48,14 @@ struct ExpressionLine: View {
         .frame(width: columns.full, alignment: .leading)
         .padding(.leading, Columns.start).padding(.top, 1).padding(.bottom, 5)
         .onAppear { if r.code == nil { DispatchQueue.main.async { handle.focus() } } }
+    }
+
+    private func answer(_ s: String) -> some View {
+        Text(s).font(Theme.digits(10.5, .medium).ui).foregroundStyle(Theme.accentBright.ui).lineLimit(1).help("What it gives at the playhead")
+    }
+    private func fits(_ code: String, _ result: String) -> Bool {
+        func width(_ s: String, _ f: NSFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
+        return width(code, TextBox.mono) + width(result, Theme.digits(10.5, .medium)) < columns.full - 40
     }
 }
 
@@ -84,21 +97,26 @@ extension Desk {
         func use(_ title: String, _ code: String, enabled: Bool = true) -> Menus.Item { .act(title, enabled: enabled) { [model] in self.expressions.insert(r); model.setExpression(r, code) } }
         guard pair || number else { return [use("Keep the Value", "value")] }
         let more = keys > 1, last = "key(numKeys).time"
+        // What a movement adds: to a number as it is, to a place in one direction.
+        let place = pair && !s.isLinked
+        func across(_ x: String) -> String { place ? "value + [\(x), 0]" : "value + \(x)" }
+        func up(_ x: String) -> String { place ? "value - [0, \(x)]" : "value + \(x)" }
+        let chance = "random(-\(size), \(size))"
         var out: [Menus.Item] = [.title("Moving by Itself")]
         out.append(use("Wiggle", "wiggle(2, \(size))"))
-        out.append(use("Swing", "add(value, Math.sin(time * 4) * \(size))"))
-        out.append(use("Steady Motion", "add(value, time * \(size))"))
-        out.append(use("Another Value Every Half Second", "seedRandom(Math.floor(time * 2)); add(value, random(-\(size), \(size)))"))
+        out.append(use("Swing", across("Math.sin(time * 4) * \(size)")))
+        out.append(use("Steady Motion", across("time * \(size)")))
+        out.append(use("Another Value Every Half Second", "seedRandom(Math.floor(time * 2), true);\nvalue + \(place ? "[\(chance), \(chance)]" : chance)"))
         out.append(.title("After the Last Keyframe"))
         out.append(use("Loop", "loopOut(\"cycle\")", enabled: more))
         out.append(use("Loop Back and Forth", "loopOut(\"pingpong\")", enabled: more))
         out.append(use("Loop and Keep Adding", "loopOut(\"offset\")", enabled: more))
         out.append(use("Carry On at the Same Speed", "loopOut(\"continue\")", enabled: more))
         // The speed it arrives with becomes a wobble that dies away.
-        out.append(use("Bounce", "var t = time - \(last);\nt > 0 ? add(value, mul(velocityAtTime(\(last) - 0.01), Math.sin(t * 18) * Math.exp(-t * 5) / 18)) : value", enabled: more))
+        out.append(use("Bounce", "var t = time - \(last);\nt > 0 ? value + velocityAtTime(\(last) - 0.01) * Math.sin(t * 18) * Math.exp(-t * 5) / 18 : value", enabled: more))
         out.append(.title("With the Sound"))
-        out.append(use("Follow the Loudness", "add(value, audio() * \(size * 2))"))
-        out.append(use("Jump on Every Beat Marker", "add(value, beat() * \(size))"))
+        out.append(use("Follow the Loudness", up("audio() * \(size * 2)")))
+        out.append(use("Jump on Every Beat Marker", up("beat() * \(size)")))
         guard r.owner == .clip else { return out }
         // Clips are called by their names where that is clear, else by their ids.
         let all = model.comp.clips, names = Dictionary(grouping: all, by: \.name)
@@ -114,7 +132,7 @@ extension Desk {
 }
 
 extension Desk.Trouble {
-    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
+    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
                                 "degreesToRadians", "radiansToDegrees", "mix", "Math"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
@@ -147,10 +165,12 @@ extension Desk.Trouble {
             let w = m.replacingOccurrences(of: "TypeError: ", with: "").split(separator: " ").first.map(String.init) ?? "That"
             return "“\(w)” can’t be used with brackets like a function"
         }
+        if let code = quoted(after: "is not an object (evaluating") { return "In “\(code.trimmingCharacters(in: CharacterSet(charactersIn: "')")))”, what stands before the last dot doesn’t exist" }
         if m.contains("gave no value") { return "It gives no value. The last line has to be the result" }
         if m.contains("isn't a number") { return "The result isn’t a number (a division by zero, perhaps)" }
         if m.contains("empty list") { return "It gives an empty list" }
-        return m.replacingOccurrences(of: "TypeError: ", with: "").replacingOccurrences(of: "RangeError: ", with: "")
+        let rest = m.replacingOccurrences(of: "TypeError: ", with: "").replacingOccurrences(of: "RangeError: ", with: "")
+        return rest.prefix(1).uppercased() + rest.dropFirst()
     }
 }
 

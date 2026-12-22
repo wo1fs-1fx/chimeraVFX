@@ -7,10 +7,10 @@ extension PrintEffects {
         tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention"],
         params: [
             .percent("lines", "Lines", 60, 0...100, "How many outlines are drawn"),
-            .px("width", "Line width", 3, 0.8...20, "", slider: 1...8),
+            .px("width", "Line width", 3, 0.8...20, "How thick the pen is", slider: 1...8).when("lines", over: 0),
             .percent("shade", "Hatching", 45, 0...100, "Slanted lines that give shapes some body: in the bright parts, or in the shadows if the ink is darker than the paper"),
-            .px("grid", "Grid size", 48, 10...400, "", slider: 20...160),
-            .percent("gridShow", "Grid", 35, 0...100),
+            .percent("gridShow", "Grid", 35, 0...100, "How clearly the measuring grid shows"),
+            .px("grid", "Grid size", 48, 10...400, "From one line to the next; every fifth is stronger", slider: 20...160).when("gridShow", over: 0),
             .percent("worn", "Worn paper", 45, 0...100, "Folds, faded patches and chalky lines"),
             .toggle("frame", "Frame", false, "A border as on a drawing sheet"),
             .color("paper", "Paper", "#1D4E9E"),
@@ -51,8 +51,8 @@ extension PrintEffects {
 
         // An outline runs where that passes 0 while the picture itself rises by more than `need`. Dividing by the slope gives a line of even width.
         static float outline(float v, float2 rise, float width, float need) {
-          float2 slope = float2(dfdx(v), dfdy(v)); float off = abs(v) / max(length(slope), 1e-6);
-          return smoothstep(0.5 * width + 0.7, 0.5 * width - 0.5, off) * smoothstep(need, need * 1.7, length(rise)) * step(0.0, dot(slope, rise));
+          float2 slope = float2(dfdx(v), dfdy(v)); float off = abs(v) / max(length(slope), 1e-6), thin = min(width, 1.0); width = max(width, 1.0);
+          return thin * smoothstep(0.5 * width + 0.7, 0.5 * width - 0.5, off) * smoothstep(need, need * 1.7, length(rise)) * step(0.0, dot(slope, rise));
         }
 
         float4 draw(FX fx, P p) {
@@ -78,15 +78,16 @@ extension PrintEffects {
           for (int i = 0; i < 2; i++) {
             float y = dot(q, i == 0 ? float2(0.7071, 0.7071) : float2(0.7071, -0.7071)) / 9.0 + 0.15 * vnoise(q * 0.02),
                 d = abs(fract(y) - 0.5) * 9.0;
-            hatch = max(hatch, smoothstep(1.15, 0.35, d) * smoothstep(i == 0 ? 0.46 : 0.72, i == 0 ? 0.62 : 0.84, v) * (0.45 + 0.35 * v));
+            // Too fine to be seen: the tint it would give.
+            hatch = max(hatch, mix(0.17, smoothstep(1.15, 0.35, d), smoothstep(0.22, 0.45, fx.px)) * smoothstep(i == 0 ? 0.46 : 0.72, i == 0 ? 0.62 : 0.84, v) * (0.45 + 0.35 * v));
           }
-          hatch *= p.shade * smoothstep(0.3, 0.6, fx.px * 1.4);
+          hatch *= p.shade;
           // The grid starts in the middle; every fifth line is stronger.
           float cell = p.grid / fx.px;
           float2 g = (q - 0.5 * fx.size / fx.px) / cell, near = abs(g - round(g)) * cell,
               strong = step(abs(round(g) - 5.0 * round(g / 5.0)), float2(0.5));
           float half_ = max(0.5, 0.55 / fx.px);
-          float2 w = smoothstep(half_ * (1.0 + 0.7 * strong) + 0.35, half_ * (1.0 + 0.7 * strong) - 0.35, near) * (0.42 + 0.58 * strong);
+          float2 w = smoothstep(half_ * (1.0 + 0.7 * strong) + 0.35, half_ * (1.0 + 0.7 * strong) - 0.35, near) * (0.42 + 0.58 * strong) * (0.55 / half_);
           float grid = max(w.x, w.y) * p.gridShow * 0.75;
           if (p.frame) {
             float2 r = min(q, fx.size / fx.px - q); float d = min(r.x, r.y); grid *= step(46.0, d); hatch *= step(46.0, d); line *= step(46.0, d);
@@ -123,10 +124,10 @@ extension PrintEffects {
         tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog"],
         params: [
             .percent("depth", "Exposure", 60, 0...100, "Longer in the sun: deeper blue"),
-            .percent("contrast", "Contrast", 45, 0...100),
+            .percent("contrast", "Contrast", 45, 0...100, "Harder or softer steps from white to blue"),
             .percent("edge", "Brushed edges", 45, 0...100, "How far the bare paper with its brush marks reaches in from the sides"),
             .percent("coat", "Uneven coat", 45, 0...100, "Strokes and clouds in the blue, where the coating was thicker or thinner"),
-            .percent("tooth", "Paper texture", 50, 0...100),
+            .percent("tooth", "Paper texture", 50, 0...100, "The bumps of heavy watercolor paper"),
             .toggle("negative", "Negative", false, "Swaps light and dark, like plants laid on the paper"),
             .color("blue", "Blue", "#12406F"),
             .color("paper", "Paper", "#F4EFE3"),
@@ -189,7 +190,7 @@ extension PrintEffects {
             .color("dark", "Dark", "#17181C"),
             .color("middle", "Middle", "#D8322F"),
             .color("light", "Light", "#EFE6D2"),
-            .choice("wall", "Wall", "concrete", [("concrete", "Concrete"), ("brick", "Brick"), ("boards", "Wooden boards"), ("plaster", "Plaster"), ("clear", "Nothing")]),
+            .choice("wall", "Wall", "concrete", [("concrete", "Concrete"), ("brick", "Brick"), ("boards", "Wooden boards"), ("plaster", "Plaster"), ("clear", "Nothing")], "What it is sprayed on; “Nothing” leaves only the paint"),
             .seed(),
         ],
         presets: [

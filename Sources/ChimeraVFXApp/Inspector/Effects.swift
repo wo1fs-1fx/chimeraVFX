@@ -132,7 +132,7 @@ struct EffectHead: View {
                 IconButton("circle.dashed.inset.filled", k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone", size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
             }
             if d != nil {
-                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to see the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
+                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to \(d?.kind == .audio ? "hear" : "see") the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
                 // Looks are chosen in the card itself.
                 if e.type != ChimeraFX.effect { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(e, k) } }
             }
@@ -194,7 +194,8 @@ struct EffectNote: View {
             let d = EffectRegistry.shared[e.type]
             VStack(alignment: .leading, spacing: 0) {
                 if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this effect. It is skipped, and stays in the project.", tint: Theme.warn, action: "Remove") { desk.model.removeEffects(id) } }
-                if let p = desk.model.problems[id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
+                // (The renderer says the same of an effect it doesn't know.)
+                if d != nil, let p = desk.model.problems[id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
                 if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about, action: "OK") { desk.explained.remove(id) } }
                 if e.type == ChimeraFX.effect { LookCard(desk: desk, columns: columns, clip: k, effect: e) }
             }

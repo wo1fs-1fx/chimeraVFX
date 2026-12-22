@@ -9,7 +9,7 @@ struct OwnShot: Sendable {
     let comp: ID
     let time: Double
     let width: Int
-    /// Text and shapes stand on nothing, so effects can work around their edges.
+    /// What is clear in the clip stays clear, so effects can work around its edges.
     let clear: Bool
 
     /// The clip as it looks at a time of its composition, straight and full size, however it is placed in the picture. nil for sound and helpers.
@@ -33,9 +33,9 @@ struct OwnShot: Sendable {
             size = Vec2(w, w * 9 / 16)
         default: break
         }
-        clear = k.kind == .text || k.kind == .shape
+        clear = true
         // The short side stays as it was, so effects keep their size.
-        let grow = clear ? 1 : Double(min(c.width, c.height)) / max(1, min(size.x, size.y))
+        let grow = k.kind == .text || k.kind == .shape ? 1 : Double(min(c.width, c.height)) / max(1, min(size.x, size.y))
         frame.width = Int((size.x * grow).rounded().clamped(16, 8192))
         frame.height = Int((size.y * grow).rounded().clamped(16, 8192))
         width = frame.width

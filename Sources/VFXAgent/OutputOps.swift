@@ -26,7 +26,10 @@ extension Op {
             Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
             Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
-        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], run: Output.export),
+        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], reading: { given, _ in
+            // "quality": "1080p" is a size.
+            if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
+        }, run: Output.export),
         Op("export_status", .output, .none, "How far exports are", [Arg("export", .text, "Its id; the latest ones without it", aliases: ["id", "job"]), Arg("wait", .number, "Waits up to this many seconds for it to be done")],
            aliases: ["get_export", "exports", "list_exports"], order: ["export"], example: ["export": "k7pm", "wait": 20], run: Output.status),
         Op("cancel_export", .output, .none, "Stops an export", [Arg("export", .text, "Its id; the one that runs without it", aliases: ["id", "job"])],
@@ -88,6 +91,7 @@ enum Output {
         let long = c.width >= c.height ? side : min(1400, side * c.height / c.width)
         let r = try tools.frame(p, c.id, at: t, side: long, transparent: clear)
         problems(r.problems, c, call)
+        tools.deserted(c.clips, p, c, at: t).forEach(call.warn)
         var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t))"
         var data: [String: JSON] = ["time": .number(t.tidy)]
         if let path = try call.text("file") {
@@ -194,10 +198,10 @@ enum Output {
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
             let id = Exports.newID()
-            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, id: id) }
+            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id) }
             return CommandResult("Export \(id) starts when the batch is saved. It will be \(url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(url.path)])
         }
-        let job = x.start(p, comp: c.id, to: url, s), now = x.wait(job.id, wait, news: call.progress) ?? job
+        let job = x.start(p, comp: c.id, to: url, s, who: call.who), now = x.wait(job.id, wait, news: call.progress) ?? job
         return report(now, call, p.id)
     }
 

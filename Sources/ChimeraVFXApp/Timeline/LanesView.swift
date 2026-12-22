@@ -44,7 +44,7 @@ final class LanesView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     var scene: LaneScene { pane.scene }
-    private var state: TimelineState { model.timeline }
+    private var state: Sight { pane.sight }
 
     func keysChanged() { picked = PickedKeys(model.keys); needsDisplay = true }
 
@@ -148,7 +148,7 @@ final class LanesView: NSView {
         let k = b.clip, lane = scene.comp.lane(k.lane)
         var l: ClipPainter.Look = []
         if incoming?.clips.contains(where: { $0.id == k.id }) ?? false { l.insert(.selected) }
-        if model.selection.contains(k.id) { l.insert(.selected); if model.lead == k.id, model.selection.count > 1 { l.insert(.lead) } }
+        if state.selection.contains(k.id) { l.insert(.selected); if state.lead == k.id, state.selection.count > 1 { l.insert(.lead) } }
         if !k.enabled || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
         if hover.clip == k.id { l.insert(.hovered) }
         if state.opened.contains(k.id) { l.insert(.open) }
@@ -156,7 +156,7 @@ final class LanesView: NSView {
     }
     private func look(_ w: TransitionWindow) -> ClipPainter.Look {
         let r = TransitionRef(w.owner, atStart: w.atStart)
-        var l: ClipPainter.Look = model.transition == r ? .selected : []
+        var l: ClipPainter.Look = state.transition == r ? .selected : []
         if hover.transition == r { l.insert(.hovered) }
         return l
     }

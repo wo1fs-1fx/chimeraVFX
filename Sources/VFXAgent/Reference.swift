@@ -21,14 +21,14 @@ public enum Reference {
     public static func commands(_ d: Data) throws -> JSON {
         do { return try JSON.parse(d) } catch {
             let lines = String(decoding: d, as: UTF8.self).components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("//") && !$0.hasPrefix("#") }
-            guard lines.count > 1 else { throw error }
+            guard lines.count > 1 else { throw CommandError("That isn't JSON: \(Show.error(error))") }
             return .array(try lines.map { l in try l.hasPrefix("{") ? JSON.parse(l) : .object(Line.command(Line.split(l), isProject: { _ in false })) })
         }
     }
 
     /// Makes paths whole, as seen from a folder: the app that gets the command stands somewhere else.
     public static func absolute(_ c: [String: JSON], from folder: String) -> [String: JSON] {
-        guard let name = c.first(where: { ["op", "command", "tool"].contains($0.key) })?.value.text, let op = Op.find(name) else { return c }
+        guard let name = c.first(where: { ["op", "command", "tool"].contains($0.key) })?.value.text, let op = Op.find(name) ?? Habits.op(name) else { return c }
         var out = c
         func whole(_ s: String, always: Bool) -> String {
             if s.hasPrefix("/") || s.isEmpty || s.contains("\n") || s.count > 1000 { return s }
@@ -44,7 +44,7 @@ public enum Reference {
             }
         }
         for (k, v) in c {
-            guard let a = op.arg(k) else { continue }
+            guard let a = op.arg(k) ?? op.meant(k, given: [:]) else { continue }
             switch a.kind {
             case .file: out[k] = each(v) { whole($0, always: true) }
             case .files, .media: out[k] = each(v) { whole($0, always: false) }
