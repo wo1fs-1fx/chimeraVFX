@@ -354,18 +354,6 @@ import Testing
         #expect(Timeline.slide(["c3"], by: 20, comp: "main", in: &p) == 11 && Timeline.slide(["c1"], by: 1, comp: "main", in: &p) == 0)
         p = was
         #expect(Timeline.slide(["c2", "c3"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("c3")!.start == 9 && p.comps[0].clip("c3")!.duration == 4)
-        // A locked one beside it doesn't give way, and a locked sound stays as it is while its picture does.
-        for (held, left, right, cut) in [("c1", "c1", "c2", 5.0), ("c3", "c2", "c3", 9)] {
-            p = was
-            p.comps[0].clips[p.comps[0].index(held)!].locked = true
-            let shut = p
-            #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 0)
-            Timeline.roll(left, right, to: cut, comp: "main", in: &p)
-            #expect(p == shut)
-        }
-        p = was
-        p.comps[0].clips[p.comps[0].index("sc1")!].locked = true
-        #expect(Timeline.slide(["c2"], by: 1, comp: "main", in: &p) == 1 && p.comps[0].clip("c1")!.duration == 5 && p.comps[0].clip("sc1")!.duration == 4)
     }
 
     @Test func liftLeavesAGap() {

@@ -434,16 +434,13 @@ extension AppModel {
             if !main.isEmpty { Timeline.slide(main, by: d, comp: id, in: &p) }
             if main.isEmpty { Timeline.move(rest, by: d, lanes: 0, comp: id, in: &p) }
         }
-        guard comp == before else { return }
-        let beside = main.compactMap { comp.clip($0) }.flatMap { k in [false, true].compactMap { Timeline.neighbor(k, after: $0, in: comp) } }.filter { !main.contains($0.id) && isLocked($0) }
-        if beside.isEmpty { say("The clip beside it has no spare frames to give way.") } else { _ = unlocked(beside) }
+        if comp == before { say("The clip beside it has no spare frames to give way.") }
     }
 
     private func nudge(_ e: ClipEdge, by d: Double) {
         guard let k = comp.clip(e.clip), !unlocked([k]).isEmpty else { return }
         let id = compID, before = comp, at = (e.atStart ? k.start : k.end) + d
         if e.rolls, let n = Timeline.neighbor(k, after: !e.atStart, in: comp) {
-            guard !unlocked([n]).isEmpty else { return }
             edit("Roll Edit") { p in Timeline.roll(e.atStart ? n.id : k.id, e.atStart ? k.id : n.id, to: at, comp: id, in: &p) }
         } else {
             let ids = Set([k.id] + partners(k, atStart: e.atStart).map(\.id))
