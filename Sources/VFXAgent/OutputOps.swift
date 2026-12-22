@@ -39,7 +39,7 @@ extension Op {
                 for (k, v) in o { if let a = op.arg(k) { given[a.name] = given[a.name] ?? v } else { rest[k] = rest[k] ?? v } }
             }
             if given["size"] == nil, let w = rest.keys.first(where: { Easing.key($0) == "width" }), let h = rest.keys.first(where: { Easing.key($0) == "height" }), let x = rest[w]?.text, let y = rest[h]?.text { (given["size"], rest[w], rest[h]) = (.string("\(x)x\(y)"), nil, nil) }
-            else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(Int(x.value)) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
+            else if given["size"] == nil, let one = rest.keys.first(where: { ["width", "height"].contains(Easing.key($0)) }), let x = rest[one].flatMap(Read.number) { (given["size"], rest[one]) = (.string("\(x.value.whole) \(Easing.key(one) == "width" ? "wide" : "high")"), nil) }
             // "quality": "1080p" is a size.
             if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
         }, run: Output.export),
@@ -244,7 +244,7 @@ enum Output {
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
             let id = Exports.newID()
-            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id) }
+            d.afterwards { [url, s] in _ = x.start((try? call.engine.host.load(p.id)) ?? p, comp: c.id, to: url, s, who: call.who, id: id); return nil }
             return CommandResult("Export \(id) starts when the batch is saved. It will be \(url.path); export_status tells how far it is.", project: p.id, data: ["export": .string(id), "file": .string(url.path)])
         }
         let job = x.start(p, comp: c.id, to: url, s, who: call.who), now = x.wait(job.id, wait, news: call.progress) ?? job
@@ -279,7 +279,7 @@ enum Output {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Captions(cues).write(to: url)
         }
-        if let d = call.draft { d.afterwards { try? write() } } else { try write() }
+        if let d = call.draft { d.afterwards("“\(url.lastPathComponent)” was not written", write) } else { try write() }
         return CommandResult("Wrote \(Read.count(cues.count, "caption")) to \(url.path).", project: p.id, data: ["file": .string(url.path), "captions": .num(cues.count)])
     }
 
@@ -291,7 +291,7 @@ enum Output {
     /// "4k", "1080p", "50%", "1280x720"
     static func size(_ s: String, _ c: Comp) throws -> (w: Int, h: Int) {
         let k = Easing.key(s), short = Double(min(c.width, c.height)), long = Double(max(c.width, c.height))
-        func by(_ f: Double) -> (Int, Int) { (max(2, Int((Double(c.width) * f / 2).rounded()) * 2), max(2, Int((Double(c.height) * f / 2).rounded()) * 2)) }
+        func by(_ f: Double) -> (Int, Int) { (max(2, (Double(c.width) * f / 2).whole * 2), max(2, (Double(c.height) * f / 2).whole * 2)) }
         if ["original", "full", "same", "project"].contains(k) { return by(1) }
         if ["4k", "uhd", "2160p"].contains(k) { return by(3840 / long) }
         if ["8k"].contains(k) { return by(7680 / long) }
