@@ -308,6 +308,8 @@ struct SlideBar: View {
     let change: (Double, Bool) -> Void
     @State private var over = false
     @State private var dragging = false
+    /// The second click of a double-click brought the default back: the rest of it changes nothing.
+    @State private var done = false
     @Environment(\.isEnabled) private var enabled
 
     init(_ value: Double, in range: ClosedRange<Double>, origin: Double? = nil, integer: Bool = false, lit: Bool = true, change: @escaping (Double, Bool) -> Void) {
@@ -336,11 +338,15 @@ struct SlideBar: View {
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                if !dragging, let o = origin, let e = NSApp.currentEvent, e.type == .leftMouseDown, e.clickCount == 2 { done = true; change(o, true) }
                 dragging = true
+                guard !done else { return }
                 let v = spot(d.location.x)
                 if v != value { change(v, false) }
-            }.onEnded { d in dragging = false; change(spot(d.location.x), true) })
-            .simultaneousGesture(TapGesture(count: 2).onEnded { if let o = origin { change(o, true) } })
+            }.onEnded { d in
+                dragging = false
+                if done { done = false } else { change(spot(d.location.x), true) }
+            })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)
         .accessibilityElement().accessibilityValue(Calc.text(value))
