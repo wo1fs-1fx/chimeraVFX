@@ -322,9 +322,9 @@ final class CurveGraph: NSView {
         guard asked != key, !working, let p = model.project else { return }
         asked = key
         working = true
-        let c = model.comp, refs = Array(Set(list.map(\.ref))), sound = model.mixer, id = c.id, n = max(2, Int(bounds.width / 3))
+        let c = model.comp, refs = Array(Set(list.map(\.ref))), sound = model.mixer, n = max(2, Int(bounds.width / 3))
         CurveGraph.queue.async {
-            let e = Evaluator(project: p, comp: c, loudness: { sound.loudness(p, comp: id, at: $0) })
+            let e = Evaluator(project: p, comp: c, sound: { sound.loudness(p, comp: $0, at: $1) })
             var out: [PropRef: [(t: Double, v: [Double])]] = [:]
             for r in refs {
                 guard let k = c.clip(r.clip), let s = k.spec(r) else { continue }

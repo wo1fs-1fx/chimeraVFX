@@ -169,7 +169,7 @@ public enum Lab {
     /// Mistakes that are easy to make when writing an effect.
     public static func problems(_ d: EffectDef) -> [String] {
         var out: [String] = []
-        if !d.custom, d.kind != .audio, let e = GPU.shared.check(d) { out.append(e) }
+        if !d.custom, d.kind != .audio, !d.onlyHolds, let e = GPU.shared.check(d) { out.append(e) }
         if d.name.isEmpty || d.about.count < 20 || !d.about.hasSuffix(".") { out.append("“about” should be a full sentence that says what it does") }
         if d.id.contains(where: { !$0.isLetter && !$0.isNumber }) || d.id.first?.isLowercase != true { out.append("the id should be camelCase letters and digits") }
         if Set(d.params.map(\.id)).count != d.params.count { out.append("two settings share an id") }
@@ -185,7 +185,7 @@ public enum Lab {
             if s.coerce(v) != v { out.append("preset \(p.name): \(k) can't be \(v.text)") }
         } }
         if Set(d.presets.map(\.id)).count != d.presets.count { out.append("two presets share a name") }
-        guard !d.custom, d.kind != .audio else { return out }
+        guard !d.custom, d.kind != .audio, !d.onlyHolds else { return out }
         // Settings nothing reads.
         let read = d.shader
         for p in d.params where ![.text, .font, .lut, .media, .look, .outline].contains(p.kind) {

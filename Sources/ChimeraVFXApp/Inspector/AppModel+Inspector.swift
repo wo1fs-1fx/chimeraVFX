@@ -94,7 +94,7 @@ extension AppModel {
     /// Keyframes in place of an expression, which do the same and can be changed by hand.
     func bake(_ r: PropRef) {
         guard let k = comp.clip(r.clip), let s = k.spec(r), let p = project else { return }
-        let sound = mixer, id = compID, e = Evaluator(project: p, comp: comp, loudness: { sound.loudness(p, comp: id, at: $0) })
+        let sound = mixer, e = Evaluator(project: p, comp: comp, sound: { sound.loudness(p, comp: $0, at: $1) })
         guard let new = e.baked(k.prop(r), s, clip: k, key: k.key(r)) else { say("This expression has a mistake in it.", bad: true); return }
         change(r, "Turn into Keyframes") { $0 = new }
         if new.keys.isEmpty { say("Nothing moved, so there is just the value now.") } else { timeline.opened.insert(k.id) }

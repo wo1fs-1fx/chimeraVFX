@@ -1,0 +1,214 @@
+import Foundation
+import Testing
+@testable import VFXCore
+
+private func near(_ a: Double, _ b: Double, _ e: Double = 1e-6) -> Bool { abs(a - b) <= e }
+
+/// The words that reach further than a clip's own settings: effects, parents, neighbors, other compositions, markers, places in the frame.
+@Suite struct ExpressionWordTests {
+    init() {
+        EffectRegistry.shared.register([
+            EffectDef("wordHolder", "Word Holder", .frame, about: "Holds values for a test.", tags: ["Knob Control"], params: [.number("knob", "Knob", 5, 0...1000), .toggle("on", "Switched On", true), .color("tint", "Tint", "#FF8000"),
+                      ParamSpec(id: "spot", name: "Spot", kind: .point, def: .point(Vec2(30, 40)), unit: .px)], passes: []),
+            EffectDef("wordOther", "Word Other", .frame, about: "Holds another value.", params: [.number("amount", "Amount", 7, 0...100)], passes: []),
+        ])
+    }
+
+    private func clip(_ id: ID, _ name: String, _ props: [String: Prop] = [:], start: Double = 0, duration: Double = 4, parent: ID? = nil, effects: [Effect] = []) -> Clip {
+        var c = Clip(id: id, kind: .solid, name: name, start: start, duration: duration)
+        c.props = props; c.parent = parent; c.effects = effects
+        return c
+    }
+    private func effect(_ id: ID, _ type: String, _ params: [String: Prop] = [:]) -> Effect { var e = Effect(id: id, type: type); e.params = params; return e }
+
+    /// What the rotation (or another setting) of the first clip becomes by an expression, among other clips.
+    private func ask(_ code: String, _ id: String = "rotation", at t: Double = 0, own: Clip? = nil, among others: [Clip] = [], markers: [Marker] = [], comps: [Comp] = [], keys: [Keyframe] = [], from: Value? = nil) -> (value: Value, error: String?) {
+        var c = own ?? clip("c1", "Own"), p = Project(id: "p", name: "P")
+        var q = c.prop(id)
+        if let from { q.value = from }
+        if !keys.isEmpty { q.keys = keys }
+        q.expression = code
+        c.props[id] = q
+        p.comps[0].clips = [c] + others
+        p.comps[0].markers = markers
+        p.comps += comps
+        let e = Evaluator(project: p, comp: p.mainComp), v = e.value(c, id, at: t)
+        return (v, e.errors["\(c.id).\(id)"])
+    }
+
+    // MARK: Effects
+
+    @Test func settingsOfEffects() throws {
+        let card = clip("c2", "Card", start: 1, effects: [effect("e1", "wordOther"), effect("e2", "wordHolder", ["knob": Prop(12, keys: [Keyframe(0, 0), Keyframe(2, 100)]), "spot": Prop(.point(Vec2(-5, 9)))]), effect("e3", "wordHolder", ["knob": 33])])
+        // By name, by a word that leads to it, by id and by number; the second of a name; its time is that of its own clip.
+        for (code, want) in [("effect('Word Holder')('Knob')", 50), ("effect('Knob Control')('Knob')", 50), ("effect('word holder').param('knob')", 50), ("effect('e3')('Knob')", 33), ("effect('Word Holder 2')('Knob')", 33), ("effect(1)(1)", 7), ("effect(2)(1)", 50),
+                             ("effect('Word Holder')('Knob').value", 50), ("effect('Word Holder')('Knob').valueAtTime(1.5)", 25), ("effect('Word Holder')('Knob').numKeys", 2), ("effect('Word Holder')('Knob').key(2).time", 3), ("effect('Word Holder')('Knob').key(2).value", 100),
+                             ("effect('Word Holder')('Knob').velocity", 50), ("effect('Word Holder')('Switched On') * 8", 8), ("effect('Word Holder')('Switched On') == 1 ? 3 : 4", 3), ("effect('Word Holder')('Spot')[1]", 9), ("effect('Word Holder')('mix')", 100)] as [(String, Double)] {
+            let r = ask("thisComp.layer('Card').\(code)", at: 2, among: [card])
+            #expect(r.error == nil && near(r.value.number, want, 1e-3), "\(code) gave \(r.value.number) \(r.error ?? "")")
+        }
+        // Its own effects without naming the clip, and lists in signs.
+        let own = clip("c1", "Own", effects: [effect("e5", "wordHolder", ["knob": 20])])
+        #expect(ask("effect('Word Holder')('Knob') * time", at: 2, own: own).value.number == 40)
+        #expect(ask("value + effect('Word Holder')('Spot') * 2", "position", own: own, from: .point(Vec2(1, 1))).value.point == Vec2(61, 81))
+        #expect(ask("effect('Word Holder')('Tint')", "color", own: own).value.color == RGBA("#FF8000"))
+        // What isn't there says what is.
+        for (code, part) in [("effect('Glow')('Knob')", "“Own” has no effect “Glow”, only Word Holder"), ("effect(3)('Knob')", "“Own” has no effect 3, only 1 to 1"), ("effect('Word Holder')('Size')", "“Word Holder” has no setting “Size”, only Knob, Switched On, Tint, Spot and Mix")] {
+            #expect(ask(code, own: own).error == part, "\(ask(code, own: own).error ?? "no error")")
+        }
+        #expect(ask("effect('Glow')('Knob')").error?.contains("add Controls") == true)
+    }
+
+    /// An effect's setting can have an expression too, which reads the clip that reads it.
+    @Test func circlesThroughEffects() {
+        let own = clip("c1", "Own", effects: [effect("e1", "wordHolder", ["knob": Prop(0, expression: "thisLayer.rotation + 1")])])
+        #expect(ask("effect('Word Holder')('Knob')", own: own).error?.contains("circle") == true)
+        let other = clip("c2", "Card", ["opacity": Prop(10)], effects: [effect("e1", "wordHolder", ["knob": Prop(1, expression: "value + thisLayer.opacity + effect('Word Other')('Amount')")]), effect("e2", "wordOther", ["amount": Prop(0, expression: "time * 10")])])
+        let r = ask("thisComp.layer('Card').effect('Word Holder')('Knob')", at: 2, among: [other])
+        #expect(r.error == nil && r.value.number == 31, "\(r)")
+    }
+
+    // MARK: Other clips
+
+    @Test func parentsAndNeighbors() {
+        let others = [clip("c2", "Card", ["rotation": 40], parent: "c3"), clip("c3", "Base", ["rotation": 5])], own = clip("c1", "Own", parent: "c2")
+        for (code, want) in [("parent.rotation", 40), ("thisLayer.parent.parent.rotation", 5), ("hasParent ? 1 : 0", 1), ("thisComp.layer('Base').hasParent ? 1 : 0", 0), ("parent.index", 2), ("thisComp.layer(thisLayer, 1).rotation", 40), ("thisComp.layer(thisLayer, 2).rotation", 5),
+                             ("thisComp.layer(thisComp.layer('Base'), -1).rotation", 40), ("thisComp.layer(index + 1).rotation", 40), ("thisComp.layer('Base', -1).index", 2), ("thisComp.layer(thisLayer).index", 1)] as [(String, Double)] {
+            let r = ask(code, own: own, among: others)
+            #expect(r.error == nil && r.value.number == want, "\(code) gave \(r.value.number) \(r.error ?? "")")
+        }
+        #expect(ask("parent.rotation", among: others).error == "“Own” follows no other clip: choose one at Follows, or ask hasParent first")
+        #expect(ask("thisComp.layer(thisLayer, -1).position[0]", among: others).error == "“Own” is clip 1 of 3, so there is none before it")
+        #expect(ask("thisComp.layer('Base', 1).position[0]", among: others).error == "“Base” is clip 3 of 3, so there is none after it")
+        #expect(ask("thisComp.layer('Crad').rotation", among: others).error == "there is no clip called “Crad”. Did you mean “Card”?")
+        #expect(ask("thisComp.layer('Audio Amplitude').effect('Both Channels')('Slider')", among: others).error?.contains("audio()") == true)
+        // Names of one's own are still one's own, and only for as long as the expression runs.
+        #expect(ask("var parent = 3, comp = 4; marker = 5; smooth = 6; effect = 7; dot = 8; __more", among: others).error?.contains("__") == true)
+        #expect(ask("var parent = 3, comp = 4; marker = 5; smooth = 6; effect = 7; dot = 8; parent + comp + marker + smooth + effect + dot", among: others).value.number == 33)
+        #expect(ask("smooth() + dot([1, 2], [3, 4]) + marker.numKeys", from: 5).value.number == 16)
+    }
+
+    @Test func otherCompositions() throws {
+        var other = Comp(id: "x", name: "Second Scene", width: 640, height: 360, fps: 25)
+        other.clips = [clip("c8", "Card", ["rotation": Prop(0, keys: [Keyframe(0, 0), Keyframe(2, 100)])], start: 1), clip("c9", "Asks Back", ["rotation": Prop(0, expression: "comp('Main').layer('Own').opacity + 2"), "scale": Prop(.point(Vec2(1, 1)), expression: "comp('Main').layer('Own').rotation")])]
+        other.markers = [Marker(id: "m1", t: 2, name: "drop")]
+        for (code, want) in [("comp('Second Scene').layer('Card').rotation", 50), ("comp('second scene').layer(1).rotation.valueAtTime(1.5)", 25), ("comp('Second Scene').width", 640), ("comp('Second Scene').frameDuration", 0.04), ("comp('Second Scene').numLayers", 2), ("comp('Second Scene').layer('Asks Back').rotation", 102),
+                             ("comp('Second Scene').layer('Card').key ? 1 : 0", 0), ("comp('Main').layer('Own').index", 1), ("comp('Second Scene').layer(comp('Second Scene').layer('Card'), 1).index", 2), ("comp('Second Scene').marker.key('drop').time", 2), ("thisComp.name.length", 4)] as [(String, Double)] {
+            let r = ask(code, at: 2, comps: [other])
+            if code.contains(".key ?") { #expect(r.error != nil); continue }
+            #expect(r.error == nil && near(r.value.number, want, 1e-3), "\(code) gave \(r.value.number) \(r.error ?? "")")
+        }
+        #expect(ask("comp('Second Scene').layer('Asks Back').scale[0]", comps: [other]).error?.contains("circle") == true)
+        #expect(ask("comp('Secnd Scene').layer('Card').rotation", comps: [other]).error == "there is no composition called “Secnd Scene”. Did you mean “Second Scene”?")
+    }
+
+    /// What is heard in the other composition is asked for there.
+    @Test func soundOfOtherCompositions() {
+        var other = Comp(id: "x", name: "Second", width: 640, height: 360, fps: 25), p = Project(id: "p", name: "P")
+        other.clips = [clip("c8", "Card", ["rotation": Prop(0, expression: "audio() * 100")])]
+        let own = clip("c1", "Own", ["rotation": Prop(0, expression: "comp('Second').layer('Card').rotation + audioLevel")])
+        p.comps[0].clips = [own]
+        p.comps.append(other)
+        let e = Evaluator(project: p, comp: p.mainComp, sound: { id, _ in id == "x" ? 0.5 : 0.25 })
+        #expect(near(e.value(own, "rotation", at: 1).number, 50.25) && e.errors.isEmpty)
+    }
+
+    // MARK: Markers
+
+    @Test func markers() throws {
+        let list = [Marker(id: "m3", t: 6, name: "Out"), Marker(id: "m1", t: 2, name: "drop"), Marker(id: "m2", t: 4), Marker(id: "b1", t: 2.5, kind: .beat)], own = clip("c1", "Own", start: 3, duration: 5)
+        for (code, want) in [("thisComp.marker.numKeys", 3), ("thisComp.marker.key(1).time", -1), ("thisComp.marker.key('Out').time", 3), ("thisComp.marker.key('out').index", 3), ("thisComp.marker.nearestKey(time).index", 2), ("marker.numKeys", 2), ("marker.key(1).time", 1), ("marker.key('Out').time", 3),
+                             ("thisLayer.marker.nearestKey(2.5).time", 3), ("marker.key(2).comment.length", 3), ("marker.key(1).duration", 0)] as [(String, Double)] {
+            let r = ask(code, at: 0.5, own: own, markers: list)
+            #expect(r.error == nil && r.value.number == want, "\(code) gave \(r.value.number) \(r.error ?? "")")
+        }
+        #expect(ask("marker.key(4).time", own: own, markers: list).error == "there is no marker 4, only 1 to 2")
+        #expect(ask("marker.key('owt').time", own: own, markers: list).error == "there is no marker called “owt”. Did you mean “Out”?")
+        #expect(ask("marker.key(1).time", own: own, markers: [list[3]]).error?.contains("sinceBeat()") == true)
+        #expect(ask("marker.key(1).time", own: own).error == "there are no markers: M sets one" && ask("marker.numKeys", own: own).value.number == 0)
+        // A cut changes neither the numbers nor the times.
+        var c = own
+        c.props["rotation"] = Prop(0, expression: "marker.key(2).time * 10 + marker.nearestKey(time).index")
+        let (a, b) = try #require(Timeline.split(c, at: 5, id: "c2"))
+        var p = Project(id: "p", name: "P")
+        p.comps[0].clips = [a, b]; p.comps[0].markers = list
+        let e = Evaluator(project: p, comp: p.mainComp)
+        #expect(e.value(a, "rotation", at: 1).number == 31 && e.value(b, "rotation", at: 1).number == 32 && e.errors.isEmpty)
+    }
+
+    // MARK: Time
+
+    /// Loops that are told in seconds.
+    @Test func loopsBySeconds() {
+        let keys = [Keyframe(1, 0), Keyframe(2, 100), Keyframe(2.5, 0)]
+        func at(_ code: String, _ t: Double) -> Double { let r = ask(code, at: t, keys: keys); #expect(r.error == nil); return r.value.number }
+        // The last half second again and again, and there and back.
+        #expect(near(at("loopOutDuration('cycle', 0.5)", 2.6), 80, 1e-3) && near(at("loopOutDuration('cycle', 0.5)", 3.35), 30, 1e-3) && near(at("loopOutDuration('pingpong', 0.5)", 2.6), 20, 1e-3) && near(at("loopOutDuration('cycle', 0.5)", 2.25), 50, 1e-3))
+        // 0 is all of it from where the clip begins.
+        #expect(near(at("loopOutDuration('cycle')", 4), 50, 1e-3) && near(at("loopOutDuration()", 3), 0, 1e-3) && near(at("loopOutDuration('offset', 1)", 3.25), at("value", 2.25) + (0 - 50), 1e-3))
+        #expect(near(at("loopInDuration('cycle', 0.5)", 0.75), 25, 1e-3) && near(at("loopInDuration('pingpong', 0.5)", 0.75), 25, 1e-3) && near(at("loopInDuration('cycle', 0.5)", 0.9), 40, 1e-3) && near(at("loopInDuration('cycle', 0.5)", 1.5), 50, 1e-3))
+    }
+
+    @Test func smoothing() {
+        let step = [Keyframe(0, 0, out: .hold), Keyframe(1, 100)]
+        // Five looks around a jump: at 0.96 the ones at 1.01 and 1.06 are past it.
+        #expect(near(ask("smooth(0.2, 5)", at: 0.96, keys: step).value.number, 40) && near(ask("smooth()", at: 1.2, keys: step).value.number, 100) && near(ask("smooth(0.4, 3, 1.01)", at: 0, keys: step).value.number, 200.0 / 3))
+        let r = ask("smooth(0.2, 5)", "position", at: 0.5, keys: [Keyframe(0, .point(.zero)), Keyframe(1, .point(Vec2(100, 50)))])
+        #expect(r.error == nil && (r.value.point - Vec2(50, 25)).length < 1e-6, "\(r)")
+        // A wiggled time stays among the values there are, and near its own moment.
+        let ramp = [Keyframe(0, 0), Keyframe(4, 400)]
+        var most = 0.0
+        for i in 0..<60 { let t = 1 + Double(i) / 30, v = ask("temporalWiggle(3, 0.2)", at: t, keys: ramp).value.number; #expect(abs(v - t * 100) <= 20.001); most = max(most, abs(v - t * 100)) }
+        #expect(most > 5)
+        #expect(ask("timeToFrames(2, 25)").value.number == 50 && near(ask("framesToTime(12, 24)").value.number, 0.5) && ask("timeToFrames()", at: 1).value.number == 30)
+        var text = clip("c1", "Own"); text.kind = .text
+        #expect(ask("timeToCurrentFormat(3725.5)", "text", own: text).value.text == "1:02:05:15" && ask("timeToTimecode(time + 1, 25)", "text", at: 0.52, own: text).value.text == "00:00:01:13")
+    }
+
+    /// Nine of ten are inside, the rest is not far away.
+    @Test func gauss() {
+        let list = (0..<1500).map { ask("gaussRandom(10, 20)", at: Double($0) / 30).value.number }, inside = list.filter { $0 >= 10 && $0 <= 20 }.count, mean = list.reduce(0, +) / Double(list.count)
+        #expect((0.87...0.93).contains(Double(inside) / 1500) && abs(mean - 15) < 0.4 && list.allSatisfy { $0 > -5 && $0 < 35 })
+        #expect(ask("gaussRandom([0, 0], [10, 10])", "position").error == nil)
+    }
+
+    // MARK: Places and lists
+
+    @Test func vectors() {
+        for (code, want) in [("dot([1, 2, 3], [4, 5, 6])", 32), ("cross([1, 0, 0], [0, 1, 0])[2]", 1), ("normalize([3, 4])[1]", 0.8), ("length(normalize([0, 0]))", 0), ("linear(0.5, 0, 1, [0, 10], [10, 20])[1]", 15), ("ease(0.5, [0, 10], [10, 20])[0]", 5), ("hexToRgb('#FF8000')[1]", 128.0 / 255),
+                             ("rgbToHsl([1, 0.5, 0])[0] * 360", 30), ("hslToRgb([1 / 3, 1, 0.5])[1]", 1), ("hslToRgb(rgbToHsl([0.2, 0.7, 0.4]))[2]", 0.4), ("degreesToRadians(180)", Double.pi), ("radiansToDegrees(Math.PI)", 180)] as [(String, Double)] {
+            let r = ask(code)
+            #expect(r.error == nil && near(r.value.number, want), "\(code) gave \(r.value.number) \(r.error ?? "")")
+        }
+    }
+
+    /// (Against the renderer's own geometry in EngineTests.)
+    @Test func placesInTheFrame() {
+        let base = clip("c3", "Base", ["position": Prop(.point(Vec2(100, 50))), "rotation": 90, "scale": Prop(.point(Vec2(200, 200)))])
+        let card = clip("c2", "Card", ["position": Prop(.point(Vec2(10, 0))), "anchor": Prop(.point(Vec2(5, 5)))], parent: "c3")
+        func place(_ code: String, _ own: Clip? = nil) -> Vec2 { let r = ask(code, "position", own: own, among: [card, base]); #expect(r.error == nil, "\(code): \(r.error ?? "")"); return r.value.point }
+        #expect((place("thisComp.layer('Base').toComp([10, 0])") - Vec2(100, 70)).length < 1e-9 && (place("thisComp.layer('Card').toComp(thisComp.layer('Card').anchorPoint)") - Vec2(100, 70)).length < 1e-9)
+        #expect((place("thisComp.layer('Card').fromComp([100, 70])") - Vec2(5, 5)).length < 1e-9 && (place("thisComp.layer('Base').toWorldVec([1, 0]).map(function (x) { return x * 10; })") - Vec2(0, 20)).length < 1e-9)
+        // Its own position is the one before the expression, not a circle.
+        #expect((place("toComp([1, 2])", clip("c1", "Own", ["position": Prop(.point(Vec2(7, 7)))])) - Vec2(8, 9)).length < 1e-9)
+        #expect(ask("thisComp.layer('Base').toComp([10, 0, 7])[2]", among: [card, base]).value.number == 7)
+        var tilted = base
+        tilted.props["rotationY"] = 20
+        #expect(ask("thisComp.layer('Card').toComp([0, 0])", "position", among: [card, tilted]).error?.contains("lie flat") == true)
+        #expect(ask("toComp(5)", "position").error?.contains("toComp([0, 0])") == true && ask("lookAt(position, [1, 2])[0]").error?.contains("Math.atan2") == true)
+        #expect(ask("thisLayer.sourceRectAtTime().width").error?.contains("Box Color") == true && ask("textIndex").error?.contains("Reveal") == true && ask("time - startTime").error?.contains("begins at 0") == true)
+    }
+
+    /// Hundreds of clips that all read one slider stay quick.
+    @Test func oneSliderForMany() {
+        var clips = [clip("c0", "Rig", effects: [effect("e1", "wordHolder", ["knob": Prop(5, expression: "value + Math.sin(time) * 3")])])]
+        for i in 1...400 { clips.append(clip("c\(i)", "Clip \(i)", ["rotation": Prop(0, expression: "thisComp.layer('Rig').effect('Word Holder')('Knob') * index + thisComp.layer(thisLayer, -1).opacity")])) }
+        var p = Project(id: "p", name: "P")
+        p.comps[0].clips = clips
+        let e = Evaluator(project: p, comp: p.mainComp), start = Date()
+        for c in clips { _ = e.value(c, "rotation", at: 1) }
+        let took = Date().timeIntervalSince(start)
+        #expect(e.errors.isEmpty && near(e.value(clips[3], "rotation", at: 1).number, (5 + sin(1) * 3) * 4 + 100, 1e-6))
+        #expect(took < 1, "400 clips took \(took) s")
+    }
+}

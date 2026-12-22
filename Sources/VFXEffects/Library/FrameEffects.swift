@@ -2,7 +2,7 @@ import VFXCore
 
 enum FrameEffects {
     static let all: [EffectDef] = [vignette, cinemaBars, fillBars, dropShadow, outline, roundCorners, border, PaperEffects.instantPhoto, filmStrip, neonFrame, splitMirror,
-                                    PaperEffects.tapedPhoto, PaperEffects.tornPaper, gridRepeat, viewfinder, PaperEffects.page] + FrameObjects.all + [floorReflection, longShadow]
+                                    PaperEffects.tapedPhoto, PaperEffects.tornPaper, gridRepeat, viewfinder, PaperEffects.page] + FrameObjects.all + [floorReflection, longShadow, ExpressionControls.controls]
 
     /// Metal that the frames share: distances to cards and what they cover. Everything is in render pixels.
     static let frames = """

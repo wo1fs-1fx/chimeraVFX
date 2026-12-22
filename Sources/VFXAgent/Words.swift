@@ -588,25 +588,7 @@ enum Words {
 
     /// " Did you mean “Glow”?", or nothing when no name comes close.
     static func meant(_ s: String, _ names: [String]) -> String { near(s, names).map { " Did you mean “\($0)”?" } ?? "" }
-
-    /// The name that was probably meant: one with a slip or two in it, or a part of one. Short words have to be nearly right, and
-    /// another number is not a slip: who asks for c9 doesn't mean c2.
-    static func near(_ s: String, _ names: [String]) -> String? {
-        let k = Easing.key(s), numbers = k.filter(\.isNumber)
-        // (Nobody misspells a name that is as long as a page.)
-        guard k.count > 1, k.count < 200 else { return nil }
-        let allowed = k.count < 4 ? k.count - 2 : max(2, k.count / 3)
-        var best: (name: String, off: Int)?
-        for n in names {
-            let x = Easing.key(n)
-            if !numbers.isEmpty, x.filter(\.isNumber) != numbers, x.contains(where: \.isNumber) { continue }
-            let off = Slug.distance(x, k)
-            if off <= allowed, off < best?.off ?? .max { best = (n, off) }
-        }
-        if let best { return best.name }
-        guard k.count > 2 else { return nil }
-        return names.filter { Easing.key($0).contains(k) }.min { $0.count < $1.count } ?? names.filter { $0.count > 2 && k.contains(Easing.key($0)) }.max { $0.count < $1.count }
-    }
+    static func near(_ s: String, _ names: [String]) -> String? { Slug.near(s, names) }
 
     /// Every entry these words lead to, for a test that they all exist.
     static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, String($0.value.prefix { $0 != "." && $0 != " " }), t.key) } } }
