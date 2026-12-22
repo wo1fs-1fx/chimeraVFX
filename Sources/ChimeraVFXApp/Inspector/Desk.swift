@@ -170,9 +170,10 @@ final class Desk {
     /// Everything as it was before typing or a drag began.
     func giveUp() { model.cancelGesture(); running = nil }
 
-    func set(_ r: PropRef, _ v: Value, _ done: Bool = true) {
+    /// `part`: only the first or the second number of a point is meant.
+    func set(_ r: PropRef, _ v: Value, part: Int? = nil, _ done: Bool = true) {
         if case .effect(let e) = r.owner { pick(effect: e) }
-        move("\(r)", done) { model.set(r, v, gesture: $0) }
+        move("\(r)", done) { model.set(r, v, part: part, gesture: $0) }
     }
 }
 
