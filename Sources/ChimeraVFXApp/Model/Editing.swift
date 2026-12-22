@@ -286,9 +286,20 @@ extension AppModel {
     /// It has something to hear, also when it is muted. (Not every video has.)
     func hasSound(_ k: Clip) -> Bool { k.kind == .audio || k.kind == .comp || (k.kind == .video && project?.item(k.media)?.hasAudio ?? false) }
 
-    /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first.
+    /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first. Also from where that one has hardly
+    /// begun to arrive, or is almost gone: with a fade the viewer would be black, as if the clip had been lost.
     func visit(_ list: [Clip]) {
-        if let k = list.first, !player.playing, !list.contains(where: { $0.contains(player.time) }) { player.seek(k.showing) }
+        let list = list.map { comp.clip($0.id) ?? $0 }, now = player.time
+        guard let k = list.first, !player.playing else { return }
+        if list.contains(where: { let s = stands($0); return $0.contains(now) && now >= ($0.start + s.lowerBound) / 2 && now <= ($0.end + s.upperBound) / 2 }) { return }
+        let s = stands(k)
+        player.seek((k.contains(now) ? now : k.showing).clamped(s.lowerBound, s.upperBound))
+    }
+    /// From when all of a clip is there until it begins to go, on the timeline.
+    private func stands(_ k: Clip) -> ClosedRange<Double> {
+        let s = k.settled(frame: comp.frame), list = Timeline.transitions(comp, near: k.start) + Timeline.transitions(comp, near: k.end)
+        let from = max(k.start + s.lowerBound, list.first { $0.to == k.id }?.end ?? 0), to = min(k.start + s.upperBound, list.first { $0.from == k.id }?.start ?? .infinity)
+        return min(from, to)...max(from, to)
     }
 
     /// Locked by itself or by its lane: it can be selected and looked at, not moved, cut or deleted.
@@ -588,9 +599,9 @@ extension AppModel {
             }
         }
         if places.count == 1 { select(transition: places[0]) }
-        // It should be seen: the playhead goes to the middle of the nearest one.
+        // It should be seen: the playhead goes to the middle of the nearest one. (Nothing of it shows at its very ends.)
         let now = player.time, made = Timeline.transitions(comp).filter { w in places.contains { $0.clip == w.owner && $0.atStart == w.atStart } }.map { ($0, ($0.start + $0.end) / 2) }
-        if !player.playing, !made.contains(where: { $0.0.contains(now) }), let near = made.map(\.1).min(by: { abs($0 - now) < abs($1 - now) }) { player.seek(near) }
+        if !player.playing, !made.contains(where: { w, _ in now > w.start + (w.end - w.start) * 0.15 && now < w.end - (w.end - w.start) * 0.15 }), let near = made.map(\.1).min(by: { abs($0 - now) < abs($1 - now) }) { player.seek(near) }
     }
 
     /// Where a transition goes when no place was given: the selected one, the edge clicked last, the cuts between the selected clips and their

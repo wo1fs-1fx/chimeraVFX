@@ -39,7 +39,7 @@ struct Echo {
             guard still else { return r }
             if times == 2 { out.warnings.insert("Nothing was changed since you asked this last, so the answer is the same.", at: 0); return out }
             let next = op.group == .output ? nil : (r.project ?? project).flatMap { read($0).data["next"]?.text }
-            out.message = "You have asked this \(times) times, and nothing was changed in between: the answer stays the same. \(next ?? Echo.next(op))"
+            out.message = (reads ? "You have asked this \(times) times, and nothing was changed in between: the answer stays the same." : "This is done, and \(op.name) again changes nothing (\(times) times now). Send another command.") + " \(next ?? Echo.next(op))"
             out.picture = nil
             out.warnings = []
         } else if still, Echo.adding.contains(op.name), old.answer.ok {
@@ -50,6 +50,7 @@ struct Echo {
 
     private static func next(_ op: Op) -> String {
         switch op.group {
+        case .output where op.name == "render_frame": return "Another moment is another picture: “at”, like 2 or \"end-1\". If the video is right, go on: export_video writes the file. If not, change something first (set, trim, delete_clips, undo)."
         case .output: return "If it looks right, go on: export_video writes the file. If not, change something first (set, trim, delete_clips, undo)."
         case .effects, .transitions, .motion: return "Take one of them and use it: add_effect, add_transition or apply_motion with its id."
         default: return "Go on with a change (add_clip, set, add_text…), or write the file with export_video when the video is as it should be."

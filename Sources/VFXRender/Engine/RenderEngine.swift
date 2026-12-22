@@ -90,6 +90,17 @@ public final class RenderEngine: @unchecked Sendable {
     ///   - wait: returns once the picture is finished. Without it, wait for `commands` before reading the texture on the CPU.
     @discardableResult
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, hurry: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
+        func once() throws -> Output { try draw(project, comp, t, scale, draft, hurry, target, transparent, wait) }
+        // Another program can stop the graphics processor for a moment, and with it whatever is being drawn.
+        do { return try once() } catch is GaveUp { return try once() }
+    }
+
+    private struct GaveUp: LocalizedError {
+        let why: Error
+        var errorDescription: String? { "The graphics processor gave up on this frame: \(why.localizedDescription)" }
+    }
+
+    private func draw(_ project: Project, _ comp: ID?, _ t: Double, _ scale: Double, _ draft: Bool, _ hurry: Bool, _ target: MTLTexture?, _ transparent: Bool, _ wait: Bool) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
         return try frame(project, scale, draft, hurry) { ctx in
             // It plays or is played with: other clips come up soon.
@@ -101,7 +112,7 @@ public final class RenderEngine: @unchecked Sendable {
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
-            if wait, let e = ctx.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
+            if wait, let e = ctx.error { throw GaveUp(why: e) }
             return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
         }
     }

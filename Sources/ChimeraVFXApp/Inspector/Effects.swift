@@ -222,6 +222,7 @@ struct EffectNote: View {
                 if let n = desk.model.notes[id] { Note(symbol: "person.fill.questionmark", text: n) }
                 let lacks = desk.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
                 if !lacks.isEmpty { Note(symbol: lacks.contains(.beats) ? "metronome" : "waveform", text: EffectNeed.tell(lacks), action: song == nil ? "" : listens ? "Listening…" : "Find Beats") { desk.model.findBeats(selected: false) } }
+                if e.type == "reverb", let s = Timeline.slowedSpeed(k) { Note(symbol: "tortoise.fill", text: "It is deeper, but as fast as before.", action: "Slow to \(Int((s * 100).rounded())) %") { desk.model.setSpeed(s) } }
                 if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about, action: "OK") { desk.explained.remove(id) } }
                 if e.type == ChimeraFX.effect { LookCard(desk: desk, columns: columns, clip: k, effect: e) }
             }

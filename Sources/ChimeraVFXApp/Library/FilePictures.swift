@@ -198,12 +198,13 @@ final class FilePictures {
             show = (id, f, now, clock.invalidate)
             return RunLoop.main.add(clock, forMode: .common)
         }
-        let player = AVPlayer(playerItem: film)
-        // Test runs stay silent.
-        player.volume = Saved.testing ? 0 : Float(state.model.player.volume)
+        let player = AVPlayer(playerItem: film), main = state.model.player
+        // As loud as the slider says, also when it is moved now. Test runs stay silent.
+        let loud = { [weak player] in player?.volume = Saved.testing ? 0 : Float(main.volume) }
+        loud()
         if from > 0 { player.seek(to: CMTime(seconds: from, preferredTimescale: 6000), toleranceBefore: .zero, toleranceAfter: .zero) }
         if m.kind == .video { f?.move(nil); state.model.viewer.film = player }
-        let watch = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { t in MainActor.assumeIsolated { passed(t.seconds) } }
+        let watch = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { t in MainActor.assumeIsolated { loud(); passed(t.seconds) } }
         show = (id, f, { player.currentTime().seconds }, { player.pause(); player.removeTimeObserver(watch) })
         player.play()
     }
