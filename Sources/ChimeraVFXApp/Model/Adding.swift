@@ -287,12 +287,6 @@ extension AppModel {
         if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
     }
 
-    func removeMedia(_ ids: Set<ID>) {
-        let used = Set(project?.comps.flatMap { $0.clips.compactMap(\.media) } ?? []).intersection(ids)
-        if !used.isEmpty { say(used.count == 1 ? "That file is used on the timeline. Delete its clips first." : "\(used.count) of these files are used on the timeline."); if used == ids { return } }
-        edit("Remove Media") { p in p.media.removeAll { ids.contains($0.id) && !used.contains($0.id) } }
-    }
-
     // MARK: Copy and paste
 
     struct Clippings: Codable { var clips: [Clip]; var media: [MediaItem]; var comps: [Comp] }
@@ -300,7 +294,7 @@ extension AppModel {
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
-    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard")) : NSPasteboard.general
+    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard.\(getpid())")) : NSPasteboard.general
 
     func copy() {
         let b = AppModel.clipboard
