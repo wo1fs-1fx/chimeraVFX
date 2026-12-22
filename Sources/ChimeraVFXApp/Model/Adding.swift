@@ -312,7 +312,7 @@ extension AppModel {
     /// What `also` does with them belongs to the same undo step, which can have a name of its own.
     func importFiles(_ all: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
         // Subtitles know their own times.
-        if let c = all.first(where: Intake.isCaptions) { writeCaptions(from: c) }
+        if let c = Intake.captions(in: all) { writeCaptions(from: c) }
         let urls = all.filter { !Intake.isCaptions($0) }
         guard let home = project, !urls.isEmpty else { return }
         importing += urls.count
