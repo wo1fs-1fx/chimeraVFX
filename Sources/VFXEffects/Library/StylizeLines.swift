@@ -58,7 +58,7 @@ extension StylizeEffects {
         tags: ["outline", "contour", "lines", "neon", "sketch", "trace", "blueprint", "wire", "coloring", "book", "line art"],
         params: [
             .px("thickness", "Thickness", 3, 0.5...30, "How thick the lines are", slider: 1...14),
-            .percent("detail", "Detail", 55, 0...100, "How faint an edge still gets a line"),
+            .percent("detail", "Detail", 62, 0...100, "How faint an edge still gets a line"),
             .px("smooth_", "Simplify", 3, 1...30, "Leaves out texture and small things", slider: 1...16),
             .choice("ground", "Background", "black", [("black", "Black"), ("white", "White"), ("picture", "The Picture"), ("clear", "Clear")],
                     "What the lines are drawn on; Clear leaves only the lines, to lay over something else"),
@@ -69,7 +69,7 @@ extension StylizeEffects {
         presets: [
             EffectPreset("Pencil Thin", ["thickness": 1.4, "detail": 75, "ground": "white", "colors": "own", "ink": "#22242C", "glow": 0]),
             EffectPreset("Coloring Book", ["thickness": 5, "detail": 48, "smooth_": 8, "ground": "white", "colors": "own", "ink": "#101014", "glow": 0]),
-            EffectPreset("Neon Sign", ["thickness": 5, "glow": 85, "smooth_": 4, "detail": 45]),
+            EffectPreset("Neon Sign", ["thickness": 5, "glow": 85, "smooth_": 4, "detail": 52]),
             EffectPreset("Rainbow", ["colors": "rainbow", "glow": 45, "thickness": 3.5]),
             EffectPreset("Highlighted", ["ground": "picture", "colors": "own", "ink": "#FFF36B", "thickness": 4, "glow": 50, "detail": 40]),
             EffectPreset("Cold Light", ["colors": "own", "ink": "#BFE0FF", "thickness": 2, "glow": 40, "detail": 65]),
@@ -83,7 +83,8 @@ extension StylizeEffects {
         // How strongly the picture changes here, and which way (as a tensor).
         float4 change(FX fx, P p) {
           float2 e = max(0.7 * fx.unit(), fx.texel()); float4 a = fx.prev(fx.uv + float2(e.x, 0)) - fx.prev(fx.uv - float2(e.x, 0)), b = fx.prev(fx.uv + float2(0, e.y)) - fx.prev(fx.uv - float2(0, e.y));
-          float3 t = float3(dot(a, a), dot(b, b), dot(a, b)); return float4(t / sqrt(t.x + t.y + 1e-5), sqrt(t.x + t.y));
+          // A small picture looks further, where there is more change: its edges would all count for more.
+          float2 g = pow(fx.unit() / e, 1.25); float3 t = float3(dot(a, a), dot(b, b), dot(a, b)) * g.x; return float4(t / sqrt(t.x + t.y + 1e-5), sqrt(t.x + t.y));
         }
         static float2 along(FX fx, float2 pos) { float3 t = fx.pass(2, pos / fx.size).xyz; return halfAngle(float2(t.y - t.x + 1e-6, -2.0 * t.z)); }
         // The same, averaged along the edges, so that broken ones join. Where everything around is busy, it counts for less: that is texture, not an outline.

@@ -360,7 +360,8 @@ extension StylizeEffects {
           // The brightness of the corners makes them stand up, and the light falls on the folds.
           float2 u = f.b - f.a, v = f.c - f.a; float ha = luma(a.rgb), hb = luma(b.rgb) - ha, hc = luma(c.rgb) - ha, area = cross_(u, v);
           float2 slope = float2(hb * v.y - hc * u.y, hc * u.x - hb * v.x) / max(abs(area), 0.05);
-          float rnd = hash12(floor(m * 37.0) + 5.0) - 0.5, lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
+          // Chance changes slowly with the place, so that a fold keeps its light when its corners move a hair.
+          float rnd = clamp((vnoise(m * 2.6 + 5.0) - 0.5) * 1.3, -0.5, 0.5), lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
           if (p.blend > 0.0) {
             float3 w = float3(cross_(f.b - q, f.c - q), cross_(f.c - q, f.a - q), cross_(f.a - q, f.b - q)) / area;
             all = mix(all, max(o + (a * w.x + b * w.y + c * w.z - o) * 1.4, 0.0), p.blend);
