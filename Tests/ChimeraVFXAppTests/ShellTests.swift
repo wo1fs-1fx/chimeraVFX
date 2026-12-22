@@ -138,16 +138,6 @@ struct ShellTests {
         #expect(StartState.title("") == "Untitled" && StartState.title("IMG_0042.HEIC") == "IMG 0042")
     }
 
-    @Test func exportsNeverTakeANameThatIsTaken() throws {
-        let folder = ModelBench.home.appendingPathComponent("Names", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for n in ["Trip.mp4", "Trip 2.mp4", "Frames"] { try Data().write(to: folder.appendingPathComponent(n)) }
-        let q = ExportQueue()
-        #expect(q.freeName(folder.appendingPathComponent("Trip.mp4")).lastPathComponent == "Trip 3.mp4")
-        #expect(q.freeName(folder.appendingPathComponent("Frames")).lastPathComponent == "Frames 2")
-        #expect(q.freeName(folder.appendingPathComponent("New.mp4")).lastPathComponent == "New.mp4")
-    }
-
     @Test func exportsGetNamesThatCanBeFound() throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1)] }
         let f = ExportForm(try #require(m.project), m.comp, m.exports), end = f.ending

@@ -176,6 +176,8 @@ struct Question {
     var title: String
     var text: String
     var button: String
+    /// What the button says that changes nothing.
+    var cancel = "Cancel"
     var danger = false
     /// A third way out besides Cancel, on the left.
     struct Other { let button: String; let action: @MainActor () -> Void }

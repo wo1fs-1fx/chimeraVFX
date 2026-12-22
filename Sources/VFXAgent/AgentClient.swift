@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXRender
 
 /// Talks to the running app over its local web API.
 public final class AgentClient: @unchecked Sendable {
@@ -164,5 +165,6 @@ public final class Router: @unchecked Sendable {
     public func cancel() {
         lock.lock(); let e = engine; lock.unlock()
         for j in e?.exports.all ?? [] where !j.isOver { e?.exports.cancel(j.id) }
+        Exporter.clearAway()
     }
 }
