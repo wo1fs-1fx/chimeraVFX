@@ -246,13 +246,13 @@ enum Motion {
         if group == .camera {
             for l in Layer.find(.camera, in: clip, ctx) {
                 // A picture that was only made larger for the move goes back to its size.
-                let k = growth(l.move, normal(clip, l.move, ctx), ctx), s = clip.prop("scale")
+                let k = growth(l.move, normal(clip, l.move, ctx), ctx)
                 take(l, from: &clip, ctx)
-                if k > 1 { restore(&clip, k, s) }
+                restore(&clip, k)
             }
         }
         for m in moves where m.group == group && m.code != nil && drop(m.name, &clip) { grown = m }
-        if let m = grown, m.cover != .no { restore(&clip, growth(m, normal(clip, m, ctx), ctx), clip.prop("scale")) }
+        if let m = grown, m.cover != .no { restore(&clip, growth(m, normal(clip, m, ctx), ctx)) }
     }
 
     /// The clip as it would be if it had been at 100 % before the camera move.
@@ -267,7 +267,7 @@ enum Motion {
         return c
     }
 
-    private static func restore(_ clip: inout Clip, _ k: Double, _ before: Prop) {
+    private static func restore(_ clip: inout Clip, _ k: Double) {
         var s = clip.prop("scale")
         guard k > 1, s.keys.isEmpty, abs(s.value.point.x - 100 * k) < 0.02, abs(s.value.point.y - 100 * k) < 0.02 else { return }
         s.value = .point(Vec2(100, 100))
