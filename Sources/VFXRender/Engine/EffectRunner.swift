@@ -11,6 +11,8 @@ struct EffectMoment {
     let t: Double
     /// 0…1 through the clip or transition.
     let progress: Double
+    /// Transitions: how much of that passes while the shutter is open.
+    var shutter = 0.0
     let duration: Double
     /// Where `t` counts from, in the composition: the clip's start, or the transition's.
     let zero: Double
@@ -185,7 +187,7 @@ extension FrameContext {
         let curves = try curveTexture(values, def)
         let lut = def.params.first { $0.kind == .lut }.flatMap { engine.luts.texture(values.text($0.id), problems: &problems, id: effect.id) }
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
-        u.beat = SIMD4(Float(beat), Float(pic.slack), 0, Float(beats))
+        u.beat = SIMD4(Float(beat), Float(pic.slack), Float(moment.shutter), Float(beats))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
         let assets = try def.assets.map { try asset($0, values, pic, moment, at: on, source, px: px) }
         let aux = zip(assets, def.assets).map { t, a -> MTLTexture in

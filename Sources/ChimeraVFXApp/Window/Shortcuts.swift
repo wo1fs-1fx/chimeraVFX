@@ -60,7 +60,7 @@ enum Shortcuts {
     }
 
     /// Shows a property's row under the selected clips; with Shift next to the ones that are there.
-    private static func show(_ id: String, _ m: AppModel, adding: Bool) {
+    static func show(_ id: String, _ m: AppModel, adding: Bool = false) {
         let ids = Set(m.clips.filter { $0.spec(id) != nil }.map(\.id))
         guard !ids.isEmpty else { m.say("Select a clip first."); return }
         if adding, var s = m.timeline.shown { if s.contains(id) { s.remove(id) } else { s.insert(id) }; m.timeline.shown = s } else if m.timeline.shown == [id], ids.isSubset(of: m.timeline.opened) {

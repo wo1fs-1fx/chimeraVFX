@@ -38,7 +38,7 @@ struct ShortcutSheet: View {
         return groups.compactMap { g in
             // A group whose name fits shows all it has. What two groups have is found once.
             let all = Matcher.score(words, Matcher.Text(g.name, "")) ?? 0 > 80
-            let l = g.lines.filter { (all || Matcher.score(words, Matcher.Text($0.words, $0.keys.joined(separator: " "))) ?? 0 > 20) && seen.insert($0.ways).inserted }
+            let l = g.lines.filter { (all || Matcher.score(words, Matcher.Text($0.words, $0.keys.joined(separator: " "), names: CommandWords.of([$0.words, $0.words + " Tool"]))) ?? 0 > 20) && seen.insert($0.ways).inserted }
             return l.isEmpty ? nil : ShortcutGroup(name: g.name, lines: l)
         }
     }

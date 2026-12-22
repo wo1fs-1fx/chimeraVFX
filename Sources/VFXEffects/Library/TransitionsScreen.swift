@@ -62,7 +62,7 @@ enum TransitionsScreen {
             TransitionKit.motionBlur(50),
         ],
         presets: [EffectPreset("Drop", ["angle": 90, "spread": 70]), EffectPreset("Color Curtains", ["style": "wipe", "spread": 60, "angle": 20]), EffectPreset("Tight", ["spread": 15, "snap": 2.6]), EffectPreset("Far Apart", ["spread": 160, "first": "blue"])],
-        shader: kit + """
+        length: 0.6, shader: kit + """
         // The picture as one color sees it, at its own moment.
         static float4 seen(FX fx, P p, float2 way, float v, float2 full) {
           if (p.style == 1) { float x = dot((fx.uv - 0.5) * fx.size, way) / dot(way, way) + 0.5; return x < v ? fx.to(fx.uv) : fx.from(fx.uv); }
@@ -97,7 +97,7 @@ enum TransitionsScreen {
         ],
         presets: [EffectPreset("One Slip", ["rolls": 1, "noise": 35, "tear": 40]), EffectPreset("Worn Out", ["rolls": 5, "tear": 140, "bleed": 150, "noise": 100]), EffectPreset("Clean Roll", ["noise": 0, "tear": 0, "bleed": 0, "bar": 4])],
         passes: [.run("roll"), .run("effect")],
-        shader: kit + """
+        length: 0.7, shader: kit + """
         // Both ends are calm, all the rest is not.
         static float trouble(FX fx) { float t = within(fx); return smoothstep(0.0, 0.14, t) * smoothstep(1.0, 0.86, t); }
         // Where on the tape a height of the screen is: x how many pictures in, y the place in it (above 1: in the bar).
@@ -144,7 +144,7 @@ enum TransitionsScreen {
             TransitionKit.backdrop("#000000"),
         ],
         presets: [EffectPreset("Switch Off", ["order": "off"]), EffectPreset("Switch On", ["order": "on"]), EffectPreset("Green Screen", ["color": "#7CFFB0", "glow": 150]), EffectPreset("Long Pause", ["dark": 45])],
-        poster: 0.3, shader: kit + """
+        poster: 0.3, length: 0.8, shader: kit + """
         // The picture on its way to nothing: x its width, y its height, z how much of its light is left.
         static float3 squeezed(P p, float u) {
           float y = mix(1.0, 0.004, easeInOut(u / 0.55)), x = mix(1.0, p.width, easeInOut(u / 0.55)) * mix(1.0, 0.004, easeInOut((u - 0.5) / 0.38));
@@ -211,7 +211,7 @@ enum TransitionsScreen {
             TransitionKit.motionBlur(120),
         ],
         presets: [EffectPreset("One Frame", ["frames": 1, "back": 10]), EffectPreset("Slide Strip", ["way": "left", "frames": 3, "back": 40, "line": 14]), EffectPreset("Racing", ["frames": 14, "back": 30]), EffectPreset("Negative", ["film": "#7A3410", "light": "#FFFFFF", "back": 35])],
-        shader: kit + """
+        length: 0.9, curve: "smooth", shader: kit + """
         float4 effect(FX fx, P p) {
           float2 full = filled(fx); float solid = min(full.x, full.y), t = within(fx), e = easeInOut(min(min(t, 1.0 - t) * 5.0, 1.0)), open = shutter(fx, p.blur), n = float(p.frames); bool up = p.way < 2; float dir = p.way % 2 == 0 ? 1.0 : -1.0;
           // Along the strip a frame is 1 long; across it is `wide`. The strip has edges with holes on both sides.
