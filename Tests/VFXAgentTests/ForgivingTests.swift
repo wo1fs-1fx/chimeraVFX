@@ -62,6 +62,10 @@ import VFXCore
         // Several clips and one moment: only the cut there.
         b.ok(["op": "add_transition", "clip": ["c2", "c3", "c4"], "at": 6])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id) == ["c4"])
+        // Nowhere near a cut: the nearest one is named with the call for it, and never the start of the video.
+        let c = try Bench.trip()
+        for color in ["teal", "navy"] { c.ok(["op": "add_solid", "color": .string(color), "duration": 6]) }
+        c.no(["op": "add_transition", "at": 2.5, "transition": "crossfade", "duration": 0.5], "The nearest one is at 0:06.00, where c2 begins: add_transition {\"project\": \"trip\", \"transition\": \"crossfade\", \"clip\": \"c2\", \"duration\": 0.5}")
     }
 
     /// "side" is no moment, though "start" and "end" can be both.
@@ -357,6 +361,9 @@ import VFXCore
         b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.street.path)]])
         // Seconds of the timeline for those of the file.
         b.no(["op": "trim", "clip": "street", "in": 60, "out": 62], "is a second of its file")
+        // Longer than the file goes: no length is named that it doesn't get.
+        let cut = b.ok(["op": "trim", "clip": "street", "in": 1, "out": 60])
+        #expect(cut.warnings.contains { $0.contains("There is no more of its source, so") } && !cut.all.contains("could only become"), "\(cut.all)")
         let r = b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade", "duration": "300"])
         #expect(r.message.contains("0.3 s") && r.warnings.contains { $0.contains("milliseconds") }, "\(r.all)")
     }
