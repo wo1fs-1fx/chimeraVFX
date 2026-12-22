@@ -115,8 +115,8 @@ enum CommandWords {
         Delete Range: extract ripple cut out remove in out
         Next Marker: jump beat
         Previous Marker: jump beat
-        Next Edit: jump cut
-        Previous Edit: jump cut
+        Next Edit: cut jump
+        Previous Edit: cut jump
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
@@ -128,6 +128,7 @@ enum CommandWords {
         Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
+        Sound While Scrubbing: audio skimming hear
         Magnetic Main Lane: storyline ripple position
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar

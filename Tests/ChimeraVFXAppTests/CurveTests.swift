@@ -118,6 +118,25 @@ import VFXCore
         #expect(d.prop.keys.map(\.t) == [0, 2, 3, 5])
     }
 
+    /// Keyframes stick to what they stick to in the lanes, also to the cuts of other clips. Going down they keep their time, and with Command
+    /// they go where the hand goes.
+    @Test func sticksLikeTheLanes() throws {
+        let d = try Desk(CurveTests.hill)
+        defer { d.close() }
+        d.m.editComp("Add") { $0.clips.append(.plain("o", 4, 6, lane: -1)) }
+        d.graph.refresh()
+        try d.drag(d.spot(1), by: 95, 0)
+        #expect(d.prop.keys.map(\.t) == [0, 3, 5])
+        d.m.undo()
+        d.graph.refresh()
+        try d.drag(d.spot(1), by: 95, 0, .command)
+        #expect(d.prop.keys[1].t != 3 && abs(d.prop.keys[1].t - 2.95) < 0.02)
+        d.m.undo()
+        d.graph.refresh()
+        try d.drag(d.spot(1), by: 6, 60)
+        #expect(d.prop.keys[1].t == 2 && d.prop.keys[1].v.number < 90)
+    }
+
     @Test func handles() throws {
         let d = try Desk(CurveTests.hill, eases: ["easyEase", "easyEase"])
         defer { d.close() }

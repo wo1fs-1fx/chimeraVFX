@@ -60,7 +60,7 @@ enum Guide {
     - Movement speeds up and slows down (an ease). Only slow zooms over a whole clip are linear.
     - One look for all of it, one kind of transition, one or two strong effects where they matter. Most cuts need nothing.
     - No black bars: fit_media. Music under a voice at 25 to 35 percent, or with the effect ducking.
-    - It ends on purpose: with the music, a fade or a last title.
+    - It ends on purpose: with the music, a last title or a fade (add_transition with "at": "end").
     """
 
     // MARK: Style
@@ -105,7 +105,7 @@ enum Guide {
     - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
     ## Is it done?
-    Look at contact_sheet as if you saw it for the first time. Is it clear what it is about? Do two shots beside each other look the same? Then render_frame at every title, in the middle of every transition and effect, and at the last moment. check has to find nothing.
+    Look at contact_sheet as if you saw it for the first time. Is it clear what it is about? Do two shots beside each other look the same? Then render_frame at every title, in the middle of every transition and effect, and at the last moment. check should have no problems left; what it calls worth a look is for you to decide.
     """
 
     // MARK: Recipes
@@ -233,13 +233,14 @@ enum Guide {
     - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
       All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
     - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
-    - Directions: left, right, up, down, "from the top", horizontal… {"op": "add_transition", "project": "trip", "clip": "c2", "transition": "slide", "direction": "left"}, or in the name: "wipe up", "slide in left", "vertical blur", "fade to white". In degrees 0 is mostly to the right and 90 down (describe_effect says so).
+    - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white". In degrees 0 is mostly to the right and 90 down.
     - Length: with "duration" or trim, what moves at the end of a clip still does it at its end, and titles come and go as they are designed.
     - Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
     - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
     - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
+    - Groups: most commands take "comp" as well, the id of a group to work inside of, instead of the main timeline.
     - Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%", "stroke": "gold", "at": 2, "duration": 3}.
     """
 

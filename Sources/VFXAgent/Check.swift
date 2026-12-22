@@ -37,7 +37,14 @@ enum Check {
     /// Everything that can be told without drawing. Quick enough to come with every outline.
     static func structure(_ p: Project) -> [Item] {
         let c = p.mainComp
-        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + Effects.waiting(p).map { $0.item(p, clips: true) }
+        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
+    }
+
+    /// A few files that nobody sees were forgotten; of many somebody chose.
+    static func unused(_ p: Project) -> Item? {
+        let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), idle = p.media.filter { !used.contains($0.id) }
+        guard (1...3).contains(idle.count), used.count >= idle.count else { return nil }
+        return Item(level: .hint, text: "\(Read.list(idle.map(\.label))) \(idle.count == 1 ? "is" : "are") in the project, but not in the video.", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(idle.map(\.id).joined(separator: ", "))])
     }
 
     private static func files(_ p: Project) -> [Item] {

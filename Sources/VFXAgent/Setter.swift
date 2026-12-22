@@ -186,6 +186,7 @@ struct Setter {
             return change("blend", k.blend.rawValue, b.rawValue) { $0.blend = b }
         case "fit", "fitmode", "objectfit":
             guard [.video, .image, .comp].contains(k.kind) else { throw NotFor("\(k.label) is \(k.kind.article) clip: “fit” is for videos and pictures.") }
+            if ["blur", "blurred", "background"].contains(Easing.key(v.text ?? "")) { throw CommandError("“fit” is \(Read.list(FitMode.allCases.map(\.rawValue), "or")). For a blurred copy behind it: \(Show.call("fit_media", ["clip": .string(k.id), "style": "blur"]))") }
             let m = try word(FitMode.self, also: ["cover": .fill, "crop": .fill, "contain": .fit, "original": .none, "actual": .none])
             return change("fit", k.fit.rawValue, m.rawValue) { $0.fit = m }
         case "label", "tag", "clipcolor", "labelcolor",

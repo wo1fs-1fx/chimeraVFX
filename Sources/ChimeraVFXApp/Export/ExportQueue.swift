@@ -159,7 +159,7 @@ final class ExportQueue {
             let u = done.url, trouble = done.problems.count
             let text = (j.who.map { "\($0) exported “\(u.lastPathComponent)”." } ?? "“\(u.lastPathComponent)” is ready.") + (trouble > 0 ? " \(trouble == 1 ? "One thing" : "\(trouble) things") in it couldn’t be drawn as it should." : "")
             var buttons = [AppModel.Toast.Button(title: "Show in Finder") { Finder.show([u]) }]
-            if j.settings.format != .png { buttons.append(.init(title: "Play") { Finder.open(u) }) }
+            if j.settings.format != .png { buttons += [.init(title: "Play") { Finder.open(u) }, .init(title: "Share…") { Finder.share(u) }] }
             model?.say(text, bad: trouble > 0, buttons)
             if let app = NSApp, !app.isActive, !Saved.testing { app.requestUserAttention(.informationalRequest) }
         case .failed:

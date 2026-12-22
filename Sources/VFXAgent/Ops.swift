@@ -146,7 +146,7 @@ public struct Op: @unchecked Sendable {
 
     // MARK: Describing it
 
-    static let projectHelp = "Project id or name"
+    static let projectHelp = "Id or name"
 
     /// The input of the tool with this name.
     public var schema: JSON { schema(args) }
@@ -155,7 +155,7 @@ public struct Op: @unchecked Sendable {
     func schema(_ args: [Arg]) -> JSON {
         var props: [String: JSON] = [:], need: [String] = []
         if use != .none {
-            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); without it the open or newest one")]
+            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); else the open or newest one")]
             if use == .changes { need.append("project") }
         }
         for a in args {
@@ -193,7 +193,7 @@ public struct Op: @unchecked Sendable {
     /// All about it, for `help <command>`. `project` stands in the example then; without it other names are listed, too.
     public func help(line: Bool = false, project: ID? = nil) -> String {
         var out = ["\(name): \(about)"]
-        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; without it the open or newest one"), required: use == .changes)]) + args
+        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; else the open or newest one"), required: use == .changes)]) + args
         let w = all.map(\.name.count).max() ?? 0
         for a in all {
             var h = a.help
@@ -217,7 +217,8 @@ public struct Op: @unchecked Sendable {
         Group.allCases.filter { group == nil || $0 == group }.map { g in
             let list = all.filter { $0.group == g }
             if group == nil { return "\(g.name): \(list.map(\.name).joined(separator: ", "))" }
-            return "\(g.name):\n" + list.map { o in "  \(o.name)(\(o.args.map { $0.required ? $0.name : $0.name + "?" }.joined(separator: ", "))): \(o.about)" }.joined(separator: "\n")
+            // (“comp” is told once, with the values.)
+            return "\(g.name):\n" + list.map { o in "  \(o.name)(\(o.args.filter { $0.name != "comp" }.map { $0.required ? $0.name : $0.name + "?" }.joined(separator: ", "))): \(o.about)" }.joined(separator: "\n")
         }.joined(separator: "\n")
     }
 }
