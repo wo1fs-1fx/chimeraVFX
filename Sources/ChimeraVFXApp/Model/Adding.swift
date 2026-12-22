@@ -189,8 +189,10 @@ extension AppModel {
                 for i in n.effects.indices { n.effects[i].id = p.newID("e") }
                 n.start = t
                 if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
-                if n.lane >= 0 && n.kind == .audio && lane == nil { n.lane = -1 }
-                let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
+                // Sound lies below the main lane, wherever it is dropped.
+                let sound = n.lane >= 0 && n.kind == .audio
+                if sound { n.lane = -1 }
+                let put = p.edit(compID) { Timeline.place(n, sound ? .free : how, in: &$0) } ?? n
                 made.append(put.id)
                 t = put.end
             }
