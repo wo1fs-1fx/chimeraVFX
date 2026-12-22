@@ -234,6 +234,7 @@ public final class Filmstrips: @unchecked Sendable {
     /// Decodes the pictures for some places on the time grid, and hands each over as soon as it is there.
     private static func pictures(_ url: URL, _ w: Wish, _ times: [Int], _ take: (Int, CGImage) -> Void) {
         guard !times.isEmpty else { return }
+        FileMark.wake(url)
         let item = w.item, height = w.spot.height
         if let file = ImageFile(url) {
             let last = file.delays.count - 1, t = file.isAnimated ? file.table : nil
