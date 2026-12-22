@@ -50,14 +50,14 @@ struct StyleTests {
         #expect(try b.clip("c3").effects.isEmpty && b.comp.clips.count == c.clips.count - 1)
         // Without a clip it only says what would fit.
         #expect(b.ok(["op": "style", "style": "oil painting"]).message.contains("Oil Paint"))
+        // How fast a video runs is said like a style as well.
+        let was = try b.clip("c1").duration, slow = b.ok(["op": "style", "clip": "c1", "style": "slow motion"])
+        #expect(try slow.warnings.isEmpty && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05)
         // The lists say which preset is meant, and what one can see through.
         let leaves = b.ok(["op": "list_effects", "kind": "generators", "query": "autumn leaves"])
         #expect(leaves.data["results"]?.strings?.first == "petals" && leaves.data["presets"]?.strings?.first == "Autumn Leaves" && leaves.data["overlays"]?.strings?.contains("petals") == true && leaves.message.contains("“Autumn Leaves” fits"))
         b.ok(["op": "style", "clip": "c3", "style": "falling leaves"])
-        #expect(try b.comp.clips.contains { $0.effects.first?.type == "petals" && $0.effects.first?.params["kind"]?.value.text == "leaf" })
-        // How fast a video runs is said like a style as well.
-        let was = try b.clip("c1").duration, slow = b.ok(["op": "style", "clip": "c1", "style": "slow motion"])
-        #expect(try slow.warnings.isEmpty && slow.message.contains("twice as long") && b.clip("c1").speed == 0.5 && abs(b.clip("c1").duration - was * 2) < 0.05)
+        #expect(try b.comp.clips.contains { $0.effects.first?.type == "petals" && $0.effects.first?.params["kind"]?.value == .text("leaf") })
         b.no(["op": "style", "clip": "c3", "style": "flurb"], "Nothing in the library fits “flurb”")
         // The bars of the cinema would leave a strip of an upright picture.
         let tall = try Bench.trip(width: 360, height: 640)

@@ -106,7 +106,7 @@ struct Snapper {
             for t in near(e, reach) {
                 let d = abs(t.t - e), mine = held.map { $0.edge == n && $0.target == t } ?? false
                 guard d <= (mine ? reach * 1.3 : reach) else { continue }
-                let far = d + reach * ((t.kind >= .beat ? 0.35 : 0) - (mine ? 0.2 : 0))
+                let far = d + reach * ((t.kind >= .bar ? 0.35 : 0) - (mine ? 0.2 : 0))
                 if let b = best, far > b.far + 1e-9 || far > b.far - 1e-9 && t.kind >= b.target.kind { continue }
                 best = (far, n, t)
             }
@@ -116,14 +116,16 @@ struct Snapper {
     }
 
     /// The targets around an edge. Beats and keyframes that lie closer together than one can aim are left out: one of them would always be
-    /// nearer than the cut beside them.
+    /// nearer than the cut beside them. Of the beats those that begin a bar stay as long as they can be told apart, as in the ruler.
     private func near(_ e: Double, _ reach: Double) -> [SnapTarget] {
         var lo = 0, hi = targets.count
         while lo < hi { let m = (lo + hi) / 2; if targets[m].t < e - reach * 1.3 { lo = m + 1 } else { hi = m } }
         let first = lo
         while lo < targets.count, targets[lo].t <= e + reach * 1.3 { lo += 1 }
-        let here = targets[first..<lo], dense = [.beat, .keyframe].filter { kind in Snapper.isDense(here.lazy.filter { $0.kind == kind && abs($0.t - e) <= reach }) }
-        return dense.isEmpty ? Array(here) : here.filter { !dense.contains($0.kind) }
+        let here = targets[first..<lo]
+        func dense(_ kinds: SnapTarget.Kind...) -> Bool { Snapper.isDense(here.lazy.filter { kinds.contains($0.kind) && abs($0.t - e) <= reach }) }
+        let out = [(SnapTarget.Kind.beat, dense(.bar, .beat)), (.bar, dense(.bar)), (.keyframe, dense(.keyframe))].filter(\.1).map(\.0)
+        return out.isEmpty ? Array(here) : here.filter { !out.contains($0.kind) }
     }
 
     /// More than three moments within reach.

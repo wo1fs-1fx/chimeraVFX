@@ -137,6 +137,9 @@ final class Player {
         media.scrubbing = s
         time = to
         calm = to
+        model?.cutIsNew = false
+        // A cut that is moved by frames while it is played goes on being the middle.
+        if let a = around { around = abs(to - a) < Player.about ? to : nil }
         if playing { play(speed) } else { refresh(); if s { hear(to) } }
     }
 
@@ -180,9 +183,24 @@ final class Player {
     /// Something plays, on the timeline or from the library.
     var busy: Bool { playing || model?.library?.plays ?? false }
 
-    /// What is played: the marked range when looping, else everything.
+    /// The moment that is played around, until it stops.
+    @ObservationIgnored private(set) var around: Double?
+    private static let about = 2.0
+
+    /// Plays two seconds before and after a moment and goes back to it, to see how a cut feels. While looping again and again.
+    func play(around t: Double) {
+        guard comp.duration > 0 else { return }
+        pause()
+        model?.timeline.skim = nil
+        around = comp.snapToFrame(t)
+        time = range.lowerBound
+        play()
+    }
+
+    /// What is played: what is around a moment, the marked range when looping, else everything.
     private var range: ClosedRange<Double> {
         let c = comp, d = max(c.frame, c.duration)
+        if let a = around.map({ min($0, d) }) { return max(0, a - Player.about)...min(d, a + Player.about) }
         guard loop, let a = c.rangeIn ?? c.rangeOut.map({ _ in 0 }) else { return 0...d }
         let b = min(d, c.rangeOut ?? d)
         return b - a > c.frame ? a...b : 0...d
@@ -212,6 +230,7 @@ final class Player {
     func pause() {
         guard playing else { return }
         playing = false
+        around = nil
         stopped = .now
         screen.stop()
         sound.stop()
@@ -222,7 +241,7 @@ final class Player {
 
     private func reachedEnd() {
         guard playing else { return }
-        time = speed > 0 ? range.upperBound : range.lowerBound
+        time = around ?? (speed > 0 ? range.upperBound : range.lowerBound)
         pause()
     }
 

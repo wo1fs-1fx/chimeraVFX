@@ -48,7 +48,6 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         window.minSize = NSSize(width: 1080, height: 640)
         window.tabbingMode = .disallowed
         window.collectionBehavior = [.fullScreenPrimary]
-        window.acceptsMouseMovedEvents = true
         window.delegate = self
         let bar = NSToolbar(identifier: "main")
         bar.delegate = self
