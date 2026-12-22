@@ -760,6 +760,13 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                 #expect(r.status == 400 && r.json["error"]?.text?.isEmpty == false, "\(bad)")
             }
             #expect(await heard.looks.count == 1)
+            // The app can say why a look can't be applied, and the Studio shows that.
+            let gone = try StudioSession(picture: picture(40, 20), look: nil, name: "Gone", storage: root, apply: { _ in throw CommandError("“Gone” was deleted.") }, closed: {})
+            defer { gone.stop() }
+            for _ in 0..<2 {
+                let no = try ask(gone, "POST /api/apply", body: "{\"look\": \(mine)}")
+                #expect(no.status == 409 && no.json["ok"]?.bool == false && no.json["error"]?.text == "“Gone” was deleted.")
+            }
             // A page that loads again says goodbye too, but is back at once.
             #expect(try ask(s, "POST /api/bye?session=wrong", token: "").status == 204)
             #expect(try ask(s, "POST /api/bye?session=\(token(s))", token: "").status == 204)
