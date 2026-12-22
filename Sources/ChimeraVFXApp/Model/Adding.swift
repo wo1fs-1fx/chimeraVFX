@@ -289,9 +289,11 @@ extension AppModel {
     struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe] }; var rows: [Row] }
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
+    /// The clipboard. Test runs have one of their own, so they leave the person's alone.
+    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard")) : NSPasteboard.general
 
     func copy() {
-        let b = NSPasteboard.general
+        let b = AppModel.clipboard
         if !keys.isEmpty {
             let first = keys.map(\.t).min() ?? 0
             let rows = keyGroups.compactMap { g -> KeyClippings.Row? in
@@ -317,13 +319,13 @@ extension AppModel {
 
     func cut() { copy(); deleteSelection() }
 
-    private var clippings: Clippings? { NSPasteboard.general.data(forType: AppModel.clipType).flatMap { try? JSONDecoder().decode(Clippings.self, from: $0) } }
-    var canPaste: Bool { !(NSPasteboard.general.types ?? []).filter { [AppModel.clipType, AppModel.keyType, .fileURL, .png, .tiff].contains($0) }.isEmpty }
-    var canPasteEffects: Bool { NSPasteboard.general.data(forType: AppModel.clipType) != nil && !selection.isEmpty }
+    private var clippings: Clippings? { AppModel.clipboard.data(forType: AppModel.clipType).flatMap { try? JSONDecoder().decode(Clippings.self, from: $0) } }
+    var canPaste: Bool { !(AppModel.clipboard.types ?? []).filter { [AppModel.clipType, AppModel.keyType, .fileURL, .png, .tiff].contains($0) }.isEmpty }
+    var canPasteEffects: Bool { AppModel.clipboard.data(forType: AppModel.clipType) != nil && !selection.isEmpty }
 
     /// Pastes clips, keyframes, or files at the playhead.
     func paste() {
-        let b = NSPasteboard.general
+        let b = AppModel.clipboard
         if let d = b.data(forType: AppModel.keyType), let k = try? JSONDecoder().decode(KeyClippings.self, from: d) { paste(k); return }
         if let c = clippings, let first = c.clips.map(\.start).min() {
             let now = comp.snapToFrame(player.time)

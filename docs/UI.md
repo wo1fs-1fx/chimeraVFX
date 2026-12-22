@@ -77,5 +77,5 @@ a demanding designer would: alignment, spacing, clipped text, contrast, hover an
 library 250), an empty project, a vertical one, 300 clips. `state` writes the project, selection, undo steps, how playback went and
 `stallMs`, the longest the main thread was stuck since the last `state`. Drawing cost can be printed with `CACurrentMediaTime()` around it.
 
-Never start the app without `--drive`, never open windows on the display, never use the clipboard for real (`{"key": "c", "flags": ["command"]}`
-does: save it first and put it back), never write to `~/Library/Application Support/chimeraVFX` (the script sets `CHIMERAVFX_HOME`).
+Never start the app without `--drive`, never open windows on the display, never write to `~/Library/Application Support/chimeraVFX` (the
+script sets `CHIMERAVFX_HOME`). For copying use `AppModel.clipboard`: in tests it isn't the person's.
