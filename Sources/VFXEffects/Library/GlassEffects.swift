@@ -43,9 +43,10 @@ enum GlassEffects {
             EffectPreset("Soft Gradient", ["shape": "steps", "width": 120, "amount": 120, "soft": 90, "fringe": 20, "shine": 45]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["soft"] }, .blur(scale: 0.125, input: -1) { _ in 150 }, .run("effect")],
+        assets: [.blueNoise],
         animated: true,
         margin: { $0["amount"] / 100 * $0["width"] * 3 + $0["soft"] },
-        shader: glass + """
+        shader: glass + DistortEffects.stagger + """
         // The slope of a rib's surface at s (-1…1 across it).
         static float tilt(float s, int shape) {
           if (shape == 1) return sin(s * PI) * 1.25;
@@ -58,7 +59,7 @@ enum GlassEffects {
           float y = dot(q, along) / p.width, x = (dot(q, across) - p.speed * fx.time) / p.width;
           x += p.uneven * 0.55 * swell(float3(x * 0.13, y * 0.11, 3.0));
           // Samples across one pixel, so grooves stay clean; at the same time they fan out in the glass, which parts the colors.
-          float px = max(fwidth(x), 1e-5), shift = hash12(fx.pos), a = 0.0; float3 sum = 0.0, weight = 0.0; const int n = 12;
+          float px = max(fwidth(x), 1e-5), shift = stagger(fx), a = 0.0; float3 sum = 0.0, weight = 0.0; const int n = 12;
           for (int j = 0; j < n; j++) {
             float t = (float(j) + shift) / float(n) * 2.0 - 1.0, xj = x + t * px * 0.6, i = floor(xj), s = (xj - i) * 2.0 - 1.0, k = tilt(s, p.shape);
             float deep = p.amount * p.width * (1.0 + p.uneven * (hash11(i + 7.0) - 0.5));

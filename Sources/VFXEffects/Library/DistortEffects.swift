@@ -4,6 +4,12 @@ enum DistortEffects {
     static let all: [EffectDef] = [wave, ripple, twirl, bulge, fisheye, lensDistortion, mirror, turbulence, displacementMap, polar, cornerPin, bend,
                                     shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify] + GlassEffects.all
 
+    /// Metal for effects that take several samples: each pixel starts a little further on (0…1), so steps turn into an even, fine grain.
+    /// They need `.blueNoise` as their first asset.
+    static let stagger = """
+    static float stagger(FX fx) { return fx.auxTile(0, floor(fx.pos) / 128.0).r; }
+    """
+
     /// Metal that the effects here share: reading the picture through a bend, and smooth moving noise.
     static let bends = """
     static bool outside(float2 uv) { return any(abs(uv - 0.5) > 0.5); }
@@ -553,9 +559,10 @@ enum DistortEffects {
         ],
         // The first step works out the way the camera takes while the shutter is open, from left to right in a tiny picture.
         passes: [.run("way", scale: 0.02), .run("effect")],
+        assets: [.blueNoise],
         animated: true,
         margin: { $0["amount"] / 100 * ($0["move"] * 1.2 + $0["turn"] * 16 + $0["zoom"] * 6) },
-        shader: """
+        shader: stagger + """
         static float4 stop_(float i, float seed) { return float4(hash22(float2(i, seed)), hash22(float2(i + 0.5, seed + 9.7))) * 2.0 - 1.0; }
         // A smooth way through random stops, one per unit of time: x, y, turn and zoom.
         static float4 wander(float t, float seed) {
@@ -576,10 +583,13 @@ enum DistortEffects {
           float k = hit(fx, p, 0.0), a = p.turn * k; float2 half_ = fx.size * 0.5, room = 1.0 - min(p.move * k / half_, 0.7);
           // Large enough that a corner never comes inside, at the farthest it can go.
           float2 need = (cos(a) + sin(abs(a)) * half_.yx / half_) / room; float grow = p.edges == 0 && !fx.margin ? max(need.x, need.y) * (1.0 + p.zoom * k) : 1.0;
-          float4 from = fx.prev(float2(0.02, 0.5)), to = fx.prev(float2(0.98, 0.5));
-          float far = length((to.xy - from.xy) * p.move) + length(half_) * (abs(to.z - from.z) * p.turn + abs(to.w - from.w) * p.zoom);
-          int n = p.blur > 0.0 ? clamp(int(far / 2.5) + 1, 1, 24) : 1; float shift = n > 1 ? hash12(fx.pos) : 0.5;
-          float4 c = 0.0;
+          // How far a pixel in a corner travels. A tremble turns back on its way, so the pieces are added up.
+          float far = 0.0; float4 from = fx.prev(float2(0.02, 0.5));
+          for (int i = 1; i <= 4; i++) {
+            float4 to = fx.prev(float2(0.02 + 0.24 * float(i), 0.5)), step_ = abs(to - from); from = to;
+            far += length(step_.xy) * p.move + length(half_) * (step_.z * p.turn + step_.w * p.zoom);
+          }
+          int n = p.blur > 0.0 ? clamp(int(far / 2.0) + 1, 1, 32) : 1; float shift = n > 1 ? stagger(fx) : 0.5; float4 c = 0.0;
           for (int i = 0; i < n; i++) {
             float4 w = fx.prev(float2((float(i) + shift) / float(n), 0.5));
             float2 q = turn((fx.pos - half_) / (grow * (1.0 + w.w * p.zoom)), w.z * p.turn) + w.xy * p.move + half_;
@@ -609,9 +619,10 @@ enum DistortEffects {
             EffectPreset("Gentle", ["amount": 5, "split": 3, "blur": 15, "fade": 0.5]), EffectPreset("Club", ["amount": 22, "split": 26, "blur": 80, "flash": 35, "fade": 0.4]),
             EffectPreset("Kick Drum", ["amount": 9, "split": 14, "blur": 40, "shake": 34, "fade": 0.25]), EffectPreset("Breathing", ["amount": 12, "split": 0, "blur": 20, "follow": "loud"]),
         ],
+        assets: [.blueNoise],
         animated: true,
         margin: { abs($0["amount"]) * 6 + $0["split"] + $0["shake"] },
-        shader: """
+        shader: stagger + """
         float4 effect(FX fx, P p) {
           float len = 60.0 / p.tempo, beat = p.follow == 1 ? fract(fx.time / len) * len : fx.beat;
           float k = p.follow == 2 ? pow(fx.loud, 1.6) : exp(-3.5 * beat / p.fade); k = k < 0.002 ? 0.0 : k;
@@ -619,7 +630,7 @@ enum DistortEffects {
           float2 kick = (hash21(number + fx.seed) * 2.0 - 1.0) * p.shake * k / fx.size, q = fx.uv - p.center;
           // Every sample is a step farther into the zoom; red is taken from the near ones, blue from the far ones.
           float zoom = 1.0 + p.amount * k, smear = p.amount * p.blur * k * 0.8, split = p.split * k / (0.5 * length(fx.size));
-          int n = clamp(int((abs(smear) + split * 2.0) * length(q * fx.size) / 2.0) + 1, 1, 20); float shift = n > 1 ? hash12(fx.pos) : 0.5;
+          int n = clamp(int((abs(smear) + split * 2.0) * length(q * fx.size) / 2.0) + 1, 1, 32); float shift = n > 1 ? stagger(fx) : 0.5;
           float3 sum = 0.0, weight = 0.0; float alpha = 0.0;
           for (int i = 0; i < n; i++) {
             float x = (float(i) + shift) / float(n) * 2.0 - 1.0;
@@ -788,12 +799,13 @@ enum DistortEffects {
             EffectPreset("Endless Left", ["speed": 12, "wrap": "mirror"]), EffectPreset("Slot Machine", ["speed": 420, "angle": 90, "blur": 120]),
             EffectPreset("Half Over", ["speed": 0, "x": 50, "blur": 0]),
         ],
+        assets: [.blueNoise],
         animated: true,
-        shader: bends + """
+        shader: bends + stagger + """
         float4 effect(FX fx, P p) {
           float2 go = float2(cos(p.angle), sin(p.angle)) * p.speed, uv = fx.uv - float2(p.x, p.y) - go * fx.time, smear = go / fx.fps * 0.5 * p.blur;
           if (outside(fx.uv)) return 0.0;
-          int edges = p.wrap == 0 ? 3 : 2, n = clamp(int(length(smear * fx.size) / 2.0) + 1, 1, 24); float shift = n > 1 ? hash12(fx.pos) : 0.5;
+          int edges = p.wrap == 0 ? 3 : 2, n = clamp(int(length(smear * fx.size) / 2.0) + 1, 1, 32); float shift = n > 1 ? stagger(fx) : 0.5;
           float4 c = 0.0;
           for (int i = 0; i < n; i++) c += fx.src(uv + smear * ((float(i) + shift) / float(n) - 0.5), edges);
           return c / float(n);
