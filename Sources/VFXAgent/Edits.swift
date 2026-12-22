@@ -206,9 +206,14 @@ extension Prop {
             return zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 }
         }
         // What lies between the two: the longest rest, or the one movement that takes most of the clip.
-        let gaps = (0..<n - 1).map { (i: $0, long: t[$0 + 1] - t[$0]) }
-        guard let m = gaps.filter({ still($0.i) }).max(by: { $0.long < $1.long })?.i ?? gaps.first(where: { $0.long > old * 0.6 })?.i else { return }
-        let atStart = t[0] < near, atEnd = t[n - 1] > old - near
+        let gaps = (0..<n - 1).map { (i: $0, long: t[$0 + 1] - t[$0]) }, atStart = t[0] < near, atEnd = t[n - 1] > old - near
+        guard let m = gaps.filter({ still($0.i) }).max(by: { $0.long < $1.long })?.i ?? gaps.first(where: { $0.long > old * 0.6 })?.i else {
+            // Only one movement, like a fade at the end. (Many keyframes over a longer time follow something in the picture, so they stay.)
+            guard atStart != atEnd, n < 4 || t[n - 1] - t[0] < 1.5 else { return }
+            let long = atStart ? t[n - 1] : old - t[0], k = long > new ? new / long : 1
+            retime(t.map { atStart ? $0 * k : new - (old - $0) * k }, path: path)
+            return
+        }
         guard atStart || atEnd else { return }
         // When both don't fit any more they get quicker.
         let long = (atStart ? t[m] : 0) + (atEnd ? old - t[m + 1] : 0), k = long > new ? new / long : 1

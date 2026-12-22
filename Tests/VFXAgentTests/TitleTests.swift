@@ -99,12 +99,23 @@ import VFXEffects
         // Without its first line, its window or its line there is no title.
         for id in ["c1", "c2", "c3"] {
             let r = b.ok(["op": "delete_clips", "clip": .string(id)])
-            #expect(b.c.clips.map(\.id) == ["c5"] && r.warnings.contains { $0.contains("one title") }, "\(id): \(r)")
+            #expect(b.c.clips.map(\.id) == ["c5"] && r.message.hasPrefix("Deleted the title c1–c4 “Ada Lovelace”."), "\(id): \(r)")
             b.ok(["op": "undo"])
         }
         #expect(b.ok(["op": "delete_clips", "clip": "c1-c4"]).warnings.isEmpty && b.c.clips.map(\.id) == ["c5"])
         b.ok(["op": "undo"])
         #expect(b.ok(["op": "delete_clips", "clip": "titles"]).ok && b.c.clips.map(\.id) == ["c5"])
+    }
+
+    /// Answers name a title once, with the time and the lanes of all of it.
+    @Test func answersNameATitleOnce() throws {
+        let b = try bench()
+        #expect(b.ok(["op": "move", "clip": "c2", "to": 3]).message.hasPrefix("Moved the title c1–c4 “Ada Lovelace” to 0:03.00–0:06.00 on lanes 1 to 4."))
+        #expect(b.ok(["op": "duplicate", "clip": "c4", "to": 7]).message == "Made 1 copy: the title c6–c9 “Ada Lovelace” 0:07.00–0:10.00 on lanes 1 to 4.")
+        let r = b.ok(["op": "split", "clip": "c3", "at": 5])
+        #expect(r.message.hasPrefix("Cut once: the title c1–c4 “Ada Lovelace” 0:03.00–0:05.00, the title c1") && r.message.hasSuffix(" “Ada Lovelace” 0:05.00–0:06.00."), "\(r.message)")
+        #expect(Titles.parts(r.data["clip"]?.text ?? "", b.c).count == 4)
+        #expect(b.ok(["op": "set", "clip": "c1", "y": 0]).message.hasPrefix("The title c1–c4 “Ada Lovelace”: position"))
     }
 
     @Test func copiesAreTitlesOfTheirOwn() throws {
@@ -291,6 +302,24 @@ import VFXEffects
         b.ok(["op": "animate", "clip": "c2", "property": "scale", "from": 100, "to": 120])
         b.ok(["op": "set", "clip": "c2", "duration": 8])
         #expect(times("c2", "rotation") == [1, 1.5] && times("c2", "scale") == [0, 8], "\(times("c2", "rotation")) \(times("c2", "scale"))")
+    }
+
+    /// A single fade belongs to the end it is at. What follows something in the picture stays with the picture.
+    @Test func oneMovementAtOneEnd() throws {
+        let b = try Bench.trip()
+        func times(_ id: ID, _ prop: String) -> [Double] { b.k(id).prop(prop).keys.map { ($0.t * 100).rounded() / 100 } }
+        b.ok(["op": "add_solid", "color": "navy", "duration": 10])
+        b.ok(["op": "animate", "clip": "c1", "property": "opacity", "from": 100, "to": 0, "start": 9, "end": 10])
+        b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": 0, "to": 100, "start": 0, "end": 1])
+        b.ok(["op": "animate", "clip": "c1", "property": "rotation", "from": 0, "to": 20, "start": 4, "end": 5])
+        b.ok(["op": "animate", "clip": "c1", "property": "position", "keyframes": .array((0...8).map { ["time": .number(Double($0) / 2), "value": .array([.number(Double($0) * 9), 0])] })])
+        let path = times("c1", "position")
+        #expect(b.ok(["op": "trim", "clip": "c1", "duration": 6]).message.contains("goes along"))
+        #expect(times("c1", "opacity") == [5, 6] && times("c1", "scale") == [0, 1] && times("c1", "rotation") == [4, 5] && times("c1", "position") == path)
+        b.ok(["op": "trim", "clip": "c1", "start": 2])
+        #expect(times("c1", "opacity") == [3, 4] && times("c1", "scale") == [0, 1] && times("c1", "rotation") == [2, 3] && times("c1", "position") == path.map { $0 - 2 })
+        b.ok(["op": "trim", "clip": "c1", "duration": 0.5])
+        #expect(times("c1", "opacity") == [0, 0.5] && times("c1", "scale") == [0, 0.5])
     }
 
     @Test func titlesThatAreTooShort() throws {

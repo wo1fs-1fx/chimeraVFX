@@ -50,7 +50,21 @@ enum Titles {
     static func ids(_ parts: [Clip]) -> String {
         let n = parts.compactMap { Int($0.id.dropFirst()) }.sorted()
         if n.count == parts.count, n.count > 2, let a = n.first, let b = n.last, b - a == n.count - 1 { return "c\(a)–c\(b)" }
-        return Read.list(parts.map(\.id))
+        return Read.list(n.count == parts.count ? n.map { "c\($0)" } : parts.map(\.id))
+    }
+
+    /// Clips for an answer. A title that is there with all its clips is one thing, with the time and the lanes of all of it.
+    static func grouped(_ clips: [Clip], _ c: Comp) -> [(name: String, span: String, lanes: String)] {
+        let all = Set(clips.map(\.id))
+        var seen: Set<ID> = []
+        return clips.compactMap { k in
+            guard seen.insert(k.id).inserted else { return nil }
+            let t = parts(k.id, c)
+            guard all.isSuperset(of: t.map(\.id)), let from = t.map(\.start).min(), let to = t.map(\.end).max() else { return (k.label, Show.span(k), "on " + Show.lane(k.lane)) }
+            seen.formUnion(t.map(\.id))
+            let says = main(t)?.says ?? ""
+            return ("the title \(ids(t))\(says.isEmpty ? "" : " “\(says.count > 32 ? says.prefix(30) + "…" : says)”")", Show.span(from, to), lanes(t))
+        }
     }
 
     static func lanes(_ parts: [Clip]) -> String {
