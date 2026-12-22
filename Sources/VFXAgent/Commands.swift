@@ -156,7 +156,7 @@ public final class CommandEngine: @unchecked Sendable {
         let open = host.open?.project
         guard let r = ref, !r.isEmpty else {
             if op.use == .reads, let id = try draft?.new.last?.id ?? open ?? host.projects().first?.id { return id }
-            if op.use == .reads { throw CommandError("There are no projects yet. Make one: \(Show.call("create_project", ["name": "My video"])).") }
+            if op.use == .reads { throw CommandError(try listing()) }
             // There can be no doubt when there is only one.
             let all = try host.projects()
             if all.count == 1, draft?.new.isEmpty ?? true { return all[0].id }
@@ -178,6 +178,11 @@ public final class CommandEngine: @unchecked Sendable {
         // "trip.json", "the trip project". For looking a part of the name will do; changes only go where they are sent.
         let bare = ((r as NSString).lastPathComponent.lowercased().replacingOccurrences(of: ".json", with: "")).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { !["the", "project"].contains($0) }.joined()
         if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
+        // Its file is there and can't be read. What brings it back can be asked for all the same.
+        if let p = host.store.problems().first(where: { [k, bare].contains(Easing.key($0.id)) || Easing.key($0.name) == k }) {
+            if ["undo", "versions", "delete_project"].contains(op.name) { return p.id }
+            throw CommandError(p.text)
+        }
         let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
         throw CommandError("There is no project “\(r)”.\(Words.meant(r, all.map(\.name) + all.map(\.id))) \(try listing())")
@@ -185,7 +190,7 @@ public final class CommandEngine: @unchecked Sendable {
 
     func listing() throws -> String {
         let all = try host.projects()
-        if all.isEmpty { return "There are no projects yet: make one with create_project." }
+        if all.isEmpty { return host.store.problems().isEmpty ? "There are no projects yet: make one with create_project." : "None of the projects can be opened: list_projects says why." }
         return "Projects: " + all.prefix(12).map { "\($0.id)\(Easing.key($0.id) == Easing.key($0.name) ? "" : " (“\($0.name)”)")" }.joined(separator: ", ") + (all.count > 12 ? " and \(all.count - 12) more" : "") + "."
     }
 
