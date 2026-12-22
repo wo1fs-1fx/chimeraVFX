@@ -4,7 +4,7 @@ import VFXCore
 /// Effects that show several moments at once.
 extension TimeEffects {
     static let echo = EffectDef(
-        "echo", "Echo", .time,
+        "motionEcho", "Motion Echo", .time,
         about: "Up to 8 earlier copies of what moves stand behind it, like a sports photo that shows a whole jump in one picture; the copies can fade, grow, wander off and take on colors.",
         tags: ["multiple exposure", "clones", "copies", "repeat", "sequence", "delay", "stroboscopic", "dance", "tunnel"],
         params: [

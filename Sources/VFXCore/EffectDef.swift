@@ -173,7 +173,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let custom: Bool
     /// What its preview in the library is shown on.
     public let stage: Stage
-    /// The moment (in seconds) its still picture in the library shows, for effects that only do something now and then.
+    /// The moment (in seconds) its still picture in the library shows, for effects that only do something now and then. For
+    /// transitions: how far through (below 1), where half way isn't telling.
     public let poster: Double
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]

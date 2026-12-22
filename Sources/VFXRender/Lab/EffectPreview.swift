@@ -26,7 +26,7 @@ public final class EffectPreview: @unchecked Sendable {
 
     /// The picture that stands for an effect in the library: with settings and at a moment that show what it does.
     public func poster(_ def: EffectDef, width: Int, height: Int) throws -> CGImage {
-        let i = try image(def, values: def.showcase, width: width, height: height, at: def.poster, progress: 0.5)
+        let turn = def.kind == .transition, i = try image(def, values: def.showcase, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
         guard !def.showcase.isEmpty || def.stage == .greenScreen else { return i }
         // Tools that correct a picture: before on the left, after on the right.
         let target = RenderEngine.target(engine.gpu.device, width, height)
