@@ -1,6 +1,7 @@
 import AVFoundation
 import Accelerate
 import Foundation
+import os
 import Testing
 @testable import VFXCore
 @testable import VFXEffects
@@ -494,6 +495,34 @@ extension SoundTests {
         again.comp = "main"
         ring.comps[1].clips.append(again)
         #expect(S.rms(mix(ring, 0, 2).l[...]) > 0.01)
+    }
+
+    /// Sixteen compositions at once, each with six files that nobody has decoded yet, asked for by several threads: everybody waits for
+    /// the decoders, which must still find a thread to work on.
+    @Test func manyFilesInManyCompositions() throws {
+        let files = try (0..<96).map { try S.wav("small\($0)", [S.tone(200 + 10 * Double($0), 0.2, 0.01)]) }
+        var clips: [Clip] = []
+        for i in 0..<16 { var c = Clip(id: "c\(i)", kind: .comp, lane: i, start: 0, duration: 0.2); c.comp = "k\(i)"; clips.append(c) }
+        var p = try project(clips)
+        for i in 0..<16 {
+            var k = Comp(id: "k\(i)", name: "k\(i)", width: 200, height: 100, fps: 30)
+            k.magnetic = false
+            k.clips = (0..<6).map { clip("k\(i)-\($0)", files[i * 6 + $0], 0, 0.2, lane: $0) }
+            p.comps.append(k)
+        }
+        for f in files { p.media.append(MediaItem(id: f.path, name: f.lastPathComponent, kind: .audio, path: f.path, duration: 0.2, hasAudio: true)) }
+        let place = S.folder.appendingPathComponent("Fresh", isDirectory: true), all = p, results = OSAllocatedUnfairLock(initialState: [[Float]]())
+        let group = DispatchGroup()
+        for _ in 0..<4 {
+            DispatchQueue.global().async(group: group) {
+                let x = Mixer(store: SoundStore { place }).mix(all, comp: "main", from: 0, count: 9600)
+                results.withLock { $0.append(x) }
+            }
+        }
+        #expect(group.wait(timeout: .now() + 60) == .success)
+        let x = results.withLock { $0 }, left = stride(from: 0, to: 19_200, by: 2).map { x.first?[$0] ?? 0 }
+        #expect(x.count == 4 && x.allSatisfy { $0 == x[0] })
+        for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
     }
 
     @Test func whoIsHeard() throws {
