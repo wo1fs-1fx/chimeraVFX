@@ -32,8 +32,10 @@ struct StyleTests {
         for (words, all) in [("make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it", ["Slow Push In", "VHS Tape"]), ("turn it upside down in black and white", ["upside down", "Black & White"]),
                              ("add snow", ["Snow"]), ("now make it a vertical video with falling leaves, 6 seconds", ["Autumn Leaves"]), ("my clip of leaves in the wind", []), ("with red snow and neon rain", ["Snow", "Neon Rain"]), ("a montage of my snow trip clips", []), ("a cool edit of my party", []), ("with snow and rain", ["Snow", "Rain"]), ("snow and rain in rome", []), ("a summer night party video", []), ("a slow pan left", ["Pan Left"]), ("the sound of rain in my old house", []), ("make a video of a warm summer night", []),
                              ("mirror it and add a VHS look", ["mirrored", "VHS Tape"])] as [(String, [String])] { #expect(names(words, exact: true) == all, "\(words): \(names(words, exact: true))") }
-        let r = Style.read("without the snow", exact: true)
-        #expect(r.parts.isEmpty && r.without.map(\.name) == ["Snow"])
+        for words in ["without the snow", "take the snow out", "get rid of the snow", "turn off the snow"] {
+            let r = Style.read(words, exact: true)
+            #expect(r.parts.isEmpty && r.without.map(\.name) == ["Snow"], "\(words)")
+        }
     }
 
     @Test func puttingItOnClips() throws {

@@ -1094,6 +1094,11 @@ def understand(wish, steps):
     steps = list(steps)
     found = steps.pop(0)
     parts, without = found.get("parts", []), found.get("without", [])
+    # How fast it runs belongs to the plan, not to the looks.
+    for p in [p for p in parts if {"speed", "reversed"} & set(p["ops"][0].get("set") or {})]:
+        parts.remove(p)
+        s = p["ops"][0]["set"]
+        wish.setdefault("speed", s["speed"]) if "speed" in s else wish.setdefault("reverse", True)
     looks = lambda ps: [p for p in ps if p["kind"] != "motion"]
     for asked in wish["ask"]:
         more = steps.pop(0).get("parts", [])
