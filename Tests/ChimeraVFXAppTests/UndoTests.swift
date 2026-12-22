@@ -186,6 +186,7 @@ struct UndoTests {
         // The numbers of a countdown are made from the first one. Words don't change them.
         let t = try ModelBench.open()
         t.addTitle(try #require(PresetRegistry.shared.title("countdownNumber")))
+        t.player.seek(0)
         let number = try #require(t.comp.clips.first { $0.kind == .text }), steps = t.done.count
         t.edit("B") { $0.name = "B" }
         t.undo()
