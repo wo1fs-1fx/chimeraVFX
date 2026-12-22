@@ -249,12 +249,17 @@ import VFXCore
         let b = try Bench.colors()
         b.ok(["op": "set", "clip": "c6", "parent": "c2"])
         b.ok(["op": "add_solid", "color": "black", "at": 2, "duration": 2, "how": "overwrite"])
-        #expect(try b.comp.clip("c2") == nil && b.clip("c6").parent == nil)
+        // (Whoever reads the file takes out what isn't there, and says so.)
+        #expect(try b.comp.clip("c2") == nil && b.clip("c6").parent == nil && b.store.remarks(b.id) == [])
         let g = try #require(b.ok(["op": "group", "clip": "c3"]).clips.first)
         b.ok(["op": "set", "clip": "c6", "parent": .string(g)])
         b.ok(["op": "ungroup", "clip": .string(g)])
-        #expect(try b.clip("c6").parent == nil)
-        #expect(b.store.remarks(b.id) == [])
+        #expect(try b.clip("c6").parent == nil && b.store.remarks(b.id) == [])
+        b.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "Hi"]]])
+        let said = try #require(b.comp.clips.first { $0.kind == .text && $0.id != "c6" }).id
+        b.ok(["op": "set", "clip": "c6", "parent": .string(said)])
+        b.ok(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "Ho"]], "replace": true])
+        #expect(try b.comp.clip(said) == nil && b.clip("c6").parent == nil && b.store.remarks(b.id) == [])
     }
 
     /// What is hidden with its lane still is inside the group, and the rest still shows.
