@@ -61,7 +61,7 @@ enum TitleMotion {
         let words = Array(split.prefix(max(1, Int(b.duration / 0.3)))), n = words.count, list: String? = n > 0 ? words.joined(separator: "\n") : nil
         let face = Face(800, tracking: -1.5, leading: 134), gap: Double = 34 * b.u
         // The same size for both. Beside each other, or below each other where there is no room for that.
-        func wide(_ t: String?) -> Double { t.flatMap { Ruler.set($0, face, room: 1e6).lines.max() } ?? 0 }
+        func wide(_ t: String?) -> Double { t.flatMap { Ruler($0, face).lines().max() } ?? 0 }
         let one = b.says(0), sum: Double = max(1, wide(one) + wide(list)) / 100, beside: Double = min(150 * b.u, (b.inner - gap) / sum), two = one != nil && n > 0 && (b.tall || beside < 84 * b.u)
         var size: Double = two || one == nil || n == 0 ? 150 : beside / b.u
         let most = two ? 3 : 1
@@ -96,7 +96,7 @@ enum TitleMotion {
         "stackedLines", "Stacked Lines", .kinetic, "Every line as wide as the others, so short words get huge. They shoot in from both sides.",
         tags: ["type", "poster", "justified", "block", "bold", "stack"], [("Text", "Do it once more with feeling")], duration: 4) { b in
         guard let text = b.says(0) else { return }
-        let face = Face(900, width: 92, tracking: -1.5, leading: 100, upper: true), words = text.split(whereSeparator: \.isWhitespace).count
+        let face = Face(900, width: 92, tracking: -1.5, leading: 100, upper: true), words = Letter.words(in: text).count
         let gap: Double = 22 * b.u, high: Double = b.h * (b.tall ? 0.62 : 0.76)
         func tall(_ list: [Copy]) -> Double { list.reduce(gap * Double(list.count - 1)) { $0 + $1.capital } }
         func set(_ lines: Int, _ wide: Double) -> [Copy] { Board.parts(text, lines).map { b.fill($0, face, width: wide) } }

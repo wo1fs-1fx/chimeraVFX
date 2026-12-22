@@ -66,7 +66,7 @@ enum TitleLines {
         tags: ["name", "minimal", "small", "corner", "art", "museum"], [("Name", "Ada Holm"), ("Role", "Untitled no. 7, 2019")], duration: 5) { b in
         let p = pair(b, Face(700, tracking: 0.3, leading: 112), 44, Face(500, tracking: 0.3, leading: 125), 32, pad: Vec2(32, 30) * b.u, gap: 24), y = b.ground - p.size.y / 2
         let shape = Outline([PathPoint(Vec2(0, 0)), PathPoint(Vec2(0, 100)), PathPoint(Vec2(100, 100))], closed: false)
-        let i = b.add(.shape, "Corner", at: Vec2(b.left + p.size.x / 2, y), size: p.size, ["shape": "path", "path": .outline(shape), "stroke": .color(b.accent), "strokeWidth": .number(4 * b.u), "roundCaps": false])
+        let i = b.add(.shape, "Corner", at: Vec2(b.left + p.size.x / 2, y), size: p.size, ["shape": "path", "path": .outline(shape), "fill": .color(.clear), "stroke": .color(b.accent), "strokeWidth": .number(4 * b.u), "roundCaps": false])
         b.key(i, "trimEnd", [(0, 0, .turn), (0.9, 100, .end)])
         b.key(i, "trimStart", [(-0.6, 0, .turn), (Board.end, 100, .end)])
         b.type("Name", p.a, x: p.left, y: p.y[0], edge: .left, .white, from: 0.35, until: 0.2, in: .move("fadeIn", 0.6), out: .move("fadeOut", 0.4))

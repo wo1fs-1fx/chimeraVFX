@@ -21,6 +21,12 @@ struct Face: Sendable, Hashable {
         self.init("Archivo", weight, width: width, italic: italic, tracking: tracking, leading: leading, upper: upper)
     }
 
+    /// What a text clip is set in now.
+    init(_ c: Clip) {
+        func n(_ id: String) -> Double { c.prop(id).value.number }
+        self.init(c.prop("font").value.text, n("weight"), width: n("width"), italic: c.prop("italic").value.bool, tracking: n("tracking"), leading: n("leading"), upper: c.prop("case").value.text == "upper")
+    }
+
     var settings: [String: Value] {
         ["font": .text(font), "weight": .number(weight), "width": .number(width), "italic": .bool(italic), "tracking": .number(tracking), "leading": .number(leading), "case": .text(upper ? "upper" : "asTyped")]
     }
@@ -49,28 +55,41 @@ struct Copy: Sendable {
 
 // MARK: - Measuring
 
-/// Measures text the way the renderer sets it. Fonts scale evenly, so everything is measured once at 100 pixels.
-enum Ruler {
-    static func capital(_ f: Face) -> Double { let h = Double(CTFontGetCapHeight(font(f))) / 100; return h > 0.2 && h < 1.5 ? h : 0.7 }
+/// Measures a text the way the renderer sets it. Fonts scale evenly, so everything is measured once at 100 pixels.
+struct Ruler {
+    /// Height of the capitals.
+    let capital: Double
+    private let parts: [(text: String, setter: CTTypesetter, length: Int)], type: [NSAttributedString.Key: Any], kern: Double
 
-    /// The width of each line at 100 pixels when lines break at `room`, and of the widest word.
-    static func set(_ text: String, _ f: Face, room: Double) -> (lines: [Double], word: Double) {
-        let kern = f.tracking, type: [NSAttributedString.Key: Any] = [.init(kCTFontAttributeName as String): font(f), .init(kCTKernAttributeName as String): kern]
-        func width(_ l: CTLine) -> Double { max(0, CTLineGetTypographicBounds(l, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(l) - kern) }
-        var out: [Double] = [], word = 0.0
-        for part in (f.upper ? text.uppercased() : text).components(separatedBy: "\n") {
-            let setter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: part, attributes: type)), n = (part as NSString).length
+    init(_ text: String, _ f: Face) {
+        let font = Ruler.font(f), high = Double(CTFontGetCapHeight(font)) / 100
+        capital = high > 0.2 && high < 1.5 ? high : 0.7
+        kern = f.tracking
+        let type: [NSAttributedString.Key: Any] = [.init(kCTFontAttributeName as String): font, .init(kCTKernAttributeName as String): f.tracking]
+        self.type = type
+        parts = (f.upper ? text.uppercased() : text).components(separatedBy: "\n").map { ($0, CTTypesetterCreateWithAttributedString(NSAttributedString(string: $0, attributes: type)), ($0 as NSString).length) }
+    }
+
+    private func width(_ l: CTLine) -> Double { max(0, CTLineGetTypographicBounds(l, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(l) - kern) }
+
+    /// The width of each line when lines break at `room`.
+    func lines(_ room: Double = 1e6) -> [Double] {
+        var out: [Double] = []
+        for p in parts {
             var at = 0
             repeat {
-                let count = n > at ? min(n - at, max(1, CTTypesetterSuggestLineBreak(setter, at, room + kern))) : 0
-                out.append(count > 0 ? width(CTTypesetterCreateLine(setter, CFRange(location: at, length: count))) : 0)
+                let count = p.length > at ? min(p.length - at, max(1, CTTypesetterSuggestLineBreak(p.setter, at, room + max(0, kern)))) : 0
+                out.append(count > 0 ? width(CTTypesetterCreateLine(p.setter, CFRange(location: at, length: count))) : 0)
                 at += count
-            } while at < n
-            for w in part.split(whereSeparator: \.isWhitespace) where !w.unicodeScalars.contains(where: { $0.value >= 0x2E80 }) {
-                word = max(word, width(CTLineCreateWithAttributedString(NSAttributedString(string: String(w), attributes: type))))
-            }
+            } while at < p.length
         }
-        return (out, word)
+        return out
+    }
+
+    /// The width of the widest word: less room would cut it in two. Scripts without spaces break anywhere.
+    var word: Double {
+        parts.flatMap { $0.text.split(whereSeparator: \.isWhitespace) }.filter { !$0.unicodeScalars.contains(where: Letter.unspaced) }
+            .map { width(CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: type))) }.max() ?? 0
     }
 
     private static let lock = NSLock()
@@ -149,6 +168,10 @@ struct Board {
     private let said: [String?]
     /// Times in a design are for titles of a comfortable length. A short one goes through them faster.
     private let pace: Double
+    /// Seconds of the design to leave out at the start and at the end, when nothing happens there because a line is missing.
+    fileprivate var lead = 0.0, tail = 0.0
+    /// When the first clip starts, and how long before the end the last one stops.
+    fileprivate var early = Double.infinity, late = Double.infinity
     var clips: [Clip] = []
 
     /// `least`: seconds a design needs to come in, be read and leave.
@@ -185,24 +208,27 @@ struct Board {
     /// Sets a text as large as designed if it fits, in up to `lines` lines. Longer ones get smaller, and then more lines. Lines
     /// come out about equally long, and no word is cut in two.
     func fit(_ text: String?, _ face: Face, _ size: Double, room: Double? = nil, lines most: Int = 1, height: Double? = nil, least: Double = 0.45) -> Copy? {
-        guard let text else { return nil }
-        let room = max(8, room ?? inner), high = height ?? h * 0.7, cap = Ruler.capital(face), word = Ruler.set(text, face, room: 1e6).word / 100
+        guard var text else { return nil }
+        // Line breaks people typed stay, except where there is only one line.
+        if most == 1 { text = text.split(separator: "\n").joined(separator: " ") }
+        let room = max(8, (room ?? inner).rounded(.down)), high = height ?? h * 0.7, most = max(most, text.components(separatedBy: "\n").count)
+        let ruler = Ruler(text, face), cap = ruler.capital, word = ruler.word / 100
         var s = min(size * u, word > 0 ? room * 0.985 / word : .infinity), rows: [Double] = []
         for _ in 0..<80 {
-            rows = Ruler.set(text, face, room: room / s * 100).lines
+            rows = ruler.lines(room / s * 100)
             let tall = s * (cap + Double(rows.count - 1) * face.leading / 100)
             if tall <= high, rows.count <= most || s <= size * u * least { break }
             s *= 0.95
         }
+        s = max(1, s)
         var wrap = room
         if rows.count > 1 {
             var lo = max(word * s * 1.01, (rows.max() ?? 0) * s / 100 * 0.4), hi = room
-            for _ in 0..<12 { let m = (lo + hi) / 2; if Ruler.set(text, face, room: m / s * 100).lines.count > rows.count { lo = m } else { hi = m } }
+            for _ in 0..<10 { let m = (lo + hi) / 2; if ruler.lines(m / s * 100).count > rows.count { lo = m } else { hi = m } }
             // A little more than needed: another version of a font may be a hair wider.
-            wrap = min(room, hi * 1.012 + 1)
-            rows = Ruler.set(text, face, room: wrap / s * 100).lines
+            wrap = min(room, (hi * 1.012 + 1).rounded(.up))
         }
-        return Copy(text: text, face: face, size: s, room: wrap, lines: rows.map { $0 * s / 100 }, capital: cap * s)
+        return Copy(text: text, face: face, size: s, room: wrap, lines: ruler.lines(wrap / s * 100).map { $0 * s / 100 }, capital: cap * s)
     }
     func fit(_ i: Int, _ face: Face, _ size: Double, room: Double? = nil, lines: Int = 1, height: Double? = nil, least: Double = 0.45) -> Copy? {
         fit(says(i), face, size, room: room, lines: lines, height: height, least: least)
@@ -223,23 +249,23 @@ struct Board {
 
     /// One line that is exactly this wide, as large as that makes it.
     func fill(_ text: String, _ face: Face, width: Double) -> Copy {
-        let long = Ruler.set(text, face, room: 1e6).lines.first ?? 0, s = min(4000, width / max(long, 1) * 100)
-        return Copy(text: text, face: face, size: s, room: width * 1.02 + 2, lines: [long * s / 100], capital: Ruler.capital(face) * s)
+        let ruler = Ruler(text, face), long = ruler.lines()[0], s = min(4000, width / max(long, 1) * 100)
+        return Copy(text: text, face: face, size: s, room: (width * 1.02 + 2).rounded(.up), lines: [long * s / 100], capital: ruler.capital * s)
     }
 
     /// Splits a text into at most this many parts of about the same length, without cutting words. Typed line breaks count when they fit.
     static func parts(_ text: String, _ most: Int) -> [String] {
         let typed = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if typed.count > 1, typed.count <= most { return typed }
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard words.count > most else { return words }
+        let words = Letter.words(in: text)
         // The shortest longest part: the smallest limit that needs no more than `most` parts.
         func pack(_ limit: Int) -> [String] {
             var out: [String] = []
-            for w in words { if let l = out.last, l.count + 1 + w.count <= limit { out[out.count - 1] = l + " " + w } else { out.append(w) } }
+            for w in words { if let l = out.last, l.count + 1 + w.word.count <= limit { out[out.count - 1] = l + (w.spaced ? " " : "") + w.word } else { out.append(w.word) } }
             return out
         }
-        var limit = words.map(\.count).max() ?? 1
+        guard words.count > most else { return words.map(\.word) }
+        var limit = words.map(\.word.count).max() ?? 1
         while pack(limit).count > most { limit += 1 }
         return pack(limit)
     }
@@ -265,7 +291,8 @@ struct Board {
     /// Adds a clip on top of the others. It starts `from` seconds after the title and ends `until` seconds before it does.
     @discardableResult
     mutating func add(_ kind: ClipKind, _ name: String, at: Vec2 = .zero, size: Vec2, _ props: [String: Value] = [:], from: Double = 0, until: Double = 0, in enter: Cue? = nil, out leave: Cue? = nil) -> Int {
-        let begin = max(0, min(whole(from), duration - comp.frame)), end = until <= 0 ? duration : max(begin + comp.frame, min(duration, whole(design(duration) - until)))
+        early = min(early, from); late = min(late, until)
+        let begin = max(0, min(whole(from - lead), duration - comp.frame)), end = until - tail <= 1e-9 ? duration : max(begin + comp.frame, min(duration, whole(design(duration) - until + tail)))
         var c = Clip(id: "\(clips.count + 1)", kind: kind, name: name, lane: (clips.map(\.lane).max() ?? 0) + 1, start: start + begin, duration: end - begin)
         var all = props
         if kind == .shape { all["shapeSize"] = .point(size) }
@@ -298,7 +325,10 @@ struct Board {
                 // A hair off its own duration, or it would choose one by the length of the text.
                 Motion.apply(m, to: &c, .init(comp: comp, size: size, duration: long == m.duration ? long + 1e-5 : long, amount: amount))
             case .type(let r):
-                let arriving = group == .enter, n = r.by == "word" ? Letter.words(c) : (r.by == "line" ? max(Letter.lines(c), Int((size.y / max(1, c.prop("size").value.number)).rounded())) : (r.by == "all" ? 1 : Letter.count(c)))
+                let arriving = group == .enter
+                // One frame is too short to arrive and leave.
+                if !arriving, enter != nil, c.duration < 1.5 * comp.frame { continue }
+                let n = r.by == "word" ? Letter.words(c) : (r.by == "line" ? Letter.lines(c) : (r.by == "all" ? 1 : Letter.count(c)))
                 let gap = min(r.gap, r.most / Double(max(1, n - 1))), long = min((r.own + gap * Double(n - 1)) * pace, c.duration * (arriving ? max(0.62, min(0.95, r.most / c.duration)) : 0.38))
                 let rate = comp.rate, seconds = max(comp.frame, rate.time(ofFrame: rate.nearestFrame(long)))
                 Motion.type(&c, arriving: arriving, seconds: min(seconds, c.duration), r.settings(c.prop("size").value.number, pieces: n, seconds: long / max(pace, 1e-6)))
@@ -385,7 +415,14 @@ extension TitlePreset {
         return TitlePreset(id, name, group, about: about, tags: tags, fields: list, duration: duration) { texts, ctx in
             var b = Board(texts, list, ctx, least: least)
             draw(&b)
-            if b.clips.isEmpty { b = Board([], list, ctx, least: least); draw(&b) }
+            var said = texts
+            if b.clips.isEmpty { said = []; b = Board(said, list, ctx, least: least); draw(&b) }
+            if b.early > 0 || b.late > 0 {
+                let (early, late) = (b.early, b.late)
+                b = Board(said, list, ctx, least: least)
+                b.lead = early; b.tail = late
+                draw(&b)
+            }
             return b.clips
         }
     }

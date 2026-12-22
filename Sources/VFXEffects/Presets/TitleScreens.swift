@@ -70,7 +70,7 @@ enum TitleScreens {
     private static let outline = TitlePreset.make(
         "outlineStack", "Outline Stack", .title, "The same words three times: hollow, solid, hollow. The copies slide out from behind the middle one.",
         tags: ["hollow", "stack", "repeat", "echo", "sport", "poster"], [("Title", "On the Road")]) { b in
-        guard let a = b.fit(0, Face(900, width: 104, tracking: -1, leading: 92, upper: true), 210, height: b.h * 0.24, least: 0.34) else { return }
+        guard let a = b.fit(0, Face(900, width: 104, tracking: -1, leading: 92, upper: true), 210, lines: 2, height: b.h * 0.24, least: 0.34) else { return }
         let step = a.height + 0.3 * a.capital * (a.lines.count > 1 ? 1.4 : 1)
         for side in [-1.0, 1] {
             let i = b.type(side < 0 ? "Upper Outline" : "Lower Outline", a, y: 0, .white, ["strokeOnly": true, "strokeColor": .color(.white), "strokeWidth": .number(max(1.5, a.size * 0.016))], from: 0.2)
@@ -87,7 +87,8 @@ enum TitleScreens {
         let a = b.fit(0, Face(500, width: 125, tracking: 34, leading: 150, upper: true), 84, lines: 2), c = b.fit(1, Face(400, width: 112, tracking: 22, leading: 150, upper: true), 27, lines: 2)
         let y = b.stack([a, c], gaps: [62])
         let i = b.type("Title", a, y: y[0], in: .move("blurIn", 1.6), out: .move("fadeOut", 1.1))
-        b.key(i, "tracking", [(0, 24, .even), (Board.end, 34, .end)])
+        // Several lines would break elsewhere on the way: those grow instead.
+        if a?.lines.count == 1 { b.key(i, "tracking", [(0, 24, .even), (Board.end, 34, .end)]) } else { b.key(i, "scale", [(0, 94, .even), (Board.end, 100, .end)]) }
         b.type("Subtitle", c, y: y[1], soft, from: 1.1, until: 0.2, in: .move("fadeIn", 1.2), out: .move("fadeOut", 0.8))
     }
 
@@ -132,15 +133,15 @@ enum TitleScreens {
     private static let chrome = TitlePreset.make(
         "chromeTitle", "Chrome Y2K", .title, "Liquid metal letters with stars flashing on them, as on a CD cover from 2001.",
         tags: ["y2k", "metal", "2000s", "liquid", "bling", "pop", "silver"], [("Title", "Forever"), ("Subtitle", "The remix")]) { b in
-        let a = b.fit(0, Face(900, width: 125, italic: true, tracking: -3, leading: 94), 210, lines: 2), c = b.fit(1, Face(600, width: 125, tracking: 26, leading: 130, upper: true), 32, lines: 2)
+        let a = b.fit(0, Face(900, width: 125, italic: true, tracking: -3, leading: 94), 210, lines: 2, height: b.h * 0.56), c = b.fit(1, Face(600, width: 125, tracking: 26, leading: 130, upper: true), 32, lines: 2)
         let y = b.stack([a, c], gaps: [64])
         let i = b.type("Title", a, y: y[0], RGBA(hex: 0xFFFFFF), ["fill2": .color(RGBA(hex: 0x66769B)), "strokeColor": .color(RGBA(hex: 0xE9EEFF)), "strokeWidth": .number(max(1, (a?.size ?? 0) * 0.02))], in: .move("zoomIn", 1), out: .move("zoomPast", 0.6))
         b.effect(i, "liquidChrome")
         b.effect(i, "bling")
         if let a {
             // Four-pointed stars flash up on the letters.
-            for (n, spot, size, wait) in [(1, Vec2(-0.41, -0.62), 150.0, 0.8), (2, Vec2(0.37, 0.5), 110, 1.15)] {
-                let s = b.add(.shape, "Sparkle \(n)", at: Vec2(a.width * spot.x, y[0] + a.height * spot.y), size: Vec2(size, size) * b.u, ["shape": "star", "points": 4, "inner": 9, "fill": .color(.white)], from: wait, until: 0.6)
+            for (n, spot, size, wait) in [(1, Vec2(-0.41, -1), 150.0, 0.8), (2, Vec2(0.37, 1), 110, 1.15)] {
+                let s = b.add(.shape, "Sparkle \(n)", at: Vec2(a.width * spot.x, y[0] + spot.y * (a.height / 2 + a.capital * 0.06)), size: Vec2(size, size) * b.u, ["shape": "star", "points": 4, "inner": 9, "fill": .color(.white)], from: wait, until: 0.6)
                 b.key(s, "scale", [(0, 0, .attack), (0.3, 100, .swing), (0.75, 35, .swing), (1.25, 85, .swing), (Board.end, 0, .end)])
                 b.key(s, "rotation", [(0, -40, .settle), (Board.end, 60, .end)])
             }
@@ -168,13 +169,13 @@ enum TitleScreens {
     private static let neon = TitlePreset.make(
         "neonSign", "Neon Sign", .title, "Glowing tubes that flicker before they stay on. Put it on a dark picture.",
         tags: ["light", "night", "bar", "glow", "tube", "80s"], [("Sign", "Open Late")], duration: 5) { b in
-        guard let a = b.fit(0, Face("Snell Roundhand", 700, leading: 112), 250, lines: 2, height: b.h * 0.6) else { return }
+        guard let a = b.fit(0, Face("Snell Roundhand", 700, leading: 112), 250, room: b.inner * 0.95, lines: 2, height: b.h * 0.6) else { return }
         let thick = max(2, a.size * 0.02)
         let flicker: [(Double, Double, Curve)] = [(0, 0, .step), (0.1, 90, .step), (0.17, 10, .step), (0.3, 70, .step), (0.36, 0, .step), (0.62, 100, .step), (0.68, 35, .step), (0.75, 100, .end), (-1.6, 100, .step), (-1.55, 45, .step), (-1.48, 100, .step),
                                                   (-0.3, 100, .step), (-0.24, 20, .step), (-0.16, 80, .step), (-0.1, 0, .end)]
         let glow = b.type("Tube", a, y: 0, b.accent, ["strokeOnly": true, "strokeColor": .color(b.accent), "strokeWidth": .number(thick * 2.1)])
         b.key(glow, "opacity", flicker)
-        b.effect(glow, EffectRegistry.shared["neonGlow"] == nil ? "glow" : "neonGlow", ["amount": 210, "radius": 60, "threshold": 0, "outside": 0])
+        b.effect(glow, EffectRegistry.shared["neonGlow"] == nil ? "glow" : "neonGlow", ["amount": 210, "radius": .number((60 * a.size / (250 * b.u)).clamped(16, 60).rounded()), "threshold": 0, "outside": 0])
         let core = b.type("Core", a, y: 0, .white, ["strokeOnly": true, "strokeColor": .color(RGBA(hex: 0xFFF6FF)), "strokeWidth": .number(thick * 0.75)])
         b.key(core, "opacity", flicker)
     }
@@ -182,10 +183,10 @@ enum TitleScreens {
     private static let sunset = TitlePreset.make(
         "sunsetTitle", "Retro Sunset", .title, "A striped sun comes up behind slanted letters. Pure 1986.",
         tags: ["80s", "synthwave", "sun", "outrun", "gradient", "miami"], [("Title", "Endless Drive"), ("Subtitle", "Side A")]) { b in
-        let a = b.fit(0, Face(900, width: 112, italic: true, tracking: -2, leading: 94, upper: true), 170, lines: 2), c = b.fit(1, Face("Snell Roundhand", 700, leading: 120), 150)
+        let a = b.fit(0, Face(900, width: 112, italic: true, tracking: -2, leading: 94, upper: true), 170, lines: 2, height: b.h * 0.4), c = b.fit(1, Face("Snell Roundhand", 700, leading: 120), 150)
         let size = min(b.h * 0.56, b.w * 0.72), sun = Vec2(0, -size * 0.12), high = a?.height ?? 0, more = c.map { $0.height + $0.capital * 0.12 } ?? 0
         // Across the lower part of the sun, but never below the frame.
-        let y = min(size * 0.36, b.h * 0.44 - more - high / 2)
+        let y = min(size * 0.36, b.h * 0.41 - more - high / 2)
         // A comb: solid at the top, then stripes that get thinner. Its spine lies beside the sun, where nobody sees it.
         var comb: [PathPoint] = [PathPoint(Vec2(0, 0)), PathPoint(Vec2(100, 0))], at = 44.0, stripe = 11.0
         while at < 98 {

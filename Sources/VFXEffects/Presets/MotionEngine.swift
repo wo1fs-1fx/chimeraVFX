@@ -364,7 +364,11 @@ private struct Letters {
             if let a = enter?[id] { keys.append((0, a)) }
             // The cursor waits a moment behind the last letter, then it is gone.
             if id == "cursor", let a = enter?[id], a.text != "", here + 0.5 < turn { keys.append((here + 0.5, .text(""))) }
-            if let b = leave?[id], b != keys.last?.v { keys.append((id == "cursor" || enter != nil ? turn : 0, b)) }
+            if let b = leave?[id], b != keys.last?.v {
+                let t = id == "cursor" || enter != nil ? turn : 0
+                // In a clip of one frame both would sit on the same spot: arriving comes first.
+                if t > keys.last?.t ?? -1 { keys.append((t, b)) }
+            }
             guard let first = keys.first, let last = keys.last else { clip.props[id] = nil; continue }
             if id == "cursor", enter == nil, last.v.text != "", last.t > 0 { keys.insert((0, .text("")), at: 0) }
             clip.props[id] = keys.count == 1 ? (first.v == clip.spec(id)?.def ? nil : Prop(first.v)) : Prop(last.v, keys: keys.map { Keyframe($0.t, $0.v, out: .hold) })
