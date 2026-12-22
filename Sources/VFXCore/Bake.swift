@@ -61,7 +61,7 @@ private struct Fit {
                 rested = false
                 continue
             }
-            let s = longest(from: at)
+            let s = turned(longest(from: at), at)
             if !s.straight { keys[n].out = .bezier; keys[n].outEase = s.out.map { Ease(speed: $0 / step) } }
             keys.append(Keyframe(Double(s.to) * step, value(s.to), into: s.straight ? .linear : .bezier, intoEase: s.straight ? [] : s.into.map { Ease(speed: $0 / step) }))
             rested = s.straight && v[at] == v[s.to]
@@ -81,6 +81,15 @@ private struct Fit {
         var bad = min(end + 1, a + far)
         while bad - good.to > 1 { let m = (good.to + bad) / 2; if let s = stretch(a, m) { good = s } else { bad = m } }
         return good
+    }
+
+    /// A curve that goes a little way past where the value turns or comes to rest ends right there: that is where a keyframe is looked for.
+    private func turned(_ s: Stretch, _ a: Int) -> Stretch {
+        func way(_ i: Int, _ d: Int) -> Int { let x = v[i + 1][d] - v[i][d]; return abs(x) < 1e-9 ? 0 : (x < 0 ? -1 : 1) }
+        for i in stride(from: s.to - 1, through: max(a + 4, s.to - max(1, (s.to - a) / 4)), by: -1) where v[i].indices.contains(where: { way(i - 1, $0) != way(i, $0) }) {
+            if let t = stretch(a, i) { return t }
+        }
+        return s
     }
 
     private func rise(_ a: Int, _ b: Int) -> [Double] { zip(v[a], v[b]).map { ($1 - $0) / Double(b - a) } }

@@ -31,7 +31,8 @@ private struct LibraryTab: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: tab.symbol).font(.system(size: 12.5, weight: .medium)).frame(height: 15)
-                if named { Text(tab.name).font(Theme.font(9.5, on ? 650 : 540).ui).fixedSize() }
+                // (Every name has the room of its bolder self: none of them moves when another is chosen.)
+                if named { Text(tab.name).font(Theme.font(9.5, 650).ui).hidden().overlay { Text(tab.name).font(Theme.font(9.5, on ? 650 : 540).ui).fixedSize() }.fixedSize() }
             }
             .foregroundStyle((on ? Theme.accentBright : (over ? Theme.text : Theme.text2)).ui)
             .opacity(quiet && !on ? 0.4 : 1)

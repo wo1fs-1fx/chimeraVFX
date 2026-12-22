@@ -20,7 +20,7 @@ struct KeysPart: View {
                         .padding(.horizontal, Columns.edge).padding(.bottom, 5)
                     eases(k)
                     Row("Time", columns, help: "When it is: minutes, seconds, frames. “+10f” moves it by ten frames") {
-                        NumberField(k.time, range: 0...86400, step: desk.model.comp.frame, width: Columns.value, words: Times.words(desk.model.comp.rate), place: "key time") { v, done in move(v - k.time, k, done) }
+                        NumberField(k.time, range: 0...86400, step: desk.model.comp.frame, width: Columns.value, mixed: k.mixedTime, words: Times.words(desk.model.comp.rate), place: "key time") { v, done in move(v - k.time, k, done) }
                     }
                     if k.starts.count > 1 { Row("Stagger", columns, help: "The keyframes of each clip, or of each setting of one clip, come later than the ones before") { StaggerField(desk: desk, starts: k.starts, comp: desk.model.comp) } }
                     if let s = k.spec { KeyValue(desk: desk, columns: columns, spec: s, value: first.v, mixed: k.mixedValue) }
@@ -188,7 +188,7 @@ struct KeySummary {
     /// nil when they differ.
     var side: Keyframe.Side?
     var into: Ease?, out: Ease?
-    var mixedInto = false, mixedOut = false, mixedValue = false
+    var mixedInto = false, mixedOut = false, mixedValue = false, mixedTime = false
     /// When the first of them is, in the composition.
     var time = 0.0
     /// The same for the keyframes of each clip, or of each setting of a single one.
@@ -211,6 +211,7 @@ struct KeySummary {
         count = groups.reduce(0) { $0 + $1.indexes.count }
         var titles: [String] = [], sides: Set<Keyframe.Side> = [], mixedSides = false, begun = false, curves: Set<String> = [], made = false
         time = .infinity
+        var last = -Double.infinity
         for g in groups {
             guard let k = comp.clip(g.prop.clip) else { continue }
             let p = k.prop(g.prop), s = k.spec(g.prop), path = p.followsPath(s), title = k.title(g.prop)
@@ -227,7 +228,7 @@ struct KeySummary {
             for i in g.indexes {
                 let key = p.keys[i]
                 made = made || key.curve != nil
-                time = min(time, k.start + key.t)
+                time = min(time, k.start + key.t); last = max(last, k.start + key.t)
                 // The first keyframe has nothing before it, the last nothing after it: that side doesn't count.
                 let a = i > 0 ? key.into : key.out, b = i < p.keys.count - 1 ? key.out : key.into
                 if key.out == .hold { sides.insert(.hold) } else if a == b || p.keys.count == 1 { sides.insert(b) } else { mixedSides = true }
@@ -238,6 +239,7 @@ struct KeySummary {
                 if let e = p.ease(i, into: false, path: path) { if let o = out { mixedOut = mixedOut || !e.isClose(o) } else { out = e } }
             }
         }
+        mixedTime = last - time > comp.frame / 2
         if !time.isFinite { time = 0 }
         // (Of thousands nobody wants to know.)
         if groups.count > 1, count < 2000 { starts = AppModel.turns(m.keys, in: comp).map(\.at) }

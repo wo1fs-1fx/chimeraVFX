@@ -62,6 +62,15 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
             #expect(p.expression == nil && p.keys.count <= most && p.keys.count > 1, "\(code) took \(p.keys.count) keyframes")
             for i in 0..<120 { let t = Double(i) / 30, a = e.value(c, "rotation", at: t).number, b = p.keyed(at: t, path: false).number; #expect(near(a, b, 0.25), "\(code) at \(t): \(a), not \(b)") }
         }
+        // Where the movement turns is a keyframe, not a frame later. (Eased it is so slow there that a curve could go on past it unseen.)
+        for (side, ease) in [(.bezier, [.easy]), (.linear, [])] as [(Keyframe.Side, [Ease])] {
+            for far in [8.0, 40, 600] {
+                let there = [Keyframe(0, 0, out: side, outEase: ease), Keyframe(1, .number(far), into: side, intoEase: ease)]
+                let c = solid("c1", ["rotation": Prop(0, keys: there, expression: "loopOut('pingpong')")]), e = scene(c)
+                let p = try #require(e.baked(c.prop("rotation"), ClipProps.rotation, clip: c, key: "k"))
+                #expect(p.keys.map { ($0.t * 1000).rounded() / 1000 } == [0, 1, 2, 3, 4], "\(side) to \(far)")
+            }
+        }
         // Each number of a place for itself, a text whenever it changes, and nothing at all for what stays.
         var c = solid("c1", ["position": Prop(.point(Vec2(100, 200)), expression: "[value[0] + Math.sin(time * 3) * 80, value[1] + time * 20]"), "opacity": Prop(80, expression: "value / 2")]), e = scene(c)
         let place = try #require(e.baked(c.prop("position"), ClipProps.position, clip: c, key: "k"))

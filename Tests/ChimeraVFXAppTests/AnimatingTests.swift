@@ -111,6 +111,15 @@ import VFXCore
         #expect(m.done.isEmpty)
     }
 
+    /// Several keyframes have no one time: the inspector shows a dash, as the strip over the curves does.
+    @Test func timeOfSeveralKeyframes() throws {
+        let m = try model([.plain("a", 1, 5) { $0.props["opacity"] = at(0, 0, 1, 2) }]), r = PropRef("a", "opacity")
+        m.keys = [KeyRef(r, 1)]
+        #expect(!KeySummary(m).mixedTime && KeySummary(m).time == 2)
+        m.keys = [KeyRef(r, 1), KeyRef(r, 2)]
+        #expect(KeySummary(m).mixedTime && KeySummary(m).time == 2)
+    }
+
     /// E goes from one effect of the clip to the next.
     @Test func throughTheEffects() throws {
         let m = try model([.plain("a", 0, 4) { $0.effects = [Effect(id: "x", type: "glow"), Effect(id: "y", type: "vignette")] }])

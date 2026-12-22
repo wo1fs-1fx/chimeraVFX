@@ -32,7 +32,7 @@ final class CurveGraph: NSView {
     }
 
     /// The bar with the times.
-    static let ruler = 17.0
+    static let ruler = 20.0
 
     private(set) var lines: [Line] = []
     private(set) var space = GraphSpace()
@@ -78,7 +78,8 @@ final class CurveGraph: NSView {
         playhead.fillColor = ClipPainter.brightest.cgColor
         head.fillColor = ClipPainter.brightest.cgColor
         let p = CGMutablePath()
-        p.addLines(between: [CGPoint(x: -4.5, y: 4), CGPoint(x: 4.5, y: 4), CGPoint(x: 4.5, y: 10), CGPoint(x: 0, y: 15), CGPoint(x: -4.5, y: 10)])
+        // (Under the times, which it would cover.)
+        p.addLines(between: [CGPoint(x: -4.5, y: 11.5), CGPoint(x: 4.5, y: 11.5), CGPoint(x: 4.5, y: 15.5), CGPoint(x: 0, y: 20), CGPoint(x: -4.5, y: 15.5)])
         p.closeSubpath()
         head.path = p
         for l in [playhead, head] { l.zPosition = 10; layer?.addSublayer(l) }
@@ -441,7 +442,7 @@ final class CurveGraph: NSView {
         if cuts != gaps || h != gapsFor || playhead.path == nil {
             gaps = cuts; gapsFor = h
             let p = CGMutablePath()
-            var y = 12.0
+            var y = 17.0
             for c in cuts + [h...(h + 1)] where c.lowerBound > y { p.addRect(CGRect(x: -0.75, y: y, width: 1.5, height: c.lowerBound - y)); y = c.upperBound }
             playhead.path = p
         }
@@ -546,7 +547,7 @@ final class CurveGraph: NSView {
             // (For time remapping normal speed matters as much as standing still.)
             let zero = abs(n.value) < 1e-9 || units.unit == "×" && abs(n.value - 1) < 1e-9
             (zero ? Theme.edgeHover.faded(0.9) : Theme.edge.faded(0.5)).setFill()
-            NSRect(x: n.text.map { CurveGraph.margin + $0.width + 6 } ?? 0, y: half(n.y), width: w, height: zero ? 1 : 0.5).fill(using: .sourceOver)
+            NSRect(x: 0, y: half(n.y), width: w, height: zero ? 1 : 0.5).fill(using: .sourceOver)
         }
         if let f = front {
             Theme.edgeHover.faded(0.7).setFill()
@@ -554,7 +555,7 @@ final class CurveGraph: NSView {
         }
     }
 
-    /// The numbers begin where the ruler's first time does, clear of a playhead at the very start.
+    /// The numbers begin a little to the right of a keyframe at the very start.
     private static let margin = 18.0
     private static let digits = Theme.digits(9.5), ink = Theme.text2.faded(0.9)
     /// How dark it is outside the clip.
@@ -566,7 +567,7 @@ final class CurveGraph: NSView {
         guard let l = front else { return [] }
         let u = units, all = levels(l)
         return all.list.map { v in
-            let y = space.y(l.up(v)), room = y > space.top + 7 && y < space.bottom - 5
+            let y = space.y(l.up(v)), room = y > space.top + 13 && y <= space.bottom
             guard room, !(speed && l.track.nature == .switching) else { return (v, y, nil) }
             // Outlines are counted: the first, the second…
             let word = l.track.isToggle ? (v == 0 ? "off" : "on") : (l.track.nature == .progress && !speed ? "\(Int(v) + 1)" : u.text(v, step: all.step))
@@ -574,7 +575,8 @@ final class CurveGraph: NSView {
         }
     }
 
-    /// Curves go behind them with a gap: a line right through a number would look crossed out.
+    /// They stand on their lines, clear of the keyframes and handles that lie on one. Curves go behind them with a gap: a line right through a number
+    /// would look crossed out.
     private func drawNumbers(_ g: CGContext, _ front: Line?, _ scale: [Mark]) {
         let at = space.time(CurveGraph.margin + 10), inside = front.map { at >= $0.start && at < $0.start + $0.duration } ?? true
         let ground = inside ? Theme.canvas : Theme.canvas.blended(withFraction: CurveGraph.shade, of: Theme.void) ?? Theme.canvas
@@ -582,8 +584,8 @@ final class CurveGraph: NSView {
             guard let s = n.text else { continue }
             // (What passes behind stays visible, faintly: a curve that stops there would look broken.)
             ground.faded(0.78).setFill()
-            NSBezierPath(roundedRect: NSRect(x: CurveGraph.margin - 3, y: n.y - 5.5, width: s.width + 6, height: 11), xRadius: 3, yRadius: 3).fill()
-            Ink.draw(s, at: CGPoint(x: CurveGraph.margin, y: half(n.y + 3.4)), in: g)
+            NSBezierPath(roundedRect: NSRect(x: CurveGraph.margin - 3, y: n.y - 12.5, width: s.width + 6, height: 10), xRadius: 3, yRadius: 3).fill()
+            Ink.draw(s, at: CGPoint(x: CurveGraph.margin, y: half(n.y - 4.5)), in: g)
         }
     }
 
@@ -597,8 +599,7 @@ final class CurveGraph: NSView {
             let x = space.x(rate.time(ofFrame: n))
             Theme.edgeHover.faded(0.7).setFill()
             NSRect(x: half(x), y: 11, width: 0.5, height: CurveGraph.ruler - 11).fill()
-            // Clear of the playhead's handle.
-            Ink.draw(Ink.line(t.text(n), CurveGraph.digits, n % t.base == 0 ? Theme.text2 : Theme.text3), at: CGPoint(x: x + 6, y: 11.5), in: g)
+            Ink.draw(Ink.line(t.text(n), CurveGraph.digits, n % t.base == 0 ? Theme.text2 : Theme.text3), at: CGPoint(x: x + 4, y: 9.5), in: g)
         }
         // Markers hang from the ruler: on it they would cover the times.
         for m in markers where m.kind != .beat {
