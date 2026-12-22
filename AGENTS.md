@@ -284,8 +284,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
   All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
 - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
-- Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white". In degrees 0 is mostly to the right and 90 down.
-- Length: what moves at the end of a clip still does so at its new end, and titles come and go as designed.
+- Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
 - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
   A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
@@ -336,7 +335,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `from?`, `to?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
 | `add_adjustment` | `effect?`, `at?`, `duration?`, `end?`, `lane?` | Puts an adjustment clip on top: its effects change everything below it |
-| `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?` | Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects with kind generator) |
+| `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?` | Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator) |
 | `set` | `clip`, `set?`, `at?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed, start, duration, lane, muted, enabled, parent… |
 | `get_clip` | `clip` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?` | Cuts clips in two at one or more times. The left part keeps its id |
@@ -364,7 +363,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is in its middle |
 | `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
 | `list_motions` | `query?` | The ready-made movements |
-| `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), 100 + audio() * 40, beat(); value + pathAngle() on rotation turns a clip along its path |
+| `set_expression` | `clip`, `property`, `expression` | Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut("cycle"), 100 + audio() * 40, beat(). Turning along a path: value + pathAngle() on rotation |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
 
 ### Effects and looks
@@ -401,10 +400,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 |---|---|---|
 | `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
 | `remove_markers` | `markers` | Takes markers off the timeline |
-| `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
+| `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties can be given |
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole |
-| `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `fit?`, `speed?`, `keep_sound?`, `replace?` | Makes a whole montage: photos and videos cut to the beat of a song, short where it is loud, with their best moments and gentle movement |
-| `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips of another shape: with a blurred copy behind them, or by cropping |
+| `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `fit?`, `speed?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: photos and videos cut to the beat of a song, with their best moments and gentle movement |
+| `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips of another shape: with a blurred copy, or by cropping |
 | `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web |
 | `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, and up again in the pauses |
 | `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats of the music |
