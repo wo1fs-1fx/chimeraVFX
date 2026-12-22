@@ -28,11 +28,16 @@ final class LibraryState {
     var tab: Tab { page.tab }
     var searching: Bool { page.searching }
     var shelves: [CardShelf] { page.shelves }
-    /// What the menus have for the words being searched: there is no effect for slow motion, but a command.
+    /// What the menus have for the words being searched: there is no effect for slow motion, but a command. Return does the first one unless
+    /// a card is selected.
     private(set) var commands: [CommandList.Entry] = []
+    /// What people look for and this app doesn't do.
+    private(set) var note: String?
     @ObservationIgnored private var menus: CommandList.Menus?
-    /// The library has something by just that name, like "Fade In": that is meant, and no command.
-    @ObservationIgnored private var named = false
+    /// How sure the best card is (see `SearchFit`).
+    @ObservationIgnored private var sure = 0
+    /// The search in which the open tab was chosen: whoever goes there wants to see first what it has.
+    @ObservationIgnored private var led: String?
     /// How many hits each tab has while searching.
     private(set) var hits: [Tab: Int] = [:]
     /// The shelf at the top of the grid: its chip is lit.
@@ -67,7 +72,7 @@ final class LibraryState {
         watchers = [
             Watcher { [weak self] in if let self, model.onlySounds != ears { ears = model.onlySounds } },
             // (What is read for the menus isn't watched: that is nearly everything there is.)
-            Watcher({ [weak self] in self?.build() }, then: { [weak self] in self?.mean(); self?.lookInMenus() }),
+            Watcher({ [weak self] in self?.build() }, then: { [weak self] in self?.mean() }),
         ]
         let c = NotificationCenter.default
         news = [
@@ -90,24 +95,34 @@ final class LibraryState {
 
     private func build() {
         _ = stores
-        let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
-        let made = Page(tab: tab, searching: searching, shelves: searching ? shelves(found, tab) : filed(tab)), now = wanted
-        if made != page { page = made }
-        named = found.values.compactMap(\.first).contains { Catalog.card($0.item, on: "found")?.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:], now = wanted
+        if searching, page.searching, tab != page.tab { led = query }
+        let order = order(found, tab), made = Page(tab: tab, searching: searching, shelves: searching ? order.map { shelf($0, found[$0] ?? []) } : filed(tab))
+        sure = order.first.flatMap { found[$0]?.first }.map { file($0.item) == nil ? $0.fit.sure : 3 } ?? 0
+        if made != page {
+            if searching, now != asked, gone == nil { gone = page }
+            page = made
+        }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
         guard now != asked else { return }
         asked = now
-        // Later: reading the selection here would build everything again with every click. And while someone types, the strip below waits.
+        // Later: reading the selection here would build everything again with every click. And while someone types only the cards change; all
+        // that takes room above and below them waits.
         following?.cancel()
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.follow() } }
         following = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.25 : 0), execute: w)
     }
-    private func lookInMenus() {
+    /// Finds commands, and says whether one of them is what was meant.
+    private func lookInMenus() -> Bool {
         menus = searching ? menus ?? model.palette.menus() : nil
-        let found = named ? [] : menus.map { CommandList.called(query, in: $0) } ?? []
-        if found.map(\.id) != commands.map(\.id) { commands = found }
+        // (With one or two letters nearly every command begins.)
+        let found = query.count < 3 ? nil : menus.map { CommandList.called(query, in: $0, sure: sure) }, all = found?.entries ?? []
+        if all.map(\.id) != commands.map(\.id) { commands = all }
+        let text = searching ? CommandWords.missing(query) : nil
+        if text != note { note = text }
+        return found?.meant ?? false
     }
     /// As it is now: what it needs may be there meanwhile.
     func run(_ c: CommandList.Entry) { (model.palette.menus().entries.first { $0.id == c.id } ?? c).run() }
@@ -129,10 +144,11 @@ final class LibraryState {
         guard let w = following else { return }
         w.cancel()
         following = nil
+        gone = nil
+        let command = lookInMenus()
         if searching {
             if let old = chosen[tab], !(old.last?.hasPrefix("found/") ?? false) { before[tab] = old }
-            // (What comes from another tab waits for a click when a command is what was meant.)
-            let best = shelves.first.flatMap { $0.id == "found" || commands.isEmpty ? $0.cards.first?.id : nil }
+            let best = command ? nil : shelves.first?.cards.first?.id
             pick(best.map { [$0] } ?? [])
             guess = best
             return
@@ -169,23 +185,28 @@ final class LibraryState {
     private func search(_ words: SearchWords) -> [Tab: [LibraryIndex.Hit]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
         let files = model.gist.media.map { m -> (item: LibraryItem, text: SearchText) in
-            let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
-            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
+            let kinds = [MediaKind.image: ["pictures", "photos", "images"], .audio: ["sounds", "audio", "music", "songs"], .video: ["videos", "movies", "clips"]][m.kind] ?? []
+            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: kinds))
         }
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
         if ears, let l = all[.effects] { all[.effects] = l.filter { $0.item.def?.kind == .audio } + l.filter { $0.item.def?.kind != .audio } }
-        let most = all.values.joined().map(\.found).max() ?? 0
-        return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 } }
+        let most = all.values.joined().map(\.fit.found).max() ?? 0
+        return all.mapValues { $0.filter { $0.fit.found == most || $0.fit.score >= 8 } }
     }
 
-    /// What was found in this tab. When that is nothing, what the others have: the one with the best hit first.
-    private func shelves(_ found: [Tab: [LibraryIndex.Hit]], _ tab: Tab) -> [CardShelf] {
-        func shelf(_ t: Tab, _ id: String, _ title: String) -> CardShelf? {
-            let cards = (found[t] ?? []).compactMap { h in file(h.item).map { fileCard($0, on: "found") } ?? Catalog.card(h.item, on: "found") }
-            return cards.isEmpty ? nil : CardShelf(id: id, title: title, symbol: t.symbol, cards: cards)
+    /// Nobody has to know where something lies: the tab with the surest hit comes first, and of several the one with the best three. The open tab
+    /// comes before them when it has something of that name. (Files: the app begins there, so nobody chose that tab.)
+    private func order(_ found: [Tab: [LibraryIndex.Hit]], _ open: Tab) -> [Tab] {
+        func worth(_ t: Tab, _ l: [LibraryIndex.Hit]) -> (Int, Int, Int) {
+            let here = t == open && (t != .media || file(l[0].item) != nil)
+            return (t == open && led == query || here && l[0].fit.sure > 1 ? 4 : l[0].fit.sure, here ? 1 : 0, l.prefix(3).reduce(0) { $0 + $1.fit.score })
         }
-        if let here = shelf(tab, "found", "") { return [here] }
-        return Tab.allCases.sorted { found[$0]?.first?.score ?? 0 > found[$1]?.first?.score ?? 0 }.compactMap { shelf($0, "found in \($0)", $0.name) }
+        let all = Tab.allCases.enumerated().compactMap { i, t in found[t].flatMap { l in l.isEmpty ? nil : (tab: t, worth: worth(t, l), best: l[0].fit, place: i) } }
+        return all.sorted { a, b in a.worth != b.worth ? a.worth > b.worth : a.best < b.best || !(b.best < a.best) && a.place < b.place }.map(\.tab)
+    }
+
+    private func shelf(_ t: Tab, _ hits: [LibraryIndex.Hit]) -> CardShelf {
+        CardShelf(id: "found in \(t)", title: t.name, symbol: t.symbol, cards: hits.compactMap { h in file(h.item).map { fileCard($0, on: "found") } ?? Catalog.card(h.item, on: "found") })
     }
 
     // MARK: Files
@@ -218,7 +239,9 @@ final class LibraryState {
     /// The selected cards of each tab; the last one clicked is the one the strip below shows.
     private(set) var chosen: [Tab: [String]] = [:]
     var picked: [String] { chosen[tab] ?? [] }
-    var lead: Card? { picked.last.flatMap { id in card(id) } }
+    var lead: Card? { picked.last.flatMap { id in card(id) ?? gone?.shelves.lazy.flatMap(\.cards).first { $0.id == id } } }
+    /// While someone types: what was there before. The strip below keeps its card until it is clear what is meant.
+    @ObservationIgnored private var gone: Page?
     var pickedCards: [Card] {
         if picked.count < 2 { return picked.compactMap { card($0) } }
         let all = Dictionary(shelves.flatMap(\.cards).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
