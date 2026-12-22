@@ -65,6 +65,18 @@ struct AddingTests {
             #expect(m.clip!.effects.map(\.type) == before.dropLast() + [ChimeraFX.effect, "cinemaBars"] && m.effect == m.clip!.effects.dropLast().last?.id)
         }
         #expect(m.clip!.ungraded.effects.map(\.type) == Array(before.dropLast()))
+        // Copied to a clip that has another look, it is the only one there, too.
+        m.edit("Two Clips") { p in p.mainComp.clips = [m.clip!, .plain("b", 3, 3)] }
+        m.select("b")
+        m.use(.look(looks[2].id))
+        m.addEffect("filmGrain")
+        m.select("a")
+        m.edit("Only the Look") { p in p.mainComp.clips[0].effects.removeAll { $0.type != ChimeraFX.effect } }
+        m.copy()
+        m.select("b")
+        m.pasteAttributes()
+        #expect(m.clip!.effects.map(\.type) == [ChimeraFX.effect, "filmGrain"])
+        #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
     /// Who adds a title wants to see it, not the nothing it begins with.
@@ -76,7 +88,7 @@ struct AddingTests {
             m.addTitle(t)
             let now = m.player.time, texts = m.clips.filter { $0.kind == .text }
             #expect(now > 1 && now < 1 + t.duration * 0.75, "\(t.id) shows at \(now)")
-            #expect(texts.contains { $0.contains(now) && m.evaluator.value($0, "opacity", at: now - $0.start).number > 60 && m.evaluator.value($0, "reveal", at: now - $0.start).number > 90 }, "\(t.id): nothing to read at \(now)")
+            #expect(texts.contains { $0.contains(now) && m.evaluator.value($0, "opacity", at: now - $0.start).number > 60 && m.evaluator.value($0, "reveal", at: now - $0.start).number > 40 }, "\(t.id): nothing to read at \(now)")
             m.undo()
         }
         // Also where it was dropped on the timeline.

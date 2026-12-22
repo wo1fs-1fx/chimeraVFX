@@ -36,9 +36,9 @@ enum TransitionEffects {
           if (!fx.hasFrom() && !fx.behind() && full.y > 0.0) t = 0.5 + 0.5 * t;
           if (!fx.hasTo() && !fx.behind() && full.x > 0.0) t *= 0.5;
           float k = min(t, 1.0 - t) / (0.5 - 0.5 * p.hold);
-          float4 a = fx.from(fx.uv), b = fx.to(fx.uv), c = mix(a, b, smoothstep(0.46, 0.54, t));
+          float4 a = fx.from(fx.uv), b = fx.to(fx.uv); float turn_ = smoothstep(0.46, 0.54, t); float4 c = mix(a, b, turn_);
           float unlike = abs(luma(plain(c)) - luma(p.color.rgb));
-          return mix(c, premul(p.color) * max(a.a, b.a), clamp(k * (1.0 + p.linger) - p.linger * unlike, 0.0, 1.0));
+          return mix(c, premul(p.color) * covered(fx, a.a, b.a, turn_), clamp(k * (1.0 + p.linger) - p.linger * unlike, 0.0, 1.0));
         }
         """)
 

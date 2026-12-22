@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Looks, effects and movements in people's own words.
+struct StyleTests {
+    /// (The library is there once an engine is.)
+    init() { _ = Bench() }
+    private func names(_ text: String, exact: Bool = false) -> [String] { Style.read(text, exact: exact).parts.map(\.name) }
+
+    /// The table names things of the library: every one of them has to be there.
+    @Test func allOfTheTableExists() {
+        #expect(Style.all.count > 80)
+        for l in Style.all { #expect(l.parts == l.wanted, "\(l.line)") }
+    }
+
+    @Test func plainWords() {
+        #expect(names("old camcorder, slow push in, a bit warmer, snow") == ["Camcorder", "Slow Push In", "warmer", "Snow"])
+        for (words, name) in [("dreamy", "Dream Diary"), ("like van gogh", "Oil Paint"), ("cyberpunk", "Neon Noir"), ("a soft glow", "Glow"), ("zoom out slowly", "Slow Pull Out"), ("make it warm", "Honey Hour"),
+                              ("slightly darker", "darker"), ("portrait mode", "Blur Background"), ("lego", "Toy Bricks"), ("VHS", "VHS Tape")] { #expect(names(words) == [name], "\(words): \(names(words))") }
+        // What is left out is said, and what is unknown.
+        let r = Style.read("no grain, just the VHS, and flurb")
+        #expect(r.parts.map(\.name) == ["VHS Tape"] && r.without.map(\.name) == ["Film Grain"] && r.unknown == ["flurb"])
+        // How much
+        #expect(Style.read("slightly darker").parts[0].ops[0]["exposure"] == -15 && Style.read("much darker").parts[0].ops[0]["exposure"] == -51)
+    }
+
+    /// In a sentence about other things, everyday words are only a style when they are said like one.
+    @Test func inWholeSentences() {
+        for (words, all) in [("make this a 6 second vertical clip, slow push in, VHS look, and write SALE on it", ["Slow Push In", "VHS Tape"]), ("turn it upside down in black and white", ["upside down", "Black & White"]),
+                             ("add snow", ["Snow"]), ("a montage of my snow trip clips", []), ("a cool edit of my party", []), ("with snow and rain", ["Snow", "Rain"]), ("snow and rain in rome", []), ("a summer night party video", []), ("a slow pan left", ["Pan Left"]), ("the sound of rain in my old house", []), ("make a video of a warm summer night", []),
+                             ("mirror it and add a VHS look", ["mirrored", "VHS Tape"])] as [(String, [String])] { #expect(names(words, exact: true) == all, "\(words): \(names(words, exact: true))") }
+        let r = Style.read("without the snow", exact: true)
+        #expect(r.parts.isEmpty && r.without.map(\.name) == ["Snow"])
+    }
+
+    @Test func puttingItOnClips() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "style", "clip": "c3", "style": "VHS, a bit warmer, snow, turn it upside down"]), c = try b.comp
+        #expect(r.message.contains("VHS Tape") && r.data["parts"]?.array?.count == 4)
+        let k = try b.clip("c3"), snow = try #require(c.clips.first { $0.effects.first?.type == "snow" })
+        #expect(k.effects.contains { $0.type == "vhs" } && k.effects.contains { $0.type == ChimeraFX.effect } && abs(k.prop("rotation").value.number) == 180)
+        #expect(snow.start == 9 && snow.duration == 4 && snow.lane > k.lane)
+        // One step to take back.
+        b.ok(["op": "undo"])
+        #expect(try b.clip("c3").effects.isEmpty && b.comp.clips.count == c.clips.count - 1)
+        // Without a clip it only says what would fit.
+        #expect(b.ok(["op": "style", "style": "oil painting"]).message.contains("Oil Paint"))
+        b.no(["op": "style", "clip": "c3", "style": "flurb"], "Nothing in the library fits “flurb”")
+        // The bars of the cinema would leave a strip of an upright picture.
+        let tall = try Bench.trip(width: 360, height: 640)
+        tall.ok(["op": "add_clip", "file": .string(Material.sunset.path)])
+        tall.ok(["op": "style", "clip": "all", "style": "cinematic"])
+        let e = try tall.comp.clips.flatMap(\.effects)
+        #expect(!e.isEmpty && !e.contains { $0.type == "cinemaBars" })
+    }
+}

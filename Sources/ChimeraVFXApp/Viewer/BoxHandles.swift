@@ -82,6 +82,9 @@ final class BoxHandles: StageHandles {
 
     // MARK: What is under the pointer
 
+    /// The pointer is on the anchor.
+    var onAnchor = false
+
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
         if let l = lost(s) {
             guard StageInk.plate(l.text, .action, at: l.at, hang: l.hang, in: view.bounds.size).insetBy(dx: -4, dy: -4).contains(p.cg) else { return nil }
@@ -92,8 +95,10 @@ final class BoxHandles: StageHandles {
         let single = list.count == 1, box = single ? nil : s.frame(around: list)
         guard let c = (single ? first.corners : box?.corners)?.map(s.map.view) else { return nil }
 
-        if single, let a = first.picture.seen(first.anchor), !flags.isDisjoint(with: [.option, .command]), (s.map.view(a) - p).length < 9 {
-            return StageGrip(id: "anchor", cursor: StageCursor.anchor, drag: { [weak self] in self?.moveAnchor(first, $0, s) })
+        if single, let a = first.picture.seen(first.anchor), (s.map.view(a) - p).length < 9 {
+            onAnchor = true
+            // (Many take a clip by its middle: that goes on moving the clip.)
+            if !flags.isDisjoint(with: [.option, .command]) { return StageGrip(id: "anchor", cursor: StageCursor.anchor, drag: { [weak self] in self?.moveAnchor(first, $0, s) }) }
         }
         if single, let e = ends(first) {
             let at = e.compactMap { first.picture.seen($0).map(s.map.view) }

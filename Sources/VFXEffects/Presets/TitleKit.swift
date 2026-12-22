@@ -188,7 +188,7 @@ enum Cue: ExpressibleByStringLiteral, Sendable {
 struct Board {
     let comp: Comp, start: Double, duration: Double
     /// The one color in a title: ours unless somebody wants another.
-    let accent: RGBA
+    let accent: RGBA, wanted: RGBA?
     static let purple = RGBA(hex: 0xB48EF7)
     private let said: [String?]
     /// Times in a design are for titles of a comfortable length. A short one goes through them faster.
@@ -203,7 +203,7 @@ struct Board {
     init(_ texts: [String], _ fields: [TitlePreset.Field], _ ctx: TitlePreset.Context, least: Double) {
         comp = ctx.comp; start = ctx.start.isFinite ? ctx.start : 0
         duration = ctx.duration.isFinite ? max(ctx.comp.frame, ctx.duration) : 4
-        accent = ctx.color ?? Board.purple
+        wanted = ctx.color; accent = wanted ?? Board.purple
         pace = min(1, duration / least)
         // Nothing typed at all: the examples show what goes where. Otherwise a line that is empty, or only a space, is left out.
         let typed = texts.map { $0.replacingOccurrences(of: "\\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines) }
