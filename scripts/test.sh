@@ -75,7 +75,7 @@ report() {  # index
 	else
 		FAILED=1
 		printf 'FAILED  %-20s %3s s\n' "$p" "$t"
-		grep -E "✘|error:|recorded an issue|^↳" "$log" | grep -v "Testing Library Version" | cut -c1-400 | head -60
+		grep -E -A3 "✘|error:|recorded an issue|^↳" "$log" | grep -vE "Testing Library Version|^--$|^[✔◇]" | cut -c1-400 | head -60
 		grep -qE "Test run with" "$log" || tail -60 "$log"      # it crashed or was stopped
 	fi
 	[ $SLOW -eq 1 ] && grep -oE "Test [^ ]+ (passed|failed) after [0-9.]+ seconds" "$log" | awk '$5 > 1 { printf "          %6.1f s  %s\n", $5, $2 }' | sort -rn

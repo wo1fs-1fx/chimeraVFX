@@ -20,7 +20,7 @@ extension Op {
             let d = try Effects.def(try call.text("effect") ?? "", nil, "effect")
             return CommandResult(Library.describe(d), data: ["effect": .string(d.id), "settings": .object(Dictionary(d.allParams.map { ($0.id, $0.def.json) }, uniquingKeysWith: { a, _ in a }))])
         },
-        Op("add_effect", .effects, .changes, "Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects finds them). For colors use apply_look", [
+        Op("add_effect", .effects, .changes, "Puts a filter on clips: vhs, crt, filmGrain, oilPaint, comicBook, halftone, dither, digitalGlitch, glow, gaussianBlur, vignette, kaleidoscope and 260 more (list_effects). Colors: apply_look", [
             .clips, .need("effect", .text, "Id or name, like \"vhs\"", aliases: ["name", "type", "filter", "effect_name", "fx", "effects"]), .settings, .preset,
             Arg("mask", .text, "Id of a mask of the clip: the effect only works inside it"), .comp,
         ], aliases: ["apply_effect", "effect", "add_filter", "apply_filter"], order: ["clip", "effect"], example: ["clip": "c1", "effect": "glow", "settings": ["amount": 60]], run: Effects.add),
@@ -42,9 +42,15 @@ extension Op {
         Op("apply_stack", .effects, .changes, "Puts several effects that make one look together on clips (list_effects with kind stacks)", [
             .clips, .need("stack", .text, "Name of the stack", aliases: ["name", "preset", "type"]), Arg("replace", .flag, "Removes the effects they had first"), .comp,
         ], aliases: ["add_stack", "apply_effect_stack", "effect_stack"], order: ["clip", "stack"], example: ["clip": "all", "stack": "home video"], run: Effects.stack),
+        Op("style", .effects, .changes, "Gives clips a look or a movement in plain words: puts on what fits in the library", [
+            .need("style", .text, "\"old camcorder\", \"dreamy, a bit warmer\", \"slow push in, VHS, snow\"", aliases: ["description", "words", "wish", "vibe", "like", "query"]),
+            Arg("clip", .clips, "Which clips. Without it you only hear what fits", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"]),
+            Arg("replace", .flag, "Removes the effects they had first"),
+            Arg("exact", .flag, "Only what the library has by that name; for a whole sentence with other things in it"), .comp,
+        ], aliases: ["restyle", "stylize", "apply_style", "add_style", "make_it_look"], order: ["clip", "style"], example: ["clip": "c1", "style": "old camcorder, slow push in"], run: Style.run),
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
-        Op("apply_look", .effects, .changes, "Changes the colors of clips with a ChimeraFX look: by name, as JSON, or made from simple values. For filters like VHS or oil paint use add_effect", [
+        Op("apply_look", .effects, .changes, "Changes the colors of clips with a ChimeraFX look: by name, as JSON, or made from simple values. Filters like VHS: add_effect", [
             .clips, Arg("look", .value, "Name of a look (list_looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json", "style", "grade", "look_name", "filter", "type", "mood", "color_grade", "theme"]),
             Arg("strength", .number, "How much of it shows, 0 to 100 %", aliases: ["amount", "intensity", "mix", "opacity"]),
             Arg("exposure", .number, "Without a look, or to change it: -100 darker to 100 brighter; 50 is one stop", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "-100 gray to 100"),
@@ -558,7 +564,7 @@ enum Effects {
                 }
                 Edits.change(k.id, f.comp.id, in: &p) { x in
                     if replace { x.effects = [] }
-                    x.effects += new
+                    x.add(new)
                     if props { Edits.look(of: from, on: &x) }
                 }
                 done.append(k)
@@ -587,7 +593,7 @@ enum Effects {
                     return Effect(id: p.newID("e"), type: d.id, params: e.params.filter { d.param($0.key) != nil }.mapValues { Prop($0) })
                 }
                 fx += new.map(\.id)
-                Edits.change(k.id, f.comp.id, in: &p) { x in x.effects = (replace ? [] : x.effects) + new }
+                Edits.change(k.id, f.comp.id, in: &p) { x in if replace { x.effects = [] }; x.add(new) }
             }
             return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx, f.comp.id, p), "Apply “\(s.name)”")
         }
@@ -630,16 +636,16 @@ enum Effects {
             return (c.json, c.name)
         }
         let word = u.text ?? ""
-        if LookStore.shared.find(word) == nil, Words.look(word) == nil {
+        if LookStore.shared.find(word) == nil, Words.look(word, loose: true) == nil {
             let other = Words.elsewhere(word, except: "apply_look")
             if !other.isEmpty { throw CommandError("There is no look called “\(word)”.\(other)") }
         }
-        let l = try Words.look(word) ?? LookStore.shared.get(word)
+        let l = try Words.look(word, loose: true) ?? LookStore.shared.get(word)
         return (l.json, l.name)
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n) == nil, let x = call.detour("look", n) { throw x }
+        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n, loose: true) == nil, let x = call.detour("look", n) { throw x }
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
         for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }
@@ -677,7 +683,7 @@ enum Effects {
                 if json != nil { e.params["strength"] = nil }
                 if let strength { e.params["strength"] = strength >= 100 ? nil : Prop(.number(strength.clamped(0, 100))) }
                 fx.append(e.id)
-                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.add(look: e) } }
+                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.add([e]) } }
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
             let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)

@@ -92,6 +92,7 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
 - Surfaces get darker the deeper they lie: `panel` for panels, `well` for fields, `canvas` for the timeline, `void` around the picture.
 - Text: Archivo (`Theme.font`), 10 for quiet capitals (`Label10`), 11 for rows, 12 for text, 13 for titles. Numbers that change: `Theme.digits`.
   `text`, `text2` and `text3` can all be read on every surface (4.5 : 1 and more); `faint` is for ticks, tracks and dots, never for words.
+  With Increase Contrast in the system's settings the theme makes edges and quiet words brighter: use its colors, and that comes for free.
 - Corners 7 (fields, buttons), 6 (icon buttons), 5 (clips). Lines one point. Rows 22–26 high. Panels have 10–12 around the edge.
 - Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do. VoiceOver takes the tooltip of a
   small button as its name; what goes up and down is a slider to it (`spokenSlider`).

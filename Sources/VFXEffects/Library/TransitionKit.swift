@@ -30,6 +30,9 @@ enum TransitionKit {
       for (int i = 0; i < 4; i++) { float2 c = float2(i & 1, i >> 1) * 0.996 + 0.002; a = min(a, float2(fx.from(c).a, fx.to(c).a)); }
       return step(0.02, a);
     }
+    // Where light or color lies that hides the cut: on the picture that is there now (k: how far the second one has taken over). Where a film
+    // begins or ends that is the only one, all the way.
+    static float covered(FX fx, float a, float b, float k) { return fx.hasFrom() && fx.hasTo() ? mix(a, b, k) : max(a, b); }
     // The pictures beyond their edges: mirrored when they fill the frame, clear when not.
     static float4 fromFar(FX fx, float2 q, float2 full) { return fx.from(q, 2) * max(fx.inside(q), full.x); }
     static float4 toFar(FX fx, float2 q, float2 full) { return fx.to(q, 2) * max(fx.inside(q), full.y); }

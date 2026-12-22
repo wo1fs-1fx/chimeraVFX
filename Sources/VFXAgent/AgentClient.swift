@@ -158,7 +158,7 @@ public final class Router: @unchecked Sendable {
     public func finish(news: @escaping (Double, String) -> Void = { _, _ in }) -> [CommandResult] {
         lock.lock(); let e = engine; lock.unlock()
         guard let e else { return [] }
-        return e.exports.all.filter { !$0.isOver }.compactMap { j in e.exports.wait(j.id, .infinity, news: news).map { CommandResult(ok: $0.state == .done, $0.text, project: $0.project, data: $0.json) } }
+        return e.exports.all.filter { !$0.isOver }.compactMap { j in e.exports.wait(j.id, .infinity, news: news).map { CommandResult(ok: $0.state == .done, $0.text, project: $0.project, data: $0.json, warnings: $0.state == .done ? $0.problems : []) } }
     }
 
     /// Stops them and takes away what was half written.
