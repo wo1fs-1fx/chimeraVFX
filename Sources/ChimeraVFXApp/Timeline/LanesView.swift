@@ -100,7 +100,7 @@ final class LanesView: NSView {
             rows.band(band, top: top, opened: state.opened)
         }
         for k in scene.gliding { if rect(k).intersects(dirty) { clip(k, paint) } }
-        for w in scene.transitions where w.end > a && w.start < b && scene.held[w.owner] == nil { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
+        for w in scene.transitions where w.end > a && w.start < b && !scene.inHand(w) { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
         for g in ghosts { ghost(g, c, paint) }
         for t in targets { light(t, c) }
         inHand(c, paint)
