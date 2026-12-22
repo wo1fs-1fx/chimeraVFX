@@ -163,7 +163,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
-        ChimeraFX.prepare(p)
+        ChimeraFX.prepare(p, at: player.time)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -450,7 +450,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
-        ChimeraFX.prepare(p)
+        ChimeraFX.prepare(p, at: player.time)
         prune()
         saveSoon()
         player.refresh()

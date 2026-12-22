@@ -44,7 +44,7 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: speed slow fast up down slower faster retime motion timelapse
+        Speed: slow fast up down slower faster retime motion timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
         Center in Frame: align middle position
@@ -93,7 +93,7 @@ enum CommandWords {
         Next Keyframe: jump
         Previous Keyframe: jump
         Text: title layer caption
-        Shape: shape vector layer
+        Shape: vector layer
         Ellipse: circle oval
         Rectangle: square box
         Solid: layer
@@ -115,8 +115,8 @@ enum CommandWords {
         Delete Range: extract ripple cut out remove in out
         Next Marker: jump beat
         Previous Marker: jump beat
-        Next Edit: jump cut
-        Previous Edit: jump cut
+        Next Edit: cut jump
+        Previous Edit: cut jump
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
@@ -128,6 +128,7 @@ enum CommandWords {
         Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
+        Sound While Scrubbing: audio skimming hear
         Magnetic Main Lane: storyline ripple position
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar

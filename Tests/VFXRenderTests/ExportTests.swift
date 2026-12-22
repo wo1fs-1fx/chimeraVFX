@@ -402,6 +402,15 @@ import Testing
         #expect(try ExportPlan(p, settings(.m4a)).empty == 0)
     }
 
+    /// What a file says it needs of a player is what it needs: some believe it.
+    @Test func theLevelFitsTheSize() throws {
+        func level(_ w: Int, _ h: Int, _ fps: Double, _ q: ExportSettings.Quality = .high) throws -> String {
+            let plan = try ExportPlan(project([solid("a", "#808080")]), settings(.h264) { $0.width = w; $0.height = h; $0.fps = fps; $0.quality = q })
+            return ((MovieExport.videoSettings(plan)[AVVideoCompressionPropertiesKey] as? [String: Any])?[AVVideoProfileLevelKey] as? String ?? "").replacingOccurrences(of: "H264_High_", with: "")
+        }
+        #expect(try [level(1920, 1080, 30), level(1920, 1080, 60), level(1080, 1920, 30, .best), level(1280, 720, 30), level(3840, 2160, 30), level(3840, 2160, 60)] == ["4_0", "4_2", "4_1", "3_1", "5_1", "5_2"])
+    }
+
     @Test func estimates() throws {
         let p = project([solid("a", "#B48EF7", duration: 10)], 1920, 1080, sound: true)
         let h = Exporter.estimate(p, settings(.h264)), small = Exporter.estimate(p, settings(.h264) { $0.quality = .small })

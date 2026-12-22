@@ -1171,7 +1171,8 @@ public enum Timeline {
 
 /// Which stretches of the lanes are taken: for placing many clips without going through all the others for each of them.
 private struct Taken {
-    private var spans: [Int: [(start: Double, end: Double)]] = [:]
+    /// In the order of their starts, each with the latest end up to there.
+    private var spans: [Int: [(start: Double, last: Double)]] = [:]
     private let lanes: [Int: Lane], e: Double
 
     init(_ c: Comp, _ clips: [Clip]? = nil) {
@@ -1179,11 +1180,23 @@ private struct Taken {
         e = c.frame * 0.51
         for k in clips ?? c.clips { add(k) }
     }
-    mutating func add(_ k: Clip) { spans[k.lane, default: []].append((k.start, k.end)) }
+    mutating func add(_ k: Clip) {
+        func put(into list: inout [(start: Double, last: Double)]) {
+            let i = Taken.count(list, before: k.start)
+            list.insert((k.start, i > 0 ? max(k.end, list[i - 1].last) : k.end), at: i)
+            for j in i + 1..<list.count { if list[j].last >= k.end { break }; list[j].last = k.end }
+        }
+        put(into: &spans[k.lane, default: []])
+    }
+    private static func count(_ list: [(start: Double, last: Double)], before t: Double) -> Int {
+        var a = 0, b = list.count
+        while a < b { let m = (a + b) / 2; if list[m].start < t { a = m + 1 } else { b = m } }
+        return a
+    }
 
     private func isFree(_ lane: Int, _ k: Clip) -> Bool {
-        let a = k.start + e, b = k.end - e
-        return !(spans[lane]?.contains { $0.start < b && $0.end > a } ?? false)
+        guard let list = spans[lane], case let n = Taken.count(list, before: k.end - e), n > 0 else { return true }
+        return list[n - 1].last <= k.start + e
     }
     /// The lanes on its side of the main lane where something lies at the time of a clip.
     func lanes(at k: Clip) -> [Int] { spans.keys.filter { ($0 < 0) == (k.lane < 0) && !isFree($0, k) } }

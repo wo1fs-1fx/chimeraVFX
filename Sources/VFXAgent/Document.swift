@@ -1,6 +1,6 @@
 import Foundation
 
-/// docs/AGENTS.md: how to connect, the guide, and tables of all commands. `chimeravfx docs` prints it, so it always fits the version.
+/// AGENTS.md: how to connect, the guide, and tables of all commands. `chimeravfx docs` prints it, so it always fits the version.
 extension Guide {
     static var document: String {
         let tools = { (c: MCPServer.Choice) in c.tools.map { "`\($0.op.name)`" }.joined(separator: ", ") }
@@ -17,7 +17,7 @@ extension Guide {
     private static var tables: String {
         Op.Group.allCases.map { g in
             let rows = Op.all.filter { $0.group == g }.map { o in
-                let args = (o.args.filter(\.required) + o.args.filter { !$0.required }).map { "`\($0.name)\($0.required ? "" : "?")`" }.joined(separator: ", ")
+                let args = (o.args.filter(\.required) + o.args.filter { !$0.required && $0.name != "comp" }).map { "`\($0.name)\($0.required ? "" : "?")`" }.joined(separator: ", ")
                 return "| `\(o.name)` | \(args) | \(o.about) |"
             }
             return "### \(g.name)\n\n| command | arguments | what it does |\n|---|---|---|\n" + rows.joined(separator: "\n")
