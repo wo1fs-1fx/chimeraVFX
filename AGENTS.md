@@ -160,7 +160,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
 - match_loudness makes voices and music as loud as they should be; duck_music then turns the music down while somebody speaks.
 - voiceBoost makes speech clear, voiceIsolation takes noise and rooms away, lowCut takes rumble out.
-- Music that is longer than the video: end_with_picture.
+- Music that is longer than the video: end_with_picture. Cuts that should be on its beats: fit_cuts_to_beats.
 - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
 ### Is it done?
@@ -318,7 +318,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 
 | command | arguments | what it does |
 |---|---|---|
-| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
+| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
 | `analyze_media` | `media`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
@@ -352,7 +352,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `detach_audio` | `clip` | Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?` | Plays clips backwards, or forwards again |
-| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again |
+| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again. (The same slow motion all through is set with "speed": 0.5) |
 | `replace_media` | `clip`, `media`, `in?` | Puts another file into a clip; its place, movement and effects stay |
 
 ### Motion
@@ -406,6 +406,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
 | `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume |
 | `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses |
+| `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats of the music. (cut_to_beat makes a whole new montage) |
 | `end_with_picture` |  | Ends music with the last picture, fading out over two seconds |
 
 ### Seeing and exporting
@@ -423,7 +424,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 
 ## Effects of your own
 
-create_effect takes an effect as data: its settings and one function in Metal. It is compiled at once; errors come back with their lines. Then it works like the built-in ones, in the app too, and any number, angle, spot or color can be animated. Sending the same id again replaces it.
+create_effect takes an effect as data: its settings and one function in Metal. It is compiled at once; errors come back with their lines. Then it works like the built-in ones, in the app too, and any number, angle, spot or color can be animated. Sending the same id again replaces it, and the one before is kept.
 ```json
 {"op": "create_effect", "definition": {
   "id": "softWave", "name": "Soft Wave", "category": "distort", "about": "Bends the picture in slow waves.",
@@ -445,11 +446,12 @@ The function gives the color of the pixel at fx.uv, multiplied by its alpha.
 - Helpers: vnoise(p), fbm(p), rgb2hsv, hsv2rgb, sdBox, blendScreen(a, b), plain(c) and premul(rgb, a) to change a color without its alpha. Grain picks a new pattern with floor(fx.time * 24.0).
 - "kind": "generator" makes a picture of its own (there is no fx.src), for add_generator.
 - "kind": "transition": fx.from(uv) and fx.to(uv) are the two pictures. At fx.progress 0 it has to give exactly the first, at 1 exactly the second.
+- A loop ends by itself after 4096 rounds. do … while, #include and functions that call themselves are refused, and so is what takes seconds for one picture.
 - Several steps: "passes": [{"run": "bright", "scale": 0.5}, {"blur": 20}, {"run": "effect"}]. fx.prev(uv) is the step before, fx.pass(0, uv) the first one.
 
 ## Files
 
 Everything is in `~/Library/Application Support/chimeraVFX`: `Projects/<id>.json` is a project (its media stay where they are),
-`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Looks` saved color grades. Finished videos go to
-`~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline in order, lock the file against
-others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.
+`Projects/<id>.history` the versions for undo, `Effects` your own effects, `Stacks` the user's own stacks of effects, `ChimeraFX`
+saved looks. Finished videos go to `~/Movies/chimeraVFX`. Use the commands rather than writing project files: they keep the timeline
+in order, lock the file against others, and can be undone. A file that was changed by hand is read again; what can't be understood in it is told.

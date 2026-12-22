@@ -43,6 +43,31 @@ import Testing
         #expect(starts(p) == ["c1": 0, "c2": 2, "c3": 6, "t1": 3])
     }
 
+    /// When a clip can be seen as it is meant to be.
+    @Test func knowsWhereClipsStand() {
+        func clip(_ props: [String: [(Double, Double)]], long: Double = 4) -> Clip {
+            var k = Clip(id: "a", kind: .text, start: 10, duration: long)
+            for (id, keys) in props { k.props[id] = Prop(.number(keys[0].1), keys: keys.map { Keyframe($0.0, .number($0.1)) }) }
+            return k
+        }
+        func stands(_ k: Clip) -> [Double] { let r = k.settled(frame: 1 / 30); return [r.lowerBound, r.upperBound].map { ($0 * 100).rounded() / 100 } }
+        #expect(stands(clip([:])) == [0, 4])
+        #expect(stands(clip(["opacity": [(0, 0), (0.5, 100)]])) == [0.5, 4] && stands(clip(["opacity": [(3.4, 100), (4, 0)]])) == [0, 3.4])
+        #expect(stands(clip(["opacity": [(0, 0), (0.5, 100), (3.5, 100), (4, 0)], "rotation": [(0, -20), (0.8, 0), (3.2, 0), (4, 20)]])) == [0.8, 3.2])
+        // It begins late, letters come one after the other on beats, and it drifts all the time.
+        #expect(stands(clip(["opacity": [(1, 0), (1.5, 100)], "rotation": [(0, 0), (4, 5)]])) == [1.5, 4])
+        var beats = clip(["reveal": [(0, 25), (0.5, 50), (1, 75), (1.5, 100)]])
+        for i in 0..<4 { beats.props["reveal"]!.keys[i].out = .hold }
+        #expect(stands(beats) == [1.5, 4])
+        // Too short for both.
+        #expect(stands(clip(["opacity": [(0, 0), (0.4, 100)], "rotation": [(0.1, 0), (0.5, 9)]], long: 0.5)) == [0.25, 0.25])
+        // Several together: when most of them are there.
+        var late = clip(["opacity": [(0, 0), (0.5, 100), (3.5, 100), (4, 0)]]), gone = clip([:], long: 0.4)
+        late.start = 11; gone.start = 10
+        #expect([clip(["opacity": [(0, 0), (0.5, 100)]]), late, gone].settled(frame: 1 / 30).map { ($0 * 100).rounded() / 100 } == 11.5)
+        #expect([Clip]().settled(frame: 1 / 30) == nil)
+    }
+
     /// What a clip does as it arrives and as it leaves goes along with its edges. What happens in between, or follows something in the picture, stays.
     @Test func movementsKeepToTheirEdges() {
         /// When its keyframes are after the edges were dragged by this much.

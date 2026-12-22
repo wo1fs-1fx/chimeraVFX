@@ -74,6 +74,7 @@ extension FrameContext {
             return try run(CustomCall(ctx: self, def: def, effect: effect, values: values, input: pic, clip: moment.clip, comp: moment.comp, t: moment.t, frame: source))
         }
         let program = try engine.gpu.program(def)
+        if def.foreign { foreign.append(def) }
 
         // Pictures from other moments.
         let frame = 1 / moment.comp.rate.value

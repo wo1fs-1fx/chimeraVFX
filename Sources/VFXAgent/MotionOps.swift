@@ -16,7 +16,7 @@ extension Op {
             Arg("keyframes", .list, "Instead of from and to: {\"time\": 0, \"value\": 100, \"ease\": \"snappy\"} for each; ease is how it goes on from there", aliases: ["keys", "frames", "points"]),
             Arg("loop", .choice(["no", "cycle", "pingpong"]), "Repeats it until the clip ends; pingpong goes back and forth", aliases: ["repeat"]), .comp,
         ], aliases: ["add_keyframes", "keyframe", "keyframes", "set_keyframes", "add_animation", "tween", "add_keyframe", "animate_property"], order: ["clip", "property", "from", "to"],
-           example: ["clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 0.5], reading: { given, _ in Motion.named(&given) }, run: Motion.animate),
+           example: ["clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 0.5], reading: Motion.named, run: Motion.animate),
         Op("ease", .motion, .changes, "Changes how existing keyframes speed up and slow down", [
             .clips, Arg("property", .text, "Only this one; all animated ones without it", aliases: ["prop", "param"]),
             Arg("ease", .text, "easyEase, snappy, overshoot, linear, hold… or a cubic bezier \"0.2, 0.9, 0.1, 1\"", aliases: ["easing", "curve", "type", "preset", "name"]),
@@ -27,10 +27,10 @@ extension Op {
             .clips, Arg("property", .text, "Only this one; all without it", aliases: ["prop", "param", "properties"]), .comp,
         ], aliases: ["remove_animation", "remove_keyframes", "delete_keyframes", "clear_keyframes", "stop_animation"], order: ["clip", "property"], example: ["clip": "c3", "property": "scale"], run: Motion.clear),
         Op("apply_motion", .motion, .changes, "Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions)", [
-            .clips, .need("motion", .text, "Name of the motion, several with commas, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions"]),
+            .clips, .need("motion", .text, "Name of the motion, several with commas, like \"fade in, fade out\"", aliases: ["name", "preset", "animation", "type", "motions", "effect", "style"]),
             Arg("duration", .time, "Seconds it takes; of a loop: one round", aliases: ["length"]), Arg("amount", .number, "How strong; 1 is as designed, 2 twice as much", aliases: ["strength", "intensity"]),
             Arg("at", .time, "For accents: seconds from the clip's start", aliases: ["time", "start"]), .comp,
-        ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], run: Motion.apply),
+        ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], reading: Motion.ways, run: Motion.apply),
         Op("list_motions", .motion, .none, "The ready-made movements", [Arg("query", .text, "Words, or a group: in, out, accent, camera, loop", aliases: ["search", "group", "filter", "category", "kind"])],
            aliases: ["motions", "motion_presets"], order: ["query"]) { try Library.motions($0) },
         Op("set_expression", .motion, .changes, "Lets a property be worked out by JavaScript, as in After Effects: wiggle(2, 30), time * 90, value + Math.sin(time * 6) * 10, loopOut(\"cycle\"), 100 + audio() * 40, beat(); value + pathAngle() on rotation turns a clip along its path", [
@@ -81,14 +81,56 @@ enum Motion {
 
     // MARK: animate
 
+    /// Which way it goes and how strongly, in words of their own: "motion": "slide", "direction": "left", "intensity": "high"; and "in": "fade", "out": "fade".
+    @Sendable static func ways(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        func take(_ words: Set<String>) -> String? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0)?.text } }
+        if let m = given["motion"]?.text, let k = rest.keys.first(where: { ["direction", "side", "from", "way"].contains(Easing.key($0)) }), let d = rest[k]?.text {
+            let one = Easing.key(k) == "from" ? "\(m) from \(d)" : "\(m) \(d)"
+            if !MotionWords.meant(one).isEmpty { (given["motion"], rest[k]) = (.string(one), nil) }
+        }
+        if given["motion"] == nil {
+            let a = take(["in", "entrance", "animationin", "enter"]), b = take(["out", "exit", "animationout", "leave"])
+            let both = [a.map { Op.words($0).contains("in") ? $0 : $0 + " in" }, b.map { Op.words($0).contains("out") ? $0 : $0 + " out" }].compactMap { $0 }
+            if !both.isEmpty { given["motion"] = .list(both) }
+        }
+        if let w = given["amount"]?.text.map(Easing.key), let n = ["verylow": 0.4, "low": 0.6, "subtle": 0.6, "light": 0.6, "soft": 0.6, "small": 0.6, "medium": 1, "normal": 1, "moderate": 1, "high": 1.5, "strong": 1.5, "large": 1.5, "heavy": 1.8, "extreme": 2.2, "max": 2.2][w] { given["amount"] = .number(n) }
+    }
+
     /// Words in a keyframe that don't name a property.
     private static let own: Set<String> = ["time", "t", "at", "frame", "frametime", "timems", "timeseconds", "offset", "timestamp", "value", "v", "to", "val", "ease", "easing", "curve", "interpolation"]
 
     /// Finds out what moves when that is only said where the values are: {"time": 0, "scale": 100, "opacity": 0} or "from": {"opacity": 0, "y": 40}.
-    static func named(_ given: inout [String: JSON]) {
+    @Sendable static func named(_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws {
+        func take(_ words: Set<String>) -> JSON? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
+        // "animations": [{"property": "scale", "from": 100, "to": 120}, …] are several of them.
+        if let list = take(["animations", "tweens", "tracks"]).map(Call.unpacked)?.array, let one = Op.find("animate"), let batch = Op.find("batch") {
+            let steps = list.map { j in JSON.object((j.object ?? [:]).merging(given) { a, _ in a }.merging(["op": "animate"]) { _, b in b }) }
+            throw steps.count == 1 ? Detour(op: one, args: steps[0].object ?? [:], note: "One animation was read from the list.") : Detour(op: batch, args: ["ops": .array(steps)], note: "Several animations are an animate for each of them.")
+        }
+        // "properties": {"scale": [100, 120], "opacity": {"from": 0, "to": 100}}
+        if let o = given["property"].map(Call.unpacked)?.object {
+            var from: [String: JSON] = [:], to: [String: JSON] = [:]
+            for (n, v) in o {
+                if let a = v.array, a.count > 1 { (from[n], to[n]) = (a[0], a[a.count - 1]) } else if v.object != nil, let b = v.field("to", "end", "value") { from[n] = v.field("from", "start"); to[n] = b } else { to[n] = v }
+            }
+            given["property"] = .list(o.keys.sorted())
+            if !from.isEmpty { given["from"] = .object(from) }
+            given["to"] = .object(to)
+        }
+        // "values": [100, 120], "times": [0, 2]
+        if given["keyframes"] == nil, let v = take(["values"]).map(Call.unpacked)?.array, v.count > 1 {
+            if let t = take(["times", "keytimes"]).map(Call.unpacked)?.array, t.count == v.count { given["keyframes"] = .array(zip(t, v).map { ["time": $0, "value": $1] }) } else { (given["from"], given["to"]) = (v[0], v[v.count - 1]) }
+        }
+        // "time": 1, "value": 120 is one keyframe, as scripts set them one by one.
+        if given["keyframes"] == nil, given["from"] == nil, given["start"] == nil, given["end"] == nil, let v = given["to"], let t = take(["time", "attime", "t", "keytime"]) {
+            given["keyframes"] = .array([["time": t, "value": v]])
+            given["to"] = nil
+        }
         if let list = given["keyframes"]?.array {
             given["keyframes"] = .array(list.map { k in
                 guard var o = k.object else { return k }
+                // {"time": 0, "property": "scale", "value": 100}
+                if given["property"] == nil, let p = o.keys.first(where: { ["property", "prop", "attribute"].contains(Easing.key($0)) }), let n = o[p]?.text, let v = o.keys.first(where: { ["value", "v", "val", "to"].contains(Easing.key($0)) }) { (o[n], o[p], o[v]) = (o[v], nil, nil) }
                 for (n, v) in o where ["properties", "props", "values", "style"].contains(Easing.key(n)) { if let p = v.object { o[n] = nil; o.merge(p) { a, _ in a } } }
                 return .object(o)
             })

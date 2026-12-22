@@ -492,7 +492,7 @@ public enum Timeline {
         func hangs(_ k: Clip, on m: Clip) -> Bool { let h = head(k); return (groups[k] != nil && groups[k] == groups[m]) || min(h.end, m.end) - h.start >= h.duration * 0.5 - 1e-6 }
     }
 
-    private static func linked(_ a: Clip, _ b: Clip) -> Bool { a.link != nil && a.link == b.link }
+    static func linked(_ a: Clip, _ b: Clip) -> Bool { a.link != nil && a.link == b.link }
     /// Linked, and from the same source: a picture and its sound have to stay in step.
     private static func inStep(_ a: Clip, _ b: Clip) -> Bool { linked(a, b) && a.kind.hasSourceTime && b.kind.hasSourceTime && a.media == b.media && a.comp == b.comp }
 
@@ -1202,7 +1202,7 @@ public enum Timeline {
             n.sourceIn = max(0, n.sourceIn)
         }
         p.edit(comp) { c in if let i = c.index(id) { c.clips[i] = n } }
-        if let all = sourceLength(n, in: p), case let room = (all - n.sourceIn) / n.speed, room < n.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
+        if let all = sourceLength(n, in: p), case let room = (all - n.sourceIn) / n.speed, room < n.duration - c.frame + 1e-6 { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
     }
 
     /// A clip whose length has changed. On the magnetic main lane the others make room, and what lies over it goes where its `moment` is now.

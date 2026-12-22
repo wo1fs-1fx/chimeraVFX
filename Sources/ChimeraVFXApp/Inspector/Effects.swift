@@ -399,7 +399,9 @@ extension Desk {
         }
         out += [.act("Move Up", enabled: i > 0) { m.moveEffect(e.id, on: k.id, to: i - 1) }, .act("Move Down", enabled: i < last) { m.moveEffect(e.id, on: k.id, to: i + 2) }, .line]
         if let d, d.id != ChimeraFX.effect {
-            out += [.act("Reset", enabled: !e.params.isEmpty) { m.applyPreset(nil, to: e.id, on: k.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }, .line,
+            out += [.act("Reset", enabled: !e.params.isEmpty) { m.applyPreset(nil, to: e.id, on: k.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
+            if m.stackable != nil { out.append(.act("Save All as Stack…") { m.saveStack() }) }
+            out += [.line,
                     .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.panels.library = .effects; m.panels.showLibrary = true; m.panels.find() }]
         }
         return out + [.act("Copy for Agents") { self.copyForAgents(e, d, k) }, .line, .act("Remove") { m.removeEffects(e.id) }]

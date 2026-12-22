@@ -36,6 +36,8 @@ public struct SourceFrame: @unchecked Sendable {
     /// Video keeps fewer samples of color than of brightness. How far each of them sits from the middle of the pixels it stands for, in
     /// pixels: at their left edge in most video, in the middle in JPEG pictures.
     public var colorOffset = Vec2.zero
+    /// Every other line was taken a moment later, which shows as teeth on what moves until it is put right.
+    public var isInterlaced = false
     public var transfer = Transfer.sdr
     public var primaries = Primaries.bt709
     /// The same for the same picture: media and frame number. Lets the engine reuse work.
