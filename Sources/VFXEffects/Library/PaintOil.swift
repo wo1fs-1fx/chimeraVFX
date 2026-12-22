@@ -56,7 +56,7 @@ extension PaintEffects {
         // Keeps the two strokes that lie on top.
         struct Pile {
           Stroke a, b;
-          texture2d<float> colors; float2 uvPerPixel; float3 here;
+          texture2d<float> colors; float2 origin, uvPerPixel; float3 here;
           float width, lift, fuss, exact, clock;
           // Boiling reorders the strokes: each rises to the top and sinks again.
           float rank(float3 rnd) const thread { return abs(fract(rnd.z * 0.5 + clock) * 2.0 - 1.0) + lift; }
@@ -66,7 +66,7 @@ extension PaintEffects {
             // Ragged ends, each bristle a little different.
             float v = abs(uv.y), u = abs(uv.x) / ((0.62 + 0.38 * vnoise(float2(uv.y * 4.0, rnd.z * 91.0))) * sqrt(1.0 - 0.6 * v * v));
             if (u > 1.0) return;
-            float4 c = colors.sample(smpClamp, at * uvPerPixel);
+            float4 c = colors.sample(smpClamp, origin + at * uvPerPixel);
             if (c.a < 0.0) return;
             // Strokes of a color that doesn't fit here lose, so the picture's shapes stay clear.
             Stroke s = { rank(rnd) + fuss * c.a - exact * length(c.rgb - here) - smoothstep(0.85, 1.0, v) - smoothstep(0.88, 1.0, u), uv, at, rnd.z, width };
@@ -96,7 +96,7 @@ extension PaintEffects {
           Pile k;
           // Where no stroke comes close to the color, the finest dabs do.
           k.a = { -0.9, float2(0), float2(0), 0, 0 }; k.b = k.a;
-          k.colors = fx.passT[5]; k.uvPerPixel = fx.padS / fx.size; k.here = base.rgb;
+          k.colors = fx.passT[5]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.here = base.rgb;
           k.exact = (1.5 + 8.0 * p.detail) * 0.6 / (0.25 + luma(base.rgb)); k.clock = fx.time * p.boil * 0.4;
           k.width = w; k.lift = 0.0; k.fuss = 0.0;
           walk(fx, 4, w, w * 3.0, 0.0, k);

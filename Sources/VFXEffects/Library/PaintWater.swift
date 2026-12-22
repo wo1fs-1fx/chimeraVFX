@@ -67,11 +67,13 @@ extension PaintEffects {
           lab.x = lab.x > 0.0 ? 0.20 + 0.80 * lab.x : 0.20;
           lab.x = mix(lab.x, 1.0, smoothstep(0.86, 0.97, lab.x));
           float3 ink = clamp(oklab2rgb(lab), 0.02, 1.0);
-          // The brush stops short of the edges of the sheet.
+          // The brush stops short of the edges of the sheet, unless this is a cutout or a title.
+          float sheet_ = p.border > 0.0 ? min(min(fx.src(float2(0.01)).a, fx.src(float2(0.99)).a), min(fx.src(float2(0.01, 0.99)).a, fx.src(float2(0.99, 0.01)).a)) : 0.0;
+          bool bordered = sheet_ > 0.5;
           float2 d = min(fx.pos, fx.size - fx.pos) / fx.px;
           float side = min(d.x, d.y) - p.border / fx.px * (0.55 + 0.9 * fbm(q / 160.0 + 3.0, 4)) ;
-          float inside = p.border > 0.0 ? smoothstep(-1.2, 1.2, side) : 1.0;
-          density *= inside * (1.0 + (p.border > 0.0 ? 0.6 * p.edges * exp(-max(side, 0.0) / 5.0) : 0.0));
+          float inside = bordered ? smoothstep(-1.2, 1.2, side) : 1.0;
+          density *= inside * (1.0 + (bordered ? 0.6 * p.edges * exp(-max(side, 0.0) / 5.0) : 0.0));
           float3 sheet = p.paper.rgb * (1.0 - 0.09 * p.grain * hollow * hollow);
           float2 rough = hand(fx.pos / fx.px * 3.0, 2.0) * 3.0;
           return premul(sheet * exp(log(ink) * max(density, 0.0)), fx.src(fx.uv + rough * fx.unit()).a);

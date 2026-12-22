@@ -1,5 +1,5 @@
 import VFXCore
 
 enum PaintEffects {
-    static let all: [EffectDef] = [oilPaint, watercolor, gouache, brushStrokes, paletteKnife, pointillism]
+    static let all: [EffectDef] = [oilPaint, watercolor, gouache, brushStrokes, paletteKnife, pointillism, pencilSketch, coloredPencil, charcoal, chalk, pastel, inkDrawing, penHatching, feltMarker, canvas]
 }

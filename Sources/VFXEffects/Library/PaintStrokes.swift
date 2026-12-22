@@ -45,7 +45,7 @@ extension PaintEffects {
         // Keeps the two strokes painted last.
         struct Pile {
           Stroke a, b;
-          texture2d<float> colors; float2 uvPerPixel, size; float3 here;
+          texture2d<float> colors; float2 origin, uvPerPixel, size; float3 here;
           float width, first, share, small, dry, painted, exact; int order;
           bool wants(float3 rnd) const thread { return first + share * 0.85 * (order == 0 ? rnd.z : 1.0) > b.z; }
           void hit(float2 at, float2 uv, float3 rnd) thread {
@@ -58,7 +58,7 @@ extension PaintEffects {
             float bristle = vnoise(float2(uv.y * 5.0 + rnd.x * 90.0, along * 1.5 + rnd.y * 30.0)), end_ = vnoise(float2(uv.y * 4.0, rnd.z * 91.0));
             float u = abs(uv.x) / ((0.7 + 0.3 * end_) * sqrt(1.0 - 0.5 * v * v));
             if (u > 1.0 || bristle < dry * (1.3 * along * along - 0.15)) return;
-            float4 c = colors.sample(smpClamp, at * uvPerPixel);
+            float4 c = colors.sample(smpClamp, origin + at * uvPerPixel);
             // Small strokes are only for places with detail.
             if (c.a < small * (0.15 + 0.6 * rnd.x)) return;
             float z = when - exact * length(c.rgb - here) - 0.5 * smoothstep(0.85, 1.0, v) - 0.5 * smoothstep(0.9, 1.0, u);
@@ -81,7 +81,7 @@ extension PaintEffects {
           float w = p.size, thread_ = 6.0 * fx.px, cloth = weave(fx.pos / thread_, thread_);
           Pile k;
           k.a = { -9.0, float2(0), float2(0), float3(0), 0 }; k.b = k.a;
-          k.colors = fx.passT[5]; k.uvPerPixel = fx.padS / fx.size; k.size = fx.size; k.here = base.rgb;
+          k.colors = fx.passT[5]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.size = fx.size; k.here = base.rgb;
           // Slower at first, when every stroke covers bare canvas.
           k.painted = pow(p.painted, 1.5) * 1.02; k.dry = p.bristles; k.order = p.order;
           // The last strokes first: what they hide needs no drawing.
@@ -153,14 +153,14 @@ extension PaintEffects {
         struct Slab { float z; float2 uv; float2 at; float3 rnd; float width; };
         struct Pile {
           Slab a, b;
-          texture2d<float> colors; float2 uvPerPixel; float3 here;
+          texture2d<float> colors; float2 origin, uvPerPixel; float3 here;
           float width, lift, small, exact;
           bool wants(float3 rnd) const thread { return rnd.z + lift > b.z; }
           void hit(float2 at, float2 uv, float3 rnd) thread {
             // The blade leaves nearly straight edges.
             float side = abs(uv.y) + 0.10 * vnoise(float2(uv.x * 2.5 + rnd.x * 50.0, uv.y > 0.0 ? 3.0 : 8.0)), end_ = abs(uv.x) + 0.16 * vnoise(float2(uv.y * 3.0 + rnd.y * 50.0, uv.x > 0.0 ? 3.0 : 8.0));
             if (max(side, end_) > 1.0) return;
-            float4 c = colors.sample(smpClamp, at * uvPerPixel);
+            float4 c = colors.sample(smpClamp, origin + at * uvPerPixel);
             if (c.a < small * (0.1 + 0.55 * rnd.x)) return;
             Slab s = { rnd.z + lift - exact * length(c.rgb - here), float2(uv.x * end_ / max(abs(uv.x), 1e-3), uv.y * side / max(abs(uv.y), 1e-3)), at, rnd, width };
             if (s.z > a.z) { b = a; a = s; } else if (s.z > b.z) b = s;
@@ -185,7 +185,7 @@ extension PaintEffects {
           float w = p.size;
           Pile k;
           k.a = { -9.0, float2(0), float2(0), float3(0), 0 }; k.b = k.a;
-          k.colors = fx.passT[5]; k.uvPerPixel = fx.padS / fx.size; k.here = base.rgb;
+          k.colors = fx.passT[5]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.here = base.rgb;
           float kind = 7.0 * float(p.seed);
           if (base.a > 0.02) {
             k.width = w * 0.3; k.lift = 1.1; k.small = mix(4.0, 0.4, sqrt(p.detail)); k.exact = 5.0;
