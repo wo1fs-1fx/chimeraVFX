@@ -457,7 +457,7 @@ enum Editing {
         // What is gone already is no mistake.
         if let w = call["clip"]?.text, case let f = try call.finder(call.project()), let none = f.none(w) { return CommandResult("Nothing to delete. \(none) \(f.roster())") }
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.editable(), c = f.comp, first = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), ids = first.union(Structure.backdrops(of: first, c).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
+            let f = try call.finder(p), named = try f.editable(), c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
             let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && Titles.parts(k.id, c).isEmpty && clips.contains { $0.link == k.link } }

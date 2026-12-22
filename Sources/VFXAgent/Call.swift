@@ -364,7 +364,7 @@ final class Draft {
         // (They are new together, so none of them is told to be like the others.)
         let new = Set(bars.map(\.clip))
         return bars.compactMap { b in
-            guard let c = p.comp(b.comp), let k = c.clip(b.clip), let m = p.item(k.media), !c.clips.contains(where: { $0.link != nil && $0.link == k.link && $0.id != k.id && $0.fit == .fill }) else { return nil }
+            guard let c = p.comp(b.comp), let k = c.clip(b.clip), let m = p.item(k.media) else { return nil }
             var old = c
             old.clips.removeAll { new.contains($0.id) }
             return Adding.barsNote(k, m, old, p)

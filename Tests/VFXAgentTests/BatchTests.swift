@@ -135,7 +135,7 @@ import VFXRender
         // fit_media took care of the bars, so nobody has to hear about them.
         #expect(!r.warnings.contains { $0.contains("bars") }, "\(r.warnings)")
         let p = try b.store.load("short")
-        #expect(p.mainComp.width == 1080 && p.mainComp.clips.count == 3)
+        #expect(p.mainComp.width == 1080 && p.mainComp.clips.count == 2)
         // One that fails leaves no project behind.
         #expect(!b.engine.run(["op": "batch", "ops": [["op": "create_project", "name": "Other"], ["op": "add_clip", "media": "/nowhere.mov"]]], who: "tester").ok)
         #expect(!b.store.exists("other"))

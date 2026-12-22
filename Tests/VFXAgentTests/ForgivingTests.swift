@@ -295,7 +295,7 @@ import VFXCore
         b.ok(["op": "cut_to_beat", "media": .list(ids), "music": .string(Material.song.path), "duration": 4])
         #expect(try b.comp.clips.allSatisfy { !ids.contains($0.id) } && b.comp.duration < 4.2)
         b.ok(["op": "cut_to_beat", "duration": 4, "fit": "cover"])
-        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill } && Set(b.comp.clips.map(\.lane)) == [0, -1])
+        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill && !$0.blursBars } && Set(b.comp.clips.map(\.lane)) == [0, -1])
         b.ok(["op": "cut_to_beat", "duration": 5])
         #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill })
     }
@@ -349,8 +349,36 @@ import VFXCore
         #expect(b.ok(["op": "fit_media", "style": "crop"]).message.contains("Nothing to do"))
         // Another wish: all of it shows again, with a copy behind it.
         b.ok(["op": "fit_media", "clip": .string(k), "style": "blur"])
-        #expect(try b.clip(k).fit == .fit && b.comp.clips.count == 2)
-        #expect(b.no(["op": "set", "clip": .string(k), "fit": "blur"]).message.contains("fit_media {"))
+        #expect(try b.clip(k).fit == .fit && b.clip(k).blursBars && b.comp.clips.count == 1)
+        // One more way to fit, for those who only know “set”.
+        #expect(b.ok(["op": "set", "clip": .string(k), "fit": "fill"]).message.contains("fit blur → fill"))
+        #expect(try b.clip(k).fit == .fill && !b.clip(k).blursBars)
+        b.ok(["op": "set", "clip": .string(k), "fit": "blur"])
+        #expect(try b.clip(k).fit == .fit && b.clip(k).blursBars)
+        #expect(b.no(["op": "set", "clip": .string(k), "fit": "tight"]).message.contains("none or blur"))
+        // The next one of another shape is like those that are there.
+        let r = b.ok(["op": "add_clip", "media": .string(Material.street.path)])
+        #expect(try b.clip(r.clip).blursBars && r.warnings.contains { $0.contains("“fit”: “blur”") }, "\(r.warnings)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.street.path), "fit": "fit"]).clip).blursBars == false)
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.street.path), "fit": "blur"]).clip).blursBars)
+    }
+
+    /// Answers for what was meant differently: everything a second time, one keyframe alone, more seconds than a file has.
+    @Test func answersThatHelpOn() throws {
+        let b = try Bench.trip()
+        for u in [Material.beach, Material.street] { b.ok(["op": "import_media", "files": [.string(u.path)]]) }
+        b.ok(["op": "add_clip", "media": "beach"])
+        // Only what isn't there yet, and then nothing more.
+        let rest = b.ok(["op": "add_clip", "media": "all"])
+        #expect(try b.comp.clips.map(\.name) == ["beach", "street"] && rest.warnings.contains { $0.contains("on the timeline already") }, "\(rest.warnings)")
+        #expect(b.ok(["op": "concat", "clips": "all"]).message.contains("Nothing to add"))
+        #expect(try b.comp.clips.count == 2)
+        let one = b.ok(["op": "animate", "clip": "beach", "property": "opacity", "keyframes": [["time": 1, "value": 0]]])
+        #expect(one.message.contains("opacity 0% at 0:01.00") && !one.message.contains("→") && one.warnings.contains { $0.contains("moves nothing") }, "\(one.message)")
+        // The same effect on several clips is named once, with its preset.
+        #expect(b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "settings": ["amount": 40]]).message.hasPrefix("Added VHS Tape with wear 40% to c"))
+        let m = try #require(try b.project.media.first { $0.name == "beach" }), long = b.ok(["op": "add_clip", "media": "beach", "duration": .number(m.duration * 1.5)])
+        #expect(long.warnings.contains { $0.contains("“speed”: 0.66") }, "\(long.warnings)")
     }
 
     @Test func oneSpeedIsNoRamp() throws {

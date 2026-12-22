@@ -84,7 +84,8 @@ public enum Lab {
         case "check":
             var bad = 0
             for d in try effects(o.words) { for p in problems(d) { print("\(d.id): \(p)"); bad += 1 } }
-            print(bad == 0 ? "\(try effects(o.words).count) effects are fine." : "\(bad) problems.")
+            let n = try effects(o.words).count
+            print(bad == 0 ? "\(n) effect\(n == 1 ? " is" : "s are") fine." : "\(bad) problem\(bad == 1 ? "" : "s").")
             return bad == 0 ? 0 : 1
         case "time":
             for d in try effects(o.words) where d.kind != .audio {

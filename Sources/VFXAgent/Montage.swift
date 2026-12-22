@@ -323,11 +323,9 @@ enum Montage {
         let speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1, sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
         /// The files as they are, one after the other: whoever put them there meant them for this.
         func isRaw(_ c: Comp, _ p: Project) -> Bool {
-            let copies = Set(Structure.backdrops(of: Set(Timeline.lane(0, of: c).map(\.id)), c).map(\.id))
             return c.clips.allSatisfy { k in
-                if copies.contains(k.id) { return true }
                 guard let m = p.item(k.media), mine.contains(m.path) else { return false }
-                return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || m.kind == .audio && k.sourceIn < 0.05 || abs(k.sourceDuration - m.duration) < 0.1)
+                return k.realEffects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || m.kind == .audio && k.sourceIn < 0.05 || abs(k.sourceDuration - m.duration) < 0.1)
             }
         }
         /// Shots of a montage before this one, or clips that were named to be cut: only cut and moved, so nobody's work is lost.
@@ -336,7 +334,7 @@ enum Montage {
             let made = p.log.contains { $0.what.hasPrefix("Montage") }
             return !main.isEmpty && main.allSatisfy { k in
                 guard let m = p.item(k.media), mine.contains(m.path), made || meant.contains(k.id) else { return false }
-                return k.effects.isEmpty && k.masks.isEmpty && Set(k.props.keys).isSubset(of: ["scale", "position", "rotation", "opacity"])
+                return k.realEffects.isEmpty && k.masks.isEmpty && Set(k.props.keys).isSubset(of: ["scale", "position", "rotation", "opacity"])
             }
         }
         call.progress(0.95, "Putting it together")
@@ -349,7 +347,7 @@ enum Montage {
             // Cut again, now to the music: nobody wants to see the same files a second time after the first.
             let again = wish == nil && !raw && isDraft(main, p)
             if again {
-                let ids = Set(main.map(\.id)), gone = ids.union(Structure.backdrops(of: ids, p.mainComp).map(\.id)), tune = song.map { s in Set(p.media.filter { $0.path == s.path }.map(\.id)) } ?? []
+                let gone = Set(main.map(\.id)), tune = song.map { s in Set(p.media.filter { $0.path == s.path }.map(\.id)) } ?? []
                 p.mainComp.clips.removeAll { k in gone.contains(k.id) || k.kind == .audio && k.media.map(tune.contains) ?? false || grade != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect] }
                 call.warn("The main lane only had cuts of these files, so this montage took their place\(p.mainComp.clips.isEmpty ? "" : "; \(Finder.some(p.mainComp.clips, 4)) stayed"). With \"replace\": false it comes after them.")
             }
@@ -405,7 +403,7 @@ enum Montage {
                 t.duration = min(t.duration, short * 0.45)
                 Edits.change(id, c.id, in: &p) { $0.transitionIn = t }; joins += 1
             }
-            for id in ids { if let k = p.comp(c.id)?.clip(id), Structure.hasBars(k, p, c) { Structure.backdrop(id, c.id, in: &p) } }
+            for id in ids { if let k = p.comp(c.id)?.clip(id), Structure.hasBars(k, p, c), case let e = p.newID("e") { Edits.change(id, c.id, in: &p) { $0.blurBars(true, e) } } }
             let end = p.comp(c.id).map(Edits.pictureEnd) ?? base
             var music: ID?, markers = 0
             if let s = song {
@@ -441,7 +439,7 @@ enum Montage {
         let c = r.project.mainComp, clips = r.ids.compactMap { c.clip($0) }, end = clips.last?.end ?? 0, files = Set(clips.compactMap(\.media)).count
         let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
-        let copies = Structure.backdrops(of: Set(r.ids), c).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
+        let copies = clips.filter(\.blursBars).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)
         // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
         let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"

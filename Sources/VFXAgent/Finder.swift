@@ -275,8 +275,7 @@ final class Finder {
     }
 
     func roster() -> String {
-        let copies = Set(Structure.backdrops(of: Set(comp.clips.map(\.id)), comp).map(\.id))
-        return comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.filter { !copies.contains($0.id) }.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
+        comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
     }
 
     /// What lies where: "On the main lane: c1 “beach”, c2 “walk”; on lane 1: c5 “Hello”."
