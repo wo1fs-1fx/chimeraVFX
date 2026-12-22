@@ -28,7 +28,8 @@ final class DriverApplication: NSApplication {
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
-///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
+///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving;
+///                                              "hold": doesn't let go; "on": goes on with a drag that was held)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2], "flags": ["option"]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
@@ -172,7 +173,7 @@ enum Driver {
         if s["context"] != nil { context(point(s["context"]), flags(s), choose: s["choose"]?.text); await pause(0.25) }
         if let path = s["drag"]?.array, path.count > 1 {
             let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
-            mouse(.leftMouseDown, pts[0], f)
+            if !(s["on"]?.bool ?? false) { mouse(.leftMouseDown, pts[0], f) }
             await pause(0.05)
             for i in 1..<pts.count { for k in 1...steps {
                 let u = CGFloat(k) / CGFloat(steps)
