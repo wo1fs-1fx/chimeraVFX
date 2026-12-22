@@ -98,8 +98,9 @@ final class CommandLineTool: @unchecked Sendable {
         }
         if first.hasPrefix("-") { return fail("There is no option “\(first)”. chimeravfx --help shows all.") }
         do {
-            let ids = Set((try? ProjectStore().list().flatMap { [$0.id, $0.name] }) ?? [])
-            var c = try Line.command(try words.map(filled), project: environment["CHIMERAVFX_PROJECT"].flatMap { $0.isEmpty ? nil : $0 }) { w in
+            let ids = Set(ProjectStore().list().flatMap { [$0.id, $0.name] })
+            let named = try words.map { try filled($0) }
+            var c = try Line.command(named, project: environment["CHIMERAVFX_PROJECT"].flatMap { $0.isEmpty ? nil : $0 }) { w in
                 ids.contains(w) || ids.contains { Easing.key($0) == Easing.key(w) } || ["open", "last", "current"].contains(w)
             }
             c = Reference.absolute(c, from: folder)
@@ -111,7 +112,7 @@ final class CommandLineTool: @unchecked Sendable {
     private func filled(_ w: String) throws -> String {
         guard let eq = w.firstIndex(of: "="), w[w.index(after: eq)...].hasPrefix("@"), w[..<eq].allSatisfy({ $0.isLetter || $0.isNumber || "_-.".contains($0) }) else { return w }
         let v = w[w.index(eq, offsetBy: 2)...]
-        if v.hasPrefix("@") { return w[...eq] + v }
+        if v.hasPrefix("@") { return String(w[...eq] + v) }
         let path = (String(v) as NSString).expandingTildeInPath
         guard let d = FileManager.default.contents(atPath: path.hasPrefix("/") ? path : folder + "/" + path) else { throw CommandError("There is no file “\(v)” to read \(w[..<eq]) from. A text that begins with @ is written @@.") }
         guard let s = String(data: d, encoding: .utf8) else { throw CommandError("“\(v)” isn't a text file.") }
