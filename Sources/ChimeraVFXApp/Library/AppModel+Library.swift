@@ -16,7 +16,9 @@ extension AppModel {
         defer { if clips.contains(where: { $0.kind != .audio }), revision != before, let end = clips.map(\.end).max() { player.seek(end); timeline.reveal(end) } }
         if how == .free { insert(list, at: .playhead, name: name); return }
         if comp.lane(0).locked, list.contains(where: { $0.kind != .audio }) {
-            say("The main lane is locked.", [.init(title: "Unlock") { [weak self] in self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false } }])
+            say("The main lane is locked.", [.init(title: "Unlock", fits: { [weak self] in self?.comp.lane(0).locked ?? false }) { [weak self] in
+                self?.editComp("Unlock Lane") { $0.lanes[0]?.locked = false }
+            }])
             return
         }
         // Sound goes to the first lane below that is open.

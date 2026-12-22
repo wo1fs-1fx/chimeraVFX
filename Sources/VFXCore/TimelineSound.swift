@@ -86,7 +86,7 @@ extension Timeline {
     /// Sounds that go on over nothing after the last picture end with it, and fade out. Returns which.
     public static func endWithPicture(comp: ID, in p: inout Project) -> [ID] {
         guard let c = p.comp(comp) else { return [] }
-        let end = pictureEnd(c), late = c.clips.filter { $0.kind == .audio && !isLocked($0, in: c) && $0.start < end - c.frame && $0.end > end + c.frame / 2 }
+        let end = pictureEnd(c), late = c.clips.filter { $0.kind == .audio && !c.isLocked($0) && $0.start < end - c.frame && $0.end > end + c.frame / 2 }
         for k in late { trim(k.id, atStart: false, to: end, comp: comp, in: &p) }
         _ = p.edit(comp) { c in
             for k in late { if let i = c.index(k.id) { c.clips[i].props["fadeOut"] = Prop(.number(max(k.prop("fadeOut").value.number, min(2, c.clips[i].duration / 3).rounded(to: 100)))) } }

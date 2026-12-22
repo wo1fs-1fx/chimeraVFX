@@ -110,8 +110,8 @@ enum Output {
         var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
         // "file": "trip.mp4" means the video, and this would be written over it.
-        if let path = try call.text("file"), case let ending = (path as NSString).pathExtension.lowercased(), !["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains(ending) {
-            call.warn("“file” is where this picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”.")
+        if let path = try call.text("file"), case let ending = (path as NSString).pathExtension.lowercased(), ["mp4", "mov", "m4v", "webm", "mkv", "avi", "gif"].contains(ending) {
+            call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”: export_video makes the video.")
         } else if let path = try call.text("file") {
             var url = try file(path, "png", call)
             if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }

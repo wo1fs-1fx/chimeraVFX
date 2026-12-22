@@ -81,6 +81,9 @@ enum Motion {
 
     // MARK: animate
 
+    /// "at": "end" or "when": "out": whether it arrives or leaves that way.
+    private static let ends = ["end": "out", "ending": "out", "out": "out", "exit": "out", "leave": "out", "leaving": "out", "outro": "out", "start": "in", "beginning": "in", "in": "in", "enter": "in", "entrance": "in", "arrive": "in", "intro": "in", "both": "in out", "inout": "in out", "startandend": "in out", "bothends": "in out"]
+
     /// Which way it goes and how strongly, in words of their own: "motion": "slide", "direction": "left", "intensity": "high"; and "in": "fade", "out": "fade".
     @Sendable static func ways(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         func take(_ words: Set<String>) -> String? { rest.keys.first { words.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0)?.text } }
@@ -88,12 +91,22 @@ enum Motion {
             let one = Easing.key(k) == "from" ? "\(m) from \(d)" : "\(m) \(d)"
             if !MotionWords.meant(one).isEmpty { (given["motion"], rest[k]) = (.string(one), nil) }
         }
+        func end(_ j: JSON?) -> String? { j?.text.flatMap { ends[Easing.key($0)] } }
+        let k = rest.keys.first { ["when", "where", "on", "phase", "timing", "position", "mode", "kind"].contains(Easing.key($0)) && end(rest[$0]) != nil }
+        if let m = given["motion"]?.text, let s = end(given["at"]) ?? k.flatMap({ end(rest[$0]) }) {
+            let said = Op.words(m).filter { ["in", "out"].contains($0) }, all = MotionWords.meant(said.isEmpty ? "\(m) \(s)" : m), groups = all.compactMap { PresetRegistry.shared.motion($0)?.group }
+            // (A shake at the end is one there.)
+            if !all.isEmpty, groups == s.split(separator: " ").map({ $0 == "in" ? .enter : .leave }) {
+                given["motion"] = .list(all)
+                if end(given["at"]) != nil { given["at"] = nil } else if let k { rest[k] = nil }
+            }
+        }
         if given["motion"] == nil {
             let a = take(["in", "entrance", "animationin", "enter"]), b = take(["out", "exit", "animationout", "leave"])
             let both = [a.map { Op.words($0).contains("in") ? $0 : $0 + " in" }, b.map { Op.words($0).contains("out") ? $0 : $0 + " out" }].compactMap { $0 }
             if !both.isEmpty { given["motion"] = .list(both) }
         }
-        if let w = given["amount"]?.text.map(Easing.key), let n = ["verylow": 0.4, "low": 0.6, "subtle": 0.6, "light": 0.6, "soft": 0.6, "small": 0.6, "medium": 1, "normal": 1, "moderate": 1, "high": 1.5, "strong": 1.5, "large": 1.5, "heavy": 1.8, "extreme": 2.2, "max": 2.2][w] { given["amount"] = .number(n) }
+        if let w = given["amount"]?.text.map(Easing.key), let n = Read.degrees[w]?.times { given["amount"] = .number(n) }
     }
 
     /// Words in a keyframe that don't name a property.
@@ -473,7 +486,7 @@ enum Motion {
             Edits.change(id, comp, in: &p) { $0.props[s] = Prop(.number(long)) }
             return "\(m.name) of the sound (\(Show.seconds(long)))"
         }
-        guard m.kinds.contains(k.kind) else { throw CommandError("“\(m.name)” is for \(Read.list(m.kinds.map(\.rawValue).sorted(), "or")) clips; \(k.label) is \(k.kind.article) clip.") }
+        guard m.kinds.contains(k.kind) else { throw CommandError("“\(m.name)” is for \(Read.list(m.kinds.map(\.rawValue).sorted(), "or")) clips; \(k.label) is \(k.article) clip.") }
         // Coming and going together take at most the whole clip.
         let long = m.whole ? duration ?? m.duration : min(duration ?? m.duration, k.duration * (m.group == .emphasis ? 1 : 0.5))
         if let duration, !m.timed, abs(duration - k.duration) > c.frame { call.warn("“\(m.name)” always takes as long as its clip (\(Show.seconds(k.duration))). A shorter move: \(Show.call("animate", ["clip": .string(k.id), "property": "scale", "to": 110, "duration": .number(duration)])).") }
