@@ -70,6 +70,7 @@ struct TextBox: NSViewRepresentable {
         var leave: () -> Void = {}, enter: () -> Void = {}
         private var outside: Any?
 
+        override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func becomeFirstResponder() -> Bool {
             let ok = super.becomeFirstResponder()
             if ok { enter(); listen(true) }

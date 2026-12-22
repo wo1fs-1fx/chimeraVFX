@@ -198,7 +198,7 @@ struct TitleRow: View {
             let open = desk.isOpen(part, k), used = desk.used(part, k), count = part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0)
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
-                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: Columns.start)
+                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
                 Label10(part.title, color: over ? Theme.text : Theme.text2)
                 if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed") }
                 Spacer(minLength: 4)
