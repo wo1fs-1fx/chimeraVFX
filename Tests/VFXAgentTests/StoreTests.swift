@@ -46,6 +46,20 @@ import VFXCore
         #expect(throws: ProjectChanged.self) { try ProjectStore(folder: a.folder).save(mine) }
     }
 
+    /// Someone broke the file of a project that is open: the good version can be saved, the broken one is kept.
+    @Test func aBrokenFileDoesntStopSaving() throws {
+        let s = store(), broken = Data("{ \"name\": \"Half".utf8)
+        try s.create(project("a"))
+        try broken.write(to: s.file("a"))
+        // It may be half written at this moment.
+        #expect(throws: ProjectChanged.self) { try s.save(project("a", "Mine")) }
+        try FileManager.default.setAttributes([.modificationDate: Date() - 10], ofItemAtPath: s.file("a").path)
+        try s.save(project("a", "Mine"))
+        #expect(try s.load("a").name == "Mine")
+        let kept = try FileManager.default.contentsOfDirectory(at: s.trash, includingPropertiesForKeys: nil)
+        #expect(try kept.map { try Data(contentsOf: $0) } == [broken])
+    }
+
     @Test func damagedFilesAreReportedAndLeftAlone() throws {
         let s = store()
         try s.create(project("good"))

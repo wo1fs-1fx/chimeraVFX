@@ -99,15 +99,17 @@ extension AppModel {
     }
 
     private func swap(_ moves: [ID: URL], _ name: String, _ s: LibraryState, _ words: @escaping (Int) -> String) {
+        guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
             for (id, u) in moves { do { found[id] = try MediaProbe.inspect(u) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+                // (The same ids are other files in another project.)
+                guard let self, self.project?.id == project else { return }
                 if let failed { self.say(failed, bad: true) }
                 guard !items.isEmpty else { return }
-                self.edit(name) { p in
+                self.meanwhile { p in
                     for i in p.media.indices {
                         guard var n = items[p.media[i].id] else { continue }
                         n.id = p.media[i].id
@@ -115,6 +117,7 @@ extension AppModel {
                         if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
                         p.media[i] = n
                     }
+                    return ((), name)
                 }
                 s.lookAgain()
                 self.say(words(items.count))

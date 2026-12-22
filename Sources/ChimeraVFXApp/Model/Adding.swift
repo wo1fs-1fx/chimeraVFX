@@ -335,7 +335,13 @@ extension AppModel {
         if let d = try? JSONEncoder().encode(Clippings(clips: clips, media: p.media.filter { used.contains($0.id) }, comps: comps)) { b.setData(d, forType: AppModel.clipType) }
     }
 
-    func cut() { copy(); deleteSelection() }
+    /// Takes away what it put on the clipboard, and only that.
+    func cut() {
+        guard !keys.isEmpty || !clips.isEmpty else { return }
+        copy()
+        if keys.isEmpty { select(selection, lead: lead) }
+        deleteSelection()
+    }
 
     private var clippings: Clippings? { AppModel.clipboard.data(forType: AppModel.clipType).flatMap { try? JSONDecoder().decode(Clippings.self, from: $0) } }
     var canPaste: Bool { !(AppModel.clipboard.types ?? []).filter { [AppModel.clipType, AppModel.keyType, .fileURL, .png, .tiff].contains($0) }.isEmpty }

@@ -38,16 +38,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    /// The person knows that an export stops, or that something could not be saved.
+    /// The person knows that an export stops.
     private var leaves = false
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         model.player.pause()
-        let saved = model.saveNow()
-        if !leaves, !saved || model.exports.running != nil {
+        guard model.saveNow() else {
+            window?.window.makeKeyAndOrderFront(nil)
+            model.askAboutSaving { NSApp.terminate(nil) }
+            return .terminateCancel
+        }
+        if !leaves, let e = model.exports.running {
             model.panels.showExport = false
-            ask(saved ? "Quit while “\(model.exports.running?.name ?? "")” is being exported?" : "Quit without saving?",
-                saved ? "The export stops, and the unfinished file is deleted." : "The last changes to “\(model.project?.name ?? "")” could not be saved.")
+            ask("Quit while “\(e.name)” is being exported?", "The export stops, and the unfinished file is deleted.")
             return .terminateCancel
         }
         model.agents.stop()
