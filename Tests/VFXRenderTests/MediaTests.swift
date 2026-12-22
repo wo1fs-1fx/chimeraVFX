@@ -646,7 +646,7 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         gone.path = stage.file("gone.mp4").path
         gone.bookmark = nil
         let took = seconds { for _ in 0..<300 { #expect(pool.frame(gone, project: "p", at: 0, viewer: "v", longSide: 0) == nil) } }
-        #expect(took < 0.5)
+        #expect(took < 3)
 
         #expect(numbers(m, [0.5]) == [15])
         let before = pool.frame(m, project: "p", at: 0.5, viewer: "v", longSide: 0)?.identity

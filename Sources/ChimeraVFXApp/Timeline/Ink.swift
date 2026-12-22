@@ -6,7 +6,7 @@ import VFXCore
 @MainActor
 enum Ink {
     /// Pixels per point. Set when the window comes to another display.
-    static var scale: CGFloat = 2 { didSet { if scale != oldValue { symbols = [:]; tiles = [:] } } }
+    static var scale: CGFloat = 2 { didSet { if scale != oldValue { symbols = [:]; fades = [:] } } }
 
     // MARK: Words
 
@@ -104,23 +104,18 @@ enum Ink {
         return c.makeImage()
     }
 
-    private enum TileKey: Hashable { case fade(NSColor), stripes(NSColor, CGFloat, CGFloat) }
-    private static var tiles: [TileKey: CGImage] = [:]
-    private static func tile(_ key: TileKey, _ w: CGFloat, _ h: CGFloat, _ draw: (CGContext) -> Void) -> CGImage? {
-        if let t = tiles[key] { return t }
-        let t = picture(w, h, draw)
-        tiles[key] = t
-        return t
-    }
-
+    private static var fades: [NSColor: CGImage] = [:]
     /// From clear to a color, left to right: laid over the end of words that don't fit.
     private static func fade(_ color: NSColor) -> CGImage? {
-        tile(.fade(color), 16, 1) { c in
+        if let f = fades[color] { return f }
+        let f = picture(16, 1) { c in
             let space = CGColorSpace(name: CGColorSpace.sRGB)
             if let g = CGGradient(colorsSpace: space, colors: [color.withAlphaComponent(0).cgColor, color.cgColor] as CFArray, locations: [0, 0.85]) {
                 c.drawLinearGradient(g, start: .zero, end: CGPoint(x: 16, y: 0), options: [])
             }
         }
+        fades[color] = f
+        return f
     }
 
     /// From everything to nothing, left to right: what words are drawn through at their end.
@@ -134,23 +129,21 @@ enum Ink {
 
     /// Diagonal lines, repeating: adjustment clips, clips that are switched off. `dirty` is the part that is drawn now.
     static func stripes(_ color: NSColor, step: CGFloat, line: CGFloat, in r: CGRect, dirty: CGRect, _ c: CGContext) {
-        guard let t = tile(.stripes(color, step, line), step, step, { c in
-            c.setStrokeColor(color.cgColor)
-            c.setLineWidth(line)
-            for k in -1...1 {
-                let x = CGFloat(k) * step
-                c.move(to: CGPoint(x: x - step, y: step * 2))
-                c.addLine(to: CGPoint(x: x + step * 2, y: -step))
-            }
-            c.strokePath()
-        }) else { return }
         let part = r.intersection(dirty)
         guard !part.isEmpty else { return }
         c.saveGState()
         c.clip(to: part)
-        // The pattern belongs to the clip's corner, whichever part of it is drawn: it moves along, and has no seams.
-        let n = ((part.minX - r.minX) / step).rounded(.down)
-        c.draw(t, in: CGRect(x: r.minX + n * step, y: r.minY, width: step, height: step), byTiling: true)
+        c.setStrokeColor(color.cgColor)
+        c.setLineWidth(line)
+        c.beginPath()
+        // They belong to the clip's corner, whichever part of it is drawn: so they move along, and have no seams.
+        var x = r.minX + ((part.minX - r.minX) / step).rounded(.down) * step
+        while x < part.maxX + r.height + line {
+            c.move(to: CGPoint(x: x + line, y: r.minY - line))
+            c.addLine(to: CGPoint(x: x - r.height - line, y: r.maxY + line))
+            x += step
+        }
+        c.strokePath()
         c.restoreGState()
     }
 }

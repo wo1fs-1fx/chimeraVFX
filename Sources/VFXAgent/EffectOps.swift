@@ -636,16 +636,16 @@ enum Effects {
             return (c.json, c.name)
         }
         let word = u.text ?? ""
-        if LookStore.shared.find(word) == nil, Words.look(word, loose: true) == nil {
+        if LookStore.shared.find(word) == nil, Words.look(word) == nil {
             let other = Words.elsewhere(word, except: "apply_look")
             if !other.isEmpty { throw CommandError("There is no look called “\(word)”.\(other)") }
         }
-        let l = try Words.look(word, loose: true) ?? LookStore.shared.get(word)
+        let l = try Words.look(word) ?? LookStore.shared.get(word)
         return (l.json, l.name)
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n, loose: true) == nil, let x = call.detour("look", n) { throw x }
+        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n) == nil, let x = call.detour("look", n) { throw x }
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
         for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }

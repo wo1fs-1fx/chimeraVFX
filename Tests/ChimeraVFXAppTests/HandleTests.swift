@@ -154,6 +154,24 @@ struct HandleTests {
 
     /// A clip that follows another one from now on, or a new null, or nothing any more, stays where it is: turned, stretched, skewed and
     /// tilted ones inside parents like that. What is animated stays at all times when the parent only turns and scales it.
+    /// Back in the middle, with all keyframes of the position along.
+    @MainActor @Test func centeringTheAnchorLeavesThePicture() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 6), .plain("s", 0, 6, .shape, lane: 1) { k in
+            k.props["anchor"] = Prop(.point(Vec2(120, -80))); k.props["rotation"] = Prop(30); k.props["scale"] = Prop(.point(Vec2(150, 50)))
+            k.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(200, 100)))])
+        }] }
+        m.select("s")
+        func corners(_ t: Double) throws -> [Vec2] {
+            let k = try #require(m.comp.clip("s"))
+            return try #require(Rig(k, m.evaluator, time: t)?.corners)
+        }
+        let times = [0, 1.3, 5], before = try times.map(corners)
+        m.player.seek(1)
+        m.centerAnchor()
+        #expect(m.comp.clip("s")?.prop("anchor").value.point == .zero && m.done.last?.name == "Center Anchor")
+        for (t, was) in zip(times, before) { #expect(zip(try corners(t), was).allSatisfy { apart($0, $1) < 0.5 }, "\(t)") }
+    }
+
     @MainActor @Test func followingLeavesThePicture() throws {
         for n in 0..<60 {
             let (c, id, _) = scene(n), m = try ModelBench.open { $0.mainComp = c }, t = HandleTests.time

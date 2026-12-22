@@ -99,4 +99,18 @@ import VFXRender
         #expect(frames.count == 6 && frames.allSatisfy { $0.hasSuffix(".png") })
         b.no(["op": "export_video", "size": "enormous"], "4k, 1080p")
     }
+
+    /// Files that have to fit into a message: never larger than asked for, and smaller pictures before ugly ones.
+    @Test func filesOfALimitedSize() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_generator", "generator": "tvStatic", "duration": 3])
+        for (mb, small) in [(4.0, false), (0.6, true)] {
+            let u = b.folder.appendingPathComponent("\(mb).mp4"), r = b.ok(["op": "export_video", "file": .string(u.path), "max_mb": .number(mb), "wait": 100]), size = try MediaProbe.inspect(u)
+            #expect(try Double(Data(contentsOf: u).count) <= mb * 1_000_000 && Double(size.width) / Double(size.height) == 1920 / 1080, "\(r.message)")
+            #expect((size.width < 1920) == small && r.warnings.contains { $0.contains("small enough") } == small, "\(mb): \(size.width), \(r.warnings)")
+        }
+        b.no(["op": "export_video", "max_mb": 0.001], "don't fit into a file")
+        b.no(["op": "export_video", "max_mb": 5, "format": "gif"], "works for mp4 and hevc")
+        b.no(["op": "export_video", "max_mb": -1], "how many megabytes")
+    }
 }

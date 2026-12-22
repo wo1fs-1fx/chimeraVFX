@@ -145,6 +145,31 @@ struct ShellTests {
         #expect(found(" ").count == found("").count && found("").count > 80 && found("zzz").isEmpty)
     }
 
+    /// A key that is pressed goes to the item it belongs to, and the others don't work out whether they could be used.
+    @Test func onlyTheItemThatIsMeantIsAsked() throws {
+        _ = NSApplication.shared
+        final class Asked { var names: [String] = [], done: [String] = [] }
+        let asked = Asked(), bar = MenuBar(), top = NSMenuItem(), sub = NSMenu(title: "Clip"), keys: [(String, String, NSEvent.ModifierFlags)] = [
+            ("Split", "b", .command), ("Blade", "b", []), ("Copy", "c", .command), ("Copy Look", "c", [.command, .option]), ("Left", "\u{F702}", .option), ("Closer", "[", .command), ("No Key", "", []),
+        ]
+        for (name, key, mods) in keys { sub.addItem(ActionItem(name, key, mods, if: { asked.names.append(name); return true }) { asked.done.append(name) }) }
+        top.submenu = sub
+        bar.addItem(top)
+        func press(_ c: String, _ mods: NSEvent.ModifierFlags, code: UInt16) throws -> Bool {
+            asked.names = []; asked.done = []
+            return bar.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)))
+        }
+        #expect(try press("c", .command, code: 8) && asked.done == ["Copy"])
+        #expect(!asked.names.contains("Split") && !asked.names.contains("Copy Look") && !asked.names.contains("No Key") && asked.names.contains("Closer"), "\(asked.names)")
+        #expect(try press("c", [.command, .option], code: 8) && asked.done == ["Copy Look"])
+        #expect(try press("[", .command, code: 33) && asked.done == ["Closer"])
+        #expect(try !press("x", .command, code: 7) && asked.done.isEmpty)
+        // When a menu opens, all are.
+        asked.names = []
+        sub.update()
+        #expect(Set(asked.names) == Set(keys.map(\.0)))
+    }
+
     /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
     @Test func clipsAreArrangedFromTheMenuBar() throws {
         _ = NSApplication.shared
