@@ -183,6 +183,19 @@ struct UndoTests {
         #expect(m.comp.clip("a")?.name == "A")
     }
 
+    /// Two agents and a person: an agent is told when it took back what the other one did, and the person's steps stay.
+    @Test func agentsUndoAgents() async throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4)] }, host = AppHost(m), id = try #require(m.project?.id)
+        m.editClip("a", "Hide") { $0.enabled = false }
+        try await Task.detached {
+            for who in ["Ada", "Bob"] { try host.edit(id, who: who) { p in p.edit("main") { $0.clips[0].name = who }; return ((), "Name \(who)") } }
+            #expect(try host.undo(id, redo: false, who: "Ada") == "Name Bob (by Bob)")
+            #expect(try host.undo(id, redo: false, who: "Ada") == "Name Ada")
+            #expect(throws: CommandError.self) { try host.undo(id, redo: false, who: "Ada") }
+        }.value
+        #expect(m.done.map(\.name) == ["Hide"] && m.comp.clip("a")?.enabled == false)
+    }
+
     @Test func whatChangesNothingLeavesNoStep() async throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 4, .video)] }
         m.edit("A") { $0.name = "A" }

@@ -61,6 +61,17 @@ import VFXEffects
         #expect(near(b.k("c4").prop("position").keys.first?.v.point.y ?? 0, 200, 0.01) && near(low.min.x, mid.min.x))
     }
 
+    /// One that is nearly as wide as the frame is close to both sides: a hair more at one of them must not push it out at the other.
+    @Test func aWideTitleStaysInTheMiddle() throws {
+        let b = try Bench.trip(width: 1080, height: 1920)
+        b.ok(["op": "add_title", "title": "clean title", "texts": ["MORNING AT THE COAST"], "at": 0, "duration": 3])
+        let all = b.c.clips.map(\.id), old = try box(all, b)
+        try #require(old.max.x - old.min.x > 800, "\(old)")
+        for s: JSON in [140, 100] { b.ok(["op": "set", "clip": .string(all[0]), "scale": s]) }
+        let now = try box(all, b)
+        #expect(near(now.min.x, old.min.x, 3) && near(now.max.x, old.max.x, 3), "\(old) \(now)")
+    }
+
     @Test func aTitleGrowsFromItsCorner() throws {
         let b = try bench(), all = ["c1", "c2", "c3", "c4"], old = try box(all, b)
         b.ok(["op": "set", "clip": "c4", "scale": 150])
@@ -386,6 +397,10 @@ import VFXEffects
         let r = b.ok(["op": "add_title", "title": "Clean Title", "texts": ["A long line of words that is wide"], "at": 0, "scale": 900]), size = try box(r.clips, b)
         #expect(r.warnings.contains { $0.contains("as large as fits") } && size.max.x - size.min.x <= 1921 && size.max.x - size.min.x > 1700, "\(size)")
         #expect(b.ok(["op": "add_title", "title": "Clean Title", "texts": ["Hi"], "at": 5, "scale": 130]).warnings.isEmpty)
+        // And then nothing says that it sticks out.
+        let v = try Bench.trip(width: 1080, height: 1920)
+        v.ok(["op": "add_title", "title": "Clean Title", "texts": ["MORNING AT THE COAST"], "at": 0, "scale": 118])
+        #expect(!v.ok(["op": "read_project"]).all.contains("sticks out"))
     }
 }
 

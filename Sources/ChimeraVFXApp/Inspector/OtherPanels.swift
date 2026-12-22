@@ -14,7 +14,7 @@ private struct Top<Name: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(tint.ui).frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(tint.faded(0.16).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.faded(0.4).ui))
+                Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 12, weight: .medium)).foregroundStyle(tint.ui).frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(tint.faded(0.16).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.faded(0.4).ui))
                 VStack(alignment: .leading, spacing: 1) {
                     name().frame(maxWidth: .infinity, alignment: .leading)
                     Text(below).font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).truncationMode(.middle).padding(.leading, 5)
@@ -245,7 +245,7 @@ struct CompPanel: View {
         VStack(spacing: 0) {
             Top(symbol: "rectangle.on.rectangle.angled", tint: Theme.accent, below: "\(c.width) × \(c.height), \(c.rate.name) fps") {
                 NameField(main ? (desk.project?.name ?? "") : c.name, prompt: "Untitled") { n in
-                    if main { m.edit("Rename Project") { $0.name = n.isEmpty ? $0.name : n } } else { m.editComp("Rename Composition") { $0.name = n } }
+                    if main { m.edit("Rename Project") { $0.name = n.isEmpty ? $0.name : n } } else { m.editComp("Rename Nested Clip") { $0.name = n } }
                 }
             }
             ScrollView {
@@ -303,7 +303,7 @@ struct CompPanel: View {
 
     @ViewBuilder private func picture(_ c: Comp) -> some View {
         let m = desk.model
-        Row("Background", columns, help: "What shows where no clip is. Clear inside other compositions, black in the finished video", changed: c.background != .black, reset: { m.editComp("Background") { $0.background = .black } }) {
+        Row("Background", columns, help: "What shows where no clip is. A nested clip is always clear there, and clear is black in the finished video", changed: c.background != .black, reset: { m.editComp("Background") { $0.background = .black } }) {
             ColorWell(color: c.background, id: "background \(c.id)", clear: true) { v, done in desk.move("background", done) { g in m.editComp("Background", gesture: g) { $0.background = v } } }
         }
         Row("Shutter", columns, help: "How long the shutter is open, for clips with motion blur. 180° looks like film", changed: c.shutter != 180, reset: { m.editComp("Shutter Angle") { $0.shutter = 180 } }) {
@@ -337,16 +337,16 @@ struct CompPanel: View {
         if let p = desk.project {
             let clips = p.comps.flatMap(\.clips), n = { (k: MediaKind) in p.media.filter { $0.kind == k }.count }
             let facts: [(String, Int, String)] = [("film", n(.video), "video"), ("photo", n(.image), "picture"), ("waveform", n(.audio), "sound"), ("rectangle.stack", clips.count, "clip"), ("wand.and.stars", clips.reduce(0) { $0 + $1.effects.count }, "effect"),
-                                                  ("square.stack.3d.up", p.comps.count - 1, "nested composition")]
+                                                  ("square.stack.3d.up", p.comps.count - 1, "nested clip")]
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(facts.filter { $0.1 > 0 }, id: \.0) { f in
                     HStack(spacing: 8) {
-                        Image(systemName: f.0).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.text3.ui).frame(width: 16)
+                        Image(systemName: f.0).accessibilityHidden(true).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.text3.ui).frame(width: 16)
                         Text("\(f.1) \(f.2)\(f.1 == 1 ? "" : "s")").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
                     }
                     .frame(height: 22)
                 }
-                if clips.isEmpty, p.media.isEmpty { Text("Nothing yet. Drop videos, pictures or music on the timeline.").font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).fixedSize(horizontal: false, vertical: true) }
+                if clips.isEmpty, p.media.isEmpty { Text("Nothing yet. Drop videos, pictures or music on the timeline.").font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).fixedSize(horizontal: false, vertical: true).padding(.leading, 3) }
             }
             .padding(.leading, Columns.start - 3).padding(.trailing, Columns.edge)
         }

@@ -96,9 +96,9 @@ private struct CurvePathNote: View {
     @State private var glow = false
     var body: some View {
         HStack(spacing: 8) {
-            if !short { Text(split ? "X and Y have an ease each." : (state.speed ? "How fast it moves along its path: at 0 it stands still." : "X and Y share one ease along the path. Shape it in the speed graph, or")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
+            if !short { Text(split ? "X and Y have an ease each." : (state.speed ? "How fast it moves along its path: at 0 it stands still." : "X and Y share one ease along the path. Shape it in the speed graph.")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
             Button { glow = false; state.model.separate(prop, !split) } label: {
-                Text(split ? "Join X and Y" : (short || state.speed ? "Separate X and Y" : "separate X and Y")).font(Theme.font(11, 560).ui).foregroundStyle((glow ? Theme.accentInk : Theme.text).ui)
+                Text(split ? "Join X and Y" : "Separate X and Y").font(Theme.font(11, 560).ui).foregroundStyle((glow ? Theme.accentInk : Theme.text).ui)
                     .padding(.horizontal, 8).frame(height: 19)
                     .background(RoundedRectangle(cornerRadius: 5).fill((glow ? Theme.accent : Theme.raised).ui))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.edge.ui, lineWidth: glow ? 0 : 1)).contentShape(Rectangle())

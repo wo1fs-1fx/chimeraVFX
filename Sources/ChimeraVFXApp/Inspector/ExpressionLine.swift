@@ -88,6 +88,18 @@ extension ParamSpec {
 extension Desk {
     struct Trouble: Error { let text: String }
 
+    /// Shows the expression of a setting that was asked for elsewhere, with the part it is in.
+    func open(expression r: PropRef) {
+        model.panels.expression = nil
+        switch r.owner {
+        case .clip: if let k = clip?.kind { fold((Part.of(k).first { $0.settings(k).contains { $0.id == r.id } } ?? .time).rawValue, true) }
+        case .effect(let e): fold(Part.effects.rawValue, true); folded.remove(e)
+        case .mask(let m): fold(Part.masks.rawValue, true); pick(mask: m)
+        case .transitionIn, .transitionOut: break
+        }
+        expressions.insert(r)
+    }
+
     /// What an expression gives at the playhead, or what is wrong with it. nil while there is none.
     func outcome(of code: String, _ r: PropRef, _ s: ParamSpec) -> Result<Value, Trouble>? {
         guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let k = clip, let project = model.project else { return nil }

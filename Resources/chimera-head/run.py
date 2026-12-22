@@ -182,6 +182,15 @@ def unhurried(text):
     return "".join(parts)
 
 
+def mended(value):
+    """Text without halves of characters. A chat that cuts a message in the middle of an emoji leaves one, and no file and no answer can hold it."""
+    if isinstance(value, str):
+        return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace").replace("\ufffd", "")
+    if isinstance(value, dict):
+        return {mended(k): mended(v) for k, v in value.items()}
+    return [mended(v) for v in value] if isinstance(value, list) else value
+
+
 class Request:
     """What a message says. What one reader has understood is cut out, so that the next can't take it for something else."""
 
@@ -404,7 +413,7 @@ def read_title(req, wish, alone, follow, songs=lambda name: False):
         # “that says” goes with it.
         lead = re.search(SAYS + r"$", req.left[:a])
         req.cut(lead.start() if lead else a, b)
-    lines = [t for _, _, t in lines]
+    lines = [t for _, _, t in lines if t.strip()]
     m = None if lines else re.search(r"(?i)\b(?:lower\s+third|name\s?tag)\b(?:\s+(?:with|for|that\s+says|saying))?\s*:?\s+(?:the\s+name\s+)?(?=[A-Z])", req.left)
     if m:
         # “lower third: Ada Lovelace, Mathematician”
@@ -782,8 +791,8 @@ def names_in(text, search, many):
     return names
 
 
-def read_media(req, wish, library, follow, picture):
-    """Which clips, photos and song are meant. A name that nothing answers to goes to wish["lost"]."""
+def read_media(req, wish, library, follow, picture, clips=True):
+    """Which clips, photos and song are meant, or only which song. A name that nothing answers to goes to wish["lost"]."""
     lost, many = [], req.has(MONTAGE)
 
     # The song
@@ -825,6 +834,10 @@ def read_media(req, wish, library, follow, picture):
                 req.take(r"\bto\s+(?:the\s+)?" + re.escape(name))
         elif req.take(r"\b(?:with|and|add|put|to)\s+(?:(?!(?:no|the|without|less|more|and|or|with)\b)[\w-]+\s+){0,3}?(?:music|song|soundtrack|beat)\b"):
             wish["any_music"] = True
+    if not clips:
+        if lost:
+            wish["lost"] = lost
+        return
 
     # The clips
     kinds = ("image",) if req.has(r"\b(?:photos?|pictures?|pics?|images?|slide\s?show)\b") and not req.has(r"\b(?:clips?|videos?|footage)\s+(?:of|from|in)\b|\b(?:my|the)\s+[\w\s]{0,30}(?:clips?|videos?|footage)\b") else ("video", "image")
@@ -1210,8 +1223,7 @@ def read_wish(req, library, picture=None, last=None):
     read_sound(req, wish)
     read_output(req, wish)
     read_transition(req, wish)
-    if "project" not in wish and "order" not in wish:
-        read_media(req, wish, library, follow, picture)
+    read_media(req, wish, library, follow, picture, "project" not in wish and "order" not in wish)
     if "clips" not in wish and not picture and "project" not in wish and not wish.get("lost"):
         read_backdrop(req, wish, last)
     if req.take(r"\b(?:undo(?:\s+(?:that|it|this))?|revert|go\s+back(?:\s+to\s+\w+(?:\s+\w+){0,3})?|(?:back\s+to\s+)?(?:the\s+)?(?:previous|earlier)\s+(?:version|one))\b"):
@@ -1422,6 +1434,12 @@ def apply_wish(plan, wish, follow):
         plan["music"] = {**wish["music"], "loud": (plan.get("music") or {}).get("loud", 1)} if wish["music"] else None
     if wish.get("clips") and follow:
         plan["clips"] = wish["clips"]
+        if plan["kind"] in ("title", "project"):
+            # What had no clip of its own gets one: the title stands on it now, as long as before, or it plays instead of the project.
+            if plan["kind"] == "title" and not plan.get("seconds"):
+                plan["seconds"] = plan.get("length")
+            plan["kind"] = "montage" if wish.get("many") else "scene"
+            plan.pop("project", None)
     if "order" in wish:
         plan["clips"] = [plan["clips"][i] for i in wish["order"]]
     for c in wish.get("change", []):
@@ -1558,12 +1576,14 @@ class Maker:
     def played(self, name, whole):
         """Where something of so many seconds starts and ends, and how fast it plays. It sets how long the video is."""
         plan, (a, b) = self.plan, self.plan.get("part") or (0, None)
-        a, b = max(0.0, whole + a) if a < 0 else a, whole + b if b and b < 0 else b
+        a, b = max(0.0, whole + a) if a < 0 else a, whole if b is None else whole + b if b < 0 else b
+        if a < whole and b - a < 0.05:
+            raise JobError("“%s” is only %s seconds long, so nothing would be left of it." % (name, short(whole)), 2)
         if a >= whole:
             raise JobError("“%s” is only %s seconds long, so there is nothing at %s seconds. Name a part inside it." % (name, short(whole), short(a)), 2)
-        if b and b > whole + 0.1:
+        if b > whole + 0.1:
             self.notes.append("It ends at %s seconds, so this does, too." % short(whole))
-        b, speed, most = min(b or whole, whole), plan.get("speed") or 1, plan.get("seconds") or LONGEST
+        b, speed, most = min(b, whole), plan.get("speed") or 1, plan.get("seconds") or LONGEST
         self.length = (b - a) / speed
         if self.length > most:
             if not plan.get("seconds"):
@@ -1945,7 +1965,11 @@ def changed(plan, base, wish, picture, library, history, ask):
     unread_title(wish)
     if picture:
         plan["clips"], plan["kind"] = [picture], "scene"
-    if not apply_wish(plan, wish, True) and not picture and not wish.get("undo"):
+    moved = apply_wish(plan, wish, True)
+    if wish.get("undo") and not moved:
+        # It stands where the earlier one stood, so that the next undo goes further back.
+        base = {**base, "id": base.get("parent")}
+    elif not moved and not picture:
         if wish.get("lost"):
             raise JobError(lost_text(wish["lost"], library.folders), 2)
         change = wish.get("change", [])
@@ -2105,7 +2129,7 @@ def summary_of(plan, maker, wish):
 
 
 def run(message, out):
-    request = Request(message.get("request"), message.get("options"))
+    request = Request(mended(message.get("request")), mended(message.get("options")))
     if not tool_path():
         raise JobError("chimeraVFX isn't on this computer: put chimeraVFX.app into Applications.", 3)
     cache = os.environ.get("CHIMERA_CACHE") or os.path.join(out, ".cache")
@@ -2174,6 +2198,11 @@ def media_info(tool, maker, plan):
     first, *rest = answer["data"]["steps"]
     media = rest[0]["items"] if rest else []
     clips = plan.get("clips") or []
+    if plan.get("music") and not any(m["kind"] == "audio" for m in media):
+        maker.notes.append("“%s” can't be read, so there is no music." % plan["music"]["name"])
+        plan["music"] = None
+    if plan["kind"] == "scene" and not (media and media[0]["kind"] != "audio"):
+        raise JobError("“%s” can't be read: it is damaged, or there is no picture in it." % (clips[0]["name"] or "The picture"), 2)
     if plan["kind"] == "montage" and len([m for m in media if m["kind"] != "audio"]) < len(clips):
         # Some can't be read. The others make a montage, too.
         came, broken = [words_of(m["name"]) for m in media if m["kind"] != "audio"], []
@@ -2201,7 +2230,10 @@ def open_project(tool, maker, plan):
     ops = [{"op": "read_project", "project": name[:-5]}]
     if plan.get("shape"):
         ops.insert(0, {"op": "update_project", "project": name[:-5], "format": plan["shape"]})
-    data = tool.run(ops, 0.09, 0.12, "Opening your project")["data"]["steps"][-1]
+    if plan.get("music"):
+        ops.insert(0, {"op": "import_media", "project": name[:-5], "files": [plan["music"]["path"]], "describe": False})
+    steps = tool.run(ops, 0.09, 0.12, "Opening your project")["data"]["steps"]
+    data = steps[-1]
     gone = data.get("missing") or []
     if gone:
         maker.notes.append("%s of it can't be read from here, so there is an empty place. Add the folder of %s to media-folders.txt in this Head's folder." % (listed(["“%s”" % n for n in gone[:3]] + (["%d more" % (len(gone) - 3)] if len(gone) > 3 else [])), "that file" if len(gone) == 1 else "these files"))
@@ -2211,7 +2243,7 @@ def open_project(tool, maker, plan):
             maker.notes += [] if plan.get("whole") else ["The clips are cropped to fill the frame; say “the whole picture” to see all of them."]
         except JobError:
             pass     # (All of them fill it already.)
-    return {"project": name[:-5], "width": data.get("width", 1920), "height": data.get("height", 1080), "duration": float(data.get("duration", 0)), "media": []}
+    return {"project": name[:-5], "width": data.get("width", 1920), "height": data.get("height", 1080), "duration": float(data.get("duration", 0)), "media": steps[0]["items"] if plan.get("music") else []}
 
 
 def finish(maker, answer, out):

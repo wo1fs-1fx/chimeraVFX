@@ -224,7 +224,7 @@ private struct FormatCard: View {
                     if last { Text("⌘N").font(Theme.font(9.5, 560).ui).foregroundStyle(Theme.text3.ui) }
                 }
                 .padding(.top, 11)
-                Text(verbatim: fresh ? "Any size" : "\(size.width) × \(size.height)").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).padding(.top, 3)
+                Text(verbatim: fresh ? "Any size" : "\(size.width) × \(size.height)").font((fresh ? Theme.font(10.5, 480) : Theme.digits(10.5)).ui).foregroundStyle(Theme.text3.ui).frame(height: 13).padding(.top, 3)
             }
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }

@@ -184,7 +184,8 @@ enum Show {
         var s = "\(c.id) \(c.what)"
         if c.kind == .text { s += " “\(c.props["text"] == nil ? "Title" : c.says.prefix(full ? 300 : 60))”" } else if !c.name.isEmpty { s += " “\(c.name)”" }
         s += " \(span(c))"
-        if full, c.kind.hasSourceTime { s += " (source from \(time(c.sourceIn)))" }
+        // (A ramp has its own way through the file.)
+        if c.kind.hasSourceTime, full || c.sourceIn > 0.005, !c.hasTimeCurve { s += " (from \(time(c.sourceIn)) of \(c.media == nil ? "what is in it" : "its file"))" }
         if let m = c.media, full { s += " media \(m)" }
         if let k = c.comp { s += " plays \(k)" }
         let x = extras(c, comp, full: full)
