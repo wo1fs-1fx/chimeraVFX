@@ -105,7 +105,7 @@ extension AppModel {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
-            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(u) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
+            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(try AppModel.kept(u, in: project)) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 // (The same ids are other files in another project.)
@@ -116,6 +116,7 @@ extension AppModel {
                     for i in p.media.indices {
                         guard var n = items[p.media[i].id] else { continue }
                         n.id = p.media[i].id
+                        n.path = Places.path(URL(fileURLWithPath: n.path), project: p.id)
                         // A name someone gave it stays.
                         if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
                         p.media[i] = n
