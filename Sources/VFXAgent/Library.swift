@@ -85,7 +85,7 @@ enum Library {
         case .curve, .outline, .look, .lut, .media, .text, .font: t += ["curve": "a curve", "outline": "an outline", "look": "a ChimeraFX look", "lut": "path of a .cube file", "media": "a media item", "text": "text\(s.def.text.isEmpty ? "" : " (“\(s.def.text)”)")", "font": "a font family"][s.kind.rawValue] ?? ""
         default: t += "\(def)\(Read.bounds(s).flatMap { b in abs(s.range?.upperBound ?? 0) >= 30_000 ? nil : " (\(b))" } ?? "")"
         }
-        if let c = s.condition { t += ", with \(c.param) \(Read.list(c.values, "or"))" }
+        if let c = s.condition { t += ", with \(c.words)" }
         if !s.help.isEmpty { t += ". \(s.help)" }
         return t
     }

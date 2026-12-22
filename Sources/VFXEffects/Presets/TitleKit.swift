@@ -49,8 +49,25 @@ struct Copy: Sendable {
     /// From the top of the first line's capitals down to the last baseline: what the eye takes for the height of a text.
     var height: Double { capital + Double(max(1, lines.count) - 1) * leading }
 
-    /// With a block that ends where the letters end, for texts that turn or grow around their own middle.
-    var tight: Copy { var c = self; c.room = lines.count > 1 ? room : (width * 1.02).rounded(.up) + 2; return c }
+    /// With a block that ends where the letters end, for texts that turn or grow around their own middle, and for long ones, which take
+    /// less memory that way. A text that was broken to fit keeps its block, or it would break elsewhere.
+    var tight: Copy {
+        var c = self
+        if lines.count <= text.components(separatedBy: "\n").count { c.room = min(max(room, width), (width * 1.02).rounded(.up) + 2) }
+        return c
+    }
+
+    /// Cut into blocks below each other that are no higher than the largest picture the renderer makes; beyond that a text gets soft.
+    /// Each with the place of its middle, from the top of the first.
+    func blocks(atMost n: Int) -> [(copy: Copy, y: Double)] {
+        let rows = text.components(separatedBy: "\n"), count = min(n, Int((height / 8100).rounded(.up))), each = (rows.count + max(1, count) - 1) / max(1, count)
+        guard count > 1, lines.count == rows.count else { return [(self, height / 2)] }
+        return stride(from: 0, to: rows.count, by: each).map { at in
+            let to = min(rows.count, at + each)
+            let c = Copy(text: rows[at..<to].joined(separator: "\n"), face: face, size: size, room: room, lines: Array(lines[at..<to]), capital: capital)
+            return (c, Double(at) * leading + c.height / 2)
+        }
+    }
 }
 
 // MARK: - Measuring

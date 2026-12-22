@@ -94,7 +94,7 @@ struct CurveList: View {
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    Eye(colors: row.colors, off: off, over: over) { state.toggle(row.id, dims, only: NSEvent.modifierFlags.contains(.option)) }
+                    Eye(colors: row.colors, off: off, over: over) { state.toggle(row.id, dims, only: (NSApp.currentEvent?.modifierFlags ?? []).contains(.option)) }
                     Text(row.name).font(Theme.font(11, row.front ? 620 : 500).ui).foregroundStyle((row.front ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                     if row.expression { Image(systemName: row.error == nil ? "function" : "exclamationmark.triangle.fill").font(.system(size: 8.5, weight: .semibold)).foregroundStyle((row.error == nil ? Theme.text3 : Theme.warn).ui).help(row.error.map { "The expression failed: \($0)" } ?? "An expression changes the value; the thin line shows the result") }
                     if row.locked { Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(Theme.text3.ui) }
@@ -113,7 +113,7 @@ struct CurveList: View {
                     }
                     .padding(.leading, 19).padding(.bottom, 4)
                 } else if !row.marks.isEmpty {
-                    HStack(spacing: 3) { ForEach(row.marks.indices, id: \.self) { d in Part(name: row.marks[d], value: row.values[d], color: row.colors.count > d ? row.colors[d] : CurveColor.path, off: row.hidden.contains(d), narrow: row.marks.count > 2) { state.toggle(row.id, [d], only: NSEvent.modifierFlags.contains(.option)) } } }
+                    HStack(spacing: 3) { ForEach(row.marks.indices, id: \.self) { d in Part(name: row.marks[d], value: row.values[d], color: row.colors.count > d ? row.colors[d] : CurveColor.path, off: row.hidden.contains(d), narrow: row.marks.count > 2) { state.toggle(row.id, [d], only: (NSApp.currentEvent?.modifierFlags ?? []).contains(.option)) } } }
                         .padding(.leading, row.marks.count > 2 ? 2 : 17).padding(.bottom, 4)
                 }
             }
@@ -122,7 +122,7 @@ struct CurveList: View {
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .onTapGesture {
-                let f = NSEvent.modifierFlags
+                let f = (NSApp.currentEvent?.modifierFlags ?? [])
                 state.active = row.id
                 if row.locked { state.model.say("\(state.model.comp.clip(row.id.clip)?.name ?? "The clip") is locked."); return }
                 if (NSApp.currentEvent?.clickCount ?? 1) == 2 { state.toggle(row.id, dims, only: true) } else { state.pickAll(row.id, adding: f.contains(.shift) || f.contains(.command)) }
@@ -137,7 +137,7 @@ struct CurveList: View {
             Button("Show Only This") { state.toggle(row.id, dims, only: true) }
             Button("Select Its Keyframes") { state.active = row.id; state.pickAll(row.id) }.disabled(!row.keyed || row.locked)
             Button(m.key(row.id) == nil ? "Add Keyframe at the Playhead" : "Remove Keyframe at the Playhead") { m.toggleKey(row.id) }.disabled(row.locked)
-            if row.position { Button(row.split ? "Join x and y" : "Separate x and y") { m.separate(row.id, !row.split) }.disabled(row.locked) }
+            if row.position { Button(row.split ? "Join X and Y" : "Separate X and Y") { m.separate(row.id, !row.split) }.disabled(row.locked) }
             Divider()
             Button("Remove All Keyframes") { m.toggleAnimation(row.id) }.disabled(!row.keyed || row.locked)
         }
