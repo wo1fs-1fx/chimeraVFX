@@ -28,8 +28,10 @@ final class DriverApplication: NSApplication {
 ///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
 ///                                              the window and lets go at the last point; "snap" is taken just before
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
-///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
-///                                              longest the interface was stuck since the last "state")
+///   {"context": [x, y], "choose": "Speed/200 %"}   the menu under the right mouse button at a point: prints it, or runs one of its items (it never
+///                                              shows: a real menu would wait for the person at the Mac)
+///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
+///                                              longest the interface was stuck since the last "state", and "draws": what `Meter` measured since then)
 /// The app quits after the last step.
 @MainActor
 enum Driver {
@@ -116,6 +118,13 @@ enum Driver {
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: window.frame.height - a[1]))?.scrollWheel(with: e) }
             await pause(0.15)
         }
+        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
+            // Pinches can't be made up as events: one is borrowed from scrolling, with its own amount.
+            let p = NSPoint(x: a[0], y: window.frame.height - a[1])
+            for _ in 0..<8 { hit(p)?.magnify(with: FakePinch(p, a[2] / 8)); await pause(0.016) }
+            await pause(0.15)
+        }
+        if s["context"] != nil { context(point(s["context"]), s["choose"]?.text, flags(s)); await pause(0.25) }
         if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
         if let t = s["type"]?.text {
             if let v = window.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
@@ -124,6 +133,33 @@ enum Driver {
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
         if let p = s["state"]?.text { state(p) }
+    }
+
+    private final class FakePinch: NSEvent {
+        private let at: NSPoint, amount: CGFloat
+        init(_ p: NSPoint, _ a: Double) { at = p; amount = a; super.init() }
+        required init?(coder: NSCoder) { fatalError("made in code") }
+        override var type: NSEvent.EventType { .magnify }
+        override var locationInWindow: NSPoint { at }
+        override var magnification: CGFloat { amount }
+        override var modifierFlags: NSEvent.ModifierFlags { [] }
+        override var phase: NSEvent.Phase { .changed }
+    }
+
+    private static func context(_ p: NSPoint, _ choice: String?, _ f: NSEvent.ModifierFlags) {
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        var v = hit(p), m: NSMenu?
+        while m == nil, let x = v { m = x.menu(for: e); v = x.superview }
+        guard let m else { print("driver: no menu here"); return }
+        if let choice { choose(m, choice); return }
+        func show(_ m: NSMenu, _ indent: String) {
+            m.update()
+            for i in m.items {
+                print("driver: \(indent)\(i.isSeparatorItem ? "---" : i.title)\(i.state == .on ? " (on)" : "")\(i.isSeparatorItem || i.isEnabled || i.submenu != nil ? "" : " (off)")")
+                if let s = i.submenu, s.items.count < 14 { show(s, indent + "    ") }
+            }
+        }
+        show(m, "")
     }
 
     private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
@@ -225,8 +261,10 @@ enum Driver {
         }
     }
 
-    private static func menu(_ path: String) {
-        var m = NSApp.mainMenu
+    private static func menu(_ path: String) { if let m = NSApp.mainMenu { choose(m, path) } }
+
+    private static func choose(_ top: NSMenu, _ path: String) {
+        var m: NSMenu? = top
         let parts = path.split(separator: "/").map(String.init)
         for (i, p) in parts.enumerated() {
             m?.update()
@@ -255,6 +293,7 @@ enum Driver {
         o["toast"] = model.toast.map { .string($0.text) } ?? .null
         o["problems"] = .object(model.problems.mapValues { .string($0) })
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
+        o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }
         var play: [String: JSON] = ["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn))]
