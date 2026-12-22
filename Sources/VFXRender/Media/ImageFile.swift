@@ -70,11 +70,18 @@ struct ImageFile: @unchecked Sendable {
     func picture(_ size: Int) -> CVPixelBuffer? {
         let how: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: size,
                                     kCGImageSourceShouldCache: false, kCGImageSourceShouldCacheImmediately: false]
-        return CGImageSourceCreateThumbnailAtIndex(source, main, how as CFDictionary).flatMap { draw($0) }
+        return CGImageSourceCreateThumbnailAtIndex(source, main, how as CFDictionary).flatMap { ImageFile.draw($0, isDeep: isDeep) }
     }
 
     /// One picture of an animation.
-    func picture(at i: Int) -> CVPixelBuffer? { CGImageSourceCreateImageAtIndex(source, i, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { draw($0) } }
+    func picture(at i: Int) -> CVPixelBuffer? { CGImageSourceCreateImageAtIndex(source, i, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { ImageFile.draw($0, isDeep: isDeep) } }
+
+    /// A picture of a video that is stored as a whole image file. Its colors are taken as they are: they are meant like those of other videos.
+    static func picture(from data: Data) -> CVPixelBuffer? {
+        guard let s = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), CGImageSourceGetCount(s) > 0,
+              let image = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return draw(image.colorSpace?.model == .rgb ? image.copy(colorSpace: RenderEngine.colorSpace) ?? image : image, isDeep: image.bitsPerComponent > 8)
+    }
 
     /// A small, upright copy.
     func thumbnail(_ i: Int, height wanted: Int) -> CGImage? {
@@ -83,7 +90,7 @@ struct ImageFile: @unchecked Sendable {
         return CGImageSourceCreateThumbnailAtIndex(source, isAnimated ? i : main, how as CFDictionary)
     }
 
-    private func draw(_ image: CGImage) -> CVPixelBuffer? {
+    private static func draw(_ image: CGImage, isDeep: Bool) -> CVPixelBuffer? {
         let w = image.width, h = image.height
         // Twice the memory for smooth gradients is worth it, up to a point.
         let deep = isDeep && max(w, h) <= 4096
@@ -117,7 +124,7 @@ struct ImageFile: @unchecked Sendable {
     func footage(seed: Int) -> Footage? {
         let t = table
         guard t.count > 0 else { return nil }
-        return Footage(table: t, colors: .ours, hasAlpha: hasAlpha, seed: seed) { AnimationDecoder($0, viewer: $1, file: self) }
+        return Footage(table: t, colors: .ours, hasAlpha: hasAlpha, seed: seed) { footage, viewer, _ in AnimationDecoder(footage, viewer: viewer, file: self) }
     }
 }
 

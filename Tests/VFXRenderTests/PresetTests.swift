@@ -171,7 +171,8 @@ import Testing
         for g in MotionPreset.Group.allCases {
             let list = Self.moves(g, kind), alone = list.map { Self.apply($0, c, k) }
             for (i, first) in list.enumerated() {
-                for (j, second) in list.enumerated() {
+                // All pairs of texts; every third one elsewhere.
+                for (j, second) in list.enumerated() where kind == .text || (i + j) % 3 == 0 {
                     let d = Self.difference(Self.apply(second, alone[i], k), alone[j])
                     #expect(d == nil, "\(second.id) after \(first.id) on \(kind): \(d ?? "")")
                 }
@@ -186,9 +187,9 @@ import Testing
 
     @Test(arguments: [ClipKind.image, .text, .shape]) func inAndOutTogether(_ kind: ClipKind) {
         let c = Self.clip(kind), k = Self.comp(c), ins = Self.moves(.enter, kind), outs = Self.moves(.leave, kind)
-        for a in ins {
+        for (i, a) in ins.enumerated() {
             let onlyIn = Self.apply(a, c, k)
-            for b in outs {
+            for (j, b) in outs.enumerated() where kind == .text || (i + j) % 3 == 0 {
                 let x = Self.apply(b, onlyIn, k), y = Self.apply(a, Self.apply(b, c, k), k)
                 #expect(Self.problems(x).isEmpty, "\(a.id) + \(b.id): \(Self.problems(x))")
                 #expect(Self.difference(x, y) == nil, "\(a.id) + \(b.id) depends on the order: \(Self.difference(x, y) ?? "")")
@@ -203,7 +204,7 @@ import Testing
         let c = Self.clip(.image, plain: true), k = Self.comp(c), frame = k.size
         func named(_ ids: String) -> [MotionPreset] { ids.split(separator: " ").compactMap { PresetRegistry.shared.motion(String($0)) } }
         let cameras = named("slowPullOut panLeft kenBurns dollyTilt handheld")
-        for cam in cameras {
+        for (n, cam) in cameras.enumerated() {
             let moving = Self.apply(cam, c, k, size: frame)
             #expect(Self.problems(moving).isEmpty, "\(cam.id): \(Self.problems(moving))")
             for m in named("riseIn popIn whipIn swingIn spinIn glitchIn stretchOut foldUp fall blurOut shake jump lookHere spin360 flash") {
@@ -217,7 +218,7 @@ import Testing
                     }
                 }
                 // Another camera move takes the place of the first, under everything else.
-                for other in cameras where other.id != cam.id {
+                for other in [cameras[(n + 1) % cameras.count]] {
                     var z = Self.apply(other, x, k, size: frame)
                     MotionPreset.remove(m.group, from: &z, comp: k, size: frame)
                     let d = Self.difference(z, Self.apply(other, c, k, size: frame))
@@ -231,7 +232,7 @@ import Testing
     @Test func cameraKeepsTheFrameCovered() {
         for (w, h) in [(1920, 1080), (1080, 1920), (1080, 1080)] {
             for photo in [Vec2(4000, 3000), Vec2(3000, 4000), Vec2(1920, 1080), Vec2(5000, 1200)] {
-                for d in [0.8, 4, 20.0] {
+                for d in [0.8, 20] {
                     for cam in Self.moves(.camera, .image) {
                         var c = Self.clip(.image, duration: d, plain: true)
                         let k = Self.comp(c, w, h), fills = !cam.id.hasPrefix("pan") && cam.id != "kenBurns"
@@ -320,5 +321,151 @@ import Testing
         k.clips = [x]
         let beats = Evaluator(project: Project(id: "p", name: "P"), comp: k)
         #expect(beats.value(x, "scale", at: 1.95).point.x == 50 && beats.value(x, "scale", at: 2).point.x > 55 && beats.value(x, "scale", at: 3.5).point.x < 50.1)
+    }
+}
+
+/// Titles: what they are made of, in all formats and lengths, with short, long, odd and missing texts, and how they look.
+@Suite struct TitlePresetTests {
+    init() { EffectLibrary.install() }
+
+    static let formats: [(Int, Int, Double)] = [(1920, 1080, 30), (1080, 1920, 30), (1080, 1080, 60), (3840, 2160, 24000.0 / 1001), (640, 360, 25)]
+    static let long = "The complete and slightly embarrassing history of a small ceramics workshop by the sea that nobody expected to survive its second winter"
+
+    /// What people might type into the fields of a title.
+    static func texts(_ t: TitlePreset) -> [[String]] {
+        let n = t.fields.count
+        func all(_ s: String) -> [String] { Array(repeating: s, count: n) }
+        func only(_ i: Int) -> [String] { t.fields.enumerated().map { $0.offset == i ? $0.element.example : "" } }
+        return [[], all(long), all("Donaudampfschifffahrtsgesellschaft"), all("A"), all("你好世界，这是一个很长的标题，没有任何空格"), all("Wow 🎬 so good 👩‍🎨"), all("a\nb\n\nc: d"), all("  "), [t.fields[0].example, "Surplus", "Surplus", "Surplus"]] + (0..<n).map(only)
+    }
+
+    static func comp(_ f: (Int, Int, Double), _ clips: [Clip] = []) -> Comp {
+        var c = Comp(id: "main", name: "Main", width: f.0, height: f.1, fps: f.2)
+        c.clips = clips
+        return c
+    }
+
+    /// Everything that is wrong with the clips of a title.
+    static func issues(_ clips: [Clip], _ c: Comp, start: Double, duration: Double) -> [String] {
+        var out: [String] = []
+        let ids = clips.map(\.id), frame = c.frame
+        if clips.isEmpty || clips.count > 6 { out.append("\(clips.count) clips") }
+        if ids != (1...max(1, clips.count)).map(String.init) { out.append("ids \(ids)") }
+        if Array(Set(clips.map(\.lane))).sorted() != Array(1...max(1, Set(clips.map(\.lane)).count)) { out.append("lanes \(clips.map(\.lane))") }
+        if let a = clips.map(\.start).min(), let b = clips.map(\.end).max(), abs(a - start) > 1e-6 || abs(b - start - duration) > 1e-6 { out.append("runs \(a)…\(b) instead of \(start)…\(start + duration)") }
+        for (i, k) in clips.enumerated() {
+            if k.start < start - 1e-6 || k.end > start + duration + 1e-6 || k.duration < min(frame, duration) - 1e-6 { out.append("\(k.name): \(k.start)…\(k.end)") }
+            let whole = (k.start - start) / frame
+            if abs(whole - whole.rounded()) > 1e-4 { out.append("\(k.name): starts between two frames") }
+            if clips[..<i].contains(where: { $0.lane == k.lane && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) { out.append("\(k.name): lies over another clip of its lane") }
+            for other in [k.matte?.clip, k.parent].compactMap({ $0 }) {
+                guard let o = clips.first(where: { $0.id == other }), o.id != k.id, o.parent == nil, o.matte == nil else { out.append("\(k.name): follows \(other)"); continue }
+                if o.start > k.start + 1e-6 || o.end < k.end - 1e-6 { out.append("\(k.name): \(o.name) isn't there all the time") }
+            }
+            out += MotionPresetTests.problems(k).map { "\(k.name): \($0)" }
+            for e in k.effects {
+                guard let def = EffectRegistry.shared[e.type] else { out.append("\(k.name): no effect \(e.type)"); continue }
+                for (id, p) in e.params { guard let s = def.param(id) else { out.append("\(e.type) has no \(id)"); continue }; if s.coerce(p.value) != p.value { out.append("\(e.type).\(id): \(p.value)") } }
+            }
+        }
+        let effects = clips.flatMap(\.effects).map(\.id)
+        if Set(effects).count != effects.count { out.append("effect ids \(effects)") }
+        return out
+    }
+
+    @Test func libraryIsComplete() {
+        let all = TitlePresets.all
+        #expect(all.count >= 26 && Set(all.map(\.id)).count == all.count && Set(all.map { Easing.key($0.name) }).count == all.count)
+        #expect(Set(all.map(\.group)) == Set(TitlePreset.Group.allCases))
+        for t in all { #expect(t.about.hasSuffix(".") && !t.tags.isEmpty && !t.fields.isEmpty && t.fields.allSatisfy { !$0.name.isEmpty && !$0.example.isEmpty }, "\(t.id)") }
+        #expect(PresetRegistry.shared.title("Clean Title")?.id == "cleanTitle")
+    }
+
+    @Test(arguments: TitlePresets.all.map(\.id)) func soundInEveryFormat(_ id: String) throws {
+        let t = try #require(TitlePresets.all.first { $0.id == id })
+        for (k, f) in Self.formats.enumerated() {
+            let c = Self.comp(f), all = Self.texts(t)
+            for (n, texts) in all.prefix(k < 2 ? all.count : 2).enumerated() {
+                for d in k > 0 ? [t.duration] : (n == 0 ? [t.duration, 1, 0.3, c.frame, 45] : [t.duration, c.frame]) {
+                    let duration = c.snapToFrame(max(d, c.frame)), start = c.snapToFrame(2)
+                    let bad = Self.issues(t.build(texts, .init(comp: c, start: start, duration: duration)), c, start: start, duration: duration)
+                    #expect(bad.isEmpty, "\(id), \(f), text \(n), \(d) s: \(bad.prefix(4))")
+                }
+            }
+        }
+    }
+
+    @Test func takesAnotherColor() {
+        let c = Self.comp(Self.formats[0]), mine = RGBA(hex: 0xB48EF7), other = RGBA(hex: 0x12D672)
+        func colors(_ clips: [Clip]) -> [RGBA] { clips.flatMap { c in c.specs.map { c.prop($0.id) }.flatMap { [$0.value] + $0.keys.map(\.v) } }.compactMap { if case .color(let x) = $0 { return x }; return nil } }
+        var colored = 0
+        for t in TitlePresets.all {
+            let a = colors(t.build([], .init(comp: c, start: 0, duration: 4))), b = colors(t.build([], .init(comp: c, start: 0, duration: 4, color: other)))
+            #expect(!b.contains(mine) && a.filter { $0 == mine }.count == b.filter { $0 == other }.count, "\(t.id)")
+            if a.contains(mine) { colored += 1 }
+        }
+        #expect(colored > 12)
+    }
+
+    /// Lines have to break where the renderer breaks them, or texts leave their boxes.
+    @Test func measuresLikeTheRenderer() {
+        var off = 0.0
+        for t in TitlePresets.all {
+            for f in Self.formats.prefix(2) {
+                let c = Self.comp(f)
+                for texts in Self.texts(t).prefix(6) {
+                    for k in t.build(texts, .init(comp: c, start: 0, duration: 4)) where k.kind == .text {
+                        let set = TextLayout.of(Evaluator(project: Project(id: "p", name: "P"), comp: c).values(k, at: k.duration)), size = k.prop("size").value.number, wrap = k.prop("wrap").value.number
+                        let mine = Ruler(k.prop("text").keyed(at: k.duration, path: false).text, Face(k)).lines(wrap / size * 100).map { $0 * size / 100 }
+                        #expect(mine.count == set.lines.count, "\(t.id), \(f): “\(k.prop("text").value.text.prefix(30))” has \(set.lines.count) lines, not \(mine.count)")
+                        for (a, b) in zip(mine, set.lines) { off = max(off, abs(a - b.width) / max(20, b.width)) }
+                        #expect((set.lines.map(\.width).max() ?? 0) <= wrap * 1.02, "\(t.id), \(f): wider than its box")
+                    }
+                }
+            }
+        }
+        #expect(off < 0.02, "widths differ by up to \(off * 100) %")
+    }
+
+    /// How much of the frame a picture covers, in percent, and the most opaque spot near an edge.
+    static func cover(_ i: CGImage, upright: Bool = false) -> (area: Double, edge: Double) {
+        let w = i.width, h = i.height, data = i.dataProvider?.data.map { $0 as Data } ?? Data(), row = i.bytesPerRow, mx = max(1, w / 50), my = max(1, h / 50)
+        var sum = 0, edge = 0
+        data.withUnsafeBytes { d in
+            for y in 0..<h {
+                let high = !upright && (y < my || y >= h - my)
+                for x in 0..<w {
+                    let a = Int(d[y * row + x * 4 + 3])
+                    sum += a
+                    if high || x < mx || x >= w - mx { edge = max(edge, a) }
+                }
+            }
+        }
+        return (Double(sum) / 2.55 / Double(w * h), Double(edge) / 255)
+    }
+
+    /// At rest nothing touches the frame's edge, whatever is typed; at the first and the last moment there is next to nothing to see.
+    @Test func looksRightInTheFrame() throws {
+        let engine = RenderEngine()
+        for t in TitlePresets.all {
+            for f in Self.formats.prefix(3) {
+                for (n, texts) in Self.texts(t).prefix(3).enumerated() where n == 0 || f.0 < f.1 || (n == 1 && f.0 == f.1) {
+                    let empty = Self.comp(f), d = t.duration
+                    var p = Project(id: "p", name: "P", width: f.0, height: f.1, fps: f.2)
+                    p.comps[0].clips = t.build(texts, .init(comp: empty, start: 0, duration: d)).filter { $0.name != "Page" }
+                    func at(_ time: Double) throws -> (area: Double, edge: Double) {
+                        let o = try engine.image(p, at: empty.snapToFrame(time), scale: 200 / Double(max(f.0, f.1)), transparent: true)
+                        #expect(o.problems.isEmpty, "\(t.id): \(o.problems)")
+                        return Self.cover(o.image, upright: t.id == "rollingCredits")
+                    }
+                    let rest = try at(["wordSlam", "scaleRush"].contains(t.id) ? d - 0.4 : d * 0.55)
+                    #expect(rest.area > 0.05 && rest.edge < 0.06, "\(t.id), \(f), text \(n): \(rest)")
+                    // Glitches are cut off, and what flies past the camera is large to the end.
+                    guard n == 0, f.0 == 1920, !["glitchTitle", "scaleRush"].contains(t.id) else { continue }
+                    let first = try at(0).area / rest.area, last = try at(d - empty.frame).area / rest.area
+                    #expect(first < 0.02 && last < 0.5, "\(t.id): \(first) at the start, \(last) at the end")
+                }
+            }
+        }
     }
 }

@@ -11,7 +11,11 @@ final class CropHandles: StageHandles {
     init(_ view: ViewerView) { self.view = view }
     private static let sides = ["cropLeft", "cropTop", "cropRight", "cropBottom"]
 
-    private func target(_ s: StageScene) -> Rig? { s.lead.flatMap { r in !s.isLocked(r.clip) && r.clip.spec("cropLeft") != nil ? r : nil } }
+    private func target(_ s: StageScene) -> Rig? { s.lead.flatMap { takes($0.id, s) ? $0 : nil } }
+
+    /// Whether a clip can be cropped.
+    func takes(_ id: ID, _ s: StageScene) -> Bool { s.comp.clip(id).map { !s.isLocked($0) && $0.spec("cropLeft") != nil } ?? false }
+    func isUseful(_ s: StageScene) -> Bool { target(s) != nil }
 
     /// While cropping, the viewer draws the clip whole.
     private var bare: ID?
@@ -58,7 +62,7 @@ final class CropHandles: StageHandles {
         func share(_ v: Double) -> Double { (v * 1000).rounded() / 10 }
         let v = [low.x / r.size.x + 0.5, low.y / r.size.y + 0.5, 0.5 - high.x / r.size.x, 0.5 - high.y / r.size.y].map(share), id = model.compID, t = view.scene.local(r.clip), was = model.comp.clip(r.id)
         model.drag("Crop", g) { p in _ = p.edit(id) { c in for (n, x) in zip(CropHandles.sides, v) where was?.prop(n).isAnimated ?? false || x != 0 || was?.props[n] != nil { c.put(PropRef(r.id, n), .number(x), at: t) } } }
-        view.note = "\(BoxHandles.round(high.x - low.x)) × \(BoxHandles.round(high.y - low.y))"
+        view.note = "\(BoxHandles.round((high.x - low.x).rounded())) × \(BoxHandles.round((high.y - low.y).rounded()))"
     }
 
     /// Shift keeps the proportions, Option cuts both sides.

@@ -52,6 +52,14 @@ enum LookShaders {
     // Where the picture lies in its texture, in pixels, and what sizes are measured with.
     struct At { float2 origin; float2 size; float unit; float scale; float2 spare; };
 
+    // What a shader returns for a picture of halves. Left to itself the GPU cuts numbers off when it stores them,
+    // and every step would make the picture a little darker.
+    struct Rounded {
+      half4 color [[color(0)]];
+      Rounded(float4 c) : color(half4(c)) {}
+      Rounded(float c) : color(half4(half(c))) {}
+    };
+
     static float2 cell(float4 position, constant At &at) { return position.xy - at.origin; }        // pixels from the picture's corner
     static float2 across(float4 position, constant At &at) { return cell(position, at) / at.size; }  // 0…1 across the picture
 
@@ -88,7 +96,7 @@ enum LookShaders {
 
     // Opens the picture (to linear light and straight alpha), looks its color up in a table and closes it again: each if asked to.
     // u: opens, has a table, closes, how much of the look shows.
-    fragment float4 look_step(VOut in [[stage_in]], constant float4 &u [[buffer(0)]], constant float &masked [[buffer(1)]],
+    fragment Rounded look_step(VOut in [[stage_in]], constant float4 &u [[buffer(0)]], constant float &masked [[buffer(1)]],
                               texture2d<float> picture [[texture(0)]], texture2d<float> work [[texture(1)]], texture2d<float> mask [[texture(2)]], texture3d<float> table [[texture(3)]]) {
       uint2 xy = uint2(in.position.xy);
       float4 before = picture.read(xy);
@@ -109,7 +117,7 @@ enum LookShaders {
     static float3 opened(float4 c) { return c.a > 0.0 ? c.rgb / c.a : float3(0.0); }
 
     // The look's strength, mixed in display values, before the tools that finish the picture.
-    fragment float4 look_flatten(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> picture [[texture(1)]]) {
+    fragment Rounded look_flatten(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> picture [[texture(1)]]) {
       uint2 xy = uint2(in.position.xy);
       float4 c = work.read(xy);
       float3 shown = saturate(toGamma(c.rgb));
@@ -118,11 +126,11 @@ enum LookShaders {
     }
 
     // Linear light to the display values passes are stacked in, and back.
-    fragment float4 look_shown(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_shown(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       return float4(saturate(toGamma(c.rgb)), c.a);
     }
-    fragment float4 look_seen(VOut in [[stage_in]], texture2d<float> stack [[texture(0)]]) {
+    fragment Rounded look_seen(VOut in [[stage_in]], texture2d<float> stack [[texture(0)]]) {
       float4 c = stack.read(uint2(in.position.xy));
       return float4(toLinear(c.rgb), c.a);
     }
@@ -137,7 +145,7 @@ enum LookShaders {
     }
 
     // Puts a pass on the ones below it. p: blend mode, opacity.
-    fragment float4 look_layer(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> stack [[texture(0)]], texture2d<float> top [[texture(1)]]) {
+    fragment Rounded look_layer(VOut in [[stage_in]], constant float *p [[buffer(1)]], texture2d<float> stack [[texture(0)]], texture2d<float> top [[texture(1)]]) {
       uint2 xy = uint2(in.position.xy);
       float4 below = stack.read(xy), c = top.read(xy);
       float3 b = below.rgb, t = saturate(toGamma(c.rgb)), r = t;

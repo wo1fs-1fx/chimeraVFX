@@ -165,22 +165,24 @@ enum PaintKit {
     static float2 hand(float2 q, float seed) { return noise2(float3(q / 110.0, seed)) * 0.75 + noise2(float3(q / 23.0, seed + 9.0)) * 0.25; }
     """
 
-    /// The first steps of a drawing: 0 how colors change and how dark they are, 1 and 2 a small and a wide blur of that, 3 the way its strokes run, with how
-    /// dark to draw in w, 4 its outlines, 5 the same smoothed along the shapes. The effect writes `field` (with `drawnField`) and `edges` (with `across`).
+    /// The first steps of a drawing: 0 how colors change and how dark they are, 1 a small blur of that, 2 a wide one of the picture, 3 the way its strokes run,
+    /// with how dark to draw in w, 4 its outlines, 5 the same smoothed along the shapes. The effect writes `field` (with `drawnField`) and `edges` (with `across`).
     static func study(_ near: @escaping @Sendable (ParamValues) -> Double) -> [Pass] {
-        [.run("tensor", scale: 0.5), .blur(scale: 0.5, near), .blur(scale: 0.25, input: 0) { _ in 170 }, .run("field", scale: 0.5), .run("edges"), .run("trace")]
+        [.run("tensor", scale: 0.5), .blur(scale: 0.5, near), .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("edges"), .run("trace")]
     }
 
     /// Outlines, shadows and strokes of a drawing. Needs `flow`; comes with the steps of `study`.
     static let lines = """
     float4 tensor(FX fx, P p) { return tensorAt(fx, fx.uv, 1.5); }
+    // How dark the picture is around here. What is clear doesn't count, or everything near the edge of a small clip would look dark against it.
+    static float around(FX fx) { float4 c = fx.pass(2, fx.uv); return (c.a - luma(c.rgb)) / max(c.a, 0.02); }
     // The flow, and how dark a drawing should be here: more contrast between neighbors than the picture has, and the whole brought near a middle gray,
     // so that a night scene keeps some white paper and a snow field some shadows.
     static float toDraw(float dark, float wide) { return clamp(1.5 * dark - 0.9 * wide + 0.14, 0.0, 1.0); }
     // negative: light lines on dark paper, which draw the lights and leave the shadows to the paper.
     static bool negative(float4 ink, float4 paper) { return paper.a > 0.5 && luma(ink.rgb) > luma(paper.rgb); }
     static float4 drawnField(FX fx, float2 own, float follow, bool negative) {
-      float4 near = fx.pass(1, fx.uv); float dark = toDraw(near.w, fx.pass(2, fx.uv).w);
+      float4 near = fx.pass(1, fx.uv); float dark = toDraw(near.w, around(fx));
       return float4(flowField(near.xyz, near.xyz, own, follow).xyz, negative ? 1.0 - dark : dark);
     }
     // The way the shapes run, whatever the strokes do; a steady slant where there are none.
@@ -196,7 +198,7 @@ enum PaintKit {
         a += v * wa; b += v * wb; na += wa; nb += wb;
       }
       float4 e = b / nb - a / na;
-      float dark = toDraw(1.0 - a.w / na, fx.pass(2, fx.uv).w), y = max(e.w, 0.7 * max3(e.x, e.y, e.z)), z = max(-e.w, -0.7 * min3(e.x, e.y, e.z));
+      float dark = toDraw(1.0 - a.w / na, around(fx)), y = max(e.w, 0.7 * max3(e.x, e.y, e.z)), z = max(-e.w, -0.7 * min3(e.x, e.y, e.z));
       float4 out = float4(dark, y, z, vnoise(fx.pos / max(2.4 * fx.px, 1.5)));
       return negative ? float4(1.0 - dark, z, y, out.w) : out;
     }

@@ -91,7 +91,7 @@ enum PaperEffects {
             EffectPreset("Old Newspaper", ["color": "#E6D8B5", "print": 100, "rate": 0, "back": "#4A4038"]),
         ],
         passes: [.run("edges"), .run("flood", times: { FrameEffects.doublings($0["width"] * 1.5 + 90) + 1 }), .run("effect")],
-        animated: true,
+        animated: true, still: { $0["rate"] == 0 },
         margin: { $0["width"] * 1.5 + $0["rough"] * 0.25 + 60 },
         shader: paper + FrameEffects.distances + """
         float4 edges(FX fx, P p) { return edgeStep(fx); }

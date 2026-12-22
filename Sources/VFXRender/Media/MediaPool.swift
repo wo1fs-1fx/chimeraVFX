@@ -18,6 +18,13 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public init() {}
 
+    /// How many bytes of decoded pictures are kept, by all pools together. nil goes back to what suits this Mac.
+    public static var memory: Int? {
+        get { let s = FrameStore.shared; s.lock.lock(); defer { s.lock.unlock() }; return s.most == FrameStore.usualLimit ? nil : s.most }
+        set { let s = FrameStore.shared; s.lock.lock(); s.most = newValue ?? FrameStore.usualLimit; s.lock.unlock() }
+    }
+    public static let usualMemory = FrameStore.usualLimit
+
     /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
     public var scrubbing: Bool {
         get { state.withLockUnchecked { $0.scrubbing } }
