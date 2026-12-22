@@ -130,7 +130,9 @@ enum TransitionsPaper {
           float3 mid = p.color.rgb, fire = mid * hot * 1.1 + mix(mid, float3(1.0, 0.93, 0.7), 0.7) * pow(hot, 3.0) * 0.8 + mid * veins, haze = mid * 0.22 * exp(-abs(far) / (rim * 1.6)) * (0.3 + 0.7 * gone);
           // Sparks rise from the fire.
           float2 s = fx.pos / fx.px / 74.0 + float2(sin(fx.time * 3.0 + fx.pos.y / fx.px / 90.0) * 0.25, fx.time * 5.5), id = floor(s); float3 h = hash32(id + float(p.seed)); float spark = smoothstep(0.075 * h.z, 0.0, length(fract(s) - 0.25 - 0.5 * h.xy)) * step(0.72, h.z) * smoothstep(190.0 * fx.px, 20.0 * fx.px, abs(far));
-          c.rgb += ((fire * a.a + haze * c.a) * beat * p.glow + mix(mid, float3(1.0), 0.4) * spark * 1.6 * min(p.glow, 1.5) * a.a) * calm; return c;
+          float body = max(a.a, b.a); float3 light = ((fire * body + haze * c.a) * beat * p.glow + mix(mid, float3(1.0), 0.4) * spark * 1.6 * min(p.glow, 1.5) * body) * calm;
+          // Around titles the fire hides what lies below, or it would turn white on bright pictures.
+          return float4(c.rgb + light, c.a + (1.0 - c.a) * min(max(light.r, max(light.g, light.b)), 1.0));
         }
         """)
 
