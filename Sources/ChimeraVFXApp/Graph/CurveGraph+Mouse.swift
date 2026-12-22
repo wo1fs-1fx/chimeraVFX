@@ -303,7 +303,7 @@ extension CurveGraph {
     override func mouseExited(with e: NSEvent) { if gesture == nil { pointer = nil; under = .nothing; note = nil; needsDisplay = true; NSCursor.arrow.set() } }
 
     /// Shows what a press would take hold of.
-    private func look(_ p: NSPoint) {
+    func look(_ p: NSPoint) {
         guard gesture == nil else { return }
         pointer = p
         let h = bounds.contains(p) ? hit(p) : .nothing
@@ -681,7 +681,11 @@ extension CurveGraph {
 
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
         // Select All means the keyframes that show, while the graph is being worked in.
-        if window?.firstResponder === self, e.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
+        guard window?.firstResponder === self else { return super.performKeyEquivalent(with: e) }
+        let f = e.modifierFlags.intersection([.command, .shift, .option, .control])
+        if f == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
+        // F9 without selected keyframes is for the move under the playhead, like the panel with the eases. (With some, the menu does it.)
+        if e.keyCode == 101, model.keys.isEmpty, !state.moves.isEmpty, [[], .shift, [.command, .shift]].contains(f) { state.ease(into: f != [.command, .shift], out: f != .shift); return true }
         return super.performKeyEquivalent(with: e)
     }
 

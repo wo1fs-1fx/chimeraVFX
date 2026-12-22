@@ -206,6 +206,14 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
     }
 
+    @Test func builtInLooksMatchChimeraFX() throws {
+        let p = Pixels.scene(240, 135)
+        for l in looks {
+            let d = try draw(l.json, on: p).off(Reference.draw(l.json, on: p))
+            #expect(d.max < 0.012 && d.mean < 0.0003, "\(l.name): \(d)")
+        }
+    }
+
     @Test func strengthMixesWithTheOriginal() throws {
         let l = look([("exposure", ["stops": -1]), ("glow", [:]), ("fade", ["lift": 0.2])]), p = Pixels.seeThrough
         let all = try draw(l, on: p), half = try draw(l, on: p, amount: 0.5)
@@ -260,7 +268,6 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                         let c = ctx.flush(wait: true)
                         best = min(best, (c.gpuEndTime - c.gpuStartTime) * 1000)
                     }
-                    if ProcessInfo.processInfo.environment["SPEED"] != nil { print(width, l.name, String(format: "%.2f", best)) }
                     #expect(best < most, "\(l.name) at \(width)×\(height): \(best) ms")
                 }
             }
@@ -347,6 +354,15 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         #expect(try first === LookPlan.of(l, size: LookPlan.small) && first !== LookPlan.of(l))
         #expect(try LookPlan.quick(l) === LookPlan.of(l))
         #expect(throws: CommandError.self) { try LookPlan.quick("{}") }
+        // A project's looks can be made ready ahead of time: then even the first picture has the full tables. (Asking starts the work too, so each try has a look of its own.)
+        var ready = false
+        for i in 1...8 where !ready {
+            let next = look([("exposure", ["stops": .number(0.3 + Double(i) / 100)])])
+            ChimeraFX.prepare(project([solid([effect(next), effect(" "), effect("No Such Look")])]))
+            try await Task.sleep(for: .seconds(0.2 * Double(i)))
+            ready = try LookPlan.quick(next) !== LookPlan.of(next, size: LookPlan.small)
+        }
+        #expect(ready)
     }
 }
 

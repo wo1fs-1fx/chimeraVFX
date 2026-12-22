@@ -47,8 +47,8 @@ extension AppModel {
         }
     }
 
-    func setEase(_ e: EaseCurve, _ moves: [CurveState.Move]) {
-        editMoves(moves, "\(e.name) Ease") { p, i, path in p.setCurve(i, e, path: path) }
+    func setEase(_ e: EaseCurve, _ moves: [CurveState.Move], pasting: Bool = false) {
+        editMoves(moves, pasting ? "Paste Ease" : "\(e.name) Curve") { p, i, path in p.setCurve(i, e, path: path) }
     }
 
     /// Puts a keyframe on a curve without changing the curve.
@@ -69,15 +69,7 @@ extension AppModel {
 
     /// Gives x and y of a position an ease each, or one for both along the path.
     func separate(_ r: PropRef, _ on: Bool) {
-        change(r, on ? "Separate x and y" : "Join x and y") { $0.setSplit(on) }
-    }
-
-    func copyEase(_ m: CurveState.Move?) {
-        guard let m, let k = comp.clip(m.prop.clip) else { return }
-        let e = EaseShape(k.prop(m.prop), m.index, path: k.followsPath(m.prop)), b = AppModel.clipboard
-        b.clearContents()
-        b.setString(e.text, forType: .string)
-        say("Copied the ease: \(e.curve.name)")
+        change(r, on ? "Separate X and Y" : "Join X and Y") { $0.setSplit(on) }
     }
 
     /// The ease on the pasteboard: one copied here, or a "cubic-bezier(…)" from anywhere.

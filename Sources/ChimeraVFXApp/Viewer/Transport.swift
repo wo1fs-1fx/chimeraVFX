@@ -26,7 +26,7 @@ struct TransportBar: View {
                     if r.quality { QualityMenu(player: model.player) }
                     if r.extras {
                         IconButton("align.horizontal.center", "Snapping on the picture (hold ⌘ while dragging to turn it off for a moment)", on: model.viewer.snapping) { model.viewer.snapping.toggle() }
-                        TakeMenu(model: model)
+                        GlyphMenu(symbol: "camera", name: "Save or copy this frame") { model.pictureItems() }
                     }
                     IconButton(model.viewer.fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", model.viewer.fullScreen ? "Back to the editor (Esc)" : "Picture only (⇧⌘F)", glyph: 11) { model.viewer.fullScreen.toggle() }
                     if !r.quality { more(r) }
@@ -56,35 +56,14 @@ struct TransportBar: View {
     }
 
     private func more(_ r: Room) -> some View {
-        let p = model.player, v = model.viewer
-        return Menu {
-            if !r.cuts {
-                Button("To the Start") { p.seek(0) }
-                Button("Previous Cut") { p.jump(-1) }
-                Button("Next Cut") { p.jump(1) }
-                Divider()
-            }
-            QualityChoices(player: p)
-            if !r.extras {
-                Divider()
-                Toggle("Snapping on the Picture", isOn: Binding(get: { v.snapping }, set: { v.snapping = $0 }))
-                Divider()
-                Button("Save Picture…") { model.savePicture() }
-                Button("Copy Picture") { model.copyPicture() }
-            }
-        } label: { BarGlyph("ellipsis") }
-        .plainMenu().frame(width: 24).help("More").accessibilityLabel("More")
-    }
-}
-
-/// A symbol that opens a menu, in the look of `IconButton`.
-private struct BarGlyph: View {
-    let symbol: String
-    @State private var over = false
-    init(_ s: String) { symbol = s }
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((over ? Theme.text : Theme.text2).ui)
-            .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui)).contentShape(Rectangle()).onHover { over = $0 }
+        let p = model.player, v = model.viewer, m = model
+        return GlyphMenu(symbol: "ellipsis", name: "More") {
+            var list: [NSMenuItem] = []
+            if !r.cuts { list += [ActionItem("To the Start") { p.seek(0) }, ActionItem("Previous Cut") { p.jump(-1) }, ActionItem("Next Cut") { p.jump(1) }, .separator()] }
+            list += [.sectionHeader(title: "While playing")] + QualityMenu.choices(p)
+            if !r.extras { list += [.separator(), ActionItem("Snapping on the Picture", on: { v.snapping }) { v.snapping.toggle() }, .separator()] + m.pictureItems() }
+            return list
+        }
     }
 }
 
@@ -157,11 +136,13 @@ private struct ClockField: View {
     @State private var typing = false
     @State private var text = ""
     @State private var over = false
+    /// Where Escape goes back to.
+    @State private var from = 0.0
 
     var body: some View {
         ZStack(alignment: .leading) {
             if typing {
-                TypeLine(text: $text, font: ClockText.font, align: .left, step: { move($0) }) { finish($0) }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 5)
+                TypeLine(text: $text, font: ClockText.font, align: .left, step: { move($0) }) { finish($0) }.fixedSize(horizontal: false, vertical: true).padding(.leading, 7).offset(y: -0.5)
             } else {
                 ClockText(model: model) { begin() }
             }
@@ -175,7 +156,8 @@ private struct ClockField: View {
 
     private func begin() {
         model.player.pause()
-        text = StageClock.show(model.player.time, model.viewer.clock, model.comp.rate)
+        from = model.player.time
+        text = StageClock.show(from, model.viewer.clock, model.comp.rate)
         typing = true
     }
 
@@ -189,7 +171,8 @@ private struct ClockField: View {
         guard typing else { return }
         typing = false
         let c = model.comp, p = model.player, now = StageClock.show(p.time, model.viewer.clock, c.rate)
-        guard how != .escape, text != now else { return }
+        if how == .escape { if p.time != from { p.seek(from) }; return }
+        guard text != now else { return }
         guard let t = StageClock.read(text, model.viewer.clock, c.rate, now: p.time, length: c.duration) else { model.say("“\(text)” isn't a time. Try 1:04:10, 90 or 5.5s."); return }
         p.seek(t)
         model.timeline.reveal(p.time)
@@ -227,7 +210,10 @@ private struct ClockText: NSViewRepresentable {
         override func draw(_ r: NSRect) {
             // Zeros in front say nothing: they step back.
             let s = NSMutableAttributedString(string: text, attributes: [.font: ClockText.font, .foregroundColor: Theme.text])
-            if text.count > 9, let i = text.dropLast(5).firstIndex(where: { $0 != "0" && $0 != ":" }) ?? text.indices.dropLast(5).last { s.addAttribute(.foregroundColor, value: Theme.text3, range: NSRange(text.startIndex..<i, in: text)) }
+            if text.count > 9 {
+                let i = text.dropLast(5).firstIndex { $0 != "0" && $0 != ":" } ?? text.index(text.endIndex, offsetBy: -5)
+                s.addAttribute(.foregroundColor, value: Theme.text3, range: NSRange(text.startIndex..<i, in: text))
+            }
             let size = s.size()
             s.draw(at: NSPoint(x: 7, y: ((bounds.height - size.height) / 2).rounded()))
         }
@@ -364,48 +350,31 @@ private struct LevelBars: NSViewRepresentable {
 
 // MARK: Quality
 
-private struct QualityChoices: View {
-    let player: Player
-    var body: some View {
-        ForEach(Player.Quality.allCases, id: \.self) { q in
-            Toggle(q == .auto ? "Auto: as sharp as it plays smoothly" : (q == .full ? "Full" : (q == .half ? "Half" : "Quarter")), isOn: Binding(get: { player.quality == q }, set: { if $0 { player.quality = q } }))
-        }
-    }
-}
-
 /// How sharp the picture is while playing: "Auto · 80 %" is what this Mac manages right now.
 private struct QualityMenu: View {
     let player: Player
     @State private var over = false
+
+    static func choices(_ p: Player) -> [NSMenuItem] {
+        [(Player.Quality.auto, "Auto: as sharp as it plays smoothly"), (.full, "Full"), (.half, "Half"), (.quarter, "Quarter")].map { q, n in ActionItem(n, on: { p.quality == q }) { p.quality = q } }
+    }
+
     var body: some View {
-        Menu { QualityChoices(player: player) } label: {
-            HStack(spacing: 4) {
-                Text(player.quality.name).font(Theme.font(11, 540).ui)
-                if player.quality == .auto {
-                    TimelineView(.animation(minimumInterval: 0.5, paused: !player.playing)) { _ in Text("\(Int((player.screen.ease * 100).rounded())) %").font(Theme.digits(11).ui).foregroundStyle((player.screen.ease < 0.99 ? Theme.warn : Theme.text3).ui) }
-                }
+        let ease = player.screen.ease
+        HStack(spacing: 4) {
+            Text(player.quality.name).font(Theme.font(11, 540).ui)
+            if player.quality == .auto {
+                TimelineView(.animation(minimumInterval: 0.5, paused: !player.playing)) { _ in Text("\(Int((player.screen.ease * 100).rounded())) %").font(Theme.digits(11).ui).foregroundStyle((ease < 0.99 ? Theme.warn : Theme.text3).ui) }
             }
-            .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1)
-            .padding(.horizontal, 6).frame(width: 82, height: 24)
-            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui)).contentShape(Rectangle())
         }
-        .plainMenu().fixedSize().onHover { over = $0 }
-        .help("How sharp the picture is while playing. Auto lowers it when this Mac can't keep up.").accessibilityLabel("Playback quality")
+        .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1)
+        .padding(.horizontal, 6).frame(width: player.quality == .auto ? 82 : 56, height: 24)
+        .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui))
+        .overlay(MenuPad(name: "Playback quality", help: "How sharp the picture is while playing. Auto lowers it when this Mac can't keep up.", over: $over) { QualityMenu.choices(player) })
     }
 }
 
 // MARK: Taking pictures
-
-private struct TakeMenu: View {
-    let model: AppModel
-    var body: some View {
-        Menu {
-            Button("Save Picture…") { model.savePicture() }
-            Button("Copy Picture") { model.copyPicture() }
-        } label: { BarGlyph("camera") }
-        .plainMenu().frame(width: 24).help("Save or copy this frame").accessibilityLabel("Save or copy this frame")
-    }
-}
 
 extension AppModel {
     /// This frame at its full size, worked out in the background by an engine of its own.
@@ -417,6 +386,8 @@ extension AppModel {
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in do { done(try r.get()) } catch { self?.say(error.localizedDescription, bad: true) } } }
         }
     }
+
+    func pictureItems() -> [NSMenuItem] { [ActionItem("Save Picture…") { [weak self] in self?.savePicture() }, ActionItem("Copy Picture") { [weak self] in self?.copyPicture() }] }
 
     func copyPicture() {
         takePicture { [weak self] i in

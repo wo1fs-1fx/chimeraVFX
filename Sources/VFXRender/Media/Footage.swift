@@ -28,6 +28,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private var hopelessUntil = 0.0
     /// Decoders in a row that had to be replaced.
     private var replaced = 0
+    /// Seconds without any answer after which a decoder counts as stuck.
+    var silence = 4.0
     /// Colors as the decoder reports them, for files that don't say.
     private var found: ColorInfo?
     private var used = CACurrentMediaTime()
@@ -104,8 +106,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
             // Many pictures may have to be decoded for one, but something should arrive now and then. The video hardware of the whole Mac
             // can get stuck for a minute, when some other program feeds it something odd.
             if decoder.arrivals != arrivals { arrivals = decoder.arrivals; news = now }
-            if now - news > 4 { replace(decoder); news = now }
-            store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? 0.5 : 0.005))
+            if now - news > silence { replace(decoder); news = now }
+            store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? min(0.5, silence) : 0.005))
         }
         decoder?.forget(wanted, picture)
         let c = colors ?? found ?? .usual(width: result?.width ?? 0, height: result?.height ?? 0)
@@ -136,8 +138,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     func prepare(_ time: Double, viewer: ID) {
         store.lock.lock(); defer { store.lock.unlock() }
         let p = table.picture(at: time)
-        // Somebody who is about to get there will bring it along.
-        if CACurrentMediaTime() < hopelessUntil || decoders.contains(where: { $0.covers(p) }) { return }
+        // Somebody else who is about to get there will bring it along.
+        if CACurrentMediaTime() < hopelessUntil || decoders.contains(where: { $0.viewer != viewer && $0.covers(p) }) { return }
         used = CACurrentMediaTime()
         attend(p, viewer, hurry: false)
     }
@@ -150,11 +152,17 @@ final class Footage: FrameOwner, @unchecked Sendable {
         let mine = decoders.filter { $0.viewer == viewer }
         // One that is close by, or the one of another clip that stands right here: when a clip was cut in two, the second part goes on
         // with the decoder of the first.
-        let near = mine.filter { $0.isNear(picture) }.min { abs($0.front - picture) < abs($1.front - picture) }
-        // Otherwise it is a jump. Somebody else may be showing the same clip at another time (an export), so busy ones are left alone.
-        let free = near ?? decoders.first { (-1...2).contains(picture - $0.front) }
-            ?? mine.filter { hurry || now - $0.used > 0.3 }.min { $0.used < $1.used }
-            ?? (mine.count >= 3 ? mine.min { $0.used < $1.used } : nil)
+        var free = mine.filter { $0.isNear(picture) }.min { abs($0.front - picture) < abs($1.front - picture) }
+            ?? decoders.first { (-1...2).contains(picture - $0.front) }
+        if free == nil {
+            // A jump. Somebody else may be showing the same clip at another time (an export), so busy ones are left alone.
+            let idle = decoders.filter { d in
+                if d.viewer == viewer { return hurry || mine.count > 2 || now - d.used > 0.3 }
+                // Left over from a clip that is over.
+                return d.asked.isEmpty && now - d.used > 1
+            }
+            free = idle.min { ($0.viewer == viewer ? 0 : 1, $0.used) < ($1.viewer == viewer ? 0 : 1, $1.used) }
+        }
         let d: Decoder
         if let free { d = free } else {
             store.makeRoomForDecoder()

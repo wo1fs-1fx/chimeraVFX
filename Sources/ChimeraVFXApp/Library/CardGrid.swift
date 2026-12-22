@@ -109,9 +109,11 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self, self.state.used > 0 else { return }; self.wasUsed() },
             Watcher { [weak self] in guard let self else { return }; self.look(at: self.state.glance) },
         ]
+        s.reveal = { [weak self] in self?.reveal($0) }
+        s.takeKeys = { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
         s.focusGrid = { [weak self] in
             guard let self else { return }
-            self.window?.makeFirstResponder(self)
+            self.state.takeKeys()
             if let c = self.state.lead { self.reveal(c.id) } else if let first = self.slots.first(where: { $0.frame.minY >= self.view.minY }) { self.state.pick([first.card.id]) }
         }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
@@ -157,6 +159,8 @@ final class CardSheet: NSView, KeyTaker {
         scroll(NSPoint(x: 0, y: min(y, max(0, frame.height - (clip?.bounds.height ?? 0)))))
         tile()
         noteShelf()
+        // The rest of the tab comes when nothing else is to do. (Test runs share the Mac with others.)
+        if !Saved.testing, !p.searching { state.thumbs.stock(slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene) } }) }
     }
 
     /// Works out where everything goes.
@@ -386,9 +390,10 @@ final class CardSheet: NSView, KeyTaker {
 
     /// Scrolls just enough to show a card.
     func reveal(_ id: String) {
-        guard let s = slot(id) else { return }
-        let first = s.frame.minY < (starts.first { $0.id == shelves[s.shelf].id }?.y ?? 0) + CardSheet.head + 4
-        scrollToVisible(s.frame.insetBy(dx: 0, dy: -8).union(first ? CGRect(x: 0, y: s.frame.minY - CardSheet.head, width: 1, height: 1) : s.frame))
+        guard let s = slot(id), let start = starts.first(where: { $0.id == shelves[s.shelf].id })?.y else { return }
+        // The first row brings the title of its shelf along, and the first shelf everything above it.
+        let top = s.frame.minY < start + CardSheet.head + 14 ? (s.shelf == 0 ? 0 : start) : s.frame.minY - 8
+        scrollToVisible(NSRect(x: 0, y: top, width: 1, height: s.frame.maxY + 8 - top))
     }
 
     // MARK: The pointer
@@ -404,7 +409,7 @@ final class CardSheet: NSView, KeyTaker {
     func slot(at p: NSPoint) -> Slot? { slots[slots(from: p.y, to: p.y)].first { $0.frame.contains(p) } }
 
     func point(at p: NSPoint) {
-        guard let s = slot(at: p), let f = faces[s.card.id] else { rest(); return }
+        guard visibleRect.contains(p), let s = slot(at: p), let f = faces[s.card.id] else { rest(); return }
         let along: CGFloat = p.x - s.frame.minX - f.frame.minX, x = min(max(along / max(1, f.frame.width), 0), 1)
         if over != s.card.id {
             rest()

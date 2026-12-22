@@ -80,7 +80,6 @@ final class CardFace {
         star.cornerRadius = 11
         done.backgroundColor = Theme.accent.cgColor; done.cornerRadius = 13
         used.fillColor = nil; used.lineWidth = 2; used.strokeColor = Theme.accent.cgColor; used.lineCap = .round
-        for t in [name, badge, value] { t.truncationMode = .end; t.isWrapped = false }
     }
 
     // MARK: Content
@@ -114,16 +113,13 @@ final class CardFace {
         guard let card else { return }
         switch shape {
         case .cards:
-            write(name, card.name, 11, 520, chosen || over ? Theme.text : Theme.text2)
             name.frame = CGRect(x: 1, y: frame.maxY + 4, width: b.width - 2, height: 15)
             name.alignmentMode = .left
         case .tiles:
-            write(name, card.name, 9.5, 520, chosen || over ? Theme.text : Theme.text2)
             name.frame = CGRect(x: 1, y: b.height - 16, width: b.width - 2, height: 13)
             name.alignmentMode = .center
         case .rows:
-            write(name, card.name, 12, 500, chosen || over ? Theme.text : Theme.text2)
-            name.frame = CGRect(x: frame.maxX + 8, y: (b.height - 15) / 2, width: max(10, b.width - frame.maxX - 70), height: 16)
+            name.frame = CGRect(x: frame.maxX + 8, y: (b.height - 15) / 2, width: max(10, b.width - frame.maxX - (card.badge.isEmpty ? 16 : 62)), height: 16)
             name.alignmentMode = .left
         }
         write(badge, card.badge, shape == .rows ? 11 : 10, 500, shape == .rows ? Theme.text3 : .white, digits: true)
@@ -138,6 +134,7 @@ final class CardFace {
             badge.frame = CGRect(x: 4, y: 1.5, width: w, height: 14)
         }
         pill.isHidden = card.badge.isEmpty
+        drawMarks()
     }
 
     private func write(_ l: CATextLayer, _ s: String, _ size: CGFloat, _ weight: Double, _ color: NSColor, digits: Bool = false) {
@@ -145,11 +142,32 @@ final class CardFace {
         l.string = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: color])
     }
 
+    /// The name, shortened to its room: file names in the middle, because what tells them apart is often at the end.
+    private func writeName() {
+        guard let card else { return }
+        let size: CGFloat = [.tiles: 9.5, .rows: 12][shape] ?? 11, weight: Double = shape == .rows ? 500 : 520, room = name.frame.width
+        if fitted.name != card.name || fitted.room != room || fitted.size != size {
+            let f = Theme.font(size, weight)
+            func wide(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: f]).width }
+            var s = card.name
+            if wide(s) > room {
+                let all = Array(s)
+                func short(_ n: Int) -> String { card.isFile ? String(all.prefix((n + 1) / 2)) + "…" + String(all.suffix(n / 2)) : String(all.prefix(n)) + "…" }
+                var lo = 0, hi = all.count
+                while lo < hi { let m = (lo + hi + 1) / 2; if wide(short(m)) <= room { lo = m } else { hi = m - 1 } }
+                s = short(lo)
+            }
+            fitted = (card.name, room, size, s)
+        }
+        write(name, fitted.text, size, weight, missing ? Theme.warn : (chosen || over ? Theme.text : Theme.text2))
+    }
+    private var fitted: (name: String, room: CGFloat, size: CGFloat, text: String) = ("", 0, 0, "")
+
     /// How it looks in its state: under the pointer, selected, a favorite, missing.
     private func dress() {
         guard let card else { return }
         let tile = shape == .tiles, row = shape == .rows
-        write(name, card.name, tile ? 9.5 : (row ? 12 : 11), row ? 500 : 520, missing ? Theme.warn : (chosen || over ? Theme.text : Theme.text2))
+        writeName()
         ground.backgroundColor = (tile && over ? Theme.hover : Theme.raised).cgColor
         root.backgroundColor = row ? (chosen ? Theme.wash : (over ? Theme.hover.faded(0.5) : .clear)).cgColor : nil
         root.cornerRadius = row ? 5 : 0
@@ -218,17 +236,15 @@ final class CardFace {
     }
 
     /// The parts of a file that the timeline uses, 0…1: a line along the lower edge.
-    var marks: [ClosedRange<Double>] = [] {
-        didSet {
-            guard marks != oldValue || used.isHidden != marks.isEmpty else { return }
-            used.isHidden = marks.isEmpty
-            let p = CGMutablePath(), w = frame.width, y = frame.height - 2
-            for m in marks {
-                let a = 5 + CGFloat(m.lowerBound) * (w - 10), b = max(a + 2, 5 + CGFloat(m.upperBound) * (w - 10))
-                p.move(to: CGPoint(x: a, y: y)); p.addLine(to: CGPoint(x: b, y: y))
-            }
-            used.path = p
+    var marks: [ClosedRange<Double>] = [] { didSet { if marks != oldValue { drawMarks() } } }
+    private func drawMarks() {
+        used.isHidden = marks.isEmpty
+        let p = CGMutablePath(), air: CGFloat = shape == .rows ? 3 : 5, w = frame.width - air * 2, y = frame.height - 2
+        for m in marks {
+            let a = air + CGFloat(m.lowerBound) * w, b = max(a + 2, air + CGFloat(m.upperBound) * w)
+            p.move(to: CGPoint(x: a, y: y)); p.addLine(to: CGPoint(x: b, y: y))
         }
+        used.path = p
     }
 
     /// Says that it was used: a check mark comes and goes.

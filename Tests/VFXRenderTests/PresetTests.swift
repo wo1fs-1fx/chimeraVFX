@@ -444,6 +444,29 @@ import Testing
         return (Double(sum) / 2.55 / Double(w * h), Double(edge) / 255)
     }
 
+    /// Texts are drawn into pictures of at most 8192 pixels, so the credits of a feature film go into several, line under line.
+    @Test func longCreditsStaySharp() throws {
+        let t = try #require(PresetRegistry.shared.title("rollingCredits"))
+        for (list, columns) in [((1...190).map { $0 % 4 == 0 ? "" : ($0 % 4 == 1 ? "Job \($0): Ada Holm" : ": Name \($0)") }, 2), ((1...300).map { "Name \($0)" }, 1)] {
+            let c = Self.comp((1920, 1080, 30)), clips = t.build(["", list.joined(separator: "\n")], .init(comp: c, start: 0, duration: 60)), texts = clips.filter { $0.kind == .text }
+            #expect(clips.count <= 6 && texts.count > 2)
+            func block(_ k: Clip) -> (top: Double, high: Double, step: Double) {
+                let v = Evaluator(project: Project(id: "p", name: "P"), comp: c).values(k, at: 0), s = TextDrawing.size(v), step = v.number("size") * v.number("leading") / 100
+                #expect(s.y <= 8192, "\(k.name) is \(s.y) high")
+                return (v.point("position").y - Double(v.text("text").components(separatedBy: "\n").count - 1) * step / 2, s.y, step)
+            }
+            for name in columns == 2 ? ["Roles", "Names"] : ["Names"] {
+                let parts = texts.filter { $0.name.hasPrefix(name) }
+                #expect(parts.map { $0.props["text"]?.value.text ?? "" }.joined(separator: "\n").components(separatedBy: "\n").count == list.count)
+                for (a, b) in zip(parts, parts.dropFirst()) {
+                    let x = block(a), y = block(b), lines = Double((a.props["text"]?.value.text ?? "").components(separatedBy: "\n").count)
+                    #expect(abs(x.top + lines * x.step - y.top) < 0.1, "\(b.name) doesn't go on where \(a.name) ends")
+                }
+            }
+            if columns == 2 { for (a, b) in zip(texts.filter { $0.name.hasPrefix("Roles") }, texts.filter { $0.name.hasPrefix("Names") }) { #expect(abs(block(a).top - block(b).top) < 0.1) } }
+        }
+    }
+
     /// At rest nothing touches the frame's edge, whatever is typed; at the first and the last moment there is next to nothing to see.
     @Test func looksRightInTheFrame() throws {
         let engine = RenderEngine()
@@ -465,6 +488,49 @@ import Testing
                     let first = try at(0).area / rest.area, last = try at(d - empty.frame).area / rest.area
                     #expect(first < 0.02 && last < 0.5, "\(t.id): \(first) at the start, \(last) at the end")
                 }
+            }
+        }
+    }
+}
+
+/// Looks: what they are made of exists and takes their settings, and each of them does something to a picture without leaving holes in it.
+@Suite struct EffectStackTests {
+    init() { EffectLibrary.install() }
+
+    @Test func settingsFit() {
+        let all = PresetRegistry.shared.stacks
+        #expect(all.count >= 20 && Set(all.map(\.id)).count == all.count && Set(all.map(\.name)).count == all.count)
+        for s in all {
+            #expect(!s.about.isEmpty && s.tags.count > 2 && (2...5).contains(s.effects.count), "\(s.id)")
+            #expect(PresetRegistry.shared.stack(s.id)?.id == s.id && PresetRegistry.shared.stack(s.name)?.id == s.id, "\(s.id) can't be found by its name")
+            #expect(Set(s.effects.map(\.type)).count == s.effects.count, "\(s.id) has the same effect twice")
+            for e in s.effects {
+                guard let d = EffectRegistry.shared[e.type] else { Issue.record("\(s.id): there is no effect \(e.type)"); continue }
+                #expect(d.kind == .filter || d.kind == .generator, "\(s.id): \(e.type) is a \(d.kind)")
+                for (id, v) in e.params { #expect(d.param(id)?.coerce(v) == v, "\(s.id): \(e.type) doesn't take \(id) = \(v.text)") }
+            }
+        }
+    }
+
+    @Test func eachIsSeen() throws {
+        let engine = RenderEngine()
+        for (w, h) in [(1920, 1080), (1080, 1920)] {
+            func render(_ stack: EffectStack?) throws -> [UInt8] {
+                var p = Project(id: "p", name: "P", width: w, height: h), c = Clip(id: "c1", kind: .solid, duration: 5)
+                let list = [(type: EffectLibrary.sample.id, params: [:])] + (stack?.effects ?? [])
+                c.effects = list.enumerated().map { n, e in Effect(id: "e\(n)", type: e.type, params: e.params.mapValues { Prop($0) }) }
+                p.comps[0].clips = [c]
+                let o = try engine.image(p, at: 1.5, scale: 0.15, transparent: true)
+                #expect(o.problems.isEmpty, "\(stack?.id ?? "the sample"): \(o.problems)")
+                return [UInt8](try #require(o.image.dataProvider?.data) as Data)
+            }
+            let plain = try render(nil)
+            for s in PresetRegistry.shared.stacks {
+                let look = try render(s)
+                var off = 0, holes = 0
+                for i in look.indices { if i % 4 == 3 { if look[i] < 250 { holes += 1 } } else { off += abs(Int(look[i]) - Int(plain[i])) } }
+                let change = Double(off) / Double(look.count) * 4 / 3
+                #expect(change > 6 && holes == 0, "\(s.id) in \(w)×\(h): changes the picture by \(change) of 255, \(holes) clear pixels")
             }
         }
     }

@@ -1,0 +1,175 @@
+import Foundation
+import Testing
+@testable import VFXCore
+
+/// Project files as the app writes them, and as people and agents write them by hand.
+@Suite struct ReadingTests {
+    /// What came out, and what was said about it.
+    func read<T: Decodable>(_ type: T.Type, _ j: String) throws -> (T, [String]) {
+        let d = JSONDecoder(), n = ReadingNotes()
+        d.userInfo[ReadingNotes.key] = n
+        return (try d.decode(type, from: Data(j.utf8)), n.lines)
+    }
+    func again(_ c: Comp) throws -> Comp { try JSONDecoder().decode(Comp.self, from: JSONEncoder().encode(c)) }
+
+    // MARK: Times
+
+    @Test func everyFrameIsTheSameAfterSaving() throws {
+        for fps in [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 119.88, 240] {
+            for lengths in [[100, 100, 100], [50, 60, 30], [1, 2, 1, 7, 11, 13]] {
+                var c = Comp(id: "main", name: "Main", fps: fps), n = 0
+                for (i, l) in lengths.enumerated() { c.clips.append(Clip(id: "c\(i)", kind: .solid, start: c.rate.time(ofFrame: n), duration: c.rate.time(ofFrame: l))); n += l }
+                let d = try again(c)
+                for f in 0..<n {
+                    let t = c.rate.time(ofFrame: f), a = c.clips.filter { $0.contains(t) }.map(\.id)
+                    #expect(a.count == 1 && d.clips.filter { $0.contains(t) }.map(\.id) == a, "frame \(f) at \(fps)")
+                }
+            }
+        }
+    }
+
+    @Test func holdKeysSwitchOnTheirFrame() throws {
+        for fps in [23.976, 29.97, 30, 59.94, 60, 240] {
+            let r = FrameRate(fps), zero = r.nearestFrame(3600)
+            for n in 1..<40 {
+                var k = Clip(id: "c1", kind: .text, duration: 4)
+                k.props["opacity"] = Prop(0, keys: [Keyframe(0, 0, out: .hold), Keyframe(r.time(ofFrame: n), 100, out: .hold), Keyframe(3, 50)])
+                k.props["text"] = Prop("a", keys: [Keyframe(0, "a"), Keyframe(r.time(ofFrame: n), "b"), Keyframe(3, "c")])
+                k.props["timeRemap"] = Prop(0, keys: [Keyframe(0, 1, out: .hold), Keyframe(r.time(ofFrame: n), 2, out: .hold)])
+                let d = try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(k))
+                // At the start of a composition, and an hour into it, where the clip's start is taken off a large number.
+                for (x, t) in [(k, { r.time(ofFrame: $0) }), (d, { r.time(ofFrame: $0) }), (d, { r.time(ofFrame: zero + $0) - r.time(ofFrame: zero) })] as [(Clip, (Int) -> Double)] {
+                    #expect(x.prop("opacity").keyed(at: t(n - 1), path: false).number == 0 && x.prop("opacity").keyed(at: t(n), path: false).number == 100, "frame \(n) at \(fps)")
+                    #expect(x.prop("text").keyed(at: t(n - 1), path: false).text == "a" && x.prop("text").keyed(at: t(n), path: false).text == "b", "frame \(n) at \(fps)")
+                    #expect(x.sourceTime(at: t(n - 1)) == 1 && x.sourceTime(at: t(n)) == 2, "frame \(n) at \(fps)")
+                }
+            }
+        }
+    }
+
+    /// Two or three decimals, as people write them: clips that touch still do, and they are on whole frames.
+    @Test func timesWrittenByHand() throws {
+        let (c, said) = try read(Comp.self, #"{"id":"main","fps":30,"clips":[{"id":"c1","kind":"solid","start":0,"duration":3.333},{"id":"c2","kind":"solid","start":3.333,"duration":3.333},{"id":"c3","kind":"solid","start":6.667,"duration":2.5},{"id":"t1","kind":"text","lane":1,"start":6.67,"duration":1}]}"#)
+        #expect(c.clips.map { c.rate.nearestFrame($0.start) } == [0, 100, 200, 200] && c.clips.map { c.rate.nearestFrame($0.duration) } == [100, 100, 75, 30])
+        #expect(c.clips.allSatisfy { abs(c.snapToFrame($0.start) - $0.start) < 1e-9 && abs(c.snapToFrame($0.end) - $0.end) < 1e-9 } && c.magnetic)
+        #expect(said.count == 1 && said[0].contains("whole frames"))
+        let (d, more) = try read(Comp.self, #"{"id":"main","fps":25,"clips":[{"id":"c1","kind":"solid","start":-1,"duration":3},{"id":"c2","kind":"solid","lane":1,"start":2,"duration":0}]}"#)
+        #expect(d.clips.map(\.start) == [0, 2] && d.clips.map(\.duration) == [2, 0.04] && more.count == 1)
+    }
+
+    /// Gaps on the main lane stay, unless the file says that it closes them.
+    @Test func gapsAreMeant() throws {
+        let j = #"{"id":"main","clips":[{"id":"c1","kind":"solid","start":1,"duration":2},{"id":"c2","kind":"solid","start":5,"duration":2},{"id":"t1","kind":"text","lane":1,"start":5.5,"duration":1}]"#
+        var p = Project(id: "p", name: "T")
+        p.comps = [try read(Comp.self, j + "}").0]
+        #expect(!p.comps[0].magnetic)
+        Timeline.trim("t1", atStart: false, to: 6, comp: "main", in: &p)
+        #expect(p.comps[0].clips.map(\.start) == [1, 5, 5.5])
+        let (c, said) = try read(Comp.self, j + #","magnetic":true}"#)
+        #expect(c.clips.map(\.start) == [0, 2, 2.5] && said.count == 1)
+    }
+
+    @Test func noSuchTimes() {
+        let r = FrameRate(30), c = Comp(id: "main", name: "Main")
+        for s in ["infinity", "inf", "-inf", "nan", "inf%", "nan%", "1:inf", "inf:00", "00:00:nan:00", "infs", "nanms", "1e999", "infinity frames"] { #expect(TimeText.read(.string(s), rate: r, length: 10) == nil, "\(s)") }
+        #expect(TimeText.read(.number(.infinity), rate: r, length: 10) == nil && TimeText.read("end", rate: r, length: .infinity) == nil)
+        for t in [Double.infinity, -.infinity, .nan, 1e300, -1e300] {
+            #expect(c.snapToFrame(t).isFinite && abs(r.frame(at: t)) <= 1_000_000_000_000_000)
+            #expect(!TimeText.clock(t).isEmpty && !TimeText.timecode(t, r).isEmpty && RGBA(t, 0, 0).hex.count == 7)
+            #expect(ParamSpec.choice("a", "A", "x", [("x", "X"), ("y", "Y")]).coerce(.number(t)) == (t.isNaN ? .text("x") : nil))
+        }
+        #expect(c.rate.frame(at: .nan) == 0)
+    }
+
+    // MARK: Mistakes
+
+    @Test func oneMistakeCostsNoMoreThanItself() throws {
+        let (k, said) = try read(Clip.self, #"{"id":"c1","kind":"text","start":0,"duration":2,"opacity":50,"blend":"glowy","props":{"text":"Hi","scale":{"x":120,"y":120},"position":{"keys":[{"time":0,"v":[0,0]},{"t":1,"v":[5,5]}]},"color":null,"rotation":{"degrees":5}},"effects":[{"id":"e1","type":"glow"},{"type":"blur"},{"id":"e3"},null,"sharpen"],"masks":[{"shape":"ellipse","props":{"size":[10,20]}}]}"#)
+        #expect(k.prop("text").value.text == "Hi")
+        #expect(k.prop("scale").value.point == Vec2(120, 120))
+        #expect(k.prop("position").keys.map(\.v) == [.point(Vec2(5, 5))])
+        #expect(k.prop("rotation").value.number == 0 && k.props["color"] == nil)
+        #expect(k.effects.map(\.type) == ["glow", "blur"] && k.masks.map { $0.props["size"]?.value.point } == [Vec2(10, 20)])
+        for part in ["“opacity” means nothing here", "blend", "position › keys › 0", "“time” means nothing here", "rotation", "effects › 2: “type” is missing", "effects › 4"] { #expect(said.contains { $0.contains(part) }, "\(part): \(said)") }
+    }
+
+    /// Values of another kind than a setting needs are understood; what has none starts from its default.
+    @Test func looseValues() throws {
+        EffectRegistry.shared.register([EffectDef("test.reading", "Reading", .blur, about: "", params: [.number("amount", "Amount", 40, 0...100), .color("tint", "Tint", "#FF0000"), .toggle("soft", "Soft", true)])])
+        let (k, said) = try read(Clip.self, #"{"id":"c1","kind":"video","start":0,"duration":2,"speed":-2,"matte":{"clip":"t1"},"props":{"opacity":"50%","scale":{"expression":"value * 1.1"},"position":"10, 20","anchor":{"value":5},"volume":{"keys":[{"t":0,"v":"80 %"}]}},"effects":[{"id":"e1","type":"test.reading","params":{"amount":{"expression":"value + 1"},"tint":"red","soft":0}}]}"#)
+        #expect(said.isEmpty)
+        #expect(k.speed == 2 && k.reversed && k.matte == Matte(clip: "t1"))
+        #expect(k.prop("opacity").value == 50 && k.prop("scale").value == .point(Vec2(100, 100)) && k.prop("position").value == .point(Vec2(10, 20)))
+        #expect(k.prop("anchor").value == .point(Vec2(5, 5)) && k.prop("volume").keys.map(\.v) == [80])
+        #expect(k.effects[0].params["amount"]?.value == 40 && k.effects[0].params["tint"]?.value == .color(RGBA("red")!) && k.effects[0].params["soft"]?.value == false)
+    }
+
+    @Test func titlesThatLookLikeColors() throws {
+        for s in ["#facade", "#FACADE", "#Facade", "#FACADEFF", "#12345678", "#123456", "123456", "true", "1e5", "", " "] {
+            var k = Clip(id: "c1", kind: .text)
+            k.props = ["text": Prop(.text(s), keys: [Keyframe(0, .text(s)), Keyframe(1, .text("x"))]), "color": Prop(.color(RGBA(1, 0.5, 0, 0.25)))]
+            let d = try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(k))
+            #expect(d.props["text"] == k.props["text"], "\(s): \(d.prop("text").value)")
+            #expect(d.prop("color").value.color.hex == "#FF800040")
+        }
+        let (k, _) = try read(Clip.self, ##"{"id":"c1","kind":"solid","start":0,"duration":2,"props":{"color":"#ff8000"}}"##)
+        #expect(k.prop("color").value == .color(RGBA("#FF8000")!))
+    }
+
+    // MARK: Ids and references
+
+    @Test func idsAreThereOnce() throws {
+        let (p, said) = try read(Project.self, #"""
+        {"id":"p","counter":3,"media":[{"id":"m1","kind":"video","path":"/a.mov"},{"id":"m1","kind":"video","path":"/b.mov"}],
+         "comps":[{"id":"main","markers":[{"t":1},{"id":"c1","t":2}],"clips":[
+            {"id":"c1","kind":"solid","start":0,"duration":4,"masks":[{"id":"k1"}],"effects":[{"id":"e1","type":"glow","mask":"k1"}]},
+            {"id":"c1","kind":"solid","start":4,"duration":4,"masks":[{"id":"k1"}],"effects":[{"id":"e1","type":"glow","mask":"k1"},{"type":"blur"}]},
+            {"id":"t1","kind":"text","lane":1,"start":1,"duration":1,"parent":"c1","matte":{"clip":"c1"}}]},
+          {"id":"in","clips":[{"id":"c1","kind":"solid","start":0,"duration":4},{"id":"x","kind":"text","lane":1,"start":1,"duration":1,"parent":"c1","matte":{"clip":"gone"}}]},
+          {"id":"in","clips":[]}]}
+        """#)
+        let clips = p.comps.flatMap(\.clips), ids = clips.map(\.id) + clips.flatMap { $0.effects.map(\.id) + $0.masks.map(\.id) } + p.comps.flatMap { $0.markers.map(\.id) }
+        #expect(Set(ids).count == ids.count && !ids.contains(""), "\(ids)")
+        #expect(Set(p.media.map(\.id)).count == 2 && Set(p.comps.map(\.id)).count == 3 && p.item("m1")?.path == "/a.mov")
+        // What was meant is still meant: the first of that name, in the same composition, on the same clip.
+        #expect(p.comps[0].clips[2].parent == "c1" && p.comps[0].clips[2].matte?.clip == "c1")
+        #expect(p.comps[1].clips[1].parent == p.comps[1].clips[0].id && p.comps[1].clips[1].matte == nil)
+        for k in p.comps[0].clips.prefix(2) { #expect(k.effects[0].mask == k.masks[0].id) }
+        for part in ["“m1” is there twice", "second clip with it", "second composition with it", "matte of “x”"] { #expect(said.contains { $0.contains(part) }, "\(part): \(said)") }
+        // The same file gives the same ids every time, and the next new ones don't clash.
+        let raw = try JSONEncoder().encode(p)
+        var q = try JSONDecoder().decode(Project.self, from: raw)
+        #expect(q.comps.flatMap(\.clips).map(\.id) == clips.map(\.id) && !ids.contains(q.newID("c")))
+    }
+
+    @Test func compositionsCantPlayThemselves() throws {
+        func nested(_ id: String, _ plays: String) -> String { #"{"id":"\#(id)","clips":[{"id":"\#(id)-1","kind":"comp","comp":"\#(plays)","start":0,"duration":4}]}"# }
+        let (p, said) = try read(Project.self, #"{"main":"a","comps":[\#(nested("c", "a")),\#(nested("b", "c")),\#(nested("a", "b")),\#(nested("self", "self"))]}"#)
+        #expect(p.comps.map { $0.clips[0].comp } == [nil, "c", "b", nil] && said.count == 2)
+        // Asking about a loop ends, too.
+        var q = Project(id: "p", name: "T"); q.comps.append(Comp(id: "in", name: "Inner"))
+        var k = Clip(id: "c1", kind: .comp, duration: 4); k.comp = "in"
+        q.comps[1].clips = [k]
+        #expect(!q.comp("in", contains: "main") && q.comp("in", contains: "in"))
+        q.comps[0].clips = [k]
+        #expect(q.comp("main", contains: "in") && !q.comp("in", contains: "main"))
+    }
+
+    @Test func whatTheAppWritesIsReadWithoutRemarks() throws {
+        var p = TimelineTests().project()
+        p.edit("main") { c in
+            c.markers = [Marker(id: "b1", t: 1.2345, kind: .beat), Marker(id: "m9", t: 2, name: "Here", color: "rose")]
+            c.lanes = [1: Lane(name: "Titles", locked: true)]
+            c.rangeIn = 1; c.rangeOut = 3; c.fixedDuration = 20; c.shutter = 90; c.background = .clear
+            c.clips[0].effects = [Effect(id: "e1", type: "glow", enabled: false, params: ["a": Prop(1, keys: [Keyframe(0, 1, into: .bezier, out: .hold, intoEase: [Ease(speed: 2, influence: 40)], curve: "bounce")])], mask: "k1")]
+            c.clips[0].masks = [Mask(id: "k1", shape: .path, props: ["path": Prop(.outline(Outline([PathPoint(Vec2(1, 2), into: Vec2(1, 1)), PathPoint(Vec2(3, 4))])))])]
+            c.clips[0].transitionIn = Transition(type: "crossfade", params: ["soft": 5])
+            c.clips[1].matte = Matte(clip: "t1", kind: .luma, inverted: true)
+            c.clips[1].props = ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero), pathOut: Vec2(5, 5)), Keyframe(1, .point(Vec2(9, 9)))], split: true), "timeRemap": Prop(5, keys: [Keyframe(0, 5), Keyframe(4, 9)])]
+            c.clips[3].props["text"] = Prop("Hi", expression: "value + time")
+        }
+        let (q, said) = try read(Project.self, JSON.from(p).string())
+        #expect(said.isEmpty, "\(said)")
+        #expect(q.comps == p.comps && q.media == p.media)
+    }
+}
