@@ -280,7 +280,7 @@ public enum Adding {
         var text: String
         if let title, clips.count > 1 {
             let parts = Titles.parts(first.id, c)
-            text = "Added the title “\(title)” \(Titles.ids(parts)) at \(Show.span(parts.map(\.start).min() ?? 0, end)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, animates, trims or deletes all of it."
+            text = "Added the title “\(title)” at \(Show.span(parts.map(\.start).min() ?? 0, end)). It is one title, made of \(Titles.ids(parts)) \(Titles.lanes(parts)): \(Titles.contents(parts)). Any of these ids places, animates, trims or deletes all of it."
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
         let twice = clips.filter { $0.kind == .audio }.flatMap { Check.doubles(of: $0, c) }.filter { !ids.contains($0.id) }
         if !twice.isEmpty { call.warn("\(Finder.some(twice, 4)) \(twice.count == 1 ? "is" : "are") the same sound at the same time, so it is heard \(twice.count == 1 ? "twice" : "\(twice.count + 1) times") now. To keep only the new one: \(Show.call("delete_clips", ["clip": .string(twice.map(\.id).joined(separator: ", "))])).") }

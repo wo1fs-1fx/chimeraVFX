@@ -97,6 +97,7 @@ import VFXEffects
         for id in ["c1", "c2", "c3"] {
             let r = b.ok(["op": "delete_clips", "clip": .string(id)])
             #expect(b.c.clips.map(\.id) == ["c5"] && r.message.hasPrefix("Deleted the title c1–c4 “Ada Lovelace”."), "\(id): \(r)")
+            #expect(r.warnings.contains { $0.contains("If only \(id) was meant: undo") } == (id != "c3"), "\(id): \(r)")
             b.ok(["op": "undo"])
         }
         #expect(b.ok(["op": "delete_clips", "clip": "c1-c4"]).warnings.isEmpty && b.c.clips.map(\.id) == ["c5"])

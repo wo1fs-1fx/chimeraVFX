@@ -6,6 +6,7 @@ import Testing
 import UniformTypeIdentifiers
 @testable import VFXAgent
 import VFXCore
+import VideoToolbox
 
 // Where these tests run: on threads of their own, one test at a time on each. They wait for decoders and files, and when waiting tests hold
 // all of Swift's few shared threads, AVFoundation has none left to finish what they wait for.
@@ -199,7 +200,9 @@ enum Material {
 
     static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6, tone: @escaping (Double) -> Double = { 0.3 * sin(2 * .pi * 440 * $0) }) throws {
         let out = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
+        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
+                                                                                  // The video hardware breaks down now and then when many programs want it.
+                                                                                  AVVideoEncoderSpecificationKey: [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false]])
         let fit = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
         out.add(v)
         let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,

@@ -31,6 +31,8 @@ final class CommandList {
         var menu = ""
         /// What else it is called, and more words to find it by.
         var names = "", tags = ""
+        /// What means it and nothing else.
+        var just: Set<String> = []
         /// What it is in the library.
         var item: LibraryItem?
         var run: @MainActor () -> Void
@@ -111,9 +113,10 @@ final class CommandList {
                 if let mine { if !mine.ready { needs = closed ? "Open a project first" : missing[name] ?? missing[path[path.count - 1]] ?? missing[path[0]] ?? "Not possible right now" } } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
                 // (The transition is in the library too, and that one is found by more words.)
                 guard name != "Command Palette…", name != "Cross Dissolve", !said.contains(name) else { continue }
-                let item = i
-                out.append(Entry(id: "menu:" + (path + [name]).joined(separator: "/"), title: mine?.words ?? name, detail: path.joined(separator: " ▸ "), kind: "", symbol: element?.symbol ?? CommandList.symbols[path[0]] ?? "command",
-                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element.map { $0.tags + ["element"] } ?? []).joined(separator: " ")) { [weak self] in
+                // ("50 %" says little without its menu.)
+                let item = i, title = mine?.words ?? name
+                out.append(Entry(id: "menu:" + (path + [name]).joined(separator: "/"), title: name.first?.isNumber == true ? "\(path[path.count - 1]) \(title)" : title, detail: path.joined(separator: " ▸ "), kind: "", symbol: element?.symbol ?? CommandList.symbols[path[0]] ?? "command",
+                                 keys: Keycaps.of(i), on: mine?.isOn ?? false, needs: needs, aside: mine == nil || values.contains(path[path.count - 1]), place: 0, menu: path.count > 1 ? path[path.count - 1] : "", names: CommandWords.of([name] + path), tags: (element.map { $0.tags + ["element"] } ?? []).joined(separator: " "), just: CommandWords.just(name)) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
@@ -126,10 +129,10 @@ final class CommandList {
     private func tools() -> [Entry] {
         guard let m = model, m.project != nil else { return [] }
         func tool(_ name: String, _ place: String, _ key: String, _ symbol: String, _ on: Bool, _ run: @escaping (AppModel) -> Void) -> Entry {
-            Entry(id: "tool:\(name)", title: "\(name) Tool", detail: place, kind: "", symbol: symbol, keys: key.isEmpty ? [] : [key], on: on, place: 0, names: CommandWords.of(["\(name) Tool"])) { [weak m] in if let m { run(m) } }
+            Entry(id: "tool:\(name)", title: "\(name) Tool", detail: place, kind: "", symbol: symbol, keys: key.isEmpty ? [] : [key], on: on, place: 0, names: CommandWords.of(["\(name) Tool"]), just: CommandWords.just("\(name) Tool")) { [weak m] in if let m { run(m) } }
         }
         let rows = [("position", "Position", "P"), ("scale", "Scale", "S"), ("rotation", "Rotation", "R"), ("opacity", "Opacity", "T"), ("anchor", "Anchor Point", ""), ("volume", "Volume", "")].map { id, name, key in
-            Entry(id: "property:\(id)", title: name, detail: "Keyframes", kind: "", symbol: "diamond", keys: key.isEmpty ? [] : [key], needs: m.clips.contains { $0.spec(id) != nil } ? nil : (id == "volume" ? "Select a clip with sound first" : "Select a clip first"), place: 0, names: CommandWords.of([name])) { [weak m] in if let m { Shortcuts.show(id, m) } }
+            Entry(id: "property:\(id)", title: name, detail: "Keyframes", kind: "", symbol: "diamond", keys: key.isEmpty ? [] : [key], needs: m.clips.contains { $0.spec(id) != nil } ? nil : (id == "volume" ? "Select a clip with sound first" : "Select a clip first"), place: 0, names: CommandWords.of([name]), just: CommandWords.just(name)) { [weak m] in if let m { Shortcuts.show(id, m) } }
         }
         let line: [(TimelineState.Tool, String, String)] = [(.select, "Select", "V"), (.blade, "Blade", "B"), (.slip, "Slip", "Y"), (.hand, "Pan", "H"), (.zoom, "Zoom", "Z")]
         let picture: [(ViewerState.Tool, String, String, String)] = [(.rectangle, "Rectangle", "Q", "rectangle"), (.ellipse, "Ellipse", "", "circle"), (.pen, "Pen", "W", "scribble.variable"), (.text, "Text", "", "character.cursor.ibeam"), (.crop, "Crop", "C", "crop")]
@@ -246,16 +249,30 @@ final class CommandList {
     /// What the menus can do to a video right now, for the search in the library. (What the Insert menu has, the library has, too.)
     struct Menus { let entries: [Entry], texts: [Matcher.Text] }
     func menus() -> Menus {
-        let all = commands().filter { e in !e.aside && ["Clip", "Animate", "Mark", "On the Picture", "Keyframes"].contains { e.detail.hasPrefix($0) } || ["Project Format", "Blade Tool"].contains(e.title) }
+        // (Who wants to cut a video doesn't look for ⌘X.)
+        let all = commands().filter { e in !e.aside && e.title != "Cut" && ["File", "Edit", "Clip", "Animate", "Mark", "On the Picture", "Keyframes"].contains { e.detail.hasPrefix($0) } || e.title == "Blade Tool" }
         return Menus(entries: all, texts: all.map(\.text))
     }
 
-    /// What in the menus is called just that, the best first: there is no effect for slow motion, and who looks for one should find it all the same.
-    static func called(_ q: String, in menus: Menus) -> [Entry] {
+    /// What in the menus is called that, the best first: there is no effect for slow motion, and who looks for one should find it all the same.
+    /// When the library has something with these words in its name (`sure`, see `SearchFit`), only what begins with them. And whether the first
+    /// one is what somebody means, rather than what the library has.
+    static func called(_ q: String, in menus: Menus, sure: Int = 0) -> (entries: [Entry], meant: Bool) {
         let all = Matcher.words(q), thing = all.filter { !Matcher.filler.contains($0.typed) }, words = thing.isEmpty ? all : thing
-        let found = menus.texts.indices.compactMap { i in Matcher.score(words, menus.texts[i]).map { (score: $0 + Double(menus.texts[i].title.bytes.count) * Matcher.length - (menus.entries[i].place ?? 0), i: i) } }
-        return found.filter { $0.score > 86 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }.prefix(3).map { menus.entries[$0.i] }
+        let typed = [all, words].map { $0.map(\.typed).joined(separator: " ") }
+        let found = menus.texts.indices.compactMap { i -> (score: Double, i: Int, begins: Bool)? in
+            let e = menus.entries[i], t = menus.texts[i]
+            // (While it is typed, too: with "slow mot" it is clear.)
+            if typed.contains(where: { q in e.just.contains { $0 == q || q.count > 5 && $0.hasPrefix(q) } || t.isAll(Array(q.utf8)) }) { return (just, i, true) }
+            let begins = typed.contains { t.title.bytes.starts(with: $0.utf8) }
+            guard begins || sure < 2, let s = Matcher.score(words, t) else { return nil }
+            return (s + Double(t.title.bytes.count) * Matcher.length - (e.place ?? 0), i, begins)
+        }
+        let best = found.filter { $0.score > 92 }.sorted { ($1.score, $0.i) < ($0.score, $1.i) }
+        return (best.prefix(3).map { menus.entries[$0.i] }, best.first.map { $0.score == just ? sure < 3 : $0.begins && sure < 2 } ?? false)
     }
+    /// More than anything else is worth.
+    private static let just = 200.0
 
     /// How far back stands what can't be done now.
     private static let notNow = 40.0
@@ -263,8 +280,11 @@ final class CommandList {
     private func ranked(_ words: [Matcher.Word], _ whole: [UInt8]) -> [(score: Double, i: Int)] {
         var found: [(score: Double, i: Int)] = []
         let chosen = !(model?.selection.isEmpty ?? true), ears = model?.onlySounds ?? false, used = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let typed = String(decoding: whole, as: UTF8.self)
         for i in texts.indices {
             guard var s = Matcher.score(words, texts[i]) else { continue }
+            // It means that, as if it were its name.
+            if entries[i].just.contains(typed) { s = max(s, 109) }
             // Used before: a little ahead of its neighbors.
             if let n = used[entries[i].id] { s += 14 - Double(n) * 0.5 }
             let e = entries[i]
@@ -370,7 +390,8 @@ enum Matcher {
     /// A word that was typed, and how else it may stand in a name: "transitions" finds a transition, "remapping" what is called "remap", "colour" a color.
     struct Word {
         let typed: String, all: Part, other: Part?
-        init(_ s: String) { typed = s; all = Part(Array(s.utf8)); other = SearchWords.other(s).map { Part(Array($0.utf8)) } }
+        // (The news are nothing new.)
+        init(_ s: String) { typed = s; all = Part(Array(s.utf8)); other = SearchWords.other(s).flatMap { $0.count < 4 && Matcher.filler.contains($0) ? nil : Part(Array($0.utf8)) } }
     }
     static func words(_ q: String) -> [Word] {
         let all = bytes(q).split(separator: 32).map { String(decoding: $0, as: UTF8.self) }, some = all.filter { $0 != "and" }
