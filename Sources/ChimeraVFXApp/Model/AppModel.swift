@@ -147,7 +147,7 @@ final class AppModel {
     }
 
     @ObservationIgnored private var saving: DispatchWorkItem?
-    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .utility)
+    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .userInitiated)
     private(set) var unsaved = false
 
     private func saveSoon(after s: Double = 0.8) {
