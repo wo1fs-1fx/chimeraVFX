@@ -48,8 +48,13 @@ final class SoundPlan: @unchecked Sendable {
     let inner: [ID: SoundPlan]
     /// Expressions can look at anything in the project.
     let hasExpressions: Bool
+    /// Its name among all plans there ever were.
+    let key = UUID().uuidString
+    /// Seconds after which nothing begins any more.
+    var end: Double { Double(voices.map(\.last).max() ?? 0) / Mixer.rate + 12 }
 
-    init(_ project: Project, _ comp: Comp, depth: Int = 0) {
+    /// `old` is the plan before an edit: compositions inside it that sound the same are taken over. A plain one leaves out all expressions.
+    init(_ project: Project, _ comp: Comp, depth: Int = 0, isPlain: Bool = false, old: SoundPlan? = nil) {
         self.project = project
         self.comp = comp
         let solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.hasAudio }
@@ -58,12 +63,15 @@ final class SoundPlan: @unchecked Sendable {
         for c in comp.clips where c.kind.hasAudio && c.enabled && !c.muted && (!solo || c.solo) && !comp.lane(c.lane).muted && c.duration > 0 {
             if c.kind == .comp {
                 guard depth < SoundPlan.deepest, let id = c.comp, let other = project.comp(id), id != comp.id else { continue }
-                if inner[id] == nil { inner[id] = SoundPlan(project, other, depth: depth + 1) }
+                if inner[id] == nil {
+                    let new = SoundPlan(project, other, depth: depth + 1, isPlain: isPlain, old: old?.inner[id]), before = old?.inner[id]
+                    inner[id] = before.map { $0.sounds(like: new) ? $0 : new } ?? new
+                }
                 if inner[id]?.voices.isEmpty ?? true { continue }
             } else {
                 guard let m = project.item(c.media), m.kind != .image, c.kind == .audio || m.hasAudio else { continue }
             }
-            heard.append(SoundPlan.reduced(c))
+            heard.append(SoundPlan.reduced(c, isPlain: isPlain))
         }
         self.inner = inner
         heard = SoundPlan.joined(heard)
@@ -82,7 +90,7 @@ final class SoundPlan: @unchecked Sendable {
         return true
     }
 
-    private static func reduced(_ clip: Clip) -> Clip {
+    private static func reduced(_ clip: Clip, isPlain: Bool) -> Clip {
         var c = Clip(id: clip.id, kind: clip.kind, name: clip.name, lane: clip.lane, start: clip.start, duration: clip.duration)
         c.media = clip.media; c.comp = clip.comp
         c.sourceIn = clip.sourceIn; c.speed = max(0.001, clip.speed); c.reversed = clip.reversed
@@ -90,6 +98,10 @@ final class SoundPlan: @unchecked Sendable {
         c.transitionIn = clip.transitionIn; c.transitionOut = clip.transitionOut
         for id in ["volume", "pan", "fadeIn", "fadeOut", "timeRemap"] { c.props[id] = clip.props[id] }
         c.effects = clip.effects.filter { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .audio }
+        guard isPlain else { return c }
+        func still(_ p: Prop) -> Prop { var p = p; p.expression = nil; return p }
+        c.props = c.props.mapValues(still)
+        for i in c.effects.indices { c.effects[i].params = c.effects[i].params.mapValues(still) }
         return c
     }
 

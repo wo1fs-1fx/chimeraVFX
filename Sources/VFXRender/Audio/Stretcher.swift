@@ -18,20 +18,22 @@ import Foundation
 final class Stretcher: SampleSource {
     private let source: SampleSource
     private let map: StretchMap
-    private let bands: [Band]
-    private let pages: PageCache
+    private let pages = PageCache()
+    /// Up to three at work in different places, for clips that play the same source at once. The one used last is at the end.
+    private var heads: [[Band]] = []
 
-    init(_ source: SampleSource, speed: Double) {
+    init(_ source: SampleSource, _ warp: Warp) {
         self.source = source
-        map = StretchMap(source, speed: speed)
-        bands = [Band(size: 4096, from: 0, to: 1200), Band(size: 2048, from: 1200, to: .infinity)]
-        pages = PageCache()
+        map = StretchMap(source, warp)
     }
 
     func read(_ from: Int, _ count: Int, _ l: Samples, _ r: Samples, wait: Bool) -> Bool {
-        pages.read(from, count, l, r, wait: wait) { [source, map, bands] first, out, wait in
+        pages.read(from, count, l, r, wait: wait) { first, out, wait in
+            if let i = heads.firstIndex(where: { $0[0].isAt(first) }) { heads.append(heads.remove(at: i)) }
+            else if heads.count == 3 { heads.append(heads.removeFirst()) }
+            else { heads.append([Band(size: 4096, from: 0, to: 1200), Band(size: 2048, from: 1200, to: .infinity)]) }
             var whole = true
-            for b in bands where !b.add(first, PageCache.size, to: out, source, map, wait) { whole = false }
+            for b in heads[heads.count - 1] where !b.add(first, PageCache.size, to: out, source, map, wait) { whole = false }
             return whole
         }
     }
@@ -78,32 +80,47 @@ final class PageCache {
     }
 }
 
-/// Which moment of the source plays at each moment of the stretched sound.
+/// How the time of a stretched sound runs through its source, both counted in samples.
+protocol Warp {
+    /// The place in the source at `t`, and when a place in the source comes.
+    func source(_ t: Double) -> Double
+    func result(_ x: Double) -> Double
+    func speed(at t: Double) -> Double
+}
+
+struct SteadyWarp: Warp {
+    let speed: Double
+    func source(_ t: Double) -> Double { t * speed }
+    func result(_ x: Double) -> Double { x / speed }
+    func speed(at t: Double) -> Double { speed }
+}
+
+/// Which moment of the source plays at each moment of the stretched sound: along the warp, but with attacks at their own speed.
 final class StretchMap {
     private let source: SampleSource
-    let speed: Double
+    private let warp: Warp
     /// Attacks by block of the source.
     private var blocks: [Int: [Double]] = [:]
     private static let block = 1 << 16, step = 64
     /// The time around an attack that runs at its own speed, and the time it takes to make up for it, in samples of the result.
     private static let hold = 1536.0, recovery = 8192.0
 
-    init(_ source: SampleSource, speed: Double) { self.source = source; self.speed = speed }
+    init(_ source: SampleSource, _ warp: Warp) { self.source = source; self.warp = warp }
 
     func position(_ t: Double, wait: Bool) -> Double {
-        let p = t * speed, reach = (StretchMap.hold * 5 + StretchMap.recovery) * max(1, speed) + 4096
+        let p = warp.source(t), speed = warp.speed(at: t), reach = (StretchMap.hold * 5 + StretchMap.recovery) * max(1, speed) + 4096
         let near = attacks(p - reach, p + reach, wait)
         guard let next = near.firstIndex(where: { $0 > p }) ?? (near.isEmpty ? nil : near.count) else { return p }
         // How far from its place in even time the source is where the holds before and after now end.
         func side(_ i: Int, _ other: Int, _ sign: Double) -> (t: Double, off: Double)? {
             guard near.indices.contains(i) else { return nil }
-            let gap = near.indices.contains(other) ? abs(near[other] - near[i]) : .infinity
-            let hold = min(StretchMap.hold, 0.35 * gap * min(1, 1 / speed))
-            return (near[i] / speed + sign * hold, sign * hold * (1 - speed))
+            let gap = near.indices.contains(other) ? abs(near[other] - near[i]) : .infinity, at = warp.result(near[i])
+            let hold = min(StretchMap.hold, 0.35 * gap * min(1, 1 / warp.speed(at: at)))
+            return (at + sign * hold, near[i] + sign * hold - warp.source(at + sign * hold))
         }
         let a = side(next - 1, next, 1), b = side(next, next - 1, -1)
-        if let a, t <= a.t { return near[next - 1] + (t - near[next - 1] / speed) }
-        if let b, t >= b.t { return near[next] + (t - near[next] / speed) }
+        if let a, t <= a.t { return near[next - 1] + (t - warp.result(near[next - 1])) }
+        if let b, t >= b.t { return near[next] + (t - warp.result(near[next])) }
         func span(_ off: Double) -> Double { max(StretchMap.recovery, 2 * abs(off) / speed) }
         if let a, let b, a.t + span(a.off) > b.t - span(b.off) { return p + a.off + (b.off - a.off) * (t - a.t) / (b.t - a.t) }
         var off = 0.0
@@ -232,6 +249,9 @@ private final class Band {
         if let setup { vDSP_destroy_fftsetup(setup) }
         for p in [window, mask, shift, turnR, turnI, a, b, c, d, wave] { p.deallocate() }
     }
+
+    /// Goes on from here without starting over.
+    func isAt(_ from: Int) -> Bool { from == origin }
 
     /// Adds `count` samples from `from` on to `out`. False when some of the source was missing.
     func add(_ from: Int, _ count: Int, to out: Stereo, _ source: SampleSource, _ map: StretchMap, _ wait: Bool) -> Bool {
