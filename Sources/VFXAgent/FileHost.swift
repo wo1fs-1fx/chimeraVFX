@@ -9,6 +9,7 @@ public final class FileHost: CommandHost, @unchecked Sendable {
 
     public func projects() throws -> [ProjectInfo] { store.list() }
     public func load(_ id: ID) throws -> Project { try store.load(id) }
+    public func remarks(_ id: ID) -> [String] { store.remarks(id) }
 
     @discardableResult public func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R {
         guard store.exists(id) else { throw ProjectMissing(id: id) }

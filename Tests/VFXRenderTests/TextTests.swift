@@ -181,6 +181,18 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         #expect(near(left, -210, 5) && j[j.count - 1].maxX < 200)
     }
 
+    /// Spreading letters doesn't push them to one side: not in scripts that are read from the right, nor where letters are written together.
+    @Test func spreadLettersStayCentered() throws {
+        for text in ["HHHHH", "HH 🎉 HH", "שלום", "مرحبا", "مرحبا بالعالم", "دار", "HH مرحبا"] {
+            let natural = try shot(text, ["size": 40], 600, 120).ink
+            for tracking in [-6.0, 10, 40] {
+                let p: [String: Value] = ["size": 40, "tracking": .number(tracking)], s = try shot(text, p, 600, 120).ink, l = TextLayout.of(values(text, p)).lines[0]
+                #expect(near(s.midX, natural.midX, 0.6) && (s.width - natural.width) * tracking > 0, "\(text) \(tracking): \(s) \(natural)")
+                #expect(near(l.width - s.width, TextLayout.of(values(text, ["size": 40])).lines[0].width - natural.width, 1), "\(text) \(tracking)")
+            }
+        }
+    }
+
     @Test func wrapping() {
         let text = "Motion design is the art of letting type move with purpose"
         func lines(_ w: Double, _ text: String = text) -> [TextLayout.Line] { TextLayout.of(values(text, ["wrap": .number(w), "size": 40])).lines }
@@ -256,6 +268,17 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         #expect(one.alpha(Int(b.minX) + 1, Int(b.minY) + 1) == 255 && round.alpha(Int(b.minX) + 1, Int(b.minY) + 1) == 0 && round.alpha(Int(b.minX) + 16, Int(b.minY) + 1) == 255)
         // The area of round corners is what geometry says.
         #expect(near(one.area - round.area, (4 - .pi) * 256, 4))
+        // Letters that reach far up or down stay inside, whatever font stands in for them.
+        for text in ["Ågjpqy", "مرحبا بالعالم", "ที่นี่ปู่", "မြန်မာ", "हिन्दी"] {
+            let whole = try shot(text, p).ink, empty = try shot(text, p.merging(["color": .text("#00000000")]) { $1 }).ink
+            #expect(whole == empty, "\(text): \(whole) \(empty)")
+        }
+    }
+
+    /// Chinese characters come from a font for the language of the text, so a Japanese line isn't made of two.
+    @Test func onePerLanguage() {
+        func fonts(_ text: String) -> [String] { TextLayout.of(values(text)).faces.map { CTFontCopyFamilyName($0.font) as String } }
+        #expect(fonts("東京の夜景はとても美しい").count == 1 && fonts("骨") != fonts("骨の") && fonts("Tokyo 東京の夜").count == 2, "\(fonts("東京の夜景はとても美しい"))")
     }
 
     /// Straight edges look the same all along. Core Graphics rounds an edge up that is a hair over a whole pixel when it sees nothing but
@@ -397,7 +420,7 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
     // MARK: Editing
 
     @Test func lettersForTheCursor() {
-        for (text, p) in [("Hello world", [:]), ("Two\nlines", ["align": .text("right")]), ("Straße", ["case": .text("upper")]), ("שלום עולם", [:]), ("a 👩‍👩‍👧‍👦 b", [:]), ("Wrapped text goes on", ["wrap": 200])] as [(String, [String: Value])] {
+        for (text, p) in [("Hello world", [:]), ("Two\nlines", ["align": .text("right")]), ("Straße", ["case": .text("upper")]), ("שלום עולם", [:]), ("a 👩‍👩‍👧‍👦 b", [:]), ("Wrapped text goes on", ["wrap": 200]), ("👩‍👩‍👧‍👦🇩🇪x\u{301}", ["wrap": 1]), ("\u{0}\u{7}a\u{0B}\u{FE0F}b\u{0}", [:]), ("\u{0}\n\r\nשל\u{0}ום\u{200D}", [:])] as [(String, [String: Value])] {
             let v = values(text, p.merging(["size": 40]) { $1 }), list = TextDrawing.layout(v), n = (text as NSString).length
             // Together they are the whole text, each part once.
             #expect(list.map(\.range.location) == list.map(\.range.location).sorted() && list.reduce(0) { $0 + $1.range.length } == n, "\(text)")

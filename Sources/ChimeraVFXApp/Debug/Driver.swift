@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -99,11 +100,11 @@ enum Driver {
         guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
         func tell(_ v: NSView) {
             for a in v.trackingAreas where a.options.contains(.mouseMoved) {
+                let here = (a.options.contains(.inVisibleRect) ? v.visibleRect.intersection(v.bounds) : a.rect).contains(v.convert(p, from: nil))
                 // (The event names its area by address.)
                 let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
-                guard let o = a.owner as? NSView, let enter = NSEvent.enterExitEvent(with: .mouseEntered, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
-                o.mouseEntered(with: enter)
-                o.mouseMoved(with: move)
+                guard let o = a.owner as? NSView, let e = NSEvent.enterExitEvent(with: here ? .mouseEntered : .mouseExited, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
+                if here { o.mouseEntered(with: e); o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
             }
             for s in v.subviews where !s.isHidden { tell(s) }
         }
@@ -177,7 +178,16 @@ enum Driver {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
             // An event without a window counts its place from the screen's corner, and would otherwise have the one of the person's own pointer.
             c.location = CGPoint(x: a[0], y: (NSScreen.screens.first?.frame.height ?? 0) - front.frame.height + a[1])
-            if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
+            if let e = NSEvent(cgEvent: c), let v = hit(NSPoint(x: a[0], y: front.frame.height - a[1])) {
+                let clip = v.enclosingScrollView?.contentView, before = clip?.bounds.origin
+                v.scrollWheel(with: e)
+                // The system's own scroll views take no notice of it while they are out of sight.
+                if let clip, clip.bounds.origin == before, flags(s).isEmpty {
+                    let to = clip.bounds.offsetBy(dx: -a[2], dy: clip.isFlipped ? -a[3] : a[3])
+                    clip.scroll(to: clip.constrainBoundsRect(to).origin)
+                    clip.enclosingScrollView?.reflectScrolledClipView(clip)
+                }
+            }
             await pause(0.15)
         }
         if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
@@ -229,7 +239,14 @@ enum Driver {
         if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)
         var over: NSView?, allowed: NSDragOperation = []
-        func target(_ p: NSPoint) -> NSView? { var v = hit(p); while let x = v { if !Set(x.registeredDraggedTypes).isDisjoint(with: b.types ?? []) { return x }; v = x.superview }; return nil }
+        let kinds = (b.types ?? []).compactMap { UTType($0.rawValue) }
+        func takes(_ v: NSView) -> Bool { v.registeredDraggedTypes.contains { t in b.types?.contains(t) ?? false || UTType(t.rawValue).map { u in kinds.contains { $0.conforms(to: u) } } ?? false } }
+        // SwiftUI takes drops with a view of its own that lies beside what is seen, so not only the one under the pointer counts.
+        func under(_ v: NSView, _ p: NSPoint) -> NSView? {
+            guard !v.isHidden, v.convert(v.bounds, to: nil).contains(p) else { return nil }
+            return v.subviews.reversed().lazy.compactMap { under($0, p) }.first ?? (takes(v) ? v : nil)
+        }
+        func target(_ p: NSPoint) -> NSView? { var v = hit(p); while let x = v { if takes(x) { return x }; v = x.superview }; return window.contentView.flatMap { under($0, p) } }
         var points = [path[0]]
         for i in path.indices.dropFirst() { for k in 1...10 { let u = CGFloat(k) / 10; points.append(NSPoint(x: path[i - 1].x + (path[i].x - path[i - 1].x) * u, y: path[i - 1].y + (path[i].y - path[i - 1].y) * u)) } }
         for p in points {

@@ -52,6 +52,9 @@ final class TextLayout: @unchecked Sendable {
         let unspaced: Bool
         /// Counts the words, in reading order.
         var word = 0
+        /// The part of its width that is only tracking, at its right edge. Words that are written together stretch inside instead.
+        var air = 0.0
+        var right: Double { x + width - air }
     }
 
     struct Line {
@@ -74,8 +77,9 @@ final class TextLayout: @unchecked Sendable {
     /// Height of the capitals, and the room above and below them for accents and descenders.
     let cap: Double
     let room: Double
-    /// Between the capitals and the edge of the box.
-    let boxRoom: Double
+    /// From the capitals' top and from the baseline to the edges of the box.
+    let above: Double
+    let below: Double
     /// From the top of the first line's capitals to the last baseline, as wide as the widest line: what gradients span.
     let extent: CGRect
     /// The typing cursor's letters, drawn from the origin.
@@ -116,12 +120,19 @@ final class TextLayout: @unchecked Sendable {
         let main = CTFontCreateWithFontDescriptor(choice.descriptor, s.size, nil)
         let ascent = Double(CTFontGetAscent(main)), descent = Double(CTFontGetDescent(main)), high = Double(CTFontGetCapHeight(main))
         let cap = high > 0.2 * s.size && high < 1.5 * s.size ? high : 0.7 * s.size
-        let room = max(descent, ascent - cap, 0.1 * s.size), boxRoom = s.pad.map { max($0 + 0.4 * room, room) } ?? room
-        self.cap = cap; self.room = room; self.boxRoom = boxRoom
+        let room = max(descent, ascent - cap, 0.1 * s.size)
+        self.cap = cap; self.room = room
 
         var setter = Setter(main: main, slanted: choice.italic, style: s)
         let shown = ShownText(s.text, s.casing)
         var rows = setter.rows(shown)
+        /// The box is as high as the font says, so it doesn't change with every word. Scripts that reach farther (Arabic tails, Thai marks) get their room too.
+        func edge(_ reach: Double) -> Double {
+            guard let pad = s.pad else { return room }
+            return max(pad + 0.4 * room, room, reach > 1.1 * room ? reach + 0.4 * pad : 0)
+        }
+        above = edge(setter.high - cap)
+        below = edge(setter.deep)
         let widest = rows.map(\.width).max() ?? 0, content = s.wrap > 0 ? s.wrap : widest
         if s.align == "justify" {
             for i in rows.indices where s.wrap > 0 ? rows[i].soft : i < rows.count - 1 { rows[i] = setter.justified(rows[i], to: content, shown) }
@@ -129,9 +140,9 @@ final class TextLayout: @unchecked Sendable {
 
         // Sizes that are whole and divide by four keep a centered block on the pixel grid, at half size too.
         let side = s.pad ?? 0
-        let raw = Vec2(content + 2 * side, Double(rows.count - 1) * s.leading + cap + 2 * boxRoom)
+        let raw = Vec2(content + 2 * side, Double(rows.count - 1) * s.leading + above + cap + below)
         size = Vec2(max(4, (raw.x / 4 - 1e-6).rounded(.up) * 4), max(4, (raw.y / 4 - 1e-6).rounded(.up) * 4))
-        let left = (size.x - raw.x) / 2 + side, first = (size.y - raw.y) / 2 + boxRoom + cap
+        let left = (size.x - raw.x) / 2 + side, first = (size.y - raw.y) / 2 + above + cap
 
         var all: [Cluster] = [], lines: [Line] = []
         for (i, r) in rows.enumerated() {
@@ -234,8 +245,10 @@ private struct Setter {
         var line: CTLine?
         var clusters: [TextLayout.Cluster] = []
         var range = NSRange()
-        /// Where the visible part begins, and how wide it is: without the spaces at the end.
-        var left = 0.0, width = 0.0
+        /// Its letters in what is shown; -1 when it has none.
+        var first = 0, last = -1
+        /// Where the visible part begins, and how wide it is: without the spaces at the end, and without the tracking behind the last letter.
+        var left = 0.0, width = 0.0, air = 0.0
         var soft = false, rtl = false
         /// Where the paragraph starts in what is shown.
         var base = 0, index = 0
@@ -245,6 +258,8 @@ private struct Setter {
     let slanted: Bool
     let style: TextStyle
     private(set) var faces: [TextLayout.Face] = []
+    /// How far the letters reach above and below their baseline; measured only when there is a box to fit them in.
+    private(set) var high = 0.0, deep = 0.0
 
     init(main: CTFont, slanted: Bool, style: TextStyle) { self.main = main; self.slanted = slanted; self.style = style }
 
@@ -255,6 +270,7 @@ private struct Setter {
             // Spread letters don't grow together.
             attributes[NSAttributedString.Key(kCTLigatureAttributeName as String)] = 0
         }
+        if let language = WritingSystem.language(String(decoding: s.units, as: UTF16.self)) { attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = language }
         var out: [Row] = [], start = 0
         while true {
             var end = start
@@ -264,16 +280,24 @@ private struct Setter {
             var at = 0
             repeat {
                 var count = n - at
-                if style.wrap > 0, count > 0 { count = min(count, max(1, CTTypesetterSuggestLineBreak(typesetter, at, style.wrap + max(0, style.tracking)))) }
+                if style.wrap > 0, count > 0 {
+                    count = min(count, max(1, CTTypesetterSuggestLineBreak(typesetter, at, style.wrap + max(0, style.tracking))))
+                    // Never through the middle of a letter.
+                    while at + count < n, s.owner[start + at + count] == s.owner[start + at + count - 1] { count += 1 }
+                }
                 var r = Row()
                 r.base = start
                 r.index = out.count
                 r.soft = at + count < n
-                if count > 0 { r.line = CTTypesetterCreateLine(typesetter, CFRange(location: at, length: count)) }
-                fill(&r, s)
                 let a = start + at < s.owner.count ? s.letters[s.owner[start + at]].range.location : s.letters.last.map { NSMaxRange($0.range) } ?? 0
-                let b = count > 0 ? NSMaxRange(s.letters[s.owner[start + at + count - 1]].range) : a
-                r.range = NSRange(location: a, length: b - a)
+                r.range = NSRange(location: a, length: 0)
+                if count > 0 {
+                    r.first = s.owner[start + at]
+                    r.last = s.owner[start + at + count - 1]
+                    r.range.length = NSMaxRange(s.letters[r.last].range) - a
+                    r.line = CTTypesetterCreateLine(typesetter, CFRange(location: at, length: count))
+                }
+                fill(&r, s)
                 out.append(r)
                 at += count
             } while at < n
@@ -286,7 +310,7 @@ private struct Setter {
     mutating func justified(_ r: Row, to width: Double, _ s: ShownText) -> Row {
         guard let line = r.line, width > r.width else { return r }
         let inside = r.clusters.sorted { $0.range.location < $1.range.location }.drop { $0.space }.reversed().drop { $0.space }
-        guard inside.contains(where: { $0.space || $0.unspaced }), let wide = CTLineCreateJustifiedLine(line, 1, width + style.tracking) else { return r }
+        guard inside.contains(where: { $0.space || $0.unspaced }), let wide = CTLineCreateJustifiedLine(line, 1, width + r.air) else { return r }
         var out = r
         out.line = wide
         out.clusters = []
@@ -304,7 +328,7 @@ private struct Setter {
 
     private mutating func fill(_ r: inout Row, _ s: ShownText) {
         guard let line = r.line else { return }
-        var pen = 0.0, made: [Int: Int] = [:]
+        var pen = 0.0, made: [Int: Int] = [:], owners: [Int] = [], extra: [Double] = []
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
             let n = CTRunGetGlyphCount(run)
             guard n > 0, let any = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
@@ -314,34 +338,49 @@ private struct Setter {
             CTRunGetPositions(run, CFRange(), &places)
             CTRunGetAdvances(run, CFRange(), &steps)
             CTRunGetStringIndices(run, CFRange(), &from)
-            let owners = from.map { s.owner[min(r.base + $0, s.owner.count - 1)] }
-            // A letter without glyphs of its own is part of the ligature before it.
-            let heads = Set(owners).sorted(), span = CTRunGetStringRange(run)
-            let tail: Int = r.base + span.location + max(span.length, 1) - 1
-            let last = s.owner[min(tail, s.owner.count - 1)]
+            var own = steps
+            if style.tracking != 0 { CTFontGetAdvancesForGlyphs(faces[f].font, .horizontal, ids, &own, n) }
+            if style.pad != nil, !faces[f].color {
+                var boxes = [CGRect](repeating: .zero, count: n)
+                CTFontGetBoundingRectsForGlyphs(faces[f].font, .horizontal, ids, &boxes, n)
+                for (b, p) in zip(boxes, places) where !b.isEmpty { high = max(high, b.maxY + p.y); deep = max(deep, -b.minY - p.y) }
+            }
             for i in 0..<n {
-                let glyph = TextLayout.Glyph(id: ids[i], face: f, x: places[i].x, y: places[i].y), step = Double(steps[i].width), o = owners[i]
+                let glyph = TextLayout.Glyph(id: ids[i], face: f, x: places[i].x, y: places[i].y), step = Double(steps[i].width), o = s.owner[min(r.base + from[i], s.owner.count - 1)]
                 if let k = made[o] {
                     r.clusters[k].glyphs.append(glyph)
                     r.clusters[k].width += step
+                    extra[k] += step - Double(own[i].width)
                 } else {
-                    let next = heads.first { $0 > o } ?? max(o, last) + 1
-                    let l = s.letters[o], end = NSMaxRange(s.letters[max(o, next - 1)].range)
+                    let l = s.letters[o]
                     made[o] = r.clusters.count
-                    r.clusters.append(TextLayout.Cluster(range: NSRange(location: l.range.location, length: end - l.range.location), line: r.index, x: pen, width: step, glyphs: [glyph],
-                                                         space: l.space, rtl: rtl, joined: l.joined, unspaced: l.unspaced))
+                    owners.append(o)
+                    extra.append(step - Double(own[i].width))
+                    r.clusters.append(TextLayout.Cluster(range: l.range, line: r.index, x: pen, width: step, glyphs: [glyph], space: l.space, rtl: rtl, joined: l.joined, unspaced: l.unspaced))
                 }
                 pen += step
             }
+        }
+        for (k, e) in extra.enumerated() where abs(e - style.tracking) < abs(e) { r.clusters[k].air = style.tracking }
+        if owners.isEmpty {
+            owners = [r.first]
+            r.clusters = [TextLayout.Cluster(range: r.range, line: r.index, x: 0, width: 0, glyphs: [], space: true, rtl: false, joined: false, unspaced: false)]
+        }
+        // A letter without a sign of its own belongs to the one before it: the second half of a ligature, or something invisible.
+        let order = owners.indices.sorted { owners[$0] < owners[$1] }
+        for (j, k) in order.enumerated() {
+            let from = s.letters[j == 0 ? r.first : owners[k]].range.location, to = s.letters[j + 1 < order.count ? owners[order[j + 1]] - 1 : r.last].range
+            r.clusters[k].range = NSRange(location: from, length: max(0, NSMaxRange(to) - from))
         }
         var seen = r.clusters.sorted { $0.range.location < $1.range.location }
         // The first letter with a direction decides where the line begins.
         r.rtl = seen.first { !$0.space }?.rtl ?? false
         // Spaces at the end don't count, or centered lines would lean to one side.
         while seen.last?.space == true { seen.removeLast() }
-        guard let x0 = seen.map(\.x).min(), let x1 = seen.map({ $0.x + $0.width }).max() else { return }
+        guard let x0 = seen.map(\.x).min(), let last = seen.max(by: { $0.right < $1.right }) else { return }
         r.left = x0
-        r.width = max(0, x1 - x0 - style.tracking)
+        r.width = max(0, last.right - x0)
+        r.air = last.air
     }
 }
 
@@ -361,6 +400,20 @@ enum WritingSystem {
         case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3000...0x30FF, 0x3400...0x9FFF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x323AF: return true
         default: return false
         }
+    }
+
+    /// The language of a text with Chinese characters. They look different in Chinese, Japanese and Korean, so it decides which font stands in for them.
+    static func language(_ text: String) -> String? {
+        var east = String.UnicodeScalarView(), han = false
+        for u in text.unicodeScalars {
+            switch u.value {
+            case 0x3400...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF: han = true; east.append(u)
+            case 0x1100...0x11FF, 0x3000...0x31FF, 0xAC00...0xD7AF: east.append(u)
+            default: break
+            }
+        }
+        guard han, let best = CFStringTokenizerCopyBestStringLanguage(String(east) as CFString, CFRange(location: 0, length: east.reduce(0) { $0 + UTF16.width($1) })) as String? else { return nil }
+        return ["ja", "ko", "zh-Hans", "zh-Hant"].contains(best) ? best : nil
     }
 
     /// Where the system's dictionary finds new words in text without spaces. Punctuation stays with the word before it.

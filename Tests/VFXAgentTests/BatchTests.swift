@@ -5,7 +5,7 @@ import VFXCore
 import VFXRender
 
 /// Several commands as one, and the ways commands arrive in.
-struct BatchTests {
+@Lane2 struct BatchTests {
     @Test func stepsUseWhatEarlierOnesMade() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "batch", "ops": [

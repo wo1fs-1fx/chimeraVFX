@@ -103,21 +103,21 @@ enum TitleLines {
         let pad = Vec2(48, 42) * b.u, room = min(b.inner, 1100 * b.u) - 2 * pad.x
         let a = b.fit(0, Face(700, tracking: -0.5, leading: 112), 60, room: room, lines: 4), n = b.fit(1, Face(800, leading: 120), 34, room: room * 0.7)
         let text = Vec2((a?.width ?? 0) + 2 * pad.x, (a?.height ?? 0) + 2 * pad.y), size = Vec2(max(text.x, 260 * b.u, (n?.width ?? 0) + 150 * b.u), text.y / 0.8), y = b.ground - size.y / 2
-        var i: Int?
+        var bubble: Int?
         if a != nil {
-            i = b.add(.shape, "Bubble", at: Vec2(b.left + size.x / 2, y), size: size, ["shape": "bubble", "fill": .color(.white), "round": .number(min(text.y / 2, 54 * b.u))])
+            let i = b.add(.shape, "Bubble", at: Vec2(b.left + size.x / 2, y), size: size, ["shape": "bubble", "fill": .color(.white), "round": .number(min(text.y / 2, 54 * b.u))])
+            bubble = i
             // Around the tip of its tail.
             let tip = Vec2(-size.x * 0.32, size.y / 2)
-            b.clips[i!].props["anchor"] = Prop(.point(tip))
-            b.clips[i!].props["position"] = Prop(.point(Vec2(b.left + size.x / 2, y) + tip))
+            b.clips[i].props["anchor"] = Prop(.point(tip))
+            b.clips[i].props["position"] = Prop(.point(Vec2(b.left + size.x / 2, y) + tip))
             b.key(i, "scale", [(0, 0, .attack), (0.26, 108, .swing), (0.46, 97.5, .swing), (0.62, 100, .end), (-0.28, 100, .turn), (-0.18, 106, .depart), (Board.end, 0, .end)])
             b.key(i, "rotation", [(0, -14, .attack), (0.3, 2.5, .swing), (0.56, 0, .end)])
-            let t = b.type("Text", a, x: 0, y: -size.y * 0.1, dark, in: .type(.words(0, 0.2, own: 0.35, gap: 0.05)))
-            b.attach(t, to: i)
+            b.attach(b.type("Text", a, x: 0, y: -size.y * 0.1, dark, in: .type(.words(0, 0.2, own: 0.35, gap: 0.05))), to: i)
         }
-        let at = i == nil ? Vec2(b.left + (n?.width ?? 0) / 2 + 24 * b.u, b.ground) : Vec2(-size.x / 2 + 40 * b.u + (n?.width ?? 0) / 2, -size.y / 2)
-        let t = b.type("Name", n?.tight, x: at.x, y: at.y, Board.ink(on: b.accent), ["boxColor": .color(b.accent), "boxPadding": .number(18 * b.u), "boxRound": .number(40 * b.u)], from: 0.22, in: "popIn", out: i == nil ? "popOut" : nil)
-        b.attach(t, to: i)
+        let at = bubble == nil ? Vec2(b.left + (n?.width ?? 0) / 2 + 24 * b.u, b.ground) : Vec2(-size.x / 2 + 40 * b.u + (n?.width ?? 0) / 2, -size.y / 2)
+        let t = b.type("Name", n?.tight, x: at.x, y: at.y, Board.ink(on: b.accent), ["boxColor": .color(b.accent), "boxPadding": .number(18 * b.u), "boxRound": .number(40 * b.u)], from: 0.22, in: "popIn", out: bubble == nil ? "popOut" : nil)
+        b.attach(t, to: bubble)
     }
 
     // MARK: Captions
