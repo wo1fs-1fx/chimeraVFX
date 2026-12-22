@@ -243,12 +243,8 @@ extension LibraryState {
         switch c.item {
         case .media(let id): model.edit("Rename File") { p in if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].name = text } }
         case .look(let id):
-            guard let l = LookStore.shared.find(id), l.name != text else { return }
-            model.attempt {
-                let new = try LookStore.shared.save(l.json, name: text)
-                do { if new.id != l.id { try LookStore.shared.delete(l.id) } } catch { try? LookStore.shared.delete(new.id); throw error }
-                replace(c.item, by: .look(new.id))
-            }
+            guard c.name != text else { return }
+            model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
         default: break
         }
     }
@@ -285,24 +281,16 @@ extension LibraryState {
         }
     }
 
-    /// What a window of the Studio has kept so far: pressing Apply there again replaces it.
-    @MainActor private final class Kept {
-        /// The name the look has in the Studio, and the one it is kept under.
-        var made: String?, name: String?
-    }
-
-    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip and keeps it with the person's own.
+    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip, its Save keeps it in My Looks.
     func openStudio(_ look: Look?) {
         let m = model
         guard let project = m.project?.id, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
-        let comp = m.compID, kept = Kept()
-        // One's own look is changed, a built-in one is the start of a new one.
-        if let look, LookStore.shared.canDelete(look.id) { kept.made = look.name; kept.name = look.name }
+        let comp = m.compID
         Task {
             do {
                 guard let picture = try await footage(k.id, comp, project) else { m.say("This clip has no picture to grade."); return }
-                StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id, frame: { [weak self] in try? await self?.footage(k.id, comp, project) }) { [weak self] json in
-                    try self?.take(json, k, comp, project, kept)
+                StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id, frame: { [weak self] in try? await self?.footage(k.id, comp, project) }) {
+                    try m.take(look: $0, for: k, in: comp, of: project)
                 }
             } catch { m.say("\(error)", bad: true) }
         }
@@ -315,23 +303,6 @@ extension LibraryState {
         guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
         let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
         return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
-    }
-
-    private func take(_ json: String, _ k: Clip, _ comp: ID, _ project: ID, _ kept: Kept) throws {
-        let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
-        if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
-        kept.made = made.name
-        let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
-        if model.panels.library == .looks { show(look: look) }
-        // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
-        guard model.project?.id == project, model.project?.comp(comp)?.clip(k.id) != nil else { return }
-        model.apply(look: look, to: [k.id], in: comp)
-    }
-
-    /// A name no look has yet: "Warm", "Warm 2", "Warm 3".
-    private func free(_ name: String) -> String {
-        let used = Set(LookStore.shared.all.map(\.name))
-        return used.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !used.contains($0) } ?? name : name
     }
 
     func delete(_ look: Look) {
