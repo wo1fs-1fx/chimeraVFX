@@ -17,7 +17,7 @@ extension LanesView {
         if f.adds {
             let on = model.selection.contains(id)
             model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
+        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.edge != nil || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
     }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
@@ -206,7 +206,8 @@ extension LanesView {
 
     /// Lights up the edge under the pointer.
     private func light() {
-        if case .edge(let id, let start) = hover, let b = scene.blocks[id] { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
+        // (One with a bracket is bright already.)
+        if case .edge(let id, let start) = hover, let b = scene.blocks[id], !marked.contains(where: { $0.block === b && $0.atStart == start }) { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
     }
 
     /// The pointer rests, but what is under it has changed or moved.

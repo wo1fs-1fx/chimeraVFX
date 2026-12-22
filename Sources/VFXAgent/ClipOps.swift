@@ -207,6 +207,7 @@ public enum Adding {
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
+        Effects.expect(clips.flatMap(\.effects).map(\.id), p, comp, call)
         if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
@@ -422,7 +423,11 @@ public enum Adding {
         }
         let def = try Effects.def(name, [.generator], "generator")
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
-        for r in call.takeRest() { if Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) } }
+        for r in call.takeRest() {
+            // "opacity" and "blend" are the clip's, unless the generator has one of its own.
+            let k = Easing.key(r.name), clips = ["opacity", "blend"].contains(k) && !def.params.contains { Easing.key($0.id) == k }
+            if !clips, Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) }
+        }
         let preset = try call.text("preset")
         let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
         // One that would hide the video follows it, unless it is told where to go.

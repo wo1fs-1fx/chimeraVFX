@@ -500,8 +500,15 @@ extension AppModel {
 
     /// Gives the selected clips the effects (and, if wanted, the placement and the masks) of the copied one.
     func pasteAttributes(effects: Bool = true, motion: Bool = false) {
-        guard let from = clippings?.clips.first else { return }
-        let ids = Set(unlocked(clips).map(\.id))
+        guard let copied = clippings, let from = copied.clips.first else { return }
+        if !motion, from.effects.isEmpty {
+            let moves = ClipProps.transform.contains { from.props[$0.id] != nil }
+            say("“\(from.name)” has no effects.", moves ? [.init(title: "Paste Its Motion") { [weak self] in self?.pasteAttributes(motion: true) }] : [])
+            return
+        }
+        var ids = Set(unlocked(clips).map(\.id))
+        // With everything selected, the one it comes from is among them: it has all that already.
+        if copied.project == project?.id, ids.count > 1 { ids.remove(from.id) }
         edit(motion ? "Paste Effects and Motion" : "Paste Effects") { p in
             for id in ids {
                 // An effect that works inside a mask brings that one along.

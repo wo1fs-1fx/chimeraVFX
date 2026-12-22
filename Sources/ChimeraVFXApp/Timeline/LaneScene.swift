@@ -83,7 +83,7 @@ final class Block {
         if k.locked { b.append(.symbol("lock.fill", "Locked")) }
         if k.solo { b.append(.symbol("headphones", "Solo: only this plays")) }
         if k.muted && k.kind.hasAudio { b.append(.symbol("speaker.slash.fill", "Muted")) }
-        if k.hasTimeCurve { b.append(ramp(k)) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
+        if isHeld(k) { /* Its symbol says so. */ } else if k.hasTimeCurve { b.append(ramp(k)) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
         if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
@@ -128,7 +128,9 @@ final class Block {
         }
     }
 
-    var symbol: String { Theme.symbol(clip.kind) }
+    var symbol: String { Block.isHeld(clip) ? "snowflake" : Theme.symbol(clip.kind) }
+    /// It shows one picture, held.
+    private static func isHeld(_ k: Clip) -> Bool { let q = k.props["timeRemap"]; return q?.keys.isEmpty == false && q?.expression == nil && q?.keys.allSatisfy { $0.v == q?.keys[0].v } ?? false }
     /// The name, or what it is when it has none.
     var name: String { clip.name.isEmpty ? Theme.word(clip.kind) : clip.name }
 }

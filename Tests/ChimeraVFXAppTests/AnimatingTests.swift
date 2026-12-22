@@ -131,6 +131,34 @@ import VFXCore
         #expect(starts(quiet) == [0.9, 0.9, 0.9] && quiet.toast != nil && quiet.done.isEmpty)
     }
 
+    /// The words of a single text arrive on the beats, and stay one text. Without beats it says so and nothing changes.
+    @Test func wordsArriveOnBeats() throws {
+        let m = try model([.plain("t", 0, 4, .text, lane: 1) { $0.props["text"] = "one two three four" }])
+        m.staggerOnBeats()
+        #expect(m.comp.clip("t")?.props["reveal"] == nil && m.toast != nil)
+        m.editComp("Beats") { c in c.markers = (0..<8).map { Marker(id: "b\($0)", t: Double($0) * 0.5, kind: .beat) } }
+        m.staggerOnBeats()
+        let k = try #require(m.comp.clip("t"))
+        #expect(k.prop("animBy").value.text == "word" && k.prop("revealSoft").value.number == 0)
+        let shown = [0.4, 0.9, 1.4, 1.9].map { m.evaluator.value(k, "reveal", at: $0).number }
+        #expect(zip(shown, [25.0, 50, 75, 100]).allSatisfy { abs($0 - $1) < 1e-6 }, "\(shown)")
+        m.undo()
+        #expect(m.comp.clip("t")?.props["reveal"] == nil)
+    }
+
+    /// With all clips selected, the one that was copied doesn't get its own effects twice. One without effects says so.
+    @Test func effectsAndMotionForOtherClips() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["scale"] = at(.point(Vec2(100, 100)), 0); $0.effects = [Effect(id: "e1", type: "glow")] }, .plain("b", 4, 8), .plain("c", 8, 12)])
+        m.select(["a"]); m.copy()
+        m.select(["a", "b", "c"])
+        m.pasteAttributes(motion: true)
+        #expect(["a", "b", "c"].map { m.comp.clip($0)?.effects.count } == [1, 1, 1] && m.comp.clip("c")?.props["scale"] != nil)
+        m.select(["b"]); m.editClip("b", "Off") { $0.effects = [] }; m.copy(); m.select(["c"])
+        let was = m.done.count
+        m.pasteAttributes()
+        #expect(m.done.count == was && m.toast?.buttons.first?.title == "Paste Its Motion")
+    }
+
     /// An expression becomes keyframes that move the same way, and one undo brings it back.
     @Test func expressionsBecomeKeyframes() throws {
         let m = try model([.plain("a", 0, 4) { $0.props["rotation"] = Prop(0, expression: "Math.sin(time * 3) * 40") }]), r = PropRef("a", "rotation")

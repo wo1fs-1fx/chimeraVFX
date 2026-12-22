@@ -125,6 +125,7 @@ final class TimelinePane: NSView {
             lanes.redraw(turned.compactMap { scene.blocks[$0] })
         } else { lanes.needsDisplay = true }
         if s.marker != was.marker { ruler.needsDisplay = true }
+        if s.edge != was.edge { lanes.lookAgain() }
         heads.refresh()
         navigator.read()
         if NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: lanes, notification: .selectedChildrenChanged) }

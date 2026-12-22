@@ -104,7 +104,8 @@ extension Desk {
         func across(_ x: String) -> String { place ? "value + [\(x), 0]" : "value + \(x)" }
         func up(_ x: String) -> String { place ? "value - [0, \(x)]" : "value + \(x)" }
         let chance = "random(-\(size), \(size))"
-        var out: [Menus.Item] = [.title("Moving by Itself")]
+        var out: [Menus.Item] = r == PropRef(k.id, "reveal") ? [.act("One Word on Every Beat", enabled: AppModel.words(k) > 1) { [model] in model.wordsOnBeats(k.id) }, .line] : []
+        out.append(.title("Moving by Itself"))
         out.append(use("Wiggle", "wiggle(2, \(size))"))
         out.append(use("Swing", across("Math.sin(time * 4) * \(size)")))
         out.append(use("Steady Motion", across("time * \(size)")))
@@ -149,7 +150,7 @@ extension Desk {
 
 extension Desk.Trouble {
     private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
-                                "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
+                                "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "beats", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
                                 "degreesToRadians", "radiansToDegrees", "mix", "Math"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
 

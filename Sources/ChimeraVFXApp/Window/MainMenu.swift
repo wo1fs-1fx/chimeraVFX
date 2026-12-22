@@ -208,7 +208,7 @@ enum MainMenu {
         for (name, t) in [("2 Frames", nil), ("0.1 Seconds", 0.1), ("0.25 Seconds", 0.25), ("0.5 Seconds", 0.5), ("1 Second", 1)] as [(String, Double?)] {
             turns.append(ActionItem(name, if: several) { m.stagger(by: t ?? 2 * m.comp.frame) })
         }
-        turns += [line, ActionItem("On the Beats", if: several) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
+        turns += [line, ActionItem("On the Beats", if: { m.canStagger || m.clips.count == 1 && AppModel.words(m.clips[0]) > 1 }) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
