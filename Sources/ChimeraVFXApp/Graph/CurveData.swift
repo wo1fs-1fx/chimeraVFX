@@ -269,37 +269,6 @@ struct CurveUnits: Equatable {
     }
 }
 
-/// The lines of the time axis: the same frames as in the timeline's ruler.
-struct CurveTicks {
-    /// Frames between lines with a time next to them, and between the finer ones.
-    let label: Int, fine: Int
-    let rate: FrameRate
-    private let base: Int
-
-    init(_ perSecond: Double, _ rate: FrameRate) {
-        self.rate = rate
-        let second = max(1, Int(rate.value.rounded())), px = perSecond / rate.value
-        base = second
-        var steps = (1...second).filter { second % $0 == 0 }
-        steps += [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400].map { $0 * second }
-        let l = steps.first { Double($0) * px >= 74 } ?? steps[steps.count - 1]
-        label = l
-        fine = steps.first { l % $0 == 0 && Double($0) * px >= 24 } ?? l
-    }
-
-    func time(_ n: Int) -> Double { rate.time(ofFrame: n) }
-    /// The first line at or before a time.
-    func first(_ t: Double, _ step: Int) -> Int { Int((Double(rate.frame(at: t)) / Double(step)).rounded(.down)) * step }
-
-    /// "0:05", or "12f" between whole seconds.
-    func text(_ n: Int) -> String {
-        guard n % base == 0 else { return "\(n % base)f" }
-        let s = n / base
-        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-    }
-    func isSecond(_ n: Int) -> Bool { n % base == 0 }
-}
-
 /// The color of each line. It belongs to the property and never changes: x is always coral, y always mint. The purple of the app stays free for
 /// what is selected.
 enum CurveColor {

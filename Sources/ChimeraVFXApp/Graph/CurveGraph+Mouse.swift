@@ -84,7 +84,7 @@ extension CurveGraph {
         model.endGesture()
         switch model.timeline.tool {
         case .hand: start(pan(p), f); return
-        case .zoom: let k = f.contains(.option) ? 0.5 : 2.0; model.timeline.zoom(by: k, at: p.x); zoomScale(by: k, at: p.y); return
+        case .zoom: let k = f.contains(.option) ? 0.5 : 2.0; timeline?.zoom(by: k, at: p.x); zoomScale(by: k, at: p.y); return
         default: break
         }
         let h = hit(p), adding = f.contains(.shift) || f.contains(.command)
@@ -148,7 +148,7 @@ extension CurveGraph {
     private func edgeStep() {
         guard let g = gesture, g.started else { edgeTimer?.invalidate(); edgeTimer = nil; return }
         let p = last.p, x = p.x < 0 ? p.x : max(0, p.x - bounds.width), y = p.y < space.top ? p.y - space.top : max(0, p.y - bounds.height)
-        if x != 0 { model.timeline.left = max(0, model.timeline.left + Double(x).clamped(-60, 60) * 0.35 / space.perSecond) }
+        if x != 0 { model.timeline.left = max(model.timeline.leftmost, model.timeline.left + Double(x).clamped(-60, 60) * 0.35 / space.perSecond) }
         scrolled(left: model.timeline.left, by: Double(-y).clamped(-60, 60) * 0.2)
         g.moved(p, last.flags)
         needsDisplay = true
@@ -260,29 +260,36 @@ extension CurveGraph {
         let left = model.timeline.left, lo = space.lo, hi = space.hi, k = space.perPoint
         return Gesture(from: p, moved: { [weak self] q, _ in
             guard let self else { return }
-            self.model.timeline.left = max(0, left - (q.x - p.x) / self.space.perSecond)
+            self.model.timeline.left = max(self.model.timeline.leftmost, left - (q.x - p.x) / self.space.perSecond)
             if abs(q.y - p.y) > 4 || !self.state.fitting { self.setScale(lo + (q.y - p.y) * k, hi + (q.y - p.y) * k) }
             self.scrolled(left: self.model.timeline.left, by: 0)
         })
     }
 
+    /// The timeline it lies in: it knows how far to scroll and zoom.
+    private var timeline: TimelinePane? { sequence(first: self as NSView, next: \.superview).first { $0 is TimelinePane } as? TimelinePane }
+
     override func scrollWheel(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil), f = e.modifierFlags
-        var dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
-        if !e.hasPreciseScrollingDeltas { dx *= 12; dy *= 12 }
-        if f.contains(.command) { model.timeline.zoom(by: exp(dy * 0.006), at: p.x); return }
-        if f.contains(.option) { zoomScale(by: exp(dy * 0.006), at: p.y); return }
+        var dx = Double(e.scrollingDeltaX), dy = Double(e.scrollingDeltaY)
+        if !e.hasPreciseScrollingDeltas { dx *= 14; dy *= 14 }
+        if f.contains(.command) || f.contains(.option) {
+            // Fingers still rolling on after a scroll shouldn't turn into a zoom.
+            guard e.momentumPhase.isEmpty else { return }
+            let k = exp((abs(dy) >= abs(dx) ? dy : dx) * 0.012)
+            if f.contains(.command) { timeline?.zoom(by: k, at: p.x) } else { zoomScale(by: k, at: p.y) }
+            return
+        }
         // One direction at a time: a finger never moves perfectly straight.
         if e.phase == .began || (e.phase.isEmpty && e.momentumPhase.isEmpty) { scrollAxis = nil }
-        if scrollAxis == nil, dx != 0 || dy != 0 { scrollAxis = abs(dx) >= abs(dy) ? .horizontal : .vertical }
-        if scrollAxis == .horizontal { model.timeline.left = max(0, model.timeline.left - dx / model.timeline.perSecond) } else if dy != 0 { moveScale(by: dy) }
+        if scrollAxis == nil, dx != 0 || dy != 0 { scrollAxis = abs(dx) >= abs(dy) || f.contains(.shift) ? .horizontal : .vertical }
+        if scrollAxis == .horizontal { timeline?.scrollBy(dx == 0 ? dy : dx, 0) } else if dy != 0 { moveScale(by: dy) }
         look(p)
     }
 
     override func magnify(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil), k = 1 + e.magnification
-        guard k > 0.05 else { return }
-        if e.modifierFlags.contains(.option) { zoomScale(by: k, at: p.y) } else { model.timeline.zoom(by: k, at: p.x) }
+        let p = convert(e.locationInWindow, from: nil), k = exp(Double(e.magnification))
+        if e.modifierFlags.contains(.option) { zoomScale(by: k, at: p.y) } else { timeline?.zoom(by: k, at: p.x) }
     }
 
     // MARK: The pointer
@@ -306,7 +313,7 @@ extension CurveGraph {
         case .curve(let id, _, let at):
             if let l = line(id) { t = Tag(text: [words(l, l.track.height(at, l.dim, speed: speed)), title(l)], at: point(l, at, l.track.height(at, l.dim, speed: speed))) }
         case .key(let id, let i, let side):
-            if let l = line(id), let s = spots(l, i).first(where: { $0.into == side }) { t = Tag(text: [words(l, l.down(space.value(s.at.y))), clock(l.start + l.track.prop.keys[i].t), title(l)], at: s.at) }
+            if let l = line(id), let s = spots(l, i).first(where: { $0.into == side }) { t = Tag(text: [words(l, l.down(space.value(s.at.y))), model.comp.clock(l.start + l.track.prop.keys[i].t), title(l)], at: s.at) }
         case .knob(let id, let i, let into):
             if let l = line(id), let k = knobs.first(where: { $0.line == id && $0.key == i && $0.into == into }) { t = Tag(text: [ease(l, i, into)], at: k.at) }
         default: break
@@ -338,15 +345,6 @@ extension CurveGraph {
     private func title(_ l: Line) -> String {
         let n = model.comp.clip(l.ref.clip)?.title(l.ref) ?? ""
         return l.name.isEmpty ? n : n + " " + l.name
-    }
-    func clock(_ t: Double) -> String {
-        let r = model.comp.rate, n = r.nearestFrame(t), base = Int(r.value.rounded())
-        return "\(n / base / 60):" + String(format: "%02d:%02d", n / base % 60, n % base)
-    }
-    /// "+00:15": seconds and frames.
-    private func change(_ dt: Double) -> String {
-        let r = model.comp.rate, n = r.nearestFrame(abs(dt)), base = Int(r.value.rounded())
-        return (n == 0 ? "±" : (dt < 0 ? "\u{2212}" : "+")) + String(format: "%02d:%02d", n / base, n % base)
     }
     private func ease(_ l: Line, _ i: Int, _ into: Bool) -> String {
         let e = l.track.prop.eases(i, into: into, path: l.track.path), x = e[min(l.dim, e.count - 1)]
@@ -518,7 +516,7 @@ extension CurveGraph {
             }
             // One in the hand says where it is, a whole group how far it has gone.
             let numbers = l.track.nature == .numbers, dv = dg / l.scale
-            let v = !numbers ? "" : (byHand ? self.words(l, v0 + dv) : (dv > 0 ? "+" : "") + self.words(l, dv)), t = byHand ? self.clock(was + dt) : self.change(dt)
+            let v = !numbers ? "" : (byHand ? self.words(l, v0 + dv) : (dv > 0 ? "+" : "") + self.words(l, dv)), t = byHand ? self.model.comp.clock(was + dt) : self.model.comp.change(dt)
             self.note = Tag(text: (numbers ? [v, t] : [t]) + [said.joined(separator: ", ")], at: byHand ? self.point(l, was + dt - l.start, v0 + dv) : q)
         }, ended: { moved in if !moved { clicked() } })
     }
@@ -551,7 +549,7 @@ extension CurveGraph {
             return (p, times)
         }
         let t = l.track.prop.keys[i].t + dt
-        note = Tag(text: [words(l, was + ds), clock(l.start + t), said.joined(separator: ", ")], at: point(l, t, was + ds))
+        note = Tag(text: [words(l, was + ds), model.comp.clock(l.start + t), said.joined(separator: ", ")], at: point(l, t, was + ds))
     }
 
     // MARK: Dragging handles

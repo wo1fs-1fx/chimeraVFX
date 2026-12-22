@@ -29,7 +29,7 @@ final class DriverApplication: NSApplication {
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
 ///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
-///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2]}
+///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2], "flags": ["option"]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
@@ -175,12 +175,14 @@ enum Driver {
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
+            // An event without a window counts its place from the screen's corner, and would otherwise have the one of the person's own pointer.
+            c.location = CGPoint(x: a[0], y: (NSScreen.screens.first?.frame.height ?? 0) - front.frame.height + a[1])
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
             await pause(0.15)
         }
         if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
             let p = point(s["pinch"])
-            for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8)); await pause(0.016) }
+            for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8, flags(s))); await pause(0.016) }
             await pause(0.15)
         }
         if s["context"] != nil { context(point(s["context"]), s["choose"]?.text, flags(s)); await pause(0.25) }
@@ -277,13 +279,13 @@ enum Driver {
 
     /// Two fingers moving apart: AppKit has no way to make such an event.
     private final class Pinch: NSEvent {
-        private let place: NSPoint, amount: CGFloat
-        init(_ p: NSPoint, _ a: Double) { place = p; amount = CGFloat(a); super.init() }
+        private let place: NSPoint, amount: CGFloat, keys: NSEvent.ModifierFlags
+        init(_ p: NSPoint, _ a: Double, _ f: NSEvent.ModifierFlags) { place = p; amount = CGFloat(a); keys = f; super.init() }
         required init?(coder: NSCoder) { nil }
         override var type: NSEvent.EventType { .magnify }
         override var magnification: CGFloat { amount }
         override var locationInWindow: NSPoint { place }
-        override var modifierFlags: NSEvent.ModifierFlags { [] }
+        override var modifierFlags: NSEvent.ModifierFlags { keys }
     }
 
     /// Notices when the main thread is stuck.
@@ -352,7 +354,8 @@ enum Driver {
         }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
-            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
+            // As in the real app: the views of the window are asked first, then the menus.
+            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
     }

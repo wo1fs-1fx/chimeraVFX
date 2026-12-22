@@ -220,11 +220,8 @@ private struct CurveKeyFields: View {
     }
 
     private var clock: NumberField.Words {
-        let r = model.comp.rate, len = model.comp.duration
-        return .init(show: { t in
-            let n = r.nearestFrame(t), b = Int(r.value.rounded())
-            return "\(n / b / 60):" + String(format: "%02d:%02d", n / b % 60, n % b)
-        }, read: { s, _ in
+        let c = model.comp, r = c.rate, len = c.duration
+        return .init(show: { c.clock($0) }, read: { s, _ in
             // "1:12:05" is minutes, seconds and frames here, as it is shown.
             let p = s.split(separator: ":").compactMap { Double($0) }
             if p.count == 3 { return p[0] * 60 + p[1] + p[2] / r.value }
