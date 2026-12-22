@@ -1,5 +1,5 @@
 import VFXCore
 
 enum PaintEffects {
-    static let all: [EffectDef] = []
+    static let all: [EffectDef] = [oilPaint]
 }
