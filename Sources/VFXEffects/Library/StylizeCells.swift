@@ -111,8 +111,8 @@ extension StylizeEffects {
             if (other.x > in.x) { g = h; in = other; }
           }
           float2 o = fx.pos - g.at, l = float2(dot(o, g.d), dot(o, side(g.d))) / s, out = in.zw;
-          // Random numbers from the place of the tile, which hardly differs between its pixels.
-          float2 c = g.at / s * 2.3 + 40.0; float3 rnd = float3(vnoise(c), vnoise(c + 31.7), vnoise(c + 77.1)) - 0.5;
+          // Random numbers from the place of the tile, which hardly differs between its pixels, and not much between a small picture and a large one.
+          float2 c = g.at / s * 1.2 + 40.0; float3 rnd = float3(vnoise(c), vnoise(c + 31.7), vnoise(c + 77.1)) - 0.5;
           float gap = p.grout * 0.5 * (1.0 + 0.5 * rnd.x), round_ = 0.10, r = gap + round_, deep = in.x < r && in.y < r ? r - length(r - in.xy) : in.x; deep -= gap;
           float2 light = float2(cos(p.light), sin(p.light)); float fine = smoothstep(4.0, 10.0, s);
           float4 t = cellColor(fx, 6, g.at); float3 lab = rgb2oklab(plain(t));
@@ -121,7 +121,7 @@ extension StylizeEffects {
           float2 tilt = float2(rnd.z, rnd.x) * 2.0; float facing = dot(tilt, light), across = dot(l, light);
           rgb *= 1.0 + p.shine * fine * (0.45 * facing + 0.30 * across);
           // Tiles too small to show all that are as bright as they would be together.
-          rgb += p.shine * mix(0.07, 0.35 * pow(clamp(0.5 + facing + 0.5 * across, 0.0, 1.0), 6.0) + 0.03, fine);
+          rgb += p.shine * mix(0.08, 0.35 * pow(clamp(0.5 + facing + 0.5 * across, 0.0, 1.0), 6.0) + 0.03, fine);
           float rim = smoothstep(0.10, 0.0, deep) * fine, turned = dot(out, light);
           rgb = turned > 0.0 ? mix(rgb, float3(1.0), rim * turned * (0.12 + 0.4 * p.shine)) : rgb * (1.0 + rim * turned * 0.5);
           float3 fill = p.filler.rgb * (0.80 + 0.3 * vnoise(fx.pos / max(1.6 * fx.px, 1.0))) * (1.0 - 0.45 * mix(0.8, smoothstep(0.05, -0.02, deep + 0.05 * turned + 0.03), fine));

@@ -35,13 +35,11 @@ extension PaintEffects {
           float more = 0.15 * (around(fx) - 0.45), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
           // Shadows turn black, and edges long before them.
           float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * mix(0.4, 1.0, faint(p.weight)) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
-          // Bristles run along the shapes.
-          float2 on = shapeAt(fx, fx.pos + off) * 1.5 * fx.px;
-          // Smoothed over fewer of its grains, as in a small preview, noise is stronger.
-          float even = sqrt(min(1.0, max(1.0, 3.0 * fx.px) / max(2.4 * fx.px, 1.5) / 1.25));
-          mark += p.rough * ((t.w + fx.pass(5, fx.uv + (off + on) / fx.size).w - 1.0) * 1.1 * even + (high - 0.5) * 0.10);
+          // Bristles run along the shapes. They were averaged there in steps: two more looks in between, or the edges get teeth like a comb.
+          float2 on = shapeAt(fx, fx.pos + off) * traced(fx) / 3.0;
+          mark += p.rough * ((t.w + fx.pass(5, fx.uv + (off + on) / fx.size).w + fx.pass(5, fx.uv + (off - on) / fx.size).w - 1.5) * 0.8 + (high - 0.5) * 0.10);
           // In a small preview the finest shapes blend with the paper between them.
-          float soft = max(fwidth(ink - mark) * 0.7, 0.02) + 0.12 * max(0.0, 0.8 - fx.px), k = smoothstep(mark - soft, mark + soft, ink);
+          float soft = max(fwidth(ink - mark) * 0.7, 0.02) + (0.04 + 0.13 * p.rough) * (1.0 - fineStreaks(fx)), k = smoothstep(mark - soft, mark + soft, ink);
           // Three tones of thinned ink, each with a darker rim.
           float tone = fx.pass(3, fx.uv + (hand(q * 0.7, 9.0) * 6.0 * fx.px + off) / fx.size).w + (vnoise(q / 90.0) - 0.5) * 0.14, wash = 0.0;
           for (int i = 0; i < 3; i++) {
