@@ -111,7 +111,11 @@ struct ExtraBody: View, Equatable {
         }
     }
 
-    private func item(_ o: Clip, on: Bool, _ run: @escaping @MainActor () -> Void) -> Menus.Item { .act(o.title, on: on, image: Menus.symbol(Theme.symbol(o.kind)), run) }
+    /// Of several with the same name it also says where they start.
+    private func item(_ o: Clip, _ all: [Clip], on: Bool, _ run: @escaping @MainActor () -> Void) -> Menus.Item {
+        let clear = all.filter { $0.title == o.title }.count == 1
+        return .act(clear ? o.title : "\(o.title) (\(Times.show(o.start, desk.model.comp.rate)))", on: on, image: Menus.symbol(Theme.symbol(o.kind)), run)
+    }
     /// Front to back, as the timeline shows them.
     private var stack: [Clip] { desk.model.comp.clips.sorted { ($1.lane, $0.start) < ($0.lane, $1.start) } }
 
@@ -120,7 +124,7 @@ struct ExtraBody: View, Equatable {
         // A clip can't follow one that follows it.
         func loops(_ o: Clip) -> Bool { var x: Clip? = o, n = 0; while let y = x, n < 200 { if ids.contains(y.id) { return true }; x = c.clip(y.parent); n += 1 }; return false }
         let list = stack.filter { $0.kind != .audio && !loops($0) }
-        return [.act("Nothing", on: k.parent == nil) { edit("Follow Nothing") { $0.parent = nil } }] + (list.isEmpty ? [] : [.line]) + list.map { o in item(o, on: o.id == k.parent) { edit("Follow \(o.title)") { $0.parent = o.id } } }
+        return [.act("Nothing", on: k.parent == nil) { edit("Follow Nothing") { $0.parent = nil } }] + (list.isEmpty ? [] : [.line]) + list.map { o in item(o, list, on: o.id == k.parent) { edit("Follow \(o.title)") { $0.parent = o.id } } }
     }
 
     private func mattes(_ k: Clip, _ mine: [Clip]) -> [Menus.Item] {
@@ -130,7 +134,7 @@ struct ExtraBody: View, Equatable {
         let list = stack.filter { $0.kind.isVisual && $0.kind != .adjustment && !loops($0) }
         // The ones that play at the same time are the likely ones.
         let near = list.filter { $0.start < k.end && $0.end > k.start }, far = list.filter { !($0.start < k.end && $0.end > k.start) }
-        func use(_ o: Clip) -> Menus.Item { item(o, on: o.id == k.matte?.clip) { edit("Matte") { $0.matte = Matte(clip: o.id, kind: $0.matte?.kind ?? .alpha, inverted: $0.matte?.inverted ?? false) } } }
+        func use(_ o: Clip) -> Menus.Item { item(o, list, on: o.id == k.matte?.clip) { edit("Matte") { $0.matte = Matte(clip: o.id, kind: $0.matte?.kind ?? .alpha, inverted: $0.matte?.inverted ?? false) } } }
         var out: [Menus.Item] = [.act("None", on: k.matte == nil) { edit("Remove Matte") { $0.matte = nil } }]
         if !near.isEmpty { out += [.line] + near.map(use) }
         if !far.isEmpty { out += [.title("At Other Times")] + far.map(use) }

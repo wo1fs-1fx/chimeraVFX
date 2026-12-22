@@ -125,6 +125,8 @@ pixel to pixel is very slow: pack them into one step first.
 ## Memory
 
 - `.previousFrame`: `fx.before(uv)`, the picture one frame ago.
+- `.held { $0["rate"] }`: the picture itself stands still, so many times a second (0: never). For what is printed or drawn picture by picture; new paper or new lines
+  come with it when they depend on `floor(fx.time * p.rate + 0.001)`. A new print over a picture that runs on looks like boiling water.
 - `.frames { p, fps, time in [-0.1, -0.2] }`: `fx.echo(i, uv)`, the picture at up to 8 other moments, in seconds from now (`time` is now, to hold frames).
 - `.feedback(warmup: { p in 30 })`: `fx.last(uv)`, the effect's own last result (and `before`), for trails. After a jump the engine runs that many frames first,
   so give enough for older ones to have faded.
@@ -160,6 +162,7 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 ## Its picture in the library
 
 - `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes or goes dark),
+  `.walking` (always that scene and never the person's own clip, for what only shows on things that move by themselves),
   `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word). For tools that take something
   away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps); these
   always show before and after. For effects with a memory the person walks from side to side.

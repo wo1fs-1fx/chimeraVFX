@@ -32,7 +32,7 @@ final class Player {
     private(set) var calm = 0.0
     /// Pixels per composition pixel that the viewer needs to look sharp. Set by the viewer.
     @ObservationIgnored var density = 1.0 { didSet { if abs(density - oldValue) > 1e-4 { refresh() } } }
-    /// Dragging the playhead and going frame by frame can be heard, to find a word or a beat.
+    /// Dragging the playhead, going frame by frame and skimming can be heard, to find a word or a beat.
     var hearsScrubbing = Saved.bool("hearsScrubbing", true) { didSet { Saved.set("hearsScrubbing", hearsScrubbing) } }
     @ObservationIgnored private var scrubbing = false
     @ObservationIgnored private let gate = Gate()
@@ -86,12 +86,13 @@ final class Player {
     /// A time that shows instead of the playhead's, for skimming over the timeline and for trimming (the frame at the edge being
     /// dragged). The playhead stays where it is.
     private(set) var peeking: Double?
-    func peek(_ t: Double?) {
+    func peek(_ t: Double?, heard: Bool = false) {
         guard peeking != t, !playing else { return }
         lookBack()
         peeking = t.map { max(0, comp.snapToFrame($0)) }
         media.scrubbing = t != nil
         refresh()
+        if heard, let t = peeking { hear(t) }
     }
 
     /// A file of the library that shows instead of the composition, while the pointer looks through it.
@@ -136,20 +137,22 @@ final class Player {
         media.scrubbing = s
         time = to
         calm = to
-        if playing { play(speed) } else { refresh(); if s { hear() } }
+        if playing { play(speed) } else { refresh(); if s { hear(to) } }
     }
 
-    /// A very short piece of the sound where the playhead is.
-    private func hear() {
-        if hearsScrubbing, let p = model?.project { sound.scrub(p, comp: comp.id, at: time) }
+    /// A very short piece of the sound at a time.
+    private func hear(_ t: Double) {
+        if hearsScrubbing, let p = model?.project { sound.scrub(p, comp: comp.id, at: t) }
     }
 
     func step(_ frames: Int) {
         pause()
         let r = comp.rate
-        seek(r.time(ofFrame: r.nearestFrame(time) + frames))
-        hear()
+        seek(r.time(ofFrame: r.nearestFrame(here) + frames))
+        hear(time)
     }
+    /// Where going on starts: at the playhead, or where the pointer looks through the clips.
+    private var here: Double { model?.timeline.skim ?? time }
 
     /// The next or previous cut: of the main lane and of the lanes with something selected, or of all when nothing is on the main lane.
     func jump(_ direction: Int) {
@@ -161,7 +164,7 @@ final class Player {
 
     private func go(_ direction: Int, to all: [Double]) {
         let e = comp.frame * 0.5
-        if let t = direction > 0 ? all.filter({ $0 > time + e }).min() : all.filter({ $0 < time - e }).max() { seek(t) }
+        if let t = direction > 0 ? all.filter({ $0 > here + e }).min() : all.filter({ $0 < here - e }).max() { seek(t) }
     }
 
     // MARK: Playing
@@ -182,8 +185,7 @@ final class Player {
     func play(_ s: Double = 1) {
         guard let m = model, let (p, rev) = drawn(m), comp.duration > 0 else { return }
         let c = comp, r = range
-        // While the pointer looks through the clips, from there on.
-        if !playing, let t = m.timeline.skim { time = t; m.timeline.skim = nil }
+        if !playing { time = here; m.timeline.skim = nil }
         speed = s
         if s > 0, time >= r.upperBound - c.frame * 0.5 || time < r.lowerBound { time = r.lowerBound }
         if s < 0, time <= r.lowerBound + c.frame * 0.5 { time = r.upperBound }
