@@ -111,18 +111,15 @@ public enum TextDrawing {
             let cut = Cut(by: still ? nil : by, loose: motion.tracking != 0)
             let set = try sprites(t, cut, pieces, motion, outline: outline, density: density, painter)
             var g = InkPainter.Group(sheet: set.sheet)
-            func add(_ i: Int, _ change: (inout InkPlace) -> Void) {
-                if var p = set.sheet.placed(i) { change(&p); if p.move.z > 0.0005, p.more.x > 0.0005 { g.letters.append(p) } }
-                if var p = set.sheet.placed(i, sign: true) { change(&p); if p.move.z > 0.0005, p.more.x > 0.0005 { g.signs.append(p) } }
+            func add(_ i: Int, _ m: InkSheet.Motion) {
+                if let p = set.sheet.place(i, m) { g.letters.append(p) }
+                if let p = set.sheet.place(i, signs: true, m) { g.signs.append(p) }
             }
             let slides = still ? [] : motion.slides(t, pieces, states)
-            for (i, a) in set.atoms.enumerated() {
-                if still { add(i) { _ in }; continue }
-                add(i) { motion.move(&$0, states[a.piece], pivot: pieces[a.piece].pivot, slide: slides[a.first], density: density) }
-            }
+            for (i, a) in set.atoms.enumerated() { add(i, still ? .init() : motion.motion(states[a.piece], pivot: pieces[a.piece].pivot, slide: slides[a.first], density: density)) }
             if !t.cursor.isEmpty {
                 let home = TextDrawing.cursor(t, nil, states, turns.list, motion.order), now = still ? home : TextDrawing.cursor(t, pieces, states, turns.list, motion.order)
-                add(set.atoms.count) { $0.move.x = Float((now.x - home.x) * density.x); $0.move.y = Float((now.y - home.y) * density.y) }
+                add(set.atoms.count, .init(by: Vec2((now.x - home.x) * density.x, (now.y - home.y) * density.y)))
             }
             groups.append(g)
         }
@@ -143,7 +140,7 @@ public enum TextDrawing {
     private struct Atom { let piece: Int; let first: Int }
     private final class Sprites { let sheet: InkSheet; let atoms: [Atom]; init(_ s: InkSheet, _ a: [Atom]) { sheet = s; atoms = a } }
 
-    private struct Key: Hashable { let style: TextStyle; let cut: Cut?; let outline: Double; let density: Vec2; let detail: Double; let levels: Int; var lines: [Int] = []; var round = 0.0 }
+    private struct Key: Hashable { let style: TextStyle; let cut: Cut?; let outline: Double; let density: Vec2; let detail: Double; let softness: Double; var lines: [Int] = []; var round = 0.0 }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var kept: [Key: (set: Sprites, used: Int)] = [:]
     nonisolated(unsafe) private static var clock = 0
@@ -166,17 +163,12 @@ public enum TextDrawing {
 
     /// The letters as sprites, and the typing cursor as the last one.
     private static func sprites(_ t: TextLayout, _ cut: Cut, _ pieces: [TextMotion.Piece], _ m: TextMotion, outline: Double, density: Vec2, _ painter: InkPainter) throws -> Sprites {
-        var detail = 1.0, levels = 0
-        if cut.by != nil {
-            // Fine enough to move by fractions of a pixel and to grow; small versions for shrinking and blurring.
-            let small = m.scale.clamped(0.2, 1), blur = m.blur * density.x
-            detail = m.scale > 2 ? 8 : 4
-            levels = Int(log2(max(1, detail / small / 4, blur * detail / max(small, 0.4) * 0.5)).rounded(.up)).clamped(0, 7)
-        }
-        return try keep(Key(style: t.style, cut: cut, outline: outline, density: density, detail: detail, levels: levels)) {
+        // What moves is drawn finer, so it can stand between two pixels and grow.
+        let detail = cut.by == nil ? 1.0 : (m.scale > 4 ? 8 : 4), softness = cut.by == nil ? 0 : m.softness(detail: detail, density: density)
+        return try keep(Key(style: t.style, cut: cut, outline: outline, density: density, detail: detail, softness: softness)) {
             var list: [InkSprite] = [], atoms: [Atom] = [], shapes: [Int: CGPath] = [:]
             if cut.by == nil {
-                list.append(sprite(t, t.clusters.flatMap(\.glyphs), &shapes))
+                list.append(sprite(t, Array(t.clusters.indices), &shapes))
                 atoms.append(Atom(piece: 0, first: 0))
             } else {
                 for (i, p) in pieces.enumerated() {
@@ -188,21 +180,35 @@ public enum TextDrawing {
                         if let last = runs.last?.last.map({ t.clusters[$0] }), !cut.loose || (last.joined && a.joined && last.word == a.word) { runs[runs.count - 1].append(c) } else { runs.append([c]) }
                     }
                     for r in runs {
-                        list.append(sprite(t, r.flatMap { t.clusters[$0].glyphs }, &shapes))
+                        list.append(sprite(t, r, &shapes))
                         atoms.append(Atom(piece: i, first: r.min() ?? 0))
                     }
                 }
             }
             if !t.cursor.isEmpty {
                 let home = cursor(t, nil, [], [], "")
-                list.append(sprite(t, t.cursor.map { TextLayout.Glyph(id: $0.id, face: $0.face, x: $0.x + home.x, y: $0.y + home.y) }, &shapes))
+                var s = InkSprite()
+                add(t.cursor.map { TextLayout.Glyph(id: $0.id, face: $0.face, x: $0.x + home.x, y: $0.y + home.y) }, t, to: &s, &shapes)
+                list.append(s)
             }
-            return Sprites(try InkSheet(list, density: density, outline: outline, detail: detail, levels: levels, painter: painter), atoms)
+            return Sprites(try InkSheet(list, density: density, outline: outline, detail: detail, softness: softness, painter: painter), atoms)
         }
     }
 
-    private static func sprite(_ t: TextLayout, _ glyphs: [TextLayout.Glyph], _ shapes: inout [Int: CGPath]) -> InkSprite {
-        var s = InkSprite(), paths: [Int: CGMutablePath] = [:]
+    /// Clusters as one sprite. Each word is a part of its own; within a word letters may be written together, so they are filled as one.
+    private static func sprite(_ t: TextLayout, _ clusters: [Int], _ shapes: inout [Int: CGPath]) -> InkSprite {
+        var s = InkSprite(), i = 0
+        while i < clusters.count {
+            var j = i + 1
+            while j < clusters.count, t.clusters[clusters[j]].word == t.clusters[clusters[i]].word { j += 1 }
+            add(clusters[i..<j].flatMap { t.clusters[$0].glyphs }, t, to: &s, &shapes)
+            i = j
+        }
+        return s
+    }
+
+    private static func add(_ glyphs: [TextLayout.Glyph], _ t: TextLayout, to s: inout InkSprite, _ shapes: inout [Int: CGPath]) {
+        var paths: [Int: CGMutablePath] = [:]
         for g in glyphs {
             let f = t.faces[g.face]
             if f.color {
@@ -222,11 +228,7 @@ public enum TextDrawing {
             paths[g.face] = all
             all.addPath(p, transform: place)
         }
-        for (_, p) in paths.sorted(by: { $0.key < $1.key }) where !p.isEmpty {
-            s.paths.append(p)
-            s.bounds = s.bounds.union(p.boundingBox)
-        }
-        return s
+        for (_, p) in paths.sorted(by: { $0.key < $1.key }) { s.add(p) }
     }
 
     /// Where the typing cursor stands: behind the newest letter, or before it when the text is written backward. Without pieces, at the end of the text.
@@ -253,49 +255,41 @@ public enum TextDrawing {
         let perLine = v.bool("boxPerLine"), round = v["boxRound"].isFinite ? max(0, v["boxRound"]) : 0, inked = t.lines.indices.filter { t.lines[$0].inked }
         guard !inked.isEmpty, !m.isGone else { return [] }
         var out: [InkPainter.Group] = []
-        func add(_ lines: [Int], _ show: Double, _ change: (inout InkPlace) -> Void = { _ in }) throws {
-            guard show > 0.0005 else { return }
-            let moving = m.isResting || by != "all" && by != "line" ? 1.0 : 2
-            let set = try keep(Key(style: t.style, cut: nil, outline: 0, density: density, detail: moving, levels: moving > 1 ? 5 : 0, lines: lines + [perLine ? 1 : 0], round: round)) {
+        func add(_ lines: [Int], show: Double) throws { try add(lines, .init(show: show), moves: false) }
+        func add(_ lines: [Int], _ motion: InkSheet.Motion, moves: Bool) throws {
+            guard motion.show > 0.0005 else { return }
+            let detail = moves ? 4.0 : 1, softness = moves ? m.softness(detail: detail, density: density) : 0
+            let set = try keep(Key(style: t.style, cut: nil, outline: 0, density: density, detail: detail, softness: softness, lines: lines + [perLine ? 1 : 0], round: round)) {
                 var s = InkSprite()
-                let p = TextBox.path(t, lines: Set(lines), perLine: perLine, round: round)
-                s.paths = [p]
-                s.bounds = p.boundingBox
-                return Sprites(try InkSheet([s], density: density, detail: moving, levels: moving > 1 ? 5 : 0, painter: painter), [])
+                s.add(TextBox.path(t, lines: Set(lines), perLine: perLine, round: round))
+                return Sprites(try InkSheet([s], density: density, detail: detail, softness: softness, painter: painter), [])
             }
-            guard var p = set.sheet.placed(0) else { return }
-            change(&p)
-            p.move.z = Float(show)
-            p.sheet.w = 1
+            guard var p = set.sheet.place(0, motion) else { return }
+            p.more.y = 1
             out.append(InkPainter.Group(sheet: set.sheet, letters: [p]))
         }
-        if m.isResting { try add(inked, 1); return out }
-        func fade(_ s: TextMotion.State) -> Double { m.opacity + (1 - m.opacity) * s.show }
+        if m.isResting { try add(inked, show: 1); return out }
 
         // Everything moves together, box and all.
         if by == "all", let p = pieces.first, let s = states.first {
-            try add(inked, fade(s)) { m.move(&$0, s, pivot: p.pivot, slide: 0, density: density) }
+            try add(inked, m.motion(s, pivot: p.pivot, density: density), moves: true)
             return out
         }
         // Otherwise a box is there as soon as something in it is.
-        if !perLine { try add(inked, states.map(fade).max() ?? 0); return out }
+        if !perLine { try add(inked, show: states.map(m.fade).max() ?? 0); return out }
         var show = [Int: Double]()
         for (p, s) in zip(pieces, states) {
             // Lines that move bring their own box; it grows together with the others when it has arrived.
-            if by == "line" { try add([p.line], fade(s)) { m.move(&$0, s, pivot: p.pivot, slide: 0, density: density) } }
+            if by == "line" { try add([p.line], m.motion(s, pivot: p.pivot, density: density), moves: true) }
             let near = by == "line" ? max(0, 1 - abs(1 - s.place) * 8) : 1
-            show[p.line] = max(show[p.line] ?? 0, fade(s) * near)
+            show[p.line] = max(show[p.line] ?? 0, m.fade(s) * near)
         }
         // Lines that show equally much share one shape. Drawn over each other, faintest first, every line gets what it should have.
         var below = 0.0
         for k in Set(show.values).sorted() where k > 0 && below < 1 {
-            try add(show.filter { $0.value >= k }.keys.sorted(), 1 - (1 - k) / (1 - below))
+            try add(show.filter { $0.value >= k }.keys.sorted(), show: 1 - (1 - k) / (1 - below))
             below = k
         }
         return out
     }
-}
-
-private extension Int {
-    func clamped(_ lo: Int, _ hi: Int) -> Int { Swift.min(Swift.max(self, lo), hi) }
 }

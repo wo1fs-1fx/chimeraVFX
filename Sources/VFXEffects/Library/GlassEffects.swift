@@ -26,9 +26,10 @@ enum GlassEffects {
         tags: ["fluted", "reeded", "glass", "stripes", "refraction", "lines", "modern", "gradient", "privacy glass", "prism"],
         params: [
             .percent("amount", "Refraction", 60, 0...150, "How much wider than itself the slice in each rib is"),
-            .px("width", "Rib Width", 72, 2...2000, "", slider: 8...300),
+            .px("width", "Rib Width", 72, 2...2000, "From one groove to the next", slider: 8...300),
             .angle("angle", "Angle", 0, "0 is upright, 90 lies flat"),
-            .choice("shape", "Shape", "round", [("round", "Round"), ("wave", "Wavy"), ("sharp", "Sharp"), ("steps", "Slanted")], "Round ribs have a dark groove between them, wavy ones flow into each other, sharp ones split the picture in two"),
+            .choice("shape", "Shape", "round", [("round", "Round"), ("wave", "Wavy"), ("sharp", "Sharp"), ("steps", "Slanted")],
+                    "Round ribs have a dark groove between them, wavy ones flow into each other, sharp ones split the picture in two"),
             .px("soft", "Softness", 14, 0...400, "Blurs what is behind the glass", slider: 0...100),
             .percent("shine", "Light", 60, 0...100, "Highlights and shadows on the ribs"),
             .percent("fringe", "Color Fringe", 45, 0...100, "Rainbow edges where the glass bends most"),
@@ -37,13 +38,15 @@ enum GlassEffects {
         ],
         presets: [
             EffectPreset("Fine Reeds", ["width": 26, "amount": 90, "soft": 8]), EffectPreset("Wide Columns", ["width": 210, "amount": 55, "soft": 22, "shine": 75, "uneven": 0]),
-            EffectPreset("Wavy Glass", ["shape": "wave", "width": 130, "amount": 80, "soft": 10, "uneven": 70, "fringe": 60]), EffectPreset("Diagonal Prisms", ["shape": "sharp", "width": 90, "angle": 35, "amount": 70, "soft": 4, "fringe": 90]),
+            EffectPreset("Wavy Glass", ["shape": "wave", "width": 130, "amount": 80, "soft": 10, "uneven": 70, "fringe": 60]),
+            EffectPreset("Diagonal Prisms", ["shape": "sharp", "width": 90, "angle": 35, "amount": 70, "soft": 4, "fringe": 90]),
             EffectPreset("Soft Gradient", ["shape": "steps", "width": 120, "amount": 120, "soft": 90, "fringe": 20, "shine": 45]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["soft"] }, .blur(scale: 0.125, input: -1) { _ in 150 }, .run("effect")],
+        assets: [.blueNoise],
         animated: true,
         margin: { $0["amount"] / 100 * $0["width"] * 3 + $0["soft"] },
-        shader: glass + """
+        shader: glass + DistortEffects.stagger + """
         // The slope of a rib's surface at s (-1…1 across it).
         static float tilt(float s, int shape) {
           if (shape == 1) return sin(s * PI) * 1.25;
@@ -56,7 +59,7 @@ enum GlassEffects {
           float y = dot(q, along) / p.width, x = (dot(q, across) - p.speed * fx.time) / p.width;
           x += p.uneven * 0.55 * swell(float3(x * 0.13, y * 0.11, 3.0));
           // Samples across one pixel, so grooves stay clean; at the same time they fan out in the glass, which parts the colors.
-          float px = max(fwidth(x), 1e-5), shift = hash12(fx.pos), a = 0.0; float3 sum = 0.0, weight = 0.0; const int n = 12;
+          float px = max(fwidth(x), 1e-5), shift = stagger(fx), a = 0.0; float3 sum = 0.0, weight = 0.0; const int n = 12;
           for (int j = 0; j < n; j++) {
             float t = (float(j) + shift) / float(n) * 2.0 - 1.0, xj = x + t * px * 0.6, i = floor(xj), s = (xj - i) * 2.0 - 1.0, k = tilt(s, p.shape);
             float deep = p.amount * p.width * (1.0 + p.uneven * (hash11(i + 7.0) - 0.5));
@@ -64,7 +67,8 @@ enum GlassEffects {
             float4 c = p.soft < 0.75 ? pane(fx, uv) : soft(fx, 0, uv);
             // Light from the left. What shines on the ribs has the colors of what is around them.
             float3 nrm = normalize(float3(k, 0.0, 1.0)), glow = soft(fx, 1, fx.uv - across * nrm.x * 0.22).rgb;
-            float line = pow(saturate(dot(nrm, float3(-0.62, 0.0, 0.785))), 90.0), wide = pow(saturate(dot(nrm, float3(-0.8, 0.0, 0.6))), 7.0), back = pow(saturate(dot(nrm, float3(0.74, 0.0, 0.673))), 60.0);
+            float line = pow(saturate(dot(nrm, float3(-0.62, 0.0, 0.785))), 90.0), wide = pow(saturate(dot(nrm, float3(-0.8, 0.0, 0.6))), 7.0);
+            float back = pow(saturate(dot(nrm, float3(0.74, 0.0, 0.673))), 60.0);
             float groove = p.shape == 1 ? 0.0 : smoothstep(0.84, 1.0, abs(s)), even = 0.8 + 0.3 * swell(float3(i * 1.7, y * 0.12, 9.0));
             c.rgb *= 1.0 - (saturate(nrm.x) * 0.34 + groove * 0.4) * p.shine;
             c.rgb += (c.a - c.rgb) * clamp((glow * 1.1 + 0.22) * (line * 0.75 + wide * 0.28 + back * 0.3) * even * p.shine, 0.0, 1.0);
@@ -82,14 +86,15 @@ enum GlassEffects {
         params: [
             .px("blur", "Blur", 44, 0...600, "How far things behind the glass melt together", slider: 0...200),
             .percent("grain", "Grain", 55, 0...100, "How rough the surface is"),
-            .px("size", "Grain Size", 5, 1...400, "", slider: 2...80),
-            .choice("surface", "Surface", "fine", [("fine", "Sandblasted"), ("pebbles", "Pebbled"), ("ice", "Ice")]),
+            .px("size", "Grain Size", 5, 1...400, "How coarse the surface is", slider: 2...80),
+            .choice("surface", "Surface", "fine", [("fine", "Sandblasted"), ("pebbles", "Pebbled"), ("ice", "Ice")], "Fine and even, like bathroom windows, or grown like ice"),
             .percent("frost", "Frost", 16, 0...100, "Turns the glass milky"),
-            .color("color", "Tint", "#EAF4FF"),
+            .color("color", "Tint", "#EAF4FF", "The color of the milky glass"),
             .percent("open", "Clear Middle", 0, 0...100, "Wipes the middle free, so the frost creeps in from the edges"),
         ],
         presets: [
-            EffectPreset("Bathroom Window", ["surface": "pebbles", "size": 34, "blur": 16, "grain": 90, "frost": 10]), EffectPreset("Frozen Over", ["surface": "ice", "size": 80, "blur": 22, "grain": 100, "frost": 50, "open": 52]),
+            EffectPreset("Bathroom Window", ["surface": "pebbles", "size": 34, "blur": 16, "grain": 90, "frost": 10]),
+            EffectPreset("Frozen Over", ["surface": "ice", "size": 80, "blur": 22, "grain": 100, "frost": 50, "open": 52]),
             EffectPreset("Soft Panel", ["blur": 90, "grain": 14, "size": 2, "frost": 26]), EffectPreset("Smoked Glass", ["blur": 34, "color": "#1B1512", "frost": 52, "grain": 40]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["blur"] }, .run("effect")],
@@ -143,9 +148,9 @@ enum GlassEffects {
         tags: ["raindrops", "window", "wet", "water", "storm", "drizzle", "steam", "condensation", "sad", "cozy"],
         params: [
             .percent("rain", "Rain", 60, 0...100, "How many drops there are"),
-            .percent("size", "Drop Size", 100, 40...250, ""),
+            .percent("size", "Drop Size", 100, 40...250, "How large all the drops are"),
             .number("speed", "Speed", 1, 0...10, .times, "How fast drops run and come and go; 0 leaves them hanging", slider: 0...3),
-            .px("blur", "Background Blur", 26, 0...400, "", slider: 0...120),
+            .px("blur", "Background Blur", 26, 0...400, "How soft the world behind the glass is", slider: 0...120),
             .percent("mist", "Mist", 16, 0...100, "Steam on the glass, which running drops wipe away"),
             .percent("run", "Running Drops", 60, 0...100, "How many of them run down"),
             .percent("shine", "Shine", 60, 0...100, "Highlights and dark rims of the drops"),
@@ -168,7 +173,7 @@ enum GlassEffects {
         static float4 beads(float2 q, float t, float many, float px, float seed) {
           float2 i = floor(q), f = q - i; float3 h = hash32(i + seed); float life = t * (0.05 + 0.08 * h.x) + h.y, turn_ = floor(life);
           h = hash33(float3(i, turn_ + seed)); life -= turn_;
-          if (h.z > many) return 0.0;
+          if (h.z >= many) return 0.0;
           float r = mix(0.12, 0.38, h.x * h.x) * smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.7, life);
           float2 d = f - mix(float2(0.4), float2(0.6), hash22(i + turn_ * 3.1 + seed));
           d *= 1.0 + 0.2 * float2(swell(float3(q * 2.1, seed)), swell(float3(q * 2.1, seed + 5.0))); // no drop is quite round
@@ -178,7 +183,7 @@ enum GlassEffects {
         static float4 runners(float2 q, float t, float high, float many, float px, float seed) {
           float i = floor(q.x), x = q.x - i; float3 h = hash31(i * 1.31 + seed); float run = t * (0.07 + 0.07 * h.x) + h.y * 7.0, n = floor(run), f = run - n;
           h = hash32(float2(i, n) + seed);
-          if (h.z > many) return 0.0;
+          if (h.z >= many) return 0.0;
           float y = (f + 0.05 * sin(f * TAU * 3.0 + h.x * 9.0)) * (high + 9.0) - 1.0; // stops and goes on
           float lane = 0.5 + 0.2 * (h.x - 0.5) + 0.13 * sin(q.y * 0.9 + h.y * 20.0) + 0.05 * sin(q.y * 2.7 + h.x * 20.0);
           float2 d = float2(x - lane, q.y - y); float r = mix(0.15, 0.24, h.y);
@@ -223,18 +228,20 @@ enum GlassEffects {
         tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube"],
         params: [
             .percent("amount", "Refraction", 65, -100...150, "How much each block bends the picture; negative turns it over"),
-            .px("size", "Block Size", 180, 6...4000, "", slider: 30...540),
+            .px("size", "Block Size", 180, 6...4000, "From one joint to the next", slider: 30...540),
             .px("gap", "Gap", 7, 0...400, "The joint between the blocks", slider: 0...60),
-            .color("color", "Joint Color", "#1A2024"),
+            .color("color", "Joint Color", "#1A2024", "What shows between the blocks"),
             .percent("round", "Rounding", 22, 0...100, "How round the corners are"),
             .percent("ripple", "Wavy Surface", 45, 0...100, "Old glass is never quite flat"),
-            .px("blur", "Blur", 6, 0...200, "", slider: 0...60),
+            .px("blur", "Blur", 6, 0...200, "Softens what is behind the glass", slider: 0...60),
             .percent("shine", "Light", 65, 0...100, "Highlights and shadows on the edges"),
             .percent("tint", "Green Edges", 40, 0...100, "Thick glass looks green"),
         ],
         presets: [
-            EffectPreset("Small Mosaic", ["size": 64, "gap": 3, "ripple": 10, "amount": 80]), EffectPreset("Old Bathhouse", ["size": 230, "gap": 16, "color": "#C9C6BD", "ripple": 100, "blur": 10, "tint": 75]),
-            EffectPreset("Clear Cubes", ["size": 270, "gap": 0, "round": 4, "ripple": 0, "blur": 0, "tint": 0, "amount": 110]), EffectPreset("Candy", ["amount": -46, "size": 120, "ripple": 0, "round": 60, "gap": 9]),
+            EffectPreset("Small Mosaic", ["size": 64, "gap": 3, "ripple": 10, "amount": 80]),
+            EffectPreset("Old Bathhouse", ["size": 230, "gap": 16, "color": "#C9C6BD", "ripple": 100, "blur": 10, "tint": 75]),
+            EffectPreset("Clear Cubes", ["size": 270, "gap": 0, "round": 4, "ripple": 0, "blur": 0, "tint": 0, "amount": 110]),
+            EffectPreset("Candy", ["amount": -46, "size": 120, "ripple": 0, "round": 60, "gap": 9]),
             EffectPreset("Upside Down", ["amount": -100, "size": 240, "ripple": 10, "round": 35]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["blur"] }, .blur(scale: 0.125, input: -1) { _ in 90 }, .run("effect")],
@@ -243,7 +250,7 @@ enum GlassEffects {
         float4 effect(FX fx, P p) {
           // Whole blocks, centered, so that the wall ends evenly on all sides.
           float2 q = (fx.pos - fx.size * 0.5) / p.size + 0.5, i = floor(q), s = (q - i) * 2.0 - 1.0; float px = 2.0 / p.size;
-          float2 mid = ((i - 0.5) * p.size + p.size * 0.5) / fx.size + 0.5;
+          float2 mid = i * p.size / fx.size + 0.5;
           float gap = p.gap / p.size, r = p.round * (1.0 - gap); float2 half_ = max(1.0 - gap, 0.02); float d = sdBox(s, half_, r); // 0 on the block's rim, negative inside
           // The surface: a pillow that falls off steeply near the rim, plus the waves of the glass.
           float rim = saturate(1.0 + d / 0.34), steep = rim * rim * rim; float e = 0.01;
@@ -262,7 +269,8 @@ enum GlassEffects {
           // Light from the top left on the outer edge, and back from the opposite inner one.
           float side = dot(out_, float2(-0.55, -0.83)), lip = smoothstep(-0.13, -0.02, d) * smoothstep(px, -px, d), inner = smoothstep(0.1, 0.0, abs(d + 0.24));
           c.rgb *= 1.0 - p.shine * (steep * 0.42 * saturate(-side + 0.35) + inner * 0.16 * saturate(side));
-          float light = lip * (saturate(side) * 0.85 + 0.12) + inner * saturate(-side) * 0.3 + lip * saturate(-side) * 0.25 + 0.1 * smoothstep(0.5, 0.0, abs(s.x + s.y * 0.6 + 0.55)) * (1.0 - rim);
+          float light = lip * (saturate(side) * 0.85 + 0.12) + (inner * 0.3 + lip * 0.25) * saturate(-side);
+          light += 0.1 * smoothstep(0.5, 0.0, abs(s.x + s.y * 0.6 + 0.55)) * (1.0 - rim); // a band across the whole block
           c.rgb += (c.a - c.rgb) * clamp(light * (0.55 + glow * 0.7) * p.shine, 0.0, 1.0);
           float block = smoothstep(px, -px, d);
           float3 joint = p.color.rgb * (0.75 + 0.35 * saturate(d / max(gap, 0.01)));
@@ -275,19 +283,21 @@ enum GlassEffects {
         about: "A round magnifying glass over one spot, with a rim and a shadow. Keyframe the spot to look around; use it to show details.",
         tags: ["loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle"],
         params: [
-            .number("zoom", "Zoom", 2, 0.1...40, .times, "", slider: 1...8),
-            .spot("center", "Center", 50, 50),
+            .number("zoom", "Zoom", 2, 0.1...40, .times, "How much larger things look", slider: 1...8),
+            .spot("center", "Center", 50, 50, "Where the glass is held"),
             .percent("size", "Size", 58, 10...120, "Across, compared with the picture's shorter side"),
             .percent("curve", "Curvature", 45, 0...100, "How much the glass bends the picture near its rim"),
-            .px("rim", "Rim", 14, 0...400, "", slider: 0...60),
-            .color("color", "Rim Color", "#E9ECEF"),
-            .percent("shadow", "Shadow", 60, 0...100),
+            .px("rim", "Rim", 14, 0...400, "How thick the metal around it is", slider: 0...60),
+            .color("color", "Rim Color", "#E9ECEF", "The color of the metal around the glass"),
+            .percent("shadow", "Shadow", 60, 0...100, "Lifts the glass off the picture"),
             .percent("shine", "Shine", 45, 0...100, "Reflections on the glass and the rim"),
             .percent("dim", "Dim the Rest", 0, 0...100, "Darkens everything around the glass"),
         ],
         presets: [
-            EffectPreset("Clean Callout", ["curve": 0, "rim": 6, "color": "#FFFFFF", "shine": 0, "shadow": 45, "dim": 25]), EffectPreset("Brass Loupe", ["color": "#C99A3F", "rim": 30, "curve": 65, "shine": 80]),
-            EffectPreset("Water Drop", ["rim": 0, "curve": 100, "size": 44, "zoom": 1.7, "shine": 90, "shadow": 80]), EffectPreset("Spy Glass", ["dim": 92, "size": 86, "zoom": 2.4, "rim": 22, "color": "#1B1B1D"]),
+            EffectPreset("Clean Callout", ["curve": 0, "rim": 6, "color": "#FFFFFF", "shine": 0, "shadow": 45, "dim": 25]),
+            EffectPreset("Brass Loupe", ["color": "#C99A3F", "rim": 30, "curve": 65, "shine": 80]),
+            EffectPreset("Water Drop", ["rim": 0, "curve": 100, "size": 44, "zoom": 1.7, "shine": 90, "shadow": 80]),
+            EffectPreset("Spy Glass", ["dim": 92, "size": 86, "zoom": 2.4, "rim": 22, "color": "#1B1B1D"]),
         ],
         shader: glass + """
         // Smooth and sharp enlarging: a curve through four pixels each way instead of a straight line between two, read with 9 samples.

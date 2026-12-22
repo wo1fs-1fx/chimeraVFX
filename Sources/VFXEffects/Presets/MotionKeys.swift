@@ -27,6 +27,8 @@ struct Curve: Sendable, Equatable {
     static let release = Curve(0.505, 0, 0.785, 0.32)
     /// Opacity.
     static let fade = Curve(0.385, 0, 0.585, 1)
+    /// Lets go slowly and is firm to the end: how the size follows a shake that calms down.
+    static let relax = Curve(0.405, 0, 0.845, 1)
     /// Free fall, and its mirror image, the way up.
     static let fall = Curve(1.0 / 3, 0, 2.0 / 3, 1.0 / 3)
     static let rise = Curve(1.0 / 3, 2.0 / 3, 2.0 / 3, 1)
@@ -419,6 +421,10 @@ extension Prop {
 extension Value {
     func joined(_ o: Value, times: Bool) -> Value {
         guard let x = components, let y = o.components, x.count == y.count else { return self }
-        return with(components: zip(x, y).map { times ? $0 * $1 : $0 + $1 })
+        return with(components: zip(x, y).map { a, b in
+            // Without the crumbs that adding and multiplying leave: 106.60000000000001.
+            let v = times ? a * b : a + b, even = (v * 1e6).rounded() / 1e6
+            return abs(v - even) < 1e-9 ? even : v
+        })
     }
 }

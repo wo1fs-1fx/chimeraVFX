@@ -133,16 +133,22 @@ struct TextMotion {
 
     // MARK: Moving
 
-    /// Moves a sprite of a piece to where it is in this state. `slide` is what extra letter spacing adds.
-    func move(_ p: inout InkPlace, _ s: State, pivot: Vec2, slide: Double, density: Vec2) {
+    /// Where a piece is in this state. `slide` is what extra letter spacing adds.
+    func motion(_ s: State, pivot: Vec2, slide: Double = 0, density: Vec2) -> InkSheet.Motion {
         let away = 1 - s.place, size = max(0, scale + (1 - scale) * s.place), angle = rotation * away
         let c = cos(angle) * size, n = sin(angle) * size
         let at = Vec2(pivot.x * density.x, pivot.y * density.y)
         let x = at.x + (offset.x * away + slide) * density.x - (c * at.x - n * at.y)
         let y = at.y + offset.y * away * density.y - (n * at.x + c * at.y)
-        p.turn = SIMD4(Float(c), Float(n), Float(-n), Float(c))
-        p.move = SIMD4(Float(x), Float(y), Float(opacity + (1 - opacity) * s.show), Float(blur * (1 - s.show) * density.x))
-        p.more.x = Float(size)
+        return InkSheet.Motion(turn: SIMD4(Float(c), Float(n), Float(-n), Float(c)), scale: size, by: Vec2(x, y), show: fade(s), blur: blur * (1 - s.show) * density.x)
+    }
+
+    func fade(_ s: State) -> Double { opacity + (1 - opacity) * s.show }
+
+    /// The strongest blur a sprite can get on its way, in its own pixels.
+    func softness(detail: Double, density: Vec2) -> Double {
+        let small = min(1, scale)
+        return blur > 0 || small < 0.8 ? InkSheet.softness(blur * density.x, scale: max(small, 0.02), detail: detail) : 0
     }
 
     /// How far each cluster is pushed aside by extra letter spacing that closes up as its piece arrives. The aligned edge of a line stays where it is.

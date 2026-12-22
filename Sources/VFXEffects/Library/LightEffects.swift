@@ -40,14 +40,14 @@ enum LightEffects {
         ],
         passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.35 }, .blur(scale: 0.25, input: 0) { $0["radius"] },
                  .blur(scale: 0.25, input: 0) { $0["radius"] * 2.4 }, .run("effect")],
-        margin: { $0["radius"] * 2.5 },
+        margin: { $0["radius"] * 3 },
         shader: bright + """
         float4 bright(FX fx, P p) { return brightPart(fx, p.threshold, 0.6); }
         float4 effect(FX fx, P p) {
           // A bright core and two wider skirts fall off like real light; a single blur would look like fog.
           float3 light = fx.pass(1, fx.uv).rgb * 0.7 + fx.pass(2, fx.uv).rgb * 0.6 + fx.pass(3, fx.uv).rgb * 0.4;
           light = max(light - p.outside * fx.pass(0, fx.uv).rgb, 0.0);
-          return addLight(fx.src(), light * toLinear(p.tint.rgb) * p.amount * 1.3);
+          return addLight(fx.src(), light * toLinear(p.tint.rgb) * p.amount * 1.3 * room(fx));
         }
         """)
 
@@ -71,7 +71,7 @@ enum LightEffects {
         passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.05 },
                  .blur(scale: 0.25, input: 0) { $0["radius"] * 0.18 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 0.55 },
                  .blur(scale: 0.25, input: 0) { $0["radius"] * 1.6 }, .run("effect")],
-        margin: { $0["radius"] * 1.6 },
+        margin: { $0["radius"] * 2 },
         shader: bright + """
         float4 bright(FX fx, P p) { return brightPart(fx, 0.85 * p.focus - 0.2, 5.0 * p.focus); }
         // Round specks in three sizes and a few smears, always at the same places.
@@ -89,7 +89,7 @@ enum LightEffects {
                  far = saturateColor(fx.pass(3, fx.uv).rgb * 0.30 + fx.pass(4, fx.uv).rgb * 0.34, 1.35);
           float3 warm = mix(float3(1.0), p.warmth > 0.0 ? float3(1.25, 0.95, 0.60) : float3(0.62, 0.95, 1.30), abs(p.warmth));
           float3 light = near + far * warm; if (p.dust > 0.0) light += far * warm * dirt(fx.centered()) * p.dust * 4.0;
-          return addLight(fx.src(), light * p.amount * 1.2);
+          return addLight(fx.src(), light * p.amount * 1.2 * room(fx));
         }
         """)
 
@@ -110,7 +110,7 @@ enum LightEffects {
             EffectPreset("Expired Roll", ["amount": 200, "radius": 60, "threshold": 45, "color": "#FF2E3A", "soften": 80]),
         ],
         passes: [.run("bright", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["radius"] * 0.6 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 2 }, .run("effect")],
-        margin: { $0["radius"] * 2 },
+        margin: { $0["radius"] * 3 },
         shader: bright + """
         float4 bright(FX fx, P p) { return brightPart(fx, p.threshold, 1.5); }
         float4 effect(FX fx, P p) {
@@ -120,7 +120,7 @@ enum LightEffects {
           float dim = 1.0 - smoothstep(edge - 0.15, edge + 0.15, level) * c.a, inner = luma(near.rgb) * dim, outer = luma(fx.pass(2, fx.uv).rgb) * dim;
           // Small lamps show it as much as large bright areas do, so narrow gaps between bright parts don't fill up with red.
           inner /= 1.0 + 3.5 * inner; outer /= 1.0 + 3.5 * outer;
-          return addLight(c, (inner * 1.6 * (red + float3(0.0, 0.10, 0.01)) + outer * 1.7 * red) * p.amount * 1.4);
+          return addLight(c, (inner * 1.6 * (red + float3(0.0, 0.10, 0.01)) + outer * 1.7 * red) * p.amount * 1.4 * room(fx));
         }
         """)
 
@@ -146,14 +146,14 @@ enum LightEffects {
         ],
         passes: [.blur { 2.5 + $0["thickness"] * 0.6 + (100 - $0["detail"]) * 0.05 }, .run("bends"), .run("tubes"),
                  .blur(scale: 0.5) { 5 + $0["thickness"] * 2 }, .blur(scale: 0.25, input: 2) { 40 + $0["thickness"] * 8 }, .run("effect")],
-        animated: true, margin: { _ in 60 },
+        animated: true, margin: { _ in 90 },
         shader: LightKit.light + """
         static float tone(FX fx, float2 uv) { float4 c = fx.pass(0, uv); float3 v = c.rgb; return 0.6 * luma(v) + 0.4 * max3(v.r, v.g, v.b) + 0.35 * c.a; }
         // How the brightness bends at each point, and its slope. An outline runs where the bend changes sign, exactly in the middle of an edge.
         float4 bends(FX fx, P p) {
           float2 e = max(fx.px * 1.5, 1.0) / fx.size;
           float c = tone(fx, fx.uv), l = tone(fx, fx.uv - float2(e.x, 0)), r = tone(fx, fx.uv + float2(e.x, 0)),
-          u = tone(fx, fx.uv - float2(0, e.y)), d = tone(fx, fx.uv + float2(0, e.y));
+                u = tone(fx, fx.uv - float2(0, e.y)), d = tone(fx, fx.uv + float2(0, e.y));
           return float4(l + r + u + d - 4.0 * c, r - l, d - u, 1.0);
         }
         static float3 paint(FX fx, P p, float2 slope) {
@@ -176,7 +176,7 @@ enum LightEffects {
           float4 c = fx.src(), t = fx.pass(2, fx.uv); c.rgb *= mix(1.0, 0.10, p.darken) * mix(1.0, 0.5 + luma(plain(c)), p.darken);
           float3 light = (fx.pass(3, fx.uv).rgb * 1.6 + fx.pass(4, fx.uv).rgb * 2.6) * p.glow;
           // The gas in the middle of a tube is almost white.
-          return addLight(c, light + t.rgb * 2.2 + t.a * t.a * 0.35);
+          return addLight(c, (light + t.rgb * 2.2 + t.a * t.a * 0.35) * room(fx));
         }
         """)
 
@@ -220,7 +220,7 @@ enum LightEffects {
           for (int i = -6; i <= 6; i++) { float x = float(i) / 7.0; c += fx.prev(way(fx, p, x / float(LONG))) * (1.0 - abs(x)); }
           return c / 7.0;
         }
-        float4 effect(FX fx, P p) { return addLight(fx.src(), fx.prev().rgb * toLinear(p.tint.rgb) * p.amount * 1.7); }
+        float4 effect(FX fx, P p) { return addLight(fx.src(), fx.prev().rgb * toLinear(p.tint.rgb) * p.amount * 1.7 * room(fx)); }
         """)
 
     static let streaks = EffectDef(
@@ -271,7 +271,7 @@ enum LightEffects {
           float3 s = fx.prev().rgb; float y = glare(s); float3 tint = toLinear(p.color.rgb);
           // The hottest streaks burn out to white in the middle.
           s = mix(s, y * (tint * 1.6 / max(glare(tint), 0.15) * 0.6 + 0.05) , p.colorize) + 0.10 * y * y;
-          return addLight(fx.src(), s * p.amount * 5.0);
+          return addLight(fx.src(), s * p.amount * 5.0 * room(fx));
         }
         """)
 
@@ -307,6 +307,8 @@ enum LightEffects {
             top = v > top.x ? float3(v, top.xy) : (v > top.y ? float3(top.x, v, top.y) : float3(top.xy, max(top.z, v)));
           }
           c *= smoothstep(0.08, 0.45, level - (top.x + top.y + top.z) / 3.0);
+          // On titles the corners of the letters sparkle. They are smaller than lamps, so they get more; the corners of a whole clip get nothing.
+          float2 side = min(fx.pos, fx.size - fx.pos) / fx.px; if (fx.margin) c *= 2.6 * smoothstep(6.0, 14.0, min(side.x, side.y));
           float2 q = fx.pos / fx.px / 26.0; float t = fx.time * p.speed * 2.2;
           float beat = vnoise(float3(q, t)) * 0.6 + vnoise(float3(q * 1.7 + 5.0, t * 1.9)) * 0.4;
           float rank = vnoise(q * 0.8 + 31.0); // some lights are always stronger than others

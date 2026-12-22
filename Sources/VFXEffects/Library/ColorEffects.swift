@@ -21,7 +21,8 @@ enum ColorEffects {
     static float3 lab2rgb(float3 c) {
       float3 m = float3(c.x + 0.3963377774 * c.y + 0.2158037573 * c.z, c.x - 0.1055613458 * c.y - 0.0638541728 * c.z, c.x - 0.0894841775 * c.y - 1.2914855480 * c.z);
       m = m * m * m;
-      return toGamma(fitted(float3(dot(m, float3(4.0767416621, -3.3077115913, 0.2309699292)), dot(m, float3(-1.2684380046, 2.6097574011, -0.3413193965)), dot(m, float3(-0.0041960863, -0.7034186147, 1.7076147010)))));
+      float r = dot(m, float3(4.0767416621, -3.3077115913, 0.2309699292)), g = dot(m, float3(-1.2684380046, 2.6097574011, -0.3413193965));
+      return toGamma(fitted(float3(r, g, dot(m, float3(-0.0041960863, -0.7034186147, 1.7076147010)))));
     }
     // Rolls bright light off so that `top` ends at white. Nothing changes when top is 1.
     static float shoulder(float x, float top) {
@@ -248,6 +249,21 @@ enum ColorEffects {
         }
         """)
 
+    /// A first step for effects that choose parts of the picture by their hue: they read the color to go by from `fx.pass(0, fx.uv)`.
+    static let evenHues = Pass.run("hues", scale: 0.5) { _ in 2 }
+    static let hues = """
+    // Video stores color in coarse blocks. Averaged over what looks alike around it, a thing is one color and keeps its outline.
+    float4 hues(FX fx, P p) {
+      bool first = fx.iter == 0; float3 v = first ? plain(fx.src()) : fx.prev().rgb; float4 sum = float4(v, 1.0) * 0.5;
+      for (int i = 0; i < 16; i++) {
+        float a = float(i) * 2.39996, k = sqrt((float(i) + 0.5) / 16.0) * (first ? 8.0 : 24.0); float2 uv = fx.uv + float2(cos(a), sin(a)) * k * fx.unit();
+        float4 s = first ? fx.src(uv) : fx.prev(uv); float3 o = first ? plain(s) : s.rgb, d = o - v; sum += float4(o, 1.0) * s.a * exp(-dot(d, d) * 60.0);
+      }
+      return float4(sum.rgb / sum.a, 1.0);
+    }
+
+    """
+
     static let selectiveColor = EffectDef(
         "selectiveColor", "Selective Color", .color,
         about: "Changes one range of colors and leaves the rest alone: another hue for a dress, a deeper sky, calmer greens.",
@@ -267,10 +283,11 @@ enum ColorEffects {
             EffectPreset("Calm Greens", ["color": "#5DA03C", "hue": 12, "saturation": -50, "range": 40]),
             EffectPreset("Red to Blue", ["color": "#E03224", "hue": -125, "range": 26]),
         ],
-        shader: tools + """
+        passes: [evenHues, .run("effect")],
+        shader: tools + hues + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 lab = rgb2oklab(clamp(plain(c), 0.0, 1.0));
-          float k = inHues(lab, rgb2oklab(p.color.rgb), p.range, p.softness);
+          float k = inHues(rgb2oklab(clamp(fx.pass(0, fx.uv).rgb, 0.0, 1.0)), rgb2oklab(p.color.rgb), p.range, p.softness);
           if (p.show) return premul(lab2rgb(mix(float3(lab.x * 0.35, 0.0, 0.0), lab, k)), c.a);
           float3 to = float3(lab.x, turn(lab.yz, p.hue) * (1.0 + p.saturation));
           to = p.brightness > 0.0 ? mix(to, float3(1.0, 0.0, 0.0), p.brightness * 0.7) : to * (1.0 + p.brightness * 0.8);
@@ -294,10 +311,11 @@ enum ColorEffects {
             EffectPreset("Red", ["color": "#F0453C"]), EffectPreset("Yellow", ["color": "#F5C518", "range": 22]), EffectPreset("Blue", ["color": "#2F7FE8", "range": 34]),
             EffectPreset("Green", ["color": "#3FA34D", "range": 34]), EffectPreset("Pink and Purple", ["color": "#D94FC4", "range": 34]),
         ],
-        shader: tools + """
+        passes: [evenHues, .run("effect")],
+        shader: tools + hues + """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = clamp(plain(c), 0.0, 1.0), lab = rgb2oklab(v);
-          float k = inHues(lab, rgb2oklab(p.color.rgb), p.range, p.softness);
+          float k = inHues(rgb2oklab(clamp(fx.pass(0, fx.uv).rgb, 0.0, 1.0)), rgb2oklab(p.color.rgb), p.range, p.softness);
           float3 rest = saturateColor(float3(contrasted(v, p.contrast)), p.rest), keep = lab2rgb(float3(lab.x, lab.yz * (1.0 + p.boost)));
           return premul(mixColor(rest, keep, k), c.a);
         }
@@ -322,7 +340,8 @@ enum ColorEffects {
             EffectPreset("Two-Color Film", ["greenFromGreen": 60, "greenFromBlue": 40, "blueFromGreen": 65, "blueFromBlue": 35, "redFromRed": 110, "redFromGreen": -10]),
             EffectPreset("Red and Blue Swapped", ["redFromRed": 0, "redFromBlue": 100, "blueFromRed": 100, "blueFromBlue": 0]),
             EffectPreset("Around the Circle", ["redFromRed": 0, "redFromGreen": 100, "greenFromGreen": 0, "greenFromBlue": 100, "blueFromBlue": 0, "blueFromRed": 100]),
-            EffectPreset("Cleaner Colors", ["redFromRed": 130, "redFromGreen": -20, "redFromBlue": -10, "greenFromRed": -10, "greenFromGreen": 125, "greenFromBlue": -15, "blueFromRed": -5, "blueFromGreen": -25, "blueFromBlue": 130]),
+            EffectPreset("Cleaner Colors", ["redFromRed": 130, "redFromGreen": -20, "redFromBlue": -10,
+                                            "greenFromRed": -10, "greenFromGreen": 125, "greenFromBlue": -15, "blueFromRed": -5, "blueFromGreen": -25, "blueFromBlue": 130]),
         ],
         shader: tools + """
         float4 effect(FX fx, P p) {

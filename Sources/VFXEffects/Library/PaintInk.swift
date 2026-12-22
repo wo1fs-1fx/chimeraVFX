@@ -26,7 +26,7 @@ extension PaintEffects {
         animated: true,
         shader: PaintKit.flow + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, negative(p.ink, p.paper)); }
-        float4 edges(FX fx, P p) { return across(fx, p.weight, negative(p.ink, p.paper)); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight, negative(p.ink, p.paper)); }
         float4 draw(FX fx, P p) {
           float2 q = fx.pos / fx.px, off = tremble(fx, p.shake) + hand(q, 3.0) * 1.5 * fx.px;
           float4 t = fx.pass(5, fx.uv + off / fx.size);
@@ -73,7 +73,7 @@ extension PaintEffects {
         passes: PaintKit.study { _ in 9 } + [.run("draw")],
         shader: PaintKit.flow + PaintKit.paper + PaintKit.lines + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, negative(p.ink, p.paper)); }
-        float4 edges(FX fx, P p) { return across(fx, max(p.gap * 0.38, 1.5 * fx.px), negative(p.ink, p.paper)); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, max(p.gap * 0.38, 1.5 * fx.px), negative(p.ink, p.paper)); }
         // One set of pen lines, gap pixels apart: thicker where it is darker (0..1). Returns how much ink lies here.
         static float penLines(float2 pos, float angle, float gap, float dark, float loose, float seed) {
           float2 m = turn(pos, -angle); float ink = 0.0;
@@ -141,7 +141,7 @@ extension PaintEffects {
           float4 t = fx.pass(1, fx.uv), c = calmColor(fx, fx.prevT, flowField(t.xyz, t.xyz, float2(1, 0), 1.0), max(p.size * 0.22, 1.5 * fx.px), 200.0);
           return premul(c.rgb, step(0.0001, c.a));
         }
-        float4 edges(FX fx, P p) { return across(fx, 3.0 * fx.px, false); }
+        float4 edges(FX fx, P p) { return across(fx, fx.srcT, 3.0 * fx.px, false); }
         // The marker closest to a color: how much light it lets through.
         static float3 inkOf(float3 c, float tones, float color, float shift) {
           float3 lab = rgb2oklab(c);

@@ -4,8 +4,12 @@ import VFXCore
 /// The larger families have files of their own (Generate….swift).
 enum GenerateEffects {
     static let all: [EffectDef] = [
-        gradient, meshGradient, clouds, plasma, aurora, starfield, lavaLamp, stripes, checkerboard, dotGrid, gridLines, synthHorizon, tvStatic, smokeBackdrop, silk, blobs, bubblesY2K, paperTexture,
-        rain, snow, dust, bokehLights, confetti, sparks, fire, fog, lightning, speedLines, audioBars, audioWave, audioRing, codeRain, petals, hearts, laserBeams, countdown, progressRing, scribbles, burstShapes,
+        // Backgrounds
+        gradient, meshGradient, clouds, plasma, aurora, starfield, lavaLamp, stripes, checkerboard, dotGrid, gridLines, synthHorizon, tvStatic,
+        smokeBackdrop, silk, blobs, bubblesY2K, paperTexture,
+        // Overlays
+        rain, snow, dust, bokehLights, confetti, sparks, fire, fog, lightning, speedLines, audioBars, audioWave, audioRing, codeRain, petals, hearts,
+        laserBeams, countdown, progressRing, scribbles, burstShapes,
     ]
 
     /// Metal helpers the generators share.
@@ -19,7 +23,10 @@ enum GenerateEffects {
       for (int k = 0; k < 4; k++) { float w = max(0.5 - dot(c[k], c[k]), 0.0); w *= w; n += w * w * dot(hash33(id[k]) * 2.0 - 1.0, c[k]); }
       return n * 110.0;
     }
-    static float sfbm(float3 p, int octaves) { float s = 0.0, a = 0.5; for (int i = 0; i < octaves; i++) { s += a * snoise(p); p = float3(turn(p.xy, 0.7) * 2.03 + 11.7, p.z * 1.31 + 5.1); a *= 0.5; } return s; }
+    static float sfbm(float3 p, int octaves) {
+      float s = 0.0, a = 0.5; for (int i = 0; i < octaves; i++) { s += a * snoise(p); p = float3(turn(p.xy, 0.7) * 2.03 + 11.7, p.z * 1.31 + 5.1); a *= 0.5; }
+      return s;
+    }
     // Light over clear: as solid as it is bright, so it glows over other clips and works with every blend mode.
     static float4 lightOver(float3 c) { c = max(c, 0.0); return float4(c, clamp(max3(c.r, c.g, c.b), 0.0, 1.0)); }
     // How much of a pixel `fw` wide is covered by bars `w` wide around every whole number: lines that never shimmer.
@@ -41,7 +48,7 @@ enum GenerateEffects {
 
     static let gradient = EffectDef(
         "gradient", "Gradient", .generate, kind: .generator,
-        about: "A smooth blend of two to four colors in a line, a circle, around a point or as a diamond. A clean background, or a color wash when a color is see-through.",
+        about: "A smooth blend of two to four colors in a line, a circle, around a point or as a diamond, for clean backgrounds and color washes.",
         tags: ["background", "ramp", "color", "linear", "radial", "conic", "fade", "vignette"],
         params: [
             .choice("shape", "Shape", "linear", [("linear", "Linear"), ("radial", "Radial"), ("angle", "Angle"), ("diamond", "Diamond")]),
@@ -50,18 +57,22 @@ enum GenerateEffects {
             .color("color2", "Color 2", "#D43D6B"),
             .color("color3", "Color 3", "#FFC27A").when("count", "3", "4"),
             .color("color4", "Color 4", "#FFF1C9").when("count", "4"),
-            .angle("angle", "Angle", 62, "Which way the colors run"),
-            .spot("center", "Center", 50, 50, "Where the middle of the blend is"),
-            .percent("size", "Size", 100, 5...400, "How far the colors are spread"),
             .percent("softness", "Softness", 100, 0...100, "0 gives flat steps with hard edges"),
             .number("drift", "Drift", 0.4, 0...5, .times, "How fast the colors sway; 0 stands still", slider: 0...2),
+            .angle("angle", "Angle", 62, "Which way the colors run").in("Position"),
+            .spot("center", "Center", 50, 50, "Where the middle of the blend is").in("Position"),
+            .percent("size", "Size", 100, 5...400, "How far the colors are spread").in("Position"),
         ],
         presets: [
             EffectPreset("Lagoon", ["shape": "radial", "color1": "#C9FFF0", "color2": "#19A7B8", "color3": "#0B2B57", "center": .point(Vec2(30, 24)), "size": 150]),
-            EffectPreset("Hologram", ["shape": "angle", "count": "4", "color1": "#FF8AD1", "color2": "#FFE08A", "color3": "#7DF0E4", "color4": "#8F86FF", "center": .point(Vec2(50, 118))]),
-            EffectPreset("Studio Gray", ["shape": "radial", "color1": "#FAFAF8", "color2": "#CDD1D6", "color3": "#7F8791", "center": .point(Vec2(50, 42)), "size": 130]),
-            EffectPreset("Retro Steps", ["shape": "radial", "count": "4", "color1": "#FFE3A3", "color2": "#F59B42", "color3": "#D9482B", "color4": "#4A1D2F", "center": .point(Vec2(50, 100)), "size": 120, "softness": 0]),
-            EffectPreset("Caption Shade", ["count": "2", "color1": "#00000000", "color2": "#000000E6", "angle": 90, "size": 70, "center": .point(Vec2(50, 70)), "drift": 0]),
+            EffectPreset("Hologram", ["shape": "angle", "count": "4", "color1": "#FF8AD1", "color2": "#FFE08A", "color3": "#7DF0E4",
+                "color4": "#8F86FF", "center": .point(Vec2(50, 118))]),
+            EffectPreset("Studio Gray", ["shape": "radial", "color1": "#FAFAF8", "color2": "#CDD1D6", "color3": "#7F8791",
+                "center": .point(Vec2(50, 42)), "size": 130]),
+            EffectPreset("Retro Steps", ["shape": "radial", "count": "4", "color1": "#FFE3A3", "color2": "#F59B42", "color3": "#D9482B",
+                "color4": "#4A1D2F", "center": .point(Vec2(50, 100)), "size": 120, "softness": 0]),
+            EffectPreset("Caption Shade", ["count": "2", "color1": "#00000000", "color2": "#000000E6", "angle": 90, "size": 70,
+                "center": .point(Vec2(50, 70)), "drift": 0]),
         ],
         animated: true,
         shader: kit + """
@@ -69,7 +80,8 @@ enum GenerateEffects {
           float t = fx.time * p.drift; int n = p.count + 2;
           float2 q = fx.centered(p.center), sway = float2(sin(t * 0.61), cos(t * 0.47)) * min(p.drift * 4.0, 1.0);
           // Soft blends also bend a little; hard steps keep their shape.
-          q += min(p.size, 1.0) * (0.05 * sway + 0.06 * p.softness * min(p.drift * 4.0, 1.0) * float2(snoise(float3(q * 0.9, t * 0.16)), snoise(float3(q * 0.9 + 9.0, t * 0.16))));
+          q += min(p.size, 1.0) * (0.05 * sway + 0.06 * p.softness * min(p.drift * 4.0, 1.0)
+              * float2(snoise(float3(q * 0.9, t * 0.16)), snoise(float3(q * 0.9 + 9.0, t * 0.16))));
           float a = p.angle + 0.12 * sway.x; float2 d = float2(cos(a), sin(a)), r = turn(q, -a);
           float reach = 0.5 * (abs(d.x) * fx.aspect + abs(d.y)), wide = 0.5 * length(float2(fx.aspect, 1.0)), x;
           if (p.shape == 0) x = r.x / (2.0 * reach * p.size) + 0.5;
@@ -86,7 +98,7 @@ enum GenerateEffects {
 
     static let meshGradient = EffectDef(
         "meshGradient", "Mesh Gradient", .generate, kind: .generator,
-        about: "Soft pools of five colors that flow into each other like ink in water. The modern background behind titles, products and phone screens.",
+        about: "Soft pools of five colors that flow into each other like ink in water, the modern background for titles, products and phone screens.",
         tags: ["background", "blur", "blobs", "fluid", "modern", "app", "soft", "flowing", "ink"],
         params: [
             .percent("flow", "Flow", 60, 0...100, "0 keeps round pools, more pulls them into ribbons"),
@@ -101,11 +113,15 @@ enum GenerateEffects {
             .seed(),
         ],
         presets: [
-            EffectPreset("Peach Sky", ["color1": "#FFE9DC", "color2": "#FFB59A", "color3": "#F7A8C9", "color4": "#FFD98F", "color5": "#BFD9FF", "flow": 45, "grain": 6]),
+            EffectPreset("Peach Sky", ["color1": "#FFE9DC", "color2": "#FFB59A", "color3": "#F7A8C9", "color4": "#FFD98F", "color5": "#BFD9FF",
+                "flow": 45, "grain": 6]),
             EffectPreset("Deep Sea", ["color1": "#031A2B", "color2": "#0B5C78", "color3": "#12A89A", "color4": "#083A66", "color5": "#B6F5C9", "flow": 70]),
-            EffectPreset("Lime Soda", ["color1": "#F2F8D8", "color2": "#C8F04A", "color3": "#6FDCA6", "color4": "#FFF06A", "color5": "#2FB6C8", "flow": 50, "grain": 8]),
-            EffectPreset("Ember", ["color1": "#120608", "color2": "#7A1420", "color3": "#E8452C", "color4": "#FFB03A", "color5": "#3A1140", "flow": 80, "grain": 25]),
-            EffectPreset("Pearl", ["color1": "#F4F2F0", "color2": "#D9D4E4", "color3": "#F6DCD6", "color4": "#CFE2E6", "color5": "#FFFFFF", "flow": 85, "size": 130, "grain": 5]),
+            EffectPreset("Lime Soda", ["color1": "#F2F8D8", "color2": "#C8F04A", "color3": "#6FDCA6", "color4": "#FFF06A", "color5": "#2FB6C8",
+                "flow": 50, "grain": 8]),
+            EffectPreset("Ember", ["color1": "#120608", "color2": "#7A1420", "color3": "#E8452C", "color4": "#FFB03A", "color5": "#3A1140",
+                "flow": 80, "grain": 25]),
+            EffectPreset("Pearl", ["color1": "#F4F2F0", "color2": "#D9D4E4", "color3": "#F6DCD6", "color4": "#CFE2E6", "color5": "#FFFFFF",
+                "flow": 85, "size": 130, "grain": 5]),
         ],
         animated: true,
         shader: kit + """
@@ -133,7 +149,7 @@ enum GenerateEffects {
 
     static let plasma = EffectDef(
         "plasma", "Plasma", .generate, kind: .generator,
-        about: "Endlessly melting bands of color, the look of early computer demos made smooth. A hypnotic backdrop for music, intros and loops.",
+        about: "Endlessly melting bands of color like in early computer demos, a hypnotic backdrop for music, intros and loops.",
         tags: ["background", "psychedelic", "retro", "demo", "trippy", "liquid", "rave", "waves"],
         params: [
             .number("bands", "Bands", 1.6, 0.1...12, .none, "How often the colors repeat", slider: 0.3...5),
@@ -179,7 +195,7 @@ enum GenerateEffects {
 
     static let stripes = EffectDef(
         "stripes", "Stripes", .generate, kind: .generator,
-        about: "Moving stripes: straight, chevron, zigzag, wavy, or rays bursting from a point. Bold flat backgrounds from the seventies to today.",
+        about: "Moving stripes, straight, chevron, zigzag, wavy or as rays bursting from a point, for bold flat backgrounds from the seventies to today.",
         tags: ["background", "pattern", "lines", "chevron", "zigzag", "sunburst", "rays", "retro", "wavy", "70s"],
         params: [
             .choice("shape", "Shape", "straight", [("straight", "Straight"), ("chevron", "Chevron"), ("zigzag", "Zigzag"), ("wavy", "Wavy"), ("rays", "Rays")]),
@@ -190,15 +206,18 @@ enum GenerateEffects {
             .percent("bend", "Bend", 50, 0...100, "How deep the zigzags and waves are; how much rays twist"),
             .spot("center", "Center", 50, 50, "Where the rays or chevrons meet"),
             .choice("count", "Colors", "3", [("2", "2"), ("3", "3"), ("4", "4")]),
-            .color("color1", "Color 1", "#F6E7C8"),
-            .color("color2", "Color 2", "#EE7B30"),
-            .color("color3", "Color 3", "#C8352B").when("count", "3", "4"),
-            .color("color4", "Color 4", "#1F3A4D").when("count", "4"),
+            .color("color1", "Color 1", "#F6E7C8").in("Colors"),
+            .color("color2", "Color 2", "#EE7B30").in("Colors"),
+            .color("color3", "Color 3", "#C8352B").when("count", "3", "4").in("Colors"),
+            .color("color4", "Color 4", "#1F3A4D").when("count", "4").in("Colors"),
         ],
         presets: [
-            EffectPreset("Sunburst", ["shape": "rays", "count": "2", "color1": "#FFD35C", "color2": "#FF9F3D", "size": 120, "bend": 0, "center": .point(Vec2(50, 62)), "speed": 0.25, "shade": 0]),
-            EffectPreset("Seventies Waves", ["shape": "wavy", "count": "4", "color1": "#F3E2B8", "color2": "#E9A23B", "color3": "#C8502B", "color4": "#5B2A1E", "size": 74, "angle": 90, "bend": 70]),
-            EffectPreset("Candy Swirl", ["shape": "rays", "count": "3", "color1": "#FFFFFF", "color2": "#FF5FA2", "color3": "#7BE0F2", "size": 150, "bend": 80, "speed": 0.8]),
+            EffectPreset("Sunburst", ["shape": "rays", "count": "2", "color1": "#FFD35C", "color2": "#FF9F3D", "size": 120, "bend": 0,
+                "center": .point(Vec2(50, 62)), "speed": 0.25, "shade": 0]),
+            EffectPreset("Seventies Waves", ["shape": "wavy", "count": "4", "color1": "#F3E2B8", "color2": "#E9A23B", "color3": "#C8502B",
+                "color4": "#5B2A1E", "size": 74, "angle": 90, "bend": 70]),
+            EffectPreset("Candy Swirl", ["shape": "rays", "count": "3", "color1": "#FFFFFF", "color2": "#FF5FA2", "color3": "#7BE0F2", "size": 150,
+                "bend": 80, "speed": 0.8]),
             EffectPreset("Zigzag", ["shape": "zigzag", "count": "2", "color1": "#17181C", "color2": "#F5F4F0", "size": 60, "angle": 90, "shade": 0]),
             EffectPreset("Caution", ["count": "2", "color1": "#FFC400", "color2": "#17171A", "size": 130, "speed": 0.6, "shade": 0]),
         ],
@@ -222,7 +241,8 @@ enum GenerateEffects {
           float4 c[4] = { premul(p.color1), premul(p.color2), premul(p.color3), premul(p.color4) };
           float f = fract(x), m = fmod(floor(x), float(n)); int i = int(m < 0.0 ? m + float(n) : m);
           // Each stripe lies in the shadow of the one before it. Neighbors share the pixels along their edge.
-          float shade = p.shade * smoothstep(0.35, 0.1, pixel); float3 dark = 1.0 - shade * (exp(-float3(1.0, f, 0.0) * 5.0) * 0.55 + (float3(1.0, f, 0.0) - 0.5) * -0.12);
+          float shade = p.shade * smoothstep(0.35, 0.1, pixel);
+          float3 dark = 1.0 - shade * (exp(-float3(1.0, f, 0.0) * 5.0) * 0.55 + (float3(1.0, f, 0.0) - 0.5) * -0.12);
           float4 left = c[(i + n - 1) % n], here = c[i], right = c[(i + 1) % n]; left.rgb *= dark.x; here.rgb *= dark.y; right.rgb *= dark.z;
           float4 o = f < 0.5 ? mix(left, here, clamp(0.5 + f / pixel, 0.0, 1.0)) : mix(right, here, clamp(0.5 + (1.0 - f) / pixel, 0.0, 1.0));
           // Stripes finer than a pixel become their mean color.
@@ -233,7 +253,7 @@ enum GenerateEffects {
 
     static let checkerboard = EffectDef(
         "checkerboard", "Checkerboard", .generate, kind: .generator,
-        about: "Checks: flat and scrolling, warped like a flag, a ball or a whirl, or as a glossy floor that runs to the horizon. Straight from the nineties and two-thousands.",
+        about: "Checks that scroll, warp like a flag, a ball or a whirl, or run to the horizon as a glossy floor, for nineties and two-thousands backdrops.",
         tags: ["background", "pattern", "checks", "chess", "floor", "ska", "y2k", "90s", "racing", "tiles"],
         params: [
             .choice("shape", "Shape", "wavy", [("flat", "Flat"), ("wavy", "Wavy"), ("bulge", "Bulge"), ("swirl", "Swirl"), ("floor", "Floor"), ("tunnel", "Tunnel")]),
@@ -256,7 +276,9 @@ enum GenerateEffects {
         animated: true,
         shader: kit + """
         // The mean of a checkerboard over one pixel (fw wide), so it turns gray instead of shimmering when it gets fine.
-        static float checks(float2 x, float2 fw) { float2 s = float2(bars(x.x * 0.5, 0.5, fw.x * 0.5), bars(x.y * 0.5, 0.5, fw.y * 0.5)) * 2.0 - 1.0; return 0.5 + 0.5 * s.x * s.y; }
+        static float checks(float2 x, float2 fw) {
+          float2 s = float2(bars(x.x * 0.5, 0.5, fw.x * 0.5), bars(x.y * 0.5, 0.5, fw.y * 0.5)) * 2.0 - 1.0; return 0.5 + 0.5 * s.x * s.y;
+        }
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(); float w = max(p.size, 2.0) / fx.size.y, t = fx.time, go = t * p.speed, shade = 1.0, flat_ = 1.0; float2 x;
           if (p.shape == 4) {
@@ -279,19 +301,25 @@ enum GenerateEffects {
             float4 c = mix(premul(p.color2), premul(p.color1), checks(x, fw)); return mix(c, premul(p.sky), smoothstep(0.42, 0.02, r));
           }
           float2 b = q;
-          if (p.shape == 1) { b += p.warp * 0.12 * float2(sin(q.y * 5.0 + t * 0.9 * p.speed * 2.0) + 0.5 * sin(q.x * 7.0 - t * p.speed), cos(q.x * 4.2 - t * 0.7 * p.speed * 2.0) + 0.5 * sin(q.y * 8.0 + t * p.speed));
+          if (p.shape == 1) {
+            b += p.warp * 0.12 * float2(sin(q.y * 5.0 + t * 0.9 * p.speed * 2.0) + 0.5 * sin(q.x * 7.0 - t * p.speed),
+                cos(q.x * 4.2 - t * 0.7 * p.speed * 2.0) + 0.5 * sin(q.y * 8.0 + t * p.speed));
             shade = 1.0 + p.warp * 0.35 * (cos(q.y * 5.0 + t * 0.9 * p.speed * 2.0) * 0.6 - sin(q.x * 4.2 - t * 0.7 * p.speed * 2.0) * 0.6); }
           float ball = 0.0;
           if (p.shape == 2) {
             float r = length(q) / 0.44, k = p.warp, s = length(q - float2(0.03, 0.05)) / 0.44; ball = clamp((1.0 - r) * 0.44 * fx.size.y + 0.5, 0.0, 1.0);
-            if (ball > 0.0) { float z = sqrt(max(1.0 - r * r, 0.0)); b = q * mix(1.0, (r > 1e-3 ? asin(min(r, 1.0)) / r : 1.0) * 0.68 / (0.35 + 0.65 * z), k); shade = mix(1.0, 0.45 + 0.75 * z - 0.35 * (q.x + q.y), k); }
+            if (ball > 0.0) {
+              float z = sqrt(max(1.0 - r * r, 0.0)); b = q * mix(1.0, (r > 1e-3 ? asin(min(r, 1.0)) / r : 1.0) * 0.68 / (0.35 + 0.65 * z), k);
+              shade = mix(1.0, 0.45 + 0.75 * z - 0.35 * (q.x + q.y), k);
+            }
             if (ball < 1.0) flat_ = 1.0 - 0.5 * k * smoothstep(1.22, 0.92, s);
           }
           if (p.shape == 3) b = turn(q, p.warp * 5.0 * exp(-length(q) * 2.6) * (1.0 + 0.1 * sin(t * 0.7)));
           x = turn(b, -p.angle) / w + float2(go, 0.0);
           float4 c = mix(premul(p.color2), premul(p.color1), checks(x, fwidth(x))); c.rgb *= clamp(shade, 0.0, 1.6);
           if (p.shape == 2) {
-            x = turn(q, -p.angle) / w + float2(go, 0.0); float4 behind = mix(premul(p.color2), premul(p.color1), checks(x, float2(1.0 / (w * fx.size.y)))); behind.rgb *= flat_;
+            x = turn(q, -p.angle) / w + float2(go, 0.0); float4 behind = mix(premul(p.color2), premul(p.color1), checks(x, float2(1.0 / (w * fx.size.y))));
+            behind.rgb *= flat_;
             c = mix(behind, c, ball);
           }
           return c;
@@ -300,7 +328,7 @@ enum GenerateEffects {
 
     static let dotGrid = EffectDef(
         "dotGrid", "Dots", .generate, kind: .generator,
-        about: "Rows of dots whose size swells in waves. A lively flat backdrop for titles, product shots and explainers.",
+        about: "Rows of dots whose size swells in waves, a lively flat backdrop for titles, product shots and explainers.",
         tags: ["background", "pattern", "halftone", "polka", "points", "wave", "ripple", "modern"],
         params: [
             .percent("wave", "Wave", 80, 0...100, "How much the size changes"),
@@ -315,8 +343,10 @@ enum GenerateEffects {
         ],
         presets: [
             EffectPreset("Newsprint", ["color1": "#1A1A1A", "color2": "#1A1A1A", "background": "#F3EEE2", "pattern": "drift", "spacing": 26, "size": 120]),
-            EffectPreset("Mint Tiles", ["color1": "#0E4F4A", "color2": "#7FD8C4", "background": "#C9F2E5", "shape": "diamond", "pattern": "sweep", "spacing": 60, "size": 120]),
-            EffectPreset("Plus Signs", ["color1": "#FFFFFF", "color2": "#8FA3FF", "background": "#2438D6", "shape": "plus", "pattern": "drift", "spacing": 54, "wave": 60]),
+            EffectPreset("Mint Tiles", ["color1": "#0E4F4A", "color2": "#7FD8C4", "background": "#C9F2E5", "shape": "diamond", "pattern": "sweep",
+                "spacing": 60, "size": 120]),
+            EffectPreset("Plus Signs", ["color1": "#FFFFFF", "color2": "#8FA3FF", "background": "#2438D6", "shape": "plus", "pattern": "drift",
+                "spacing": 54, "wave": 60]),
             EffectPreset("Polka", ["color1": "#FFFFFF", "color2": "#FFFFFF", "background": "#F2557A", "wave": 0, "spacing": 90, "size": 45, "speed": 0]),
         ],
         animated: true,
@@ -345,7 +375,7 @@ enum GenerateEffects {
 
     static let gridLines = EffectDef(
         "gridLines", "Grid", .generate, kind: .generator,
-        about: "A thin technical grid, flat or in perspective, with brighter lines every few cells and small marks where they cross. For blueprints, tech intros and data scenes.",
+        about: "A thin technical grid, flat or in perspective, with brighter lines every few cells, for blueprints, tech intros and data scenes.",
         tags: ["background", "lines", "blueprint", "technical", "graph", "perspective", "floor", "hud", "cyber", "mesh"],
         params: [
             .choice("view", "View", "flat", [("flat", "Flat"), ("floor", "Floor"), ("room", "Floor and Ceiling")]),
@@ -378,10 +408,12 @@ enum GenerateEffects {
           }
           float thick = p.thickness / max(p.spacing, 3.0); float2 b = x / n, bw = fw / n, wide = float2(thick / n);
           float small = max(bars(x.x, thick * 0.7, fw.x), bars(x.y, thick * 0.7, fw.y)), big = max(bars(b.x, wide.x, bw.x), bars(b.y, wide.y, bw.y));
-          float2 c = abs(fract(b + 0.5) - 0.5), arm = smoothstep(0.42, 0.32, c.yx * n), on = float2(bars(b.x, wide.x * 2.2, bw.x), bars(b.y, wide.y * 2.2, bw.y)) * arm;
+          float2 c = abs(fract(b + 0.5) - 0.5), arm = smoothstep(0.42, 0.32, c.yx * n),
+              on = float2(bars(b.x, wide.x * 2.2, bw.x), bars(b.y, wide.y * 2.2, bw.y)) * arm;
           // The bright lines glow a little.
           float2 o = c / (wide * 3.0 + bw); float halo = 0.22 / (1.0 + o.x * o.x) + 0.22 / (1.0 + o.y * o.y);
-          float k = clamp((max(max(small * 0.34, big * 0.9), max(on.x, on.y) * p.marks * 1.6) + halo * smoothstep(1.0, 0.2, max(bw.x, bw.y) * 3.0)) * near, 0.0, 1.0);
+          float k = clamp((max(max(small * 0.34, big * 0.9), max(on.x, on.y) * p.marks * 1.6) + halo * smoothstep(1.0, 0.2, max(bw.x, bw.y) * 3.0)) * near,
+              0.0, 1.0);
           float4 back = premul(p.background); back.rgb += p.color.rgb * middle * 0.16 * p.fade * back.a;
           return over(premul(p.color) * k, back);
         }
