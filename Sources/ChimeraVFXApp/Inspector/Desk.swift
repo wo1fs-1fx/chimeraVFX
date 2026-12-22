@@ -49,6 +49,17 @@ final class Desk {
         }
         m.leaving = { [weak self] in self?.endTyping() }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
+        var open: ID?
+        meeting = Watcher({ open = m.project?.id }, then: { [weak self] in self?.meet(open) })
+    }
+
+    /// The project that what is folded and opened belongs to. In another one the same ids are other things.
+    @ObservationIgnored private var home: ID?
+    @ObservationIgnored private var meeting: Watcher?
+    private func meet(_ id: ID?) {
+        guard id != home else { return }
+        home = id
+        folded = []; expressions = []; curves = [:]; unusual = []; explained = []
     }
 
     /// Where the panel is in the window, from its top left.

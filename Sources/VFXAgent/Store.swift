@@ -277,10 +277,10 @@ public final class ProjectStore: @unchecked Sendable {
     @discardableResult func locked<R>(_ id: ID, limit: Double = 20, _ work: () throws -> R) throws -> R {
         let dir = folder.appendingPathComponent(".locks", isDirectory: true)
         do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch {
-            throw CommandError("Can't write in \(folder.path): \(error.localizedDescription)")
+            throw (error as NSError).code == NSFileWriteOutOfSpaceError ? CommandError("\(Files.full): can't write in \(folder.path).") : CommandError("Can't write in \(folder.path): \(error.localizedDescription)")
         }
         let fd = open(dir.appendingPathComponent(id).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw CommandError("Can't write in \(folder.path): \(String(cString: strerror(errno)))") }
+        guard fd >= 0 else { throw Files.failure("in \(folder.path)") }
         defer { close(fd) }
         let end = Date().addingTimeInterval(limit)
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
@@ -436,10 +436,16 @@ enum ProjectFile {
     static func explain(_ error: Error) -> String { ReadingNotes.explain(error) }
 }
 
-enum Files {
+public enum Files {
+    /// How the message begins when there is no room.
+    public static let full = "The disk is full"
+    static func failure(_ place: String) -> CommandError {
+        CommandError(errno == ENOSPC || errno == EDQUOT ? "\(full): can't write \(place). Nothing was changed." : "Can't write \(place): \(String(cString: strerror(errno)))")
+    }
+
     /// Writes a file in one piece: after a crash or a power cut there is the old one or the new one, never half of it.
     static func write(_ data: Data, to url: URL, mode: mode_t = 0o644) throws {
-        func fail() -> CommandError { CommandError("Can't write \(url.path): \(String(cString: strerror(errno)))") }
+        func fail() -> CommandError { failure(url.path) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(getpid()).\(UInt32.random(in: 0...UInt32.max))")
         let fd = open(temp.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, mode)

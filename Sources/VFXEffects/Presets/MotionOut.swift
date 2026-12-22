@@ -49,18 +49,18 @@ enum MotionOut {
             .keys { s in
                 // A clip can only come 3000 pixels closer; in large frames its size does the rest.
                 let camera = Pose.camera(s.comp), near = min(camera * 0.8, 2990), rest = (1 - near / camera) / 0.2
-                return [.depth([(0, 0, .depart), (1, near, .end)], fixed: true), .vanish(from: 0.55)] + (rest > 1.01 ? [.scale([(0, 1, .depart), (1, rest, .end)])] : [])
+                return [.depth([(0, 0, .depart), (1, near, .end)], fixed: true), .vanish(from: 0.86)] + (rest > 1.01 ? [.scale([(0, 1, .depart), (1, rest, .end)])] : [])
             },
         Move("zoomAway", "Zoom Away", .leave, 0.8, "Flies off into the distance.", tags: ["depth", "3d", "scale down", "recede"])
             .keys { s in [.depth([(0, 0, .depart), (1, -2.6 * Pose.camera(s.comp), .end)]), .vanish(from: 0.5)] },
         Move("spinOut", "Spin Out", .leave, 0.7, "Winds up, then turns away into a small spot.", tags: ["rotate", "whirl", "twist"])
             .keys { _ in [.turn([(0, 0, .swing), (0.34, -8, .depart), (1, 200, .end)]), .scale([(0, 1, .swing), (0.34, 1.04, .depart), (1, 0.2, .end)]), .vanish(from: 0.72)] }.set { $0.blur = true },
         Move("swingOut", "Swing Out", .leave, 0.75, "Swings shut like a door, in 3D.", tags: ["3d", "door", "hinge", "rotate"])
-            .keys { s in [.swing([(0, 0, .swing), (0.34, 9, .depart), (1, -98, .end)]), .vanish(from: 0.88)] + s.hinged(-1, 0, arriving: false) },
+            .keys { s in [.swing([(0, 0, .swing), (0.32, 9, .fall), (1, -98, .end)]), .vanish(from: 0.88)] + s.hinged(-1, 0, arriving: false) },
         Move("flipOut", "Flip Out", .leave, 0.6, "Flips over in 3D around its middle and is gone.", tags: ["3d", "card", "rotate"])
-            .keys { _ in [.tilt([(0, 0, .swing), (0.34, 10, .depart), (1, -98, .end)]), .vanish(from: 0.88)] },
+            .keys { _ in [.tilt([(0, 0, .swing), (0.32, 10, .fall), (1, -98, .end)]), .vanish(from: 0.88)] },
         Move("foldUp", "Fold Up", .leave, 0.7, "Folds up to its upper edge, in 3D, like a sheet of paper.", tags: ["3d", "paper", "close", "hinge"])
-            .keys { s in [.tilt([(0, 0, .swing), (0.32, 8, .depart), (1, -96, .end)]), .vanish(from: 0.9)] + s.hinged(0, -1, arriving: false) },
+            .keys { s in [.tilt([(0, 0, .swing), (0.3, 8, .fall), (1, -96, .end)]), .vanish(from: 0.9)] + s.hinged(0, -1, arriving: false) },
     ]
 
     private static let looks: [Move] = [
@@ -91,7 +91,7 @@ enum MotionOut {
             ["animBy": "word", "animScale": 55, "animOffset": .point(Vec2(0, Letter.size(s) * 0.14)), "revealEase": "overshoot", "revealSoft": Letter.overlap(n.words, 0.32, s)]
         }.set { $0.pace = { (0.32 + 0.07 * Double(Letter.words($0))).clamped(0.4, 2) } },
         text("wordsBlur", "Words Blur", 0.9, "Words drift out of focus one after another.", tags: ["blur", "elegant", "fade"]) { s, n in
-            ["animBy": "word", "animOffset": .point(Vec2(0, -Letter.size(s) * 0.2)), "animBlur": .number((Letter.size(s) * 0.12).clamped(4, 60)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.words, 0.55, s)]
+            ["animBy": "word", "animOffset": .point(Vec2(0, -Letter.size(s) * 0.2)), "animBlur": .number((Letter.size(s) * 0.3).clamped(8, 120)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.words, 0.55, s)]
         }.set { $0.pace = { (0.55 + 0.06 * Double(Letter.words($0))).clamped(0.6, 2) } },
         text("linesSlideOut", "Lines Slide Out", 0.8, "Whole lines slide out to the right, one after another.", tags: ["rows", "list", "stagger"]) { s, n in
             ["animBy": "line", "animOffset": .point(Vec2(150 * s.u, 0)), "revealEase": "easeOut", "revealSoft": Letter.overlap(n.lines, 0.55, s)]

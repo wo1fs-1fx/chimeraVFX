@@ -54,8 +54,9 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     /// The app's menu commands are for the video. Pressed here, only those about windows and text go through to the menu, and only
     /// after the page had its turn.
     private final class Panel: NSWindow {
-        // Tests stay off the display.
+        // Tests stay off the display. A page draws only when it thinks it can be seen.
         override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { Saved.testing ? r : super.constrainFrameRect(r, to: s) }
+        override var occlusionState: NSWindow.OcclusionState { Saved.testing ? .visible : super.occlusionState }
         override func performKeyEquivalent(with e: NSEvent) -> Bool {
             if super.performKeyEquivalent(with: e) { return true }
             guard e.modifierFlags.contains(.command), !e.modifierFlags.contains(.control) else { return false }

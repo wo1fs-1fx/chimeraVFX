@@ -27,7 +27,8 @@ enum Ink {
         return l
     }
 
-    /// Draws a line with its left end and baseline at a point. Longer ones than `width` fade out into `ground`.
+    /// Draws a line with its left end and baseline at a point. Longer ones than `width` fade out: into `ground`, which is quickest, or
+    /// without one into whatever lies behind them.
     static func draw(_ l: Line, at p: CGPoint, width: CGFloat = .infinity, ground: NSColor? = nil, in c: CGContext) {
         guard width > 0 else { return }
         c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
@@ -36,14 +37,23 @@ enum Ink {
             CTLineDraw(l.text, c)
             return
         }
+        let box = CGRect(x: p.x, y: p.y - l.up - 2, width: width, height: l.up + l.down + 4), end = min(max(16, l.up), width)
+        guard let ground else {
+            let parts = box.divided(atDistance: end, from: .maxXEdge)
+            for (part, mask) in [(parts.remainder, nil), (parts.slice, veil)] {
+                c.saveGState()
+                if let mask { c.clip(to: part, mask: mask) } else { c.clip(to: part) }
+                c.textPosition = p
+                CTLineDraw(l.text, c)
+                c.restoreGState()
+            }
+            return
+        }
         c.saveGState()
-        c.clip(to: CGRect(x: p.x, y: p.y - l.up - 2, width: width, height: l.up + l.down + 4))
+        c.clip(to: box)
         c.textPosition = p
         CTLineDraw(l.text, c)
-        if let ground, let end = fade(ground) {
-            let w = min(max(16, l.up), width)
-            c.draw(end, in: CGRect(x: p.x + width - w, y: p.y - l.up, width: w, height: l.up + l.down))
-        }
+        if let i = fade(ground) { c.draw(i, in: CGRect(x: box.maxX - end, y: p.y - l.up, width: end, height: l.up + l.down)) }
         c.restoreGState()
     }
 
@@ -112,6 +122,15 @@ enum Ink {
             }
         }
     }
+
+    /// From everything to nothing, left to right: what words are drawn through at their end.
+    private static let veil: CGImage? = {
+        let space = CGColorSpaceCreateDeviceGray()
+        guard let c = CGContext(data: nil, width: 64, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let g = CGGradient(colorSpace: space, colorComponents: [1, 1, 0, 1], locations: [0, 0.85], count: 2) else { return nil }
+        c.drawLinearGradient(g, start: .zero, end: CGPoint(x: 64, y: 0), options: .drawsAfterEndLocation)
+        return c.makeImage()
+    }()
 
     /// Diagonal lines, repeating: adjustment clips, clips that are switched off. `dirty` is the part that is drawn now.
     static func stripes(_ color: NSColor, step: CGFloat, line: CGFloat, in r: CGRect, dirty: CGRect, _ c: CGContext) {
