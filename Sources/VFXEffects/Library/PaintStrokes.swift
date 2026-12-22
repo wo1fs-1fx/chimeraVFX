@@ -97,17 +97,16 @@ extension PaintEffects {
           float place = p.order == 0 ? 0.5 : (p.order == 1 ? fx.uv.y : (p.order == 2 ? fx.uv.x : length(fx.uv - 0.5) * 1.42));
           float wash = 0.75 * smoothstep(0.1, 0.35, k.painted - 0.3 * place) * step(0.0, base.a);
           float4 bare = float4(mix(p.ground.rgb, base.rgb, wash) * (0.93 + 0.1 * cloth), 0.25 * cloth);
-          return mix(paintOf(fx, p, k.b, bare), paintOf(fx, p, k.a, bare), smoothstep(-0.03, 0.03, k.a.z - k.b.z));
+          float top = smoothstep(-0.03, 0.03, k.a.z - k.b.z); float4 c = paintOf(fx, p, k.a, bare);
+          return top < 0.999 ? mix(paintOf(fx, p, k.b, bare), c, top) : c;
         }
         float4 light(FX fx, P p) {
           float2 e = max(fx.unit(), fx.texel());
           float4 c = fx.prev(), l = fx.prev(fx.uv - float2(e.x, 0)), r = fx.prev(fx.uv + float2(e.x, 0)), t = fx.prev(fx.uv - float2(0, e.y)), b = fx.prev(fx.uv + float2(0, e.y));
-          float2 slope = float2(r.a - l.a, b.a - t.a) * sqrt(min(1.0, fx.px));
-          float3 from = lightFrom(-2.2, 1.1);
-          float2 g = gloss(normalize(float3(-slope * p.thickness * 2.4, 1.0)), from, 30.0);
+          float2 g = gloss(normalize(float3(-paintSlope(fx, e) * p.thickness * 3.0, 1.0)), lightFrom(-2.2, 1.1), 30.0);
           float3 rgb = c.rgb * 0.6 + (l.rgb + r.rgb + t.rgb + b.rgb) * 0.1;
           float2 over_ = flowAt(fx, 4, fx.pos) * (c.a - 0.55) * p.size * 0.15;
-          return premul(clamp(rgb * mix(1.0, g.x, 0.8) + g.y * 0.35, 0.0, 1.0), fx.src(fx.uv + over_ / fx.size).a);
+          return premul(clamp(rgb * mix(1.0, g.x, 0.8) + g.y * 0.38 * shineOn(rgb), 0.0, 1.0), fx.src(fx.uv + over_ / fx.size).a);
         }
         """)
 
@@ -196,18 +195,18 @@ extension PaintEffects {
           k.width = w; k.lift = 0.0; k.small = 0.0; k.exact = 0.6 + 2.0 * p.detail;
           scatter(fx, 4, w * 0.8, w, w * 1.1, p.turn * 1.4, 0.0, kind, k);
           float4 under = float4(base.rgb, 0.2);
-          return mix(paintOf(fx, p, k.b, under), paintOf(fx, p, k.a, under), smoothstep(-0.02, 0.02, k.a.z - k.b.z));
+          float top = smoothstep(-0.02, 0.02, k.a.z - k.b.z); float4 c = paintOf(fx, p, k.a, under);
+          return top < 0.999 ? mix(paintOf(fx, p, k.b, under), c, top) : c;
         }
         float4 light(FX fx, P p) {
           float2 e = max(fx.unit(), fx.texel());
           float4 c = fx.prev(), l = fx.prev(fx.uv - float2(e.x, 0)), r = fx.prev(fx.uv + float2(e.x, 0)), t = fx.prev(fx.uv - float2(0, e.y)), b = fx.prev(fx.uv + float2(0, e.y));
-          float2 slope = float2(r.a - l.a, b.a - t.a) * sqrt(min(1.0, fx.px));
           float3 from = lightFrom(p.light, 1.0);
-          float2 g = gloss(normalize(float3(-slope * p.thickness * 2.6, 1.0)), from, 24.0);
+          float2 g = gloss(normalize(float3(-paintSlope(fx, e) * p.thickness * 3.2, 1.0)), from, 24.0);
           float behind = 0.0;
           for (int i = 1; i <= 3; i++) behind = max(behind, (fx.prev(fx.uv + from.xy * float(i) * 3.0 * e).a - c.a) * (1.2 - 0.25 * float(i)));
           float3 rgb = c.rgb * 0.6 + (l.rgb + r.rgb + t.rgb + b.rgb) * 0.1;
-          rgb = rgb * mix(1.0, g.x, 0.8) * (1.0 - 0.45 * clamp(behind * p.thickness * 1.6, 0.0, 1.0)) + g.y * 0.5 * (0.3 + c.a);
+          rgb = rgb * mix(1.0, g.x, 0.8) * (1.0 - 0.45 * clamp(behind * p.thickness * 1.6, 0.0, 1.0)) + g.y * 0.55 * (0.3 + c.a) * shineOn(rgb);
           float2 over_ = flowAt(fx, 4, fx.pos) * (c.a - 0.45) * p.size * 0.12;
           return premul(clamp(rgb, 0.0, 1.0), fx.src(fx.uv + over_ / fx.size).a);
         }
