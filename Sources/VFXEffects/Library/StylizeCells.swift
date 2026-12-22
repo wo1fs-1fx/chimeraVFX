@@ -181,11 +181,11 @@ extension StylizeEffects {
           float lit = mix(0.5 * (rnd.x - 0.45) + 0.25 * dot(q - own, light), 0.55 * facing + 0.45 * (cut.y - 0.5) + 0.25 * (r - 0.6) * facing, facet) * p.facets;
           rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.6 * lit) + rgb * lit * 0.45 : rgb * (1.0 + 0.95 * lit);
           // A few sides send the light straight back.
-          rgb += p.facets * fine * facet * (0.25 + 0.75 * rgb) * smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing) * 0.7;
+          rgb += p.facets * facet * (0.25 + 0.75 * rgb) * mix(0.03, smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing), fine) * 0.7;
           // Light in the edges: along the rim, and fainter on the ridges and around the table.
-          float line = 1.1 * max(fx.px, 0.7) * pixel, ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
+          float line = 1.1 * max(fx.px, 0.7) * pixel, thin = min(1.0, fx.px / 0.7), ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
           float inner = p.facets > 0.0 ? max(facet * smoothstep(line, 0.0, ridge), smoothstep(line, 0.0, abs(toTable)) * step(0.01, table)) : 0.0;
-          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * (0.35 + 0.65 * fine) * max(rim, inner * (0.35 + 0.5 * cut.x)));
+          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * thin * max(rim, inner * (0.35 + 0.5 * cut.x)));
           return premul(clamp(rgb, 0.0, 1.0), fx.src().a);
         }
         """)
@@ -360,7 +360,8 @@ extension StylizeEffects {
           // The brightness of the corners makes them stand up, and the light falls on the folds.
           float2 u = f.b - f.a, v = f.c - f.a; float ha = luma(a.rgb), hb = luma(b.rgb) - ha, hc = luma(c.rgb) - ha, area = cross_(u, v);
           float2 slope = float2(hb * v.y - hc * u.y, hc * u.x - hb * v.x) / max(abs(area), 0.05);
-          float rnd = hash12(floor(m * 37.0) + 5.0) - 0.5, lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
+          // Chance changes slowly with the place, so that a fold keeps its light when its corners move a hair.
+          float rnd = clamp((vnoise(m * 2.6 + 5.0) - 0.5) * 1.3, -0.5, 0.5), lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
           if (p.blend > 0.0) {
             float3 w = float3(cross_(f.b - q, f.c - q), cross_(f.c - q, f.a - q), cross_(f.a - q, f.b - q)) / area;
             all = mix(all, max(o + (a * w.x + b * w.y + c * w.z - o) * 1.4, 0.0), p.blend);

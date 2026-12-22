@@ -23,6 +23,8 @@ final class Exports: @unchecked Sendable {
         let project: ID
         let title: String
         let url: URL
+        /// Others were on their way when it was asked for.
+        let isBehind: Bool
         var state = State.waiting
         var progress = 0.0
         var began: Date?
@@ -35,7 +37,7 @@ final class Exports: @unchecked Sendable {
 
         var text: String {
             switch state {
-            case .waiting: return "Export \(id) (\(title)) waits for the one before it. It will be \(url.path)"
+            case .waiting: return "Export \(id) (\(title)) \(isBehind ? "waits for the one before it" : "is starting"). It will be \(url.path)"
             case .running:
                 let left = began.flatMap { b in progress > 0.02 ? Date().timeIntervalSince(b) * (1 - progress) / progress : nil }
                 return "Export \(id) (\(title)) is at \(Int(progress * 100)) %\(left.map { ", about \(Int($0.rounded(.up))) s left" } ?? ""). It will be \(url.path)"
@@ -63,7 +65,7 @@ final class Exports: @unchecked Sendable {
     static func newID() -> String { String((0..<4).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement() ?? "x" }) }
 
     func start(_ p: Project, comp: ID, to url: URL, _ s: ExportSettings, who: String, id: String = newID()) -> Job {
-        let job = Job(id: id, project: p.id, title: "“\(p.name)”", url: url)
+        let job = Job(id: id, project: p.id, title: "“\(p.name)”", url: url, isBehind: busy)
         @Sendable func tell(_ state: ExportNews.State) { news?(ExportNews(id: id, who: who, project: p, comp: comp, settings: s, url: url, state: state)) }
         lock.lock(); jobs.append(job); lock.unlock()
         tell(.waiting)

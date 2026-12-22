@@ -383,6 +383,8 @@ extension AppModel {
         var made: ID?, alone: [Clip] = []
         edit("Nest Clips") { p in
             let c = p.comp(id)!, ids = Set(list.map(\.id)), base = list.map(\.lane).min()!, onMain = list.contains { $0.lane == 0 }
+            // Several of the same name couldn't be told apart in the title bar.
+            let used = Set(p.comps.map(\.name)), name = used.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !used.contains($0) } ?? name : name
             var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
             inner.background = .clear
             inner.shutter = c.shutter

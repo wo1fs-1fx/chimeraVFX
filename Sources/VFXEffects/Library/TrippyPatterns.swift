@@ -170,13 +170,19 @@ extension TrippyEffects {
         float4 effect(FX fx, P p) {
           float n = float(p.levels), k = fx.pass(2, float2(0.5)).r, clear = fx.pass(2, float2(0.5)).g, t = fx.time * p.speed, unit = 420.0 * fx.px / p.width;
           // Bands run along the contours of a much softer picture, bent by a slow swell.
-          float y = unit * (sqrt(luma(plain(fx.pass(1, fx.uv)))) + 0.6 * fbm(float3(fx.pos / fx.px / 420.0, t * 0.06), 2)) - t * 0.7 - 1.2 * p.beat * hit(fx), v = fwidth(y);
-          float wave = clamp((0.25 - abs(fract(y) - 0.5)) / max(v, 1e-4) + 0.5, 0.0, 1.0) * p.bands * smoothstep(0.8, 0.3, v);
+          // (Looked at from four places: it was melted at a quarter of the size, and its steps would show in the flattest parts.)
+          float2 o = 2.0 * fx.texel(); float4 melted = 0.25 * (fx.pass(1, fx.uv + o) + fx.pass(1, fx.uv - o) + fx.pass(1, fx.uv + float2(o.x, -o.y)) + fx.pass(1, fx.uv + float2(-o.x, o.y)));
+          float y = unit * (sqrt(luma(plain(melted))) + 0.6 * fbm(float3(fx.pos / fx.px / 420.0, t * 0.06), 2)) - t * 0.7 - 1.2 * p.beat * hit(fx), v = fwidth(y);
+          float wave = clamp((0.25 - abs(fract(y) - 0.5)) / max(v, 0.008 / fx.px) + 0.5, 0.0, 1.0) * p.bands * smoothstep(0.8, 0.3, v);
+          // The brightest and the darkest tone as far around as an outline reaches: it is drawn where a step lies between them. (How far away the step is
+          // can't be told from the slope alone: a ridge that just doesn't reach it would get a line of its own.)
+          float reach = 2.4 * fx.px + 0.2, here = tone(fx, k, 0.0), hi = here, lo = here; float4 g[2];
+          for (int i = 0; i < 8; i++) { float v = tone(fx, k, turn(float2(reach, 0.0), float(i) * PI * 0.25)); g[i / 4][i % 4] = v; hi = max(hi, v); lo = min(lo, v); }
+          float slope = length(float2(g[0].x - g[1].x, g[0].z - g[1].z)) * n / (2.0 * reach), w = max(slope, 0.0016 / fx.px), x = here * n, step_ = clamp(round(x), 1.0, n - 1.0);
           // The two flat colors on either side of the nearest step, mixed over the width of a pixel.
-          float4 g = float4(tone(fx, k, float2(2.0, 0.0)), tone(fx, k, float2(-2.0, 0.0)), tone(fx, k, float2(0.0, 2.0)), tone(fx, k, float2(0.0, -2.0)));
-          float x = (dot(g, float4(1.0)) + tone(fx, k, float2(0.0))) * n / 5.0, slope = length(g.xz - g.yw) * n * 0.25, w = max(slope, 0.0016 / fx.px), step_ = clamp(round(x), 1.0, n - 1.0), d = (x - step_) / w;
-          float3 c = mix(flat(p, step_ - 1.0, n, wave, clear), flat(p, step_, n, wave, clear), clamp(d + 0.5, 0.0, 1.0));
-          c = mix(c, poster(p.palette, 0.0) * 0.5, p.ink * smoothstep(2.4 * fx.px + 0.7, 2.4 * fx.px - 0.7, abs(d)) * smoothstep(0.0002, 0.001, slope * fx.px));
+          float3 c = mix(flat(p, step_ - 1.0, n, wave, clear), flat(p, step_, n, wave, clear), clamp((x - step_) / w + 0.5, 0.0, 1.0));
+          float steep = (hi - lo) * n / (2.0 * reach), line = clamp(min(hi * n - step_, step_ - lo * n) / max(steep, 0.0016 / fx.px) + 0.5, 0.0, 1.0) * smoothstep(0.0002, 0.001, steep * fx.px);
+          c = mix(c, poster(p.palette, 0.0) * 0.5, p.ink * line);
           return premul(hueShift(c, p.hue), fx.src().a);
         }
         """)
