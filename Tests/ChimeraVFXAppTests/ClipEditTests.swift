@@ -152,6 +152,16 @@ struct ClipEditTests {
         #expect(m.comp == was && m.done.last?.name == "Lock")
     }
 
+    /// Slipped by keys, a picture goes without its sound when that is locked.
+    @Test func lockedSoundIsNotSlipped() throws {
+        let m = try film { p in for i in p.mainComp.clips.indices where p.mainComp.clips[i].id == "s" { p.mainComp.clips[i].locked = true } }
+        let sound = m.comp.clip("s")
+        m.select("b")
+        m.timeline.tool = .slip
+        m.nudge(5)
+        #expect(m.comp.clip("b")!.sourceIn != 20 && m.comp.clip("s") == sound)
+    }
+
     @Test func gapsAndRanges() throws {
         let m = try film(), whole = m.comp.duration
         m.player.seek(5)

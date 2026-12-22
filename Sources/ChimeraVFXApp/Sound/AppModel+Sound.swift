@@ -23,7 +23,10 @@ extension AppModel {
     }
     /// The clips an answer names.
     private func clips(_ r: CommandResult, _ key: String) -> [Clip] { let c = comp; return r.data[key]?.array?.compactMap { c.clip(($0["clip"] ?? $0).text) } ?? [] }
-    var undoing: Toast.Button { .init(title: "Undo") { [weak self] in self?.undo() } }
+    var undoing: Toast.Button {
+        let n = steps
+        return .init(title: "Undo", fits: { [weak self] in self?.steps == n }) { [weak self] in self?.undo() }
+    }
     private func words(_ k: [Clip], _ one: String, _ many: String) -> String { k.count == 1 ? "“\(k[0].name)” \(one)" : "\(k.count) clips \(many)" }
 
     // MARK: Music under a voice

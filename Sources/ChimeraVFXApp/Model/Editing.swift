@@ -309,7 +309,8 @@ extension AppModel {
     func unlocked(_ list: [Clip]) -> [Clip] {
         let free = list.filter { !isLocked($0) }
         if free.isEmpty, let k = list.first {
-            say(k.locked ? "“\(k.name)” is locked." : "This lane is locked.", [.init(title: "Unlock") { [weak self] in
+            let still: @MainActor () -> Bool = { [weak self] in self.map { m in list.contains { m.comp.clip($0.id).map(m.isLocked) ?? false } } ?? false }
+            say(k.locked ? "“\(k.name)” is locked." : "This lane is locked.", [.init(title: "Unlock", fits: still) { [weak self] in
                 self?.editComp(k.locked ? "Unlock" : "Unlock Lane") { c in
                     if !k.locked { c.lanes[k.lane]?.locked = false }
                     for i in c.clips.indices where list.contains(where: { $0.id == c.clips[i].id }) { c.clips[i].locked = false }
@@ -439,7 +440,7 @@ extension AppModel {
         let free = unlocked(clips), before = comp
         guard !free.isEmpty else { return }
         if timeline.tool == .slip {
-            let ids = Timeline.linked(Set(free.map(\.id)), in: comp)
+            let ids = Timeline.linked(Set(free.map(\.id)), in: comp).filter { i in comp.clip(i).map { !isLocked($0) } ?? false }
             edit("Slip Clip") { p in Timeline.slip(ids, by: -d, comp: id, in: &p) }
             if comp == before { say("There are no more frames in it on that side.") }
             return
@@ -487,10 +488,10 @@ extension AppModel {
         edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, trading: true, comp: id, in: &p) }
     }
 
-    /// Changes flags of the selected clips together: when some have it and some don't, all get it.
-    func toggle(_ flag: WritableKeyPath<Clip, Bool>, _ name: String) {
+    /// Changes flags of the selected clips together: when some have it and some don't, all get it. `off` is what the way back is called.
+    func toggle(_ flag: WritableKeyPath<Clip, Bool>, _ name: String, _ off: String? = nil) {
         let ids = selection, on = !clips.allSatisfy { $0[keyPath: flag] }
-        editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
+        editComp(on ? name : off ?? name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
     /// Plays the selected clips backwards, or forwards again. When some do and some don't, all do then.
