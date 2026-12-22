@@ -99,7 +99,7 @@ final class Bench: @unchecked Sendable {
 
     func run(_ j: JSON) -> CommandResult {
         var o = j.object ?? [:]
-        if o["project"] == nil, let op = o["op"]?.text.flatMap(Op.find), op.use != .none || op.name == "batch" { o["project"] = .string(id) }
+        if o["project"] == nil, let op = o["op"]?.text.flatMap({ Op.find($0) ?? Habits.op($0) }), op.use != .none || op.name == "batch" { o["project"] = .string(id) }
         return engine.run(j.object == nil ? j : .object(o), who: "tester")
     }
 

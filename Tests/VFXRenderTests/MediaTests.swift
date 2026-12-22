@@ -15,7 +15,17 @@ private final class Stage {
     static let rec709: [String: Any] = [AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
     let folder: URL
 
+    /// Removes what earlier runs left behind when they were stopped.
+    private static let cleaned: Void = {
+        let fm = FileManager.default, temp = fm.temporaryDirectory
+        for name in (try? fm.contentsOfDirectory(atPath: temp.path)) ?? [] where name.hasPrefix("chimeravfx-media-") {
+            let old = temp.appendingPathComponent(name), date = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let date, date.timeIntervalSinceNow < -3600 { try? fm.removeItem(at: old) }
+        }
+    }()
+
     init() throws {
+        _ = Stage.cleaned
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("chimeravfx-media-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
@@ -314,6 +324,7 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
                 #expect(small.height == 96 && zip(got, corners).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 30 } }, "\(i) at \(t): \(got)")
             }
         }
+        #expect(try await soon { strips.isIdle })
     }
 
     /// What the renderer makes of a file that fills the picture.
@@ -801,7 +812,8 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
             let sizes = files().map { u -> Int in ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int) ?? 0 }
             return sizes.reduce(0, +)
         }
-        #expect(try await soon { number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000 })
+        #expect(try await soon { [strips, again, small].allSatisfy(\.isIdle) })
+        #expect(number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000)
     }
 
     @Test func hundredsOfThumbnails() async throws {
@@ -817,14 +829,17 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         for i in 0..<900 { strips.request(m, project: "p", at: Double(i % 400), height: [40, 90, 150][i / 400]) { moments.hit() } }
         // But whoever asked for the one picture of a file gets it.
         #expect(try await soon { photos.allSatisfy { strips.cached($0, project: "p", at: 0, height: 90) != nil } && strips.cached(m, project: "p", at: Filmstrips.poster, height: 90) != nil })
-        var (one, many, before) = (0, 0, -1)
-        while many != before {
-            before = many
+        // Until nothing more comes for a second: a busy computer pauses in between.
+        var (one, many, quiet) = (0, 0, 0)
+        while quiet < 5 {
+            let before = many
             try await Task.sleep(nanoseconds: 200_000_000)
             (one, many) = await (whole.calls, moments.calls)
+            quiet = many == before ? quiet + 1 : 0
         }
         #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
         #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
+        #expect(try await soon { strips.isIdle })
     }
 
     @Test func filesThatDontAnswer() async throws {
@@ -849,9 +864,9 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
                 return true
             })
         }
-        // Things go on as usual after that.
+        // Things go on as usual after that, and nobody stays behind.
         strips.request(m, project: "p", at: 0.75, height: 90) {}
-        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) })
+        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) && strips.isIdle })
     }
 
     @Test func posters() async throws {

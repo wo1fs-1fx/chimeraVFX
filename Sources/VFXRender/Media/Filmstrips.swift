@@ -158,6 +158,9 @@ public final class Filmstrips: @unchecked Sendable {
 
     // MARK: Making them
 
+    /// Nobody makes pictures at the moment.
+    var isIdle: Bool { lock.lock(); defer { lock.unlock() }; return workers + stuck == 0 }
+
     /// Two at a time are quick enough and leave room for playback.
     private func hire() {
         guard workers < 2 else { return }

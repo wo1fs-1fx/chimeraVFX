@@ -3,7 +3,7 @@ import VFXCore
 /// Corrections and single-purpose color tools. The looks (film, moods, false colors) are in ColorLooks.swift.
 enum ColorEffects {
     static let all: [EffectDef] = [
-        colorAdjust, colorWheels, curves, levels, hueSaturation, whiteBalance, selectiveColor, colorPop, channelMixer,
+        autoEnhance, colorAdjust, colorWheels, curves, levels, hueSaturation, whiteBalance, colorMatch, dehaze, selectiveColor, colorPop, channelMixer,
         blackWhite, splitTone, duotone, gradientMap, oldPhoto, bleachBypass, crossProcess, fadedFilm, filmTone, tealOrange, dayForNight,
         infrared, thermal, nightVision, invert, posterize, threshold, solarize, lut,
     ]
@@ -62,10 +62,25 @@ enum ColorEffects {
 
     """
 
+    /// How bright whole areas are: these four steps find it, following edges (a guided filter), so the detail inside an area keeps its contrast when the area gets brighter or darker.
+    /// The effect gets it from the last of them: `dot(k.xy / k.z, float2(luma(v), 1))`.
+    static let areaSteps: [Pass] = [.run("measure", scale: 0.25), .blur(scale: 0.25) { _ in 90 }, .run("follow", scale: 0.25), .blur(scale: 0.25) { _ in 60 }]
+    static let areas = """
+    float4 measure(FX fx, P p) {
+      float2 d = fx.texel(); float4 c = 0.25 * (fx.src(fx.uv + d) + fx.src(fx.uv - d) + fx.src(fx.uv + float2(d.x, -d.y)) + fx.src(fx.uv - float2(d.x, -d.y)));
+      float y = luma(plain(c)); return float4(y, y * y, 1.0, 1.0) * c.a;
+    }
+    float4 follow(FX fx, P p) {
+      float4 m = fx.prev(); float2 k = m.xy / max(m.z, 1e-3); float v = max(k.y - k.x * k.x, 0.0), a = v / (v + 0.006);
+      return float4(a, k.x * (1.0 - a), 1.0, 1.0) * m.z;
+    }
+
+    """
+
     static let colorAdjust = EffectDef(
         "colorAdjust", "Color Adjust", .color,
         about: "The everyday correction for any clip: brighter or darker, warmer or cooler, richer or softer, with highlights that roll off gently instead of clipping.",
-        tags: ["exposure", "brightness", "contrast", "temperature", "warm", "cool", "vibrance", "grade", "correction", "fix"],
+        tags: ["exposure", "brightness", "contrast", "temperature", "warm", "cool", "vibrance", "grade", "correction", "fix", "brighten", "darken", "brighter", "darker", "saturation", "moody", "shadows", "highlights", "overexposed", "underexposed"],
         params: [
             .number("exposure", "Exposure", 0, -8...8, .none, "In stops: 1 is twice as much light, -1 half", slider: -3...3).in("Light"),
             .percent("contrast", "Contrast", 0, -100...100, "Pulls bright and dark apart, or together").in("Light"),
@@ -85,19 +100,9 @@ enum ColorEffects {
             EffectPreset("Cold Morning", ["temperature": -45, "tint": -4, "contrast": 12, "saturation": -20]),
             EffectPreset("Bright and Airy", ["exposure": 0.6, "contrast": -20, "shadows": 40, "whites": 55, "saturation": -5]),
         ],
-        // Highlights and shadows change whole areas: the first four steps find them, following edges (a guided filter),
-        // so the detail inside keeps its contrast.
-        passes: [.run("measure", scale: 0.25), .blur(scale: 0.25) { _ in 90 }, .run("follow", scale: 0.25), .blur(scale: 0.25) { _ in 60 }, .run("adjust")],
+        passes: areaSteps + [.run("adjust")],
         showcase: ["exposure": 0.45, "temperature": 45, "contrast": 12, "shadows": 40, "vibrance": 40],
-        shader: tools + """
-        float4 measure(FX fx, P p) {
-          float2 d = fx.texel(); float4 c = 0.25 * (fx.src(fx.uv + d) + fx.src(fx.uv - d) + fx.src(fx.uv + float2(d.x, -d.y)) + fx.src(fx.uv - float2(d.x, -d.y)));
-          float y = luma(plain(c)); return float4(y, y * y, 1.0, 1.0) * c.a;
-        }
-        float4 follow(FX fx, P p) {
-          float4 m = fx.prev(); float2 k = m.xy / max(m.z, 1e-3); float v = max(k.y - k.x * k.x, 0.0), a = v / (v + 0.006);
-          return float4(a, k.x * (1.0 - a), 1.0, 1.0) * m.z;
-        }
+        shader: tools + areas + """
         float4 adjust(FX fx, P p) {
           float4 c = fx.src(), k = fx.prev(); float3 v = plain(c);
           float area = clamp(dot(k.xy / max(k.z, 1e-3), float2(luma(v), 1.0)), 0.0, 1.0);
@@ -124,7 +129,7 @@ enum ColorEffects {
     static let colorWheels = EffectDef(
         "colorWheels", "Color Wheels", .color,
         about: "Colors the shadows, the middle and the highlights separately, the way films are graded, and sets how bright each of them is.",
-        tags: ["grade", "grading", "three-way", "lift gamma gain", "tint", "cinematic", "correction"],
+        tags: ["grade", "grading", "three-way", "lift gamma gain", "tint", "cinematic", "correction", "color grade", "shadows", "movie"],
         params: [
             .color("shadows", "Shadows", "#FFFFFF", "The color dark parts lean toward; white or gray changes nothing").in("Shadows"),
             .percent("shadowsAmount", "Shadows Amount", 50, 0...200, "How strongly").in("Shadows"),
@@ -217,7 +222,7 @@ enum ColorEffects {
     static let hueSaturation = EffectDef(
         "hueSaturation", "Hue & Saturation", .color,
         about: "Turns all colors around the color circle, makes them stronger or paler, or gives the whole picture a single hue; keyframe the hue for a color cycle.",
-        tags: ["color shift", "hue rotate", "vivid", "desaturate", "colorize", "tint", "correction"],
+        tags: ["color shift", "hue rotate", "vivid", "desaturate", "colorize", "tint", "correction", "change color", "rainbow", "vibrant", "faded"],
         params: [
             .angle("hue", "Hue", 0, "Turns every color by this much; 180° is the opposite color"),
             .percent("saturation", "Saturation", 0, -100...300, "-100 is black and white, 100 twice as strong"),
@@ -244,7 +249,7 @@ enum ColorEffects {
     static let whiteBalance = EffectDef(
         "whiteBalance", "White Balance", .color,
         about: "Removes a color cast: pick something in the picture that should be white or gray, and the light is corrected so that it is.",
-        tags: ["temperature", "color cast", "neutral", "eyedropper", "gray point", "correction"],
+        tags: ["temperature", "color cast", "neutral", "eyedropper", "gray point", "correction", "yellow light", "orange", "blue", "fix", "white", "indoor"],
         params: [
             .color("neutral", "Should Be Gray", "#F2CFA4", "Pick this from the picture: a wall, paper, a white shirt"),
             .percent("strength", "Strength", 100, 0...150, "100 makes the picked color fully neutral"),
@@ -283,7 +288,7 @@ enum ColorEffects {
     static let selectiveColor = EffectDef(
         "selectiveColor", "Selective Color", .color,
         about: "Changes one range of colors and leaves the rest alone: another hue for a dress, a deeper sky, calmer greens.",
-        tags: ["secondary", "color replace", "change color", "hue range", "qualifier", "sky"],
+        tags: ["secondary", "color replace", "change color", "hue range", "qualifier", "sky", "swap", "recolor", "replace", "shirt", "dress", "eyes", "paint"],
         params: [
             .color("color", "Color", "#E0427F", "Pick it from the picture: colors like this one are changed"),
             .angle("hue", "New Hue", -100, "Turns the chosen colors around the color circle", -360...360),
@@ -314,7 +319,7 @@ enum ColorEffects {
     static let colorPop = EffectDef(
         "colorPop", "Color Pop", .color,
         about: "Keeps one color and turns everything else gray, so a red coat or a yellow taxi stands out.",
-        tags: ["splash", "one color", "isolate", "leave color", "black and white", "selective"],
+        tags: ["splash", "one color", "isolate", "leave color", "black and white", "selective", "except", "red", "only", "keep color"],
         params: [
             .color("color", "Color to Keep", "#F0453C", "Pick it from the picture"),
             .number("range", "Range", 30, 0...180, .degrees, "How different a color may be and still stay"),

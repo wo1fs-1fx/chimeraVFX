@@ -75,9 +75,9 @@ private struct ExportOptions: View {
                 }
                 if case .custom(let w, let h) = c.size {
                     row("") {
-                        NumberField(Double(w), range: 2...8192, step: 2, integer: true, width: 60) { v, _ in form.choices.size = .custom(Int(v), max(2, Int((v * Double(form.comp.height) / Double(form.comp.width) / 2).rounded()) * 2)) }.help("The height follows")
+                        NumberField(Double(w), range: 2...8192, step: 2, integer: true, width: 60) { v, _ in form.choices.size = .custom(Int(v), max(2, Int((v * Double(form.comp.height) / Double(form.comp.width) / 2).rounded()) * 2)) }.help("The height follows").environment(\.controlName, "Width")
                         Text("×").font(Theme.font(11, 500).ui).foregroundStyle(Theme.text3.ui)
-                        NumberField(Double(h), range: 2...8192, step: 2, integer: true, width: 60) { v, _ in form.choices.size = .custom(w, Int(v)) }.help("Other proportions add bars")
+                        NumberField(Double(h), range: 2...8192, step: 2, integer: true, width: 60) { v, _ in form.choices.size = .custom(w, Int(v)) }.help("Other proportions add bars").environment(\.controlName, "Height")
                     }
                 }
                 row("Frame rate") {
@@ -105,7 +105,7 @@ private struct ExportOptions: View {
     private func menu(_ title: String, _ items: @escaping () -> [Menus.Item]) -> some View { MenuField(width: 230, items: items) { Text(title).font(Theme.font(11, 520).ui).foregroundStyle(Theme.text.ui).lineLimit(1) } }
 
     private func row<V: View>(_ title: String, @ViewBuilder _ content: () -> V) -> some View {
-        HStack(spacing: 6) { Text(title).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text2.ui).frame(width: 78, alignment: .leading); content(); Spacer(minLength: 0) }.frame(height: 24)
+        HStack(spacing: 6) { Text(title).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text2.ui).frame(width: 78, alignment: .leading); content().environment(\.controlName, title); Spacer(minLength: 0) }.frame(height: 24)
     }
 
     private func toggle(_ title: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> some View {
@@ -202,19 +202,35 @@ private struct ExportStage: View {
                 if case .active(let q) = p { look(moment(q.x, w, d)); (min(abs(q.x - a), abs(q.x - b)) < 9 ? NSCursor.resizeLeftRight : .arrow).set() } else { NSCursor.arrow.set() }
             }
             .gesture(DragGesture(minimumDistance: 0).onChanged { e in
-                let t = moment(e.location.x, w, d), r = form.range ?? 0...d, f = form.comp.frame
+                let t = moment(e.location.x, w, d), r = form.range ?? 0...d
                 look(t)
                 if grabbed == nil, abs(e.translation.width) > 1 {
                     let da = abs(x(r.lowerBound) - e.startLocation.x), db = abs(x(r.upperBound) - e.startLocation.x)
                     if min(da, db) < 9 { grabbed = da <= db }
                 }
-                guard let start = grabbed else { return }
-                let new = start ? min(t, r.upperBound - f)...r.upperBound : r.lowerBound...max(t, r.lowerBound + f)
-                // Pulled out all the way, it is everything again.
-                form.range = new.lowerBound <= 0 && new.upperBound > d - f / 2 ? nil : new
+                if let start = grabbed { pull(start, to: t, d) }
             }.onEnded { _ in grabbed = nil })
+            .accessibilityChildren {
+                HStack {
+                    end("Start of the part", form.range?.lowerBound ?? 0) { pull(true, to: $0, d) }
+                    end("End of the part", form.range?.upperBound ?? d) { pull(false, to: $0, d) }
+                }
+            }
         }
         .frame(height: 40)
+    }
+
+    /// Moves one end of the part.
+    private func pull(_ start: Bool, to t: Double, _ d: Double) {
+        let r = form.range ?? 0...d, f = form.comp.frame, new = start ? max(0, min(t, r.upperBound - f))...r.upperBound : r.lowerBound...min(d, max(t, r.lowerBound + f))
+        // Pulled out all the way, it is everything again.
+        form.range = new.lowerBound <= 0 && new.upperBound > d - f / 2 ? nil : new
+    }
+
+    /// An end of the part for VoiceOver: a tenth of a second at a time.
+    private func end(_ name: String, _ t: Double, _ move: @escaping (Double) -> Void) -> some View {
+        Color.clear.accessibilityElement().accessibilityLabel(name).accessibilityValue(TimeText.clock(t))
+            .accessibilityAdjustableAction { d in let to = form.comp.snapToFrame(t + (d == .increment ? 0.1 : -0.1)); move(to); look(to) }
     }
 
     /// The end of the last frame is a good place for a range to end, but there is nothing to see any more.

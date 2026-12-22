@@ -32,7 +32,19 @@ struct Setter {
         var flat: [(name: String, value: JSON)] = []
         for s in settings {
             let v = Call.unpacked(s.value)
+            // {"text": {"content": "Hello", "color": "gold"}}
+            if ["text", "caption", "title"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { (["content", "value", "string"].contains(Easing.key($0.key)) ? "text" : $0.key, $0.value) }); continue }
             if ["props", "properties", "style", "transform", "settings", "set", "values"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { ($0.key, $0.value) }) } else { flat.append((s.name, v)) }
+        }
+        // Width and height together are one size: each alone would undo the other.
+        if let w = flat.firstIndex(where: { ["width", "w"].contains(Easing.key($0.name)) }), let h = flat.firstIndex(where: { ["height", "h"].contains(Easing.key($0.name)) }) {
+            flat[w] = ("widthheight", .array([flat[w].value, flat[h].value]))
+            flat.remove(at: h)
+        }
+        // x and y together are a place.
+        if let x = flat.firstIndex(where: { ["x", "positionx"].contains(Easing.key($0.name)) }), let y = flat.firstIndex(where: { ["y", "positiony"].contains(Easing.key($0.name)) }), Read.number(flat[x].value) != nil, Read.number(flat[y].value) != nil {
+            flat[x] = ("position", .array([flat[x].value, flat[y].value]))
+            flat.remove(at: y)
         }
         // A new place is both at once: on the way there another clip could be in the way.
         if let l = flat.lastIndex(where: { ["lane", "track", "layer"].contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) {
@@ -55,10 +67,18 @@ struct Setter {
         if let r = try flag(k, name, value, c, in: &p) { return r.isEmpty ? nil : r }
         let f = Finder(project: p, comp: c, open: call.open, call: call)
         if let r = try shortcut(k, Easing.key(name), value, f, in: &p) { return r.isEmpty ? nil : r }
-        let slot = try f.slot(name, k, value: value)
+        let slot: Slot
+        do { slot = try f.slot(name, k, value: value) } catch let e as UnknownProperty {
+            // "volume_db": -12, "new_text", "clip_name"
+            if let u = Call.unit(name, value) { return try set(id, u.name, u.value, in: &p) }
+            let w = Op.words(name)
+            guard w.count > 1, ["new", "clip", "the", "target", "value"].contains(w[0]) else { throw e }
+            return try set(id, w.dropFirst().joined(separator: "_"), value, in: &p)
+        }
         if slot.spec.id == "timeRemap" { throw CommandError("“timeRemap” only works with keyframes. For slow motion set “speed”; for ramps and freezes use speed_ramp and freeze_frame.") }
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
+        let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, k, f) ?? value : value
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
         if !prop.keys.isEmpty {
             call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
@@ -73,6 +93,19 @@ struct Setter {
             if slot.spec.id == "text", slot.owner == .clip, x.name.isEmpty || x.name == Setter.title(old.text) { x.name = Setter.title(new.text) }
         }
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+    }
+
+    /// A place measured from the top left corner, as web pages do it, where only that makes sense: from the middle most of the clip would be outside the frame.
+    private func corner(_ v: JSON, _ k: Clip, _ f: Finder) -> JSON? {
+        guard let n = Read.numbers(v), n.count == 2, n.allSatisfy({ ["", "px"].contains($0.unit) }) else { return nil }
+        let x = n[0].value, y = n[1].value, w = f.comp.size.x, h = f.comp.size.y, size = f.scene(k).size
+        guard x >= 0, y >= 0, x <= w, y <= h, size.x > 0, size.y > 0 else { return nil }
+        /// How much of the clip is inside the frame with its middle at a place that counts from the frame's middle.
+        func seen(_ at: Double, _ size: Double, _ frame: Double) -> Double { max(0, min(at + size / 2, frame / 2) - max(at - size / 2, -frame / 2)) / min(size, frame) }
+        guard seen(x, size.x, w) * seen(y, size.y, h) < (k.kind == .text ? 0.75 : 0.5) else { return nil }
+        let a = x - w / 2, b = y - h / 2
+        call.warn("“position” counts from the middle of the frame. \(x.short), \(y.short) would be outside, so it was counted from the top left corner instead: \(a.short), \(b.short).")
+        return .array([.number(a), .number(b)])
     }
 
     /// The name of a clip that says this.
@@ -191,6 +224,19 @@ struct Setter {
             let px = n.unit == "%" ? n.value / 100 * (wide ? f.comp.size.x : f.comp.size.y) : n.value
             let s = px / max(1, wide ? size.x : size.y) * 100
             return try set(k.id, "scale", .string("\(s.tidy)%"), in: &p).map { "\($0) (\(Int((size.x * s / 100).rounded()))×\(Int((size.y * s / 100).rounded())) px)" } ?? ""
+        case "widthheight":
+            guard let both = v.array, both.count == 2 else { return nil }
+            guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let a = Read.number(both[0]), let b = Read.number(both[1]), a.value > 0, b.value > 0 else { return try each([("width", both[0]), ("height", both[1])]) }
+            let frame = f.comp.size, size = Sizing.natural(k, p, f.comp)
+            let box = Vec2(a.unit == "%" ? a.value / 100 * frame.x : a.value, b.unit == "%" ? b.value / 100 * frame.y : b.value)
+            // All of the frame is what “fit” is for.
+            if abs(box.x - frame.x) < 2, abs(box.y - frame.y) < 2, [.video, .image, .comp].contains(k.kind) { return try each([("fit", "fill"), ("scale", "100%")]) }
+            let s = min(box.x / max(1, size.x), box.y / max(1, size.y)), now = Vec2((size.x * s).rounded(), (size.y * s).rounded())
+            if abs(now.x - box.x) > box.x * 0.02 || abs(now.y - box.y) > box.y * 0.02 { call.warn("\(k.label) keeps its shape, so in \(Int(box.x))×\(Int(box.y)) px it is \(Int(now.x))×\(Int(now.y)). To cut it to another shape use the crop properties.") }
+            return try set(k.id, "scale", .string("\((s * 100).tidy)%"), in: &p).map { "\($0) (\(Int(now.x))×\(Int(now.y)) px)" } ?? ""
+        case "uppercase", "allcaps", "caps", "lowercase":
+            guard k.spec("case") != nil, let on = v.bool else { return nil }
+            return try set(k.id, "case", .string(!on ? "asTyped" : key == "lowercase" ? "lower" : "upper"), in: &p) ?? ""
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {

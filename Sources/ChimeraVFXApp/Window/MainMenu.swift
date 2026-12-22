@@ -129,8 +129,8 @@ enum MainMenu {
             system("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
-            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
-            ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
+            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
+            ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name.gist.typeset)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
             line,
             ActionItem("Cut", "x", awake: typing) { if !text(#selector(NSText.cut(_:))) { m.cut() } },
             ActionItem("Copy", "c", awake: typing) { if !text(#selector(NSText.copy(_:))) { m.copy() } },

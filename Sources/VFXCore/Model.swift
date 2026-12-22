@@ -504,7 +504,7 @@ extension Comp: Codable {
     }
 
     /// Puts what was read on whole frames, both ends of a clip on their own, so that clips that touched still do. Files round times
-    /// (to six decimals here, to three or two where people and agents write them), and sums of rounded times drift.
+    /// (to nine decimals here, to three or two where people and agents write them), and sums of rounded times drift.
     private mutating func settle(magnetic wanted: Bool?, _ notes: ReadingNotes?, _ path: [CodingKey]) {
         var odd = 0
         for i in clips.indices {

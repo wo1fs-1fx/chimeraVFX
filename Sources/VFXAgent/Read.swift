@@ -2,6 +2,16 @@ import CoreText
 import Foundation
 import VFXCore
 
+extension JSON {
+    /// The first of several fields that is there, however it is written: "start", "startTime", "start_ms".
+    func field(_ names: String...) -> JSON? {
+        guard let o = object else { return nil }
+        for n in names { if let v = o.first(where: { Easing.key($0.key) == Easing.key(n) && $0.value != .null })?.value { return v } }
+        for (k, v) in o.sorted(by: { $0.key < $1.key }) { if let u = Call.unit(k, v), names.contains(where: { Easing.key($0) == Easing.key(u.name) }) { return u.value } }
+        return nil
+    }
+}
+
 /// Reads what people and small models write: numbers with units, words for places, values for properties.
 /// What had to be understood in another way than it was written goes to `note`, so it is never a surprise.
 enum Read {
@@ -73,6 +83,7 @@ enum Read {
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
             if s != g.form { s = s.replacingOccurrences(of: " and has ", with: " and have ") }
             for (a, b) in [("has", "have"), ("is", "are"), ("was", "were"), ("lies", "lie"), ("runs", "run"), ("goes", "go"), ("shows", "show"), ("had", "had")] { s = s.replacingOccurrences(of: "\u{1} \(a) ", with: "\u{1} \(b) ") }
+            s = s.replacingOccurrences(of: ". Give it another", with: ". Give them another")
             // Named once; an example command further on takes the first of them.
             if let r = s.range(of: "\u{1}") { s = s.replacingCharacters(in: r, with: who) }
             return s.replacingOccurrences(of: "\u{1}", with: g.names[0].prefix { $0 != " " }.description)
@@ -112,6 +123,8 @@ enum Read {
                 guard let t = TimeText.read(j, rate: scene.rate, length: scene.length) else { throw fail("is a time in seconds, like 0.5 or \"0:02.5\"") }
                 return limited(t, s, name, note: note)
             }
+            // "x": "center", "y": "bottom"
+            if s.id == "position", let spot = j.text.flatMap(ParamSpec.namedSpot) { let at = place(spot, scene); return .number(name.hasSuffix(".y") ? at.y : at.x) }
             guard let n = number(j) else { throw fail("is a number\(bounds(s).map { " \($0)" } ?? "")") }
             return limited(scaled(n, s, name, scene, note: note), s, name, note: note)
         case .point:
@@ -173,14 +186,35 @@ enum Read {
     /// A number in the unit of its setting.
     private static func scaled(_ n: (value: Double, unit: String), _ s: ParamSpec, _ name: String, _ scene: Scene, note: (String) -> Void) -> Double {
         let v = n.value, a = abs(v)
-        if n.unit == "x", s.unit == .percent { return v * 100 }
-        if n.unit == "%", s.unit == .px { return v / 100 * min(scene.frame.x, scene.frame.y) }
+        if n.unit == "x" || n.unit == "db", s.unit == .percent { return percent(n, name, fractions: 0, note: note) }
+        if n.unit == "%", s.unit == .px {
+            // One side of a place, measured from the left or the top as people do.
+            if s.id == "position" { return (v / 100 - 0.5) * (name.hasSuffix(".y") ? scene.frame.y : scene.frame.x) }
+            return v / 100 * min(scene.frame.x, scene.frame.y)
+        }
+        if s.unit == .degrees, let k = ["rad": 180 / Double.pi, "turn": 360, "turns": 360][n.unit] { return v * k }
+        // "40px" for something in percent: the number is right more often than not, but it has to be said.
+        if !n.unit.isEmpty, n.unit != s.unit.rawValue, !(n.unit == "x" && s.unit == .times) {
+            note("“\(name)” is \(s.unit == .none ? "a plain number" : "in \(s.unit.rawValue)"), so \(v.short)\(n.unit) was read as \(v.short)\(s.unit == .none ? "" : s.unit.rawValue).")
+            return v
+        }
         guard n.unit.isEmpty, s.unit == .percent, a > 0, (s.range?.upperBound ?? 100) >= 50 else { return v }
-        // Percent sent as a fraction, as in CSS and most code.
-        let isFraction = s.isLinked ? a <= 5 : a < 1 || (a == 1 && wholes.contains(s.id))
-        guard isFraction else { return v }
-        note("“\(name)” is in percent: \(v.short) was read as \((v * 100).short)%. For \(v.short)% write \"\(v.short)%\".")
-        return v * 100
+        // One side of a place in percent, sent in pixels.
+        if a > 200, name.hasSuffix(".x") || name.hasSuffix(".y"), s.id != "scale" { return shares(name.hasSuffix(".x") ? [n] : [(0, "%"), n], name, scene, note: note).last ?? v }
+        // Where 1.2 % isn't possible it is a factor.
+        if let r = s.range, v < r.lowerBound, r.contains(v * 100) { return percent(n, name, fractions: .infinity, note: note) }
+        // Percent sent as a fraction, as in CSS and most code. Louder than recorded, too: nobody wants 2 % of a sound.
+        if s.isLinked || ["volume", "scale"].contains(s.id) { return percent(n, name, fractions: s.id == "volume" ? 4 : 5, note: note) }
+        return a < 1 || wholes.contains(s.id) ? percent(n, name, fractions: 1, note: note) : v
+    }
+
+    /// Percent from 50, "50%", "0.5x", "-6 dB" or 0.5. Without a unit, numbers up to `most` are fractions.
+    static func percent(_ n: (value: Double, unit: String), _ name: String, fractions most: Double, note: (String) -> Void) -> Double {
+        if n.unit == "x" { return n.value * 100 }
+        if n.unit == "db" { return (pow(10, n.value / 20) * 1000).rounded() / 10 }
+        guard n.unit.isEmpty, n.value != 0, abs(n.value) <= most else { return n.value }
+        note("“\(name)” is in percent: \(n.value.short) was read as \((n.value * 100).short)%. For \(n.value.short)% write \"\(n.value.short)%\".")
+        return n.value * 100
     }
 
     private static func limited(_ d: Double, _ s: ParamSpec, _ name: String, note: (String) -> Void) -> Value {
@@ -198,11 +232,13 @@ enum Read {
     }
 
     private static func point(_ j: JSON, _ s: ParamSpec, _ name: String, _ scene: Scene, note: (String) -> Void) throws -> Value {
-        if let t = j.text, let spot = ParamSpec.namedSpot(t) {
+        // "top right" and ["right", "top"]
+        if let t = j.text ?? j.array?.compactMap(\.text).joined(separator: " "), let spot = ParamSpec.namedSpot(t) {
             if s.isPosition { return .point(place(spot, scene)) }
             if s.unit == .percent, !s.isLinked { return .point(spot) }
         }
         guard let n = numbers(j), n.count <= 2 else {
+            if s.isPosition, number(j) != nil { throw CommandError("“\(name)” needs two numbers: x and y in pixels from the middle of the frame, or a place like \"top right\". For one of them use “x” or “y”, for a time “at”.") }
             throw CommandError("“\(name)” is two numbers, like \"\(s.describe(s.def).filter { !"%px°".contains($0) }.trimmingCharacters(in: .whitespaces))\"\(s.isPosition ? " (pixels from the middle of the frame) or a place like \"top right\"" : ""), not \(quoted(j)).")
         }
         if s.isPosition {
@@ -215,11 +251,26 @@ enum Read {
             }
             return .point(Vec2(v[0], v[1]))
         }
-        let v = n.map { scaled($0, s, name, scene, note: note) }
+        let v = s.unit == .percent && !s.isLinked ? shares(n, name, scene, note: note) : n.map { scaled($0, s, name, scene, note: note) }
         let p = v.count == 2 ? Vec2(v[0], v[1]) : Vec2(v[0], v[0])
         guard case .point(let q)? = s.coerce(.point(p)) else { return .point(p) }
         if (q - p).length > 1e-6, let b = bounds(s) { note("“\(name)” goes \(b), so \(p.x.short), \(p.y.short) became \(q.x.short), \(q.y.short).") }
         return .point(q)
+    }
+
+    /// Places and sizes in percent of a picture. Many send pixels or parts of 1 instead, which can't be mistaken: nothing lies at 960 % or is 0.5 % large.
+    private static func shares(_ n: [(value: Double, unit: String)], _ name: String, _ scene: Scene, note: (String) -> Void) -> [Double] {
+        let plain = n.filter(\.unit.isEmpty).map { abs($0.value) }, size = scene.size.x > 0 && scene.size.y > 0 ? scene.size : scene.frame
+        let px = plain.contains { $0 > 200 }, part = plain.contains { $0 > 0 } && plain.allSatisfy { $0 <= 1 }
+        let v = n.enumerated().map { i, e -> Double in
+            if e.unit == "px" || (px && e.unit.isEmpty) { return (e.value / (i == 0 ? size.x : size.y) * 1000).rounded() / 10 }
+            return part && e.unit.isEmpty ? e.value * 100 : e.value
+        }
+        if px || part {
+            let changed = zip(n, v).filter { $0.unit.isEmpty && $0.value != $1 }
+            note("“\(name)” is in percent of the picture, so \(changed.map(\.0.value.short).joined(separator: ", ")) was read as \(changed.map(\.1.short).joined(separator: ", "))%.")
+        }
+        return v
     }
 
     /// Where the middle of a picture goes so that it sits at a side or corner, inside the margins that players and phone apps leave free.

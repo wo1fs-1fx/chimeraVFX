@@ -78,7 +78,7 @@ enum CompositeShaders {
       return c * k;
     }
 
-    fragment float4 fs_sourceYUV(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> yT [[texture(0)]], texture2d<float> cT [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
+    fragment Rounded fs_sourceYUV(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> yT [[texture(0)]], texture2d<float> cT [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
       float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
       int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
       if (u.uvB.w > 0.5) {
@@ -96,7 +96,7 @@ enum CompositeShaders {
       return finishSource(float4(clamp(toneMapped(rgb, u), 0.0, 1.0), 1.0), uv, in.uv, u, mask);
     }
 
-    fragment float4 fs_sourceRGB(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> unused [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
+    fragment Rounded fs_sourceRGB(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> unused [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
       float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
       int n = max(1, int(u.uvB.z)); float4 sum = 0.0;
       if (u.uvB.w > 0.5) sum = max(bicubic(t, stored(uv, u)), 0.0);
@@ -108,19 +108,19 @@ enum CompositeShaders {
       return finishSource(sum, uv, in.uv, u, mask);
     }
 
-    fragment float4 fs_fill(VOut in [[stage_in]], constant float4& c [[buffer(0)]]) { return premul(c); }
+    fragment Rounded fs_fill(VOut in [[stage_in]], constant float4& c [[buffer(0)]]) { return premul(c); }
 
     // Copies a picture into a texture with other margins.
     struct CopyU { float4 from, to; };
-    fragment float4 fs_copy(VOut in [[stage_in]], constant CopyU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_copy(VOut in [[stage_in]], constant CopyU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
       float2 uv = (in.uv - u.to.xy) / u.to.zw;
       return t.sample(smpZero, u.from.xy + uv * u.from.zw);
     }
 
-    fragment float4 fs_times(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) { return t.sample(smpNearest, in.uv) * mask.sample(smpClamp, in.uv).r; }
+    fragment Rounded fs_times(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) { return t.sample(smpNearest, in.uv) * mask.sample(smpClamp, in.uv).r; }
 
     // Stands in for media that can't be read: violet stripes nobody takes for a picture.
-    fragment float4 fs_missing(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
+    fragment Rounded fs_missing(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
       float x = (in.position.x + in.position.y) / max(u.x, 0.01) / 48.0;
       float d = abs(fract(x) - 0.5) - 0.25, k = clamp(d * 48.0 * max(u.x, 0.01) * 0.7 + 0.5, 0.0, 1.0);
       return float4(mix(float3(0.13, 0.11, 0.17), float3(0.20, 0.16, 0.28), k), 1.0);
@@ -128,25 +128,25 @@ enum CompositeShaders {
 
     // The second sample picture for transition previews: the scene mirrored, in cool colors.
     // For previews: someone in front of a screen that is lit a little unevenly, with its green light on them.
-    fragment float4 fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
+    fragment Rounded fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
       float k = man.sample(smpClamp, in.uv).r, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).r);
       float3 screen = float3(0.13, 0.66, 0.24) * (1.08 - 0.35 * length((in.uv - float2(0.42, 0.40)) * float2(1.0, 0.8)));
       float3 c = t.sample(smpClamp, in.uv).rgb; c = mix(c, float3(c.r, max(c.g, 0.5 * (c.r + c.b)), c.b), 0.25 * near);
       return float4(mix(screen, c, k), 1.0);
     }
     struct SquaresU { float4 a, b; };
-    fragment float4 fs_squares(VOut in [[stage_in]], constant SquaresU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_squares(VOut in [[stage_in]], constant SquaresU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
       int2 q = int2(floor(in.position.xy / u.a.w)); float3 c = ((q.x + q.y) & 1) == 0 ? u.a.rgb : u.b.rgb;
       return over(t.sample(smpClamp, in.uv), float4(c, 1.0));
     }
-    fragment float4 fs_otherSample(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_otherSample(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
       float3 c = t.sample(smpClamp, float2(1.0 - in.uv.x, in.uv.y)).rgb;
       return float4(clamp(hueShift(c, -1.75) * float3(0.95, 1.03, 1.05), 0.0, 1.0), 1.0);
     }
 
     // One mask on top of the ones before it. mode: 0 add, 1 subtract, 2 intersect, 3 difference
     struct MaskU { float4 v; };
-    fragment float4 fs_mask(VOut in [[stage_in]], float4 below [[color(0)]], constant MaskU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+    fragment Rounded fs_mask(VOut in [[stage_in]], half4 below [[color(0)]], constant MaskU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
       float m = t.sample(smpClamp, in.uv).r; if (u.v.y > 0.5) m = 1.0 - m; m *= u.v.z;
       float b = below.r;
       int mode = int(u.v.x);
@@ -240,7 +240,7 @@ enum CompositeShaders {
       return c * clamp(d.x, 0.0, 1.0) * clamp(d.y, 0.0, 1.0);
     }
 
-    fragment float4 fs_layer(LayerV in [[stage_in]], float4 below [[color(0)]], constant LayerU& u [[buffer(0)]], constant float3x3* inverse_ [[buffer(1)]],
+    fragment Rounded fs_layer(LayerV in [[stage_in]], half4 below [[color(0)]], constant LayerU& u [[buffer(0)]], constant float3x3* inverse_ [[buffer(1)]],
         texture2d<float> t [[texture(0)]], texture2d<float> matte [[texture(1)]]) {
       float4 c = 0.0;
       if (u.size.w > 1.5) {
@@ -259,13 +259,13 @@ enum CompositeShaders {
         c = layerColor(in.p, fwidth(in.p), u, t);
       }
       c *= u.look.x * matteAt(matte, in.position.xy / (u.frame.xy * u.frame.z), int(u.look.z));
-      return blendLayer(int(u.look.y), below, c, in.position.xy, u.frame.w);
+      return blendLayer(int(u.look.y), float4(below), c, in.position.xy, u.frame.w);
     }
 
     // An adjustment clip: the changed picture instead of what it was made from. v: opacity, blend mode, has a mask, how its matte is read
     struct AdjustU { float4 v; };
-    fragment float4 fs_adjust(VOut in [[stage_in]], float4 below [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> matte [[texture(2)]]) {
-      float4 c = t.sample(smpClamp, in.uv); int mode = int(u.v.y);
+    fragment Rounded fs_adjust(VOut in [[stage_in]], half4 under [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> matte [[texture(2)]]) {
+      float4 below = float4(under), c = t.sample(smpClamp, in.uv); int mode = int(u.v.y);
       // Blending changes its colors, not how much there is of it: it takes the place of what is below.
       if (mode > 1 && mode < 25) { float3 cs = clamp(plain(c), 0.0, 1.0); c.rgb = c.a * mix(cs, blendRGB(mode, clamp(plain(below), 0.0, 1.0), cs), clamp(below.a, 0.0, 1.0)); }
       float k = u.v.x * matteAt(matte, in.uv, int(u.v.w)); if (u.v.z > 0.5) k *= mask.sample(smpClamp, in.uv).r;
@@ -273,7 +273,7 @@ enum CompositeShaders {
     }
 
     // What a generator made, over the clip it is on. v: mix, there is a picture below, it stays inside a shape, it has a mask
-    fragment float4 fs_lay(VOut in [[stage_in]], constant AdjustU& u [[buffer(0)]], texture2d<float> made [[texture(0)]], texture2d<float> below [[texture(1)]],
+    fragment Rounded fs_lay(VOut in [[stage_in]], constant AdjustU& u [[buffer(0)]], texture2d<float> made [[texture(0)]], texture2d<float> below [[texture(1)]],
                            texture2d<float> shape [[texture(2)]], texture2d<float> mask [[texture(3)]]) {
       float k = u.v.x;
       if (u.v.z > 0.5) k *= shape.sample(smpClamp, in.uv).a;
@@ -292,8 +292,8 @@ enum CompositeShaders {
     }
 
     // Blurs happen in linear light when asked for.
-    fragment float4 fs_toLinear(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toLinear(t.sample(smpNearest, in.uv)); }
-    fragment float4 fs_toGamma(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toGamma(t.sample(smpNearest, in.uv)); }
-    fragment float4 fs_scale(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return t.sample(smpClamp, in.uv); }
+    fragment Rounded fs_toLinear(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toLinear(t.sample(smpNearest, in.uv)); }
+    fragment Rounded fs_toGamma(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toGamma(t.sample(smpNearest, in.uv)); }
+    fragment Rounded fs_scale(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return t.sample(smpClamp, in.uv); }
     """
 }

@@ -172,8 +172,11 @@ final class LivePreview {
                     return
                 }
                 for i in c.clips.indices where ids.contains(c.clips[i].id) {
-                    if case .look = item { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } }
-                    c.clips[i].effects += made
+                    // A look takes the place of the one the clip has.
+                    if case .look = item, let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) {
+                        c.clips[i].effects[j].params["look"] = made[0].params["look"]
+                        c.clips[i].effects[j].enabled = true
+                    } else { c.clips[i].effects += made }
                 }
             }
         case .motion, .transition, .title: play(item)
