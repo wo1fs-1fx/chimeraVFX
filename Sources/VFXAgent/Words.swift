@@ -464,7 +464,8 @@ enum Words {
     private static let looksByWord = read(looks)
 
     /// The look that is usually meant by a word like "cinematic". One that is really called that goes first.
-    static func look(_ word: String) -> Look? {
+    /// `loose`: where a look is meant for sure, one word of its name is enough.
+    static func look(_ word: String, loose: Bool = false) -> Look? {
         let k = Easing.key(word), all = LookStore.shared.all
         for w in [k, k.hasSuffix("look") ? String(k.dropLast(4)) : k] {
             if let l = all.first(where: { Easing.key($0.name) == w || Easing.key($0.id) == w }) ?? looksByWord[w].flatMap({ n in all.first { $0.name == n } }) { return l }
@@ -473,7 +474,8 @@ enum Words {
         let parts = Op.words(word)
         guard parts.count > 1, parts.count < 5 else { return nil }
         if let n = parts.lazy.compactMap({ looksByWord[$0] }).first, let l = all.first(where: { $0.name == n }) { return l }
-        return parts.lazy.filter { !["look", "color", "colors", "grade", "tone", "tones", "style", "and", "with", "the"].contains($0) }.compactMap { LookStore.shared.find($0) }.first
+        let dull: Set = ["look", "color", "colors", "grade", "tone", "tones", "style", "and", "with", "the"]
+        return !loose ? nil : parts.lazy.filter { $0.count > 2 && !dull.contains($0) }.compactMap { w in all.first { Op.words($0.name).contains(w) } }.first
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)
