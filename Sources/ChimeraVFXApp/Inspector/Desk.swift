@@ -37,7 +37,10 @@ final class Desk {
         model = m
         colors.model = m
         colors.side = { [weak self] in self?.frame ?? .zero }
-        ring.order = { [weak self] in self.flatMap { d in d.clip.map { d.places(d.lines($0), $0) } } ?? [] }
+        ring.order = { [weak self] in
+            guard let self, let k = self.clip else { return [] }
+            return self.places(self.transition.map { t in self.settings(t, k).map { .setting(t.owner, $0.id) } } ?? self.lines(k), k)
+        }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
     }
 
@@ -51,15 +54,17 @@ final class Desk {
     // MARK: The clip that shows
 
     /// Worked out once for each change, because every line asks for it.
-    @ObservationIgnored private var cached: (revision: Int, comp: ID?, lead: ID?, selection: Set<ID>, clip: Clip?, others: [Clip])?
+    @ObservationIgnored private var cached: (revision: Int, comp: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?, clip: Clip?, others: [Clip])?
 
     private func look() -> (clip: Clip?, others: [Clip]) {
-        let r = model.revision, c = model.trail.last, l = model.lead, s = model.selection
-        if let k = cached, k.revision == r, k.comp == c, k.lead == l, k.selection == s { return (k.clip, k.others) }
-        let clip = model.clip, others = s.count > 1 ? model.clips.filter { $0.id != l } : []
-        cached = (r, c, l, s, clip, others)
+        let r = model.revision, c = model.trail.last, l = model.lead, s = model.selection, t = model.transition
+        if let k = cached, k.revision == r, k.comp == c, k.lead == l, k.selection == s, k.transition == t { return (k.clip, k.others) }
+        let clip = model.clip ?? model.comp.clip(t?.clip), others = s.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
+        cached = (r, c, l, s, t, clip, others)
         return (clip, others)
     }
+    /// The transition whose settings show: no clip is selected then.
+    var transition: TransitionRef? { model.selection.isEmpty ? model.transition : nil }
     var clip: Clip? { look().clip }
     /// The other selected clips: changes go to them too.
     var others: [Clip] { look().others }
@@ -110,6 +115,17 @@ final class Desk {
     /// Makes an effect the one that is worked on: the viewer shows its points.
     func pick(effect e: ID?) { quietly { if model.effect != e { model.effect = e } } }
     func pick(mask m: ID?) { quietly { if model.mask != m { model.mask = m } } }
+    /// A line was clicked: the viewer shows the handles for what is worked on. Placing the clip takes them back from effects and masks.
+    func touched(_ l: PanelLine) {
+        switch l {
+        case .setting(.effect(let e), _), .heading(.effect(let e), _), .effect(let e), .effectNote(let e): pick(effect: e)
+        case .title(let p) where p.places: pick(effect: nil); pick(mask: nil)
+        case .setting(.clip, let id):
+            guard let kind = clip?.kind, Part.allCases.contains(where: { $0.places && $0.settings(kind).contains { $0.id == id } }) else { return }
+            pick(effect: nil); pick(mask: nil)
+        default: break
+        }
+    }
     func quietly(_ f: () -> Void) {
         quiet = true
         f()
@@ -133,7 +149,10 @@ final class Desk {
         if done { model.endGesture() }
     }
 
-    func set(_ r: PropRef, _ v: Value, _ done: Bool = true) { move("\(r)", done) { model.set(r, v, gesture: $0) } }
+    func set(_ r: PropRef, _ v: Value, _ done: Bool = true) {
+        if case .effect(let e) = r.owner { pick(effect: e) }
+        move("\(r)", done) { model.set(r, v, gesture: $0) }
+    }
 }
 
 /// The parts of the panel, each with a title that folds it.
@@ -152,6 +171,9 @@ enum Part: String, CaseIterable {
     }
     /// Folded until something in it is used: most clips never need it.
     var rare: Bool { [.animator, .trim, .depth, .crop, .time].contains(self) }
+
+    /// Says where the clip is and which part of it shows.
+    var places: Bool { self == .transform || self == .depth || self == .crop }
 
     /// What a kind of clip shows, what it is made of first.
     static func of(_ k: ClipKind) -> [Part] {

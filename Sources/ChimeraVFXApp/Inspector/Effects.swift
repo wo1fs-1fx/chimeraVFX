@@ -218,9 +218,12 @@ struct AddEffectRow: View {
                     Text(sound ? "Effects change how this clip sounds." : "Effects change how this clip looks. Drag one here from the library, or add one.")
                         .font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).fixedSize(horizontal: false, vertical: true).lineSpacing(1.5).padding(.horizontal, 6)
                 }
-                HStack(spacing: 6) {
+                let grade = !sound && !k.effects.contains { $0.type == ChimeraFX.effect }
+                // Side by side while the words fit.
+                let layout = columns.width >= 318 || !grade ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
+                layout {
                     AddEffectButton(desk: desk, words: true)
-                    if !sound, !k.effects.contains(where: { $0.type == ChimeraFX.effect }) { WideButton(title: columns.width > 310 ? "Color Grade with ChimeraFX…" : "Color Grade…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.help("Grade the clip’s colors in ChimeraFX Studio") }
+                    if grade { WideButton(title: "Color Grade with ChimeraFX…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.frame(width: columns.width >= 318 ? 196 : nil).help("Grade the clip’s colors in ChimeraFX Studio") }
                 }
             }
             .padding(.horizontal, 6).padding(.top, k.effects.isEmpty ? 0 : 1)

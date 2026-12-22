@@ -164,7 +164,7 @@ struct MenuItems: View {
     var body: some View {
         ForEach(items.indices, id: \.self) { i in
             let it = items[i]
-            if it.line { Divider() } else if let inside = it.inside { Menu(it.title) { MenuItems(items: inside) }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
+            if it.line { Divider() } else if it.label { Section(it.title) {} } else if let inside = it.inside { Menu(it.title) { MenuItems(items: inside) }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
         }
     }
 }

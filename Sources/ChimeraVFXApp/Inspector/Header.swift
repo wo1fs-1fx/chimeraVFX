@@ -19,10 +19,10 @@ struct Header: View {
                     Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
-                    flag(\.enabled, all, "eye", "eye.slash", "Shown and heard. Click to switch it off (E)", "Switched off. Click to switch it on (E)", rest: true)
-                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", "Mute", "Muted. Click to hear it", rest: false) }
-                    flag(\.solo, all, "headphones", "headphones", "Solo: only this one plays", "Only solo clips play. Click to end it", rest: false)
-                    flag(\.locked, all, "lock.open", "lock.fill", "Lock it, so nothing changes it by accident", "Locked. Click to unlock it", rest: false)
+                    flag(\.enabled, all, "eye", "eye.slash", "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
+                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
+                    flag(\.solo, all, "headphones", "headphones", "Solo: only this one plays (⌥S)", "Only solo clips play. Click to end it (⌥S)", rest: false)
+                    flag(\.locked, all, "lock.open", "lock.fill", "Lock it, so nothing changes it by accident (⌥⌘L)", "Locked. Click to unlock it (⌥⌘L)", rest: false)
                 }
             }
             .frame(height: 28)
