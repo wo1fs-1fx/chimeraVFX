@@ -5,8 +5,8 @@ import VFXRender
 
 // Controls only the inspector needs.
 
-/// Text that grows with its lines. It changes what it belongs to while you type; Escape or a click elsewhere ends typing.
-/// In `code`, and in text of a single line, Return ends it too (⌥Return starts a new line).
+/// Text that grows with its lines. It changes what it belongs to while you type; a click elsewhere ends typing.
+/// In `code`, and in text of a single line, Return ends it too (⌥Return starts a new line) and Escape gives up; text of several lines keeps what was typed.
 struct TextBox: NSViewRepresentable {
     let text: String
     var prompt = ""
@@ -17,6 +17,8 @@ struct TextBox: NSViewRepresentable {
     /// Tab, and ⇧Tab.
     var tab: (_ back: Bool) -> Void = { _ in }
     var focus: (Bool) -> Void = { _ in }
+    /// Takes back what was typed.
+    var giveUp: () -> Void = {}
     /// Called with every letter: false, and true at the end.
     let change: (String, Bool) -> Void
 
@@ -103,10 +105,10 @@ struct TextBox: NSViewRepresentable {
         private(set) var typing = false
         /// What the text belongs to when typing begins: something else may be selected by the time it ends.
         private var change: (String, Bool) -> Void = { _, _ in }
-        private var last = ""
+        private var last = "", first = ""
         init(_ b: TextBox) { box = b }
 
-        func begin() { typing = true; change = box.change; last = box.text; box.focus(true) }
+        func begin() { typing = true; change = box.change; first = box.text; last = first; box.focus(true) }
         func end() {
             guard typing else { return }
             typing = false
@@ -121,7 +123,10 @@ struct TextBox: NSViewRepresentable {
         }
         func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {
             switch s {
-            case #selector(NSResponder.cancelOperation(_:)): v.window?.makeFirstResponder(nil); return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                if !box.lines || box.code { last = first; v.string = first; box.giveUp() }
+                v.window?.makeFirstResponder(nil)
+                return true
             case #selector(NSResponder.insertNewline(_:)):
                 if box.lines, !box.code { return false }
                 v.window?.makeFirstResponder(nil)
