@@ -835,7 +835,7 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
 
     /// Names end wrongly, films carry a mark macOS doesn't know, downloads break off.
     @Test func filesForWhatTheyAre() async throws {
-        let film = try await stage.film("film.mp4", times: beat(60), sound: true, streams: true), data = try Data(contentsOf: stage.file("film.mp4"))
+        let film = try await stage.film("film.mp4", times: beat(60), sound: true), data = try Data(contentsOf: stage.file("film.mp4"))
         for name in ["noending", "film.avi", "film.mp3", "film.jpg", "film.mpg"] {
             try data.write(to: stage.file(name))
             let m = try stage.item(stage.file(name))
@@ -851,9 +851,11 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         let odd = try stage.item(stage.file("hev1.mp4"))
         #expect(odd.width == Stage.width && odd.fps == 30 && numbers(odd, (0..<60).map { Double($0) / 30 }) == Array(0..<60))
         // Half a download: what is there can be used.
-        try data.prefix(data.count * 6 / 10).write(to: stage.file("half.mp4"))
+        try await stage.film("whole.mp4", times: beat(60), group: 10, streams: true)
+        let whole = try Data(contentsOf: stage.file("whole.mp4"))
+        try whole.prefix(whole.count * 7 / 10).write(to: stage.file("half.mp4"))
         let half = try stage.item(stage.file("half.mp4")), last = Int((half.duration * 30).rounded()) - 1
-        #expect((10..<55).contains(last) && numbers(half, [0, Double(last) / 30]) == [0, last])
+        #expect((10..<55).contains(last) && numbers(half, [0, Double(last) / 30]) == [0, last], "\(half.duration)")
         #expect(MediaProbe.flaw(half, project: "p")?.contains("is cut off: only its first") ?? false)
     }
 
