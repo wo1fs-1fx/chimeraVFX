@@ -289,16 +289,18 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
         return (main, labels.map { $0 > 0 && main.contains($0) })
     }
 
-    /// A frame at a few hundred points, to tell shots apart.
+    /// The colors of a frame in a few hundred places, to tell shots apart. Averages: of single pixels hardly one stays the same when a camera
+    /// shakes in front of leaves or windows, and that is no other shot.
     private static func look(_ t: MTLTexture) -> [UInt8] {
-        var all = [UInt8](repeating: 0, count: t.width * t.height * 4)
-        t.getBytes(&all, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
-        var out: [UInt8] = []
-        for y in 0..<18 { for x in 0..<32 {
-            let i = ((y * 2 + 1) * t.height / 36 * t.width + (x * 2 + 1) * t.width / 64) * 4
-            out += [all[i], all[i + 1], all[i + 2]]
+        let w = t.width, h = t.height
+        var all = [UInt8](repeating: 0, count: w * h * 4), sums = [Int](repeating: 0, count: 32 * 18 * 3), counts = [Int](repeating: 0, count: 32 * 18)
+        t.getBytes(&all, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        for y in 0..<h { for x in 0..<w {
+            let c = y * 18 / h * 32 + x * 32 / w, i = (y * w + x) * 4
+            for k in 0..<3 { sums[c * 3 + k] += Int(all[i + k]) }
+            counts[c] += 1
         } }
-        return out
+        return sums.indices.map { UInt8(sums[$0] / max(1, counts[$0 / 3])) }
     }
 
     /// 0…255
