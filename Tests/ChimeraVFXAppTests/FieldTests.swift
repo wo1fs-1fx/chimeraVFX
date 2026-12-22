@@ -22,8 +22,11 @@ struct FieldTests {
         }
 
         var editor: NSTextView? { window.firstResponder as? NSTextView }
-        /// Starts typing, and gives back what is there.
-        func begin() async -> String? { ring.wanted = "a"; await ModelBench.until(8) { editor != nil }; return editor?.string }
+        /// Starts typing, and gives back what is there. (Saving ends typing in every window. When another suite does that right now, it is started again.)
+        func begin() async -> String? {
+            for _ in 0..<20 where editor == nil { ring.wanted = "a"; await ModelBench.until(1) { editor != nil } }
+            return editor?.string
+        }
         func type(_ s: String) { editor?.insertText(s, replacementRange: NSRange(location: 0, length: editor?.string.utf16.count ?? 0)) }
         func press(_ s: Selector) { editor?.doCommand(by: s) }
         func leave() async { window.makeFirstResponder(nil); await gone() }
@@ -52,6 +55,17 @@ struct FieldTests {
         #expect(await m.begin() == "")
         await m.leave()
         #expect(m.changes == [])
+    }
+
+    /// Typing that ends and begins again in the same moment goes on in the same field. It once stayed there, and nothing could be typed or ended in it.
+    @Test func beginningAgainAtOnce() async {
+        let d = number(5)
+        _ = await d.begin()
+        d.window.makeFirstResponder(nil)
+        #expect(await d.begin() == "5")
+        d.type("7")
+        await d.leave()
+        #expect(d.changes == [7] && d.editor == nil)
     }
 
     @Test func typingANumber() async {
