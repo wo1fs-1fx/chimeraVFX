@@ -403,4 +403,22 @@ import VFXRender
             if m.comp.clips.count != 6 || g.chance(0.3) { while !m.done.isEmpty { m.undo() }; try await rest() }
         }
     }
+
+    /// Small words in capitals can be told apart, on the timeline and in the inspector.
+    @Test func capitalsDontRunTogether() throws {
+        Fonts.register(Places.resources)
+        // (Not from the theme, and in a weight of its own: what was looked for before ours was there is remembered.)
+        let f = Fonts.font("Archivo", size: 11, weight: 610) as NSFont
+        try #require(f.fontName.hasPrefix("Archivo"))
+        func wide(_ s: String) -> Double { Double(CTLineGetTypographicBounds(Ink.line(s, f, Theme.text).text, nil, nil, nil)) }
+        for (a, b) in [("KEEP", "YOUR"), ("THANK", "YOU"), ("OF", "TAPE")] {
+            let gap = wide(a + " " + b) - wide(a) - wide(b)
+            #expect(gap > 0.17 * 11, "\(a) \(b): \(gap)")
+            var kerned = 0
+            for run in Theme.spaced(a + " " + b, f).runs where run.swiftUI.kern != nil { kerned += 1 }
+            #expect(kerned == 1)
+        }
+        // The system's own letters are left alone.
+        #expect(Theme.spaced("THANK YOU", TextBox.mono).runs.count == 1)
+    }
 }

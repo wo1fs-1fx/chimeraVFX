@@ -18,7 +18,9 @@ enum Ink {
     static func line(_ s: String, _ font: NSFont, _ color: NSColor) -> Line {
         let key = LineKey(text: s, font: font, color: color)
         if let l = lines[key] { return l }
-        let t = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: color]))
+        let words = NSMutableAttributedString(string: s, attributes: [.font: font, .foregroundColor: color])
+        Theme.spaced(words, font)
+        let t = CTLineCreateWithAttributedString(words)
         var up: CGFloat = 0, down: CGFloat = 0
         let l = Line(text: t, width: CGFloat(CTLineGetTypographicBounds(t, &up, &down, nil)).rounded(.up), up: up, down: down)
         // Zooming and playing make many short-lived ones.
