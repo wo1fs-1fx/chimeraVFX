@@ -105,6 +105,8 @@ import Testing
 
     /// Values of another kind than a setting needs are understood; what has none starts from its default.
     @Test func looseValues() throws {
+        // (It has no shader, and other tests look at all there are.)
+        defer { EffectRegistry.shared.retire("test.reading") }
         EffectRegistry.shared.register([EffectDef("test.reading", "Reading", .blur, about: "", params: [.number("amount", "Amount", 40, 0...100), .color("tint", "Tint", "#FF0000"), .toggle("soft", "Soft", true)])])
         let (k, said) = try read(Clip.self, #"{"id":"c1","kind":"video","start":0,"duration":2,"speed":-2,"matte":{"clip":"t1"},"props":{"opacity":"50%","scale":{"expression":"value * 1.1"},"position":"10, 20","anchor":{"value":5},"volume":{"keys":[{"t":0,"v":"80 %"}]}},"effects":[{"id":"e1","type":"test.reading","params":{"amount":{"expression":"value + 1"},"tint":"red","soft":0}}]}"#)
         #expect(said.isEmpty)

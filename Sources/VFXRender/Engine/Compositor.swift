@@ -105,7 +105,7 @@ extension FrameContext {
 
     /// Transitions that run at a time, in the order they began.
     private func running(_ comp: Comp, at time: Double) -> [TransitionWindow] {
-        Timeline.transitions(comp).filter { $0.contains(time) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        Timeline.transitions(comp, near: time).filter { $0.contains(time) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
     }
 
     /// Transitions that share clips, one after the other: each works on what the one before made of the clip they share.
