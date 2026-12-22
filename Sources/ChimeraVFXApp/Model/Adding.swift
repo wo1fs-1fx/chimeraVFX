@@ -273,15 +273,25 @@ extension AppModel {
         guard let here = project?.id, let u = Places.file(m, project: other), Places.path(u, project: other).hasPrefix("asset:") else { return m }
         var n = m
         n.path = u.path
-        attempt {
-            let fm = FileManager.default, own = Places.assets(here), name = u.deletingPathExtension().lastPathComponent
-            try fm.createDirectory(at: own, withIntermediateDirectories: true)
-            var to = own.appendingPathComponent(u.lastPathComponent), i = 2
-            while fm.fileExists(atPath: to.path), !fm.contentsEqual(atPath: u.path, andPath: to.path) { to = own.appendingPathComponent("\(name) \(i)").appendingPathExtension(u.pathExtension); i += 1 }
-            if !fm.fileExists(atPath: to.path) { try fm.copyItem(at: u, to: to) }
-            n.path = Places.path(to, project: here)
-        }
+        attempt { n.path = Places.path(try AppModel.copied(u, to: here), project: here) }
         return n
+    }
+
+    /// Copies a file into a project's own folder, once.
+    private nonisolated static func copied(_ u: URL, to project: ID) throws -> URL {
+        let fm = FileManager.default, own = Places.assets(project), name = u.deletingPathExtension().lastPathComponent
+        try fm.createDirectory(at: own, withIntermediateDirectories: true)
+        var to = own.appendingPathComponent(u.lastPathComponent), i = 2
+        while fm.fileExists(atPath: to.path), !fm.contentsEqual(atPath: u.path, andPath: to.path) { to = own.appendingPathComponent("\(name) \(i)").appendingPathExtension(u.pathExtension); i += 1 }
+        if !fm.fileExists(atPath: to.path) { try fm.copyItem(at: u, to: to) }
+        return to
+    }
+
+    /// The file itself, or a copy that stays: what lies in the system's folder for temporary things is gone in a moment (a screenshot
+    /// dragged in from its thumbnail, a picture out of a mail).
+    nonisolated static func kept(_ u: URL, in project: ID) throws -> URL {
+        let path = u.standardized.path
+        return path.contains("/var/folders/") && Places.path(u, project: project) == path ? try copied(u, to: project) : u
     }
 
     // MARK: Files
@@ -294,7 +304,7 @@ extension AppModel {
         let list = urls
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [MediaItem] = [], failed: [String] = []
-            for u in list { do { found.append(try MediaProbe.inspect(u)) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
+            for u in list { do { found.append(try MediaProbe.inspect(try AppModel.kept(u, in: home.id))) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
             let items = found, problems = failed
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }

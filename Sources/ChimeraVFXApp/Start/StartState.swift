@@ -113,7 +113,9 @@ final class StartState {
 
     /// Runs file work in the background and reads the list again. Says why when it fails.
     private func work<R: Sendable>(_ f: @escaping @Sendable (ProjectStore) throws -> R, then done: @escaping @MainActor (R) -> Void = { _ in }) {
-        guard let store = model?.store else { return }
+        // (With a store of its own: should the person open the project in the meantime, the model's store sees that the file is newer.)
+        guard let folder = model?.store.folder else { return }
+        let store = ProjectStore(folder: folder)
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try f(store) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
@@ -237,7 +239,10 @@ final class StartState {
                 if var p = new {
                     p.name = self.freeName(p.name)
                     p.id = m.store.freeID(p.name)
-                    m.attempt { try m.store.save(p) }
+                    m.attempt {
+                        for i in p.media.indices { p.media[i].path = Places.path(try AppModel.kept(URL(fileURLWithPath: p.media[i].path), in: p.id), project: p.id) }
+                        try m.store.save(p)
+                    }
                     m.open(p)
                 }
                 if let f = problems.first { m.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
