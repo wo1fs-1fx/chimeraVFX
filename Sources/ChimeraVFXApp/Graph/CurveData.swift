@@ -159,6 +159,44 @@ final class CurveTrack {
     }
 
     var isAnimated: Bool { !prop.keys.isEmpty }
+
+    /// The range of all keyframes and how fast the quickest move is on average, for each dimension. Worked out once: it looks at every keyframe.
+    private lazy var reach: (lo: [Double], hi: [Double], pace: [Double]) = {
+        let n = dims, k = prop.keys
+        guard nature != .progress, !k.isEmpty else {
+            let quick = zip(k, k.dropFirst()).map { 1 / max(1e-6, $1.t - $0.t) }.max() ?? 0, still = nature == .progress ? 0 : height(0, 0, speed: false)
+            return (Array(repeating: still, count: n), Array(repeating: nature == .progress ? 1 : still, count: n), Array(repeating: quick, count: n))
+        }
+        var lo = Array(repeating: Double.infinity, count: n), hi = Array(repeating: -Double.infinity, count: n), pace = Array(repeating: 0.0, count: n), last: [Double] = []
+        for i in k.indices {
+            let v = nature == .numbers ? k[i].v.components ?? [0] : [k[i].v.number]
+            guard v.count == n else { continue }
+            let dt = i > 0 ? k[i].t - k[i - 1].t : 0
+            for d in 0..<n {
+                lo[d] = min(lo[d], v[d]); hi[d] = max(hi[d], v[d])
+                if dt > 1e-6, last.count == n { pace[d] = max(pace[d], (path ? hypot(v[0] - last[0], v[1] - last[1]) : abs(v[d] - last[d])) / dt) }
+            }
+            last = v
+        }
+        return (lo, hi, pace)
+    }()
+
+    /// How to draw some of its dimensions in a range of their own: the lowest keyframe at 0 and the highest at 1, or the quickest move at 0.6.
+    func fitted(_ dims: [Int], speed: Bool) -> GraphScale {
+        if speed { let most = dims.map { reach.pace[$0] }.max() ?? 0; return GraphScale(scale: most > 1e-9 ? 0.6 / most : 1) }
+        let lo = dims.map { reach.lo[$0] }.min() ?? 0, hi = dims.map { reach.hi[$0] }.max() ?? 0
+        guard lo.isFinite, hi - lo > 1e-9 else { let s = 1 / max(1, abs(lo.isFinite ? lo : 0)); return GraphScale(scale: s, shift: lo.isFinite ? 0.5 - lo * s : 0) }
+        return GraphScale(scale: 1 / (hi - lo), shift: -lo / (hi - lo))
+    }
+}
+
+/// From a property's values to the graph's.
+struct GraphScale: Equatable {
+    var scale = 1.0, shift = 0.0
+    func up(_ v: Double) -> Double { v * scale + shift }
+    func down(_ g: Double) -> Double { (g - shift) / scale }
+    /// Part of the way to another one.
+    func toward(_ o: GraphScale, _ k: Double) -> GraphScale { GraphScale(scale: scale + (o.scale - scale) * k, shift: shift + (o.shift - shift) * k) }
 }
 
 /// Keeps the tracks of the properties that show.
@@ -218,6 +256,10 @@ struct CurveUnits: Equatable {
         return Calc.text(v * factor, digits: digits) + gap + unit
     }
 
+    /// How many digits after the point a speed gets, by its size.
+    static func digits(_ shown: Double) -> Int { abs(shown) < 10 ? 2 : (abs(shown) < 100 ? 1 : 0) }
+    func speed(_ v: Double) -> String { Calc.text(v * factor, digits: CurveUnits.digits(v * factor)) + gap + unit }
+
     /// The distance between two lines of the scale: at least `least`, and round.
     func step(least: Double) -> Double {
         let x = max(1e-9, least * factor)
@@ -227,27 +269,35 @@ struct CurveUnits: Equatable {
     }
 }
 
-/// The lines of the time axis.
+/// The lines of the time axis: the same frames as in the timeline's ruler.
 struct CurveTicks {
-    /// Seconds between lines with a time next to them, and between the finer ones.
-    let major: Double, minor: Double
+    /// Frames between lines with a time next to them, and between the finer ones.
+    let label: Int, fine: Int
     let rate: FrameRate
+    private let base: Int
 
     init(_ perSecond: Double, _ rate: FrameRate) {
         self.rate = rate
-        let f = 1 / rate.value, base = rate.value.rounded()
-        let frames: [(Double, Double)] = [(1, 1), (2, 1), (5, 1), (10, 5), (15, 5)].filter { $0.0 <= base / 2 }.map { ($0.0 * f, $0.1 * f) }
-        let seconds: [(Double, Double)] = [(1, 0.5), (2, 1), (5, 1), (10, 5), (15, 5), (30, 10), (60, 15), (120, 30), (300, 60), (600, 120), (1800, 600), (3600, 900)]
-        let all = frames + seconds, fit = all.first { $0.0 * perSecond >= 74 } ?? (7200, 1800)
-        major = fit.0
-        minor = fit.1 * perSecond >= 7 ? fit.1 : fit.0
+        let second = max(1, Int(rate.value.rounded())), px = perSecond / rate.value
+        base = second
+        var steps = (1...second).filter { second % $0 == 0 }
+        steps += [2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400].map { $0 * second }
+        let l = steps.first { Double($0) * px >= 74 } ?? steps[steps.count - 1]
+        label = l
+        fine = steps.first { l % $0 == 0 && Double($0) * px >= 24 } ?? l
     }
 
-    /// "0:03", or "0:03:12" with frames where seconds are too coarse.
-    func label(_ t: Double) -> String {
-        let n = rate.nearestFrame(t), base = Int(rate.value.rounded()), s = n / base, m = "\(s / 60):" + String(format: "%02d", s % 60)
-        return major < 0.999 ? m + String(format: ":%02d", n % base) : m
+    func time(_ n: Int) -> Double { rate.time(ofFrame: n) }
+    /// The first line at or before a time.
+    func first(_ t: Double, _ step: Int) -> Int { Int((Double(rate.frame(at: t)) / Double(step)).rounded(.down)) * step }
+
+    /// "0:05", or "12f" between whole seconds.
+    func text(_ n: Int) -> String {
+        guard n % base == 0 else { return "\(n % base)f" }
+        let s = n / base
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
+    func isSecond(_ n: Int) -> Bool { n % base == 0 }
 }
 
 /// The color of each line. It belongs to the property and never changes: x is always coral, y always mint. The purple of the app stays free for

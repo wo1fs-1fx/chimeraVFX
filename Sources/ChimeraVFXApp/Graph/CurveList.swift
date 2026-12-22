@@ -51,7 +51,7 @@ struct CurveList: View {
     }
 
     var body: some View {
-        let all = groups
+        let all = Meter.measure("curves list") { groups }
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 1) {
                 if !model.timeline.curves.isEmpty { Only(count: model.timeline.curves.count) { model.timeline.curves = [] } }

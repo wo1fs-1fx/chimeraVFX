@@ -9,14 +9,17 @@ struct CurveBar: View {
     var body: some View {
         HStack(spacing: 0) {
             CurveGraphPicker(state: state).padding(.horizontal, 8).frame(width: TimelineState.header)
-            HStack(spacing: 10) {
-                if model.keys.isEmpty { CurveFront(state: state) } else { CurveKeyFields(state: state) }
-                Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                GeometryReader { g in
+                    Group { if model.keys.isEmpty { CurveFront(state: state) } else { CurveKeyFields(state: state, room: g.size.width) } }
+                        .frame(width: g.size.width, height: g.size.height, alignment: .leading).clipped()
+                }
                 HStack(spacing: 2) {
-                    Toggle("Normalize", state.normalized, "Draw every curve in a range of its own, so small movements show next to large ones") { state.normalized.toggle(); state.fitting = true }
+                    Toggle("Normalize", state.normalized, state.normalized ? "Every property has a range of its own, so small movements show next to large ones. The numbers belong to the one in front" : "One scale for all properties. Switch it on to give each a range of its own") { state.normalized.toggle(); state.fitting = true }
                     Toggle("Fit", state.fitting, state.fitting ? "The scale follows what shows. Scroll up or down to set it by hand" : "Let the scale follow what shows again") { state.fitting.toggle() }
                     IconButton("arrow.left.and.right", "Show all keyframes from left to right", size: 22, glyph: 10.5) { state.frameKeys() }
                 }
+                .fixedSize()
             }
             .padding(.leading, 10).padding(.trailing, 6)
             if state.showEases {
@@ -87,7 +90,8 @@ private struct CurveFront: View {
             HStack(spacing: 8) {
                 Text(k.title(r)).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
                 if t.spec?.isPosition ?? false, t.isAnimated { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
-                    Text("Drag keyframes and handles. Double-click a curve to add a keyframe.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                    Text(state.speed ? "How fast it changes: at 0 it stands still. Drag a handle up for more speed, sideways for a longer ease." : "Drag keyframes and handles. Double-click a curve to add a keyframe.")
+                        .font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 }
             }
         }
@@ -103,7 +107,7 @@ private struct CurvePathNote: View {
     @State private var glow = false
     var body: some View {
         HStack(spacing: 8) {
-            if !short { Text(split ? "x and y have an ease each." : (state.speed ? "The speed along its path." : "x and y share one ease along the path. Shape it in the speed graph, or")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
+            if !short { Text(split ? "x and y have an ease each." : (state.speed ? "How fast it moves along its path: at 0 it stands still." : "x and y share one ease along the path. Shape it in the speed graph, or")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
             Button { state.model.separate(prop, !split) } label: {
                 Text(split ? "Join x and y" : (short || state.speed ? "Separate x and y" : "separate x and y")).font(Theme.font(11, 560).ui).foregroundStyle((glow ? Theme.accentInk : Theme.text).ui)
                     .padding(.horizontal, 8).frame(height: 19)
@@ -120,6 +124,9 @@ private struct CurvePathNote: View {
 /// The numbers of the selected keyframes: time, value, and speed and influence on both sides. They change all of them at once.
 private struct CurveKeyFields: View {
     let state: CurveState
+    /// How wide it may be. Where that isn't enough for everything, what is needed least goes first.
+    let room: CGFloat
+    @State private var ring = FieldRing()
     private var model: AppModel { state.model }
 
     /// What the fields show: the first of the selected keyframes, and what the others don't share.
@@ -158,39 +165,55 @@ private struct CurveKeyFields: View {
 
     var body: some View {
         if let f = facts {
+            let title = f.several ? "\(model.keys.count) keyframes" : (model.comp.clip(f.ref.clip)?.title(f.ref) ?? ""), n = f.several || f.track.nature != .numbers ? 0 : f.values.count
+            // The widths of the parts below.
+            let sides: CGFloat = f.several ? 0 : (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, (title as NSString).size(withAttributes: [.font: Theme.font(11.5, 600)]).width + 2)
+            let base = name + 104 + CGFloat(n) * 80 + 8, places = base + sides + (sides > 0 ? 172 : 0)
+            let button = f.track.spec?.isPosition ?? false && !f.several && room >= places + 130, speeds = room >= places, eases = room >= base + sides
             HStack(spacing: 10) {
-                Text(f.several ? "\(model.keys.count) keyframes" : (model.comp.clip(f.ref.clip)?.title(f.ref) ?? "")).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).frame(minWidth: 40)
+                Text(title).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).frame(width: name, alignment: .leading).help(title)
                 field("Time") {
-                    NumberField(f.time, step: model.comp.frame, width: 62, mixed: f.times, words: clock) { v, done in shift(by: v - f.time, done) }
+                    NumberField(f.time, step: model.comp.frame, width: 62, mixed: f.times, words: clock, place: "time") { v, done in shift(by: v - f.time, done) }
                 }
-                if !f.several, f.track.nature == .numbers {
+                if n > 0 {
                     HStack(spacing: 4) {
-                        let names = CurveColor.names(f.values.count), u = CurveUnits(f.track.spec, speed: false)
+                        let names = CurveColor.names(n), u = CurveUnits(f.track.spec, speed: false)
                         ForEach(f.values.indices, id: \.self) { d in
-                            NumberField(f.values[d] * u.factor, step: u.factor == 1 ? nil : 0.5, unit: u.unit, digits: 1, width: names[d].isEmpty ? 72 : 76, mark: names[d], mixed: f.mixed[d]) { v, done in set(f, d, v / u.factor, done) }
+                            NumberField(f.values[d] * u.factor, step: u.factor == 1 ? nil : 0.5, unit: u.unit, digits: 1, integer: f.track.spec?.integer ?? false, width: 76, mark: names[d], mixed: f.mixed[d], place: "value \(d)") { v, done in set(f, d, v / u.factor, done) }
                         }
                     }
                 }
-                if !f.several { side("In", f, true); side("Out", f, false) }
-                if f.track.spec?.isPosition ?? false, !f.several { CurvePathNote(state: state, prop: f.ref, split: f.track.prop.split, short: true) }
+                if eases, !f.several { side("In", f, true, speeds); side("Out", f, false, speeds) }
+                if button { CurvePathNote(state: state, prop: f.ref, split: f.track.prop.split, short: true) }
             }
             .disabled(state.locked(f.ref))
+            .environment(\.fieldRing, ring)
+            .onAppear { ring.order = order }
         }
+    }
+
+    /// The fields that show, for Tab.
+    private func order() -> [String] {
+        guard let f = facts else { return [] }
+        let values = f.several || f.track.nature != .numbers ? [] : f.values.indices.map { "value \($0)" }
+        return ["time"] + values + (f.several ? [] : (f.into == nil ? [] : ["in", "in speed"]) + (f.out == nil ? [] : ["out", "out speed"]))
     }
 
     private func field<V: View>(_ name: String, @ViewBuilder _ v: () -> V) -> some View {
         HStack(spacing: 5) { Text(name).font(Theme.font(10.5, 520).ui).foregroundStyle(Theme.text3.ui).fixedSize(); v() }
     }
 
-    @ViewBuilder private func side(_ name: String, _ f: Facts, _ into: Bool) -> some View {
+    @ViewBuilder private func side(_ name: String, _ f: Facts, _ into: Bool, _ speeds: Bool) -> some View {
         if let e = into ? f.into : f.out {
-            let mixed = into ? f.intoMixed : f.outMixed, u = CurveUnits(f.track.spec, f.track.nature, speed: true)
+            let mixed = into ? f.intoMixed : f.outMixed, u = CurveUnits(f.track.spec, f.track.nature, speed: true), v = e.speed * u.factor
             field(name) {
                 HStack(spacing: 4) {
-                    NumberField(e.influence, range: 0.1...100, step: 0.5, unit: "%", digits: 1, width: 56, mixed: mixed.influence) { v, done in ease(f, into, influence: v, done) }
+                    NumberField(e.influence, range: 0.1...100, step: 0.5, unit: "%", digits: 1, width: 56, mixed: mixed.influence, place: into ? "in" : "out") { v, done in ease(f, into, influence: v, done) }
                         .help(into ? "Influence: how far before the keyframe its speed is felt" : "Influence: how far after the keyframe its speed is felt")
-                    NumberField(e.speed * u.factor, step: max(0.1, abs(e.speed * u.factor) / 100), unit: u.unit, digits: abs(e.speed) < 10 ? 2 : 0, width: 82, mixed: mixed.speed) { v, done in ease(f, into, speed: v / u.factor, done) }
-                        .help(into ? "How fast it moves as it reaches the keyframe" : "How fast it moves as it leaves the keyframe")
+                    if speeds {
+                        NumberField(v, step: max(0.1, abs(v) / 100), unit: u.unit, digits: CurveUnits.digits(v), width: 82, mixed: mixed.speed, place: into ? "in speed" : "out speed") { v, done in ease(f, into, speed: v / u.factor, done) }
+                            .help(into ? "Speed as it reaches the keyframe" : "Speed as it leaves the keyframe")
+                    }
                 }
             }
         }
