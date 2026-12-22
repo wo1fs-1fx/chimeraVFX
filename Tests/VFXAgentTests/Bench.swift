@@ -154,7 +154,11 @@ enum Material {
     } }
     /// Words of a second each with pauses of a second between them: sound at 0–1, 2–3, 4–5, 6–7.
     static let voice: URL = made("voice.wav") { try wav($0, seconds: 8) { t in Int(t) % 2 == 0 ? 0.4 * sin(2 * .pi * 220 * t) * (0.7 + 0.3 * sin(2 * .pi * 5 * t)) : 0 } }
+    /// Someone who talks into the camera: a second of words, a second of silence, and so on.
+    static let talk: URL = made("talk.mov") { try movie($0, seconds: 12, hue: 0.2) { t in Int(t) % 2 == 0 ? 0.4 * sin(2 * .pi * 220 * t) * (0.7 + 0.3 * sin(2 * .pi * 5 * t)) : 0 } }
     static let sunset: URL = made("sunset.jpg") { try picture($0, 640, 360, hue: 0.08) }
+    /// Nothing but a color.
+    static let wall: URL = made("wall.png") { try picture($0, 320, 180, hue: 0.4, empty: true) }
     static let tower: URL = made("tower.png") { try picture($0, 240, 480, hue: 0.6) }
     static let srt: URL = made("words.srt") { try "1\n00:00:00,500 --> 00:00:01,900\nThis is <i>Rome</i>\n\n2\n00:00:02,000 --> 00:00:03,500\nin the summer\nof 1962\n".write(to: $0, atomically: true, encoding: .utf8) }
 
@@ -184,21 +188,22 @@ enum Material {
         g.setFillColor(CGColor(gray: 0.95, alpha: 1)); g.fillEllipse(in: CGRect(x: Double(w) * 0.6, y: Double(h) * 0.7, width: Double(h) * 0.15, height: Double(h) * 0.15))
     }
 
-    static func picture(_ url: URL, _ w: Int, _ h: Int, hue: Double) throws {
+    static func picture(_ url: URL, _ w: Int, _ h: Int, hue: Double, empty: Bool = false) throws {
         guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CommandError("no context") }
-        draw(g, w, h, hue: hue, k: 0.3)
+        if empty { g.setFillColor(color(hue)); g.fill(CGRect(x: 0, y: 0, width: w, height: h)) } else { draw(g, w, h, hue: hue, k: 0.3) }
         let type = url.pathExtension == "png" ? UTType.png : UTType.jpeg
         guard let i = g.makeImage(), let d = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw CommandError("no image") }
         CGImageDestinationAddImage(d, i, nil)
         guard CGImageDestinationFinalize(d) else { throw CommandError("not written") }
     }
 
-    static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6) throws {
+    static func movie(_ url: URL, width w: Int = 320, height h: Int = 180, fps: Int = 30, seconds: Double, sound: Bool = true, hue: Double = 0.6, tone: @escaping (Double) -> Double = { 0.3 * sin(2 * .pi * 440 * $0) }) throws {
         let out = try AVAssetWriter(outputURL: url, fileType: .mov)
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h])
         let fit = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
         out.add(v)
-        let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000])
+        let a = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                                                                                  AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         if sound { out.add(a) }
         guard out.startWriting() else { throw out.error ?? CommandError("not started") }
         out.startSession(atSourceTime: .zero)
@@ -231,7 +236,7 @@ enum Material {
             a.requestMediaDataWhenReady(on: DispatchQueue(label: "sound")) {
                 while a.isReadyForMoreMediaData {
                     guard at < count else { a.markAsFinished(); all.leave(); return }
-                    let n = min(4800, count - at), v = (0..<n).map { Float(0.3 * sin(2 * .pi * 440 * Double(at + $0) / 48000)) }
+                    let n = min(4800, count - at), v = (0..<n).map { Float(tone(Double(at + $0) / 48000)) }
                     var block: CMBlockBuffer?, s: CMSampleBuffer?
                     CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: n * 4, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: n * 4, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
                     guard let block else { continue }

@@ -26,12 +26,12 @@ enum Spot: Equatable {
 
 extension LanesView {
     /// The part of a clip that shows its sound, when that can be worked on: not in the smallest lanes.
-    func soundRect(_ b: Block, _ r: CGRect) -> CGRect? { model.timeline.rows == .small ? nil : ClipPainter.sound(b, r, model.timeline.rows) }
+    func soundRect(_ b: Block, _ r: CGRect) -> CGRect? { pane.sight.rows == .small ? nil : ClipPainter.sound(b, r, pane.sight.rows) }
 
-    func isLocked(_ k: Clip) -> Bool { k.locked || scene.comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { model.isLocked(k) }
 
     func spot(at p: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> Spot {
-        let t = model.timeline, y = p.y + CGFloat(t.top), layout = scene.layout
+        let t = pane.sight, y = p.y + CGFloat(t.top), layout = scene.layout
         if let (band, i) = layout.row(at: y) { return row(p, band, i) }
         let time = t.time(Double(p.x)), pt = 1 / t.perSecond
         guard let band = layout.bands.first(where: { y >= $0.y - 1 && y <= $0.y + $0.height + 1 }) else { return .none }
@@ -73,7 +73,7 @@ extension LanesView {
 
     private func volumeSpot(_ b: Block, _ s: CGRect, _ p: CGPoint) -> Spot? {
         guard s.contains(p) else { return nil }
-        let q = b.clip.prop("volume"), per = CGFloat(model.timeline.perSecond)
+        let q = b.clip.prop("volume"), per = CGFloat(pane.sight.perSecond)
         for k in q.keys {
             let at = CGPoint(x: s.minX + CGFloat(k.t) * per, y: ClipPainter.height(ofVolume: k.v.number, in: s))
             if hypot(at.x - p.x, at.y - p.y) < 6 { return .volumeKey(b.clip.id, k.t) }
@@ -84,7 +84,7 @@ extension LanesView {
 
     /// The keyframe under the pointer; where several are close, a selected one or else the nearest.
     private func row(_ p: CGPoint, _ band: LaneLayout.Band, _ i: Int) -> Spot {
-        let t = model.timeline, time = t.time(Double(p.x)), reach = 6.5 / t.perSecond
+        let t = pane.sight, time = t.time(Double(p.x)), reach = 6.5 / t.perSecond
         var best: (KeyRef, Double)?
         for r in band.rows[i].refs {
             guard let k = scene.blocks[r.clip]?.clip, let q = k.stored(r), !isLocked(k) else { continue }

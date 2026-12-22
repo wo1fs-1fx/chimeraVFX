@@ -34,10 +34,21 @@ public struct ParamSpec: Identifiable, Sendable {
         public init(_ id: String, _ name: String) { self.id = id; self.name = titled(name) }
     }
 
-    /// Only shown when another setting has one of these values.
+    /// Only shown when another setting has one of these values, or is a number away from 0.
     public struct Condition: Sendable, Hashable {
         public let param: String
         public let values: [String]
+        /// For numbers: how far from 0 they have to be.
+        public let over: Double?
+        public init(param: String, values: [String] = [], over: Double? = nil) { self.param = param; self.values = values; self.over = over }
+
+        public func holds(_ v: Value) -> Bool {
+            guard let over else { return values.contains(v.text) }
+            if case .point(let p) = v { return max(abs(p.x), abs(p.y)) > over }
+            return abs(v.number) > over
+        }
+        /// In words, after "with": "mode soft or hard", "drift other than 0".
+        public var words: String { over.map { $0 == 0 ? "\(param) other than 0" : "\(param) over \($0.short)" } ?? "\(param) \(values.joined(separator: " or "))" }
     }
 
     public let id: String
@@ -133,16 +144,28 @@ public struct ParamSpec: Identifiable, Sendable {
 
     /// Shown only when `param` (a choice or an on/off setting) has one of `values`.
     public func when(_ param: String, _ values: String...) -> ParamSpec { var s = self; s.condition = Condition(param: param, values: values); return s }
+    /// Shown only while the number `param` is away from 0 (further than `limit`): for settings that do nothing until another slider is moved.
+    public func when(_ param: String, over limit: Double) -> ParamSpec { var s = self; s.condition = Condition(param: param, over: limit); return s }
 
     // MARK: Reading values
 
+    /// A number inside the range, and a whole one where the setting wants that.
+    private func lim(_ d: Double) -> Double {
+        var x = d.isFinite ? d : 0
+        if let r = range { x = x.clamped(r.lowerBound, r.upperBound) }
+        return integer ? x.rounded() : x
+    }
+
+    /// The same value inside the range. Curves that go past their end (Overshoot, Elastic…) leave it on the way, and so can what a file says.
+    public func limited(_ v: Value) -> Value {
+        switch (kind, v) {
+        case (.toggle, .bool), (.choice, .text), (.text, .text), (.font, .text), (.lut, .text), (.media, .text), (.look, .text), (.outline, .outline): return v
+        default: return coerce(v) ?? v
+        }
+    }
+
     /// A value made right for this setting: the kind it needs, inside its range. nil when it can't be read.
     public func coerce(_ v: Value) -> Value? {
-        func lim(_ d: Double) -> Double {
-            var x = d.isFinite ? d : 0
-            if let r = range { x = x.clamped(r.lowerBound, r.upperBound) }
-            return integer ? x.rounded() : x
-        }
         switch kind {
         case .number, .angle:
             switch v {
@@ -166,7 +189,7 @@ public struct ParamSpec: Identifiable, Sendable {
             }
         case .color:
             switch v {
-            case .color: return v
+            case .color(let c): return .color(RGBA(c.r.clamped(0, 1), c.g.clamped(0, 1), c.b.clamped(0, 1), c.a.clamped(0, 1)))
             case .text(let s): return RGBA(s).map { .color($0) }
             default: return nil
             }
@@ -182,7 +205,7 @@ public struct ParamSpec: Identifiable, Sendable {
             default: return nil
             }
         case .choice:
-            if case .number(let d) = v, options.indices.contains(d.rounded(.towardZero).whole) { return .text(options[d.rounded(.towardZero).whole].id) }
+            if case .number(let d) = v, d > -1, d < Double(options.count) { return .text(options[Int(d)].id) }
             let k = Easing.key(v.text)
             if let o = options.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return .text(o.id) }
             if let o = options.first(where: { !k.isEmpty && (Easing.key($0.name).hasPrefix(k) || Easing.key($0.id).hasPrefix(k)) }) { return .text(o.id) }

@@ -18,6 +18,13 @@ public enum Places {
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("engineering.chimera.vfx", isDirectory: true)
     }
 
+    /// How a project writes down where a file is: its full path, or "asset:<name>" for one in the project's own folder, which goes wherever
+    /// the project goes. The reverse of `file`.
+    public static func path(_ file: URL, project: ID) -> String {
+        let own = assets(project).standardized.path + "/", path = file.standardized.path
+        return path.hasPrefix(own) ? "asset:" + path.dropFirst(own.count) : path
+    }
+
     /// A media item's file, found again through its bookmark when it was moved. nil when it is gone.
     public static func file(_ item: MediaItem, project: ID) -> URL? {
         let fm = FileManager.default

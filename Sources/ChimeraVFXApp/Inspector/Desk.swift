@@ -41,7 +41,9 @@ final class Desk {
         colors.side = { [weak self] in self?.frame ?? .zero }
         ring.order = { [weak self] in
             guard let self, let k = self.clip else { return [] }
-            return self.places(self.transition.map { t in self.settings(t, k).map { .setting(t.owner, $0.id) } } ?? self.lines(k), k)
+            if let t = self.transition { return self.places(self.settings(t, k).map { .setting(t.owner, $0.id) }, k) }
+            // On the magnetic lane the start can't be typed.
+            return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + self.places(self.lines(k), k)
         }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
     }
@@ -83,6 +85,10 @@ final class Desk {
     var folded: Set<ID> = []
     /// Expressions that show under their settings.
     var expressions: Set<PropRef> = []
+    /// Tone curves somebody opened (true) or folded (false).
+    var curves: [PropRef: Bool] = [:]
+    /// Goes up when a preset of one's own is saved or deleted.
+    var presets = 0
     /// Goes up when a small picture that was asked for is ready.
     var pictures = 0
     /// Widths and heights that are changed separately, or together when that isn't usual for them.
@@ -232,12 +238,14 @@ struct Reading: Equatable {
     var problem: String?
     /// The expression shows below.
     var open = false
+    /// The curve shows below.
+    var large = false
 
     var lit: Bool { mark == .here || mark == .elsewhere || code != nil }
 }
 
 extension Desk {
-    func isLocked(_ k: Clip) -> Bool { k.locked || model.comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { model.isLocked(k) }
     func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
 
     /// Shows a value in the viewer without setting it; nil takes it away.
@@ -272,6 +280,7 @@ extension Desk {
                 }
             } else { r.value = p.value }
         }
+        if s.kind == .curve { r.large = isLarge(ref, k, bent: r.changed) }
         if !others.isEmpty { r.mixed = differs(ref, k.stored(ref), k, others) }
         return r
     }
@@ -287,14 +296,16 @@ extension Desk {
         return false
     }
 
-    /// True while a setting's condition holds: the choice or switch it belongs to has one of the right values.
+    /// True while a setting's condition holds: the choice, switch or slider it belongs to has a right value. (A moving slider counts all the
+    /// time, or rows would come and go during playback.)
     func holds(_ c: ParamSpec.Condition?, _ owner: PropRef.Owner, _ k: Clip) -> Bool {
         guard let c else { return true }
         let r = PropRef(k.id, c.param, owner)
         guard let s = k.spec(r) else { return true }
         var v = s.def
         if let p = k.stored(r) { v = p.isAnimated ? model.evaluator.value(p, s, clip: k, at: model.localTime(k), key: k.key(r)) : p.value }
-        return c.values.contains(v.text)
+        if c.over != nil, k.stored(r)?.isAnimated == true { return true }
+        return c.holds(v)
     }
 }
 

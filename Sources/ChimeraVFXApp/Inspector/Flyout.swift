@@ -194,7 +194,6 @@ struct MenuField<Label: View>: View {
     let items: () -> [Menus.Item]
     @ViewBuilder let label: () -> Label
     @State private var over = false
-    @Environment(\.isEnabled) private var enabled
     @Environment(\.hostWindow) private var window
 
     init(width: CGFloat? = nil, left: @escaping () -> Void = {}, items: @escaping () -> [Menus.Item], @ViewBuilder label: @escaping () -> Label) { self.width = width; self.left = left; self.items = items; self.label = label }
@@ -214,7 +213,7 @@ struct MenuField<Label: View>: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(width: width, height: 21).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)
+        .frame(width: width, height: 21).onHover { over = $0 }
     }
 }
 

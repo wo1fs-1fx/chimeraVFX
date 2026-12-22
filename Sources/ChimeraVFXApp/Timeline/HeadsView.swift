@@ -7,7 +7,6 @@ import VFXCore
 final class HeadsView: NSView {
     private let model: AppModel
     private unowned let pane: TimelinePane
-    private var top: CGFloat = 0
 
     enum Part: Equatable {
         case lane(Int), eye(Int), speaker(Int), lock(Int)
@@ -42,9 +41,8 @@ final class HeadsView: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
 
-    func scrolled(to t: CGFloat) { if t != top { top = t; needsDisplay = true } }
-
     private var scene: LaneScene { pane.scene }
+    private var top: CGFloat { CGFloat(pane.sight.top) }
 
     // MARK: What a lane is called
 
@@ -82,8 +80,36 @@ final class HeadsView: NSView {
     /// The clip a row speaks for: the lead one, else the one under the playhead, else the first.
     func ref(_ lane: Int, _ i: Int) -> PropRef? {
         guard let b = scene.layout.band(lane), b.rows.indices.contains(i) else { return nil }
-        let refs = b.rows[i].refs, t = model.player.calm
-        return refs.first { $0.clip == model.lead } ?? refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? refs.first
+        return ref(b.rows[i])
+    }
+    private func ref(_ r: LaneLayout.Row) -> PropRef? {
+        let t = model.player.calm
+        return r.refs.first { $0.clip == model.lead } ?? r.refs.first { scene.blocks[$0.clip]?.clip.contains(t) ?? false } ?? r.refs.first
+    }
+
+    /// What a row says: worked out once for each change, for drawing and for the pointer.
+    private struct Reading {
+        let ref: PropRef, title: String, texts: Texts
+        /// It has keyframes: at all, at the playhead, before it, after it.
+        let keyed: Bool, here: Bool, before: Bool, after: Bool
+    }
+    private var readings: [Int: [String: Reading]] = [:]
+    private func reading(_ b: LaneLayout.Band, _ i: Int) -> Reading? { readings[b.lane]?[b.rows[i].key] }
+
+    /// Reads the rows again: after a change, and when the playhead shows another moment.
+    func refresh() {
+        let bands = (scene.layout.bands + scene.goal.bands).filter { !$0.rows.isEmpty }
+        guard !bands.isEmpty || !readings.isEmpty else { return }
+        readings = [:]
+        for b in bands { for r in b.rows where readings[b.lane]?[r.key] == nil { readings[b.lane, default: [:]][r.key] = read(r) } }
+        needsDisplay = true
+    }
+
+    private func read(_ r: LaneLayout.Row) -> Reading? {
+        guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = k.spec(ref) else { return nil }
+        let keys = k.stored(ref)?.keys ?? [], t = model.localTime(k), e = model.tolerance
+        return Reading(ref: ref, title: k.title(ref), texts: texts(model.value(ref), s), keyed: !keys.isEmpty, here: model.key(ref) != nil,
+                       before: keys.first.map { $0.t < t - e } ?? false, after: keys.last.map { $0.t > t + e } ?? false)
     }
 
     private struct Texts { var parts: [String] = []; var swatch: NSColor? }
@@ -181,10 +207,9 @@ final class HeadsView: NSView {
         c.clip(to: area)
         c.setFillColor(Theme.hex(0x18171E).cgColor)
         c.fill(area)
-        let lit = model.panels.showCurves ? model.timeline.curves : []
         for i in b.rows.indices {
             let r = rowRect(b, i)
-            guard let ref = ref(b.lane, i), let k = scene.blocks[ref.clip]?.clip, let s = k.spec(ref), r.maxY > 0, r.minY < bounds.height else { continue }
+            guard r.maxY > 0, r.minY < bounds.height, let q = reading(b, i) else { continue }
             let near = over?.row.map { $0.lane == b.lane && $0.index == i } ?? false
             if near {
                 c.setFillColor(Theme.hover.withAlphaComponent(0.35).cgColor)
@@ -193,42 +218,40 @@ final class HeadsView: NSView {
                 c.setFillColor(Theme.void.withAlphaComponent(0.35).cgColor)
                 c.fill(CGRect(x: 0, y: r.minY - 0.5, width: r.width, height: 1 / Ink.scale))
             }
-            let base = Ink.snap(r.midY + 3.5), keyed = !(k.stored(ref)?.keys.isEmpty ?? true), t = texts(model.value(ref), s)
+            let base = Ink.snap(r.midY + 3.5), t = q.texts
             var left = HeadsView.valueEnd
             if let w = t.swatch {
-                let q = CGRect(x: left - 20, y: r.midY - 5, width: 20, height: 10)
-                c.addPath(CGPath(roundedRect: q, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
+                let box = CGRect(x: left - 20, y: r.midY - 5, width: 20, height: 10)
+                c.addPath(CGPath(roundedRect: box, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
                 c.setFillColor(w.cgColor)
                 c.fillPath()
-                left = q.minX
+                left = box.minX
             }
-            for (n, q) in valueRects(t, r).enumerated() {
+            for (n, box) in valueRects(t, r).enumerated() {
                 let hot = over == .value(b.lane, i, n)
-                Ink.draw(Ink.line(t.parts[n], HeadsView.valueFont, hot ? Theme.text : (keyed ? Theme.accentBright : Theme.text2)), at: CGPoint(x: q.minX, y: base), width: q.width, ground: Theme.hex(0x18171E), in: c)
-                if hot { c.setFillColor(Theme.accent.cgColor); c.fill(CGRect(x: q.minX, y: base + 2, width: q.width, height: 1)) }
-                left = min(left, q.minX)
+                Ink.draw(Ink.line(t.parts[n], HeadsView.valueFont, hot ? Theme.text : (q.keyed ? Theme.accentBright : Theme.text2)), at: CGPoint(x: box.minX, y: base), width: box.width, ground: Theme.hex(0x18171E), in: c)
+                if hot { c.setFillColor(Theme.accent.cgColor); c.fill(CGRect(x: box.minX, y: base + 2, width: box.width, height: 1)) }
+                left = min(left, box.minX)
             }
-            let mine = lit.contains(ref), color = over == .name(b.lane, i) ? Theme.text : (mine ? Theme.accentBright : Theme.text2)
-            Ink.draw(Ink.line(k.title(ref), HeadsView.rowFont, color), at: CGPoint(x: 14, y: base), width: left - 14 - 5, ground: near ? Theme.hex(0x222029) : Theme.hex(0x18171E), in: c)
-            if mine { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 5, y: r.midY - 2, width: 4, height: 4)) }
-            arrows(b.lane, i, ref, k, r, near, c)
+            let curved = pane.sight.curves.contains(q.ref), color = over == .name(b.lane, i) ? Theme.text : (curved ? Theme.accentBright : Theme.text2)
+            Ink.draw(Ink.line(q.title, HeadsView.rowFont, color), at: CGPoint(x: 14, y: base), width: left - 14 - 5, ground: near ? Theme.hex(0x222029) : Theme.hex(0x18171E), in: c)
+            if curved { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 5, y: r.midY - 2, width: 4, height: 4)) }
+            arrows(b.lane, i, q, r, near, c)
         }
     }
 
-    private func arrows(_ l: Int, _ i: Int, _ ref: PropRef, _ k: Clip, _ r: CGRect, _ near: Bool, _ c: CGContext) {
-        let here = model.key(ref) != nil, any = !(k.stored(ref)?.keys.isEmpty ?? true), m = CGPoint(x: HeadsView.arrowMid, y: r.midY)
-        let hot = over == .diamond(l, i), t = model.localTime(k), keys = k.stored(ref)?.keys ?? []
+    private func arrows(_ l: Int, _ i: Int, _ q: Reading, _ r: CGRect, _ near: Bool, _ c: CGContext) {
+        let m = CGPoint(x: HeadsView.arrowMid, y: r.midY), hot = over == .diamond(l, i)
         let d = CGMutablePath(), s: CGFloat = 4.2
         d.move(to: CGPoint(x: m.x, y: m.y - s)); d.addLine(to: CGPoint(x: m.x + s, y: m.y)); d.addLine(to: CGPoint(x: m.x, y: m.y + s)); d.addLine(to: CGPoint(x: m.x - s, y: m.y)); d.closeSubpath()
         c.addPath(d)
-        if here { c.setFillColor((hot ? Theme.accentBright : Theme.accent).cgColor); c.fillPath() } else {
-            c.setStrokeColor((hot ? Theme.accentBright : (any ? Theme.text2 : Theme.text3)).cgColor)
+        if q.here { c.setFillColor((hot ? Theme.accentBright : Theme.accent).cgColor); c.fillPath() } else {
+            c.setStrokeColor((hot ? Theme.accentBright : (q.keyed ? Theme.text2 : Theme.text3)).cgColor)
             c.setLineWidth(1.2)
             c.strokePath()
         }
-        guard near, any else { return }
-        let e = model.tolerance
-        for (p, name, x, can) in [(Part.previous(l, i), "chevron.left", m.x - 13, keys.contains { $0.t < t - e }), (.next(l, i), "chevron.right", m.x + 13, keys.contains { $0.t > t + e })] {
+        guard near, q.keyed else { return }
+        for (p, name, x, can) in [(Part.previous(l, i), "chevron.left", m.x - 13, q.before), (.next(l, i), "chevron.right", m.x + 13, q.after)] {
             Ink.draw(Ink.symbol(name, 8, over == p && can ? Theme.accentBright : Theme.text2, .bold), around: CGPoint(x: x, y: m.y), alpha: can ? 1 : 0.35, in: c)
         }
     }
@@ -243,8 +266,8 @@ final class HeadsView: NSView {
             if p.x > m + 6.5 { return .next(b.lane, i) }
             if p.x > m - 6.5 { return .diamond(b.lane, i) }
             if p.x > m - 20 { return .previous(b.lane, i) }
-            if let r = ref(b.lane, i), let k = scene.blocks[r.clip]?.clip, let s = k.spec(r) {
-                let t = texts(model.value(r), s), rects = valueRects(t, rowRect(b, i))
+            if let t = reading(b, i)?.texts {
+                let rects = valueRects(t, rowRect(b, i))
                 if let n = rects.firstIndex(where: { $0.insetBy(dx: -4, dy: 0).contains(p) }) { return .value(b.lane, i, n) }
                 if t.swatch != nil, p.x > HeadsView.valueEnd - 22 { return .value(b.lane, i, 0) }
             }
@@ -286,9 +309,9 @@ final class HeadsView: NSView {
         let r = q.row.flatMap { ref($0.lane, $0.index) }
         down = (q, p, r.map { model.value($0) } ?? .number(0), r, false)
         switch q {
-        case .eye(let l): change(l, "Hide Lane") { $0.hidden.toggle() }
-        case .speaker(let l): change(l, "Mute Lane") { $0.muted.toggle() }
-        case .lock(let l): change(l, "Lock Lane") { $0.locked.toggle() }
+        case .eye(let l): change(l, scene.comp.lane(l).hidden ? "Show Lane" : "Hide Lane") { $0.hidden.toggle() }
+        case .speaker(let l): change(l, scene.comp.lane(l).muted ? "Unmute Lane" : "Mute Lane") { $0.muted.toggle() }
+        case .lock(let l): change(l, scene.comp.lane(l).locked ? "Unlock Lane" : "Lock Lane") { $0.locked.toggle() }
         case .previous: if let r { model.jumpKey(r, -1) }
         case .next: if let r { model.jumpKey(r, 1) }
         case .diamond: if let r { model.toggleKey(r) }
@@ -302,18 +325,19 @@ final class HeadsView: NSView {
         guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
         let p = convert(e.locationInWindow, from: nil)
         guard d.moved || abs(p.x - d.at.x) >= 2, s.kind == .number || s.kind == .angle || s.kind == .point else { return }
+        if !d.moved { model.giveUp = { [weak self] in self?.down = nil; self?.model.cancelGesture() } }
         d.moved = true
         down = d
         let q = s.slider ?? s.range ?? 0...100, length = q.upperBound - q.lowerBound
         let step = (length < 2000 ? length / 400 : 1) * (e.modifierFlags.contains(.shift) ? 10 : (e.modifierFlags.contains(.option) ? 0.1 : 1))
         model.set(r, adding(Double(p.x - d.at.x) * step, to: d.value, n, s), gesture: "row value")
-        needsDisplay = true
+        pane.sync()
     }
 
     override func mouseUp(with e: NSEvent) {
         guard let d = down else { return }
         down = nil
-        if d.moved { model.endGesture(); mouseMoved(with: e); return }
+        if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
         case .name: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command)) }
         case .value(let l, let i, let n): if let r = d.ref { type(r, l, i, n) }
@@ -348,7 +372,7 @@ final class HeadsView: NSView {
         let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point
         let now = v.components.map { $0[min(n, $0.count - 1)] } ?? 0
         let q = valueRects(texts(v, s), row), end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
-        InlineField.show(in: self, CGRect(x: max(4, end - w + 5), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
+        InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
             guard let x = Calc.value(text, now: now), x != now else { return }

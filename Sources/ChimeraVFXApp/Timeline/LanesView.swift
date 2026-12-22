@@ -11,7 +11,7 @@ final class LanesView: NSView {
     private(set) var picked = PickedKeys()
     /// What the pointer is over.
     var hover: Spot = .none
-    /// Shown while something is dragged: where clips will be, clips that aren't in the project yet, a clip or cut that would be changed.
+    /// Shown while something is dragged: where the clips in the hand would lie, and the clips or the cut that a drop would change.
     var ghosts: [Ghost] = [] { didSet { if ghosts != oldValue { needsDisplay = true } } }
     var targets: [Target] = [] { didSet { if targets != oldValue { needsDisplay = true } } }
     var glow = GlowLayers()
@@ -21,15 +21,10 @@ final class LanesView: NSView {
     /// What is being dragged over the lanes from elsewhere, and where it was last.
     var incoming: Incoming?
     var dropPoint: (NSPoint, NSEvent.ModifierFlags)?
+    /// Waits for dropped files to be read.
+    var settling: Watcher?
 
-    struct Ghost: Equatable {
-        var lane: Int
-        var start: Double
-        var duration: Double
-        /// A clip that isn't in the project yet is drawn as it will look.
-        var clip: Clip?
-        var item: MediaItem?
-    }
+    struct Ghost: Equatable { var lane: Int; var start: Double; var duration: Double }
     enum Target: Equatable { case clip(ID), edge(TransitionRef) }
 
     init(_ model: AppModel, _ pane: TimelinePane) {
@@ -49,7 +44,7 @@ final class LanesView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     var scene: LaneScene { pane.scene }
-    private var state: TimelineState { model.timeline }
+    private var state: Sight { pane.sight }
 
     func keysChanged() { picked = PickedKeys(model.keys); needsDisplay = true }
 
@@ -99,12 +94,14 @@ final class LanesView: NSView {
             for k in scene.blocks(band.lane, a, b) where !scene.isAway(k) { clip(k, paint) }
             rows.band(band, top: top, opened: state.opened)
         }
+        // Lanes that don't exist yet: something is about to be dropped there.
+        for l in scene.lanes.keys where layout.band(l) == nil { for k in scene.blocks(l, a, b) where !scene.isAway(k) { clip(k, paint) } }
         for k in scene.gliding { if rect(k).intersects(dirty) { clip(k, paint) } }
-        for w in scene.transitions where w.end > a && w.start < b && scene.held[w.owner] == nil { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
-        for g in ghosts { ghost(g, c, paint) }
+        for w in scene.transitions where w.end > a && w.start < b && !scene.inHand(w) { if let r = rect(w), r.intersects(dirty) { paint.transition(w, r, look(w)) } }
+        for g in ghosts { ghost(g, c, dirty) }
         for t in targets { light(t, c) }
         inHand(c, paint)
-        if comp.clips.isEmpty, ghosts.isEmpty { emptyNote(c) }
+        if comp.clips.isEmpty { emptyNote(c) }
     }
 
     private func ground(_ c: CGContext, _ dirty: CGRect, _ top: CGFloat, _ layout: LaneLayout, _ comp: Comp) {
@@ -150,7 +147,8 @@ final class LanesView: NSView {
     private func look(_ b: Block) -> ClipPainter.Look {
         let k = b.clip, lane = scene.comp.lane(k.lane)
         var l: ClipPainter.Look = []
-        if model.selection.contains(k.id) { l.insert(.selected); if model.lead == k.id, model.selection.count > 1 { l.insert(.lead) } }
+        if incoming?.clips.contains(where: { $0.id == k.id }) ?? false { l.insert(.selected) }
+        if state.selection.contains(k.id) { l.insert(.selected); if state.lead == k.id, state.selection.count > 1 { l.insert(.lead) } }
         if !k.enabled || (lane.hidden && k.kind.isVisual) || (k.kind == .audio && lane.muted) { l.insert(.off) } else if k.kind == .audio, k.muted { l.insert(.silent) }
         if hover.clip == k.id { l.insert(.hovered) }
         if state.opened.contains(k.id) { l.insert(.open) }
@@ -158,7 +156,7 @@ final class LanesView: NSView {
     }
     private func look(_ w: TransitionWindow) -> ClipPainter.Look {
         let r = TransitionRef(w.owner, atStart: w.atStart)
-        var l: ClipPainter.Look = model.transition == r ? .selected : []
+        var l: ClipPainter.Look = state.transition == r ? .selected : []
         if hover.transition == r { l.insert(.hovered) }
         return l
     }
@@ -182,20 +180,9 @@ final class LanesView: NSView {
         }
     }
 
-    private func ghost(_ g: Ghost, _ c: CGContext, _ paint: ClipPainter) {
+    private func ghost(_ g: Ghost, _ c: CGContext, _ dirty: CGRect) {
         let r = rect(g.start, g.duration, scene.layout.top(g.lane), scene.layout.height(g.lane))
-        guard r.intersects(paint.dirty) else { return }
-        if let k = g.clip, let p = scene.project {
-            var q = p
-            if let i = g.item, q.item(i.id) == nil { q.media.append(i) }
-            c.saveGState()
-            c.setAlpha(0.85)
-            c.beginTransparencyLayer(in: r.insetBy(dx: -2, dy: -2).intersection(paint.dirty), auxiliaryInfo: nil)
-            paint.block(Block(k, q), r, [.selected])
-            c.endTransparencyLayer()
-            c.restoreGState()
-            return
-        }
+        guard r.intersects(dirty) else { return }
         let s = CGPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), cornerWidth: min(4.5, r.width / 2), cornerHeight: min(4.5, r.width / 2), transform: nil)
         c.setFillColor(Theme.accent.withAlphaComponent(0.14).cgColor)
         c.addPath(s)
@@ -214,10 +201,13 @@ final class LanesView: NSView {
         switch t {
         case .clip(let id): guard let b = scene.blocks[id] else { return }; r = rect(b)
         case .edge(let e):
-            guard let b = scene.blocks[e.clip] else { return }
-            let q = rect(b), x = e.atStart ? q.minX : q.maxX, cut = Timeline.neighbor(b.clip, after: !e.atStart, in: scene.comp) != nil
-            let w = min(q.width / 2, max(9, CGFloat(0.25 * state.perSecond)))
-            r = CGRect(x: cut ? x - w : (e.atStart ? x : x - w), y: q.minY, width: cut ? 2 * w : w, height: q.height)
+            // Where the transition will lie. Far out it would hardly be seen, so it is at least 12 points wide.
+            guard let i = scene.comp.index(e.clip) else { return }
+            var next = scene.comp
+            let new = model.transition("", at: e, of: next.clips[i])
+            if e.atStart { next.clips[i].transitionIn = new } else { next.clips[i].transitionOut = new }
+            guard let w = Timeline.transitions(next).first(where: { $0.owner == e.clip && $0.atStart == e.atStart }), let q = rect(w) else { return }
+            r = q.width < 12 ? CGRect(x: q.midX - 6, y: q.minY, width: 12, height: q.height) : q
         }
         let s = CGPath(roundedRect: r.insetBy(dx: 1, dy: 1), cornerWidth: min(5, r.width / 2), cornerHeight: min(5, r.width / 2), transform: nil)
         c.setFillColor(Theme.accentBright.withAlphaComponent(0.28).cgColor)

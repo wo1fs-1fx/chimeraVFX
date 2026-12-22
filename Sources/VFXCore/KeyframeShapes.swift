@@ -32,42 +32,64 @@ public extension Prop {
     }
 
     /// The two handles of a segment by themselves, from (0, 0) to (1, 1) whatever its values and times are. Judged by the dimension that
-    /// moves the most. nil for holds and for curves handles can't draw.
-    func handles(of i: Int, path: Bool) -> CubicEase? {
+    /// moves the most, of all or of some. nil for holds and for curves handles can't draw.
+    func handles(of i: Int, path: Bool, dims: Set<Int>? = nil) -> CubicEase? {
         guard i >= 0, i + 1 < keys.count, keys[i].out != .hold else { return nil }
         let move = travel(i, path: path), dt = keys[i + 1].t - keys[i].t
-        guard dt > 1e-9, let d = move.indices.max(by: { abs(move[$0]) < abs(move[$1]) }) else { return nil }
+        guard dt > 1e-9, let d = move.indices.filter({ dims?.contains($0) ?? true }).max(by: { abs(move[$0]) < abs(move[$1]) }) else { return nil }
         let c = curve(i, d, path: path), dv = move[d], x1 = (c.h0.t - c.t0) / dt, x2 = (c.h1.t - c.t0) / dt
         if c.function != nil { return nil }
-        // Nothing moves: only the influences say something.
-        guard abs(dv) > 1e-9 else { return CubicEase(x1, 0, x2, 1) }
+        // Nothing moves: only the influences say something, unless a curve is waiting.
+        guard abs(dv) > 1e-9 else { return waiting(i) ?? CubicEase(x1, 0, x2, 1) }
         return CubicEase(x1, (c.h0.v - c.v0) / dv, x2, (c.h1.v - c.v0) / dv)
     }
 
-    /// Sets one of the two handles of a segment, in the same terms as `handles(of:)`: each dimension gets the same shape over its own distance.
-    mutating func setHandle(_ i: Int, out: Bool, x: Double, y: Double, path: Bool) {
+    /// Sets one of the two handles of a segment, in the same terms as `handles(of:)`: each dimension gets the same shape over its own
+    /// distance. With `dims` only those; the others keep their curves.
+    mutating func setHandle(_ i: Int, out: Bool, x: Double, y: Double, path: Bool, dims: Set<Int>? = nil) {
         guard i >= 0, i + 1 < keys.count, keys[i + 1].t - keys[i].t > 1e-9 else { return }
         if handles(of: i, path: path) == nil, let line = Easing.named("linear") { setCurve(i, line, path: path) }
-        let dt = keys[i + 1].t - keys[i].t, mean = travel(i, path: path).map { $0 / dt }
-        if out {
-            let r = x.clamped(0.001, 1)
-            keys[i].out = .bezier
-            keys[i].outEase = mean.map { Ease(speed: $0 * y / r, influence: r * 100) }
-        } else {
-            let r = (1 - x).clamped(0.001, 1)
-            keys[i + 1].into = .bezier
-            keys[i + 1].intoEase = mean.map { Ease(speed: $0 * (1 - y) / r, influence: r * 100) }
+        guard var h = handles(of: i, path: path, dims: dims) else { return }
+        if out { h = CubicEase(x, y, h.x2, h.y2) } else { h = CubicEase(h.x1, h.y1, x, y) }
+        let dt = keys[i + 1].t - keys[i].t, old = dims == nil ? [] : eases(out ? i : i + 1, into: !out, path: path)
+        let new = travel(i, path: path).enumerated().map { d, way -> Ease in
+            guard dims?.contains(d) ?? true else { return old[min(d, old.count - 1)] }
+            let e = h.eases(mean: way / dt)
+            return out ? e.out : e.into
         }
+        if out { keys[i].out = .bezier; keys[i].outEase = new } else { keys[i + 1].into = .bezier; keys[i + 1].intoEase = new }
         keys[i].curve = nil
+        keepCurve(i, h, path: path)
+    }
+
+    /// Gives some dimensions of a segment an ease; the others keep their curves. Holds and curves handles can't draw are always for all.
+    mutating func setCurve(_ i: Int, _ c: EaseCurve, path: Bool, dims: Set<Int>?) {
+        guard dims != nil, !path, let h = c.handles else { setCurve(i, c, path: path); return }
+        for (out, x, y) in [(true, h.x1, h.y1), (false, h.x2, h.y2)] { setHandle(i, out: out, x: x, y: y, path: path, dims: dims) }
+    }
+
+    /// Makes both sides of a keyframe linear or automatic for some dimensions; the others keep their curves.
+    mutating func setSides(_ i: Int, _ side: Keyframe.Side, path: Bool, dims: Set<Int>) {
+        guard side == .linear || side == .auto, keys.indices.contains(i) else { return }
+        var p = self
+        p.setSide(i, into: side, out: side)
+        for into in [true, false] where into ? i > 0 : i + 1 < keys.count {
+            for (d, e) in p.eases(i, into: into, path: path).enumerated() where dims.contains(d) { setEase(i, into: into, dims: [d], speed: e.speed, influence: e.influence, path: path) }
+        }
     }
 
     /// The curve of one dimension as a value graph shows it. On a straight path it follows from the distance travelled; on a bent one no
-    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves run from 0 to 1, on their way to the next
-    /// keyframe; choices and switches jump there.
+    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves have no height of their own: each keyframe is one
+    /// step above the last (0, 1, 2…), and the curve is the way up. Choices and switches jump.
     func component(_ i: Int, _ d: Int, path: Bool) -> SegmentCurve? {
         let c = curve(i, d, path: path), a = keys[i].v
         if !path, a.components == nil, !a.blends {
             return SegmentCurve(t0: c.t0, t1: c.t1, v0: a.number, v1: keys[i + 1].v.number, h0: c.h0, h1: c.h1, function: nil, hold: true)
+        }
+        if !path, a.components == nil {
+            // Between two that are the same nothing moves. The step says how it would.
+            let up = Double(i), h = handles(of: i, path: false) ?? CubicEase(0, 0, 1, 1)
+            return SegmentCurve(t0: c.t0, t1: c.t1, v0: up, v1: up + 1, h0: (c.h0.t, up + h.y1), h1: (c.h1.t, up + h.y2), function: c.function, hold: c.hold || !a.blends(with: keys[i + 1].v))
         }
         guard path else { return c }
         let p = MotionPath(keys[i], keys[i + 1])
@@ -84,6 +106,67 @@ public extension Value {
         case .number, .point, .color, .curve, .outline: return true
         case .bool, .text: return false
         }
+    }
+
+    /// True when there is something between the two: numbers of the same kind, curves and outlines with as many points.
+    func blends(with o: Value) -> Bool {
+        switch (self, o) {
+        case (.number, .number), (.point, .point), (.color, .color): return true
+        case (.curve(let a), .curve(let b)): return a.count == b.count
+        case (.outline(let a), .outline(let b)): return a.points.count == b.points.count
+        default: return false
+        }
+    }
+}
+
+// MARK: - Keeping a curve's shape
+
+extension CubicEase {
+    /// Speed and influence of its handles where a value moves by `mean` units per second.
+    func eases(mean: Double) -> (out: Ease, into: Ease) {
+        let a = max(x1, 0.001), b = max(1 - x2, 0.001)
+        return (Ease(speed: mean * y1 / a, influence: a * 100), Ease(speed: mean * (1 - y2) / b, influence: b * 100))
+    }
+
+    /// As it is written: the name of a ready-made curve, or "cubic-bezier(0.2, 0.9, 0.1, 1)".
+    var text: String {
+        let same = Easing.all.first { e in if case .bezier(let b) = e.shape { return max(abs(b.x1 - x1), abs(b.y1 - y1), abs(b.x2 - x2), abs(b.y2 - y2)) < 1e-4 }; return false }
+        return same?.id ?? "cubic-bezier(\(x1.tidy), \(y1.tidy), \(x2.tidy), \(y2.tidy))"
+    }
+}
+
+extension Prop {
+    /// The curve that waits in a segment where nothing moves.
+    func waiting(_ i: Int) -> CubicEase? {
+        guard keys.indices.contains(i), let c = keys[i].curve.flatMap({ Easing.named($0) }), case .bezier(let b) = c.shape else { return nil }
+        return b
+    }
+
+    /// Keeps a curve for later while nothing moves in a segment: there every speed is 0.
+    mutating func keepCurve(_ i: Int, _ b: CubicEase, path: Bool) {
+        if travel(i, path: path).allSatisfy({ abs($0) < 1e-9 }), b.y1 != 0 || b.y2 != 1 { keys[i].curve = b.text }
+    }
+
+    /// Keeps the shape of a segment whose keyframes have moved: speeds follow the new distance over the new time. `i` is its place in
+    /// `old`, `s` the one it has now.
+    mutating func keepShape(_ s: Int, from old: Prop, _ i: Int, path: Bool) {
+        let was = old.keys[i + 1].t - old.keys[i].t, now = keys[s + 1].t - keys[s].t
+        guard was > 1e-9, now > 1e-9 else { return }
+        let a = old.travel(i, path: path), b = travel(s, path: path), shape = old.handles(of: i, path: path)
+        func follow(_ e: [Ease], _ side: ((out: Ease, into: Ease)) -> Ease) -> [Ease] {
+            e.enumerated().map { d, x in
+                let o = a[min(d, a.count - 1)] / was, w = b[min(d, b.count - 1)] / now
+                if abs(o) > 1e-9 { let k = w / o; return abs(k - 1) < 1e-12 ? x : Ease(speed: x.speed * k, influence: x.influence) }
+                // It stood still. Now it takes on the curve that was waiting, or the one the others follow, if that was meant for it too.
+                if abs(w) > 1e-9, x.speed == 0, let n = shape.map({ side($0.eases(mean: w)) }), abs(n.influence - x.influence) < 0.01 { return n }
+                return Ease(speed: x.speed * was / now, influence: x.influence)
+            }
+        }
+        keys[s].outEase = follow(keys[s].outEase) { $0.out }
+        keys[s + 1].intoEase = follow(keys[s + 1].intoEase) { $0.into }
+        if isFunction(s) { return }
+        if b.contains(where: { abs($0) > 1e-9 }) { keys[s].curve = nil }
+        else if let shape, a.contains(where: { abs($0) > 1e-9 }), keys[s].out == .bezier || keys[s + 1].into == .bezier { keepCurve(s, shape, path: path) }
     }
 }
 
@@ -108,21 +191,7 @@ public extension Prop {
         list.sort { $0.key.t < $1.key.t }
         var p = self
         p.keys = list.map(\.key)
-        for n in list.indices.dropLast() where list[n + 1].from == list[n].from + 1 {
-            let i = list[n].from, was = keys[i + 1].t - keys[i].t, now = p.keys[n + 1].t - p.keys[n].t
-            guard was > 1e-9, now > 1e-9 else { continue }
-            let old = travel(i, path: path), new = p.travel(n, path: path)
-            func follow(_ e: [Ease]) -> [Ease] {
-                e.enumerated().map { d, x in
-                    let o = old[min(d, old.count - 1)] / was, w = new[min(d, new.count - 1)] / now
-                    // Where nothing moved, or nothing moves now, the handles keep their height instead.
-                    let k = abs(o) > 1e-9 && abs(w) > 1e-9 ? w / o : was / now
-                    return abs(k - 1) < 1e-12 ? x : Ease(speed: x.speed * k, influence: x.influence)
-                }
-            }
-            p.keys[n].outEase = follow(p.keys[n].outEase)
-            p.keys[n + 1].intoEase = follow(p.keys[n + 1].intoEase)
-        }
+        for n in list.indices.dropLast() where list[n + 1].from == list[n].from + 1 { p.keepShape(n, from: self, list[n].from, path: path) }
         if p.keys.count == 1 { p.value = p.keys[0].v }
         return p
     }
@@ -140,11 +209,9 @@ public extension Prop {
         guard let i = segment(at: t) else { return extend(to: t) }
         if isFunction(i) { bakeCurve(i, path: path); return insertKey(t, path: path, tolerance: tolerance) }
         let a = keys[i], b = keys[i + 1]
+        fixSides(around: i, path: path)
         if a.out == .hold { keys.insert(Keyframe(t, a.v, out: .hold), at: i + 1); return i + 1 }
 
-        // Sides that follow their neighbors would turn when a new one comes between them.
-        if a.into == .auto, i > 0 { setEase(i, into: true, dims: [], path: path) }
-        if b.out == .auto, i + 2 < keys.count { setEase(i + 1, into: false, dims: [], path: path) }
         var k = Keyframe(t, keyed(at: t, path: path))
         let cuts = travel(i, path: path).indices.map { Cut(curve(i, $0, path: path), at: t) }
         // In what the two halves count: units as before, distance from their own start (turned around past the ends of a path), or their
@@ -158,7 +225,9 @@ public extension Prop {
                 keys[i].pathOut = l.out; k.pathIn = l.into; k.pathOut = r.out; keys[i + 1].pathIn = r.into
             }
         } else if a.v.components == nil {
-            left = 1 / max(1e-6, cuts[0].v); right = 1 / max(1e-6, 1 - cuts[0].v)
+            // A curve that goes past its ends can be before the start here, or behind the end: then that half runs the other way.
+            let s = cuts[0].v
+            left = abs(s) > 1e-4 ? 1 / s : 0; right = abs(1 - s) > 1e-4 ? 1 / (1 - s) : 0
         }
         if a.out != .linear || b.into != .linear {
             func scaled(_ e: Ease, _ k: Double) -> Ease { Ease(speed: e.speed * k, influence: e.influence) }
@@ -170,6 +239,12 @@ public extension Prop {
         keys[i].curve = nil
         keys.insert(k, at: i + 1)
         return i + 1
+    }
+
+    /// Outside a segment, sides that follow their neighbors would turn when a new keyframe comes into it: they get the speed they have.
+    private mutating func fixSides(around i: Int, path: Bool) {
+        if keys[i].into == .auto, i > 0 { setEase(i, into: true, dims: [], path: path) }
+        if keys[i + 1].out == .auto, i + 2 < keys.count { setEase(i + 1, into: false, dims: [], path: path) }
     }
 
     /// A keyframe before the first or after the last one: with the same value, so nothing moves in between.
@@ -192,6 +267,7 @@ public extension Prop {
     mutating func bakeCurve(_ i: Int, path: Bool) {
         guard i >= 0, i + 1 < keys.count, isFunction(i), let c = keys[i].curve.flatMap({ Easing.named($0) }) else { return }
         let old = self, a = keys[i], b = keys[i + 1], dt = b.t - a.t, motion = MotionPath(a, b)
+        fixSides(around: i, path: path)
         keys[i].curve = nil
         for (n, q) in c.parts.enumerated() {
             let at = i + n
@@ -259,6 +335,17 @@ extension MotionPath {
 }
 
 // MARK: - Curves handles can't draw, in pieces
+
+public extension EaseCurve {
+    /// Its two handles, if two handles can draw it.
+    var handles: CubicEase? {
+        switch shape {
+        case .linear: return CubicEase(1.0 / 6, 1.0 / 6, 5.0 / 6, 5.0 / 6)
+        case .bezier(let b): return b
+        case .hold, .function: return nil
+        }
+    }
+}
 
 extension EaseCurve {
     struct Part { let from: Vec2; let to: Vec2; let ease: EaseCurve }

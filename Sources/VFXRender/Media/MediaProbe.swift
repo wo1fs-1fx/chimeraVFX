@@ -60,8 +60,8 @@ public enum MediaProbe {
         if case .footage(let footage)? = OpenFiles.shared.open(item, project: "", fresh: true), let file = footage.file {
             if file.isProtected { throw CommandError("\(quoted(url)) is copy-protected, so it can't be edited.") }
             let codec = videoName(file)
-            // Some files say they can be decoded and can't: only a try tells. When it just takes long, the file isn't to blame.
-            guard footage.frame(at: 0, viewer: "import", patience: 3) != nil || !footage.isHopeless else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
+            // Some files say they can be decoded and can't: only a try tells. When it just takes long, or the file changes meanwhile, it isn't to blame.
+            guard footage.frame(at: 0, viewer: "import", patience: 3) != nil || !footage.isHopeless || footage.isClosed else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
             let sounds = playable(file.asset)
             let soundEnd = sounds.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
             // Sound often ends a little after the last picture; only a real difference counts.

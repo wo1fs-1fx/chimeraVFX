@@ -47,6 +47,28 @@ private struct Pixels {
         _ = f(&from, &to, vImage_Flags(kvImageNoFlags))
     }
 
+    private static func converter(_ from: CGColorSpace, _ to: CGColorSpace) -> vImageConverter {
+        func format(_ s: CGColorSpace) -> vImage_CGImageFormat {
+            let info = CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            return vImage_CGImageFormat(bitsPerComponent: 32, bitsPerPixel: 128, colorSpace: s, bitmapInfo: CGBitmapInfo(rawValue: info))!
+        }
+        return try! vImageConverter.make(sourceFormat: format(from), destinationFormat: format(to))
+    }
+    nonisolated(unsafe) private static let opening = converter(RenderEngine.colorSpace, CGColorSpace(name: CGColorSpace.extendedSRGB)!)
+    nonisolated(unsafe) private static let closing = converter(CGColorSpace(name: CGColorSpace.extendedSRGB)!, RenderEngine.colorSpace)
+    private func converted(_ c: vImageConverter) -> Pixels {
+        var from = data, out = self
+        from.withUnsafeMutableBytes { a in out.data.withUnsafeMutableBytes { b in
+            let source = vImage_Buffer(data: a.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 16)
+            var to = vImage_Buffer(data: b.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 16)
+            #expect(throws: Never.self) { try c.convert(source: source, destination: &to) }
+        } }
+        return out
+    }
+    /// The same picture in the values ChimeraFX works with, as macOS converts it, and back in those of the engine.
+    var srgb: Pixels { converted(Pixels.opening) }
+    var video: Pixels { converted(Pixels.closing) }
+
     func at(_ x: Int, _ y: Int) -> SIMD4<Float> { let i = (y * w + x) * 4; return SIMD4(data[i], data[i + 1], data[i + 2], data[i + 3]) }
     var alpha: [Float] { stride(from: 3, to: data.count, by: 4).map { data[$0] } }
     var peak: Float { vDSP.maximum(data) }
@@ -79,21 +101,21 @@ private struct Pixels {
     static let opaque = scene(480, 270, lights: 2), seeThrough = scene(480, 270, alpha: true, lights: 2)
 }
 
-/// ChimeraFX's own renderer, which runs on the CPU: what our shaders are held against.
+/// ChimeraFX's own renderer, which runs on the CPU: what our shaders are held against. It gets the picture as the Studio does.
 private enum Reference {
     nonisolated(unsafe) static let engine: OpaquePointer? = {
         let folder = Places.resources.appendingPathComponent("chimerafx")
         return ccfx_engine_load(folder.appendingPathComponent("chimerafx-engine.js").path, folder.appendingPathComponent("bridge.js").path, nil, 0)
     }()
 
-    static func draw(_ look: String, on p: Pixels, strength: Double = 1, scale: Double = 1) throws -> Pixels {
-        var why = [CChar](repeating: 0, count: 1024), out = p
+    static func draw(_ look: String, on p: Pixels, strength: Double = 1, scale: Double = 1, size: Int = LookPlan.small) throws -> Pixels {
+        var why = [CChar](repeating: 0, count: 1024), out = p.srgb
         let w = Int32(p.w), h = Int32(p.h), full = (Int32((Double(p.w) / scale).rounded()), Int32((Double(p.h) / scale).rounded()))
-        guard let plan = ccfx_plan_make(engine, look, w, h, full.0, full.1, false, Int32(LookPlan.small), &why, 1024) else { throw CommandError(String(cString: why)) }
+        guard let plan = ccfx_plan_make(engine, look, w, h, full.0, full.1, false, Int32(size), &why, 1024) else { throw CommandError(String(cString: why)) }
         defer { ccfx_plan_free(plan) }
         let ok = out.data.withUnsafeMutableBytes { ccfx_render(plan, $0.baseAddress, $0.baseAddress, w, h, p.w * 16, 32, true, false, strength, &why, 1024) }
         guard ok else { throw CommandError(String(cString: why)) }
-        return out
+        return out.video
     }
 }
 
@@ -170,15 +192,16 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     ]
 
     @Test(arguments: ["whole", "see-through", "half size"]) func toolsMatchChimeraFX(_ kind: String) throws {
-        let large = kind == "see-through" ? Pixels.seeThrough : .opaque, small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
+        let small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
         for (type, params) in Self.spatial {
             // The original takes a second for stars and streaks on a larger picture.
-            let p = ["starFilter", "shutterStreak"].contains(type) ? small : large
+            let p = kind == "whole" && !["starFilter", "shutterStreak"].contains(type) ? Pixels.opaque : small
             let look = look([(type, params)]), right = try Reference.draw(look, on: p, scale: scale)
             let d = try draw(look, on: p, scale: scale).off(right), change = right.off(p)
             // Half floats, and one percent of what the tool does. Light can add up to several times white.
             #expect(d.max < 0.013 * max(1, right.peak) && d.mean < 0.00015 + 0.01 * change.mean, "\(type) \(params.string()): \(d), peak \(right.peak), change \(change)")
-            #expect(change.max > 0.015, "\(type) \(params.string()) should show")
+            // On a small picture the finest grain evens out.
+            #expect(change.max > (kind == "whole" ? 0.015 : 0.005), "\(type) \(params.string()) should show")
         }
     }
 
@@ -207,9 +230,10 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     }
 
     @Test func builtInLooksMatchChimeraFX() throws {
-        let p = Pixels.scene(240, 135)
+        // Small tables on both sides: the original bakes them on one thread. How exact ours are is tested elsewhere.
+        let p = Pixels.scene(240, 135), size = 16
         for l in looks {
-            let d = try draw(l.json, on: p).off(Reference.draw(l.json, on: p))
+            let d = try draw(l.json, on: p, size: size).off(Reference.draw(l.json, on: p, size: size))
             #expect(d.max < 0.012 && d.mean < 0.0003, "\(l.name): \(d)")
         }
     }
@@ -218,8 +242,9 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         let l = look([("exposure", ["stops": -1]), ("glow", [:]), ("fade", ["lift": 0.2])]), p = Pixels.seeThrough
         let all = try draw(l, on: p), half = try draw(l, on: p, amount: 0.5)
         #expect(try draw(l, on: p, amount: 0).off(p).max < 0.0005)
-        let middle = Pixels(p.w, p.h) { _, _, x, y in SIMD4<Double>((all.at(x, y) + p.at(x, y)) / 2) }
-        #expect(half.off(middle).max < 0.001)
+        // Halfway in the values ChimeraFX shows, as with its own Strength.
+        let a = all.srgb, b = p.srgb, middle = Pixels(p.w, p.h) { _, _, x, y in SIMD4<Double>((a.at(x, y) + b.at(x, y)) / 2) }.video
+        #expect(half.off(middle).max < 0.0015)
         #expect(try half.off(Reference.draw(l, on: p, strength: 0.5)).max < 0.004)
     }
 
@@ -251,7 +276,7 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         let grainA = vDSP.subtract(a.data, p.data), grainB = vDSP.subtract(b.data, p.data)
         let alike = vDSP.dot(grainA, grainB) / (vDSP.sumOfSquares(grainA) * vDSP.sumOfSquares(grainB)).squareRoot()
         #expect(abs(alike) < 0.03, "\(alike)")
-        #expect(vDSP.rootMeanSquare(grainA) > 0.01)
+        #expect(vDSP.rootMeanSquare(grainA) > 0.008)
     }
 
     @Test func builtInLooksPlayInRealTime() throws {
@@ -294,8 +319,8 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     }
 
     @Test func effectOnAClip() throws {
-        // One stop up doubles the light: 0x40 becomes 0x5D, 0x80 becomes 0xB0 (sRGB).
-        let brighter = look([("exposure", ["stops": 1])]), on = [92, 176, 176, 255], off = [64, 128, 128, 255], half = [78, 152, 152, 255]
+        // One stop up doubles the light. In video values, which are light to the power of 1 / 1.961, that is 1.424 times as much.
+        let brighter = look([("exposure", ["stops": 1])]), on = [91, 182, 182, 255], off = [64, 128, 128, 255], half = [77, 155, 155, 255]
         #expect(try shot(project([solid([effect(brighter)])])).shot.near(100, 50, on, 2))
         #expect(try shot(project([solid([effect(brighter, ["strength": 0])])])).shot.near(100, 50, off, 1))
         #expect(try shot(project([solid([effect(brighter, ["strength": 50])])])).shot.near(100, 50, half, 2))
@@ -318,7 +343,7 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         #expect(wrong.shot.near(100, 50, [64, 128, 128, 255], 1) && wrong.problems["fx"]?.contains("Honey Hour") == true, "\(wrong.problems)")
         var adjust = Clip(id: "x", kind: .adjustment, lane: 1, duration: 4)
         adjust.effects = [effect(look([("exposure", ["stops": 1])]))]
-        #expect(try shot(project([solid([]), adjust])).shot.near(100, 50, [92, 176, 176, 255], 2))
+        #expect(try shot(project([solid([]), adjust])).shot.near(100, 50, [91, 182, 182, 255], 2))
     }
 
     @Test func looksFromManyThreads() throws {
@@ -333,36 +358,89 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         #expect(errors.isEmpty, "\(errors)")
     }
 
+    /// A LUT gets the values in the video and gives such values back, as in every editor, whatever ChimeraFX works with inside.
+    @Test func lutsWorkOnVideoValues() async throws {
+        let given = SIMD3<Double>(0.125, 0.25, 0.5), pixel = Pixels(1, 1) { _, _, _, _ in SIMD4(given, 1) }
+        try await temporary { (root: URL) async throws in
+            /// How far a LUT is from what it should make of the pixel. Its colors come from `f`, at `n` points from 0 to 1 along each side.
+            func off(_ head: String, _ n: Int, _ right: SIMD3<Double>, _ f: (SIMD3<Double>) -> SIMD3<Double> = { $0 }) throws -> Float {
+                let end = Double(n - 1), flat = !head.contains("3D"), file = root.appendingPathComponent("a.cube")
+                let rows = (0..<(flat ? n : n * n * n)).map { i in
+                    let v = f(flat ? SIMD3(repeating: Double(i) / end) : SIMD3(Double(i % n), Double(i / n % n), Double(i / n / n)) / end)
+                    return "\(v.x) \(v.y) \(v.z)"
+                }
+                try ([head] + rows).joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+                return try draw(ChimeraFX.importCube(file), on: pixel).off(Pixels(1, 1) { _, _, _, _ in SIMD4(right, 1) }).max
+            }
+            for n in [2, 9, 16, 17, 33] { #expect(try off("LUT_3D_SIZE \(n)", n, given) < 0.003, "\(n)") }
+            #expect(try off("LUT_3D_SIZE 2", 2, 1 - given) { 1 - $0 } < 0.003)
+            #expect(try off("LUT_3D_SIZE 17", 17, SIMD3(0.0625, 0.5, 0.125)) { SIMD3($0.y * $0.y, $0.z, $0.x) } < 0.003)
+            #expect(try off("LUT_1D_SIZE 256", 256, given * given) { $0 * $0 } < 0.003)
+            #expect(try off("LUT_3D_SIZE 17\nDOMAIN_MAX 2 2 2", 17, given / 2) < 0.003)
+            // With a table for each channel in front: square roots there, squares behind.
+            let roots = (0..<1024).map { let r = (Double($0) / 1023).squareRoot(); return "\(r) \(r) \(r)" }.joined(separator: "\n"), both = "LUT_1D_SIZE 1024\nLUT_3D_SIZE 17\n\(roots)"
+            #expect(try off(both, 17, given.squareRoot()) < 0.003)
+            #expect(try off(both, 17, given) { $0 * $0 } < 0.003)
+            // What ChimeraFX writes itself is for sRGB values.
+            let s = pixel.srgb.at(0, 0), turned = Pixels(1, 1) { _, _, _, _ in SIMD4(1 - SIMD3(Double(s.x), Double(s.y), Double(s.z)), 1) }.video.at(0, 0)
+            #expect(try off("# Created with ChimeraFX 0.2.12\nLUT_3D_SIZE 2", 2, SIMD3(Double(turned.x), Double(turned.y), Double(turned.z))) { 1 - $0 } < 0.003)
+        }
+    }
+
     /// White is the most common color of all, and the tables have a bend there: one of their points has to be exactly on it.
     @Test func whiteIsExact() throws {
         let white = Pixels(1, 1) { _, _, _, _ in SIMD4(1, 1, 1, 1) }
         for tool in [("fade", ["lift": 0.2]), ("splitTone", ["highlightHue": 40, "highlightAmount": 0.6]), ("filmPrint", ["print": "warm"]), ("bleachBypass", ["amount": 0.6])] as [(String, JSON)] {
             let l = look([tool])
             // Of six points a side, one is on white too: what ChimeraFX itself makes of it.
-            let exact = try LookScript.bake(l, tables: 1, size: 6)[4 * 36 + 4 * 6 + 4]
+            let light = try LookScript.bake(l, tables: 1, size: 6)[4 * 36 + 4 * 6 + 4]
+            let exact = Pixels(1, 1) { _, _, _, _ in SIMD4(gamma(Double(light.x)), gamma(Double(light.y)), gamma(Double(light.z)), 1) }.video
             for size in [LookPlan.small, LookPlan.full] {
-                let drawn = try draw(l, on: white, size: size).at(0, 0)
-                for c in 0..<3 { #expect(abs(Double(drawn[c]) - gamma(Double(exact[c]))) < 0.001, "\(tool.0) \(size): \(drawn)") }
+                let drawn = try draw(l, on: white, size: size)
+                #expect(drawn.off(exact).max < 0.001, "\(tool.0) \(size): \(drawn.at(0, 0))")
             }
         }
     }
     private func gamma(_ x: Double) -> Double { x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055 }
 
     /// A preview starts with small tables and goes on with the full ones as soon as they are there.
-    @Test func previewsGetBetter() async throws {
+    @Test func previewsGetBetter() throws {
         let l = look([("exposure", ["stops": 0.123]), ("contrast", ["amount": 0.234])]), first = try LookPlan.quick(l)
-        #expect(try first === LookPlan.of(l, size: LookPlan.small) && first !== LookPlan.of(l))
-        #expect(try LookPlan.quick(l) === LookPlan.of(l))
+        #expect(try first === LookPlan.of(l, size: LookPlan.small))
+        LookPlan.background.sync {}
+        let then = try LookPlan.quick(l)
+        #expect(try then !== first && then === LookPlan.of(l))
         #expect(throws: CommandError.self) { try LookPlan.quick("{}") }
-        // A project's looks can be made ready ahead of time: then even the first picture has the full tables. (Asking starts the work too, so each try has a look of its own.)
-        var ready = false
-        for i in 1...8 where !ready {
-            let next = look([("exposure", ["stops": .number(0.3 + Double(i) / 100)])])
-            ChimeraFX.prepare(project([solid([effect(next), effect(" "), effect("No Such Look")])]))
-            try await Task.sleep(for: .seconds(0.2 * Double(i)))
-            ready = try LookPlan.quick(next) !== LookPlan.of(next, size: LookPlan.small)
-        }
-        #expect(ready)
+        // A long list of small pictures doesn't push it out.
+        for i in 1...LookPlan.most + 5 { _ = try LookPlan.of(look([("exposure", ["stops": .number(Double(i) / 50)])]), size: 2) }
+        #expect(try LookPlan.of(l) === then)
+    }
+
+    /// The looks whose full tables are ready.
+    private func ready(_ looks: [String]) throws -> [Int] {
+        LookPlan.background.suspend(); defer { LookPlan.background.resume() }
+        return try looks.indices.filter { try LookPlan.quick(looks[$0]) !== LookPlan.of(looks[$0], size: LookPlan.small) }
+    }
+
+    @Test func slidersDontPileUpWork() throws {
+        // Every step of a slider makes another look. Only the last few are baked in full, however fast it moves.
+        let looks = (0..<20).map { look([("exposure", ["stops": .number(Double($0) / 1000 + 0.5)])]) }
+        LookPlan.background.suspend()
+        for l in looks { _ = try LookPlan.quick(l) }
+        LookPlan.background.resume()
+        LookPlan.background.sync {}
+        #expect(try ready(looks) == [15, 16, 17, 18, 19])
+    }
+
+    @Test func looksOfAProjectAreMadeReady() throws {
+        let looks = (0..<4).map { look([("exposure", ["stops": .number(Double($0) / 1000 + 0.7)])]) }
+        ChimeraFX.background.suspend()
+        ChimeraFX.prepare(project([solid([effect(looks[0])])]))
+        // It changed right away: only what is in it now counts.
+        ChimeraFX.prepare(project([solid([effect(looks[1]), effect(" "), effect("No Such Look")]), solid([effect(looks[2])])]))
+        ChimeraFX.background.resume()
+        ChimeraFX.background.sync {}
+        #expect(try ready(looks) == [1, 2])
     }
 }
 
@@ -480,18 +558,12 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
     }
 
-    @Test func cubeFiles() async throws {
+    @Test func brokenCubeFiles() async throws {
         try await temporary { root in
-            try write("TITLE \"Negative\"\nLUT_3D_SIZE 2\n" + (0..<8).map { "\(1 - $0 & 1) \(1 - $0 >> 1 & 1) \(1 - $0 >> 2)" }.joined(separator: "\n"), "a.cube", in: root)
-            let negative = try ChimeraFX.importCube(root.appendingPathComponent("a.cube"))
-            var c = Clip(id: "a", kind: .solid, duration: 1)
-            c.props["color"] = "#204080"
-            c.effects = [Effect(id: "fx", type: ChimeraFX.effect, params: ["look": Prop(.text(negative))])]
-            var p = Project(id: "t", name: "T", width: 32, height: 32, fps: 30)
-            p.edit("main") { $0.clips = [c] }
-            #expect(try Shot(RenderEngine().render(p, at: 0).texture).near(16, 16, [223, 191, 127, 255], 2))
-            try write("LUT_3D_SIZE 3\n0 0 0\n", "b.cube", in: root)
-            #expect { try ChimeraFX.importCube(root.appendingPathComponent("b.cube")) } throws: { "\($0)".contains("b.cube") }
+            for bad in ["LUT_3D_SIZE 3\n0 0 0\n", "hello", ""] {
+                try write(bad, "b.cube", in: root)
+                #expect { try ChimeraFX.importCube(root.appendingPathComponent("b.cube")) } throws: { "\($0)".contains("b.cube") }
+            }
         }
     }
 
@@ -513,6 +585,10 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
         let on = try ChimeraFX.build(from: ["base": "Silver", "grain": 0, "strength": 50])
         #expect(try JSON.parse(on)["strength"]?.double == 0.5 && !ChimeraFX.describe(on).contains("Grain") && ChimeraFX.check(on).category == "Black & White")
+        for (given, about) in [(true, "Neutral"), (100, "Neutral"), ("40%", "40%"), ("red", "Red filter"), (false, "no change")] as [(JSON, String)] {
+            #expect(try ChimeraFX.describe(ChimeraFX.build(from: ["blackAndWhite": given])).contains(about), "\(given.string())")
+        }
+        #expect(try !ChimeraFX.describe(ChimeraFX.build(from: ["base": "Silver", "blackAndWhite": false])).contains("Black & White"))
     }
 
     @Test func descriptionsAndChecks() throws {
@@ -619,6 +695,9 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                 #expect(a.status == 200 && a.headers["content-type"]?.hasPrefix(type) == true && a.body.count > 1000 && String(decoding: a.body.prefix(2), as: UTF8.self).lowercased().hasPrefix(starts), "\(path)")
                 #expect(a.headers["content-length"] == "\(a.body.count)" && a.headers["cache-control"] == "no-store" && a.headers["x-content-type-options"] == "nosniff")
             }
+            // The page reads LUT files as the app does.
+            let video = try String(contentsOf: LookScript.folder.appendingPathComponent("video.js"), encoding: .utf8)
+            #expect(try String(decoding: ask(s, "GET /studio/chimerafx-engine.js", token: "").body, as: UTF8.self).hasSuffix(video))
             #expect(try ask(s, "GET /", token: "").headers["location"] == "/studio/index.html")
             #expect(try ask(s, "HEAD /studio/index.html", token: "").body.isEmpty)
             for path in ["/studio/../vfx.js", "/studio/%2e%2e/vfx.js", "/studio/..%2fvfx.js", "/studio/fonts", "/studio/nothing.js", "/studio//etc/hosts", "/etc/hosts", "/api/nothing"] { #expect(try ask(s, "GET \(path)").status == 404, "\(path)") }

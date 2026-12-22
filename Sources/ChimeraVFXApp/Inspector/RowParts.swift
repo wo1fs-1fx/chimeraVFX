@@ -74,6 +74,7 @@ struct WordsRow: View {
     let r: Reading
     @State private var typing = false
     @State private var handle = TextBox.Handle()
+    @Environment(\.isEnabled) private var enabled
     var place: String { "\(r.ref.owner) \(spec.id)" }
 
     var body: some View {
@@ -82,6 +83,7 @@ struct WordsRow: View {
         }
         .padding(.horizontal, 7).padding(.vertical, 3.5)
         .well(typing, radius: 5)
+        .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { handle.focus() })
         .padding(.vertical, 1.5)
     }
@@ -180,12 +182,13 @@ extension Desk {
 
     /// Drawn outlines are changed in the viewer: it gets the thing that owns this one, and the pen while nothing is drawn yet.
     func editOutline(_ r: PropRef) {
+        let isEmpty = model.value(r).outline.points.isEmpty
         switch r.owner {
         case .effect(let e): model.effect = e
         case .mask(let m): model.mask = m
-        default: break
+        default: model.viewer.shaping = isEmpty ? nil : r.clip
         }
         model.viewer.handles = true
-        model.viewer.tool = model.value(r).outline.points.isEmpty ? .pen : .select
+        model.viewer.tool = isEmpty ? .pen : .select
     }
 }

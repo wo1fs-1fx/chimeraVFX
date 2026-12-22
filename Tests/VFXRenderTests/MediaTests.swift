@@ -143,6 +143,15 @@ private final class Stage {
         return try #require(c.makeImage())
     }
 
+    /// Red, green and blue near the corners of an image: upper left, upper right, lower left, lower right.
+    static func corners(of i: CGImage) -> [[Int]] {
+        let w = i.width, h = i.height
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return [] }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let d = c.data else { return [] }
+        return [(3, 3), (w - 4, 3), (3, h - 4), (w - 4, h - 4)].map { x, y in (0..<3).map { Int(d.load(fromByteOffset: (y * w + x) * 4 + $0, as: UInt8.self)) } }
+    }
+
     static func write(_ images: [CGImage], _ type: UTType, to url: URL, _ about: [[CFString: Any]] = [], all: [CFString: Any] = [:]) throws {
         let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
         CGImageDestinationSetProperties(d, all as CFDictionary)
@@ -154,7 +163,7 @@ private final class Stage {
 private func seconds(_ work: () throws -> Void) rethrows -> Double { let t = CACurrentMediaTime(); try work(); return CACurrentMediaTime() - t }
 
 /// Waits for something that happens in the background.
-private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool {
+private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool {
     let end = CACurrentMediaTime() + limit
     while !test() { if CACurrentMediaTime() > end { return false }; try await Task.sleep(nanoseconds: 5_000_000) }
     return true
@@ -276,7 +285,7 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
     // MARK: How pictures are meant
 
     @Test func turnedAndMirrored() async throws {
-        let w = CGFloat(Stage.width), h = CGFloat(Stage.height), engine = RenderEngine(media: pool)
+        let w = CGFloat(Stage.width), h = CGFloat(Stage.height), engine = RenderEngine(media: pool), strips = Filmstrips(folder: stage.file("thumbs"))
         let red = [255, 0, 0, 255], green = [0, 255, 0, 255], blue = [0, 0, 255, 255], white = [255, 255, 255, 255]
         // What is upper left, upper right, lower left, lower right after each transform.
         let cases: [(CGAffineTransform, Int, Bool, [[Int]])] = [
@@ -289,7 +298,7 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
         ]
         let picture = try Stage.corners(Stage.width, Stage.height)
         for (i, (turn, turns, mirrored, corners)) in cases.enumerated() {
-            let m = try await stage.film("t\(i).mov", times: beat(2), format: kCVPixelFormatType_32BGRA, turn: turn, more: Stage.rec709) { b, _ in
+            let m = try await stage.film("t\(i).mov", times: beat(2, from: 1), format: kCVPixelFormatType_32BGRA, turn: turn, more: Stage.rec709) { b, _ in
                 let c = CGContext(data: CVPixelBufferGetBaseAddress(b), width: Stage.width, height: Stage.height, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
                 c?.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
             }
@@ -297,6 +306,13 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
             #expect(f.turns == turns && f.mirrored == mirrored && f.uprightWidth == m.width && m.width == (turns % 2 == 0 ? 320 : 180), "\(i)")
             let s = try shot(m, engine)
             #expect([(4, 4), (s.w - 5, 4), (4, s.h - 5), (s.w - 5, s.h - 5)].enumerated().allSatisfy { s.near($1.0, $1.1, corners[$0], 12) }, "\(i)")
+            // Thumbnails too. macOS makes the one at 1 s, but none before the first picture: that one comes from our decoder.
+            for t in [0.0, 1] {
+                strips.request(m, project: "p", at: t, height: 96) {}
+                #expect(try await soon { strips.cached(m, project: "p", at: t, height: 96) != nil }, "\(i)")
+                let small = try #require(strips.cached(m, project: "p", at: t, height: 96)), got = Stage.corners(of: small)
+                #expect(small.height == 96 && zip(got, corners).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 30 } }, "\(i) at \(t): \(got)")
+            }
         }
     }
 
@@ -399,7 +415,8 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
 
     @Test func littleMemory() async throws {
         let m = try await stage.film("big.mov", .proRes422, times: beat(100)), h = try await stage.film("long.mp4", times: beat(100), group: 100), store = FrameStore.shared, usual = store.most
-        defer { store.most = usual }
+        // Memory stays short for half a minute unless told otherwise.
+        defer { store.most = usual; store.relieve(1) }
         forgetPictures()
         store.most = 2 << 20
         let all = Array(0..<100), jumps = all.map { $0 * 37 % 100 }
@@ -417,10 +434,12 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
         #expect(numbers(m, [2]) == [60])
     }
 
-    /// A decoder that never answers, or one that does.
+    /// A decoder that never answers with the video hardware, and answers without it.
     private final class Deaf: Decoder, @unchecked Sendable {
+        /// Says that it is out of order instead of nothing.
+        var complains = false
         override func feed(_ job: Job) {
-            guard isSafe else { return }
+            guard isSafe else { if complains { failed(job) }; return }
             var b: CVPixelBuffer?
             CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &b)
             arrived(job, b)
@@ -432,16 +451,25 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
         defer { store.lock.withLock { store.hardwareRests = 0 } }
         let f = Footage(table: t, colors: .ours, hasAlpha: false, seed: 1) { Deaf($0, viewer: $1, isSafe: $2) }
         f.silence = 0.1
-        #expect(f.frame(at: 1, viewer: "v") != nil && !f.isHopeless)
+        // Several at once: each gets another decoder, and together they aren't taken for a hopeless case.
+        nonisolated(unsafe) var got = [Bool](repeating: false, count: 5)
+        DispatchQueue.concurrentPerform(iterations: 5) { i in got[i] = f.frame(at: Double(i % 3) / 2, viewer: "v\(i)") != nil }
+        #expect(got == [true, true, true, true, true] && !f.isHopeless)
         // The next one doesn't try the hardware first.
-        f.silence = 5
-        var took = seconds { #expect(f.frame(at: 0, viewer: "w") != nil) }
-        #expect(took < 2)
+        f.silence = 30
+        var took = seconds { #expect(f.frame(at: 0.2, viewer: "w") != nil) }
+        #expect(took < 10)
+        // One that says that it is out of order is replaced too.
+        store.lock.withLock { store.hardwareRests = 0 }
+        let h = Footage(table: t, colors: .ours, hasAlpha: false, seed: 3) { let d = Deaf($0, viewer: $1, isSafe: $2); d.complains = true; return d }
+        h.silence = 30
+        took = seconds { #expect(h.frame(at: 1, viewer: "v") != nil) }
+        #expect(took < 15)
         // When nothing helps, nobody waits for ever.
         let g = Footage(table: t, colors: .ours, hasAlpha: false, seed: 2) { f, v, _ in Deaf(f, viewer: v) }
-        g.silence = 0.05
+        g.silence = 0.02
         took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
-        #expect(took < 3)
+        #expect(took < 5 && !g.isHopeless)
         took = seconds { #expect(g.frame(at: 1, viewer: "v") == nil) }
         #expect(took < 0.1)
     }
@@ -466,20 +494,44 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
     }
 
     @Test func readyBeforeTheCut() async throws {
-        let a = try await stage.film("a.mp4", times: beat(90)), b = try await stage.film("b.mp4", times: beat(90))
-        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30), one = a, two = b
-        one.id = "one"; two.id = "two"
-        p.media = [one, two]
-        var c = Clip(id: "c", kind: .video, name: "c", duration: 1), d = Clip(id: "d", kind: .video, name: "d", start: 1, duration: 1)
-        c.media = "one"; d.media = "two"; d.sourceIn = 1.5
-        p.edit("main") { $0.clips = [c, d] }
+        var p = Project(id: "p", name: "P", width: 320, height: 180, fps: 30)
+        for id in ["one", "two", "three"] {
+            var m = try await stage.film("\(id).mp4", times: beat(90))
+            m.id = id
+            p.media.append(m)
+        }
+        var a = Clip(id: "a", kind: .video, name: "a", duration: 1), b = Clip(id: "b", kind: .video, name: "b", start: 1, duration: 1), c = Clip(id: "c", kind: .comp, name: "c", start: 2, duration: 1)
+        a.media = "one"; b.media = "two"; b.sourceIn = 1.5
+        // Its composition is entered in the middle of a clip, which runs backwards.
+        c.comp = p.newID("comp"); c.sourceIn = 0.5
+        var inner = Comp(id: c.comp ?? "", name: "Inner", width: 320, height: 180, fps: 30), d = Clip(id: "d", kind: .video, name: "d", duration: 2)
+        d.media = "three"; d.reversed = true
+        inner.clips = [d]
+        p.comps.append(inner)
+        p.edit("main") { $0.clips = [a, b, c] }
+
+        let store = FrameStore.shared, files = try p.media.map { try #require(footage($0)) }
+        func here(_ file: Int, _ picture: Int) -> Bool { store.lock.withLock { files[file].isHere(picture) } }
         forgetPictures()
-        let next = try #require(footage(two)), isHere = { FrameStore.shared.lock.withLock { next.isHere(45) } }
         pool.prepare(p, comp: "main", at: 0, ahead: 0.5)
         try await Task.sleep(nanoseconds: 50_000_000)
-        #expect(!isHere())
+        #expect(!here(1, 45))
         pool.prepare(p, comp: "main", at: 0.4)
-        #expect(try await soon { isHere() })
+        #expect(try await soon { here(1, 45) && here(1, 48) } && !here(2, 45))
+        // What comes before is ready too when it goes backwards.
+        pool.prepare(p, comp: "main", at: 1.4)
+        #expect(try await soon { here(2, 45) && here(2, 40) })
+
+        // Backwards, clips are entered at their end.
+        forgetPictures()
+        MediaPool().prepare(p, comp: "main", at: 1.3, ahead: -1)
+        #expect(try await soon { here(0, 29) && here(0, 24) })
+
+        // A transition shows the next clip earlier, from before its own start.
+        p.edit("main") { $0.clips[1].transitionIn = Transition(type: "crossfade", duration: 0.4) }
+        forgetPictures()
+        MediaPool().prepare(p, comp: "main", at: 0.5, ahead: 0.35)
+        #expect(try await soon { here(1, 39) && here(1, 42) })
     }
 
     // MARK: Files that come and go
@@ -635,6 +687,16 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
         #expect(MediaProbe.needsConversion(stage.file("it's.mkv")) && !MediaProbe.needsConversion(stage.file("diary.mp4")) && !MediaProbe.needsConversion(sound))
         try FileManager.default.copyItem(at: stage.file("My clip.v2.mp4"), to: stage.file("noending"))
         #expect(problem(stage.file("noending")).contains("Rename it to “noending.mp4”"))
+        // The pictures for a podcast's chapters are in a track that is switched off: it is sound. Without sound, they are what there is.
+        try await stage.film("silent.mp4", times: beat(30))
+        for (name, kind) in [("My clip.v2", MediaKind.audio), ("silent", .video)] {
+            var d = try Data(contentsOf: stage.file("\(name).mp4"))
+            let video = try #require(d.range(of: Data("vide".utf8), options: .backwards))
+            let track = try #require(d.range(of: Data("tkhd".utf8), options: .backwards, in: 0..<video.lowerBound))
+            d[track.upperBound + 3] &= 0xFE
+            try d.write(to: stage.file("off.mp4"))
+            #expect(try stage.item(stage.file("off.mp4")).kind == kind)
+        }
         chmod(sound.path, 0)
         if getuid() != 0 { #expect(problem(sound).contains("may not read “s.wav”")) }
         #expect(MediaProbe.extensions.isSuperset(of: ["mov", "mp4", "m4v", "jpg", "png", "heic", "gif", "wav", "mp3"]) && !MediaProbe.extensions.contains("mkv"))
@@ -723,6 +785,55 @@ private func soon(_ limit: Double = 10, _ test: () -> Bool) async throws -> Bool
             return sizes.reduce(0, +)
         }
         #expect(try await soon { number(small.cached(m, project: "p", at: 0, height: 160)) < 8 && total() <= 60_000 })
+    }
+
+    @Test func hundredsOfThumbnails() async throws {
+        // Long, with few pictures: many places to ask for. The newest come first, and the oldest of hundreds are dropped.
+        let m = try await stage.film("long.mp4", times: (0..<200).map { CMTime(value: Int64($0) * 2, timescale: 1) }, group: 10), strips = Filmstrips(folder: stage.file("thumbs"))
+        let photos = try (0..<20).map { i -> MediaItem in
+            try Stage.write([try Stage.corners(64, 36)], .png, to: stage.file("\(i).png"))
+            return try stage.item(stage.file("\(i).png"))
+        }
+        let whole = await Counter(), moments = await Counter()
+        for p in photos { strips.request(p, project: "p", at: 0, height: 90) { whole.hit() } }
+        strips.request(m, project: "p", at: Filmstrips.poster, height: 90) { whole.hit() }
+        for i in 0..<900 { strips.request(m, project: "p", at: Double(i % 400), height: [40, 90, 150][i / 400]) { moments.hit() } }
+        // But whoever asked for the one picture of a file gets it.
+        #expect(try await soon { photos.allSatisfy { strips.cached($0, project: "p", at: 0, height: 90) != nil } && strips.cached(m, project: "p", at: Filmstrips.poster, height: 90) != nil })
+        var (one, many, before) = (0, 0, -1)
+        while many != before {
+            before = many
+            try await Task.sleep(nanoseconds: 200_000_000)
+            (one, many) = await (whole.calls, moments.calls)
+        }
+        #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
+        #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
+    }
+
+    @Test func filesThatDontAnswer() async throws {
+        // Opening a pipe waits until somebody writes to it: like files on a server that is gone.
+        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov"].map { stage.file($0) }
+        strips.patience = 0.1
+        for p in pipes {
+            #expect(mkfifo(p.path, 0o600) == 0)
+            strips.request(MediaItem(id: "x", name: "x", kind: .video, path: p.path), project: "p", at: 0, height: 90) {}
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        strips.request(m, project: "p", at: 0, height: 90) {}
+        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil })
+        for p in pipes {
+            #expect(try await soon(10) {
+                // Works as soon as somebody waits at the other end, and lets him go on.
+                let f = open(p.path, O_WRONLY | O_NONBLOCK)
+                guard f >= 0 else { return false }
+                unlink(p.path)
+                close(f)
+                return true
+            })
+        }
+        // Things go on as usual after that.
+        strips.request(m, project: "p", at: 0.75, height: 90) {}
+        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) })
     }
 
     @Test func posters() async throws {

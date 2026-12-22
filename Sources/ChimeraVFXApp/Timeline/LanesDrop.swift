@@ -10,7 +10,9 @@ final class Incoming {
     let load: Dragged.Load
     let kind: Kind
     /// New clips as they will look, in their arrangement: their starts count from the drop.
-    var clips: [(clip: Clip, item: MediaItem?)] = []
+    private(set) var clips: [Clip] = []
+    /// Files that aren't in the project yet.
+    private(set) var media: [MediaItem] = []
     let snapper: Snapper
     /// Where letting go would put it.
     var place: Place?
@@ -23,8 +25,8 @@ final class Incoming {
             var t = 0.0
             for i in list {
                 guard let new = m.clips(for: i) else { continue }
-                for var k in new { k.start += t; clips.append((k, m.project?.item(k.media))) }
-                t = clips.map(\.clip.end).max() ?? t
+                for var k in new { k.id = "drop\(clips.count)"; k.start += t; clips.append(k) }
+                t = clips.map(\.end).max() ?? t
             }
             if !clips.isEmpty { kind = .clips } else if case .transition? = list.first { kind = .transition } else { kind = .onClip }
         case .files(let urls):
@@ -52,15 +54,19 @@ final class Incoming {
 
     private func set(_ items: [MediaItem], _ m: AppModel) {
         var t = 0.0
-        clips = items.map { i in
+        media = []
+        clips = items.enumerated().map { n, item in
+            var i = item
+            if m.project?.item(i.id) != i { i.id = "drop\(n)"; media.append(i) }
             var k = m.clip(for: i)
+            k.id = "drop\(n)"
             k.start = t
             t = k.end
-            return (k, i)
+            return k
         }
     }
 
-    var end: Double { clips.map(\.clip.end).max() ?? 0 }
+    var end: Double { clips.map(\.end).max() ?? 0 }
 }
 
 // Drops from the library and the Finder.
@@ -69,8 +75,10 @@ extension LanesView {
         guard scene.project != nil, let load = Dragged.load(info) else { return [] }
         incoming = Incoming(load, model) { [weak self] in
             guard let self, let at = self.dropPoint else { return }
+            self.incoming?.place = nil
             self.aim(at.0, at.1)
         }
+        settling = nil
         return draggingUpdated(info)
     }
 
@@ -82,30 +90,38 @@ extension LanesView {
     }
 
     override func draggingExited(_ info: NSDraggingInfo?) { endDrop() }
-    override func draggingEnded(_ info: NSDraggingInfo) { endDrop() }
+    override func draggingEnded(_ info: NSDraggingInfo) { if settling == nil { endDrop() } }
     override func prepareForDragOperation(_ info: NSDraggingInfo) -> Bool { incoming?.place != nil }
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         guard let i = incoming, let place = i.place else { return false }
-        endDrop()
         window?.makeFirstResponder(self)
+        clearDrop()
         switch i.load {
-        case .files(let u): model.place(files: u, at: place)
+        case .files(let u):
+            model.place(files: u, at: place)
+            // They stay in sight until they are in the project, or turn out to be unreadable.
+            settling = Watcher { [weak self] in if let self, self.model.importing == 0 { self.settling = nil; self.endDrop() } }
         case .items(let list):
             // Several clips go in one after another, as one step.
-            if i.kind == .clips, list.count > 1 { model.insert(i.clips.map(\.clip), at: place, name: "Add \(i.clips.count) Clips") } else if let one = list.first { model.use(one, at: place) }
+            if i.kind == .clips, list.count > 1 { model.insert(i.clips, at: place, name: "Add \(i.clips.count) Clips") } else if let one = list.first { model.use(one, at: place) }
+            endDrop()
         }
         return true
     }
 
-    private func endDrop() {
-        guard incoming != nil else { return }
-        incoming = nil
+    private func clearDrop() {
         dropPoint = nil
-        ghosts = []
         targets = []
         pane.overlay.clear()
         if model.timeline.guide != nil { model.timeline.guide = nil }
+    }
+
+    private func endDrop() {
+        guard incoming != nil else { return }
+        clearDrop()
+        incoming = nil
+        pane.preview(nil)
     }
 
     /// Shows what letting go here would do. False when it would do nothing.
@@ -113,8 +129,7 @@ extension LanesView {
     private func aim(_ window: NSPoint, _ f: NSEvent.ModifierFlags) -> Bool {
         guard let i = incoming else { return false }
         dropPoint = (window, f)
-        let p = Pointer(convert(window, from: nil), f, model.timeline)
-        i.place = nil
+        let p = Pointer(convert(window, from: nil), f, pane.sight)
         switch i.kind {
         case .clips: aimClips(i, p)
         case .onClip:
@@ -131,12 +146,15 @@ extension LanesView {
     }
 
     private func aimClips(_ i: Incoming, _ p: Pointer) {
-        guard let first = i.clips.first?.clip else { return }
-        let c = scene.comp, per = model.timeline.perSecond, whole = i.end, sticks = model.timeline.snapping && !p.command
-        var lane = scene.layout.lane(at: p.y)
-        let sound = i.clips.allSatisfy { $0.clip.kind == .audio }
-        if sound { lane = min(lane, -1) } else if case .items(let l) = i.load, case .title? = l.first { lane = max(1, lane) } else if lane < 0 { lane = 0 }
-        if c.lane(lane).locked { ghosts = []; pane.overlay.clear(); return }
+        let c = model.comp, per = model.timeline.perSecond, whole = i.end, sticks = model.timeline.snapping && !p.command
+        let sound = i.clips.allSatisfy { $0.kind == .audio }, title: Bool
+        if case .items(let l) = i.load, case .title? = l.first { title = true } else { title = false }
+        // Sound lies below the main lane, titles above it.
+        let over = scene.layout.lane(at: p.y), lane = sound ? min(over, -1) : max(title ? 1 : 0, over)
+        if i.clips.isEmpty || c.lane(lane).locked {
+            if i.place != nil { i.place = nil; pane.overlay.clear(); pane.preview(nil) }
+            return
+        }
         // The pointer holds them near their start.
         var t = max(0, p.time - 14 / per), hit: SnapTarget?
         let main = Timeline.lane(0, of: c), cuts = [0] + main.map(\.end), cut = cuts.min { abs($0 - t) < abs($1 - t) } ?? 0
@@ -146,26 +164,16 @@ extension LanesView {
         let g = hit.map { TimelineState.Guide(t: $0.t, label: $0.title) }
         if model.timeline.guide != g { if g != nil { Haptics.tick() }; model.timeline.guide = g }
 
-        // Where each will lie, with the ones before it already there.
-        var after = c, list: [Ghost] = []
-        if between {
-            i.place = .lane(0, cut, .insert)
-            for n in i.clips { list.append(Ghost(lane: n.clip.kind == .audio ? -1 : 0, start: t + n.clip.start, duration: n.clip.duration, clip: n.clip, item: n.item)) }
-            pane.overlay.show(insertionAt: CGFloat(model.timeline.x(cut)), rect(cut, 1, scene.layout.top(0), scene.layout.height(0)))
-        } else {
-            i.place = .lane(lane, t, .free)
-            pane.overlay.show(insertionAt: nil)
-            for (n, x) in i.clips.enumerated() {
-                var k = x.clip
-                k.id = "drop\(n)"
-                k.start += t
-                k.lane = k.kind == .audio && !sound ? -1 : (i.clips.count > 1 && x.clip.lane > first.lane ? lane + x.clip.lane - first.lane : lane)
-                k = Timeline.place(k, .free, in: &after)
-                list.append(Ghost(lane: k.lane, start: k.start, duration: k.duration, clip: x.clip, item: x.item))
-            }
+        // The lanes show how it would be, with the others making room.
+        let to = between ? Place.lane(0, cut, .insert) : .lane(lane, t, .free)
+        if i.place != to || scene.blocks[i.clips[0].id] == nil {
+            i.place = to
+            var next = c
+            if title { next.clips += model.inOnePiece(i.clips.map { k in var n = k; n.start += t; return n }, from: lane) } else { _ = model.lineUp(i.clips, at: to, in: &next) }
+            pane.preview(next, i.media)
         }
-        ghosts = list
-        let at = between ? cut : t
+        let at = scene.blocks[i.clips[0].id]?.clip.start ?? t
+        pane.overlay.show(insertionAt: between ? CGFloat(model.timeline.x(cut)) : nil, rect(cut, 1, scene.layout.top(0), scene.layout.height(0)))
         pane.overlay.show(tag: [.init(text: c.clock(at)), .init(text: c.clock(whole), color: Theme.text2)], at: pane.overlay.convert(p.p, from: self))
     }
 

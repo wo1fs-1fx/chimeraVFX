@@ -25,8 +25,9 @@ extension PrintMetal {
         float2 g = float2(x, y), r = g + 0.08 + 0.84 * hash22(i + g) - f; float d = dot(r, r);
         if (d < best) { best = d; near = r; id = i + g; }
       }
-      for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-        float2 g = float2(x, y), r = g + 0.08 + 0.84 * hash22(i + g) - f, n = r - near; float l = dot(n, n);
+      // The plates next to it are around its own cell, not around ours.
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        float2 g = id + float2(x, y), r = g - i + 0.08 + 0.84 * hash22(g) - f, n = r - near; float l = dot(n, n);
         if (l > 1e-5) gap = min(gap, dot(near + r, n) * 0.5 / sqrt(l));
       }
       return float3(gap, id);

@@ -121,8 +121,7 @@ final class Call {
     /// Notes about what the command didn't do anything with. Called when it is done.
     func settle() {
         for k in rest.keys.sorted() {
-            let near = Slug.nearest(k, in: op.args.map(\.name))
-            warn("\(op.name) doesn't take “\(k)”, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "")\(op.args.isEmpty ? "" : " It takes: \(op.args.map(\.name).joined(separator: ", ")).")")
+            warn("\(op.name) doesn't take “\(k)”, so it was ignored.\(Words.meant(k, op.args.map(\.name)))\(op.args.isEmpty ? "" : " It takes: \(op.args.map(\.name).joined(separator: ", ")).")")
         }
         let idle = given.keys.filter { !used.contains($0) }.sorted()
         if !idle.isEmpty { warn("\(idle.map { "“\($0)”" }.joined(separator: ", ")) had no effect here.") }

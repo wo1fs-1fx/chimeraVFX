@@ -10,8 +10,9 @@ enum CompositeShaders {
       float4 yuv0, yuv1, yuv2;  // rows of the YCbCr -> RGB matrix, w is the offset
       float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
-      float4 cropMore;  // corner radius, feather (pixels), has a mask, is opaque
+      float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
+      float4 chroma;    // where color samples are looked up: offset x, y from where brightness is
       float4 pad;       // as in EngineU
     };
 
@@ -19,10 +20,13 @@ enum CompositeShaders {
       float2 a = u.crop.xy * u.size.xy, b = u.crop.zw * u.size.xy, p = uv * u.size.xy;
       float2 half_ = max((b - a) * 0.5, 0.0);
       if (half_.x < 0.01 || half_.y < 0.01) return 0.0;
-      float d = sdBox(p - (a + b) * 0.5, half_, min(u.cropMore.x, min(half_.x, half_.y)));
       float f = u.cropMore.y;
       bool whole = u.crop.x <= 0.0 && u.crop.y <= 0.0 && u.crop.z >= 1.0 && u.crop.w >= 1.0 && u.cropMore.x <= 0.0 && f <= 0.0;
       if (whole) return 1.0;
+      if (f > 0.5 && u.cropMore.x <= 0.0) { // the other sides count as if they were farther out than the softness reaches
+        int soft = int(u.cropMore.w); a -= 2.0 * f * float2((soft & 1) == 0, (soft & 2) == 0); b += 2.0 * f * float2((soft & 4) == 0, (soft & 8) == 0); half_ = (b - a) * 0.5;
+      }
+      float d = sdBox(p - (a + b) * 0.5, half_, min(u.cropMore.x, min(half_.x, half_.y)));
       return f > 0.5 ? smoothstep(0.0, 1.0, clamp(-d / f, 0.0, 1.0)) : edge(d);
     }
 
@@ -79,11 +83,11 @@ enum CompositeShaders {
       int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
       if (u.uvB.w > 0.5) {
         float2 s = stored(uv, u);
-        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s).rg);
+        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
       } else {
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
           float2 s = stored(uv + ((float2(x, y) + 0.5) / float(n) - 0.5) / u.size.xy, u);
-          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s).rg);
+          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
         }
         sum /= float(n * n);
       }
@@ -221,6 +225,13 @@ enum CompositeShaders {
       return float4(s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + s.a * d.a * blendRGB(mode, cb, cs), s.a + d.a - s.a * d.a);
     }
 
+    // How much a matte lets show: 0 all, 1 its alpha, 2 its alpha inverted, 3 its brightness, 4 its brightness inverted
+    static float matteAt(texture2d<float> matte, float2 uv, int kind) {
+      if (kind <= 0) return 1.0;
+      float4 k = matte.sample(smpClamp, uv); float v = kind <= 2 ? k.a : luma(k.rgb);
+      return clamp(kind == 2 || kind == 4 ? 1.0 - v : v, 0.0, 1.0);
+    }
+
     static float4 layerColor(float2 p, float2 fw, constant LayerU& u, texture2d<float> t) {
       float2 uv = p / u.size.xy + 0.5;
       float4 c = t.sample(smpLayer, u.pad.xy + uv * u.pad.zw, gradient2d(float2(fw.x / u.size.x * u.pad.z, 0.0), float2(0.0, fw.y / u.size.y * u.pad.w)));
@@ -235,35 +246,29 @@ enum CompositeShaders {
       if (u.size.w > 1.5) {
         int n = int(u.size.w);
         float2 f = in.position.xy / u.frame.z - u.frame.xy * 0.5;
-        float jitter = hash12(in.position.xy) - 0.5;
-        for (int i = 0; i < n; i++) {
-          int a = i, b = min(i + 1, n - 1); float k = fract(jitter + 1.0);
-          float3x3 m = inverse_[a] * (1.0 - k) + inverse_[b] * k;
+        float jitter = hash12(in.position.xy);
+        for (int i = 0; i < n - 1; i++) { // one sample between each two moments
+          float k = jitter; float3x3 m = inverse_[i] * (1.0 - k) + inverse_[i + 1] * k;
           float3 q = m * float3(f, 1.0), qx = m * float3(f + float2(1.0 / u.frame.z, 0.0), 1.0), qy = m * float3(f + float2(0.0, 1.0 / u.frame.z), 1.0);
           if (q.z <= 0.0) continue;
           float2 p = q.xy / q.z; float2 fw = abs(qx.xy / qx.z - p) + abs(qy.xy / qy.z - p);
           c += layerColor(p, fw, u, t);
         }
-        c /= float(n);
+        c /= float(n - 1);
       } else {
         c = layerColor(in.p, fwidth(in.p), u, t);
       }
-      c *= u.look.x;
-      int m = int(u.look.z);
-      if (m > 0) {
-        float4 k = matte.sample(smpClamp, in.position.xy / (u.frame.xy * u.frame.z));
-        float v = m <= 2 ? k.a : luma(k.rgb); if (m == 2 || m == 4) v = 1.0 - v;
-        c *= clamp(v, 0.0, 1.0);
-      }
+      c *= u.look.x * matteAt(matte, in.position.xy / (u.frame.xy * u.frame.z), int(u.look.z));
       return blendLayer(int(u.look.y), below, c, in.position.xy, u.frame.w);
     }
 
-    // An adjustment clip: the changed picture over what it was made from.
+    // An adjustment clip: the changed picture instead of what it was made from. v: opacity, blend mode, has a mask, how its matte is read
     struct AdjustU { float4 v; };
-    fragment float4 fs_adjust(VOut in [[stage_in]], float4 below [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) {
+    fragment float4 fs_adjust(VOut in [[stage_in]], float4 below [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]], texture2d<float> matte [[texture(2)]]) {
       float4 c = t.sample(smpClamp, in.uv); int mode = int(u.v.y);
-      if (mode > 1 && mode < 25) c = blendLayer(mode, below, c, in.position.xy, 0.0);
-      float k = u.v.x; if (u.v.z > 0.5) k *= mask.sample(smpClamp, in.uv).r;
+      // Blending changes its colors, not how much there is of it: it takes the place of what is below.
+      if (mode > 1 && mode < 25) { float3 cs = clamp(plain(c), 0.0, 1.0); c.rgb = c.a * mix(cs, blendRGB(mode, clamp(plain(below), 0.0, 1.0), cs), clamp(below.a, 0.0, 1.0)); }
+      float k = u.v.x * matteAt(matte, in.uv, int(u.v.w)); if (u.v.z > 0.5) k *= mask.sample(smpClamp, in.uv).r;
       return mix(below, c, k);
     }
 

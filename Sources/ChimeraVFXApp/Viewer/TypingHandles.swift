@@ -22,11 +22,19 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     private var lit = true
     /// Where the next click by `write(in:at:)` put the cursor.
     private var start: Vec2?
+    /// The upper edge of the box that was drawn for a new text: it grows downwards from there, not around its middle.
+    private var top: Double?
 
     // MARK: Beginning and ending
 
-    /// Makes a new text at a point of the frame and starts writing.
-    func write(at p: Vec2, wrap: Double?) {
+    /// Makes a new text around a point of the frame and starts writing.
+    func write(at p: Vec2) { write(at: p, wrap: nil, top: nil) }
+
+    /// Makes a new text that fills a box from the top. It breaks into lines at the width of the box.
+    func write(in b: StageBox) { write(at: b.middle, wrap: b.size.x, top: b.low.y) }
+
+    private func write(at p: Vec2, wrap: Double?, top: Double?) {
+        self.top = top
         var k = model.element("text"), made: ID?
         let id = model.compID
         k.props["text"] = Prop(.text(""))
@@ -37,13 +45,23 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         fresh = true
         model.edit("Add Text", gesture: gesture) { p in
             k.id = p.newID("c")
-            made = p.edit(id) { Timeline.place(k, .free, in: &$0) }?.id
+            let whole = p
+            made = p.edit(id) { c in let put = Timeline.place(k, .free, in: &c); self.hang(put.id, 0, in: &c, of: whole); return put.id }
         }
         model.viewer.tool = .select
         guard let made else { return }
         model.select(made)
         model.viewer.typing = made
         follow()
+    }
+
+    /// Keeps the first line of a text in a drawn box at the top of it.
+    private func hang(_ id: ID, _ t: Double, in c: inout Comp, of p: Project) {
+        guard let top, let i = c.index(id) else { return }
+        var k = c.clips[i]
+        if k.prop("text").value.text.isEmpty { k.props["text"] = Prop(.text("|")) }
+        let size = TextDrawing.size(Evaluator(project: p, comp: c).values(k, at: t)), x = k.prop("position").value.point.x
+        c.clips[i].props["position"] = Prop(.point(Vec2(x, (top + size.y / 2).rounded())))
     }
 
     /// Goes on writing in a text, at the letter under a point.
@@ -70,7 +88,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
 
     private func begin(_ id: ID) {
         guard let k = model.comp.clip(id), k.kind == .text, let w = view.window else { model.viewer.typing = nil; return }
-        guard !k.locked, !model.comp.lane(k.lane).locked else { model.viewer.typing = nil; model.say("This text is locked."); return }
+        guard !model.unlocked([k]).isEmpty else { model.viewer.typing = nil; return }
         model.player.pause()
         if !k.contains(StageScene.shown(model)) { model.player.seek(k.start + min(1, k.duration / 2)) }
         if model.selection != [id] { model.select(id) }
@@ -99,7 +117,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
         if fresh, empty {
             if model.gesture == gesture { model.cancelGesture() } else { let c = model.compID; model.edit("Delete Text") { Timeline.remove([id], comp: c, in: &$0) } }
         } else if model.gesture == gesture { model.endGesture() }
-        fresh = false
+        fresh = false; top = nil
         if model.viewer.typing == id { model.viewer.typing = nil }
         if let f { if view.window?.firstResponder === f { view.window?.makeFirstResponder(view) }; f.removeFromSuperview() }
         view.changed()
@@ -109,13 +127,14 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
 
     func textDidChange(_ n: Notification) {
         guard let id = clip, let f = field, let k = model.comp.clip(id) else { return }
-        let t = f.string, at = view.scene.local(k), c = model.compID
+        let t = f.string, at = view.scene.local(k), c = model.compID, whole = view.scene.e.project
         model.edit(fresh ? "Add Text" : "Edit Text", gesture: gesture) { p in _ = p.edit(c) { c in
             guard let i = c.index(id) else { return }
             // The clip is called what it says, until someone gives it a name.
             let was = c.clips[i].prop("text").keyed(at: at, path: false).text
             if c.clips[i].name == "Text" || c.clips[i].name == TypingHandles.name(was) { c.clips[i].name = TypingHandles.name(t) }
             c.put(PropRef(id, "text"), .text(t), at: at)
+            self.hang(id, at, in: &c, of: whole)
         } }
         rest()
     }

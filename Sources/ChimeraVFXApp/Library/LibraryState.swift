@@ -18,7 +18,7 @@ final class LibraryState {
 
     var query = ""
     /// Files are held over the library.
-    var dropping = false
+    var dropping: String?
 
     /// What the grid shows. The tab and its shelves change together, so nothing flashes in between.
     struct Page: Equatable { var tab: Tab; var searching = false; var shelves: [CardShelf] = [] }
@@ -62,31 +62,52 @@ final class LibraryState {
 
     /// Goes up when looks were added or deleted: the store can't be observed.
     private var looks = 0
-    func looksChanged() { looks += 1 }
+    func looksChanged() { LibraryIndex.forgetLooks(); looks += 1 }
 
     private func build() {
         _ = looks
-        let tab = model.panels.library, words = WordSearch.words(query), searching = !words.isEmpty
-        let made = Page(tab: tab, searching: searching, shelves: searching ? found(tab, words) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
+        let tab = model.panels.library, words = SearchText.words(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
+        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
         if made != page { page = made }
-        let counts = searching ? Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, count($0)) }) : [:]
+        let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
         guard now != asked else { return }
         asked = now
-        // Later: reading the selection here would build everything again with every click.
-        DispatchQueue.main.async { [weak self] in self?.follow() }
+        // Later: reading the selection here would build everything again with every click. And while someone types, the strip below waits.
+        following?.cancel()
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.follow() } }
+        following = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
     }
     /// The search the grid shows.
     @ObservationIgnored private var asked = ""
+    @ObservationIgnored private var following: DispatchWorkItem?
 
-    /// The best hit is selected, so Return uses it. Back in the shelves, the selection stays on the same thing.
-    private func follow() {
-        if searching { pick(shelves.first?.cards.first.map { [$0.id] } ?? []); return }
+    /// The hit that was selected by itself, and what was selected before the search.
+    @ObservationIgnored private var guess: String?
+    @ObservationIgnored private var before: [Tab: [String]] = [:]
+
+    /// The best hit is selected, so Return uses it. Back in the shelves, a hit that was picked or used is shown where it belongs; otherwise
+    /// everything is as it was before the search.
+    func follow() {
+        guard let w = following else { return }
+        w.cancel()
+        following = nil
+        if searching {
+            if let old = chosen[tab], !(old.last?.hasPrefix("found/") ?? false) { before[tab] = old }
+            let best = shelves.first?.cards.first?.id
+            pick(best.map { [$0] } ?? [])
+            guess = best
+            return
+        }
         for t in Tab.allCases {
             guard let last = chosen[t]?.last, last.hasPrefix("found/") else { continue }
-            let key = last.dropFirst("found/".count)
-            chosen[t] = t == tab ? shelves.lazy.flatMap(\.cards).first { $0.item.key == key }.map { [$0.id] } : nil
+            let key = last.dropFirst("found/".count), home = t == tab && last != guess ? shelves.lazy.flatMap(\.cards).first { $0.item.key == key }?.id : nil
+            chosen[t] = home.map { [$0] } ?? before[t]
+            if let home { DispatchQueue.main.async { [weak self] in self?.reveal(home) } }
         }
+        guess = nil
+        before = [:]
     }
 
     /// The tab's shelves, with favorites and recently used things first.
@@ -106,13 +127,23 @@ final class LibraryState {
         return out
     }
 
-    private func found(_ tab: Tab, _ words: [String]) -> [CardShelf] {
-        var cards = Catalog.search(query, tab).compactMap { Catalog.card($0, on: "found") }
-        if tab == .media { cards = matching(words).map { fileCard($0, on: "found") } + cards }
-        return cards.isEmpty ? [] : [CardShelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
+    /// What the words find in each tab: what has the most of them in it, and what has one of them in its name. "Soft glow" brings the glow,
+    /// but not everything that is soft.
+    private func search(_ words: [String]) -> [Tab: [LibraryItem]] {
+        var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
+        let files = (model.project?.media ?? []).map { m -> (item: LibraryItem, text: SearchText) in
+            let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
+            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", group: kind))
+        }
+        all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
+        let most = all.values.joined().map(\.found).max() ?? 0
+        return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 }.map(\.item) }
     }
 
-    private func count(_ t: Tab) -> Int { Catalog.search(query, t).count + (t == .media ? matching(WordSearch.words(query)).count : 0) }
+    private func shelf(found list: [LibraryItem]) -> [CardShelf] {
+        let cards = list.compactMap { i in file(i).map { fileCard($0, on: "found") } ?? Catalog.card(i, on: "found") }
+        return cards.isEmpty ? [] : [CardShelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
+    }
 
     // MARK: Files
 
@@ -131,13 +162,6 @@ final class LibraryState {
         }
         if backwards { list.reverse() }
         return list.map { fileCard($0, on: "files") }
-    }
-
-    private func matching(_ words: [String]) -> [MediaItem] {
-        WordSearch.rank(model.project?.media ?? [], words) { m in
-            let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
-            return (name: m.name, tags: m.labels ?? [], about: m.notes ?? "", group: kind)
-        }
     }
 
     private func fileCard(_ m: MediaItem, on shelf: String) -> Card {
@@ -177,6 +201,7 @@ final class LibraryState {
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 
     func pick(_ ids: [String]) {
+        guess = nil
         guard ids != picked else { return }
         chosen[tab] = ids
         added = nil
@@ -207,6 +232,7 @@ final class LibraryState {
         guard model.revision != before else { return }
         note(c.item)
         added = nil
+        guess = nil
         if case .effect(let type, _) = c.item {
             let new = model.aimed.compactMap { k in k.effects.last.flatMap { $0.type == type ? (clip: k.id, effect: $0.id) : nil } }
             if !new.isEmpty { added = (c.item.key, new) }

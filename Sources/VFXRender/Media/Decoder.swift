@@ -16,6 +16,8 @@ class Decoder: @unchecked Sendable {
     let isSafe: Bool
 
     // Only with the store's lock held:
+    /// How many before it, one after the other, delivered nothing and were replaced by the next.
+    var tries = 0
     var viewer: ID
     private(set) var used = 0.0
     /// The picture that leads, and which way things go.
@@ -38,7 +40,7 @@ class Decoder: @unchecked Sendable {
     /// The samples being decoded, each with the one decoding began with.
     private var flying: [Int: Int] = [:]
     /// Counts new beginnings after a breakdown, so that late results from before aren't mistaken for new ones.
-    private var run = 0, isFresh = true, troubles = 0
+    private var run = 0, isFresh = true, troubles = 0, restsUntil = 0.0
     /// How many more samples may be decoded before somebody looks at another picture. Ends the work when pictures have to be thrown
     /// away as fast as they come.
     private var fuel = 0
@@ -100,6 +102,9 @@ class Decoder: @unchecked Sendable {
         wake()
     }
 
+    /// From here on it goes backwards.
+    func turnBack() { if forward { forward = false; trend = -3; wake() } }
+
     private func move(to picture: Int, by step: Int) {
         front = picture
         trend = step > 0 ? max(0, trend) + 1 : min(0, trend) - 1
@@ -144,11 +149,13 @@ class Decoder: @unchecked Sendable {
     private func wake() {
         guard !awake, !closed else { return }
         awake = true
-        queue.async { [weak self] in
-            while let self, let job = self.take() {
-                if job.fresh { self.reset() }
-                self.feed(job)
-            }
+        queue.async { [weak self] in self?.work() }
+    }
+
+    private func work() {
+        while let job = take() {
+            if job.fresh { reset() }
+            feed(job)
         }
     }
 
@@ -156,6 +163,8 @@ class Decoder: @unchecked Sendable {
     private func take() -> Job? {
         store.lock.lock(); defer { store.lock.unlock() }
         guard !closed, flying.count < most, let goal = goal() else { awake = false; return nil }
+        let rest = restsUntil - CACurrentMediaTime()
+        if rest > 0 { queue.asyncAfter(deadline: .now() + rest) { [weak self] in self?.work() }; return nil }
         let s = step(toward: goal)
         flying[s] = origin
         defer { isFresh = false }
@@ -246,6 +255,8 @@ class Decoder: @unchecked Sendable {
             isFresh = true
             origin = -1
             flying = [:]
+            // The first time, the Mac has probably slept. After that, what is missing (memory, a free place in the hardware) needs a moment.
+            if troubles + tries > 1 { restsUntil = CACurrentMediaTime() + min(4, 0.5 * Double(troubles << tries)) }
             wake()
         }
         store.lock.broadcast()

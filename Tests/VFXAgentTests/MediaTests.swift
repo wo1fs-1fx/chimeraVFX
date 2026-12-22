@@ -1,0 +1,137 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// What is in files: looking, listening, writing down what is said.
+@Lane3 struct MediaTests {
+    // MARK: Pictures
+
+    @Test func aFileIsShownAndDescribed() throws {
+        let b = try Bench.trip()
+        let r = b.ok(["op": "look_at_media", "media": .string(Material.beach.path)])
+        #expect(r.picture != nil && r.message.hasPrefix("“beach”") && r.message.contains("320×180") && r.message.contains("What it shows:"), "\(r.message)")
+        let best = (r.data["best"]?.array ?? []).compactMap(\.double)
+        #expect(best.allSatisfy { $0 >= 0 && $0 <= 6 })
+        // It was only looked at.
+        #expect(try b.project.media.isEmpty)
+        let one = b.ok(["op": "look_at_media", "media": .string(Material.beach.path), "time": "50%"])
+        #expect(one.message.contains("at 0:03.00") && one.message.contains("colors #"), "\(one.message)")
+        b.no(["op": "look_at_media", "media": .string(Material.beach.path), "time": 20], "only 0:06.00 long")
+        let song = b.ok(["op": "look_at_media", "media": .string(Material.song.path)])
+        #expect(song.picture == nil && song.message.contains("loud"))
+    }
+
+    @Test func aVideoIsTakenApart() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "analyze_media", "media": "beach.mov"])
+        #expect(r.message.hasPrefix("m1 “beach.mov”: ") && r.message.contains("What it shows:"), "\(r.message)")
+        let all = b.ok(["op": "analyze_media", "media": "m1", "find": "all"])
+        #expect(all.message.contains("Loudness") && all.message.contains("What it shows:") && !all.message.contains("What is said"))
+        b.no(["op": "analyze_media", "media": "song.mp3", "find": "shots"], "has no picture")
+        b.no(["op": "analyze_media", "media": "street.mov", "find": "speech"], "has no sound")
+        b.no(["op": "analyze_media", "media": "sunset.jpg"], "look_at_media")
+        b.no(["op": "analyze_media", "media": "song.mp3", "find": "taste"], "beats, energy, scenes, content, silence, sounds, words or all")
+    }
+
+    // MARK: Sound
+
+    @Test func musicAndSpeechAreToldApart() throws {
+        let b = try Bench.full()
+        let song = b.ok(["op": "analyze_media", "media": "song.mp3", "find": "bpm, loudness"])
+        #expect(song.message.contains("120 bpm") && song.message.contains("loud 0:0"), "\(song.message)")
+        #expect(try b.project.item("m2")?.bpm.map { abs($0 - 120) < 1 } == true)
+        #expect(b.ok(["op": "analyze_media", "media": .string(Material.voice.path), "find": "pauses"]).message.contains("4 pauses"))
+        // Where there is no beat none is made up.
+        let hum = b.folder.appendingPathComponent("hum.wav")
+        try Material.wav(hum, seconds: 6) { 0.3 * sin(2 * .pi * 220 * $0) }
+        let r = b.ok(["op": "analyze_media", "media": .string(hum.path), "find": "beats", "markers": true])
+        #expect(r.message.contains("No beat was found") && !r.message.contains("markers"), "\(r.message)")
+        let m = try #require(try b.project.media.last)
+        #expect(m.name.hasPrefix("hum") && m.bpm == nil && m.beats?.isEmpty == true)
+    }
+
+    // MARK: Speech
+
+    /// Ears that hear a word every half second, each called by its number, in a file of six seconds.
+    private func ears(_ b: Bench) { b.engine.tools.listen = { _, _, _ in Captions((0..<12).map { i in let t = Double(i) / 2; return Captions.Cue(start: t, end: t + 0.4, text: "w\(i)", words: [Captions.Word(start: t, end: t + 0.4, text: "w\(i)")]) }) } }
+
+    @Test func captionsAreWrittenFromWhatIsSaid() throws {
+        let b = try Bench.trip()
+        b.no(["op": "add_captions"], "Nothing on the timeline can be heard")
+        // Seconds 2 to 4 of the file, then 0 to 2 at double speed.
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 2, "duration": 2])
+        b.ok(["op": "add_clip", "media": "beach", "in": 0, "out": 4, "speed": 2])
+        ears(b)
+        let r = b.ok(["op": "add_captions", "words": 1])
+        let list = try r.clips.map(b.clip)
+        #expect(list.map { $0.prop("text").value.text } == ["w4", "w5", "w6", "w7", "w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7"], "\(r.message)")
+        #expect(list[1].start == 0.5 && list[4].start == 2 && abs(list[5].start - 2.25) < 0.02)
+        // Everything at once, in lines people can read; the word for it doesn't matter.
+        let lines = b.ok(["op": "add_captions", "captions": "auto", "replace": true])
+        let first = try b.clip(lines.clip)
+        #expect(lines.clips.count == 1 && first.prop("text").value.text.hasPrefix("w4 w5 w6") && first.start == 0, "\(lines.message)")
+        #expect(b.ok(["op": "analyze_media", "media": "beach", "find": "words"]).message.contains("What is said:\n  0:00.00–"))
+    }
+
+    @Test func whatStandsInTheWayOfListeningIsSaid() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.voice.path), "lane": -1])
+        b.engine.tools.listen = { _, _, language in throw CommandError("There is no speech recognition for “\(language ?? "")”.") }
+        // A voice below the pictures is heard too.
+        b.no(["op": "add_captions", "language": "tlh"], "“tlh”")
+        b.engine.tools.listen = { _, _, _ in Captions([]) }
+        b.no(["op": "add_captions"], "No words could be understood", "language")
+        #expect(b.ok(["op": "analyze_media", "media": "voice", "find": "transcript", "language": "de"]).message.contains("No words could be understood."))
+        #expect(try b.comp.clips.count == 1)
+    }
+
+    @Test func captionsBecomeAFile() throws {
+        let b = try Bench.colors(), srt = b.folder.appendingPathComponent("trip.srt")
+        b.no(["op": "export_video", "format": "srt"], "no captions", "add_captions")
+        b.ok(["op": "add_captions", "style": "Karaoke", "captions": [["start": 0.5, "end": 2, "text": "This is Rome"], ["start": 2, "end": 4, "text": "in the summer"]]])
+        #expect(b.ok(["op": "export_video", "file": .string(srt.path)]).message.contains("Wrote 2 captions"))
+        #expect(try String(contentsOf: srt, encoding: .utf8) == "1\n00:00:00,500 --> 00:00:02,000\nThis is Rome\n\n2\n00:00:02,000 --> 00:00:04,000\nin the summer\n")
+        // A part of the video starts at zero again, and nothing is written over.
+        let r = b.ok(["op": "export_video", "file": .string(srt.path), "from": 1, "to": 1.5])
+        #expect(r.warnings.contains { $0.contains("trip 2.srt") })
+        #expect(try String(contentsOf: b.folder.appendingPathComponent("trip 2.srt"), encoding: .utf8).contains("00:00:00,000 --> 00:00:00,500"))
+        #expect(b.ok(["op": "export_video", "file": .string(srt.path), "format": "vtt"]).message.contains("trip.vtt"))
+    }
+}
+
+/// How words are understood when they aren't quite right.
+@Lane3 struct WordingTests {
+    @Test func onlyNearNamesAreSuggested() {
+        #expect(Words.near("glwo", ["Blur", "Glow", "Glass"]) == "Glow")
+        #expect(Words.near("opasity", ["opacity", "position"]) == "opacity")
+        #expect(Words.near("rome", ["Trip to Rome", "Paris"]) == "Trip to Rome")
+        // Another number is no slip, and a short word has to be nearly right.
+        #expect(Words.near("c9", ["c1", "c2", "c19"]) == nil)
+        #expect(Words.near("xx", ["Fax", "Rain"]) == nil)
+        #expect(Words.near("supernova", ["Blur", "Glow"]) == nil)
+        #expect(Words.meant("glwo", ["Glow"]) == " Did you mean “Glow”?" && Words.meant("c9", ["c2"]).isEmpty)
+    }
+
+    @Test func filesAreShownInTurnsWithoutALoop() {
+        #expect(Montage.order(5, 5) == [0, 1, 2, 3, 4])
+        #expect(Montage.order(5, 10) == [0, 1, 2, 3, 4, 1, 3, 0, 2, 4])
+        #expect(Montage.order(1, 3) == [0, 0, 0] && Montage.order(0, 3).isEmpty)
+        for n in 3...9 { let o = Montage.order(n, 60); #expect(zip(o, o.dropFirst()).allSatisfy { $0 != $1 }, "\(n)") }
+    }
+
+    /// Photos drift and zoom in a montage, but no edge of them ever shows.
+    @Test func photosAlwaysFillTheFrame() throws {
+        let c = Comp(id: "main", name: "Main", width: 1920, height: 1080, fps: 30), p = Project(id: "p", name: "P", width: 1920, height: 1080, fps: 30)
+        for (level, length) in [(1.0, 0.5), (1.0, 1.0), (0.6, 2.0), (0.2, 4.0), (0.2, 9.0)] {
+            for turn in 0..<4 {
+                var k = Clip(id: "c1", kind: .image, name: "photo", duration: length)
+                k.fit = .fill
+                Montage.move(&k, Montage.Shot(start: 0, end: length, level: level), turn: turn, c)
+                let e = Evaluator(project: p, comp: c)
+                for t in [0, length * 0.3, length - 1 / 30.0] { #expect(Geometry.placement(k, size: c.size, e, time: t).covers(c.size), "level \(level), \(length) s, turn \(turn), at \(t)") }
+            }
+        }
+    }
+}

@@ -17,7 +17,7 @@ extension LanesView {
         if f.contains(.shift) {
             let on = model.selection.contains(id)
             model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil { model.select(all, lead: id) }
+        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
     }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
@@ -52,7 +52,8 @@ extension LanesView {
             let on = model.selection.contains(id)
             // Dragging one of several selected clips takes them all; only letting go without a drag selects just this one.
             if !on { pick(id, p.flags) } else if model.lead != id, !p.shift { model.select(model.selection, lead: id) }
-            guard let b = scene.blocks[id], !isLocked(b.clip) else { return nil }
+            guard let b = scene.blocks[id] else { return nil }
+            if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
             return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
@@ -113,7 +114,7 @@ extension LanesView {
     private func bladeTime(_ p: Pointer) -> Double {
         guard model.timeline.snapping, !p.command else { return scene.comp.snapToFrame(p.time) }
         if bladeSnaps?.revision != model.revision { bladeSnaps = (model.revision, Snapper(Timeline.snapTargets(scene.comp, keyframes: false))) }
-        let near = 6 / model.timeline.perSecond, head = model.player.time
+        let near = 6 / pane.sight.perSecond, head = model.player.time
         if abs(head - p.time) < near { return head }
         return bladeSnaps?.snapper.snap([p.time], near).map { p.time + $0.shift } ?? scene.comp.snapToFrame(p.time)
     }
@@ -140,7 +141,7 @@ extension LanesView {
         guard !list.isEmpty else { pane.overlay.show(bladeAt: nil); return }
         let boxes = list.compactMap { scene.blocks[$0.id] }.map { rect($0) }, first = boxes[0]
         let r = p.shift ? CGRect(x: 0, y: 0, width: 1, height: bounds.height) : boxes.dropFirst().reduce(first) { $0.union($1) }
-        pane.overlay.show(bladeAt: CGFloat(model.timeline.x(t)), r)
+        pane.overlay.show(bladeAt: CGFloat(pane.sight.x(t)), r)
     }
 
     // MARK: Moving over it
@@ -176,7 +177,7 @@ extension LanesView {
 
     override func flagsChanged(with e: NSEvent) {
         super.flagsChanged(with: e)
-        if pane.press != nil { pane.flagsMoved(e.modifierFlags) } else if let p = lastPointer { over(Pointer(p.p, e.modifierFlags, model.timeline)) }
+        if pane.press != nil { pane.flagsMoved(e.modifierFlags) } else if let p = lastPointer { over(Pointer(p.p, e.modifierFlags, pane.sight)) }
     }
 
     /// Lights up what is under the pointer; only what changes is drawn again.
@@ -185,15 +186,27 @@ extension LanesView {
         let old = hover
         hover = s
         for x in [old, s] { if let r = area(x) { setNeedsDisplay(r.insetBy(dx: -3, dy: -3)) } }
-        if case .edge(let id, let start) = s, let b = scene.blocks[id] { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
+        light()
         tip(s)
+    }
+
+    /// Lights up the edge under the pointer.
+    private func light() {
+        if case .edge(let id, let start) = hover, let b = scene.blocks[id] { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
+    }
+
+    /// The pointer rests, but what is under it has changed or moved.
+    func lookAgain() {
+        guard pane.press == nil, let p = lastPointer else { return }
+        over(Pointer(p.p, p.flags, pane.sight))
+        light()
     }
 
     private func area(_ s: Spot) -> CGRect? {
         if let id = s.clip { return scene.blocks[id].map { rect($0) } }
         if let t = s.transition { return window(t).flatMap { rect($0) } }
         if let k = s.key, let c = scene.blocks[k.prop.clip]?.clip {
-            let x = CGFloat(model.timeline.x(c.start + k.t))
+            let x = CGFloat(pane.sight.x(c.start + k.t))
             return CGRect(x: x - 8, y: 0, width: 16, height: bounds.height)
         }
         return nil
@@ -217,7 +230,7 @@ extension LanesView {
             let k = b.clip, r = rect(b)
             if let g = badge(b, r, at: point) { return g }
             if !b.keys.isEmpty, point.y > r.maxY - 11 {
-                let t = model.timeline.time(Double(point.x)) - k.start, near = 5 / model.timeline.perSecond
+                let t = pane.sight.time(Double(point.x)) - k.start, near = 5 / pane.sight.perSecond
                 if let key = b.keys.min(by: { abs($0 - t) < abs($1 - t) }), abs(key - t) < near {
                     let names = k.animated.filter { r in k.prop(r).keys.contains { abs($0.t - key) < 1e-3 } }.map { k.title($0) }
                     return "Keyframe at \(c.clock(k.start + key)): \(names.joined(separator: ", ")). Double-click the clip to see its keyframes"
@@ -242,7 +255,7 @@ extension LanesView {
 
     /// What the sign under the pointer says.
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
-        let bar = ClipPainter.bar(b, r, model.timeline.rows, model.timeline.perSecond)
+        let bar = ClipPainter.bar(b, r, pane.sight.rows, pane.sight.perSecond)
         guard p.y < bar.maxY else { return nil }
         return ClipPainter.badges(b, bar, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
@@ -278,10 +291,7 @@ extension LanesView {
 
     override func mouseDragged(with e: NSEvent) { pane.dragged(e) }
     override func mouseUp(with e: NSEvent) { pane.released(e); over(pane.pointer(e)) }
-    override func scrollWheel(with e: NSEvent) {
-        pane.scrollWheel(with: e)
-        if pane.press == nil, lastPointer != nil { over(pane.pointer(e)) }
-    }
+    override func scrollWheel(with e: NSEvent) { pane.scrollWheel(with: e) }
     override func magnify(with e: NSEvent) { pane.magnify(with: e) }
 }
 

@@ -25,7 +25,7 @@ struct LookCard: View {
                 .help("Double-click to open it in ChimeraFX Studio")
             HStack(spacing: 6) {
                 MenuField(name ?? "Choose a Look", symbol: "camera.filters", left: { desk.model.player.tryOut(nil) }) { desk.looks(clip, effect, now: name) }
-                WideButton(title: columns.width > 310 ? "Edit in Studio…" : "Edit…", symbol: "slider.horizontal.3", busy: desk.grading == clip.id) { desk.openStudio(clip, effect) }.frame(width: columns.width > 310 ? 128 : 84).help("Edit this look in ChimeraFX Studio, on this clip’s picture")
+                WideButton(title: columns.width > 310 ? "Edit in Studio…" : "Edit…", symbol: "slider.horizontal.3", busy: desk.grading == clip.id, low: true) { desk.openStudio(clip, effect) }.frame(width: columns.width > 310 ? 128 : 84).help("Edit this look in ChimeraFX Studio, on this clip’s picture")
             }
         }
         .padding(.top, 2)
@@ -83,7 +83,7 @@ extension Desk {
 
     private func saveLook(_ json: String, _ name: String) {
         Flyout.shared.show("name look", beside: frame, at: frame, of: window.window, size: NamePanel.size, typing: true) {
-            NamePanel(title: "Save “\(name)” with Your Looks", used: LookStore.shared.all.filter { $0.origin == .mine }.map(\.name)) { n in
+            NamePanel(title: "Save This Look with Yours", name: name, used: LookStore.shared.all.filter { $0.origin == .mine }.map(\.name)) { n in
                 self.model.attempt { let l = try LookStore.shared.save(json, name: n); self.model.say("Saved “\(l.name)”. You find it in the library under Looks") }
             }
         }
@@ -94,17 +94,17 @@ extension Desk {
         guard grading == nil else { return }
         grading = k.id
         let json = e?.params["look"]?.value.text ?? "", known = json.isEmpty ? nil : (json.hasPrefix("{") ? Look(id: "clip", name: lookName(json) ?? "Look", category: "", origin: .mine, json: json) : LookStore.shared.find(json))
-        let id = k.id, title = k.title, comp = model.compID
+        let id = k.id, title = k.title, comp = model.compID, project = model.project?.id
         Task { @MainActor in
             let i = await draw(k, without: e?.id, width: nil)
             grading = nil
             guard let i else { model.say("The clip’s picture could not be drawn. Is its file still there?", bad: true); return }
             StudioWindow.open(picture: i, look: known?.json, name: title, key: id, frame: { [weak self] in
-                guard let self, self.model.compID == comp, let k = self.model.comp.clip(id) else { return nil }
+                guard let self, self.model.project?.id == project, self.model.compID == comp, let k = self.model.comp.clip(id) else { return nil }
                 return await self.draw(k, without: k.effects.first { $0.type == ChimeraFX.effect }?.id, width: nil)
             }) { [weak self] json in
-                // The person may have gone on working somewhere else in the meantime.
-                guard let self, self.model.project?.comp(comp)?.clip(id) != nil else { return }
+                // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
+                guard let self, self.model.project?.id == project, self.model.project?.comp(comp)?.clip(id) != nil else { return }
                 self.model.apply(look: Look(id: "clip", name: self.lookName(json) ?? title, category: "", origin: .mine, json: json), to: [id], in: comp)
             }
         }

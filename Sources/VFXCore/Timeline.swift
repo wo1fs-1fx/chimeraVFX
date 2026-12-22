@@ -13,6 +13,9 @@ public struct TransitionWindow: Hashable, Sendable {
     public let owner: ID
     public let atStart: Bool
 
+    /// True while it runs (its end belongs to what comes after it).
+    public func contains(_ t: Double) -> Bool { t >= start - .sameTime && t < end - .sameTime }
+
     /// 0…1 through the transition, eased.
     public func progress(at t: Double) -> Double {
         guard end > start else { return 1 }
@@ -433,11 +436,7 @@ public enum Timeline {
         k.start = start
         k.duration = end - start
         if clip.kind.hasSourceTime, abs(cut) > 1e-9 { k.sourceIn = max(0, clip.sourceIn + cut * clip.speed) }
-        if abs(head) > 1e-9 {
-            for id in k.props.keys { k.props[id]?.shiftKeys(by: -head) }
-            for i in k.effects.indices { for id in k.effects[i].params.keys { k.effects[i].params[id]?.shiftKeys(by: -head) } }
-            for i in k.masks.indices { for id in k.masks[i].props.keys { k.masks[i].props[id]?.shiftKeys(by: -head) } }
-        }
+        if abs(head) > 1e-9 { k.eachProp { $1.shiftKeys(by: -head) } }
         return k
     }
 
@@ -447,6 +446,8 @@ public enum Timeline {
         var a = trimmed(clip, start: clip.start, end: t), b = trimmed(clip, start: t, end: clip.end)
         a.transitionOut = nil
         b.transitionIn = nil
+        // Movements by chance go on in the right part as they were.
+        b.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
         b.id = id
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }
@@ -619,7 +620,8 @@ public enum Timeline {
                 // With the others closed up, its old place is a cut too: a clip that hasn't moved stays. And they stay in their order.
                 let held = max(0, k.start + shift), from = rest.clip(last)?.end ?? 0
                 last = k.id
-                return ([0] + lane(0, of: rest).map(\.end)).filter { $0 >= from - e }.min { abs($0 - held) < abs($1 - held) } ?? from
+                let cuts: [Double] = [0] + lane(0, of: rest).map(\.end)
+                return cuts.filter { $0 >= from - e }.min { abs($0 - held) < abs($1 - held) } ?? from
             }
         }
     }
@@ -707,9 +709,7 @@ public enum Timeline {
         } else {
             n.duration = max(c.frame, c.snapToFrame(min(k.duration * k.speed / s, room)))
             let f = n.duration / k.duration
-            for x in n.props.keys { n.props[x]?.stretchKeys(by: f) }
-            for i in n.effects.indices { for x in n.effects[i].params.keys { n.effects[i].params[x]?.stretchKeys(by: f) } }
-            for i in n.masks.indices { for x in n.masks[i].props.keys { n.masks[i].props[x]?.stretchKeys(by: f) } }
+            n.eachProp { $1.stretchKeys(by: f) }
         }
         if k.reversed, !remapped, source.isFinite { n.sourceIn = max(0, source - n.sourceDuration) }
         p.edit(comp) { c in

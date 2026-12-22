@@ -150,14 +150,14 @@ struct ShortcutGroup: Identifiable {
         var keys: [String] { ways.flatMap { $0 } }
     }
     let name: String
-    let lines: [Line]
+    var lines: [Line]
     var id: String { name }
 
     /// The keys that work outside of menus first, then menu by menu.
     @MainActor static func all() -> [ShortcutGroup] {
         var menus: [ShortcutGroup] = [], known: Set<String> = []
         func walk(_ m: NSMenu, _ out: inout [Line]) {
-            for i in m.items where !i.isSeparatorItem {
+            for i in m.items where !i.isSeparatorItem && !i.isAlternate {
                 if let s = i.submenu { walk(s, &out); continue }
                 let k = Keycaps.of(i)
                 guard !k.isEmpty else { continue }
@@ -173,11 +173,12 @@ struct ShortcutGroup: Identifiable {
         }
         // The app's own menu has the least to do with editing.
         if menus.first?.name == "App" { menus.append(menus.removeFirst()) }
-        let single = Shortcuts.list.compactMap { g -> ShortcutGroup? in
+        var single: [ShortcutGroup] = []
+        for g in Shortcuts.list {
             var l = g.items.map { keys, words in Line(words: words, ways: keys.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "or" }.map(split)) }
             // What a menu has as well is left to the menu.
             l.removeAll { $0.ways.allSatisfy { known.contains($0.joined()) } }
-            return l.isEmpty ? nil : ShortcutGroup(name: g.group, lines: l)
+            if let i = menus.firstIndex(where: { $0.name == g.group }) { menus[i].lines += l } else if !l.isEmpty { single.append(ShortcutGroup(name: g.group, lines: l)) }
         }
         return single + menus
     }

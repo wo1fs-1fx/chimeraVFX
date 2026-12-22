@@ -200,8 +200,9 @@ extension Op {
             p.created = Date()
             p.modified = p.created
             p.log = []
+            store.ownFiles(&p)
             repeat { p.id = store.freeID(name) } while !(try create(p, call))
-            if FileManager.default.fileExists(atPath: store.assets(from).path) { try FileManager.default.copyItem(at: store.assets(from), to: store.assets(p.id)) }
+            try store.copyFiles(from: from, to: p.id)
             return CommandResult("Copied to “\(p.name)” (project \(p.id)).", project: p.id, data: ["project": .string(p.id)])
         },
         Op("delete_project", .projects, .changes, "Moves a project to the trash folder of chimeraVFX. Media files stay where they are", aliases: ["remove_project"]) { call in
