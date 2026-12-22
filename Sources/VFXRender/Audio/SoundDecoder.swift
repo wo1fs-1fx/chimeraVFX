@@ -111,7 +111,7 @@ enum Downmix {
 final class SoundTracks {
     struct Track {
         let track: AVAssetTrack
-        /// Samples (of its own rate) the decoder puts it too early.
+        /// Samples (of its own rate) it belongs later than the decoder puts it.
         let shift: Int
     }
     let asset: AVURLAsset
@@ -153,14 +153,78 @@ final class SoundTracks {
         var last = 0.0
         tracks = use.compactMap { f in
             guard let d = f.formats.first, let a = CMAudioFormatDescriptionGetStreamBasicDescription(d)?.pointee, a.mSampleRate >= 1000, f.range.end.seconds.isFinite, f.range.duration.seconds > 0 else { return nil }
-            // AC-3 in files that also say how much of its start to skip: the decoder has skipped it already.
+            var shift = 0, end = f.range.end.seconds
+            // How much of its start is skipped, and what is known to be too much of that:
+            // for AC-3 and MP3 in movies it includes the delay of the decoder, which has skipped its own part already;
+            // where AAC files don't say anything the system assumes Apple's encoder, but FFmpeg's (which leaves its name) puts only 1024 there.
             let first = f.segments.first { !$0.isEmpty }.map { Int(($0.timeMapping.source.start.seconds * a.mSampleRate).rounded()) } ?? 0
-            let shift = ["ac-3", "ec-3"].contains(code(f)) && first == 256 ? 256 : 0
-            last = max(last, f.range.end.seconds + Double(shift) / a.mSampleRate)
+            if let known = ["ac-3": (256, 256), "ec-3": (256, 256), ".mp3": (1105, 529), "aac ": (2112, 1088)][code(f)], known.0 == first, code(f) != "aac " || SoundTracks.isFFmpeg(f.track, asset) {
+                shift = known.1
+                end += Double(shift) / a.mSampleRate
+            } else if code(f) == ".mp3", let gap = MP3Gap(url), gap.isIgnored(f.range.duration.seconds * a.mSampleRate) {
+                shift = -gap.before
+                end -= Double(gap.before + gap.after) / a.mSampleRate
+            }
+            last = max(last, end)
             return Track(track: f.track, shift: shift)
         }
         frames = Int((last * 48_000 - 1e-3).rounded(.up))
         guard !tracks.isEmpty, frames > 0 else { throw CommandError("“\(name)” has no sound that this Mac can read. If it should have, convert the file to MP4, MOV, M4A or WAV and add it again.") }
+    }
+
+    /// FFmpeg's AAC encoder writes its name into the first packet.
+    private static func isFFmpeg(_ track: AVAssetTrack, _ asset: AVAsset) -> Bool {
+        guard let reader = try? AVAssetReader(asset: asset) else { return false }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        guard reader.canAdd(output) else { return false }
+        reader.add(output)
+        guard reader.startReading(), let block = output.copyNextSampleBuffer().flatMap(CMSampleBufferGetDataBuffer) else { return false }
+        defer { reader.cancelReading() }
+        var start = [UInt8](repeating: 0, count: min(400, CMBlockBufferGetDataLength(block)))
+        return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: start.count, destination: &start) == noErr && Data(start).range(of: Data("Lavc".utf8)) != nil
+    }
+}
+
+/// What encoders note at the start of an MP3 file: how many samples at the beginning and the end don't belong to the sound. The
+/// system goes by it only in stereo files of 32 kHz and more. Voices often come as others, and would start up to 0.07 seconds late.
+struct MP3Gap {
+    /// Without a note: what the usual encoder puts at the beginning. Others put more, none puts nothing.
+    private(set) var before = 576, after = 0
+    /// All of the file, with both.
+    private var samples: Int?
+
+    /// The system gives so many samples: has it left them in?
+    func isIgnored(_ given: Double) -> Bool { samples.map { abs(given - Double($0)) < 2 } ?? true }
+
+    /// nil when it isn't an MP3 file.
+    init?(_ url: URL) {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        func bytes(_ at: Int, _ count: Int) -> [UInt8] {
+            guard (try? file.seek(toOffset: UInt64(at))) != nil, let d = try? file.read(upToCount: count) else { return [] }
+            return [UInt8](d)
+        }
+        // Titles and pictures come first.
+        var start = 0
+        while true {
+            let h = bytes(start, 10)
+            guard h.count == 10, h.starts(with: Array("ID3".utf8)) else { break }
+            start += 10 + h[6...9].reduce(0) { $0 << 7 | Int($1 & 127) } + (h[5] & 16 != 0 ? 10 : 0)
+        }
+        // The first frame is silent and carries the note.
+        let b = bytes(start, 4096)
+        guard b.count > 200, let i = b.firstIndex(where: { $0 != 0 }), i < b.count - 200, b[i] == 255, b[i + 1] & 0xE6 == 0xE2 else { return nil }
+        let isFirst = b[i + 1] & 0x18 == 0x18, isMono = b[i + 3] & 0xC0 == 0xC0
+        let tag = i + 4 + (isFirst ? (isMono ? 17 : 32) : (isMono ? 9 : 17))
+        func word(_ at: Int) -> Int { b[at..<(at + 4)].reduce(0) { $0 << 8 | Int($1) } }
+        guard ["Xing", "Info"].contains(String(decoding: b[tag..<(tag + 4)], as: UTF8.self)), word(tag + 4) & 1 == 1 else { return }
+        let flags = word(tag + 4), more = tag + 12 + (flags & 2 != 0 ? 4 : 0) + (flags & 4 != 0 ? 100 : 0) + (flags & 8 != 0 ? 4 : 0)
+        guard more + 24 <= b.count, ["LAME", "Lavc", "Lavf"].contains(String(decoding: b[more..<(more + 4)], as: UTF8.self)) else { return }
+        let gaps = word(more + 20) & 0xFF_FFFF, all = word(tag + 8) * (isFirst ? 1152 : 576)
+        guard gaps > 0, gaps >> 12 + gaps & 0xFFF < all else { return }
+        before = gaps >> 12
+        after = gaps & 0xFFF
+        samples = all
     }
 }
 
