@@ -26,7 +26,7 @@ struct KeysPart: View {
                     if let s = k.spec { KeyValue(desk: desk, columns: columns, spec: s, value: first.v, mixed: k.mixedValue) }
                     curves(k)
                     HStack(spacing: 6) {
-                        WideButton(title: "Open Curve Editor", symbol: "point.topleft.down.to.point.bottomright.curvepath") { desk.showCurves(Set(k.props)) }.help("Shape the curves by hand (G)")
+                        WideButton(title: desk.model.panels.showCurves ? "Show Only These Curves" : "Open Curve Editor", symbol: "point.topleft.down.to.point.bottomright.curvepath") { desk.showCurves(Set(k.props)) }.help("Shape the curves by hand (G)")
                         IconButton("arrow.left.arrow.right", k.count > k.props.count ? "Turn the selected keyframes around" : "Play the whole animation backwards", size: 26, glyph: 11) { desk.model.reverseKeys() }
                         IconButton("trash", "Delete the selected keyframes (⌫)", size: 26, glyph: 11) { desk.model.deleteKeys() }
                     }
