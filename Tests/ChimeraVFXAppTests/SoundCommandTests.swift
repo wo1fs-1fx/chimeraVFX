@@ -222,11 +222,9 @@ struct SoundCommandTests {
         let m = try film()
         m.panels.library = .effects
         let s = LibraryState(m)
-        // (A title is called Karaoke, too.)
-        var first: Card? { s.shelves.first { $0.title == "Effects" }?.cards.first }
         func find(_ words: String, _ id: String, _ preset: String?) async {
             s.query = words
-            #expect(await ModelBench.until { first.map { $0.item.name == id && s.item($0).preset == preset } ?? false }, "“\(words)”: \(first.map { "\(s.item($0))" } ?? "nothing")")
+            #expect(await ModelBench.until { s.shelves.first?.cards.first.map { $0.item.name == id && s.item($0).preset == preset } ?? false }, "“\(words)”: \(s.shelves.first?.cards.first.map { "\(s.item($0))" } ?? "nothing")")
         }
         await find("bass boost", "equalizer", "bass-boost")
         await find("chipmunk", "pitch", "chipmunk")
@@ -235,7 +233,7 @@ struct SoundCommandTests {
         m.select("song")
         await find("karaoke", "voiceIsolation", "without-the-voice")
         // The default can be chosen all the same, until something else is looked for.
-        let c = try #require(first)
+        let c = try #require(s.shelves.first?.cards.first)
         s.use(c, preset: nil)
         #expect(s.preset(c) == nil && m.comp.clip("song")?.effects.first?.params.isEmpty == true)
         // Words both kinds of effects have.
