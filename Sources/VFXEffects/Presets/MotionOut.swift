@@ -39,10 +39,10 @@ enum MotionOut {
         Move("softShrink", "Soft Shrink", .leave, 0.45, "Grows by a hair, then shrinks a little and fades.", tags: ["scale", "gentle", "app"])
             .keys { _ in [.scale([(0, 1, .swing), (0.32, 1.02, .release), (1, 0.85, .end)]), .vanish(from: 0.45)] },
         Move("popOut", "Pop Out", .leave, 0.45, "Swells, then snaps down to nothing.", tags: ["bouncy", "scale", "sticker", "social"])
-            .keys { _ in [.scale([(0, 1, .swing), (0.38, 1.1, .depart), (1, 0, .end)]), .vanish(from: 0.85)] },
+            .keys { _ in [.scale([(0, 1, .swing), (0.38, 1.1, .depart), (1, 0, .end)]), .vanish(from: 0.85)] }.set { $0.blur = true },
         Move("stretchOut", "Stretch Out", .leave, 0.5, "Squashes onto its lower edge, then shoots away tall and thin.", tags: ["squash", "cartoon", "rubber"])
             .keys { s in let k = s.spring; return s.planted([(0, 1, 1, .swing), (0.42, 1 + 0.12 * k, 1 - 0.14 * k, .depart), (1, 0.5, 1.8, .end)]) + [.vanish(from: 0.72)] }
-            .set { $0.grows = true },
+            .set { $0.blur = true; $0.grows = true },
     ]
 
     private static let space: [Move] = [
@@ -51,17 +51,17 @@ enum MotionOut {
                 // A clip can only come 3000 pixels closer; in large frames its size does the rest.
                 let camera = Pose.camera(s.comp), near = min(camera * 0.8, 2990), rest = (1 - near / camera) / 0.2
                 return [.depth([(0, 0, .depart), (1, near, .end)], fixed: true), .vanish(from: 0.86)] + (rest > 1.01 ? [.scale([(0, 1, .depart), (1, rest, .end)])] : [])
-            },
+            }.set { $0.blur = true },
         Move("zoomAway", "Zoom Away", .leave, 0.8, "Flies off into the distance.", tags: ["depth", "3d", "scale down", "recede"])
-            .keys { s in [.depth([(0, 0, .depart), (1, -2.6 * Pose.camera(s.comp), .end)]), .vanish(from: 0.5)] },
+            .keys { s in [.depth([(0, 0, .depart), (1, -2.6 * Pose.camera(s.comp), .end)]), .vanish(from: 0.5)] }.set { $0.blur = true },
         Move("spinOut", "Spin Out", .leave, 0.7, "Winds up, then turns away into a small spot.", tags: ["rotate", "whirl", "twist"])
             .keys { s in [.turn([(0, 0, .swing), (0.34, -8 * s.spring, .depart), (1, 200, .end)]), .scale([(0, 1, .swing), (0.34, 1.04, .depart), (1, 0.2, .end)]), .vanish(from: 0.72)] }.set { $0.blur = true; $0.grows = true },
         Move("swingOut", "Swing Out", .leave, 0.75, "Swings shut like a door, in 3D.", tags: ["3d", "door", "hinge", "rotate"])
-            .keys { s in [.swing([(0, 0, .swing), (0.32, s.fills ? 0 : 9, .fall), (1, -98, .end)]), .vanish(from: 0.88)] + s.hinged(-1, 0, arriving: false) },
+            .keys { s in [.swing([(0, 0, .swing), (0.32, s.fills ? 0 : 9, .fall), (1, -98, .end)]), .vanish(from: 0.88)] + s.hinged(-1, 0, arriving: false) }.set { $0.blur = true },
         Move("flipOut", "Flip Out", .leave, 0.6, "Flips over in 3D around its middle and is gone.", tags: ["3d", "card", "rotate"])
-            .keys { s in [.tilt([(0, 0, .swing), (0.32, 10 * s.spring, .fall), (1, -98, .end)]), .vanish(from: 0.88)] }.set { $0.hide = [(0, .swing), (0.32, .swing), (1, .end)] },
+            .keys { s in [.tilt([(0, 0, .swing), (0.32, 10 * s.spring, .fall), (1, -98, .end)]), .vanish(from: 0.88)] }.set { $0.blur = true; $0.hide = [(0, .swing), (0.32, .swing), (1, .end)] },
         Move("foldUp", "Fold Up", .leave, 0.7, "Folds up to its upper edge, in 3D, like a sheet of paper.", tags: ["3d", "paper", "close", "hinge"])
-            .keys { s in [.tilt([(0, 0, .swing), (0.3, 8, .fall), (1, -96, .end)]), .vanish(from: 0.9)] + s.hinged(0, -1, arriving: false) },
+            .keys { s in [.tilt([(0, 0, .swing), (0.3, 8, .fall), (1, -96, .end)]), .vanish(from: 0.9)] + s.hinged(0, -1, arriving: false) }.set { $0.blur = true },
     ]
 
     private static let looks: [Move] = [
