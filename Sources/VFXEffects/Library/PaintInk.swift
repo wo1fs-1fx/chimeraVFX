@@ -34,12 +34,14 @@ extension PaintEffects {
           // Dark places get more black than light ones.
           float more = 0.15 * (around(fx) - 0.45), dark = mix(t.x, fx.pass(3, fx.uv + off / fx.size).w, 0.5) + (negative(p.ink, p.paper) ? -more : more), high = tooth(q, fx.px);
           // Shadows turn black, and edges long before them.
-          float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * mix(0.4, 1.0, faint(p.weight)) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
+          float ink = 1.12 * dark + mix(3.0, 14.0, p.detail) * (t.y - 0.6 * t.z), mark = 1.12 - 0.95 * p.blacks;
           // Bristles run along the shapes. They were averaged there in steps: two more looks in between, or the edges get teeth like a comb.
           float2 on = shapeAt(fx, fx.pos + off) * traced(fx) / 3.0;
           mark += p.rough * ((t.w + fx.pass(5, fx.uv + (off + on) / fx.size).w + fx.pass(5, fx.uv + (off - on) / fx.size).w - 1.5) * 0.8 + (high - 0.5) * 0.10);
           // In a small preview the finest shapes blend with the paper between them.
           float soft = max(fwidth(ink - mark) * 0.7, 0.02) + (0.04 + 0.13 * p.rough) * (1.0 - fineStreaks(fx)), k = smoothstep(mark - soft, mark + soft, ink);
+          // Lines that would be thinner than a pixel get paler instead. The solid blacks stay.
+          k = mix(min(k, smoothstep(mark - soft, mark + soft, 1.12 * dark)), k, pow(faint(p.weight), 0.8));
           // Three tones of thinned ink, each with a darker rim.
           float tone = fx.pass(3, fx.uv + (hand(q * 0.7, 9.0) * 6.0 * fx.px + off) / fx.size).w + (vnoise(q / 90.0) - 0.5) * 0.14, wash = 0.0;
           for (int i = 0; i < 3; i++) {
