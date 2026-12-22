@@ -219,10 +219,12 @@ extension LibraryState {
         DispatchQueue.main.async { [weak self] in self?.pick(["mine/look:\(last.id)"]) }
     }
 
-    /// ChimeraFX Studio on the frame at the playhead. What it hands back is kept as one of the person's looks and put on the clip.
+    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip; what the person saves there under My
+    /// Looks shows up here by itself.
     func openStudio(_ look: Look?) {
         let m = model
         guard let p = m.project, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
+        let comp = m.compID
         // Without the look it has now, so the new one starts from the footage.
         var bare = p
         _ = bare.edit(m.compID) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
@@ -233,19 +235,19 @@ extension LibraryState {
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 do {
-                    StudioWindow.open(picture: try r.get(), look: look, name: look?.name ?? k.name) { [weak self] made in self?.keep(made, for: k.id) }
+                    StudioWindow.open(picture: try r.get(), look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.put(json, on: k.id, in: comp) }
                 } catch { m.say("\(error.localizedDescription)", bad: true) }
             } }
         }
     }
 
-    private func keep(_ look: Look, for clip: ID) {
+    private func put(_ json: String, on clip: ID, in comp: ID) {
         model.attempt {
-            let kept = try LookStore.shared.save(look.json, name: look.name)
-            model.apply(look: kept, to: model.comp.clip(clip) == nil ? nil : [clip])
-            note(.look(kept.id))
+            // The person may have gone on working somewhere else in the meantime.
+            guard model.project?.comp(comp)?.clip(clip) != nil else { return }
+            let look = try ChimeraFX.check(json)
+            model.apply(look: Look(id: "clip", name: look.name, category: look.category, origin: .mine, json: look.json), to: [clip], in: comp)
             looksChanged()
-            pick(["mine/look:\(kept.id)"])
         }
     }
 

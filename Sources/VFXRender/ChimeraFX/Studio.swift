@@ -19,8 +19,6 @@ public final class StudioSession: @unchecked Sendable {
     private let token = (0..<24).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     private let storage: URL
     private let name: String
-    /// The clip has a look already.
-    private let again: Bool
     private let apply: @MainActor @Sendable (String) -> Void
     private let closed: @MainActor @Sendable () -> Void
 
@@ -29,6 +27,7 @@ public final class StudioSession: @unchecked Sendable {
     private var look: JSON?
     private var picture: CGImage
     private var preview: (width: Int, height: Int, bytes: Data)?
+    private var refresh: (@MainActor @Sendable () async -> CGImage?)?
     private var serial = 0
     private var requests = 0
     private var applying = false
@@ -56,7 +55,6 @@ public final class StudioSession: @unchecked Sendable {
         self.picture = picture
         let text = look.flatMap { l in l.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? l : LookStore.shared.find(l)?.json }
         self.look = text.flatMap { try? JSON.parse($0) }
-        again = self.look != nil
         self.name = name
         self.storage = storage
         self.apply = apply
@@ -71,6 +69,9 @@ public final class StudioSession: @unchecked Sendable {
 
     /// Another frame, for when the playhead moved. The page shows it at its next Reload.
     public func update(picture: CGImage) { queue.async { self.picture = picture; self.preview = nil } }
+
+    /// Asked for the frame to show when the user presses Reload. Without it, the page gets the last one again.
+    public func onReload(_ frame: @escaping @MainActor @Sendable () async -> CGImage?) { queue.async { self.refresh = frame } }
 
     public func stop() {
         stopped = true
@@ -108,7 +109,7 @@ public final class StudioSession: @unchecked Sendable {
         case "GET storage": return .now(answer { ["value": try self.stored(r.query["key"]) ?? .null] })
         case "PUT storage": return .read { body, done in done(self.answer { try self.store(r.query["key"], try self.object(body)["value"] ?? .null); return ["ok": true] }) }
         case "POST apply": return .read { body, done in self.take(body, done) }
-        case "POST render": return .read { _, done in done(self.start()) }
+        case "POST render": return .read { _, done in self.reload(done) }
         default: return .now(.error(404, "Not found."))
         }
     }
@@ -149,10 +150,20 @@ public final class StudioSession: @unchecked Sendable {
             if self.preview == nil { self.preview = StudioSession.preview(self.picture); self.serial += 1 }
             var image = JSON.null
             if let p = self.preview { image = ["width": .number(Double(p.width)), "height": .number(Double(p.height)), "url": .string("/api/image?v=\(self.serial)")] }
-            var info: [String: JSON] = ["app": .string(StudioSession.app), "appName": .string(StudioSession.program), "docName": .string(self.name), "width": .number(Double(self.picture.width)), "height": .number(Double(self.picture.height))]
-            if self.again { info["reedit"] = true }
+            let info: [String: JSON] = ["app": .string(StudioSession.app), "appName": .string(StudioSession.program), "docName": .string(self.name), "width": .number(Double(self.picture.width)), "height": .number(Double(self.picture.height))]
             let last = (try? self.stored(StudioSession.work))?["look"], look = self.look ?? last ?? .null
             return ["info": .object(info), "look": look.object == nil ? .null : look, "settings": (try? self.stored("gfxr.settings")) ?? [:], "image": image]
+        }
+    }
+
+    private func reload(_ done: @escaping @Sendable (LoopbackServer.Answer) -> Void) {
+        guard let refresh else { done(start()); return }
+        Task { @MainActor in
+            let p = await refresh()
+            self.queue.async {
+                if let p { self.picture = p; self.preview = nil }
+                done(self.start())
+            }
         }
     }
 
