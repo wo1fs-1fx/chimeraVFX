@@ -44,7 +44,7 @@ struct PointRow: View {
         let o = from ?? now
         if from == nil, !done { from = now }
         if done { from = nil }
-        guard linked else { desk.set(r.ref, .point(across ? Vec2(v, now.y) : Vec2(now.x, v)), done); return }
+        guard linked else { desk.set(r.ref, .point(across ? Vec2(v, now.y) : Vec2(now.x, v)), part: across ? 0 : 1, done); return }
         let was = across ? o.x : o.y, other = across ? o.y : o.x
         let k = abs(was) > 1e-9 ? v / was : 1
         let second = abs(was) > 1e-9 ? spec.fit((other * k * 10).rounded() / 10) : other

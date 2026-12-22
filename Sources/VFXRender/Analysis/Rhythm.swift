@@ -191,13 +191,14 @@ extension Analysis {
         return out
     }
 
-    /// The beat of a piece of music, as seconds into the file. Without a beat the lists are empty and the tempo is 0.
-    public static func beats(_ item: MediaItem, project: ID) throws -> Beats { Rhythm.beats(try SoundShape(item, project: project)) }
+    /// The beat of a piece of music, as seconds into the file. Without a beat the lists are empty and the tempo is 0. Songs can be counted twice as
+    /// fast or half as fast; `bpm` says which way it should be.
+    public static func beats(_ item: MediaItem, project: ID, near bpm: Double? = nil) throws -> Beats { Rhythm.beats(try SoundShape(item, project: project), near: bpm) }
 }
 
 /// Finds the pulse: its tempo from how the sound repeats itself, then the beats along the hits.
 enum Rhythm {
-    static func beats(_ s: SoundShape) -> Analysis.Beats {
+    static func beats(_ s: SoundShape, near wanted: Double? = nil) -> Analysis.Beats {
         // A steady tone has no hits at all, only traces of the arithmetic.
         guard s.seconds > 2, part(s.rise, 0.995) > 1 else { return none(0) }
         let e = pulses(s.rise)
@@ -210,7 +211,7 @@ enum Rhythm {
         let steady = pulse.lasting > pulse.strength * 0.4 && holds(even, led, deep)
         let found = onKicks(steady ? even : led, s, pulse.period).map { Double($0) * SoundShape.step }
         guard found.count >= 4 else { return none(pulse.strength) }
-        let beats = settle(found, pulse.period * SoundShape.step, s, steady: steady)
+        let beats = counted(settle(found, pulse.period * SoundShape.step, s, steady: steady), s, near: wanted)
         guard beats.count >= 4, let a = beats.first, let b = beats.last else { return none(pulse.strength) }
         let bpm = 60 * Double(beats.count - 1) / (b - a)
         return Analysis.Beats(bpm: (bpm * 100).rounded() / 100, beats: beats, bars: bars(beats, s), confidence: min(1, pulse.strength))
@@ -440,15 +441,41 @@ enum Rhythm {
         return out
     }
 
+    /// Twice or half as many beats fit a song as well, and the search prefers what is near 120 a minute. What plays on the beats and between
+    /// them tells which it is: a slow song has kick and snare on every other one and only a cymbal or a plucked string in between, a fast one
+    /// has a drum between them that is as strong as theirs.
+    private static func counted(_ beats: [Double], _ s: SoundShape, near wanted: Double?) -> [Double] {
+        guard beats.count >= 8, let first = beats.first, let last = beats.last else { return beats }
+        let gap = (last - first) / Double(beats.count - 1)
+        func strength(_ times: [Double]) -> [Double] { [s.rise, s.bass, s.snap].map { x in times.reduce(0) { $0 + peak(x, $1) } / Double(max(1, times.count)) } }
+        let halves = [0, 1].map { a in stride(from: a, to: beats.count, by: 2).map { beats[$0] } }, power = halves.map(strength)
+        let between = zip(beats, beats.dropFirst()).map { ($0 + $1) / 2 }
+        var twice: [Double] { (beats + between + [first - gap / 2, last + gap / 2].filter { s.audible.contains($0) }).sorted() }
+        if let wanted, wanted > 0 {
+            let k = 60 / gap / wanted
+            return k > 1.42 ? counted(halves[power[0][0] + power[0][1] >= power[1][0] + power[1][1] ? 0 : 1], s, near: wanted) : (k < 0.7 && gap > 0.2 ? counted(twice, s, near: wanted) : beats)
+        }
+        if gap < 0.55 {
+            // Weaker in every way: the bass, the snap of a snare, and all together.
+            for (a, b) in [(0, 1), (1, 0)] where zip(power[a], power[b]).allSatisfy({ $0 < $1 * 0.6 }) { return halves[b] }
+        } else if gap > 0.62 {
+            let m = strength(between), all = zip(power[0], power[1]).map { ($0 + $1) / 2 }
+            if m[0] > all[0] * 0.9 || m[0] > all[0] * 0.55 && m[1] > all[1] * 0.8 { return twice }
+        }
+        return beats
+    }
+
+    /// The highest value around a moment.
+    private static func peak(_ x: [Float], _ t: Double) -> Double {
+        let c = Int((t / SoundShape.step).rounded()), a = max(0, c - 5), b = min(x.count - 1, c + 7)
+        return a <= b ? Double(x[a...b].max() ?? 0) : 0
+    }
+
     // MARK: Bars
 
     /// The first beats of the bars: where the bass comes in and the harmony changes, and no snare. Bars have four beats, or three
     /// when the sound clearly repeats after three.
     private static func bars(_ beats: [Double], _ s: SoundShape) -> [Double] {
-        func top(_ x: [Float], _ t: Double) -> Double {
-            let c = Int((t / SoundShape.step).rounded()), a = max(0, c - 5), b = min(x.count - 1, c + 7)
-            return a <= b ? Double(x[a...b].max() ?? 0) : 0
-        }
         func sound(_ a: Double, _ b: Double) -> [Float] {
             var n = [Float](repeating: 0, count: 12)
             let i = max(0, Int(a / SoundShape.noteStep)), k = min(s.notes.count, max(i + 1, Int(b / SoundShape.noteStep)))
@@ -468,7 +495,7 @@ enum Rhythm {
             return x.map { v -> Double in spread > 1e-6 ? max(-2.5, min(2.5, (v - mean) / spread)) : 0 }
         }
         let gap = beats.count > 1 ? (beats[beats.count - 1] - beats[0]) / Double(beats.count - 1) : 0.5
-        let deep = even(beats.map { top(s.bass, $0) }), bright = even(beats.map { top(s.snap, $0) }), loud = even(beats.map { top(s.rise, $0) })
+        let deep = even(beats.map { peak(s.bass, $0) }), bright = even(beats.map { peak(s.snap, $0) }), loud = even(beats.map { peak(s.rise, $0) })
         let chord = even(beats.map { change(sound($0 - 2 * gap, $0 - 0.05), sound($0 + 0.05, $0 + 2 * gap)) })
         func best(_ n: Int) -> Int {
             // What each beat of the bar is like on average.

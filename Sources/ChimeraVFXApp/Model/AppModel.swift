@@ -87,6 +87,12 @@ final class AppModel {
     var clip: Clip? { comp.clip(lead) }
     var clips: [Clip] { comp.clips.filter { selection.contains($0.id) } }
 
+    // MARK: Sound (Sound/)
+
+    /// What listens to files for the person.
+    @ObservationIgnored private(set) lazy var helper = Helper(self)
+    @ObservationIgnored private(set) lazy var captions = CaptionsForm()
+
     // MARK: Messages
 
     struct Toast: Equatable {
@@ -95,6 +101,8 @@ final class AppModel {
         let bad: Bool
         let id: Int
         var buttons: [Button] = []
+        /// Something is being done, and this says what: it stays until that is over.
+        var busy = false
         static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
     }
     private(set) var toast: Toast?
@@ -113,14 +121,18 @@ final class AppModel {
     var searching: [ID: String] = [:]
     /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
     var conversions: [Conversion] = []
+    /// The parts of files that are marked for use. (Looking.swift)
+    var parts: [ID: MarkedPart] = [:]
+    /// Keys for the file in the library that the viewer shows. They come first: people mean what they look at.
+    @ObservationIgnored var looked: ((NSEvent) -> Bool)?
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
-    func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
+    func say(_ text: String, bad: Bool = false, busy: Bool = false, _ buttons: [Toast.Button] = []) {
         toasts += 1
-        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons)
+        let t = Toast(text: text, bad: bad, id: toasts, buttons: buttons, busy: busy)
         toast = t
         toastHeld = false
-        endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9)
+        if !busy { endToast(t, after: buttons.isEmpty ? (bad ? 6 : 3) : 9) }
     }
 
     func endToast() { toast = nil; toastHeld = false }
@@ -175,7 +187,7 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]; notes = [:]
+        problems = [:]; notes = [:]; parts = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }

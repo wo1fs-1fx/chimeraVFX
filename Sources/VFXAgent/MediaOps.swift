@@ -26,6 +26,7 @@ extension Op {
             Arg("find", .text, "beats, energy (calm and loud parts), scenes (cuts), content (what shots show, best moments), silence, sounds (speech, music…), words (what is said) or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
             Arg("language", .text, "Of the words, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("markers", .flag, "Puts the beats on the timeline as markers, where the file plays", aliases: ["add_markers", "beat_markers"]),
+            Arg("bpm", .number, "About how fast the music is, when the beats found are twice as many or half as many as you want", aliases: ["tempo"]),
         ], aliases: ["analyse_media", "detect_beats", "find_beats", "detect_scenes", "beats"], order: ["media", "find"], example: ["media": "song.mp3", "find": "beats", "markers": true], run: Media.analyze),
         Op("remove_media", .media, .changes, "Takes media out of the project. The files themselves stay on the disk", [
             .media, Arg("clips", .flag, "Also removes the clips that show it", aliases: ["force", "with_clips"]),
@@ -171,7 +172,7 @@ enum Media {
         let times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }, columns = m.width >= m.height ? 4 : 6
         let sheet = try Exporter.contactSheet(s, times: times, columns: min(columns, n), width: 1200, engine: tools.engine)
         var said = "", data: [String: JSON] = ["media": .string(m.id), "times": .array(times.map { .number(($0 * 100).rounded() / 100) })]
-        if m.duration <= 180, let f = try? Analysis.describe(m, project: p.id) {
+        if m.duration <= 180, let f = try? tools.footage(of: m, project: p.id) {
             said = words(f, 12)
             data["best"] = .array(f.best.map { .number($0.time.tidy) })
         } else {
@@ -202,15 +203,18 @@ enum Media {
         let heard = ["beats", "energy", "silence", "sounds", "words"]
         func want(_ w: String, _ usual: Bool) -> Bool {
             // What is said has to be asked for: it takes long and needs a permission.
-            asked.contains(w) || (asked.contains("all") && w != "words" && (heard.contains(w) ? sound : m.kind == .video)) || (asked.isEmpty && usual) || (w == "beats" && wantMarkers)
+            asked.contains(w) || (asked.contains("all") && w != "words" && (heard.contains(w) ? sound : m.kind == .video)) || (asked.isEmpty && usual) || (w == "beats" && (wantMarkers || call.has("bpm")))
         }
         if m.kind == .audio, !asked.isDisjoint(with: ["scenes", "content"]) { throw CommandError("\(m.label) has no picture.") }
         guard m.kind != .image else { throw CommandError("\(m.label) is a picture: there is nothing to find in time. Use look_at_media to see it.") }
         if !sound, !asked.isDisjoint(with: heard) { throw CommandError("\(m.label) has no sound.") }
         var said: [String] = [], lists: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m
         if want("beats", m.kind == .audio) {
-            let b = try Analysis.beats(m, project: p.id)
+            let b = try Analysis.beats(m, project: p.id, near: call.number("bpm"))
             new.beats = b.beats; new.bpm = b.found ? b.bpm : nil
+            // Models look for the beat of the pictures, when it is the song's that counts.
+            let songs = p.media.filter { $0.kind == .audio && $0.id != m.id }
+            if m.kind == .video, asked.contains("beats"), let s = songs.first { call.warn("\(m.label) is a video. The beat to cut to is the one of the music: \(Show.call("analyze_media", ["project": .string(p.id), "media": .string(s.id), "find": "beats"])).") }
             said.append(!b.found ? "No beat was found, as in speech or free playing" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
             data["bpm"] = .number((b.bpm * 10).rounded() / 10)
             data["beats"] = .num(b.beats.count)
@@ -233,9 +237,10 @@ enum Media {
             if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
+        if let bpm = new.bpm, m.kind == .audio, !p.media.allSatisfy({ $0.kind == .audio }) { said.append("To cut the videos to it: \(Show.call("cut_to_beat", ["project": .string(p.id), "music": .string(m.id), "every": 4])) for a new shot every 4 beats (\(Show.seconds(240 / bpm)))") }
         if want("content", m.kind == .video && m.duration <= 300) {
             call.progress(0.3, "Looking at \(m.name)")
-            let f = try Analysis.describe(new, project: p.id)
+            let f = try call.engine.tools.footage(of: new, project: p.id)
             lists.append(words(f, 40))
             new.labels = f.labels.isEmpty ? new.labels : Array(f.labels.prefix(8))
             data["best"] = .array(f.best.map { ["time": .number($0.time.tidy), "score": .number($0.score), "why": .string($0.why)] })
@@ -267,31 +272,11 @@ enum Media {
             }
             data["media"] = .string(known.id)
             var n = 0
-            if wantMarkers, let b = new.beats { n = markBeats(b, of: known.id, in: &p) }
+            if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, of: known.id, in: &p) }
             return ((n, known.label), wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
         return CommandResult(([said.isEmpty ? "\(name):" : "\(name): \(said.joined(separator: ". "))."] + lists).joined(separator: "\n"), data: .object(data))
-    }
-
-    /// Beat markers wherever a file plays. Those that were there from before are replaced.
-    static func markBeats(_ beats: [Double], of media: ID, in p: inout Project) -> Int {
-        var c = p.mainComp
-        let clips = c.clips.filter { $0.media == media && $0.props["timeRemap"]?.keys.isEmpty ?? true }
-        guard !clips.isEmpty else { return 0 }
-        c.markers.removeAll { m in m.kind == .beat && clips.contains { m.t >= $0.start - 0.01 && m.t <= $0.end + 0.01 } }
-        var n = 0
-        for k in clips {
-            for b in beats {
-                let t = k.reversed ? k.end - (b - k.sourceIn) / k.speed : k.start + (b - k.sourceIn) / k.speed
-                guard t >= k.start - 1e-6, t < k.end - 1e-6 else { continue }
-                c.markers.append(Marker(id: p.newID("b"), t: t.tidy, kind: .beat))
-                n += 1
-            }
-        }
-        c.markers.sort { $0.t < $1.t }
-        p.mainComp = c
-        return n
     }
 
     // MARK: Taking out, connecting again

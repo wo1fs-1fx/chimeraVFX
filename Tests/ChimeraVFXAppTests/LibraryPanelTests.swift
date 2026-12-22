@@ -32,6 +32,15 @@ struct LibraryPanelTests {
         #expect(Catalog.shelves(.looks).flatMap(\.cards).count == LookStore.shared.all.count)
     }
 
+    /// Nobody should have to guess the end of a setting's name: it has room beside its slider in a panel of the usual width.
+    @Test func settingNamesFit() {
+        let room = Columns(width: 313).label, font = Theme.font(11, 480)
+        for d in EffectRegistry.shared.all { for p in d.params where !p.name.isEmpty {
+            let w = (p.label as NSString).size(withAttributes: [.font: font]).width, free = p.small.map { Columns(width: 313).wide - $0 } ?? 0
+            #expect(w <= room + free, "\(d.id).\(p.id) “\(p.name)” is \(Int((w - room - free).rounded(.up))) points too long")
+        } }
+    }
+
     /// Under the pointer a card plays, compares or turns a setting, whichever explains most. For people whose Mac dims flashing lights nothing flashes.
     @Test func cardsExplainThemselves() {
         _ = ModelBench.home

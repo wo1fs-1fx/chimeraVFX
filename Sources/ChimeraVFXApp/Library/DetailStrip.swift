@@ -20,6 +20,9 @@ struct DetailStrip: View {
                 }
                 Spacer(minLength: 8)
                 if !card.isFile { TextButton(card.item.verb, style: .accent, height: 23) { state.use(card) }.help("\(card.item.verb) (Return, or double-click the card)") }
+                if files.isEmpty, let m = state.file(card.item), case let n = state.uses(m.id), n > 0 {
+                    TextButton(n == 1 ? "Used Once" : "Used \(n) Times", height: 21) { state.model.showUse(of: m.id) }.help(n == 1 ? "Go to where it is on the timeline" : "Go to where it is on the timeline. Click again for the next place.")
+                }
             }
             .frame(height: 24)
             Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card ? told?.detail ?? about : about)
@@ -44,8 +47,8 @@ struct DetailStrip: View {
         if !files.isEmpty { return MediaWords.about(files) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
-        let used = state.uses(m.id)
-        return card.about + (used == 0 ? "" : " · used \(used == 1 ? "once" : "\(used) times")")
+        guard state.model.parts[m.id] != nil, case let p = state.model.part(of: m) else { return card.about }
+        return "\(MediaWords.exact(p.upperBound - p.lowerBound)) marked, from \(MediaWords.exact(p.lowerBound)) to \(MediaWords.exact(p.upperBound)). X clears the marks."
     }
 
     /// The selected files, when there is more than one.

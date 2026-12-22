@@ -13,7 +13,7 @@ final class SourcePool: @unchecked Sendable {
     init(_ store: SoundStore) { self.store = store }
 
     /// `make` runs when there is none for the key yet. The ones used last stay.
-    private func shared<T: AnyObject>(_ key: String, _ make: () -> T) -> T {
+    func shared<T: AnyObject>(_ key: String, _ make: () -> T) -> T {
         lock.lock(); defer { lock.unlock() }
         order.removeAll { $0 == key }
         order.append(key)
@@ -79,10 +79,13 @@ final class SourcePool: @unchecked Sendable {
     // MARK: Other clips
 
     /// How loud a voice is, for effects of other clips.
-    func envelope(_ v: Voice, in plan: SoundPlan, waits: Bool) -> Envelope? {
-        let e = Evaluator(project: plan.project, comp: plan.comp)
-        guard let r = reader(for: v, in: plan, e, waits: waits) else { return nil }
-        return shared("\(plan.key)|\(waits)|envelope|\(v.clip.id)") { Envelope(v, r, e) }
+    func envelope(_ v: Voice, in plan: SoundPlan, waits: Bool) -> Envelope {
+        shared("\(plan.key)|\(waits)|envelope|\(v.clip.id)") {
+            Envelope(v) { [unowned self, unowned plan] v in
+                let isLifted = v.clip.effects.contains { $0.type == "voiceBoost" }, level = isLifted ? nil : speech(v, in: plan, waits: waits)
+                return (VoicePlayer(v, Evaluator(project: plan.project, comp: plan.comp), plan, self, waits: waits), level.map { (-20 - $0).clamped(-8, 30) } ?? 0)
+            }
+        }
     }
 }
 

@@ -16,11 +16,14 @@ enum CommandWords {
         Settings…: preferences prefs options
         New Project: create sequence composition
         New Project from Files…: create import open
-        Projects…: home open start screen recent browse
+        Projects…: open home start screen recent browse
         Save: store
         Import Media…: add files footage photos videos music open
-        Export…: render share output movie publish save send
+        Export…: render share output movie publish save send mp4 mov gif prores hevc h264 youtube tiktok instagram upload
         Recent Exports: render queue
+        Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
+        Copy Picture: frame still snapshot screenshot image photo
+        Project Format: settings resolution aspect ratio frame rate fps canvas size properties composition sequence dimensions vertical square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version
         Show Project in Finder: reveal folder file
@@ -39,13 +42,24 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: speed retime slow fast motion timelapse
+        Speed: speed slow fast up down slower faster retime motion timelapse
+        Fit to Frame: scale comp canvas
+        Fill Frame: scale cover comp canvas
+        Center in Frame: align middle position
+        Flip Horizontally: mirror horizontal
+        Flip Vertically: mirror vertical upside
+        Rotate 90° Right: turn clockwise
+        Rotate 90° Left: turn counterclockwise
+        Bring Forward: front above arrange order
+        Send Backward: back behind below arrange order
+        Reset Transform: position scale rotation
         Reverse: backwards rewind
         Freeze Frame: still hold pause
         Time Remap: speed ramp velocity
         Blend Mode: blending composite
         Label Color: tag
         Motion Blur: shutter
+        Stagger: sequence layers offset cascade delay one after another
         Enabled: hide disable show visible visibility eye
         Muted: silence sound
         Solo: only
@@ -53,12 +67,15 @@ enum CommandWords {
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Detach Audio: separate extract unlink sound
-        Nest Clips: precompose pre-compose precomp compound group composition combine
+        Link Clips: group sync
+        Unlink Clips: ungroup separate
+        Nest Clips: precompose pre-compose precomp compound group composition combine merge
         Open Nested Clip: precomp compound composition enter
         Leave Nested Clip: precomp compound composition exit parent
         Rename…: name
         Show Keyframes: reveal animated properties
         Curve Editor: graph speed value velocity bezier
+        Add Keyframe: set stopwatch record
         Easy Ease: smooth bezier
         Smooth: bezier auto continuous
         Linear: straight
@@ -67,15 +84,17 @@ enum CommandWords {
         Reverse Keyframes: time backwards flip
         Next Keyframe: jump
         Previous Keyframe: jump
-        Text: layer caption
-        Shape: vector layer
+        Text: title layer caption
+        Shape: shape vector layer
         Ellipse: circle oval
         Rectangle: square box
         Solid: layer
         Adjustment Clip: layer
         Null: object layer
         Add Marker: flag note bookmark
-        Add Beat: music rhythm
+        Add Beat: rhythm music
+        Find Beats: detect detection music rhythm tempo bpm sync
+        Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area
         Clear Range: in out points work area
@@ -85,7 +104,7 @@ enum CommandWords {
         Go to End: last
         Play: pause preview
         Loop: repeat cycle
-        Playback Quality: resolution preview proxy performance
+        Playback Quality: preview resolution proxy performance
         Zoom In: closer
         Zoom to Fit: whole timeline
         Snapping: magnet
@@ -94,10 +113,13 @@ enum CommandWords {
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar
         Agent Activity: log ai
-        Handles on the Picture: overlays transform controls
+        Handles on the Picture: transform controls overlays
         Safe Areas: margins guides action title
-        Grid: guides thirds
+        Snapping on the Picture: magnet align guides
+        Grid: guides thirds rulers
         Checkerboard: alpha transparency background
+        Fit Picture: viewer zoom whole
+        Actual Size: 100 viewer zoom pixels
         Picture Only: full screen fullscreen theater
         Enter Full Screen: fullscreen
         Keyboard Shortcuts: hotkeys keys
@@ -105,7 +127,6 @@ enum CommandWords {
         Connect an Agent…: ai claude mcp assistant codex llm
         Select Tool: selection pointer arrow
         Blade Tool: razor cut split knife
-        Slip Tool: slide
         Pan Tool: hand scroll
         Zoom Tool: magnify
         Rectangle Tool: draw mask square box shape
@@ -116,5 +137,7 @@ enum CommandWords {
         Scale: size resize zoom bigger smaller
         Rotation: rotate turn angle spin
         Opacity: transparency transparent fade alpha
+        Anchor Point: pivot origin center
+        Volume: audio level levels gain loudness loud louder quiet quieter sound db
         """
 }

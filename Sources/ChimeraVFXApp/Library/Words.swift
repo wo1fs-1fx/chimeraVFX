@@ -13,6 +13,9 @@ enum MediaWords {
         return h > 0 ? String(format: "%d:%02d:%02d", h, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
+    /// "3.4 s", "1:02.5".
+    static func exact(_ t: Double) -> String { t < 59.95 ? String(format: "%.1f s", t) : String(format: "%d:%04.1f", Int(t / 60), t - Double(Int(t / 60)) * 60) }
+
     /// "1920 × 1080 · 30 fps · H.264 · 24 MB".
     static func about(_ m: MediaItem) -> String {
         var parts: [String] = []

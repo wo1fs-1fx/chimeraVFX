@@ -123,9 +123,12 @@ enum MainMenu {
             ActionItem("Import Media…", "i", if: open) { m.chooseFiles() },
             ActionItem("Export…", "e", if: { open() && clips() }) { m.panels.showExport = true },
             ActionItem("Recent Exports", if: { open() && !m.exports.jobs.isEmpty }) { m.panels.over = .exports },
+            ActionItem("Save Picture…", "s", [.command, .option], if: { open() && clips() }) { m.savePicture() },
+            ActionItem("Copy Picture", if: { open() && clips() }) { m.copyPicture() },
             line,
             ActionItem("Save", "s", if: open) { m.saveByHand() },
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
+            ActionItem("Project Format", "j", if: open) { m.showFormat() },
             ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
             ActionItem("Show Project in Finder", if: open) { m.revealProject() },
             ActionItem("Close Project", "w", [.command, .shift], if: open) { m.close() },
@@ -161,9 +164,37 @@ enum MainMenu {
             ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]
+        // One pixel of the screen, in points.
+        let pixel = { 1 / Double(NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2) }
+        // What the picture's own menu does, too.
+        let there = { m.canArrange }
+        var arranging: [NSMenuItem] = [
+            ActionItem("Fit to Frame", "f", [.command, .option], if: there) { m.arrange("Fit to Frame") { $0.filling($1, whole: true) } },
+            ActionItem("Fill Frame", if: there) { m.arrange("Fill Frame") { $0.filling($1, whole: false) } },
+            line,
+            ActionItem("Center in Frame", if: there) { m.arrange("Center") { r, _ in r.centered() } },
+            ActionItem("Center Horizontally", if: there) { m.arrange("Center Horizontally") { r, _ in r.centered(y: false) } },
+            ActionItem("Center Vertically", if: there) { m.arrange("Center Vertically") { r, _ in r.centered(x: false) } },
+            line,
+            ActionItem("Flip Horizontally", if: there) { m.flip(Vec2(-1, 1)) },
+            ActionItem("Flip Vertically", if: there) { m.flip(Vec2(1, -1)) },
+        ]
+        for (name, by) in [("90° Right", 90.0), ("90° Left", -90), ("180°", 180)] { arranging.append(ActionItem("Rotate \(name)", if: there) { m.arrange("Rotate") { r, _ in r.turned(by) } }) }
+        arranging += [line,
+            ActionItem("Bring Forward", if: there) { m.bring(forward: true) },
+            ActionItem("Send Backward", if: there) { m.bring(forward: false) },
+            line,
+            ActionItem("Reset Transform", if: there) { m.resetTransform() },
+        ]
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
         var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
         for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
+        let several = { m.canStagger }
+        var turns: [NSMenuItem] = []
+        for (name, t) in [("2 Frames", nil), ("0.1 Seconds", 0.1), ("0.25 Seconds", 0.25), ("0.5 Seconds", 0.5), ("1 Second", 1)] as [(String, Double?)] {
+            turns.append(ActionItem(name, if: several) { m.stagger(by: t ?? 2 * m.comp.frame) })
+        }
+        turns += [line, ActionItem("On the Beats", if: several) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
@@ -171,9 +202,11 @@ enum MainMenu {
             ActionItem("Trim End to Playhead", "]", .option, if: clips) { m.trimToPlayhead(atStart: false) },
             line,
             sub("Speed", speeds),
+            sub("Transform", arranging),
             sub("Blend Mode", blends),
             sub("Label Color", colors),
             ActionItem("Motion Blur", if: some, on: { m.clip?.motionBlur ?? false }) { m.toggle(\.motionBlur, "Motion Blur") },
+            sub("Stagger", turns),
             line,
             ActionItem("Enabled", "e", [.command, .shift], if: some, on: { m.clip?.enabled ?? false }) { m.toggle(\.enabled, "Enable") },
             ActionItem("Muted", "m", [.command, .shift], if: some, on: { m.clip?.muted ?? false }) { m.toggle(\.muted, "Mute") },
@@ -183,6 +216,8 @@ enum MainMenu {
             ActionItem("Move to Lane Above", key(NSUpArrowFunctionKey), .option, if: some) { m.moveLanes(1) },
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
             ActionItem("Detach Audio", "s", [.control, .shift], if: some) { m.detachAudio() },
+            ActionItem("Link Clips", if: { m.selection.count > 1 }) { m.setLinked(true) },
+            ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
             ActionItem("Open Nested Clip", "]", if: { m.clip?.kind == .comp }) { if let c = m.clip?.comp { m.enter(c) } },
             ActionItem("Leave Nested Clip", "[", if: { !m.trail.isEmpty }) { m.leave(to: m.trail.count - 1) },
@@ -193,6 +228,7 @@ enum MainMenu {
             ActionItem("Show Keyframes", "u", [], if: some, on: { m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
             ActionItem("Curve Editor", "g", [], on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
+            ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
             ActionItem("Easy Ease", f(9), [], if: keyed) { m.easyEase() },
             ActionItem("Easy Ease In", f(9), .shift, if: keyed) { m.easyEase(out: false) },
             ActionItem("Easy Ease Out", f(9), [.command, .shift], if: keyed) { m.easyEase(into: false) },
@@ -203,8 +239,8 @@ enum MainMenu {
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
             line,
-            ActionItem("Next Keyframe", "k", [], if: some) { m.jumpKey(nil, 1) },
-            ActionItem("Previous Keyframe", "k", .shift, if: some) { m.jumpKey(nil, -1) },
+            ActionItem("Next Keyframe", "k", [], if: clips) { m.jumpKey(nil, 1) },
+            ActionItem("Previous Keyframe", "k", .shift, if: clips) { m.jumpKey(nil, -1) },
             line,
         ] + MotionPreset.Group.allCases.map { g in
             sub(g == .enter ? "Bring In" : (g == .leave ? "Send Out" : g.name), PresetRegistry.shared.motions.filter { $0.group == g }.map { p in ActionItem(p.name, if: clips) { m.use(.motion(p.id)) } })
@@ -230,6 +266,8 @@ enum MainMenu {
         menu("Mark", [
             ActionItem("Add Marker", "m", [], if: open) { m.addMarker() },
             ActionItem("Add Beat", "m", .option, if: open) { m.addMarker(.beat) },
+            ActionItem("Find Beats", if: { m.beatFile != nil }) { m.search(m.beatFile, beats: true) },
+            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { m.search(m.clip?.media, beats: false) },
             line,
             ActionItem("Range Start", "i", [], if: open) { m.setRange(start: .some(m.player.time)) },
             ActionItem("Range End", "o", [], if: open) { m.setRange(end: .some(m.player.time)) },
@@ -259,9 +297,13 @@ enum MainMenu {
             ActionItem("Agent Activity", "3", [.command, .option], on: { m.panels.showAgents }) { m.panels.showAgents.toggle() },
             line,
             ActionItem("Handles on the Picture", "h", .shift, on: { m.viewer.handles }) { m.viewer.handles.toggle() },
+            ActionItem("Snapping on the Picture", on: { m.viewer.snapping }) { m.viewer.snapping.toggle() },
             ActionItem("Safe Areas", "'", on: { m.viewer.guides }) { m.viewer.guides.toggle() },
             ActionItem("Grid", "'", [.command, .option], on: { m.viewer.grid }) { m.viewer.grid.toggle() },
             ActionItem("Checkerboard", on: { m.viewer.checker }) { m.viewer.checker.toggle() },
+            line,
+            ActionItem("Fit Picture", if: open, on: { m.viewer.zoom == nil }) { m.viewer.show(zoom: nil) },
+            ActionItem("Actual Size", if: open, on: { m.viewer.zoom.map { abs($0 - pixel()) < 0.002 } ?? false }) { m.viewer.show(zoom: pixel()) },
             ActionItem("Picture Only", "f", [.command, .shift], on: { m.viewer.fullScreen }) { m.viewer.fullScreen.toggle() },
             line,
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
