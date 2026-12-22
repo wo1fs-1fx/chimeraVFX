@@ -215,10 +215,11 @@ final class Desk {
 
 /// The parts of the panel, each with a title that folds it.
 enum Part: String, CaseIterable {
-    case text, animator, shape, trim, solid, effects, transform, depth, crop, masks, blending, time, audio, blur
+    case text, style, animator, shape, trim, solid, effects, transform, depth, crop, masks, blending, time, audio, blur
 
     var title: String {
         switch self {
+        case .style: return "Text Style"
         case .animator: return "Text Animator"
         case .trim: return "Trim and Dash"
         case .solid: return "Color"
@@ -228,19 +229,21 @@ enum Part: String, CaseIterable {
         }
     }
     /// Folded until something in it is used: most clips never need it.
-    var rare: Bool { [.animator, .trim, .depth, .crop, .masks, .time, .blur].contains(self) }
+    var rare: Bool { [.style, .animator, .trim, .depth, .crop, .masks, .time, .blur].contains(self) }
 
     /// Says where the clip is and which part of it shows.
     var places: Bool { self == .transform || self == .depth || self == .crop }
 
-    /// What a kind of clip shows, what it is made of first.
+    /// What a kind of clip shows: what it is made of, then where it is. Both are in sight together, and stay in their place however many
+    /// effects come after them.
     static func of(_ k: ClipKind) -> [Part] {
         switch k {
-        case .video, .comp: return [.effects, .transform, .depth, .crop, .masks, .blending, .time, .audio, .blur]
-        case .image: return [.effects, .transform, .depth, .crop, .masks, .blending, .blur]
+        case .video, .comp: return [.transform, .depth, .effects, .crop, .masks, .blending, .time, .audio, .blur]
+        case .image: return [.transform, .depth, .effects, .crop, .masks, .blending, .blur]
         case .audio: return [.audio, .effects, .time]
-        case .text: return [.text, .animator, .effects, .transform, .depth, .masks, .blending, .blur]
-        case .shape: return [.shape, .trim, .effects, .transform, .depth, .masks, .blending, .blur]
+        case .text: return [.text, .transform, .style, .animator, .depth, .effects, .masks, .blending, .blur]
+        case .shape: return [.shape, .transform, .trim, .depth, .effects, .masks, .blending, .blur]
+        // (A generator is a color with an effect that draws.)
         case .solid: return [.solid, .effects, .transform, .depth, .crop, .masks, .blending, .blur]
         case .adjustment: return [.effects, .masks, .blending]
         case .null: return [.transform, .depth]
@@ -250,19 +253,22 @@ enum Part: String, CaseIterable {
     /// The clip's settings in it, in order.
     func settings(_ k: ClipKind) -> [ParamSpec] {
         switch self {
-        case .text: return ClipProps.text.filter { $0.group != "Text Animator" }
+        case .text: return Part.words
+        case .style: return ClipProps.text.filter { s in s.group != "Text Animator" && !Part.words.contains { $0.id == s.id } }
         case .animator: return ClipProps.text.filter { $0.group == "Text Animator" }
         case .shape: return ClipProps.shape.filter { $0.group == "Shape" }
         case .trim: return ClipProps.shape.filter { $0.group == "Trim Outline" }
         case .solid: return ClipProps.solid
-        case .transform: return [ClipProps.position, ClipProps.scale, ClipProps.rotation, ClipProps.anchor]
+        case .transform: return [ClipProps.position, ClipProps.scale, ClipProps.rotation] + (k == .null ? [] : [ClipProps.opacity]) + [ClipProps.anchor]
         case .depth: return [ClipProps.rotationX, ClipProps.rotationY, ClipProps.depth] + (k == .null ? [] : [ClipProps.skew])
         case .crop: return ClipProps.crop
-        case .blending: return [ClipProps.opacity]
+        case .blending: return k == .adjustment ? [ClipProps.opacity] : []
         case .audio: return ClipProps.audio
         case .effects, .masks, .time, .blur: return []
         }
     }
+    /// What every text needs. The rest is for how it is dressed up.
+    private static let words = ["text", "font", "weight", "size", "color", "align", "tracking", "leading"].compactMap { id in ClipProps.text.first { $0.id == id } }
 }
 
 /// What a setting's row shows. Rows are only drawn again when this changes.

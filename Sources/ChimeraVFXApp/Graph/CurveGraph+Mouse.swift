@@ -342,7 +342,7 @@ extension CurveGraph {
         var t: Tag?
         switch h {
         case .curve(let id, _, let at):
-            if let l = line(id), let i = l.track.prop.segment(at: at) { t = Tag(text: [words(l, i, at), title(l)], at: place(l, at)) }
+            if let l = line(id), let i = l.track.prop.segment(at: at) { t = Tag(text: [words(l, i, at), other(l, at), title(l)], at: place(l, at)) }
         case .key(let id, let i, let side):
             if let l = line(id), let s = spots(l, i).first(where: { $0.into == side }) { t = Tag(text: [speed ? words(l, l.down(space.value(s.at.y))) : words(l, i, l.track.prop.keys[i].t), model.comp.clock(l.start + l.track.prop.keys[i].t), title(l)], at: s.at) }
         case .knob(let id, let i, let into):
@@ -373,6 +373,12 @@ extension CurveGraph {
     // MARK: Words
 
     func words(_ l: Line, _ v: Double) -> String { CurveUnits(l.track.spec, l.track.nature, speed: speed).text(v, step: tidy(l)) }
+    /// What the other graph would say: how fast it is there, or in the speed graph what it is.
+    private func other(_ l: Line, _ t: Double) -> String {
+        guard l.track.nature == .numbers else { return "" }
+        let v = (speed ? l.own(true).sorted() : [l.dim]).map { l.track.height(t, $0, speed: !speed) }, u = CurveUnits(l.track.spec, speed: !speed)
+        return speed ? v.map { u.text($0, step: abs($0) < 10 ? 0.1 : 1) }.joined(separator: ", ") : u.speed(v[0])
+    }
     /// What it is at a time, behind the keyframe `i`.
     func words(_ l: Line, _ i: Int, _ t: Double) -> String {
         let k = l.track, v = k.height(t, l.dim, speed: speed)

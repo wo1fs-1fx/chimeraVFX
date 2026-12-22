@@ -241,7 +241,6 @@ struct AddEffectRow: View {
         if let k = desk.clip {
             let sound = k.kind == .audio
             VStack(alignment: .leading, spacing: 7) {
-                if k.effects.isEmpty { Sentence("Effects change how this clip \(sound ? "sounds" : "looks"). Drag one here from the library, or add one.", columns).padding(.leading, -Columns.card) }
                 let grade = !sound && !k.effects.contains { $0.type == ChimeraFX.effect }
                 // Side by side while the words fit.
                 let layout = columns.width >= 318 || !grade ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))

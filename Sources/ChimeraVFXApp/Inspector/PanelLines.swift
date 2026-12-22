@@ -128,17 +128,19 @@ extension Desk {
         case .blur: out.append(.extra(.shutter))
         case .blending:
             out.append(.extra(.blend))
-            out.append(.setting(.clip, "opacity"))
+            out += p.settings(k.kind).map { .setting(.clip, $0.id) }
             out.append(.extra(.matte))
             if k.matte != nil { out.append(.extra(.matteKind)) }
         default:
-            if p == .transform, k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
             var group = p.settings(k.kind).first?.group
             for s in p.settings(k.kind) where !idle(s.id, k) {
                 if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
                 out.append(.setting(.clip, s.id))
             }
-            if p == .transform { out.append(.extra(.parent)) }
+            if p == .transform {
+                if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
+                out.append(.extra(.parent))
+            }
         }
     }
 
