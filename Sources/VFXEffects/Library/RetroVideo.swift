@@ -5,15 +5,15 @@ extension RetroEffects {
     static let camcorder = EffectDef(
         "camcorder", "Camcorder", .retro,
         about: "A family camcorder of the nineties: hard sharpened edges, cool whites, glowing highlights and the viewfinder's date, time, REC and battery.",
-        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage"],
+        tags: ["home video", "date stamp", "timestamp", "rec", "viewfinder", "90s", "2000s", "tape", "video", "party", "found footage", "old", "skate video", "footage", "home movie", "vhs", "backrooms", "liminal", "birthday", "1990s"],
         params: [
             .percent("strength", "Video Look", 70, 0...100, "Low detail, bleeding color and lifted blacks of a small video camera"),
             .percent("sharpen", "Hard Edges", 60, 0...200, "The dark and bright rims of electronic sharpening"),
             .percent("bloom", "Highlight Glow", 50, 0...200, "Bright spots bloom and leave a faint column of light"),
-            .percent("noise", "Noise", 30, 0...100),
+            .percent("noise", "Noise", 30, 0...100, "Crawling grain, strongest in the dark"),
             .percent("white", "White Balance", -30, -100...100, "Left is cool and bluish, right is warm like lamp light"),
             .percent("combing", "Interlacing", 70, 0...100, "Fine teeth on everything that moves"),
-            .choice("display", "Display", "all", [("all", "Everything"), ("stamp", "Date and Time"), ("finder", "Viewfinder"), ("off", "Off")]),
+            .choice("display", "Display", "all", [("all", "Everything"), ("stamp", "Date and Time"), ("finder", "Viewfinder"), ("off", "Off")], "What is written over the picture. The viewfinder shows REC, a counter and the battery"),
             .text("date", "Date", "JUL 14 1996", "Shown as you type it").when("display", "all", "stamp"),
             .text("time", "Time", "PM 4:28:07", "Runs on from here").when("display", "all", "stamp"),
         ],
@@ -85,22 +85,22 @@ extension RetroEffects {
           v = blendScreen(blendScreen(min(v, 1.0), saturate(fx.pass(2, fx.uv).rgb * 0.62 * p.bloom)), saturate(fx.pass(3, fx.uv).rgb * 2.6 * p.bloom));
           float4 o = float4(min(v, a), a);
           if (p.display < 3) o = letters(fx, 0, float2(0.06, 0.07), 4.0, o);
-          return (p.display == 0 || p.display == 2) && !fx.margin ? battery(fx, o) : o;
+          return (p.display == 0 || p.display == 2) && roomy(fx) ? battery(fx, o) : o;
         }
         """)
 
     static let broadcast80s = EffectDef(
         "broadcast80s", "Eighties Broadcast", .retro,
         about: "The dreamy picture of old studio tube cameras: soft detail, glowing highlights with sparkling stars, and comet tails behind everything bright that moves.",
-        tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "lag", "80s", "disco", "stage"],
+        tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "80s", "disco", "stage", "80s intro", "intro", "vaseline lens", "aerobics", "dreamy", "retro", "trailing lights"],
         params: [
             .percent("strength", "Tube Look", 65, 0...100, "Soft, slightly smeared picture in pastel colors"),
-            .percent("glow", "Highlight Glow", 60, 0...200),
+            .percent("glow", "Highlight Glow", 60, 0...200, "Soft light around everything bright"),
             .percent("tails", "Comet Tails", 65, 0...100, "How long bright things drag a tail when they move"),
             .percent("stars", "Star Filter", 60, 0...200, "Rays on lamps and glints"),
-            .integer("rays", "Star Points", 4, 2...8, "Four is a cross, six looks like a stage show"),
+            .integer("rays", "Star Points", 4, 2...8, "Four is a cross, six looks like a stage show").when("stars", over: 0),
             .percent("fringes", "Color Fringes", 40, 0...200, "The three tubes, one for each color, never lie exactly on top of each other"),
-            .percent("warmth", "Warmth", 20, -100...100),
+            .percent("warmth", "Warmth", 20, -100...100, "Left is cool, right is warm like stage light"),
         ],
         presets: [
             EffectPreset("Music Show", ["stars": 130, "rays": 6, "glow": 90, "tails": 85, "warmth": -15]),
@@ -108,7 +108,7 @@ extension RetroEffects {
             EffectPreset("Evening News", ["strength": 45, "glow": 25, "stars": 0, "tails": 50, "fringes": 70, "warmth": 5]),
             EffectPreset("Dream Sequence", ["strength": 100, "glow": 180, "stars": 80, "tails": 95, "warmth": 25]),
         ],
-        passes: [.run("tubes"), .run("glints", scale: 0.5), .blur(scale: 0.5, input: 1) { _ in 4 }, .blur(scale: 0.25, input: 1) { _ in 46 }, .run("rays", scale: 0.5), .run("show")],
+        passes: [.run("tubes"), .run("glints", scale: 0.5), .blur(scale: 0.5, input: 1) { _ in 4 }, .blur(scale: 0.25, input: 1) { _ in 46 }, .run("rays", scale: 0.5), .blur(scale: 0.25, linear: true, input: 0) { _ in 84 }, .run("show")],
         memory: .feedback(warmup: { Int(10 + $0["tails"] * 0.7) }),
         margin: { 10 + ($0["stars"] > 0 ? 190 : ($0["glow"] > 0 ? 100 : 0)) },
         shader: """
@@ -120,7 +120,7 @@ extension RetroEffects {
             c += float4(fx.src(at + off).r, g.g, fx.src(at - off).b, g.a) * w; n += w;
           }
           c /= n; float a = c.a; float3 v = plain(c);
-          v = mix(v, 0.05 + 0.93 * pow(max(v, 0.0), 0.92), p.strength); v = saturateColor(v, 1.0 - 0.16 * p.strength); v = mix(v, v + float3(0.02, -0.005, 0.03) * (1.0 - luma(v)), p.strength);
+          v = mix(v, 0.05 + 0.93 * pow(max(v, 0.0), 0.90), p.strength); v = saturateColor(v, 1.0 - 0.10 * p.strength); v = mix(v, v + float3(0.045, -0.004, 0.060) * (1.0 - luma(v)) * (1.0 - luma(v)), p.strength);
           return premul(saturate(v * (1.0 + p.warmth * float3(0.10, 0.015, -0.14))), a);
         }
         float4 glints(FX fx, P p) { float4 c = fx.pass(0, fx.uv); float l = max3(c.r, c.g, c.b); return float4(c.rgb * smoothstep(0.52, 0.95, l), 0.0); }
@@ -136,10 +136,16 @@ extension RetroEffects {
         }
         float4 show(FX fx, P p) {
           float2 b = 1.4 * fx.unit(); float4 c = fx.pass(0, fx.uv), last = 0.25 * (fx.last(fx.uv + b) + fx.last(fx.uv - b) + fx.last(fx.uv + b * float2(1, -1)) + fx.last(fx.uv - b * float2(1, -1))); float3 v = c.rgb, glow = fx.pass(3, fx.uv).rgb, ray = fx.pass(4, fx.uv).rgb;
+          // These cameras drew a thin light and dark line along every edge to make up for their soft tubes.
+          float2 e = fx.unit() * float2(3.6, 2.6); float4 near_ = fx.pass(0, fx.uv + float2(e.x, 0.0)) + fx.pass(0, fx.uv - float2(e.x, 0.0)) + fx.pass(0, fx.uv + float2(0.0, e.y)) + fx.pass(0, fx.uv - float2(0.0, e.y));
+          v = max(v + clamp((luma(plain(c)) - luma(plain(near_))) * 1.7, -0.13, 0.16) * p.strength * c.a, 0.0);
+          // Gauze in front of the lens spreads a part of all light, not only of lamps.
+          v = toGamma(mix(toLinear(v), toLinear(plain(fx.pass(5, fx.uv))) * 1.12 * c.a, 0.5 * (1.0 - exp(-1.05 * p.glow))));
           v = blendScreen(saturate(v), saturate(glow * p.glow * (1.15 - 0.85 * saturate(luma(v))))); v = blendScreen(v, saturate(ray * p.stars)); v = min(v, 1.0);
           // Too much light can't be read out at once: what was bright a moment ago is still there, red the longest.
           float3 keep = exp(-1.0 / (fx.fps * max(p.tails * float3(0.52, 0.27, 0.20), 1e-3))); float was = max3(last.r, last.g, last.b);
-          v += max(last.rgb - v, 0.0) * keep * smoothstep(0.30, 0.75, was);
+          // Most of it is gone at once and a faint rest stays, so dark things between bright ones don't fill up.
+          v += max(last.rgb - v, 0.0) * keep * (1.0 - 0.17 * was * was) * smoothstep(0.20, 0.52, was);
           return float4(v, saturate(max(c.a, max3(v.r, v.g, v.b) * step(0.001, 1.0 - c.a))));
         }
         """)
@@ -147,10 +153,10 @@ extension RetroEffects {
     static let badReception = EffectDef(
         "badReception", "Bad Reception", .retro,
         about: "A television with a poor aerial: snow, ghosts, torn lines, waves of interference, a rolling picture and color that comes and goes.",
-        tags: ["tv", "static", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal"],
+        tags: ["tv", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal", "television", "horror", "scary", "creepy", "rolling picture", "static noise", "lost picture"],
         params: [
             .percent("amount", "Bad Signal", 50, 0...100, "How weak the signal is. At 100 there is hardly more than snow"),
-            .percent("snow", "Snow", 60, 0...100),
+            .percent("snow", "Snow", 60, 0...100, "White and black specks from an empty channel"),
             .percent("ghosts", "Ghosts", 50, 0...100, "Faint copies beside the picture, thrown back by hills and houses"),
             .percent("tearing", "Tearing", 45, 0...100, "Lines that lose their place and slide sideways"),
             .percent("roll", "Rolling", 25, 0...100, "How often the picture slips and rolls over, with the black bar between two pictures"),
@@ -173,10 +179,10 @@ extension RetroEffects {
           for (int i = -4; i <= 4; i++) { float d = float(i) * 0.6, w = exp(-0.5 * d * d); float4 c = fx.src(fx.uv + float2(d * s, 0.0)), k = fx.src(fx.uv + float2((d * 6.0 - 4.0) * s, 0.0)); o += float4(dot(c.rgb, float3(0.299, 0.587, 0.114)), rgb2yiq(k.rgb).yz, c.a) * w; n += w; }
           return o / n;
         }
-        // A picture is followed by a dark pause before the next one begins: to the right, and below.
-        static float4 onAir(FX fx, float2 at) {
+        // A picture is followed by a dark pause before the next one begins: to the right, and below. Around words and cut-outs it stays clear.
+        static float4 onAir(FX fx, float2 at, float solid) {
           if (fx.margin) return fx.pass(0, at);
-          float2 gap = float2(1.11, 1.075), q = fract(at / gap) * gap; if (q.x > 1.0 || q.y > 1.0) return float4(q.y > 1.022 && q.y < 1.05 && q.x > 0.08 && q.x < 0.55 ? 0.0 : 0.035, 0.0, 0.0, 1.0);
+          float2 gap = float2(1.11, 1.075), q = fract(at / gap) * gap; if (q.x > 1.0 || q.y > 1.0) return float4(q.y > 1.022 && q.y < 1.05 && q.x > 0.08 && q.x < 0.55 ? 0.0 : 0.035, 0.0, 0.0, 1.0) * solid;
           return fx.pass(0, q);
         }
         float4 air(FX fx, P p) {
@@ -192,11 +198,12 @@ extension RetroEffects {
             float d = y - h.y, tall = 0.02 + 0.22 * h.z * h.z; shift += step(0.0, d) * step(d, tall) * (1.0 - 0.8 * d / tall) * (hash11(beat + f * 7.0) - 0.45) * 420.0 * p.tearing + (hash12(float2(line, n + f)) - 0.5) * 30.0 * p.tearing * step(0.0, d) * step(d, tall);
           }
           float2 at = float2(fx.uv.x + shift * fx.px / fx.size.x, y + slip * 1.075); float ux = fx.px / fx.size.x;
-          float4 c = onAir(fx, at); float a = c.w;
+          float solid = min(min(fx.src(float2(0.02)).a, fx.src(float2(0.98, 0.02)).a), min(fx.src(float2(0.02, 0.98)).a, fx.src(float2(0.98)).a));
+          float4 c = onAir(fx, at, solid); float a = c.w;
 
           // Echoes arrive later, so they stand to the right. Some are negative.
           float sway = 1.0 + 0.10 * sin(t * 2.3), g = p.ghosts * (0.5 + 0.5 * bad);
-          float4 g1 = onAir(fx, at - float2(54.0 * sway * ux, 0.0)), g2 = onAir(fx, at - float2(131.0 * sway * ux, 0.0)), g3 = onAir(fx, at - float2(19.0 * ux, 0.0));
+          float4 g1 = onAir(fx, at - float2(54.0 * sway * ux, 0.0), solid), g2 = onAir(fx, at - float2(131.0 * sway * ux, 0.0), solid), g3 = onAir(fx, at - float2(19.0 * ux, 0.0), solid);
           float Y = c.x + ((g1.x - 0.25 * g1.w) * 0.46 - (g2.x - 0.3 * g2.w) * 0.26 - (g3.x - c.x) * 0.22) * g; float2 iq = c.yz + g1.yz * 0.30 * g;
 
           // Another station: fine slanted waves that swim, and a slow band.
@@ -223,13 +230,13 @@ extension RetroEffects {
     static let securityCam = EffectDef(
         "securityCam", "Security Camera", .retro,
         about: "A cheap surveillance camera: wide lens, few frames a second, crude compression, gray or green picture and a time code with the camera's name.",
-        tags: ["surveillance", "cctv", "night vision", "found footage", "timecode", "monochrome", "crime", "hidden camera", "low quality"],
+        tags: ["surveillance", "cctv", "night vision", "found footage", "timecode", "monochrome", "crime", "hidden camera", "security footage", "footage", "bodycam", "dashcam", "doorbell", "spy", "gas station", "poor quality"],
         params: [
             .percent("amount", "Low Quality", 55, 0...100, "How crudely the recorder compresses the picture, down to visible blocks"),
-            .choice("color", "Picture", "mono", [("mono", "Black & White"), ("night", "Night Green"), ("blue", "Cold Blue"), ("faded", "Faded Color")]),
+            .choice("color", "Picture", "mono", [("mono", "Black & White"), ("night", "Night Green"), ("blue", "Cold Blue"), ("faded", "Faded Color")], "Most of these cameras saw no color, least of all at night"),
             .percent("lens", "Wide Lens", 45, 0...100, "Bends the picture outward and darkens the corners"),
             .number("rate", "Frames a Second", 6, 1...60, .fps, "Recorders saved space with few frames", slider: 1...30),
-            .percent("noise", "Noise", 40, 0...100),
+            .percent("noise", "Noise", 40, 0...100, "Grain from a sensor that gets too little light"),
             .percent("light", "Lamp", 45, 0...100, "The camera's own light: bright in the middle, dark around"),
             .text("name", "Camera Name", "CAM 03  LOADING DOCK", "Top left. Leave it empty for none"),
             .text("stamp", "Date and Time", "2004-11-19  02:47:31", "Bottom left; the time runs on. Leave it empty for none"),
@@ -301,7 +308,7 @@ extension RetroEffects {
     static let interlaced = EffectDef(
         "interlaced", "Interlaced", .retro,
         about: "Shows video the way old televisions got it, half the lines at a time, so everything that moves grows fine teeth at its edges.",
-        tags: ["combing", "fields", "scanlines", "video", "tv", "lines", "deinterlace", "digital video"],
+        tags: ["combing", "fields", "scanlines", "video", "tv", "lines", "deinterlace", "digital video", "comb", "horizontal lines", "camcorder"],
         params: [
             .percent("strength", "Combing", 100, 0...100, "How strongly the lines from a moment ago show"),
             .px("height", "Line Height", 3, 1...100, "2 to 3 looks like television, more turns into stripes", slider: 1...24),
@@ -316,7 +323,7 @@ extension RetroEffects {
             EffectPreset("Long Teeth", ["height": 5, "apart": 7, "dark": 10]),
         ],
         memory: .frames { p, fps, _ in [-p["apart"] / fps] },
-        animated: true,
+        animated: true, showcase: ["height": 9, "apart": 2, "dark": 35],
         shader: """
         float4 effect(FX fx, P p) {
           float h = max(p.height, 1.0), row = fx.pos.y / h, line = floor(row); bool odd = fmod(line + (p.first == 1 ? 1.0 : (p.first == 2 ? floor(fx.time * 30.0 + 0.01) : 0.0)), 2.0) > 0.5;

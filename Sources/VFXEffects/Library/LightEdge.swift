@@ -5,7 +5,7 @@ enum LightEdge {
     static let lightSweep = EffectDef(
         "lightSweep", "Light Sweep", .light,
         about: "A band of light glides across a title or picture and makes it flash up, like polished metal or glass.",
-        tags: ["shine", "gleam", "gloss", "metal", "logo", "title", "reveal", "shimmer", "glint", "chrome"],
+        tags: ["shine", "gleam", "gloss", "metal", "logo", "title", "reveal", "shimmer", "glint", "chrome", "shiny", "text shine", "gold", "glare"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the light is"),
             .choice("timing", "Timing", "repeat", [("repeat", "Again and Again"), ("once", "Once at the Start"), ("hand", "By Hand")], "When the light passes; by hand means with keyframes on Progress"),
@@ -24,7 +24,7 @@ enum LightEdge {
             EffectPreset("Gold", ["color": "#FFB43A", "amount": 150, "width": 150, "edges": 120]),
         ],
         passes: [.blur { _ in 5 }, .run("extent", scale: 0.004), .run("lit", scale: 0.5), .blur(scale: 0.25) { _ in 80 }, .run("effect")],
-        animated: true, margin: { _ in 70 }, stage: .cutout,
+        animated: true, still: { $0.text("timing") == "hand" }, margin: { _ in 70 }, stage: .cutout, poster: 1.3,
         shader: LightKit.light + """
         // Where the visible part of the picture begins and ends along the way of the light, in picture heights. A small title gets the whole sweep.
         float4 extent(FX fx, P p) {
@@ -65,7 +65,7 @@ enum LightEdge {
     static let rimLight = EffectDef(
         "rimLight", "Rim Light", .light,
         about: "Light from behind draws a bright line along the edge of a person, cutout or title and lifts it off the background.",
-        tags: ["backlight", "edge light", "contour", "halo", "outline", "separation", "hair light", "studio", "portrait"],
+        tags: ["backlight", "edge light", "contour", "halo", "outline", "separation", "hair light", "studio", "portrait", "glow around", "hair", "silhouette", "around", "person"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the light is"),
             .angle("angle", "Direction", -50, "Where the light stands: 0 right, 90 below, -90 above"),
@@ -96,7 +96,9 @@ enum LightEdge {
         }
         float4 mask(FX fx, P p) { float a = shape(fx, fx.uv); return mix(a, min(a, fx.aux(0, fx.uv).r), fx.pass(0, float2(0.5)).x); }
         // The light on the shape itself. A blurred shape is like a rounded one: its slope says which way the surface looks, its height how close the edge is.
+        // Below someone who is cut off by the side of a clip there is nobody to light.
         float4 lit(FX fx, P p) {
+          if (fx.inside(fx.uv) == 0.0) return 0.0;
           float m = fx.pass(1, fx.uv).x, soft = fx.pass(2, fx.uv).x, fine = fx.pass(3, fx.uv).x; float2 e = max(p.width * 0.35, fx.px * 1.5) / fx.size;
           float2 slope = float2(fx.pass(2, fx.uv - float2(e.x, 0)).x - fx.pass(2, fx.uv + float2(e.x, 0)).x,
                                 fx.pass(2, fx.uv - float2(0, e.y)).x - fx.pass(2, fx.uv + float2(0, e.y)).x);
@@ -120,7 +122,7 @@ enum LightEdge {
             .choice("from", "From", "edge", [("edge", "The Edge"), ("middle", "The Middle")], "Where the glow is brightest"),
             .percent("firm", "Firmness", 25, 0...100, "From a soft fade to a solid border"),
             .percent("pulse", "Pulse", 0, 0...100, "Lets the glow breathe"),
-            .number("speed", "Pulse Speed", 0.6, 0...10, .times, "Breaths per second", slider: 0...3),
+            .number("speed", "Pulse Speed", 0.6, 0...10, .times, "Breaths per second", slider: 0...3).when("pulse", over: 0),
         ],
         presets: [
             EffectPreset("Hot Edge", ["color": "#FF5A1F", "size": 60, "amount": 150]),
@@ -129,7 +131,7 @@ enum LightEdge {
             EffectPreset("Breathing", ["pulse": 80, "color": "#7DFFB0", "size": 80]),
         ],
         passes: [.run("solid", scale: 0.5), .blur(scale: 0.5) { $0["size"] }, .blur(scale: 0.5, input: 0) { $0["size"] * 0.3 }, .run("effect")],
-        animated: true, margin: { $0["size"] }, stage: .cutout,
+        animated: true, still: { $0["pulse"] == 0 || $0["speed"] == 0 }, margin: { $0["size"] }, stage: .cutout,
         shader: LightKit.light + """
         float4 solid(FX fx, P p) { return float4(shape(fx, fx.uv)); }
         // How much of the blurred shape is left here. A picture that fills the frame counts as cut out along the frame.
@@ -142,6 +144,7 @@ enum LightEdge {
           // Edge: brightest right at the outline, with a long soft tail. Middle: the other way round.
           float k = p.from == 0 ? 0.65 * saturate(2.0 - 2.0 * wide) + 0.5 * pow(saturate(2.0 - 2.0 * near), 1.5) : saturate(2.0 * wide - 1.0) * 1.1;
           k = mix(k * k, smoothstep(0.12, 0.45, k), p.firm) * mix(1.0, 0.5 + 0.5 * sin(fx.time * p.speed * TAU), p.pulse) * p.amount;
+          if (p.from == 1) k *= 0.35 + 1.1 * luma(plain(c)); // light from inside brings out what is drawn there instead of covering it
           // White takes on the color, dark parts light up in it, and the strongest light turns pale.
           float3 tint = toLinear(p.color.rgb); c.rgb *= mix(float3(1.0), toGamma(tint), saturate(k * 1.2));
           return lightOn(c, tint * k * 1.5 + 0.22 * min(k * k, 1.5));

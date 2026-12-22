@@ -107,16 +107,29 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
     public var params: [String: Prop]
     /// Only inside this mask of the clip.
     public var mask: ID?
+    /// Seconds it had run when the clip was cut here: what moves by itself runs on instead of beginning again.
+    public var ahead = 0.0
+    /// The id its random numbers came from before the cut, so that its pattern stays the same.
+    public var seed: ID?
 
     public init(id: ID, type: String, enabled: Bool = true, params: [String: Prop] = [:], mask: ID? = nil) {
         self.id = id; self.type = type; self.enabled = enabled; self.params = params; self.mask = mask
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, enabled, params, mask }
+    /// The same effect for another clip, where it begins at the beginning, with random numbers of its own.
+    public func copy(_ id: ID) -> Effect {
+        var e = self
+        e.id = id; e.mask = nil; e.ahead = 0; e.seed = nil
+        return e
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, type, enabled, params, mask, ahead, seed }
     /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
         self.init(id: f.opt(ID.self, .id) ?? "", type: type, enabled: f.opt(Bool.self, .enabled) ?? true, params: f.props(.params) { def?.param($0) }, mask: f.opt(ID.self, .mask))
+        ahead = f.opt(Double.self, .ahead) ?? 0
+        seed = f.opt(ID.self, .seed)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -126,6 +139,8 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
         if !enabled { try c.encode(false, forKey: .enabled) }
         if !params.isEmpty { try c.encode(params, forKey: .params) }
         try c.encodeIfPresent(mask, forKey: .mask)
+        if ahead != 0 { try c.encode(ahead.tidyTime, forKey: .ahead) }
+        try c.encodeIfPresent(seed, forKey: .seed)
     }
 }
 
@@ -155,7 +170,7 @@ public struct Transition: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable { case type, duration, align, ease, params }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
-        self.init(type: type, duration: f.opt(Double.self, .duration) ?? 0.5, align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease) ?? "easyEase",
+        self.init(type: type, duration: max(0, f.opt(Double.self, .duration) ?? 0.5), align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease) ?? "easyEase",
                   params: f.props(.params) { def?.param($0) })
     }
 }
@@ -177,7 +192,7 @@ public struct Marker: Codable, Hashable, Sendable, Identifiable {
     /// Without an id it gets one from the project.
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder)
-        self.init(id: f.opt(ID.self, .id) ?? "", t: try f.need(Double.self, .t), name: f.opt(String.self, .name) ?? "", kind: f.opt(Kind.self, .kind) ?? .marker, color: f.opt(String.self, .color))
+        self.init(id: f.opt(ID.self, .id) ?? "", t: max(0, try f.need(Double.self, .t)).asTime, name: f.opt(String.self, .name) ?? "", kind: f.opt(Kind.self, .kind) ?? .marker, color: f.opt(String.self, .color))
     }
 }
 
@@ -200,6 +215,8 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// 2 plays twice as fast, 0.5 at half speed.
     public var speed: Double
     public var reversed: Bool
+    /// How slow and how fast it can be.
+    public static let speeds = 0.01...100.0
     /// Keeps voices at their pitch when the speed changes.
     public var keepPitch: Bool
     public var enabled: Bool
@@ -249,14 +266,68 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// A property, or its default when it was never touched.
     public func prop(_ id: String) -> Prop { props[id] ?? Prop(spec(id)?.def ?? .number(0)) }
 
-    /// The moment of the source that shows `t` seconds into the clip (before frame rounding; can be outside the source).
+    /// Keyframes say which second of its source shows when, instead of its speed.
+    public var hasTimeCurve: Bool { !(props["timeRemap"]?.keys.isEmpty ?? true) }
+
+    /// The moment of the source that plays `t` seconds into the clip (before frame rounding; can be outside the source). This is the time
+    /// of sound; pictures go by `pictureTime`.
     public func sourceTime(at t: Double) -> Double {
         if let r = props["timeRemap"], !r.keys.isEmpty { return r.keyed(at: t, path: false).number }
         return reversed ? sourceIn + (duration - t) * speed : sourceIn + t * speed
     }
 
+    /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Where it runs
+    /// backwards that is where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
+    public func pictureTime(at t: Double, frame: Double) -> Double {
+        hasTimeCurve ? Clip.picture(at: t, frame, sourceTime) : sourceTime(at: reversed ? t + frame : t)
+    }
+
+    /// The same along any time curve. Where that jumps at one end of the frame, either side of the jump may be found there. Then the half of
+    /// the frame without the jump tells how it goes on.
+    static func picture(at t: Double, _ frame: Double, _ source: (Double) -> Double) -> Double {
+        let mid = source(t + frame / 2)
+        var a = source(t), b = source(t + frame)
+        let first = mid - a, second = b - mid
+        if first == 0 { return a }
+        if first * second < 0 { if abs(first) > abs(second) { a = 2 * mid - b } else { b = 2 * mid - a } }
+        return min(a, b)
+    }
+
+    /// True when it plays backwards; with a time curve, when that ends earlier in the source than it began.
+    public var playsBackwards: Bool {
+        guard let r = props["timeRemap"], let a = r.keys.first, let b = r.keys.last else { return reversed }
+        return b.v.number < a.v.number
+    }
+
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+
+    /// Plays it backwards, or forwards again: every frame shows what the one as far from the other end showed. With a time remap, its
+    /// keyframes are turned round.
+    public mutating func reverse() {
+        guard var r = props["timeRemap"], let a = r.keys.first?.t, let b = r.keys.last?.t else { reversed.toggle(); return }
+        r.reverseKeys(path: false)
+        // They may reach past the clip or fill only a part of it. (A loop goes round between them, wherever they are.)
+        if r.expression == nil { r.shiftKeys(by: duration - a - b) }
+        props["timeRemap"] = r
+    }
+
+    /// For a copy that has its new id: random numbers of its own. The parts of a clip that was cut share theirs, so that a wiggle goes on
+    /// from one to the next, and so do their copies: `ids` says which clip became which.
+    public mutating func reseed(_ ids: inout [ID: ID]) {
+        let me = id
+        eachProp { _, p in
+            guard let s = p.seed else { return }
+            let dot = s.firstIndex(of: ".") ?? s.endIndex, from = String(s[..<dot])
+            if ids[from] == nil { ids[from] = me }
+            p.seed = (ids[from] ?? me) + s[dot...]
+        }
+        for i in effects.indices {
+            guard let s = effects[i].seed else { continue }
+            if ids[s] == nil { ids[s] = effects[i].id }
+            effects[i].seed = ids[s]
+        }
+    }
 
     /// Changes all its properties, those of its effects and masks too, each with the key its errors and random numbers go by.
     public mutating func eachProp(_ change: (_ key: String, inout Prop) -> Void) {
@@ -266,7 +337,16 @@ public struct Clip: Hashable, Sendable, Identifiable {
     }
 }
 
+private extension Double {
+    /// A time from a file. One like 1e30 becomes thirty years: counting its frames or samples would stop the program. (A little more than
+    /// that stays, because clips there are moved along with others.)
+    var asTime: Double { abs(self) < 2e9 ? self : (self < 0 ? -1e9 : 1e9) }
+}
+
 extension Clip: Codable {
+    /// Seconds. Whatever is longer in a file is a mistake.
+    static let longest = 360_000.0
+
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, kind, media, comp, lane, start, duration, `in`, speed, reversed, keepPitch, enabled, locked, muted, solo, color, parent, blend, fit, matte, motionBlur
         case props, masks, effects, transitionIn, transitionOut, link, notes
@@ -276,13 +356,16 @@ extension Clip: Codable {
         let f = try Fields<CodingKeys>(decoder)
         func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
         self.init(id: try f.need(ID.self, .id), kind: try f.need(ClipKind.self, .kind), name: opt(String.self, .name) ?? "",
-                  lane: opt(Int.self, .lane) ?? 0, start: try f.need(Double.self, .start), duration: try f.need(Double.self, .duration))
+                  lane: min(max(opt(Int.self, .lane) ?? 0, -1000), 1000), start: try f.need(Double.self, .start).asTime, duration: try f.need(Double.self, .duration))
+        // (It may be a frame longer, on whole frames.)
+        if duration > Clip.longest + 1 { f.notes?.add(decoder.codingPath, "it was \(duration.short) seconds long, so it was cut off after 100 hours"); duration = Clip.longest }
         media = opt(ID.self, .media)
         comp = opt(ID.self, .comp)
-        sourceIn = max(0, opt(Double.self, .in) ?? 0)
+        sourceIn = max(0, opt(Double.self, .in) ?? 0).asTime
         // -1 is how others write backwards.
         let pace = opt(Double.self, .speed) ?? 1
-        speed = max(0.001, abs(pace))
+        speed = abs(pace).clamped(Clip.speeds.lowerBound, Clip.speeds.upperBound)
+        if speed != abs(pace) { f.notes?.add(decoder.codingPath, "it can't play \(pace.short) times as fast, so it is \(speed.short) times now") }
         reversed = opt(Bool.self, .reversed) ?? false || pace < 0
         keepPitch = opt(Bool.self, .keepPitch) ?? true
         enabled = opt(Bool.self, .enabled) ?? true
@@ -314,7 +397,7 @@ extension Clip: Codable {
         try c.encode(lane, forKey: .lane)
         try c.encode(start.tidyTime, forKey: .start)
         try c.encode(duration.tidyTime, forKey: .duration)
-        if sourceIn != 0 { try c.encode(sourceIn.tidyTime, forKey: .in) }
+        if sourceIn.tidyTime != 0 { try c.encode(sourceIn.tidyTime, forKey: .in) }
         if speed != 1 { try c.encode(speed.tidy, forKey: .speed) }
         if reversed { try c.encode(true, forKey: .reversed) }
         if !keepPitch { try c.encode(false, forKey: .keepPitch) }
@@ -379,7 +462,8 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         let f = try Fields<CodingKeys>(decoder)
         func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
         self.init(id: try f.need(ID.self, .id), name: opt(String.self, .name) ?? "", kind: try f.need(MediaKind.self, .kind), path: try f.need(String.self, .path),
-                  duration: opt(Double.self, .duration) ?? 0, width: opt(Int.self, .width) ?? 0, height: opt(Int.self, .height) ?? 0, fps: opt(Double.self, .fps) ?? 0, hasAudio: opt(Bool.self, .hasAudio) ?? false)
+                  duration: max(0, opt(Double.self, .duration) ?? 0).asTime, width: min(max(opt(Int.self, .width) ?? 0, 0), 100_000), height: min(max(opt(Int.self, .height) ?? 0, 0), 100_000),
+                  fps: (opt(Double.self, .fps) ?? 0).clamped(0, 1000), hasAudio: opt(Bool.self, .hasAudio) ?? false)
         bookmark = opt(Data.self, .bookmark)
         hdr = opt(Bool.self, .hdr) ?? false
         codec = opt(String.self, .codec)
@@ -435,6 +519,9 @@ public struct Comp: Hashable, Sendable, Identifiable {
         background = .black; clips = []; markers = []; lanes = [:]; magnetic = true; shutter = 180
     }
 
+    /// What a frame can be wide and high.
+    public static let sides = 16...8192
+
     public var size: Vec2 { Vec2(Double(width), Double(height)) }
     /// Seconds in one frame.
     public var frame: Double { 1 / rate.value }
@@ -450,9 +537,9 @@ public struct Comp: Hashable, Sendable, Identifiable {
 
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
-    /// A time as it was before a file rounded it: exactly on the frame it is next to. Others stay as they are.
-    func unrounded(_ t: Double) -> Double { let s = snapToFrame(t); return abs(s - t) < .sameTime ? s : t }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
+    /// The first lane from there on downwards that isn't muted.
+    public func audible(_ i: Int) -> Int { var l = i; while lane(l).muted { l -= 1 }; return l }
 }
 
 extension Comp: Codable {
@@ -461,35 +548,62 @@ extension Comp: Codable {
         let f = try Fields<CodingKeys>(decoder)
         func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
         self.init(id: try f.need(ID.self, .id), name: opt(String.self, .name) ?? "Main", width: opt(Int.self, .width) ?? 1920, height: opt(Int.self, .height) ?? 1080, fps: opt(Double.self, .fps) ?? 30)
+        let was = (width, height, fps), sides = Comp.sides
+        width = min(max(width, sides.lowerBound), sides.upperBound); height = min(max(height, sides.lowerBound), sides.upperBound)
+        if !(1...240).contains(fps) { fps = fps > 0 ? fps.clamped(1, 240) : 30 }
+        if was != (width, height, fps) { f.notes?.add(decoder.codingPath, "\(was.0)×\(was.1) at \(was.2.short) fps can't be, so it is \(width)×\(height) at \(fps.short) now") }
         background = opt(String.self, .background).flatMap { RGBA($0) } ?? .black
         clips = try f.c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
         markers = f.list(Marker.self, .markers)
         lanes = Dictionary((opt([String: Lane].self, .lanes) ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { a, _ in a })
         shutter = opt(Double.self, .shutter) ?? 180
-        rangeIn = opt(Double.self, .rangeIn).map { snapToFrame($0) }
-        rangeOut = opt(Double.self, .rangeOut).map { snapToFrame($0) }
-        fixedDuration = opt(Double.self, .fixedDuration).map { max(frame, snapToFrame($0)) }
+        rangeIn = opt(Double.self, .rangeIn).map { snapToFrame(max(0, $0).asTime) }
+        rangeOut = opt(Double.self, .rangeOut).map { snapToFrame(max(0, $0).asTime) }
+        fixedDuration = opt(Double.self, .fixedDuration).map { max(frame, snapToFrame(min($0, Clip.longest))) }
         settle(magnetic: opt(Bool.self, .magnetic), f.notes, decoder.codingPath)
         // On its own; in a project all compositions share their ids.
-        if decoder.codingPath.isEmpty { var c = [self], m: [MediaItem] = []; _ = Comp.putRight(&c, media: &m, main: id, counter: 0, notes: f.notes); self = c[0] }
+        if decoder.codingPath.isEmpty { var c = [self], m: [MediaItem] = []; _ = Comp.putRight(&c, media: &m, main: 0, counter: 0, notes: f.notes); self = c[0] }
     }
 
     /// Puts what was read on whole frames, both ends of a clip on their own, so that clips that touched still do. Files round times
-    /// (to six decimals here, to three or two where people and agents write them), and sums of rounded times drift.
+    /// (to nine decimals here, to three or two where people and agents write them), and sums of rounded times drift.
     private mutating func settle(magnetic wanted: Bool?, _ notes: ReadingNotes?, _ path: [CodingKey]) {
         var odd = 0
         for i in clips.indices {
-            let k = clips[i], a = max(0, rate.nearestFrame(k.start)), b = max(a + 1, rate.nearestFrame(k.end))
+            var k = clips[i]
+            // One that lies before the start altogether goes there as it is. (Cut off, a frame of it would flash there.)
+            let before = k.start < 0 && k.end < frame / 2
+            if before { k.start = 0 }
+            let a = max(0, rate.nearestFrame(k.start)), b = max(a + 1, rate.nearestFrame(k.end))
             clips[i].start = rate.time(ofFrame: a)
             clips[i].duration = rate.time(ofFrame: b - a)
-            if abs(clips[i].start - k.start) > .sameTime || abs(clips[i].end - k.end) > 2 * .sameTime { odd += 1 }
+            let head = clips[i].start - k.start, tail = k.end - clips[i].end
+            guard before || abs(head) > .sameTime || abs(tail) > 2 * .sameTime else { continue }
+            odd += 1
+            // What it plays stays where it was in time: a picture and its sound may have gone to frames on different sides.
+            if k.kind.hasSourceTime { clips[i].sourceIn = max(0, k.sourceIn + (k.reversed ? tail : head) * k.speed).asTime }
+            clips[i].props["timeRemap"]?.shiftKeys(by: -head)
         }
         if odd > 0 { notes?.add(path, "\(odd == 1 ? "a clip was" : "\(odd) clips were") between two frames, before the start or shorter than a frame, and \(odd == 1 ? "was" : "were") put on whole frames") }
         // Gaps on the main lane are meant, unless the file says that it closes them.
         let row = Timeline.lane(0, of: self), gaps = zip([0] + row.map(\.end), row).contains { abs($1.start - $0) > frame / 2 }
         magnetic = wanted ?? !gaps
+        let lanes = clips.map(\.lane), ids = clips.map(\.id)
+        // (An id can be there twice still, and these two have to tell the clips apart.)
+        var once: Set<ID> = []
+        for i in clips.indices where !once.insert(ids[i]).inserted { clips[i].id += "/\(i)" }
         Timeline.pack(&self)
+        Timeline.untangle(&self)
+        for i in clips.indices { clips[i].id = ids[i] }
         if magnetic, gaps { notes?.add(path, "the main lane of a magnetic timeline has no gaps, so its clips were moved together") }
+        let moved = zip(clips, lanes).filter { $0.lane != $1 }.map(\.0.id)
+        if !moved.isEmpty { notes?.add(path, "clips lay over each other on a lane, so \(moved.prefix(5).joined(separator: ", "))\(moved.count > 5 ? " and \(moved.count - 5) more" : "") went to free lanes") }
+    }
+
+    /// Another frame rate. Clips go to the nearest of its frames, each end on its own, so that those that touched still do.
+    public mutating func setRate(_ rate: Double) {
+        fps = rate
+        settle(magnetic: magnetic, nil, [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -542,6 +656,7 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     public var id: ID
     public var name: String
+    /// The form it is written in.
     public var version: Int
     public var created: Date
     public var modified: Date
@@ -580,18 +695,19 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
         let f = try Fields<CodingKeys>(decoder)
         func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
         self.init(id: opt(ID.self, .id) ?? "project", name: opt(String.self, .name) ?? "Untitled")
-        version = opt(Int.self, .version) ?? 1
+        // (`version` stays this one's: whatever a file was, it is written again the way it is done here.)
         created = opt(Date.self, .created) ?? Date()
         modified = opt(Date.self, .modified) ?? created
         media = try f.c.decodeIfPresent([MediaItem].self, forKey: .media) ?? []
         comps = try f.c.decodeIfPresent([Comp].self, forKey: .comps) ?? comps
         if comps.isEmpty { comps = [Comp(id: "main", name: "Main")] }
-        main = opt(ID.self, .main) ?? comps[0].id
-        if !comps.contains(where: { $0.id == main }) { main = comps[0].id }
+        let first = opt(ID.self, .main).flatMap { m in comps.firstIndex { $0.id == m } } ?? 0
         notes = opt(String.self, .notes)
         counter = opt(Int.self, .counter) ?? 0
         log = f.list(LogLine.self, .log)
-        counter = Comp.putRight(&comps, media: &media, main: main, counter: counter, notes: f.notes)
+        counter = Comp.putRight(&comps, media: &media, main: first, counter: counter, notes: f.notes)
+        // (Only now: it may have got another id.)
+        main = comps[first].id
     }
 
     public var mainComp: Comp {
@@ -617,7 +733,8 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     private func isUsed(_ id: ID) -> Bool {
         media.contains { $0.id == id } || comps.contains { c in
-            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
+            // (Also the file or composition of a clip that is missing: a new one with that id would play in it.)
+            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.link == id || k.media == id || k.comp == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
         }
     }
 

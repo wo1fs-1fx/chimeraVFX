@@ -16,7 +16,7 @@ enum PaperEffects {
     static let instantPhoto = EffectDef(
         "instantPhoto", "Instant Photo", .frame,
         about: "Turns the picture into an instant photo: a white card with a square window, faded colors, a gloss and your handwriting below.",
-        tags: ["instant camera", "white frame", "card", "memory", "caption", "vintage", "scrapbook", "snapshot", "90s", "handwriting"],
+        tags: ["polaroid", "instant camera", "white frame", "card", "memory", "caption", "vintage", "scrapbook", "snapshot", "90s", "handwriting"],
         params: [
             .text("caption", "Caption", "best summer ever", "Written on the white strip below"),
             .percent("size", "Size", 88, 5...200, "Height of the card in the frame"),
@@ -72,7 +72,7 @@ enum PaperEffects {
     static let tornPaper = EffectDef(
         "tornPaper", "Torn Paper", .frame,
         about: "The picture is torn out of a magazine: a rough white paper edge with fibers and a shadow, around cutouts and whole pictures alike.",
-        tags: ["ripped", "collage", "cutout", "scrapbook", "stop motion", "sticker", "magazine", "edge", "paper", "rip"],
+        tags: ["ripped", "collage", "cutout", "scrapbook", "stop motion", "sticker", "magazine", "edges", "paper", "rip"],
         params: [
             .px("width", "Edge Width", 24, 0...300, "How much bare paper shows", slider: 0...100),
             .percent("rough", "Roughness", 60, 0...200, "How wild the tear is"),
@@ -139,8 +139,8 @@ enum PaperEffects {
             .percent("size", "Size", 79, 5...200, "How large the print is in the frame"),
             .px("border", "Border", 24, 0...600, "White paper around the picture", slider: 0...100),
             .choice("tape", "Tape", "corners", [("corners", "Four Corners"), ("two", "Two Corners"), ("top", "Top"), ("none", "None")], "Where it is stuck down"),
-            .color("color", "Tape Color", "#F3DFA2D0", "Clear colors let the photo shine through"),
-            .choice("pattern", "Pattern", "plain", [("plain", "Plain"), ("stripes", "Stripes"), ("dots", "Dots"), ("grid", "Grid")], "Printed on the tape"),
+            .color("color", "Tape Color", "#F3DFA2D0", "Clear colors let the photo shine through").when("tape", "corners", "two", "top"),
+            .choice("pattern", "Pattern", "plain", [("plain", "Plain"), ("stripes", "Stripes"), ("dots", "Dots"), ("grid", "Grid")], "Printed on the tape").when("tape", "corners", "two", "top"),
             .percent("lift", "Lifted Corners", 60, 0...100, "The lower corners come off the page and throw a wider shadow"),
             .color("back", "Background", "#B9AC9A", "Clear shows the clip below"),
         ],

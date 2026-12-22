@@ -185,7 +185,7 @@ extension CurveGraph {
     }
 
     /// Escape while the button is down: everything as it was.
-    private func giveUp() {
+    func giveUp() {
         guard let g = gesture else { return }
         edgeTimer?.invalidate(); edgeTimer = nil
         gesture = nil
@@ -199,9 +199,19 @@ extension CurveGraph {
 
     // MARK: Selecting
 
+    /// Selects one keyframe, or the part of it that belongs to this line.
+    @discardableResult
+    func choose(_ l: Line, _ i: Int) -> Bool {
+        guard !l.locked else { return false }
+        state.active = l.ref
+        state.pick([KeyRef(l.ref, l.track.prop.keys[i].t): l.own(speed)])
+        refresh()
+        return true
+    }
+
     private func press(_ id: CurveID, _ i: Int, _ side: Bool?, _ p: NSPoint, adding: Bool, twice: Bool, _ f: NSEvent.ModifierFlags) {
         guard let l = line(id) else { return }
-        let k = KeyRef(l.ref, l.track.prop.keys[i].t), dims = speed && l.track.path ? Set(0..<l.track.dims) : Set(l.dims), was = isChosen(l, i)
+        let k = KeyRef(l.ref, l.track.prop.keys[i].t), dims = l.own(speed), was = isChosen(l, i)
         state.active = l.ref
         if twice, !adding { model.player.seek(l.start + k.t); return }
         if !was { state.pick([k: dims], adding: adding) }
@@ -211,7 +221,7 @@ extension CurveGraph {
             if was { if adding { self.state.unpick(k, dims) } else { self.state.pick([k: dims]) } }
             if f.contains(.option) { self.turnCorner(l, i) }
             // Whoever looks for handles here has to know why there are none.
-            if l.track.path, !self.speed, !adding { self.state.hint() }
+            if l.track.path, !self.speed, !adding, l.track.prop.keys.count > 1 { self.state.hint() }
         }), f)
     }
 
@@ -219,7 +229,7 @@ extension CurveGraph {
         guard let l = line(id) else { return }
         state.active = l.ref
         if twice || f.contains(.command) { add(l, t); return }
-        let k = l.track.prop.keys, dims = speed && l.track.path ? Set(0..<l.track.dims) : Set(l.dims), was = isChosen(l, i) && isChosen(l, i + 1)
+        let k = l.track.prop.keys, dims = l.own(speed), was = isChosen(l, i) && isChosen(l, i + 1)
         let both = [KeyRef(l.ref, k[i].t): dims, KeyRef(l.ref, k[i + 1].t): dims], adding = f.contains(.shift)
         if !was { state.pick(both, adding: adding) }
         start(move(p, (l, i, nil), clicked: { [weak self] in
@@ -253,7 +263,7 @@ extension CurveGraph {
             for l in self.lines where !l.locked {
                 let a = l.track.first(from: self.space.time(r.minX) - l.start), b = l.track.first(from: self.space.time(r.maxX) - l.start + 1e-9)
                 for i in a..<max(a, b) where self.spots(l, i).contains(where: { r.contains($0.at) }) {
-                    list[KeyRef(l.ref, l.track.prop.keys[i].t), default: []].formUnion(self.speed && l.track.path ? Set(0..<l.track.dims) : Set(l.dims))
+                    list[KeyRef(l.ref, l.track.prop.keys[i].t), default: []].formUnion(l.own(self.speed))
                 }
             }
             self.state.parts = before.1
@@ -364,14 +374,14 @@ extension CurveGraph {
 
     func words(_ l: Line, _ v: Double) -> String { CurveUnits(l.track.spec, l.track.nature, speed: speed).text(v, step: tidy(l)) }
     /// What it is at a time, behind the keyframe `i`.
-    private func words(_ l: Line, _ i: Int, _ t: Double) -> String {
+    func words(_ l: Line, _ i: Int, _ t: Double) -> String {
         let k = l.track, v = k.height(t, l.dim, speed: speed)
         if k.nature == .switching { return k.spec?.describe(k.prop.keyed(at: t, path: false)) ?? "" }
         // How far an outline is on its way to the next one.
         if k.nature == .progress, !speed { return v == Double(i) ? "" : CurveUnits(k.spec, k.nature, speed: false).text(v - Double(i), step: 0.01) }
         return words(l, v)
     }
-    private func title(_ l: Line) -> String {
+    func title(_ l: Line) -> String {
         let n = model.comp.clip(l.ref.clip)?.title(l.ref) ?? ""
         return l.name.isEmpty ? n : n + " " + l.name
     }
@@ -488,8 +498,9 @@ extension CurveGraph {
         }
         let id = c.id
         model.drag(words, name) { p in p.edit(id) { c in for (h, q) in new { if let i = c.index(h.ref.clip) { c.clips[i].store(h.ref, q) } } } }
-        state.parts = parts
-        model.keys = keys
+        // (Most of the way from one frame to the next nothing changes, and nobody has to look again.)
+        if state.parts != parts { state.parts = parts }
+        if model.keys != keys { model.keys = keys }
     }
 
     /// Moves the selected keyframes in time and value; in the speed graph, up and down changes how fast they are passed.
@@ -532,8 +543,9 @@ extension CurveGraph {
             self.show(lines)
             self.put(name, copying ? "Copy Keyframes" : "Move Keyframes", list) { h, c in
                 var to: [Int: (t: Double, v: Value)] = [:], times: [Double] = []
+                let rate = c.rate
                 for x in h.list {
-                    let k = h.prop.keys[x.i], t = dt == 0 ? k.t : c.snapToFrame(h.start + k.t + dt) - h.start
+                    let k = h.prop.keys[x.i], t = dt == 0 ? k.t : rate.time(ofFrame: rate.nearestFrame(h.start + k.t + dt)) - h.start
                     var v = k.v
                     if dg != 0, var n = v.components {
                         for d in x.dims where n.indices.contains(d) { n[d] += dg / h.fit.scale }
@@ -692,7 +704,7 @@ extension CurveGraph {
     // MARK: Keys
 
     /// Arrow up and down change the value of the selected keyframes by one, with Shift by ten.
-    private func nudge(_ way: Double, big: Bool) -> Bool {
+    func nudge(_ way: Double, big: Bool) -> Bool {
         let list = held().filter { h in h.list.contains { !$0.dims.isEmpty } }
         guard !speed, !list.isEmpty else { return false }
         put("nudge values", "Change Value", list) { h, _ in
@@ -723,7 +735,7 @@ extension CurveGraph {
 
     func chooseAll() {
         var list: [KeyRef: Set<Int>] = [:]
-        for l in lines where !l.locked { for k in l.track.prop.keys { list[KeyRef(l.ref, k.t), default: []].formUnion(speed && l.track.path ? Array(0..<l.track.dims) : l.dims) } }
+        for l in lines where !l.locked { for k in l.track.prop.keys { list[KeyRef(l.ref, k.t), default: []].formUnion(l.own(speed)) } }
         state.pick(list)
     }
 }

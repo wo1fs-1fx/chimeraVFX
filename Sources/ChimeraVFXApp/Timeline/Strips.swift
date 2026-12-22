@@ -7,6 +7,7 @@ import VFXRender
 @MainActor
 final class Strips {
     var changed: @MainActor () -> Void = {}
+    let made = MadePictures()
 
     private struct Key: Hashable { let item: ID; let path: String; let n: Int; let step: Double; let height: Int }
     /// When each picture was asked for: again only after a while, in case it was thrown out since.
@@ -33,11 +34,15 @@ final class Strips {
     }
 
     /// The same picture exactly `px` pixels high, turned for a flipped canvas.
+    static func turned(_ i: CGImage, _ px: Int) -> CGImage? {
+        let h = CGFloat(px) / Ink.scale, w = h * CGFloat(i.width) / CGFloat(max(1, i.height))
+        return Ink.picture(w, h) { c in c.interpolationQuality = .high; c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+    }
+
     private func fitted(_ i: CGImage, _ px: Int) -> CGImage {
         let id = ObjectIdentifier(i)
         if let s = sized[id], s.height == px { return s.picture }
-        let h = CGFloat(px) / Ink.scale, w = h * CGFloat(i.width) / CGFloat(max(1, i.height))
-        guard let p = Ink.picture(w, h, { c in c.interpolationQuality = .high; c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h)) }) else { return i }
+        guard let p = Strips.turned(i, px) else { return i }
         if sized.count > 900 { sized = [:] }
         sized[id] = (i, px, p)
         return p

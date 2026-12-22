@@ -4,14 +4,14 @@ extension Y2KEffects {
     static let wordArt = EffectDef(
         "wordArt", "3D Word", .y2k,
         about: "Turns a title into a chunky 3D word like those of 1990s posters and school projects: deep sides, a beveled face in bright colors, outline and shadow, bent into an arch or a wave if you like. A full picture becomes a thick card.",
-        tags: ["extrude", "bevel", "3d text", "title", "gradient", "rainbow", "retro", "headline", "poster", "y2k", "90s"],
+        tags: ["extrude", "bevel", "3d text", "title", "gradient", "rainbow", "retro", "headline", "poster", "y2k", "90s", "word", "school project", "party invitation", "letters", "birthday", "cheesy", "clip art", "2000s", "text"],
         params: [
             .px("depth", "Depth", 60, 0...300, "How far the letters reach back", slider: 0...160),
-            .angle("angle", "Direction", 60, "Where the sides go: 90 is straight down, 0 to the right"),
+            .angle("angle", "Direction", 60, "Where the sides go: 90 is straight down, 0 to the right").when("depth", over: 0),
             .choice("shape", "Shape", "none", [("none", "Straight"), ("arch", "Arch"), ("wave", "Wave"), ("bulge", "Bulge"), ("rise", "Rising")], "Bends the whole word"),
             .percent("bend", "Bend", 50, -100...100, "How far it bends, and which way").when("shape", "arch", "wave", "bulge", "rise"),
             .choice("fill", "Face", "sunset", [("sunset", "Sunset"), ("rainbow", "Rainbow"), ("ocean", "Ocean"), ("steel", "Steel"), ("candy", "Candy"), ("picture", "Own Look")], "The colors of the front, from top to bottom; Own Look keeps those of the title or picture"),
-            .color("side", "Side Color", "#4B1D9E", "The color of the deep sides"),
+            .color("side", "Side Color", "#4B1D9E", "The color of the deep sides").when("depth", over: 0),
             .percent("bevel", "Bevel", 60, 0...100, "Slanted, lit edges on the face"),
             .px("line", "Outline", 7, 0...60, "A white line around the face", slider: 0...24),
             .percent("shadow", "Shadow", 45, 0...100, "Shade on the wall behind"),

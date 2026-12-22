@@ -2,7 +2,7 @@ import VFXCore
 
 enum DistortEffects {
     static let all: [EffectDef] = [wave, ripple, twirl, bulge, fisheye, lensDistortion, mirror, turbulence, displacementMap, polar, cornerPin, bend,
-                                    shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify] + GlassEffects.all
+                                    shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify, shape3d] + GlassEffects.all
 
     /// Metal for effects that take several samples: each pixel starts a little further on (0…1), so steps turn into an even, fine grain.
     /// They need `.blueNoise` as their first asset.
@@ -253,14 +253,14 @@ enum DistortEffects {
           float2 q = fx.centered(); float r = length(q), shorter = 0.5 * min(fx.aspect, 1.0), corner = 0.5 * length(float2(fx.aspect, 1.0));
           bool keep = framed(fx), round_ = p.corners != 0 && solid(fx); // titles have no corners to darken, a circle would only cost them letters
           float rim = round_ ? max(mix(shorter, corner, p.circle), 0.05) : corner, dark = p.corners == 1 ? 1.0 : 0.0;
-          if (keep) return p.corners == 2 ? float4(0.0) : fx.src(); // a round picture has no use for a shadow around its old corners
-          if (round_ && r > rim * 1.02) return float4(0.0, 0.0, 0.0, dark);
+          float4 rest = p.corners == 2 ? float4(0.0) : fx.src(); // a round picture has no use for a shadow around its old corners
+          if (round_ && r > rim * 1.02) return keep ? rest : float4(0.0, 0.0, 0.0, dark);
           // A fisheye draws the angle to a thing as its distance from the middle, a normal lens draws the tangent of the angle.
           // At the rim the two agree, so that nothing from outside the picture is needed.
           float wide = max(p.amount * 1.22, 1e-3), scale = clamp(rim, shorter, corner) / tan(wide) / p.zoom, far = r / rim;
           float2 at = q * (far < 1e-3 ? wide / rim : tan(min(far * wide, 1.45)) / max(r, 1e-5)) * scale;
           float4 c = fringed(fx, fx.uncentered(at, 0.5), at / float2(fx.aspect, 1.0) * p.fringe * 0.026 * far * far, 2);
-          if (!round_) return c;
+          if (keep || !round_) return keep ? rest : c;
           // The round picture ends a little later for blue than for red.
           float soft = max(p.soft * 0.5 * rim, 1.5 / fx.size.y);
           float3 in_ = smoothstep(float3(0.0), float3(1.0), (rim * (1.0 + float3(-0.014, 0.0, 0.018) * p.fringe) - r) / soft);
@@ -287,6 +287,7 @@ enum DistortEffects {
             EffectPreset("Fringe Only", ["amount": 0, "fringe": 70]),
         ],
         margin: { abs($0["amount"]) * 2 },
+        showcase: ["amount": 75, "corners": 20, "fringe": 100, "fill": false],
         shader: bends + """
         // How far from the middle (1 is the corner) the lens fetches what it shows at r.
         static float through(float r, float2 k) { float r2 = r * r; return r * (1.0 + k.x * r2 + k.y * r2 * r2); }
@@ -384,10 +385,10 @@ enum DistortEffects {
 
     static let displacementMap = EffectDef(
         "displacementMap", "Displacement Map", .distort,
-        about: "Pushes the picture around by another image or video: its brightness, its colors or its relief, like looking through carved glass.",
-        tags: ["map", "refraction", "texture", "glass", "relief", "warp", "push"],
+        about: "Pushes the picture around by another image or video, or by itself: brightness, colors or relief bend it like carved or molten glass.",
+        tags: ["map", "refraction", "texture", "glass", "relief", "warp", "push", "liquid", "melt"],
         params: [
-            ParamSpec(id: "map", name: "Map", kind: .media, def: "", help: "The image or video that does the pushing"),
+            ParamSpec(id: "map", name: "Map", kind: .media, def: "", help: "The image or video that does the pushing. Without one the picture pushes itself"),
             .px("amount", "Amount", 70, -4000...4000, "How far the strongest parts push", slider: -300...300),
             .choice("use", "Push By", "relief", [("relief", "Relief"), ("brightness", "Brightness"), ("colors", "Red and Green")],
                     "Relief: slopes refract like glass. Brightness: bright one way, dark the other. Red pushes sideways, green up and down"),
@@ -405,8 +406,14 @@ enum DistortEffects {
         assets: [.media("map")],
         margin: { abs($0["amount"]) },
         shader: bends + """
-        // The map around its neutral gray, so that clear parts (and no map at all) push nothing.
-        float4 map(FX fx, P p) { float4 m = fx.aux(0, fx.uv); return float4(m.rgb - 0.5 * m.a, luma(m.rgb) - 0.5 * m.a); }
+        // The map around its neutral gray, so that clear parts push nothing. It goes on past the frame, or the frame itself would push.
+        float4 map(FX fx, P p) {
+          bool chosen = fx.auxT[0].get_width() > 1, free_ = loose(fx); // otherwise there is only a single clear pixel, and the picture pushes itself
+          float2 e = 0.5 * fx.texel(); float4 m = chosen ? fx.aux(0, clamp(fx.wrap(fx.uv, free_ ? 2 : 1), e, 1.0 - e)) : (free_ ? fx.src() : fx.src(fx.uv, 1));
+          // Dark is thick glass. Letters and cutouts that push themselves are always thick, whatever their color, and swell like drops.
+          bool drops = !chosen && free_ && p.use == 0;
+          return float4(m.rgb - 0.5 * m.a, drops ? 0.5 * luma(m.rgb) - 0.75 * m.a : luma(m.rgb) - 0.5 * m.a);
+        }
         float4 effect(FX fx, P p) {
           float4 m = fx.prev(fx.uv);
           float2 e = max(p.smooth * 0.5, 1.5) / fx.size;
@@ -414,18 +421,19 @@ enum DistortEffects {
           // Slopes are compared over the width of the smoothing, so softening the map doesn't flatten the effect.
           g = g * 6.0 / (1.0 + length(g) * 6.0);
           float2 push = p.use == 0 ? g : (p.use == 1 ? float2(cos(p.angle), sin(p.angle)) * m.a * 2.0 : m.rg * 2.0);
+          bool keep = p.edges > 0 && framed(fx); // a photo's outline only bends where its edges are clear
           float4 c = bent(fx, fx.uv - push * p.amount / fx.size, p.edges);
           float lit = -dot(g, float2(0.6, 0.8)) * p.shine; // from the top left
           c.rgb *= 1.0 + lit * (lit < 0.0 ? 0.7 : 0.5);
           c.rgb += (c.a - c.rgb) * 0.8 * max(lit, 0.0) * max(lit, 0.0);
-          return c;
+          return keep ? fx.src() : c;
         }
         """)
 
     static let polar = EffectDef(
         "polar", "Polar Coordinates", .distort,
         about: "Rolls the picture up into a little planet or a tunnel, or unrolls something round into a strip. Keyframe the amount to watch it curl up.",
-        tags: ["little planet", "tiny planet", "tunnel", "circle", "globe", "unwrap", "panorama", "roll"],
+        tags: ["little planet", "tiny planet", "tunnel", "circle", "globe", "unwrap", "panorama", "roll", "360"],
         params: [
             .percent("amount", "Amount", 100, 0...100, "0 is the flat picture, 100 a closed circle"),
             .choice("shape", "Shape", "planet", [("planet", "Little Planet"), ("tunnel", "Tunnel"), ("unroll", "Unroll")],
@@ -447,15 +455,16 @@ enum DistortEffects {
           return bent(fx, uv, float2(wide.x, 0.0), float2(0.0, wide.y), 2);
         }
         float4 effect(FX fx, P p) {
-          bool free_ = loose(fx); if (framed(fx)) return fx.src();
+          bool free_ = loose(fx), keep = framed(fx);
           float2 q = turn(fx.centered(), -p.turn), px = fx.texel() * float2(fx.aspect, 1.0);
           if (p.shape == 2) {
             float a = (fx.uv.x - 0.5 + p.offset) * TAU + p.turn; float2 dir = float2(sin(a), -cos(a));
             float2 at = fx.uncentered(dir * (1.0 - fx.uv.y) * p.size * 1.2, 0.5);
-            return bent(fx, mix(fx.uv, at, p.amount), 2) * (outside(fx.uv) ? 1.0 - p.amount : 1.0);
+            float4 c = bent(fx, mix(fx.uv, at, p.amount), 2) * (outside(fx.uv) ? 1.0 - p.amount : 1.0);
+            return keep ? fx.src() : c;
           }
           bool tunnel = p.shape == 1; if (tunnel) q.y = -q.y;
-          if (p.amount <= 0.0) return fx.src();
+          if (keep || p.amount <= 0.0) return fx.src();
           float k = clamp(p.amount, 5e-4, 1.0), arc = k * TAU, ring = fx.aspect / TAU * (1.0 / k - 1.0); // the ground's distance from the circle's middle
           float2 d = q - float2(0.0, mix(0.5, 0.0, k) + ring);
           float r = length(d), a = bearing(d), up = r - ring;
@@ -529,7 +538,7 @@ enum DistortEffects {
     static let bend = EffectDef(
         "bend", "Bend", .distort,
         about: "Bends the whole picture along a curve: titles on an arc, a rising wave, a narrow waist, or wrapped around a column.",
-        tags: ["arc", "arch", "curve", "warp", "cylinder", "text on a curve", "squeeze", "rainbow", "roll"],
+        tags: ["arc", "arch", "curve", "warp", "cylinder", "text on a curve", "squeeze", "rainbow", "roll", "funhouse", "mirror", "carnival"],
         params: [
             .angle("amount", "Bend", 70, "How far it is bent: 360 closes an arc to a circle. Negative goes the other way", -360...360),
             .choice("style", "Style", "arc", [("arc", "Arc"), ("arch", "Arch"), ("fan", "Fan"), ("rise", "Rise"), ("waist", "Waist"), ("column", "Column")],
@@ -541,7 +550,7 @@ enum DistortEffects {
         presets: [
             EffectPreset("Rainbow", ["amount": 180, "zoom": 82, "edges": "clear"]), EffectPreset("Smile", ["amount": -60]),
             EffectPreset("Rise", ["style": "rise", "amount": 90]), EffectPreset("Hourglass", ["style": "waist", "amount": 110]),
-            EffectPreset("Column", ["style": "column", "amount": 170, "edges": "clear"]),
+            EffectPreset("Column", ["style": "column", "amount": 170, "edges": "clear"]), EffectPreset("Funhouse Mirror", ["style": "waist", "axis": "height", "amount": -150]),
         ],
         margin: { min(abs($0["amount"]) * 8, 640) },
         shader: bends + """
@@ -653,13 +662,14 @@ enum DistortEffects {
             .px("shake", "Kick", 0, 0...400, "Throws the picture to a random side", slider: 0...80),
             .percent("flash", "Flash", 0, 0...200, "Brightens the hit"),
             .choice("follow", "Follow", "beats", [("beats", "Beat Markers"), ("tempo", "Steady Tempo"), ("loud", "Loudness")],
-                    "Beat markers come from the timeline: put them there by hand or let the app find them in the music"),
+                    "Beat markers come from the timeline: put them there by hand or let the app find them in the music. Without any, choose a steady tempo"),
             .number("tempo", "Tempo", 120, 10...400, .none, "Beats per minute", slider: 60...200).when("follow", "tempo"),
             .spot("center", "Center", 50, 50, "What it zooms in on"),
         ],
         presets: [
             EffectPreset("Gentle", ["amount": 5, "split": 3, "blur": 15, "fade": 0.5]), EffectPreset("Club", ["amount": 22, "split": 26, "blur": 80, "flash": 35, "fade": 0.4]),
             EffectPreset("Kick Drum", ["amount": 9, "split": 14, "blur": 40, "shake": 34, "fade": 0.25]), EffectPreset("Breathing", ["amount": 12, "split": 0, "blur": 20, "follow": "loud"]),
+            EffectPreset("Steady Bounce", ["amount": 11, "split": 0, "blur": 0, "fade": 0.55, "follow": "tempo"]),
         ],
         assets: [.blueNoise],
         animated: true,
@@ -689,7 +699,7 @@ enum DistortEffects {
     static let heatHaze = EffectDef(
         "heatHaze", "Heat Haze", .distort,
         about: "Air shimmering over a hot road, a fire or a jet engine. It rises from the bottom or fills the picture.",
-        tags: ["hot", "desert", "mirage", "shimmer", "fire", "summer", "air", "road"],
+        tags: ["hot", "desert", "mirage", "shimmer", "fire", "summer", "air", "road", "wave"],
         params: [
             .px("amount", "Amount", 24, 0...300, "How far the air bends the picture", slider: 0...80),
             .px("size", "Size", 80, 4...2000, "How large the shimmering is", slider: 20...400),
@@ -704,6 +714,7 @@ enum DistortEffects {
         passes: [.run("air", scale: 0.5), .blur(scale: 0.5, input: -1) { $0["amount"] * 0.7 }, .run("effect")],
         animated: true,
         margin: { $0["amount"] },
+        showcase: ["amount": 80, "size": 170, "reach": 130, "blur": 25],
         shader: bends + """
         // Rising air: x and y are the push, z how thick it is. Its bubbles are wider than high, and small ones rise faster.
         float4 air(FX fx, P p) {
@@ -730,7 +741,7 @@ enum DistortEffects {
             .percent("rays", "Light Shafts", 65, 0...200, "Sunlight falling in from above"),
             .percent("web", "Dancing Light", 60, 0...200, "The net of light that waves throw on things"),
             .percent("specks", "Specks", 45, 0...100, "Small things that float by"),
-            .color("color", "Water", "#0C86A8", "The color far things take on"),
+            .color("color", "Water", "#0C86A8", "The color far things take on").when("depth", over: 0),
             .number("speed", "Speed", 1, 0...10, .times, "How fast everything sways", slider: 0...3),
         ],
         presets: [
@@ -832,10 +843,10 @@ enum DistortEffects {
         tags: ["scroll", "loop", "wrap", "shift", "slide", "endless", "conveyor", "pan"],
         params: [
             .number("speed", "Speed", 20, -2000...2000, .percent, "How much of the picture goes by each second; 0 stands still", slider: -200...200),
-            .angle("angle", "Direction", 180, "Where it moves: 180 is left, 270 is up"),
+            .angle("angle", "Direction", 180, "Where it moves: 180 is left, 270 is up").when("speed", over: 0),
             .percent("x", "Shift Right", 0, -10000...10000, "A fixed shift; keyframe it for moves of your own"), .percent("y", "Shift Down", 0, -10000...10000, "The same, up and down"),
             .choice("wrap", "Joins", "tile", [("tile", "Repeat"), ("mirror", "Mirror")], "Mirrored copies meet without a seam"),
-            .percent("blur", "Motion Blur", 50, 0...300, "Smears it along the way"),
+            .percent("blur", "Motion Blur", 50, 0...300, "Smears it along the way").when("speed", over: 0),
         ],
         presets: [
             EffectPreset("Endless Left", ["speed": 12, "wrap": "mirror"]), EffectPreset("Slot Machine", ["speed": 420, "angle": 90, "blur": 120]),
@@ -862,10 +873,10 @@ enum DistortEffects {
             .percent("size", "Size", 40, 2...400, "How large each copy is"),
             .toggle("mirror", "Mirrored", true, "Every other copy is flipped, so the edges fit"),
             .percent("phase", "Shift Rows", 0, -1000...1000, "Moves every other row sideways; 50 is like bricks"),
-            .choice("along", "Shift Along", "rows", [("rows", "Rows"), ("columns", "Columns")], "Whether rows move sideways or columns move up and down"),
+            .choice("along", "Shift Along", "rows", [("rows", "Rows"), ("columns", "Columns")], "Whether rows move sideways or columns move up and down").when("phase", over: 0),
             .angle("turn", "Turn", 0, "Turns the whole pattern"),
             .number("speed", "Speed", 0, -1000...1000, .percent, "Copies that go by each second", slider: -200...200),
-            .angle("angle", "Direction", 180, "Where the copies move"),
+            .angle("angle", "Direction", 180, "Where the copies move").when("speed", over: 0),
             .spot("center", "Center", 50, 50, "Where the first copy sits"),
         ],
         presets: [
@@ -910,7 +921,7 @@ enum DistortEffects {
             EffectPreset("Calm", ["amount": 80, "size": 700, "detail": 1, "speed": 0.15, "shine": 15]), EffectPreset("Marble", ["amount": 520, "size": 380, "detail": 2, "shine": 20]),
             EffectPreset("Oil Slick", ["amount": 330, "size": 260, "detail": 3, "speed": 0.35, "shine": 80]),
         ],
-        passes: [.run("current", scale: 0.25), .run("effect")],
+        passes: [.run("current", scale: 0.5), .run("effect")],
         animated: true,
         margin: { min($0["amount"] * 1.5, 1000) },
         shader: bends + """

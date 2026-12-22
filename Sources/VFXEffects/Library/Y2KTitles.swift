@@ -35,17 +35,17 @@ extension Y2KEffects {
     static let liquidChrome = EffectDef(
         "liquidChrome", "Liquid Chrome", .y2k,
         about: "Turns a title, a cutout or the whole picture into flowing polished metal with a studio reflected in it: sharp horizon, white light panels, slow ripples. The chrome lettering of the early 2000s.",
-        tags: ["metal", "silver", "mercury", "3d", "logo", "title", "text", "reflection", "y2k", "2000s", "gold"],
+        tags: ["metal", "silver", "mercury", "3d", "logo", "title", "text", "reflection", "y2k", "2000s", "gold", "chrome type", "club flyer", "flyer", "metallic", "liquid metal", "steel", "letters", "shiny", "melted"],
         params: [
             .percent("round", "Roundness", 85, 0...150, "How far letters and shapes are blown up"),
             .choice("metal", "Metal", "silver", [("silver", "Silver"), ("blue", "Ice Blue"), ("pink", "Pink"), ("gold", "Gold"), ("black", "Black"), ("own", "Own Color")], "What it is made of"),
             .color("color", "Color", "#8A5CFF", "The color of the metal").when("metal", "own"),
             .percent("contrast", "Contrast", 65, 0...100, "Hard edges in the reflection; lower looks brushed"),
             .percent("ripples", "Ripples", 40, 0...100, "Waves that run through the metal"),
-            .px("size", "Ripple Size", 260, 40...2000, "From one wave to the next", slider: 80...800),
+            .px("size", "Ripple Size", 260, 40...2000, "From one wave to the next", slider: 80...800).when("ripples", over: 0),
             .percent("relief", "Picture Relief", 50, 0...100, "Light and dark of the picture become hills and valleys"),
             .angle("turn", "Turn Reflection", 0, "Rotates the room that is mirrored"),
-            .number("speed", "Speed", 0.5, 0...5, .times, "How fast the metal flows; 0 stands still"),
+            .number("speed", "Speed", 0.5, 0...5, .times, "How fast the metal flows; 0 stands still").when("ripples", over: 0),
         ],
         presets: [
             EffectPreset("Pop Star Pink", ["metal": "pink", "ripples": 25, "round": 100]),
@@ -103,7 +103,7 @@ extension Y2KEffects {
     static let glossyGel = EffectDef(
         "glossyGel", "Glossy Gel", .y2k,
         about: "Makes titles and cutouts look like candy or a wet glass button: deep color above, light glowing through below, and a sharp white shine along the top. A full picture becomes a glossy plate with round corners.",
-        tags: ["button", "glass", "candy", "jelly", "water", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s"],
+        tags: ["button", "glass", "candy", "jelly", "water", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s", "aero", "web button", "gloss", "shiny", "plastic", "letters", "wet", "logo"],
         params: [
             .color("color", "Color", "#1E8CFF", "The color of the gel"),
             .percent("round", "Roundness", 90, 10...150, "How far shapes are blown up"),
@@ -157,11 +157,12 @@ extension Y2KEffects {
     static let holoFoil = EffectDef(
         "holoFoil", "Holographic Foil", .y2k,
         about: "Shiny rainbow foil like on trading cards and stickers: bands of color slide over silver while tiny facets flash. Covers a title or cutout, or shimmers over a picture.",
-        tags: ["iridescent", "rainbow", "sticker", "trading card", "prism", "hologram", "shiny", "metallic", "title", "y2k", "2000s"],
+        tags: ["iridescent", "rainbow", "sticker", "trading card", "prism", "hologram", "shiny", "metallic", "title", "y2k", "2000s", "holo", "metal foil", "foil sticker", "trading cards", "shimmer", "chrome", "holographic"],
         params: [
             .percent("amount", "Foil", 80, 0...100, "How much of the surface is foil instead of picture"),
             .choice("pattern", "Pattern", "squares", [("smooth", "Smooth"), ("ice", "Cracked Ice"), ("squares", "Prism Squares"), ("glitter", "Fine Glitter"), ("stars", "Stars"), ("lines", "Light Pillars"), ("hearts", "Hearts")], "What is pressed into the foil"),
-            .px("size", "Pattern Size", 110, 6...600, "Size of one facet or shape", slider: 12...240),
+            .px("size", "Pattern Size", 110, 6...600, "Size of one facet or shape", slider: 12...240)
+                .when("pattern", "ice", "squares", "glitter", "stars", "lines", "hearts"),
             .px("bands", "Rainbow Width", 620, 60...6000, "From one red to the next", slider: 150...2000),
             .percent("color", "Color", 75, 0...100, "From plain silver to full rainbow"),
             .percent("flash", "Flashes", 65, 0...100, "Facets that light up as the foil turns"),

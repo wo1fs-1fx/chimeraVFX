@@ -5,16 +5,16 @@ extension RetroEffects {
     static let tapePause = EffectDef(
         "tapePause", "Tape Pause", .retro,
         about: "The trembling still of a paused video tape: a held picture that shakes between two fields, with bars of noise and a PAUSE sign.",
-        tags: ["freeze", "still", "vcr", "video", "vhs", "80s", "noise bar", "hold", "frame hold"],
+        tags: ["freeze", "still", "vcr", "video", "vhs", "80s", "noise bar", "hold", "frame hold", "pause screen", "paused", "screen", "tape"],
         params: [
             .percent("noise", "Noise Bars", 60, 0...100, "How much of the picture the recorder can't read"),
-            .integer("bars", "Number of Bars", 1, 1...6),
-            .percent("place", "Bar Position", 84, 0...100, "Where the bar stands; with several bars, where the first one does"),
-            .percent("drift", "Bar Drift", 12, -200...200, "How fast the bars wander; at 100 one takes six seconds through the picture"),
+            .integer("bars", "Number of Bars", 1, 1...6, "How many bands of noise cross the picture").when("noise", over: 0),
+            .percent("place", "Bar Position", 84, 0...100, "Where the bar stands; with several bars, where the first one does").when("noise", over: 0),
+            .percent("drift", "Bar Drift", 12, -200...200, "How fast the bars wander; at 100 one takes six seconds through the picture").when("noise", over: 0),
             .percent("shake", "Shake", 55, 0...200, "The picture trembles up and down and at its edges"),
             .percent("wear", "Tape Wear", 50, 0...100, "Softness, smeared color and noise in the whole picture"),
             .number("at", "Pause At", 0, 0...36000, .seconds, "Plays normally until this moment of the clip, then holds it", slider: 0...30),
-            .toggle("sign", "Pause Sign", true),
+            .toggle("sign", "Pause Sign", true, "PAUSE and the counter, as the recorder writes them"),
         ],
         presets: [
             EffectPreset("Good Machine", ["noise": 25, "place": 97, "drift": 0, "shake": 25, "wear": 30]),
@@ -74,16 +74,16 @@ extension RetroEffects {
     static let tapeRewind = EffectDef(
         "tapeRewind", "Tape Rewind", .retro,
         about: "A video tape wound with the picture on: rows of noise bars run through, the stripes between them show different moments and the color comes and goes.",
-        tags: ["fast forward", "search", "vcr", "vhs", "video", "scrub", "80s", "flashback", "rewinding"],
+        tags: ["fast forward", "search", "vcr", "vhs", "video", "scrub", "80s", "flashback", "rewinding", "wind back", "tape"],
         params: [
             .percent("amount", "Damage", 65, 0...100, "How rough the bars and the noise are"),
             .choice("way", "Direction", "back", [("back", "Rewind"), ("ahead", "Fast Forward")], "The way the bars run, and what the sign says. Play the clip backwards or fast to go with it"),
             .integer("bars", "Number of Bars", 5, 1...12, "Faster winding gives more bars"),
-            .number("speed", "Bar Speed", 1, 0...10, .times, slider: 0...4),
+            .number("speed", "Bar Speed", 1, 0...10, .times, "How fast the bars run through; 0 holds them", slider: 0...4),
             .number("apart", "Time Apart", 0.12, 0...2, .seconds, "How far apart the moments in neighboring stripes are", slider: 0...0.5),
             .percent("smear", "Smear", 55, 0...100, "Drags the picture and its color along the lines"),
-            .percent("fade", "Color Loss", 50, 0...100),
-            .percent("shake", "Shake", 50, 0...200),
+            .percent("fade", "Color Loss", 50, 0...100, "How often the color drops out. At 100 the picture is black and white"),
+            .percent("shake", "Shake", 50, 0...200, "Lines and stripes that jump sideways"),
             .toggle("sign", "Sign", true, "REW or FF with a racing counter"),
         ],
         presets: [

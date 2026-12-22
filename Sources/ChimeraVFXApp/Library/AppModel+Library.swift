@@ -1,5 +1,6 @@
 import AppKit
 import UniformTypeIdentifiers
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -17,7 +18,14 @@ extension AppModel {
             return
         }
         // Sound goes to the first lane below that is open.
-        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1
+        let below = (1...).lazy.map { -$0 }.first { !self.comp.lane($0).locked } ?? -1, e = comp.frame / 2
+        // What is locked isn't cut, and nothing is put over it.
+        let hit = how == .append ? [] : comp.clips.filter { k in
+            guard k.locked, k.lane == 0 || k.lane == below, k.end > now + e else { return false }
+            let long = list.reduce(0) { $0 + (($1.kind == .audio) == (k.lane == below) ? $1.duration : 0) }
+            return long > 0 && k.start < (how == .overwrite ? now + long : now) - e
+        }
+        if !hit.isEmpty { _ = unlocked(hit); return }
         var made: Set<ID> = []
         edit(name) { p in
             // Where the next one goes, on each of the two lanes.
@@ -27,8 +35,13 @@ extension AppModel {
                 n.id = p.newID("c")
                 n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
-                // Right at the playhead, also in the middle of a clip: that one is cut in two.
-                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) { Timeline.blade(under.id, at: n.start, comp: compID, in: &p) }
+                // Right at the playhead, also in the middle of a clip: that one is cut in two, with what is linked to it and not locked.
+                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) {
+                    Timeline.blade(Timeline.linked([under.id], in: c).filter { i in c.clip(i).map { !isLocked($0) } ?? false }, at: n.start, comp: compID, in: &p)
+                }
+                // One that goes on after what is written over it is cut there first: then its other half has all it needs.
+                if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
+                   let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
                 let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
                 next[n.lane] = put.end
                 made.insert(put.id)
@@ -46,20 +59,13 @@ extension AppModel {
         guard !rest.isEmpty else { return }
         // The new files will be selected, and E or Q puts them on the timeline.
         s.takeKeys()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let list = MediaProbe.expand(rest)
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
-                guard !list.isEmpty else { self.say("There are no videos, pictures or sounds in there."); return }
-                self.panels.library = .media
-                s.query = ""
-                self.importFiles(list) { ids in s.show(files: ids) }
-            } }
-        }
+        panels.library = .media
+        s.query = ""
+        importFiles(rest) { ids in s.show(files: ids) }
     }
 
     func chooseMedia(_ s: LibraryState) {
-        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", [.movie, .image, .audio, .folder], several: true)
+        let list = choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)
         if !list.isEmpty { bring(list, s) }
     }
 
@@ -96,7 +102,7 @@ extension AppModel {
 
     /// Another file in place of this one: clips that use it show the new one.
     func replace(_ id: ID, _ s: LibraryState) {
-        guard let u = choose("Clips that use the old file will show the new one.", "Replace", [.movie, .image, .audio]).first else { return }
+        guard let u = choose("Clips that use the old file will show the new one.", "Replace", AppModel.importable).first else { return }
         swap([id: u], "Replace File", s) { _ in "Replaced" }
     }
 
@@ -104,7 +110,7 @@ extension AppModel {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
-            for (id, u) in moves { do { found[id] = try MediaProbe.inspect(u) } catch { problem = "\(u.lastPathComponent): \(error.localizedDescription)" } }
+            for (id, u) in moves { do { found[id] = try AppModel.item(from: u, for: project) } catch { problem = MediaWords.why(error, u) } }
             let items = found, failed = problem
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 // (The same ids are other files in another project.)
@@ -184,7 +190,7 @@ extension AppModel {
                         let name = kind == .marker ? "Cut" : ""
                         var marks: [Marker] = []
                         guard let c = p.comp(comp) else { return }
-                        for k in c.clips where k.media == id && k.speed > 0 && !k.reversed {
+                        for k in c.clips where k.media == id && k.speed > 0 && !k.reversed && k.props["timeRemap"]?.keys.isEmpty ?? true {
                             for t in times where t >= k.sourceIn - 1e-6 && t < k.sourceIn + k.sourceDuration - 1e-6 {
                                 let at = c.snapToFrame(k.start + (t - k.sourceIn) / k.speed)
                                 if !(c.markers + marks).contains(where: { abs($0.t - at) < c.frame * 0.51 && $0.kind == kind }) { marks.append(Marker(id: "", t: at, name: name, kind: kind)) }
@@ -223,7 +229,6 @@ extension LibraryState {
                 do { if new.id != l.id { try LookStore.shared.delete(l.id) } } catch { try? LookStore.shared.delete(new.id); throw error }
                 replace(c.item, by: .look(new.id))
             }
-            looksChanged()
         default: break
         }
     }
@@ -245,13 +250,14 @@ extension LibraryState {
         let trouble = problems.count > 1 ? "\(problems.count) files could not be added" : problems.first
         model.say([news, trouble].compactMap { $0 }.joined(separator: ". "), bad: added.isEmpty)
         guard let last = added.last else { return }
-        looksChanged()
         model.panels.library = .looks
         query = ""
         show(look: last)
     }
 
     private func show(look l: Look) {
+        // Now: its card has to be there when it is selected.
+        storesChanged()
         let id = "\(Catalog.shelf(of: l))/look:\(l.id)"
         DispatchQueue.main.async { [weak self] in
             self?.pick([id])
@@ -268,42 +274,38 @@ extension LibraryState {
     /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip and keeps it with the person's own.
     func openStudio(_ look: Look?) {
         let m = model
-        guard let p = m.project, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
+        guard let project = m.project?.id, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
         let comp = m.compID, kept = Kept()
         // One's own look is changed, a built-in one is the start of a new one.
         if let look, LookStore.shared.canDelete(look.id) { kept.made = look.name; kept.name = look.name }
-        // Without the look it has now, so the new one starts from the footage.
-        var bare = p
-        _ = bare.edit(comp) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
-        guard let c = bare.comp(comp), let clip = c.clip(k.id), let shot = OwnShot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
-        let engine = RenderEngine(media: m.media), size = Double(max(1, max(shot.width, c.width)))
-        DispatchQueue.global(qos: .userInitiated).async {
-            let r = Result { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
-                do {
-                    let picture = try r.get()
-                    #if DEBUG
-                    // Test runs open no windows. It is as if Apply had been pressed right away.
-                    if Saved.testing { print("studio: \(picture.width)×\(picture.height)"); self.take(look?.json ?? "{}", k, comp, kept); return }
-                    #endif
-                    StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.take(json, k, comp, kept) }
-                } catch { m.say("\(error)", bad: true) }
-            } }
+        Task {
+            do {
+                guard let picture = try await footage(k.id, comp, project) else { m.say("This clip has no picture to grade."); return }
+                StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id, frame: { [weak self] in try? await self?.footage(k.id, comp, project) }) { [weak self] json in
+                    try self?.take(json, k, comp, project, kept)
+                }
+            } catch { m.say("\(error)", bad: true) }
         }
     }
 
-    private func take(_ json: String, _ k: Clip, _ comp: ID, _ kept: Kept) {
-        model.attempt {
-            let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
-            if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
-            kept.made = made.name
-            let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
-            looksChanged()
-            if model.panels.library == .looks { show(look: look) }
-            // The person may have gone on working somewhere else in the meantime.
-            if model.project?.comp(comp)?.clip(k.id) != nil { model.apply(look: look, to: [k.id], in: comp) }
-        }
+    /// A clip at the playhead without the look it has, so a new one starts from the footage. nil when it is gone or has no picture.
+    private func footage(_ id: ID, _ comp: ID, _ project: ID) async throws -> CGImage? {
+        guard let p = model.project, p.id == project, let c = p.comp(comp), var k = c.clip(id) else { return nil }
+        k.effects.removeAll { $0.type == ChimeraFX.effect }
+        guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
+        let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
+        return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
+    }
+
+    private func take(_ json: String, _ k: Clip, _ comp: ID, _ project: ID, _ kept: Kept) throws {
+        let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
+        if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
+        kept.made = made.name
+        let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
+        if model.panels.library == .looks { show(look: look) }
+        // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
+        guard model.project?.id == project, model.project?.comp(comp)?.clip(k.id) != nil else { return }
+        model.apply(look: look, to: [k.id], in: comp)
     }
 
     /// A name no look has yet: "Warm", "Warm 2", "Warm 3".
@@ -315,7 +317,15 @@ extension LibraryState {
     func delete(_ look: Look) {
         model.panels.question = Question(title: "Delete “\(look.name)”?", text: "Clips that use it keep their grade. The file goes to the Trash.", button: "Delete Look", danger: true) { [weak self] in
             self?.model.attempt { try LookStore.shared.delete(look.id) }
-            self?.looksChanged()
+        }
+    }
+
+    // MARK: One's own effects
+
+    func delete(_ def: EffectDef) {
+        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
+            self?.model.attempt { try CustomEffects.delete(def.id) }
         }
     }
 }

@@ -21,7 +21,7 @@ extension StylizeEffects {
     static let pixelate = EffectDef(
         "pixelate", "Pixelate", .stylize,
         about: "Builds the picture from big crisp cells of one color each: squares, hexagons, triangles, diamonds or dots. For a pixel look, or to hide something.",
-        tags: ["mosaic", "censor", "blocks", "8-bit", "hexagon", "low resolution", "hide", "pixels"],
+        tags: ["mosaic", "censor", "blocks", "8-bit", "hexagon", "low resolution", "hide", "pixels", "art", "game"],
         params: [
             .px("size", "Cell Size", 28, 2...400, "How big each cell is", slider: 4...120),
             .choice("shape", "Shape", "squares", [("squares", "Squares"), ("hexagons", "Hexagons"), ("triangles", "Triangles"), ("diamonds", "Diamonds"), ("dots", "Dots")], "The shape of the cells"),
@@ -142,7 +142,7 @@ extension StylizeEffects {
     static let crossStitch = EffectDef(
         "crossStitch", "Cross Stitch", .stylize,
         about: "Embroiders the picture in little crosses of colored thread on woven cloth, like a hand-stitched sampler.",
-        tags: ["embroidery", "thread", "needlework", "sewing", "fabric", "craft", "sampler"],
+        tags: ["embroidery", "thread", "needlework", "sewing", "fabric", "craft", "sampler", "patch", "stitched"],
         params: [
             .px("size", "Stitch Size", 15, 5...120, "How big each cross is", slider: 8...50),
             .percent("thickness", "Thread", 70, 20...100, "How thick the thread is; thin thread lets the cloth show"),
@@ -188,7 +188,7 @@ extension StylizeEffects {
             rgb = mix(rgb, own * high.y * 1.06, high.x);
             rgb = mix(mix(cloth, own, min(1.0, p.thickness * 1.25)) * mix(1.0, 0.9, p.relief), rgb, fine);
           }
-          return premul(rgb, t.a);
+          return premul(rgb, smoothstep(0.35, 0.65, t.a));  // a stitch is there or it isn't
         }
         """)
 
@@ -239,7 +239,7 @@ extension StylizeEffects {
           }
           // Between the stitches it is dark.
           float3 flat_ = fewer(plain(base), float(p.steps)), rgb = found.rgb + flat_ * mix(0.8, 0.22, p.relief) * (1.0 - cover);
-          return premul(mix(flat_ * (1.0 - 0.36 * p.relief), rgb, fine), base.a);
+          return premul(mix(flat_ * (1.0 - 0.36 * p.relief), rgb, fine), smoothstep(0.35, 0.65, base.a));
         }
         """)
 
@@ -271,16 +271,17 @@ extension StylizeEffects {
           float3(0.67, 0.50, 0.32), float3(0.37, 0.20, 0.12), float3(0.98, 0.76, 0.62), float3(0.66, 0.82, 0.16), float3(0.13, 0.58, 0.24), float3(0.05, 0.28, 0.17),
           float3(0.45, 0.60, 0.50), float3(0.55, 0.80, 0.93), float3(0.05, 0.42, 0.78), float3(0.06, 0.16, 0.38), float3(0.04, 0.60, 0.62), float3(0.45, 0.55, 0.70),
           float3(0.72, 0.62, 0.85), float3(0.38, 0.18, 0.56), float3(0.22, 0.10, 0.32), float3(0.97, 0.62, 0.76), float3(0.85, 0.22, 0.52), float3(0.52, 0.12, 0.38),
-          float3(0.45, 0.45, 0.17), float3(0.66, 0.33, 0.10), float3(0.15, 0.66, 0.86), float3(0.98, 0.42, 0.38)
+          float3(0.45, 0.45, 0.17), float3(0.66, 0.33, 0.10), float3(0.15, 0.66, 0.86), float3(0.98, 0.42, 0.38), float3(0.53, 0.33, 0.84)
         };
         static float size_(P p) { return max(p.size, 7.0); }
         // One color for all of the cell this pixel lies in.
         float4 sort(FX fx, P p) {
           float size = size_(p); float2 cell = floor((fx.pos - fx.size * 0.5) / size); float4 t = cellColor(fx, 0, (cell + 0.5) * size + fx.size * 0.5); float3 c = plain(t);
+          t.a = smoothstep(0.35, 0.65, t.a);  // there are no half bricks
           if (p.colors == 1) return float4(fewer(c, 14.0), t.a);
           if (p.colors == 2) return float4(float3(round(luma(c) * 6.0) / 6.0) * float3(0.88, 0.90, 0.92) + 0.06, t.a);
           float3 lab = rgb2oklab(pow(c, 0.88)), best = 0.0; float least = 1e9;
-          for (int i = 0; i < 33; i++) { float3 e = (rgb2oklab(toys[i]) - lab) * float3(1.0, 1.35, 1.35); float d = dot(e, e); if (d < least) { least = d; best = toys[i]; } }
+          for (int i = 0; i < 34; i++) { float3 e = (rgb2oklab(toys[i]) - lab) * float3(1.0, 1.35, 1.35); float d = dot(e, e); if (d < least) { least = d; best = toys[i]; } }
           return float4(best, t.a);
         }
         static float4 at(FX fx, float2 cell, float size) { return fx.passT[1].sample(smpNearest, fx.map((cell + 0.5) * size / fx.size + 0.5)); }

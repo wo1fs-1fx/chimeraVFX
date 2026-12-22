@@ -1,0 +1,205 @@
+import Foundation
+import Testing
+import VFXAgent
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// Commands on clips. Most of these were found by `ModelFuzzTests`.
+@MainActor @Suite(.serialized)
+struct ClipCommandTests {
+    /// What the next one who opens the file is told about mistakes in it.
+    private func remarks(_ m: AppModel) throws -> [String] {
+        #expect(m.saveNow())
+        let store = ProjectStore()
+        _ = try store.load(m.project!.id)
+        return store.remarks(m.project!.id)
+    }
+
+    /// A clip can't follow or show through one in another composition.
+    @Test func nestingLetsGoOfTheRest() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 0, 4, .text, lane: 1) { $0.parent = "a" }, .plain("c", 0, 4, .shape, lane: 2) { $0.parent = "b"; $0.matte = Matte(clip: "a") }]
+        }
+        m.select("b")
+        m.nest()
+        #expect(m.project?.comps.last?.clips.map(\.parent) == [nil])
+        #expect(m.comp.clip("c")?.parent == nil && m.comp.clip("c")?.matte?.clip == "a")
+        #expect(try remarks(m) == [])
+        #expect(m.toast?.text.contains("2 clips") ?? false)
+    }
+
+    @Test func nestingCoversNothing() throws {
+        // Without the magnet nobody makes room.
+        let m = try ModelBench.open { p in
+            p.mainComp.magnetic = false
+            p.mainComp.clips = [.plain("a", 0, 2), .plain("b", 2, 4), .plain("c", 4, 6)]
+        }
+        m.select(["a", "c"])
+        m.nest()
+        #expect(m.comp.clips.map(\.lane) == [0, 1])
+        // With it, what goes along when a gap closes goes to a free lane where it would lie over something.
+        let n = try ModelBench.open { p in
+            p.mainComp.magnetic = false
+            p.mainComp.clips = [.plain("a", 0, 2), .plain("b", 6, 9), .plain("t", 1, 4, .text, lane: 1), .plain("u", 7, 9, .text, lane: 1)]
+        }
+        n.editComp("Magnetic Lane") { $0.magnetic = true; Timeline.pack(&$0) }
+        #expect(n.comp.clip("u")?.start == 3 && n.comp.clip("u")?.lane == 2 && n.comp.clip("t")?.lane == 1)
+    }
+
+    /// What is hidden or muted with its lane is still so inside, and the rest still shows.
+    @Test func nestingHiddenLanes() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4), .plain("b", 0, 4, .text, lane: 1), .plain("c", 0, 4, .shape, lane: 2), .plain("s", 0, 4, .audio, lane: -1)]
+            p.mainComp.lanes = [2: Lane(name: "Draft", hidden: true), -1: Lane(muted: true)]
+        }
+        func inside() -> Comp { m.project!.comps.last! }
+        m.select(["b", "c"]); m.nest()
+        #expect(m.clip?.lane == 1 && inside().lanes == [1: Lane(name: "Draft", hidden: true)])
+        m.undo()
+        m.select(["a", "c", "s"]); m.nest()
+        #expect(m.clip?.lane == 0 && inside().lanes == [2: Lane(name: "Draft", hidden: true), -1: Lane(muted: true)])
+        m.undo()
+        // All of it is hidden by the lane it lies on.
+        m.select("c"); m.nest()
+        #expect(m.clip?.lane == 2 && inside().lanes == [0: Lane(name: "Draft")])
+    }
+
+    /// At 23.976 frames a second two seconds aren't a number of frames.
+    @Test func aStillIsAWholeNumberOfFrames() throws {
+        let m = try ModelBench.open(fps: 23.976) { p in
+            p.comps.append(Comp(id: "in", name: "In"))
+            let at = p.mainComp.snapToFrame
+            p.mainComp.clips = [.plain("a", 0, at(4), .comp) { $0.comp = "in"; $0.masks = [Mask(id: "k1")]; $0.effects = [Effect(id: "e1", type: ModelBench.effect, mask: "k1")] }, .plain("b", at(4), at(8))]
+        }
+        m.player.seek(1.5)
+        m.freeze(2)
+        #expect(m.comp.clips.count == 4)
+        #expect(m.comp.clips.allSatisfy { abs(m.comp.snapToFrame($0.start) - $0.start) < 1e-9 && abs(m.comp.snapToFrame($0.duration) - $0.duration) < 1e-9 })
+        #expect(Set(m.comp.clips.flatMap(\.masks).map(\.id)).count == 3)
+        #expect(m.comp.clips.allSatisfy { k in k.effects.allSatisfy { e in k.masks.contains { $0.id == e.mask } } })
+        #expect(try remarks(m) == [])
+    }
+
+    /// Videos hardly ever end on a frame of the timeline.
+    @Test func trimmedToTheEndOfItsSource() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 10.345, hasAudio: true)]
+            p.mainComp.clips = [.plain("a", 0, 5, .video) { $0.media = "m1"; $0.sourceIn = 1.01 }]
+        }
+        m.edit("Trim") { Timeline.trim("a", atStart: false, to: 60, comp: "main", in: &$0) }
+        #expect(abs(m.comp.clip("a")!.duration - 280.0 / 30) < 1e-9)
+        m.edit("Trim") { Timeline.trim("a", atStart: true, to: -60, comp: "main", in: &$0) }
+        #expect(abs(m.comp.clip("a")!.duration - 310.0 / 30) < 1e-9)
+        #expect(try remarks(m) == [])
+    }
+
+    /// What was picked inside a clip isn't any more once it is locked; and commands leave it alone.
+    @Test func lockedClipsStayAsTheyAre() throws {
+        let m = try ModelBench.open { p in
+            p.comps.append(Comp(id: "in", name: "In"))
+            p.mainComp.clips = [.plain("a", 0, 4, .comp) { k in
+                k.comp = "in"
+                k.props["opacity"] = Prop(.number(0), keys: [Keyframe(0, .number(0)), Keyframe(1, .number(100))])
+                k.effects = [Effect(id: "e1", type: ModelBench.effect)]
+            }]
+        }
+        let r = PropRef("a", "opacity")
+        m.select("a")
+        m.copy()
+        m.keys = [KeyRef(r, 1)]; m.effect = "e1"
+        m.toggle(\.locked, "Lock")
+        #expect(m.keys.isEmpty && m.effect == nil)
+        let steps = m.done.count, was = m.project!
+        m.player.seek(2)
+        m.deleteSelection(); m.easyEase(); m.nest(); m.freeze(); m.setSpeed(2); m.remapTime("a"); m.pasteAttributes(motion: true); m.trimToPlayhead(atStart: true); m.split()
+        #expect(m.project!.same(as: was) && m.done.count == steps)
+        #expect(m.toast?.text.contains("locked") ?? false)
+    }
+
+    /// Neither is a locked clip cut because it is linked to one that is. One that shows through it is: otherwise half of it would be gone.
+    @Test func lockedPartnersStayAsTheyAre() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 20, hasAudio: true)]
+            p.mainComp.clips = [.plain("a", 0, 6, .video) { $0.media = "m1"; $0.link = "l1" }, .plain("s", 0, 6, .audio, lane: -1) { $0.media = "m1"; $0.link = "l1"; $0.locked = true },
+                                .plain("t", 0, 6, .text, lane: 1) { $0.matte = Matte(clip: "a"); $0.locked = true }]
+        }
+        let was = m.project!
+        m.player.seek(2)
+        for (what, room, act) in [("split", 0.0, { m.split() }), ("freeze", 2, { m.freeze() }), ("insert", 20, { m.place(media: ["m1"], .insert) })] as [(String, Double, () -> Void)] {
+            act()
+            // (It goes along with the longer half.)
+            var sound = m.comp.clip("s")
+            sound?.start = 0
+            #expect(sound == was.mainComp.clip("s") && m.comp.clip("a")?.end == 2, "\(what)")
+            let rest = m.comp.clips.first { $0.lane == 1 && $0.id != "t" }
+            #expect(rest?.start == 2 + room && rest?.end == 6 + room && rest?.locked == true && m.comp.clip(rest?.matte?.clip)?.start == 2 + room, "\(what)")
+            m.undo()
+            #expect(m.project!.same(as: was), "\(what)")
+        }
+    }
+
+    /// The keys E and D of the library: a locked clip isn't cut and not written over; one that is cut stays whole on both sides.
+    @Test func overwritingAndInserting() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 2)]
+            p.mainComp.clips = [.plain("a", 0, 8) { $0.effects = [Effect(id: "e1", type: ModelBench.effect)]; $0.locked = true }, .plain("b", 8, 9) { $0.parent = "c" }, .plain("c", 9, 10),
+                                .plain("t", 0, 8, .text, lane: 1) { $0.matte = Matte(clip: "a") }]
+        }
+        let was = m.project!
+        m.player.seek(3)
+        m.place(media: ["m1"], .overwrite)
+        m.place(media: ["m1"], .insert)
+        #expect(m.project!.same(as: was) && m.toast?.text == "“A” is locked.")
+        m.editClip("a", "Unlock") { $0.locked = false }
+        m.place(media: ["m1"], .overwrite)
+        let row = Timeline.lane(0, of: m.comp), right = m.comp.clips.first { $0.lane == 1 && $0.id != "t" }
+        #expect(row.map(\.start) == [0, 3, 5, 8, 9] && row[2].effects.count == 1 && row[2].effects[0].id != "e1")
+        #expect(right?.start == 5 && right?.matte?.clip == row[2].id)
+        // The last two go together, and one hung on the other.
+        m.player.seek(8)
+        m.edit("Longer") { $0.media[0].duration = 1 }
+        m.place(media: ["m1", "m1"], .overwrite)
+        #expect(m.comp.clip("b") == nil && m.comp.clip("c") == nil)
+        #expect(try remarks(m) == [])
+    }
+
+    /// Keyframes less than a frame apart come along as they are, and all of them are selected.
+    @Test func keyframesThatAreCloseTogether() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("a", 0, 4) { $0.props["opacity"] = Prop(.number(0), keys: [Keyframe(0, .number(0)), Keyframe(0.01, .number(50)), Keyframe(1, .number(100))]) }, .plain("b", 4, 8)]
+        }
+        m.select("a")
+        m.keys = Set([0, 0.01, 1].map { KeyRef(PropRef("a", "opacity"), $0) })
+        m.copy()
+        m.select("b")
+        m.player.seek(5)
+        m.paste()
+        #expect(m.comp.clip("b")?.props["opacity"]?.keys.map(\.t) == [1, 1.01, 2])
+        #expect(m.keys.count == 3)
+    }
+
+    /// Pasted inside the composition that one of the clips plays: that one stays out, and nothing hangs on it.
+    @Test func pastedIntoItself() throws {
+        let m = try ModelBench.open { p in
+            p.comps.append(Comp(id: "in", name: "In"))
+            p.mainComp.clips = [.plain("a", 0, 4, .comp) { $0.comp = "in" }, .plain("b", 0, 4, .text, lane: 1) { $0.parent = "a" }]
+        }
+        m.select(["a", "b"])
+        m.copy()
+        m.enter("in")
+        m.paste()
+        #expect(m.comp.clips.map(\.kind) == [.text] && m.comp.clips[0].parent == nil)
+        #expect(try remarks(m) == [])
+    }
+
+    /// The inspector shows one clip; an effect on another can't be the one that is worked on there.
+    @Test func aNewEffectOnSeveralClips() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 2), .plain("b", 2, 4)] }
+        m.select("a")
+        m.select("b", extending: true)
+        m.addEffect(ModelBench.effect)
+        #expect(m.effect != nil && m.effect == m.comp.clip("b")?.effects.first?.id)
+        m.deleteSelection()
+        #expect(m.comp.clip("b")?.effects.isEmpty ?? false)
+    }
+}

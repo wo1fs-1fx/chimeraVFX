@@ -24,7 +24,7 @@ enum GlitchEffects {
     static let rgbSplit = EffectDef(
         "rgbSplit", "RGB Split", .glitch,
         about: "Pulls the red, green and blue parts of the picture apart, so edges get colored fringes. Use it for hits, tension and a cheap-lens or 3D-glasses look.",
-        tags: ["chromatic aberration", "color fringe", "3d glasses", "anaglyph", "channel shift", "lens"],
+        tags: ["chromatic aberration", "color fringe", "3d glasses", "anaglyph", "channel shift", "lens", "aberration", "chroma shift", "rgb shift", "color split", "separation"],
         params: [
             .px("amount", "Amount", 16, 0...400, "How far the colors are pulled apart", slider: 0...100),
             .choice("mode", "Direction", "straight", [("straight", "Straight"), ("center", "From the Center")], "All one way, or growing outward like a cheap lens"),
@@ -34,7 +34,7 @@ enum GlitchEffects {
             .percent("smear", "Smear", 0, 0...100, "Turns the hard copies into soft color streaks"),
             .percent("clean", "Clean Middle", 0, 0...100, "Keeps the middle sharp and splits only toward the edges"),
             .percent("jumps", "Jumps", 40, 0...100, "How often the split leaps to another strength and angle; 0 stands still"),
-            .number("speed", "Jump Speed", 10, 1...60, .times, "Chances to jump per second", slider: 2...30),
+            .number("speed", "Jump Speed", 10, 1...60, .times, "Chances to jump per second", slider: 2...30).when("jumps", over: 0),
         ],
         presets: [
             EffectPreset("Subtle Lens", ["amount": 9, "mode": "center", "smear": 60, "jumps": 0]),
@@ -67,7 +67,7 @@ enum GlitchEffects {
     static let digitalGlitch = EffectDef(
         "digitalGlitch", "Digital Glitch", .glitch,
         about: "Bursts of broken data: blocks and bars jump aside, colors come apart, pieces freeze into streaks. Works on titles as well as pictures.",
-        tags: ["glitch", "error", "corrupted", "broken", "cyberpunk", "hack", "distortion", "datamosh"],
+        tags: ["glitch", "error", "corrupted", "broken", "cyberpunk", "hack", "distortion", "datamosh", "hacked", "virus", "text glitch", "video glitch", "malfunction", "glitch effect"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How much breaks in a burst, and how far it jumps"),
             .percent("often", "How Often", 55, 0...100, "How much of the time it glitches; 100 never stops"),
@@ -129,7 +129,7 @@ enum GlitchEffects {
     static let sliceShift = EffectDef(
         "sliceShift", "Slices", .glitch,
         about: "Cuts the picture into strips and pushes them aside. Clean and graphic; keyframe the shift from high to 0 to assemble a picture or title.",
-        tags: ["strips", "cut", "shred", "bars", "displace", "offset", "blinds"],
+        tags: ["strips", "cut", "shred", "bars", "displace", "offset", "blinds", "slices", "cut up", "split"],
         params: [
             .px("shift", "Shift", 90, 0...2000, "How far the strips move", slider: 0...600),
             .px("size", "Strip Size", 54, 2...1000, "Thickness of a strip", slider: 6...300),
@@ -175,10 +175,10 @@ enum GlitchEffects {
     static let scanJitter = EffectDef(
         "scanJitter", "Scan Jitter", .glitch,
         about: "The lines of the picture lose their place and shake sideways, as when a screen can't hold the signal. From a light tremble to a torn picture.",
-        tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt"],
+        tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt", "screen tearing", "vertical sync", "distorted"],
         params: [
             .px("amount", "Amount", 18, 0...600, "How far single lines are thrown", slider: 0...120),
-            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16),
+            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16).when("amount", over: 0),
             .px("sway", "Sway", 14, 0...600, "Slow waves that bend the whole picture", slider: 0...120),
             .percent("tear", "Tearing", 45, 0...100, "Now and then a wide band breaks away"),
             .percent("roll", "Rolling", 0, 0...100, "The picture slips up or down and catches itself again"),
@@ -199,7 +199,7 @@ enum GlitchEffects {
           float y = fx.pos.y; float2 uv = fx.uv;
           // Rolling: quick slips, with a rest between them.
           float slot = floor(t * 0.9), f = fract(t * 0.9), slip = step(1.0 - p.roll, hash11(slot + 3.0));
-          float roll = slip * smoothstep(0.0, 0.35, f) * (hash11(slot) < 0.3 ? -1.0 : 1.0) * (1.0 + 0.04 * exp(-6.0 * max(f - 0.35, 0.0)) * sin(f * 60.0) * step(0.35, f));
+          float roll = slip * smoothstep(0.0, 0.35, f) * (hash11(slot) < 0.3 ? -1.0 : 1.0) * (1.0 + 0.04 * exp(-11.0 * max(f - 0.35, 0.0)) * sin(f * 60.0) * step(0.35, f));
           if (slip > 0.0 && !fx.margin) { uv.y = fract(uv.y + roll); y = uv.y * fx.size.y; }
           float row = floor(y / h), v = (row + 0.5) * h / fx.px;
           // Single lines, thrown harder in some places than in others.

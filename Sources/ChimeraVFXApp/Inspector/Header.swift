@@ -47,10 +47,10 @@ struct Header: View {
         let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, long = all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
         Text("Start").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
         NumberField(first, range: 0...86400, step: c.frame, width: 62, words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
-            .disabled(fixed || desk.isLocked(clip)).help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
+            .disabled(fixed || desk.isLocked(clip)).environment(\.controlName, "Start").help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
         Text("Length").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
         NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: 62, mixed: long, words: words, place: "length") { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
-            .disabled(desk.isLocked(clip)).help("How long it plays: minutes, seconds, frames")
+            .disabled(desk.isLocked(clip)).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
     }
 
 }

@@ -17,6 +17,30 @@ enum Edits {
         return k
     }
 
+    /// What an edit of clips takes along because it is linked to them: a picture takes its sound, a part of a title the other parts. Sound
+    /// that was taken off goes alone (that is what it was taken off for), and what is locked stays.
+    static func partners(_ ids: Set<ID>, _ c: Comp) -> Set<ID> {
+        let lead = ids.filter { c.clip($0).map { $0.kind != .audio } ?? false }
+        return Timeline.linked(lead, in: c).filter { i in !ids.contains(i) && c.clip(i).map { !$0.locked && !c.lane($0.lane).locked } ?? false }
+    }
+
+    /// Those of them that play the same source, like a picture and its sound: when it is played later, faster or backwards they have to do that too.
+    static func source(_ k: Clip, _ c: Comp) -> [ID] {
+        let all = partners([k.id], c)
+        return c.clips.filter { all.contains($0.id) && $0.kind.hasSourceTime && $0.media == k.media && $0.comp == k.comp }.map(\.id)
+    }
+    /// And the same stretch of it, at the same time: they can have the same time curve.
+    static func twins(_ k: Clip, _ c: Comp) -> [Clip] {
+        let all = source(k, c), e = c.frame * 0.51
+        return c.clips.filter { all.contains($0.id) && abs($0.start - k.start) < e && abs($0.end - k.end) < e && abs($0.sourceTime(at: 0) - k.sourceTime(at: 0)) < e }
+    }
+
+    /// ", c9 with it": for the answer.
+    static func with(_ ids: some Sequence<ID>) -> String {
+        let l = ids.sorted { ($0.count, $0) < ($1.count, $1) }
+        return l.isEmpty ? "" : ", \(Read.list(Array(l.prefix(12))))\(l.count > 12 ? "…" : "") with it"
+    }
+
     static func change(_ id: ID, _ comp: ID, in p: inout Project, _ f: (inout Clip) throws -> Void) rethrows {
         try p.edit(comp) { c in if let i = c.index(id) { try f(&c.clips[i]) } }
     }
@@ -33,6 +57,28 @@ enum Edits {
             Timeline.pack(&c)
         }
         return p.comp(comp)?.clip(k.id) ?? k
+    }
+
+    /// Time on the main lane in which nothing is shown: a clear clip, so everything after it stays where it is.
+    static func gap(_ start: Double, _ duration: Double, in p: inout Project) -> Clip {
+        var k = Clip(id: p.newID("c"), kind: .solid, name: "Gap", start: start, duration: duration)
+        k.props["color"] = Prop(.color(.clear))
+        return k
+    }
+
+    /// Clear solids carry generators; on their own they are gaps.
+    static func isGap(_ k: Clip) -> Bool { k.kind == .solid && k.effects.isEmpty && k.prop("color").value.color.a <= 0.01 }
+
+    /// Gaps next to each other are one gap, and one at the very end is none.
+    static func joinGaps(_ comp: ID, in p: inout Project) {
+        p.edit(comp) { c in
+            var before: ID?
+            for k in Timeline.lane(0, of: c) {
+                guard isGap(k), k.name == "Gap" else { before = nil; continue }
+                if let b = before, let i = c.index(b) { c.clips[i].duration += k.duration; c.clips.removeAll { $0.id == k.id } } else { before = k.id }
+            }
+            if let b = before { c.clips.removeAll { $0.id == b } }
+        }
     }
 
     /// Empties a part of a lane without closing the gap. Clips in `keep` stay whole.
@@ -52,7 +98,7 @@ enum Edits {
                 change(k.id, comp, in: &p) { $0 = n }
                 gone = nil
             }
-            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone } } }
+            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone }; Timeline.forget([gone], in: &c) } }
         }
     }
 
@@ -61,7 +107,11 @@ enum Edits {
         guard let c = p.comp(comp) else { return }
         let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51
         guard d > e else { return }
-        for l in Set(c.clips.map(\.lane)) { clear(l, a, b, comp, in: &p, keep: keep) }
+        // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
+        let middle = Timeline.blade(Set(c.clips.filter { !keep.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
+        Timeline.blade(Set(middle), at: b, comp: comp, in: &p)
+        p.edit(comp) { c in c.clips.removeAll { middle.contains($0.id) } }
+        for l in Set(c.clips.map(\.lane)).sorted() { clear(l, a, b, comp, in: &p, keep: keep) }
         p.edit(comp) { c in
             for i in c.clips.indices where !keep.contains(c.clips[i].id) && c.clips[i].start >= b - e { c.clips[i].start = max(0, c.clips[i].start - d) }
             c.markers.removeAll { $0.t > a + e && $0.t < b - e }
@@ -69,75 +119,6 @@ enum Edits {
             Timeline.pack(&c)
         }
     }
-
-    // MARK: The main lane as a row
-
-    /// Puts the clips of the main lane in this order, end to end. Clips on other lanes stay with the main clip they lie over, by the same rule
-    /// as in `Timeline.move`.
-    static func arrange(_ row: [Clip], _ comp: ID, in p: inout Project) {
-        p.edit(comp) { c in
-            let old = Set(Timeline.lane(0, of: c).map(\.id))
-            var t = 0.0, starts: [ID: Double] = [:], moves: [(from: Double, to: Double, by: Double)] = [], moved: [ID] = []
-            for k in row {
-                if old.contains(k.id) { moves.append((k.start, k.end, t - k.start)) }
-                starts[k.id] = t
-                t += k.duration
-            }
-            for i in c.clips.indices {
-                let k = c.clips[i]
-                if let s = starts[k.id] { c.clips[i].lane = 0; c.clips[i].start = s; continue }
-                let over = { (m: (from: Double, to: Double, by: Double)) in k.start >= m.from - 1e-6 && k.start < m.to - 1e-6 && min(k.end, m.to) - k.start >= k.duration * 0.5 - 1e-6 }
-                guard k.lane != 0, let m = moves.first(where: over), abs(m.by) > 1e-9 else { continue }
-                c.clips[i].start = max(0, k.start + m.by)
-                moved.append(k.id)
-            }
-            // Where they now cover others they go to a free lane.
-            for id in moved {
-                guard let i = c.index(id), case let k = c.clips[i], !Timeline.isFree(k.lane, k.start, k.end, in: c, except: [id]) else { continue }
-                c.clips[i].lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0, except: [id])
-            }
-            Timeline.pack(&c)
-        }
-    }
-
-    /// Puts clips of the main lane right after (or before) another one.
-    static func move(_ ids: Set<ID>, nextTo other: ID, after: Bool, _ comp: ID, in p: inout Project) {
-        guard let c = p.comp(comp) else { return }
-        let moving = c.clips.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }, others = Timeline.lane(0, of: c).filter { !ids.contains($0.id) }
-        guard let i = others.firstIndex(where: { $0.id == other }) else { return }
-        let at = after ? i + 1 : i
-        arrange(Array(others[..<at]) + moving + Array(others[at...]), comp, in: &p)
-    }
-
-    /// Makes room on the main lane (and what is attached to it) from a time on, by putting in a clip there. The time has to be a cut.
-    static func insert(_ k: Clip, at t: Double, _ comp: ID, in p: inout Project) {
-        p.edit(comp) { c in
-            let e = c.frame * 0.51
-            for i in c.clips.indices where c.clips[i].start >= t - e && (c.clips[i].lane == k.lane || (k.lane == 0 && c.magnetic)) { c.clips[i].start += k.duration }
-            var n = k
-            n.start = t
-            c.clips.append(n)
-            Timeline.pack(&c)
-        }
-    }
-
-    /// Gives a clip another length without touching its source or keyframes; what follows it on the main lane makes room.
-    static func stretch(_ id: ID, to d: Double, _ comp: ID, in p: inout Project) {
-        p.edit(comp) { c in
-            guard let i = c.index(id) else { return }
-            let k = c.clips[i], by = d - k.duration, e = c.frame * 0.51
-            c.clips[i].duration = d
-            if c.magnetic, k.lane == 0 {
-                for j in c.clips.indices where j != i && c.clips[j].start >= k.end - e { c.clips[j].start = max(0, c.clips[j].start + by) }
-                Timeline.pack(&c)
-            } else if !Timeline.isFree(k.lane, k.start, k.start + d, in: c, except: [id]) {
-                c.clips[i].lane = Timeline.freeLane(from: k.lane, k.start, k.start + d, in: c, down: k.lane < 0, except: [id])
-            }
-        }
-    }
-
-    /// A property that stays as it is at a moment.
-    static func frozen(_ q: Prop, _ s: ParamSpec?, at t: Double) -> Prop { q.keys.isEmpty ? q : Prop(q.keyed(at: t, path: q.followsPath(s)), expression: q.expression) }
 
     /// A media item of the project for a file: the one that is there, or a new one.
     static func media(_ m: MediaItem, in p: inout Project) -> MediaItem {

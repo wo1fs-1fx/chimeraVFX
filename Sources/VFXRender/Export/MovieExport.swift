@@ -18,6 +18,8 @@ final class FrameMaker {
     /// Draws a frame. `use` adds what happens to it on the GPU; `done` is called from another thread when that is finished.
     func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
         try autoreleasepool {
+            // Files that show within the next second are opened now, not when it is their turn.
+            (engine.media as? MediaPool)?.prepare(project, comp: plan.comp.id, at: plan.time(n), ahead: 1)
             let o = try engine.render(project, comp: plan.comp.id, at: plan.time(n), scale: plan.scale, into: canvas, transparent: plan.transparent, wait: false)
             problems.merge(o.problems) { first, _ in first }
             // The same queue runs everything in order, so the canvas can be used again right away.

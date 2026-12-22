@@ -6,11 +6,11 @@ import VFXRender
 struct DetailStrip: View {
     let state: LibraryState
     let card: Card
-    /// What the tools in a look do, by its card. ChimeraFX needs a moment to say so.
-    @State private var told: (card: String, text: String)?
+    /// The tools in a look, and what they are set to, by its card. ChimeraFX needs a moment to say so.
+    @State private var told: (card: Card, tools: String, detail: String)?
 
     var body: some View {
-        let name = several.isEmpty ? card.name : "\(several.count) Files"
+        let files = several, name = files.isEmpty ? card.name : "\(files.count) Files", about = about(files)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
                 Text(name).font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).help(name)
@@ -19,11 +19,11 @@ struct DetailStrip: View {
                     IconButton(on ? "star.fill" : "star", on ? "Remove from Favorites" : "Add to Favorites", size: 22, glyph: 11, tint: on ? Theme.warn : Theme.text3) { state.favor(card.item) }
                 }
                 Spacer(minLength: 8)
-                if !card.isFile { TextButton(verb, style: .accent, height: 23) { state.use(card) }.help("\(verb) (Return, or double-click the card)") }
+                if !card.isFile { TextButton(card.item.verb, style: .accent, height: 23) { state.use(card) }.help("\(card.item.verb) (Return, or double-click the card)") }
             }
             .frame(height: 24)
-            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(about)
-            extras.frame(height: 22).padding(.top, 7)
+            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card ? told?.detail ?? about : about)
+            extras(files).frame(height: 22).padding(.top, 7)
         }
         .padding(.top, 9).padding(.bottom, 10)
         .padding(.horizontal, 12)
@@ -31,22 +31,16 @@ struct DetailStrip: View {
         // The grid gives way, never the words.
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.panel.ui)
-        .task(id: card.id) {
+        .task(id: card) {
             guard case .look(let id) = card.item, let l = LookStore.shared.find(id) else { return }
-            told = (card.id, await Task.detached { ChimeraFX.describe(l) }.value)
+            let all = await Task.detached { ChimeraFX.describe(l) }.value
+            told = (card, all.replacingOccurrences(of: " \\([^)]*\\)", with: "", options: .regularExpression).replacingOccurrences(of: ", ", with: " · "), all)
         }
     }
 
-    private var verb: String {
-        switch card.item {
-        case .effect, .stack, .look, .motion: return "Apply"
-        default: return "Add"
-        }
-    }
-
-    private var about: String {
-        if case .look = card.item { return told?.card == card.id ? told?.text ?? "" : " \n " }
-        if !several.isEmpty { return MediaWords.about(several) }
+    private func about(_ files: [MediaItem]) -> String {
+        if case .look = card.item { return told?.card == card ? told?.tools ?? "" : " \n " }
+        if !files.isEmpty { return MediaWords.about(files) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
         let used = state.uses(m.id)
@@ -55,13 +49,14 @@ struct DetailStrip: View {
 
     /// The selected files, when there is more than one.
     private var several: [MediaItem] {
-        let list = card.isFile ? state.pickedFiles.compactMap { state.model.project?.item($0) } : []
+        guard card.isFile, state.picked.count > 1 else { return [] }
+        let ids = Set(state.pickedFiles), list = (state.model.project?.media ?? []).filter { ids.contains($0.id) }
         return list.count > 1 ? list : []
     }
 
-    @ViewBuilder private var extras: some View {
+    @ViewBuilder private func extras(_ files: [MediaItem]) -> some View {
         switch card.item {
-        case .media where !several.isEmpty: ways
+        case .media where !files.isEmpty: ways
         case .media(let id):
             if let word = state.busy[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }

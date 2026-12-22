@@ -1,4 +1,5 @@
 import AppKit
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -98,9 +99,12 @@ extension CardSheet {
         reveal(c.id)
     }
 
-    @objc override func selectAll(_ sender: Any?) {
-        let all = slots.filter(\.card.isFile).map(\.card.id)
-        if !all.isEmpty { state.pick(all) }
+    /// Select All means the files, while they have the keys. Among effects it stays with the clips, for something to be put on all of them.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        let f = e.modifierFlags.intersection([.command, .shift, .option, .control]), files = slots.filter(\.card.isFile).map(\.card.id)
+        guard window?.firstResponder === self, f == .command, e.charactersIgnoringModifiers == "a", !files.isEmpty else { return super.performKeyEquivalent(with: e) }
+        state.pick(files)
+        return true
     }
 
     // MARK: Dragging out
@@ -174,6 +178,9 @@ extension CardSheet {
             out.append(i)
         }
         out += [.separator(), ActionItem(state.isFavorite(c.item) ? "Remove from Favorites" : "Add to Favorites") { state.favor(c.item) }, ActionItem("Copy for Agents") { state.copyForAgents(state.item(c)) }]
+        if let def = c.item.def, CustomEffects.isMine(def.id) {
+            out += [.separator(), ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([CustomEffects.file(def.id)]) }, ActionItem("Delete…") { state.delete(def) }]
+        }
         return out
     }
 

@@ -10,10 +10,6 @@ final class Block {
     /// The composition it plays, for the little picture of what is inside.
     let inner: Comp?
     let tint: Theme.Tint
-    /// When any of its properties has a keyframe, in seconds of the clip.
-    let keys: [Double]
-    /// The same without those that show on a sound's volume line.
-    let plainKeys: [Double]
     let badges: [Badge]
     let hasSound: Bool
 
@@ -32,15 +28,25 @@ final class Block {
         inner = k.kind == .comp ? p.comp(k.comp) : nil
         tint = Theme.tint(k)
         hasSound = k.kind == .audio || (k.kind == .video && item?.hasAudio ?? false) || k.kind == .comp
-        var t: [Double] = []
-        for (id, q) in k.props where k.kind != .audio || id != "volume" { for x in q.keys { t.append(x.t) } }
-        for e in k.effects { for q in e.params.values { for x in q.keys { t.append(x.t) } } }
-        for m in k.masks { for q in m.props.values { for x in q.keys { t.append(x.t) } } }
-        plainKeys = Block.once(t)
-        let loud = k.kind == .audio ? k.props["volume"]?.keys ?? [] : []
-        keys = loud.isEmpty ? plainKeys : Block.once(t + loud.map(\.t))
         badges = Block.badges(k)
     }
+
+    private var animations: [Prop] { Array(clip.props.values) + clip.effects.flatMap { Array($0.params.values) } + clip.masks.flatMap { Array($0.props.values) } }
+    /// Whether it has keyframes at all: that is quicker to say than when.
+    private(set) lazy var hasKeys = animations.contains { !$0.keys.isEmpty }
+    /// When any of its properties has a keyframe, in seconds of the clip.
+    private(set) lazy var keys: [Double] = {
+        let loud = clip.kind == .audio ? clip.props["volume"]?.keys ?? [] : []
+        return loud.isEmpty ? plainKeys : Block.once(plainKeys + loud.map(\.t))
+    }()
+    /// The same without those that show on a sound's volume line.
+    private(set) lazy var plainKeys: [Double] = {
+        var t: [Double] = []
+        for (id, q) in clip.props where clip.kind != .audio || id != "volume" { t += q.keys.map(\.t) }
+        for e in clip.effects { for q in e.params.values { t += q.keys.map(\.t) } }
+        for m in clip.masks { for q in m.props.values { t += q.keys.map(\.t) } }
+        return Block.once(t)
+    }()
 
     /// In order, each time once.
     private static func once(_ t: [Double]) -> [Double] {
@@ -54,10 +60,10 @@ final class Block {
         if k.locked { b.append(.symbol("lock.fill", "Locked")) }
         if k.solo { b.append(.symbol("headphones", "Solo: only this plays")) }
         if k.muted && k.kind.hasAudio { b.append(.symbol("speaker.slash.fill", "Muted")) }
-        if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { b.append(.symbol("timelapse", "Time remap: its speed is keyframed")) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
+        if k.hasTimeCurve { b.append(.symbol("timelapse", "Time remap: its speed is keyframed")) } else if abs(k.speed - 1) > 1e-4, k.kind.hasSourceTime {
             b.append(.text("\(Int((k.speed * 100).rounded())) %", "Plays at \(Calc.text(k.speed * 100)) % speed"))
         }
-        if k.reversed { b.append(.symbol("backward.fill", "Plays backwards")) }
+        if k.playsBackwards { b.append(.symbol("backward.fill", "Plays backwards")) }
         let on = k.effects.filter(\.enabled).count
         if !k.effects.isEmpty { b.append(.text("fx\u{2009}\(k.effects.count)", on == k.effects.count ? "\(on) effect\(on == 1 ? "" : "s")" : "\(k.effects.count) effects, \(on) switched on")) }
         if !k.masks.isEmpty { b.append(.symbol("circle.dashed", "\(k.masks.count) mask\(k.masks.count == 1 ? "" : "s")")) }
@@ -67,6 +73,13 @@ final class Block {
         if k.link != nil { b.append(.symbol("link", "Linked: moves together with another clip")) }
         return b
     }
+
+    /// It makes its own picture: a gradient, noise, fire.
+    private(set) lazy var makes = clip.kind == .solid && clip.effects.contains { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .generator }
+    /// Another number for every other look.
+    private(set) lazy var look: Int = { var h = Hasher(); h.combine(clip.effects); h.combine(clip.props["color"]); return h.finalize() }()
+    /// That picture is the same all the time.
+    private(set) lazy var stands = clip.effects.allSatisfy { e in !(EffectRegistry.shared[e.type]?.animated ?? false) && e.params.values.allSatisfy { !$0.isAnimated } } && !(clip.props["color"]?.isAnimated ?? false)
 
     /// True when only its place on the timeline is another one.
     fileprivate func matches(_ k: Clip, _ p: Project) -> Bool {
@@ -191,6 +204,7 @@ final class LaneScene {
         let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
         // What was just put in, and is selected now, comes into view.
         let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) }.min { abs($0.lane) < abs($1.lane) } : nil
+        let mark = soft ? c.markers.first { $0.id == m.marker }.flatMap { k in comp.markers.contains { $0.id == k.id } ? nil : k } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         fresh.reserveCapacity(c.clips.count)
         let now = CACurrentMediaTime()
@@ -227,6 +241,7 @@ final class LaneScene {
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
         if let k = new, s.x(k.end) < 0 || s.x(k.start) > s.width { m.timeline.reveal(k.start, margin: 60) }
+        if let k = mark, s.x(k.t) < 0 || s.x(k.t) > s.width { m.timeline.reveal(k.t, margin: 60) }
         return arrange(s, room: room, soft: soft, fresh: !same, seeing: new?.lane)
     }
 

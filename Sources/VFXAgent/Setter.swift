@@ -6,16 +6,18 @@ import VFXRender
 struct Setter {
     let call: Call
     let comp: ID
+    /// The clips that are named: each is changed for itself. What is linked to one of them goes along with it.
+    var own: Set<ID> = []
 
     /// Applies settings to clips. Gives one line for each clip that changed.
     /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
     @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
         var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = []
-        let list = Setter.ordered(settings)
+        let list = Setter.ordered(settings), one = Setter(call: call, comp: comp, own: own.union(ids))
         for id in ids {
             var changes: [String] = []
             for s in list {
-                do { if let t = try set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
+                do { if let t = try one.set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
                     if ids.count == 1 { throw error }
                     failures.append((id, error))
                 }
@@ -32,7 +34,19 @@ struct Setter {
         var flat: [(name: String, value: JSON)] = []
         for s in settings {
             let v = Call.unpacked(s.value)
+            // {"text": {"content": "Hello", "color": "gold"}}
+            if ["text", "caption", "title"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { (["content", "value", "string"].contains(Easing.key($0.key)) ? "text" : $0.key, $0.value) }); continue }
             if ["props", "properties", "style", "transform", "settings", "set", "values"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { ($0.key, $0.value) }) } else { flat.append((s.name, v)) }
+        }
+        // Width and height together are one size: each alone would undo the other.
+        if let w = flat.firstIndex(where: { ["width", "w"].contains(Easing.key($0.name)) }), let h = flat.firstIndex(where: { ["height", "h"].contains(Easing.key($0.name)) }) {
+            flat[w] = ("widthheight", .array([flat[w].value, flat[h].value]))
+            flat.remove(at: h)
+        }
+        // x and y together are a place.
+        if let x = flat.firstIndex(where: { ["x", "positionx"].contains(Easing.key($0.name)) }), let y = flat.firstIndex(where: { ["y", "positiony"].contains(Easing.key($0.name)) }), Read.number(flat[x].value) != nil, Read.number(flat[y].value) != nil {
+            flat[x] = ("position", .array([flat[x].value, flat[y].value]))
+            flat.remove(at: y)
         }
         // A new place is both at once: on the way there another clip could be in the way.
         if let l = flat.lastIndex(where: { ["lane", "track", "layer"].contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) {
@@ -55,10 +69,18 @@ struct Setter {
         if let r = try flag(k, name, value, c, in: &p) { return r.isEmpty ? nil : r }
         let f = Finder(project: p, comp: c, open: call.open, call: call)
         if let r = try shortcut(k, Easing.key(name), value, f, in: &p) { return r.isEmpty ? nil : r }
-        let slot = try f.slot(name, k, value: value)
+        let slot: Slot
+        do { slot = try f.slot(name, k, value: value) } catch let e as UnknownProperty {
+            // "volume_db": -12, "new_text", "clip_name"
+            if let u = Call.unit(name, value) { return try set(id, u.name, u.value, in: &p) }
+            let w = Op.words(name)
+            guard w.count > 1, ["new", "clip", "the", "target", "value"].contains(w[0]) else { throw e }
+            return try set(id, w.dropFirst().joined(separator: "_"), value, in: &p)
+        }
         if slot.spec.id == "timeRemap" { throw CommandError("“timeRemap” only works with keyframes. For slow motion set “speed”; for ramps and freezes use speed_ramp and freeze_frame.") }
         var prop = slot.prop(k)
         let old = prop.keys.isEmpty ? prop.value : prop.keyed(at: 0, path: false)
+        let value = slot.spec.id == "position" && slot.part == nil && slot.owner == .clip ? corner(value, k, f) ?? value : value
         let new = slot.merged(try Read.value(value, slot.reading, old: slot.part.map { .number($0 == 0 ? old.point.x : old.point.y) } ?? old, name: slot.name, f.scene(k), note: call.warn), over: old)
         if !prop.keys.isEmpty {
             call.warn("\(slot.name) of \(id) had \(Read.count(prop.keys.count, "keyframe")); they were removed so that \(slot.show(new)) holds for the whole clip. To change a movement use animate; undo brings it back.")
@@ -73,6 +95,19 @@ struct Setter {
             if slot.spec.id == "text", slot.owner == .clip, x.name.isEmpty || x.name == Setter.title(old.text) { x.name = Setter.title(new.text) }
         }
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
+    }
+
+    /// A place measured from the top left corner, as web pages do it, where only that makes sense: from the middle most of the clip would be outside the frame.
+    private func corner(_ v: JSON, _ k: Clip, _ f: Finder) -> JSON? {
+        guard let n = Read.numbers(v), n.count == 2, n.allSatisfy({ ["", "px"].contains($0.unit) }) else { return nil }
+        let x = n[0].value, y = n[1].value, w = f.comp.size.x, h = f.comp.size.y, size = f.scene(k).size
+        guard x >= 0, y >= 0, x <= w, y <= h, size.x > 0, size.y > 0 else { return nil }
+        /// How much of the clip is inside the frame with its middle at a place that counts from the frame's middle.
+        func seen(_ at: Double, _ size: Double, _ frame: Double) -> Double { max(0, min(at + size / 2, frame / 2) - max(at - size / 2, -frame / 2)) / min(size, frame) }
+        guard seen(x, size.x, w) * seen(y, size.y, h) < (k.kind == .text ? 0.75 : 0.5) else { return nil }
+        let a = x - w / 2, b = y - h / 2
+        call.warn("“position” counts from the middle of the frame. \(x.short), \(y.short) would be outside, so it was counted from the top left corner instead: \(a.short), \(b.short).")
+        return .array([.number(a), .number(b)])
     }
 
     /// The name of a clip that says this.
@@ -133,7 +168,12 @@ struct Setter {
         case "motionblur": return try toggle("motion blur", k.motionBlur) { $0.motionBlur = $1 }
         case "reversed", "reverse", "backwards":
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and nested compositions can play backwards.") }
-            return try toggle("reversed", k.reversed) { $0.reversed = $1 }
+            // (A speed ramp has its own direction.)
+            let t = try toggle("reversed", k.playsBackwards) { x, _ in x.reverse() }
+            guard !t.isEmpty, let on = v.bool else { return t }
+            let along = Edits.source(k, c).filter { !own.contains($0) }
+            for i in along { Edits.change(i, comp, in: &p) { if $0.playsBackwards != on { $0.reverse() } } }
+            return (k.hasTimeCurve ? "speed ramp turned round" : t) + Edits.with(along)
         case "keeppitch", "preservepitch", "pitch": return try toggle("keep pitch", k.keepPitch) { $0.keepPitch = $1 }
         case "notes", "note", "comment":
             guard let n = v.text else { throw CommandError("“notes” is text.") }
@@ -150,23 +190,25 @@ struct Setter {
              "trimstart" where k.spec("trimStart") == nil:
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: it has no source to start later in.") }
             guard let t = TimeText.read(v, rate: c.rate, length: Timeline.sourceLength(k, in: p) ?? 0) else { throw CommandError("“\(name)” is a time in the source, not \(Read.quoted(v)).") }
-            Timeline.slip(k.id, by: (t - k.sourceIn) / k.speed, comp: comp, in: &p)
+            let along = Edits.source(k, c).filter { !own.contains($0) }
+            Timeline.slip(Set(along + [k.id]), by: (t - k.sourceIn) / k.speed, comp: comp, in: &p)
             let now = p.comp(comp)?.clip(k.id)?.sourceIn ?? t
             if abs(now - t) > c.frame { call.warn("\(k.id) can only start at \(Show.time(now)) of its source: otherwise it would run out before the clip ends.") }
-            return abs(now - k.sourceIn) < 1e-6 ? "" : "source from \(Show.time(k.sourceIn)) → \(Show.time(now))"
+            return abs(now - k.sourceIn) < 1e-6 ? "" : "source from \(Show.time(k.sourceIn)) → \(Show.time(now))\(Edits.with(along))"
         case "duration", "length", "end", "out", "sourceout", "outpoint",
              "trimend" where k.spec("trimEnd") == nil:
             let f = Finder(project: p, comp: c, open: call.open, call: call)
             var t = try f.time(v, name)
             if key == "duration" || key == "length" { guard t > 0 else { throw CommandError("“\(name)” has to be more than 0 seconds.") }; t += k.start }
             if key == "out" || key == "sourceout" || key == "outpoint" { t = k.start + (t - k.sourceIn) / k.speed }
-            return try Setter.trim(k, atStart: false, to: t, call, comp, in: &p) ?? ""
+            var along: Set<ID> = []
+            return try Setter.trim(k, atStart: false, to: t, except: own, along: &along, call, comp, in: &p).map { $0 + Edits.with(along) } ?? ""
         case "start", "at", "starttime":
             let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v["time"] ?? v, name)
-            return Setter.move(k, to: t, lane: try v["lane"].map(lane), call, comp, in: &p) ?? ""
+            return Setter.move(k, to: t, lane: try v["lane"].map(lane), except: own, call, comp, in: &p) ?? ""
         case "lane", "track", "layer":
             let n = try lane(v)
-            return Setter.move(k, to: k.start, lane: n, call, comp, in: &p) ?? ""
+            return Setter.move(k, to: k.start, lane: n, except: own, call, comp, in: &p) ?? ""
         default: return nil
         }
     }
@@ -191,6 +233,19 @@ struct Setter {
             let px = n.unit == "%" ? n.value / 100 * (wide ? f.comp.size.x : f.comp.size.y) : n.value
             let s = px / max(1, wide ? size.x : size.y) * 100
             return try set(k.id, "scale", .string("\(s.tidy)%"), in: &p).map { "\($0) (\(Int((size.x * s / 100).rounded()))×\(Int((size.y * s / 100).rounded())) px)" } ?? ""
+        case "widthheight":
+            guard let both = v.array, both.count == 2 else { return nil }
+            guard k.spec("width") == nil, k.spec("scale") != nil, k.spec("shapeSize") == nil, let a = Read.number(both[0]), let b = Read.number(both[1]), a.value > 0, b.value > 0 else { return try each([("width", both[0]), ("height", both[1])]) }
+            let frame = f.comp.size, size = Sizing.natural(k, p, f.comp)
+            let box = Vec2(a.unit == "%" ? a.value / 100 * frame.x : a.value, b.unit == "%" ? b.value / 100 * frame.y : b.value)
+            // All of the frame is what “fit” is for.
+            if abs(box.x - frame.x) < 2, abs(box.y - frame.y) < 2, [.video, .image, .comp].contains(k.kind) { return try each([("fit", "fill"), ("scale", "100%")]) }
+            let s = min(box.x / max(1, size.x), box.y / max(1, size.y)), now = Vec2((size.x * s).rounded(), (size.y * s).rounded())
+            if abs(now.x - box.x) > box.x * 0.02 || abs(now.y - box.y) > box.y * 0.02 { call.warn("\(k.label) keeps its shape, so in \(Int(box.x))×\(Int(box.y)) px it is \(Int(now.x))×\(Int(now.y)). To cut it to another shape use the crop properties.") }
+            return try set(k.id, "scale", .string("\((s * 100).tidy)%"), in: &p).map { "\($0) (\(Int(now.x))×\(Int(now.y)) px)" } ?? ""
+        case "uppercase", "allcaps", "caps", "lowercase":
+            guard k.spec("case") != nil, let on = v.bool else { return nil }
+            return try set(k.id, "case", .string(!on ? "asTyped" : key == "lowercase" ? "lower" : "upper"), in: &p) ?? ""
         case "fadein", "fadeout":
             // Sound has these as settings; pictures fade by their opacity.
             guard k.spec("fadeIn") == nil, k.spec("opacity") != nil else {
@@ -279,17 +334,22 @@ struct Setter {
         guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only video, sound and nested compositions have a speed. Change its “duration” instead.") }
         guard k.props["timeRemap"]?.keys.isEmpty ?? true else { throw CommandError("\(k.label) has a speed ramp. Remove it first with clear_animation (\"property\": \"timeRemap\"), or make a new one with speed_ramp.") }
         if abs(k.speed - s) < 1e-9 { return "" }
-        Timeline.setSpeed(k.id, s, comp: comp, in: &p)
+        let along = (p.comp(comp).map { Edits.source(k, $0) } ?? []).filter { !own.contains($0) }
+        Timeline.setSpeed(Set(along + [k.id]), s, comp: comp, in: &p)
         let now = p.comp(comp)?.clip(k.id) ?? k
-        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)"
+        return "speed \(k.speed.short)× → \(s.short)× (now \(Show.seconds(now.duration)) long)\(Edits.with(along))"
     }
 
-    /// Moves one edge of a clip as far as its source and neighbors let it. nil when nothing changed.
-    static func trim(_ k: Clip, atStart: Bool, to t: Double, ripple: Bool = false, _ call: Call, _ comp: ID, in p: inout Project) throws -> String? {
+    /// Moves one edge of a clip as far as its source and neighbors let it. nil when nothing changed. What is linked to it and has the same edge
+    /// goes `along`, `except` for clips that are changed for themselves.
+    static func trim(_ k: Clip, atStart: Bool, to t: Double, ripple: Bool = false, except own: Set<ID> = [], along: inout Set<ID>, _ call: Call, _ comp: ID, in p: inout Project) throws -> String? {
         guard let c = p.comp(comp) else { return nil }
         guard atStart ? t < k.end - c.frame * 0.5 : t > k.start + c.frame * 0.5 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(atStart ? "its start can't go to" : "its end can't go to") \(Show.time(t)). To remove it use delete_clips.") }
-        Timeline.trim(k.id, atStart: atStart, to: t, ripple: ripple, comp: comp, in: &p)
+        func edge(_ x: Clip) -> Double { atStart ? x.start : x.end }
+        let more = Edits.partners([k.id], c).filter { i in !own.contains(i) && c.clip(i).map { abs(edge($0) - edge(k)) < c.frame * 0.51 } ?? false }
+        Timeline.trim(more.union([k.id]), atStart: atStart, to: t, ripple: ripple, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
+        along.formUnion(more)
         let want = abs(atStart ? k.end - t : t - k.start)
         if abs(n.duration - want) > c.frame * 0.6 {
             let room = Timeline.handles(k, in: p), out = atStart ? want > k.duration + room.before + c.frame : want > k.duration + room.after + c.frame
@@ -298,16 +358,16 @@ struct Setter {
         return abs(n.duration - k.duration) < 1e-6 ? nil : "\(Show.seconds(k.duration)) → \(Show.seconds(n.duration)) long (\(Show.span(n)))"
     }
 
-    /// Moves a clip and says where it ended up. nil when it stayed.
-    static func move(_ k: Clip, to t: Double, lane: Int?, _ call: Call, _ comp: ID, in p: inout Project) -> String? {
+    /// Moves a clip, with what is linked to it, and says where it ended up. nil when it stayed.
+    static func move(_ k: Clip, to t: Double, lane: Int?, except own: Set<ID> = [], _ call: Call, _ comp: ID, in p: inout Project) -> String? {
         guard let c = p.comp(comp) else { return nil }
-        let at = max(0, t)
-        Timeline.move([k.id], by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
+        let at = max(0, t), along = Edits.partners([k.id], c).subtracting(own)
+        Timeline.move(along.union([k.id]), by: at - k.start, lanes: (lane ?? k.lane) - k.lane, comp: comp, in: &p)
         guard let n = p.comp(comp)?.clip(k.id) else { return nil }
         if let lane, n.lane != lane { call.warn("Lane \(lane) has no room there, so \(k.id) went to lane \(n.lane).") }
         if c.magnetic, n.lane == 0, abs(n.start - at) > c.frame * 0.6 { call.warn("The main lane has no gaps: \(k.id) took its place in the row and starts at \(Show.time(n.start)), not \(Show.time(at)). Clips on other lanes can be anywhere.") }
         if n.start == k.start && n.lane == k.lane { return nil }
-        return "moved to \(Show.span(n)) on \(Show.lane(n.lane))"
+        return "moved to \(Show.span(n)) on \(Show.lane(n.lane))\(Edits.with(along))"
     }
 }
 

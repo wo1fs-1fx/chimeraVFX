@@ -3,12 +3,20 @@ import SwiftUI
 import VFXCore
 import VFXRender
 
-/// What the bars around the picture need to know about it.
+/// What the bars around the picture need to know. It changes when that does, not with every change of the project: during a drag the
+/// bars have nothing to do.
 @MainActor @Observable
 final class StageLook {
     /// How large the picture shows: at 100 % each of its pixels is one of the display's.
     var percent = 100
     var fits = true
+    var isOpen = false
+    /// The length of the composition, written out.
+    var length = ""
+    /// What the tool in hand does.
+    var hint: String?
+    /// The selected clip, when it has effects that could be left out.
+    var affected: ID?
 }
 
 /// Above the picture: what the pointer does on it, and how it is shown.
@@ -21,9 +29,9 @@ struct ViewerHead: View {
             HStack(spacing: 2) {
                 tools
                 Spacer(minLength: 8)
-                if g.size.width > 640 { StageHint(view: view, model: model); Spacer(minLength: 8) }
+                if g.size.width > 640 { StageHint(look: view.look); Spacer(minLength: 8) }
                 ProblemSign(model: model, view: view)
-                BeforeButton(model: model, words: g.size.width > 480)
+                BeforeButton(model: model, look: view.look, words: g.size.width > 480)
                 LookMenu(model: model)
                 ZoomButton(view: view)
             }
@@ -31,7 +39,7 @@ struct ViewerHead: View {
         }
         .background(Theme.panel.ui)
         .overlay(alignment: .bottom) { Theme.void.ui.frame(height: 1) }
-        .disabled(model.project == nil)
+        .disabled(!view.look.isOpen)
     }
 
     private var tools: some View {
@@ -58,10 +66,9 @@ struct ViewerHead: View {
 
 /// One line that says what the tool in hand does.
 private struct StageHint: View {
-    let view: ViewerView
-    let model: AppModel
+    let look: StageLook
     var body: some View {
-        if let t = view.hint { Text(t).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle) }
+        if let t = look.hint { Text(t).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle) }
     }
 }
 
@@ -138,13 +145,16 @@ private struct ProblemList: View {
                     .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill((over == p.id && p.clip != nil ? Theme.hover : .clear).ui)).contentShape(Rectangle())
                     .onHover { over = $0 ? p.id : nil }
-                    .onTapGesture { if let id = p.clip { model.select(id); Flyout.shared.close() } }
+                    .onTapGesture { choose(p) }
                     .help(p.clip == nil ? "" : "Select this clip")
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(p.clip == nil ? [] : .isButton).accessibilityAction { choose(p) }
                 }
             }
             .padding(6)
         }
     }
+
+    private func choose(_ p: Problem) { if let id = p.clip { model.select(id); Flyout.shared.close() } }
 }
 
 // MARK: Before and after
@@ -152,12 +162,13 @@ private struct ProblemList: View {
 /// While it is held, the picture shows without the effects of the selected clip.
 private struct BeforeButton: View {
     let model: AppModel
+    let look: StageLook
     let words: Bool
     @State private var down = false
     @State private var over = false
 
     var body: some View {
-        let id = model.lead.flatMap { model.comp.clip($0) }.flatMap { $0.effects.contains(where: \.enabled) ? $0.id : nil }
+        let id = look.affected
         HStack(spacing: 5) {
             Image(systemName: "circle.lefthalf.filled").font(.system(size: 11, weight: .medium))
             if words { Text("Before").font(Theme.font(11, 540).ui) }
@@ -171,7 +182,9 @@ private struct BeforeButton: View {
         .onDisappear { if down { hold(nil) } }
         .opacity(id == nil ? 0.35 : 1)
         .help(id == nil ? "Hold to see the selected clip without its effects (it has none)" : "Hold to see the selected clip without its effects")
-        .accessibilityLabel("Before")
+        // Where nothing can be held, it stays until the next press.
+        .accessibilityElement().accessibilityLabel("Before: without the effects of the selected clip").accessibilityAddTraits(down ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { down = !down && id != nil; hold(down ? id : nil) }
     }
 
     private func hold(_ id: ID?) { model.viewer.bypass = id; model.player.refresh() }

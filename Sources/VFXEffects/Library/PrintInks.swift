@@ -4,30 +4,32 @@ extension PrintEffects {
     static let twoInk = EffectDef(
         "twoInk", "Two-Ink Print", .print,
         about: "Rebuilds the picture from two or three bright inks on paper, with grainy tints, slipped layers and uneven ink, like a zine from a stencil duplicator.",
-        tags: ["riso", "risograph", "spot color", "duotone", "zine", "stencil", "poster", "grain"],
+        tags: ["riso", "risograph", "spot color", "duotone", "stencil", "poster", "grain", "risography", "art print", "misregistration", "gig poster", "offset", "two colors"],
         params: [
             .percent("ink", "Ink", 100, 20...200, "How much ink is laid down"),
             .color("first", "First ink", "#1F4FA3"),
             .color("second", "Second ink", "#FF4F86"),
-            .toggle("three", "Third ink", false),
+            .toggle("three", "Third ink", false, "One more color for the brightest tints"),
             .color("third", "Third ink color", "#FFD21F").when("three", "true"),
             .choice("split", "Split", "color", [("color", "By color"), ("tone", "By brightness")],
                     "By color comes close to the picture; by brightness puts the first ink in the dark parts and the second in the middle"),
-            .choice("tint", "Tints", "grain", [("grain", "Grain"), ("dots", "Dots"), ("lines", "Lines")], "How lighter shades are made"),
-            .px("size", "Tint size", 2.6, 1...40, "How coarse the tints are", slider: 1...16),
-            .px("shift", "Misregistration", 5, 0...100, "How far the inks slip apart", slider: 0...24),
-            .percent("uneven", "Uneven ink", 40, 0...100, "Blotches and specks where the ink didn't take"),
-            .color("paper", "Paper", "#F7F1E3"),
+            .choice("tint", "Tints", "grain", [("grain", "Grain"), ("dots", "Dots"), ("lines", "Lines")], "How lighter shades are made").in("Tints"),
+            .px("size", "Tint size", 2.6, 1...40, "How coarse the tints are", slider: 1...16).in("Tints"),
+            .px("shift", "Misregistration", 5, 0...100, "How far the inks slip apart", slider: 0...24).in("Print"),
+            .percent("uneven", "Uneven ink", 40, 0...100, "Blotches and specks where the ink didn't take").in("Print"),
+            .color("paper", "Paper", "#F7F1E3").in("Print"),
         ],
         presets: [
-            EffectPreset("Blue & Pink", ["first": "#1F4FA3", "second": "#FF4F86"]),
+            EffectPreset("Blue & Pink", ["first": "#1F4FA3", "second": "#FF4F86", "split": "tone", "size": 4, "shift": 9, "uneven": 60]),
             EffectPreset("Teal & Orange", ["first": "#00697A", "second": "#FF6B2D", "split": "tone"]),
             EffectPreset("Three Inks", ["first": "#1F4FA3", "second": "#FF4F86", "three": true, "third": "#FFD21F"]),
             EffectPreset("Green Zine", ["first": "#19603C", "second": "#FF8FB3", "split": "tone", "tint": "dots", "size": 9]),
             EffectPreset("Violet & Mint", ["first": "#4A34B0", "second": "#4FDDB0", "split": "tone", "tint": "lines", "size": 8, "shift": 8]),
         ],
+        passes: [.blur(scale: 0.25) { _ in 120 }, .run("effect")],
         assets: [.blueNoise],
-        shader: PrintMetal.screens + PrintMetal.paper + """
+        showcase: ["size": 6, "shift": 10],
+        shader: PrintMetal.screens + PrintMetal.paper + PrintMetal.shapes + """
 
         // How much of each ink comes closest to a color: each in turn makes up for what the others leave.
         static float3 shares(P p, float3 v) {
@@ -49,7 +51,8 @@ extension PrintEffects {
         static float layer(FX fx, P p, int which, float2 slip, float angle) {
           // Each ink is a pass of its own through the machine: moved and turned a little.
           float2 pos = turn(fx.pos - fx.size * 0.5, slip.x / fx.size.y * 0.7) + fx.size * 0.5 - slip, q = pos / fx.px;
-          float share = clamp(shares(p, plain(fx.src(pos / fx.size)))[which] * p.ink, 0.0, 1.0), k = 0.0;
+          // Dark surroundings are lifted a little, or dark footage drowns in ink.
+          float2 at = pos / fx.size; float3 v = evened(plain(fx.src(at)), min(luma(plain(fx.pass(0, at))), 0.5), 0.5, 0.36); float share = clamp(shares(p, v)[which] * p.ink, 0.0, 1.0), k = 0.0;
           float cell = max(p.size, 0.01);
           if (p.tint == 0) {
             // The grain of a stencil: soft blue noise, one grain a cell, turned so that no rows show.
@@ -79,30 +82,31 @@ extension PrintEffects {
     static let screenPrint = EffectDef(
         "screenPrint", "Screen Print", .print,
         about: "Turns the picture into a flat poster of a few solid inks, with halftone dots where one shade runs into the next and slightly slipped layers.",
-        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster"],
+        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster", "art print", "t-shirt print", "poster art", "silk", "merch"],
         params: [
             .integer("inks", "Inks", 4, 1...4, "How many layers are printed on the paper"),
-            .choice("colors", "Colors", "beach", [("beach", "Beach"), ("night", "Night"), ("alarm", "Red alarm"), ("forest", "Forest"), ("candy", "Candy"), ("own", "Own colors")]),
+            .choice("colors", "Colors", "beach", [("beach", "Beach"), ("night", "Night"), ("alarm", "Red alarm"), ("forest", "Forest"), ("candy", "Candy"), ("own", "Own colors")], "The set of inks, from dark to light"),
             .color("ink1", "Darkest ink", "#1B1340").when("colors", "own"),
             .color("ink2", "Dark ink", "#7A3BD1").when("colors", "own"),
             .color("ink3", "Middle ink", "#FF5C93").when("colors", "own"),
             .color("ink4", "Light ink", "#FFC27A").when("colors", "own"),
             .color("paper", "Paper", "#FFF3DE").when("colors", "own"),
             .percent("balance", "Light and dark", 0, -100...100, "Gives more room to the dark inks or to the paper"),
-            .percent("halftone", "Halftone", 55, 0...100, "How far dots carry one shade into the next; 0 keeps hard edges"),
-            .px("size", "Dot size", 9, 2...80, "From one dot to the next", slider: 4...30),
-            .px("smooth", "Smoothness", 3, 0...40, "Rounds the shapes and drops small detail", slider: 0...16),
-            .px("shift", "Misregistration", 4, 0...80, "How far the layers slip apart", slider: 0...20),
-            .percent("wear", "Uneven ink", 30, 0...100, "Specks and thin patches"),
+            .percent("halftone", "Halftone", 55, 0...100, "How far dots carry one shade into the next; 0 keeps hard edges").in("Shades"),
+            .px("size", "Dot size", 9, 2...80, "From one dot to the next", slider: 4...30).when("halftone", over: 0).in("Shades"),
+            .px("smooth", "Smoothness", 3, 0...40, "Rounds the shapes and drops small detail", slider: 0...16).in("Shades"),
+            .px("shift", "Misregistration", 4, 0...80, "How far the layers slip apart", slider: 0...20).in("Print"),
+            .percent("wear", "Uneven ink", 30, 0...100, "Specks and thin patches").in("Print"),
         ],
         presets: [
-            EffectPreset("Beach", ["colors": "beach"]),
+            EffectPreset("Beach", ["colors": "beach", "halftone": 15, "smooth": 7, "shift": 6, "wear": 45]),
             EffectPreset("Night Show", ["colors": "night", "halftone": 80, "size": 12]),
             EffectPreset("Red Alarm", ["colors": "alarm", "inks": 3, "halftone": 30, "smooth": 5]),
             EffectPreset("Hard Cut", ["colors": "own", "halftone": 0, "smooth": 7, "shift": 2]),
             EffectPreset("Candy Shop", ["colors": "candy", "size": 16, "halftone": 90, "shift": 7]),
         ],
         passes: [.blur { $0["smooth"] }, .blur(scale: 0.25, input: -1) { _ in 90 }, .run("effect")],
+        showcase: ["size": 17, "shift": 7],
         shader: PrintMetal.screens + PrintMetal.paper + """
 
         // From the paper to the darkest ink.
@@ -147,9 +151,9 @@ extension PrintEffects {
         """)
 
     static let newsprint = EffectDef(
-        "newsprint", "Newsprint", .print,
+        "newsprint", "Newspaper Print", .print,
         about: "Prints the picture like a daily paper: coarse black dots on thin gray paper, with the text of the page behind it showing through.",
-        tags: ["newspaper", "halftone", "press", "old paper", "clipping", "vintage"],
+        tags: ["newspaper", "halftone", "press", "clipping", "vintage", "newspapers", "article", "headline", "black and white", "daily paper", "dots", "yellowed paper"],
         params: [
             .percent("ink", "Ink", 92, 0...100, "How black the print is"),
             .px("size", "Dot size", 9, 2...80, "From one dot to the next", slider: 3...30),
@@ -160,12 +164,13 @@ extension PrintEffects {
             .percent("fold", "Fold", 30, 0...100, "The crease in the middle of the page"),
         ],
         presets: [
-            EffectPreset("Morning Edition", [:]),
+            EffectPreset("Morning Edition", ["size": 6.5, "ink": 100, "rough": 20, "through": 40, "age": 0, "fold": 70]),
             EffectPreset("Old Clipping", ["age": 90, "rough": 80, "ink": 88, "through": 30]),
             EffectPreset("Color Supplement", ["color": true, "size": 8, "through": 25, "fold": 0]),
             EffectPreset("Coarse Photo", ["size": 18, "ink": 95, "rough": 30]),
         ],
         passes: [.blur { $0["size"] * 0.45 }, .blur(scale: 0.25, input: -1) { _ in 120 }, .run("effect")],
+        showcase: ["size": 17, "ink": 100, "through": 35],
         shader: PrintMetal.screens + PrintMetal.paper + """
 
         // Lines of made-up words in columns, seen from behind: 0..1.

@@ -4,7 +4,7 @@ extension RetroEffects {
     static let filmGrain = EffectDef(
         "filmGrain", "Film Grain", .retro,
         about: "Living grain like on real film: soft clumps that are strongest in the middle tones and change with every frame.",
-        tags: ["noise", "cinema", "analog", "texture", "movie", "stock", "35mm", "16mm"],
+        tags: ["noise", "cinema", "analog", "texture", "movie", "stock", "35mm", "16mm", "grainy", "film noise", "celluloid"],
         params: [
             .percent("amount", "Amount", 45, 0...200, "How strong the grain is"),
             .px("size", "Size", 2.6, 0.8...20, "How large the clumps are; small gauges have larger grain", slider: 1...8),
@@ -19,7 +19,7 @@ extension RetroEffects {
             EffectPreset("Small Gauge", ["amount": 95, "size": 5.5, "roughness": 70, "color": 40]),
             EffectPreset("Silver", ["amount": 75, "size": 3, "roughness": 75, "color": 0, "everywhere": 35]),
         ],
-        animated: true,
+        animated: true, showcase: ["amount": 120, "size": 8, "roughness": 60, "color": 45],
         shader: RetroKit.film + """
         float4 effect(FX fx, P p) {
           float3 g = grain(fx, p.size, p.roughness, filmFrame(fx, p.rate)), one = float3(g.x);
@@ -34,7 +34,7 @@ extension RetroEffects {
     static let dustScratches = EffectDef(
         "dustScratches", "Dust & Scratches", .retro,
         about: "Lays dust, hairs and scratches of an old film print over the picture and leaves everything else as it is.",
-        tags: ["dirt", "hair", "film", "old", "damage", "overlay", "specks"],
+        tags: ["dirt", "hair", "film", "old", "damage", "overlay", "specks", "scratched", "dirty film", "hairs", "lint", "scratches"],
         params: [
             .percent("amount", "Amount", 80, 0...100, "How clearly the dirt shows"),
             .percent("dust", "Dust", 45, 0...100, "How many specks"),
@@ -45,12 +45,12 @@ extension RetroEffects {
             .number("rate", "Rate", 18, 1...60, .fps, "How often the dust changes"),
         ],
         presets: [
-            EffectPreset("A Few Specks", ["dust": 20, "hairs": 10, "scratches": 8, "size": 1.5]),
-            EffectPreset("Dark Lint", ["dust": 60, "hairs": 90, "scratches": 0, "size": 2.5, "tone": "dark"]),
+            EffectPreset("A Few Specks", ["dust": 25, "hairs": 0, "scratches": 0, "size": 1.6, "tone": "light"]),
+            EffectPreset("Dark Lint", ["dust": 85, "hairs": 100, "scratches": 0, "size": 3.5, "tone": "dark"]),
             EffectPreset("Scratched Print", ["dust": 35, "hairs": 10, "scratches": 90, "size": 2, "tone": "light"]),
             EffectPreset("Attic Find", ["amount": 100, "dust": 100, "hairs": 80, "scratches": 80, "size": 3]),
         ],
-        animated: true,
+        animated: true, showcase: ["amount": 100, "dust": 100, "hairs": 100, "scratches": 80, "size": 4.5],
         shader: RetroKit.film + """
         float4 effect(FX fx, P p) {
           float n = filmFrame(fx, p.rate), s = p.size, light = 0.0, dark = 0.0; float2 line = scratches(fx, p.scratches, 0.8 * s, n);
@@ -69,15 +69,15 @@ extension RetroEffects {
     static let oldFilm = EffectDef(
         "oldFilm", "Old Film", .retro,
         about: "A film from the early days of cinema: tinted black and white, flicker, scratches, dust and a picture that dances in the gate.",
-        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker"],
+        tags: ["silent", "vintage", "1920s", "sepia", "black and white", "scratches", "antique", "projector", "flicker", "movie", "old movie", "silent movie", "slapstick", "hand-cranked", "1910s", "scratched"],
         params: [
             .percent("wear", "Wear", 60, 0...100, "How many scratches, specks and hairs the print has collected"),
             .choice("stock", "Stock", "sepia", [("bw", "Black & White"), ("sepia", "Sepia"), ("amber", "Amber Tint"), ("blue", "Night Blue"), ("faded", "Faded Color")], "The kind of film it was printed on"),
             .percent("flicker", "Flicker", 50, 0...100, "Uneven exposure from frame to frame"),
             .percent("shake", "Gate Weave", 50, 0...200, "How much the picture dances"),
-            .percent("grain", "Grain", 45, 0...200),
+            .percent("grain", "Grain", 45, 0...200, "Coarse silver grain that changes with every frame"),
             .percent("contrast", "Contrast", 60, 0...100, "Glowing whites and deep blacks"),
-            .percent("vignette", "Dark Edges", 55, 0...100),
+            .percent("vignette", "Dark Edges", 55, 0...100, "Light that falls off toward the corners"),
             .number("rate", "Frames a Second", 16, 4...60, .fps, "Old cameras took 16 to 18; more is smoother", slider: 8...30),
         ],
         presets: [

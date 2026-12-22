@@ -48,15 +48,19 @@ final class SoundPlan: @unchecked Sendable {
     let inner: [ID: SoundPlan]
     /// Expressions can look at anything in the project.
     let hasExpressions: Bool
+    /// Without the expressions that make it louder, softer or different.
+    let isPlain: Bool
     /// Its name among all plans there ever were.
     let key = UUID().uuidString
     /// Seconds after which nothing begins any more.
     var end: Double { Double(voices.map(\.last).max() ?? 0) / Mixer.rate + 12 }
 
-    /// `old` is the plan before an edit: compositions inside it that sound the same are taken over. A plain one leaves out all expressions.
+    /// `old` is the plan before an edit: compositions inside it that sound the same are taken over. A plain one leaves out all expressions but
+    /// those that say which second of a file plays.
     init(_ project: Project, _ comp: Comp, depth: Int = 0, isPlain: Bool = false, old: SoundPlan? = nil) {
         self.project = project
         self.comp = comp
+        self.isPlain = isPlain
         let solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.hasAudio }
         var heard: [Clip] = []
         var inner: [ID: SoundPlan] = [:]
@@ -100,7 +104,7 @@ final class SoundPlan: @unchecked Sendable {
         c.effects = clip.effects.filter { $0.enabled && EffectRegistry.shared[$0.type]?.kind == .audio }
         guard isPlain else { return c }
         func still(_ p: Prop) -> Prop { var p = p; p.expression = nil; return p }
-        c.props = c.props.mapValues(still)
+        for id in c.props.keys where id != "timeRemap" { c.props[id]?.expression = nil }
         for i in c.effects.indices { c.effects[i].params = c.effects[i].params.mapValues(still) }
         return c
     }
@@ -146,7 +150,8 @@ final class SoundPlan: @unchecked Sendable {
     // MARK: Beginnings and ends
 
     private static func voices(_ clips: [Clip], _ comp: Comp, _ project: Project) -> [Voice] {
-        func sample(_ t: Double) -> Int { Int((t * Mixer.rate).rounded()) }
+        // (A fade in a file can be 1e30 seconds long.)
+        func sample(_ t: Double) -> Int { (t * Mixer.rate).whole }
         // The windows are made from the clips as they are on the timeline: a transition can lead from or to a silent one.
         let windows = Timeline.transitions(comp)
         let tail = Dictionary(windows.compactMap { w in w.from.map { ($0, w) } }, uniquingKeysWith: { a, _ in a })
@@ -156,7 +161,11 @@ final class SoundPlan: @unchecked Sendable {
 
         /// Samples of the source before and after what the clip shows.
         func room(_ c: Clip) -> (before: Int, after: Int) {
-            if let keys = c.props["timeRemap"]?.keys, let a = keys.first, let b = keys.last { return (max(0, sample(-a.t)), max(0, sample(b.t - c.duration))) }
+            if let p = c.props["timeRemap"], p.isAnimated {
+                // An expression goes on as long as it is asked to. Where it stands still nothing is heard anyway.
+                guard p.expression == nil, let a = p.keys.first, let b = p.keys.last else { return (sample(3600), sample(3600)) }
+                return (max(0, sample(-a.t)), max(0, sample(b.t - c.duration)))
+            }
             let h = Timeline.handles(c, in: project)
             return (h.before.isFinite ? sample(h.before) : 0, h.after.isFinite ? sample(h.after) : 0)
         }

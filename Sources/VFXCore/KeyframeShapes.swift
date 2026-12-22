@@ -39,8 +39,8 @@ public extension Prop {
         guard dt > 1e-9, let d = move.indices.filter({ dims?.contains($0) ?? true }).max(by: { abs(move[$0]) < abs(move[$1]) }) else { return nil }
         let c = curve(i, d, path: path), dv = move[d], x1 = (c.h0.t - c.t0) / dt, x2 = (c.h1.t - c.t0) / dt
         if c.function != nil { return nil }
-        // Nothing moves: only the influences say something, unless a curve is waiting.
-        guard abs(dv) > 1e-9 else { return waiting(i) ?? CubicEase(x1, 0, x2, 1) }
+        // Nothing moves: only the kinds of the two sides and their influences say something, unless a curve is waiting.
+        guard abs(dv) > 1e-9 else { return waiting(i) ?? CubicEase(x1, keys[i].out == .linear ? x1 : 0, x2, keys[i + 1].into == .linear ? x2 : 1) }
         return CubicEase(x1, (c.h0.v - c.v0) / dv, x2, (c.h1.v - c.v0) / dv)
     }
 
@@ -152,7 +152,10 @@ extension Prop {
     mutating func keepShape(_ s: Int, from old: Prop, _ i: Int, path: Bool) {
         let was = old.keys[i + 1].t - old.keys[i].t, now = keys[s + 1].t - keys[s].t
         guard was > 1e-9, now > 1e-9 else { return }
-        let a = old.travel(i, path: path), b = travel(s, path: path), shape = old.handles(of: i, path: path)
+        let a = old.travel(i, path: path), b = travel(s, path: path)
+        // (Many keyframes often go the same way together: then nothing changes between them.)
+        if abs(now - was) < 1e-9, a.count == b.count, zip(a, b).allSatisfy({ abs($0 - $1) < 1e-9 }) { return }
+        lazy var shape = old.handles(of: i, path: path)
         func follow(_ e: [Ease], _ side: ((out: Ease, into: Ease)) -> Ease) -> [Ease] {
             e.enumerated().map { d, x in
                 let o = a[min(d, a.count - 1)] / was, w = b[min(d, b.count - 1)] / now
@@ -166,7 +169,7 @@ extension Prop {
         keys[s + 1].intoEase = follow(keys[s + 1].intoEase) { $0.into }
         if isFunction(s) { return }
         if b.contains(where: { abs($0) > 1e-9 }) { keys[s].curve = nil }
-        else if let shape, a.contains(where: { abs($0) > 1e-9 }), keys[s].out == .bezier || keys[s + 1].into == .bezier { keepCurve(s, shape, path: path) }
+        else if a.contains(where: { abs($0) > 1e-9 }), keys[s].out == .bezier || keys[s + 1].into == .bezier, let shape { keepCurve(s, shape, path: path) }
     }
 }
 
@@ -177,7 +180,8 @@ public extension Prop {
     /// stay where they were. Between two keyframes that are still neighbors the curve keeps its shape: speeds follow the new distance over
     /// the new time.
     func moving(_ to: [Int: (t: Double, v: Value)], tolerance: Double, path: Bool, copying: Bool = false) -> Prop {
-        let landing = to.values.map(\.t).sorted()
+        // (Almost in order already.)
+        let landing = keys.indices.compactMap { to[$0]?.t }.sorted()
         func taken(_ t: Double) -> Bool {
             var lo = 0, hi = landing.count
             while lo < hi { let m = (lo + hi) / 2; if landing[m] < t - tolerance { lo = m + 1 } else { hi = m } }
@@ -191,7 +195,10 @@ public extension Prop {
         list.sort { $0.key.t < $1.key.t }
         var p = self
         p.keys = list.map(\.key)
-        for n in list.indices.dropLast() where list[n + 1].from == list[n].from + 1 { p.keepShape(n, from: self, list[n].from, path: path) }
+        for n in list.indices.dropLast() where list[n + 1].from == list[n].from + 1 {
+            let i = list[n].from
+            if to[i] != nil || to[i + 1] != nil { p.keepShape(n, from: self, i, path: path) }
+        }
         if p.keys.count == 1 { p.value = p.keys[0].v }
         return p
     }

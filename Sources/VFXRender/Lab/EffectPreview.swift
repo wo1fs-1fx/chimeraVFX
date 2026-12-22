@@ -7,7 +7,7 @@ import VFXCore
 public final class EffectPreview: @unchecked Sendable {
     public let engine: RenderEngine
     /// Used instead of the sample scene.
-    public var picture: CGImage?
+    public let picture: CGImage?
     /// GPU time of the last effect, in milliseconds (only when `measures` is on: it slows drawing down).
     public private(set) var cost = 0.0
     public var measures = false
@@ -17,13 +17,43 @@ public final class EffectPreview: @unchecked Sendable {
     public var stage: EffectDef.Stage?
     /// Quick rather than exact. Looks take a second otherwise; at this size nobody sees a difference.
     public var draft = false
-    private var pictureTexture: MTLTexture?
     private let project = Project(id: "preview", name: "Preview")
+    /// `picture` as the engine takes it.
+    private lazy var frame: SourceFrame? = {
+        guard let i = picture, let c = Drawing.canvas(i.width, i.height) else { return nil }
+        c.translateBy(x: 0, y: CGFloat(i.height)); c.scaleBy(x: 1, y: -1)
+        c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+        guard let t = Drawing.texture(c, engine.gpu.device) else { return nil }
+        var f = SourceFrame(planes: .rgba(t), width: t.width, height: t.height, identity: UUID().hashValue)
+        f.hasAlpha = true
+        return f
+    }()
+    /// Where the person or main thing in `picture` is, in white. nil when there is none, or when the engine has nobody to ask (`subjects`).
+    private lazy var subject: MTLTexture? = frame.flatMap { engine.subjects?.subject(of: $0, device: engine.gpu.device) }
+    /// `picture` has clear parts, so there are edges in it already.
+    private lazy var clear: Bool = {
+        let w = 32, h = 18
+        guard let i = picture, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let p = c.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return (0..<w * h).filter { p[$0] < 128 }.count > w
+    }()
 
     public init(engine: RenderEngine = RenderEngine(), picture: CGImage? = nil) {
         self.engine = engine
         self.picture = picture
         if engine.sound == nil { engine.sound = SampleSound() }
+    }
+
+    /// Whether `picture` has what an effect needs to show what it does: somebody to cut out, or edges to go around. The sample scene has it all.
+    public func suits(_ def: EffectDef) -> Bool {
+        guard picture != nil else { return true }
+        switch def.stage {
+        case .title: return true
+        case .cutout, .dark: return clear || subject != nil
+        case .greenScreen: return subject != nil
+        case .picture: return subject != nil || !def.assets.contains { if case .subject = $0 { return true } else { return false } }
+        }
     }
 
     /// The picture that stands for an effect in the library: with settings and at a moment that show what it does.
@@ -71,9 +101,9 @@ public final class EffectPreview: @unchecked Sendable {
             var sways: Double?
             if let def {
                 if case .none = def.memory {} else { sways = def.poster }
-                // Effects that build on their last frame remember it by clip, so every one of them needs its own.
+                // Effects that build on their last frame remember it by clip, so every one of them needs its own, on every picture.
                 var h = Hasher()
-                h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.picture.map { ObjectIdentifier($0) })
+                h.combine(def.id); h.combine(over); h.combine(self.small); h.combine(self.stage); h.combine(self.frame?.identity)
                 clip = Clip(id: "preview\(h.finalize())", kind: .video, duration: 10)
             }
             var result: Picture
@@ -82,7 +112,7 @@ public final class EffectPreview: @unchecked Sendable {
                 for a in def.assets {
                     var a = a
                     while case .when(_, let b) = a { a = b }
-                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways != nil).tex }
+                    if case .subject = a { ctx.samples?.subject = try self.matte(ctx, w, h, t, sways) }
                     if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex }
                 }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id, params: over.mapValues { Prop($0) })
@@ -130,38 +160,36 @@ public final class EffectPreview: @unchecked Sendable {
 
     /// - Parameter sways: moves the picture from side to side, passing the middle at this time.
     private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, on stage: EffectDef.Stage = .picture, sways: Double? = nil) throws -> Picture {
-        let sway = sways.map { sin((t - $0) * 2.8) * 0.9 } ?? 0
         if stage == .title {
             let scale = Double(min(w, h)) / 1080, wide = Double(w) / scale
             let word = EffectAsset.Line("Wow!", at: Vec2(50, 50), anchor: Vec2(0.5, 0.5), size: min(560, wide * 0.3), color: RGBA(hex: 0x8F5BFF), weight: 900, tracking: -2)
             if let t = ctx.linesPicture([word], width: w, height: h, px: scale) { return Picture(tex: t, width: w, height: h, margin: 0, scale: scale) }
         }
-        if let i = picture {
-            if pictureTexture == nil, let c = Drawing.canvas(i.width, i.height) {
-                c.saveGState()
-                c.translateBy(x: 0, y: CGFloat(i.height)); c.scaleBy(x: 1, y: -1)
-                c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
-                c.restoreGState()
-                pictureTexture = Drawing.texture(c, engine.gpu.device)
-            }
-            if let p = pictureTexture {
-                var f = SourceFrame(planes: .rgba(p), width: p.width, height: p.height, identity: 1)
-                f.hasAlpha = true
-                // Fills the preview, cutting what doesn't fit.
-                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height)) * (sways == nil ? 1 : 1.35)
-                return part(ctx, of: try ctx.sourcePicture(f, width: Int((Double(p.width) * k).rounded(.up)), height: Int((Double(p.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil), w, h, sway)
-            }
-        }
-        let all = try SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
-        guard stage != .picture else { return all }
-        let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways != nil)
+        let all = try frame.map { try fitted(ctx, $0, w, h, t, sways) } ?? SampleScene.picture(ctx, width: w, height: h, at: t, moves: sways != nil)
+        // Somebody is cut out of it, unless there are edges in it already.
+        guard stage == .greenScreen || stage != .picture && !clear, let man = try matte(ctx, w, h, t, sways) else { return all }
         var out = all
         out.tex = ctx.pool.take(w, h)
         ctx.draw(engine.gpu.pipeline(stage == .greenScreen ? "fs_greenScreen" : "fs_times"), into: out.tex.mtl) { e in
             e.setFragmentTexture(all.tex.mtl, index: 0)
-            e.setFragmentTexture(man.tex.mtl, index: 1)
+            e.setFragmentTexture(man.mtl, index: 1)
         }
         return out
+    }
+
+    /// White where the person or main thing is in what `base` draws.
+    private func matte(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, _ sways: Double?) throws -> Tex? {
+        guard var f = frame else { return try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte", moves: sways != nil).tex }
+        guard let s = subject else { return nil }
+        f.planes = .rgba(s)
+        return try fitted(ctx, f, w, h, t, sways).tex
+    }
+
+    /// A picture that fills the preview; what doesn't fit is cut off.
+    private func fitted(_ ctx: FrameContext, _ f: SourceFrame, _ w: Int, _ h: Int, _ t: Double, _ sways: Double?) throws -> Picture {
+        let k = max(Double(w) / Double(f.width), Double(h) / Double(f.height)) * (sways == nil ? 1 : 1.35)
+        let full = try ctx.sourcePicture(f, width: Int((Double(f.width) * k).rounded(.up)), height: Int((Double(f.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil)
+        return part(ctx, of: full, w, h, sways.map { sin((t - $0) * 2.8) * 0.9 } ?? 0)
     }
 
     /// The middle of a larger picture, or a part to the left (-1) or right (1) of it.

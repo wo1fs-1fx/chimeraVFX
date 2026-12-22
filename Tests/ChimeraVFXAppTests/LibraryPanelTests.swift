@@ -1,0 +1,300 @@
+import AppKit
+import Foundation
+import Testing
+import VFXAgent
+import VFXCore
+import VFXRender
+@testable import ChimeraVFXApp
+
+/// The library: what lies on its shelves, what a search finds, and what stays selected.
+@MainActor @Suite(.serialized)
+struct LibraryPanelTests {
+    private func library(_ tab: PanelState.Library = .effects) async throws -> LibraryState {
+        let m = try ModelBench.open()
+        m.panels.library = tab
+        let s = LibraryState(m)
+        #expect(await ModelBench.until { s.tab == tab && !s.shelves.isEmpty })
+        return s
+    }
+
+    @Test func everythingLiesOnOneShelf() {
+        _ = ModelBench.home
+        for tab in PanelState.Library.allCases {
+            let keys = Catalog.shelves(tab).flatMap(\.cards).map(\.item.key)
+            #expect(Set(keys).count == keys.count, "\(tab) shows something twice")
+        }
+        let shown = Set([PanelState.Library.media, .effects, .transitions].flatMap { Catalog.shelves($0).flatMap(\.cards).map(\.item.name) })
+        for d in EffectRegistry.shared.all where d.id != ChimeraFX.effect { #expect(shown.contains(d.id), "\(d.id) is on no shelf") }
+        let r = PresetRegistry.shared
+        #expect(Catalog.shelves(.titles).flatMap(\.cards).count == r.titles.count)
+        #expect(Catalog.shelves(.motion).flatMap(\.cards).count == r.motions.count)
+        #expect(Catalog.shelves(.looks).flatMap(\.cards).count == LookStore.shared.all.count)
+    }
+
+    @Test func searchUnderstandsPeople() async throws {
+        let s = try await library()
+        for (words, tab, wanted) in [("soft glow", PanelState.Library.effects, "glow"), ("make it look like vhs", .effects, "vhs"), ("GAUSS", .effects, "gaussianBlur"), ("wipe", .transitions, "wipe"), ("bounce", .motion, "bounceDrop")] {
+            s.model.panels.library = tab
+            s.query = words
+            #expect(await ModelBench.until { s.tab == tab && s.searching && s.shelves.first?.cards.contains { $0.item.name == wanted } ?? false }, "“\(words)” doesn't find \(wanted)")
+        }
+        // What other tabs have is offered.
+        #expect(s.hits.filter { $0.value > 0 }.count > 1)
+        s.query = "qqqq"
+        #expect(await ModelBench.until { s.searching && s.shelves.isEmpty })
+    }
+
+    /// The best hit is selected by itself. Back in the shelves everything is as before, or what was picked is shown where it belongs.
+    @Test func selectionAfterASearch() async throws {
+        let s = try await library()
+        let first = try #require(s.shelves.first { $0.id == "color" }?.cards.first?.id)
+        s.pick([first])
+        s.query = "twirl"
+        #expect(await ModelBench.until { s.picked == ["found/effect:twirl"] })
+        s.query = ""
+        #expect(await ModelBench.until { s.picked == [first] })
+        s.query = "twirl"
+        #expect(await ModelBench.until { s.picked == ["found/effect:twirl"] })
+        s.pick(["found/effect:twirl"])
+        s.query = ""
+        #expect(await ModelBench.until { s.picked == ["distort/effect:twirl"] })
+    }
+
+    /// What an agent writes is there at once, changes when it is written again, and goes when it is deleted.
+    @Test func ownEffects() async throws {
+        let s = try await library(), e = CommandEngine(host: AppHost(s.model))
+        func write(_ about: String) async {
+            let c: JSON = ["op": "create_effect", "definition": ["id": "shelfTest", "name": "Shelf Test", "about": .string(about), "shader": "float4 effect(FX fx, P p) { return fx.src(fx.uv) * \(about.count % 2 == 0 ? "0.5" : "0.7"); }"]]
+            let r = await Task.detached { e.run(c, who: "Test") }.value
+            #expect(r.ok, "\(r.message)")
+        }
+        #expect(!s.shelves.contains { $0.id == "mine" })
+        await write("One")
+        #expect(await ModelBench.until { s.shelves.first?.id == "mine" })
+        let card = try #require(s.card("mine/effect:shelfTest"))
+        await write("Another")
+        #expect(await ModelBench.until { s.card("mine/effect:shelfTest").map { $0.about == "Another" && $0.stamp != card.stamp } ?? false })
+        s.query = "shelf test"
+        #expect(await ModelBench.until { s.picked == ["found/effect:shelfTest"] })
+        s.query = ""
+        try CustomEffects.delete("shelfTest")
+        #expect(await ModelBench.until { !s.searching && !s.shelves.contains { $0.id == "mine" } })
+        // Clips that have it keep it for now, and its name is free again.
+        #expect(EffectRegistry.shared["shelfTest"] != nil && !EffectRegistry.shared.all.contains { $0.id == "shelfTest" })
+        await write("Again")
+        #expect(await ModelBench.until { s.shelves.first?.id == "mine" })
+        try CustomEffects.delete("shelfTest")
+    }
+
+    /// What was set is still set at the next start.
+    @Test func remembers() async throws {
+        let s = try await library(), glow = LibraryItem.effect("glow", preset: nil), vhs = LibraryItem.effect("vhs", preset: nil)
+        s.favor(glow)
+        s.note(vhs)
+        s.own = false; s.trying = false; s.allChips = true; s.asList = true; s.backwards = true
+        s.sort = .length; s.kind = .image
+        s.model.panels.library = .effects
+        let next = LibraryState(AppModel())
+        #expect(await ModelBench.until { next.shelves.prefix(2).map(\.id) == ["favorites", "recent"] })
+        #expect(next.shelves.first?.cards.map(\.item) == [glow] && next.shelves.dropFirst().first?.cards.map(\.item) == [vhs])
+        #expect(!next.own && !next.trying && next.allChips && next.asList && next.backwards && next.sort == .length && next.kind == .image)
+        // As it was, for the other tests.
+        s.favor(glow)
+        Saved.set("recents", nil)
+        s.own = true; s.trying = true; s.allChips = false; s.asList = false; s.backwards = false
+        s.sort = .added; s.kind = nil
+    }
+
+    // MARK: Files
+
+    /// A project with two pictures in it, one of them used.
+    private func files() async throws -> (LibraryState, [URL]) {
+        let s = try await library(.media), folder = ModelBench.home.appendingPathComponent("Shoot \(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let urls = ["One", "Two"].map { folder.appendingPathComponent("\($0).png") }
+        for u in urls { try ModelBench.png().write(to: u) }
+        s.model.meanwhile { p in
+            p.media = urls.enumerated().map { i, u in MediaItem(id: "m\(i + 1)", name: u.deletingPathExtension().lastPathComponent, kind: .image, path: u.path, width: 40, height: 30) }
+            return ((), "Media")
+        }
+        #expect(await ModelBench.until { s.shelves.first?.cards.map(\.item) == [.media("m1"), .media("m2")] })
+        return (s, urls)
+    }
+
+    /// E, Q, W and D: each is one step, and the clips lie where the key says.
+    @Test func filesGoWhereTheKeysSay() async throws {
+        let (s, _) = try await files(), m = s.model
+        func put(_ how: Timeline.Placement, _ ids: [ID], at t: Double) {
+            let before = m.revision
+            m.player.seek(t)
+            m.place(media: ids, how)
+            #expect(m.revision == before + 1)
+        }
+        func main() -> [ID?] { m.comp.clips.filter { $0.lane == 0 }.sorted { $0.start < $1.start }.map(\.media) }
+        put(.append, ["m1", "m2"], at: 0)
+        let a = m.comp.clips.map { ($0.media, $0.lane, $0.start) }, long = m.comp.clips[0].duration
+        #expect(a.map(\.0) == ["m1", "m2"] && a.allSatisfy { $0.1 == 0 } && a.map(\.2) == [0, long])
+        put(.free, ["m2"], at: 1)
+        #expect(m.comp.clips.contains { $0.media == "m2" && $0.lane > 0 && $0.start == 1 })
+        m.undo()
+        put(.insert, ["m2"], at: 1)
+        #expect(main() == ["m1", "m2", "m1", "m2"] && abs(m.comp.duration - long * 3) < 1e-6)
+        m.undo()
+        put(.overwrite, ["m2"], at: 1)
+        #expect(main().prefix(2) == ["m1", "m2"] && abs(m.comp.duration - long * 2) < 1e-6)
+        m.undo(); m.undo()
+        #expect(m.comp.clips.isEmpty)
+    }
+
+    /// One missing file is shown where it is now, and the other one in the same folder is found with it.
+    @Test func filesThatMoved() async throws {
+        let (s, urls) = try await files(), there = ModelBench.home.appendingPathComponent("Moved \(UUID().uuidString)", isDirectory: true)
+        s.model.edit("Rename File") { $0.media[0].name = "Best Shot" }
+        try FileManager.default.moveItem(at: urls[0].deletingLastPathComponent(), to: there)
+        s.lookAgain()
+        #expect(await ModelBench.until { s.missing == ["m1", "m2"] })
+        s.model.relink("m1", to: there.appendingPathComponent("One.png"), s)
+        #expect(await ModelBench.until { s.missing.isEmpty })
+        let p = try #require(s.model.project)
+        #expect(p.media.map(\.name) == ["Best Shot", "Two"] && p.media.map(\.id) == ["m1", "m2"] && p.media.allSatisfy { Places.file($0, project: p.id) != nil })
+    }
+
+    /// Clips that use a file go with it, after a question.
+    @Test func removingFiles() async throws {
+        let (s, _) = try await files(), m = s.model
+        m.place(media: ["m1"], .append)
+        m.remove(files: ["m2"])
+        #expect(m.panels.question == nil && m.project?.media.map(\.id) == ["m1"])
+        m.remove(files: ["m1"])
+        #expect(m.project?.media.count == 1 && m.comp.clips.count == 1)
+        try #require(m.panels.question).action()
+        #expect(m.project?.media.isEmpty == true && m.comp.clips.isEmpty)
+        m.undo()
+        #expect(m.project?.media.count == 1 && m.comp.clips.count == 1)
+    }
+
+    /// A whole folder comes in in the order Finder shows it, however long each file takes to look at, and as one step.
+    @Test func wholeFolders() async throws {
+        let s = try await library(.media), m = s.model, folder = ModelBench.home.appendingPathComponent("Trip \(UUID().uuidString)", isDirectory: true)
+        let names = (1...12).map { "Shot \($0)" }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for n in names { try ModelBench.png().write(to: folder.appendingPathComponent("\(n).png")) }
+        try "no picture".write(to: folder.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+        m.bring([folder], s)
+        #expect(m.importing == 1)
+        #expect(await ModelBench.until { m.project?.media.count == 12 })
+        #expect(m.project?.media.map(\.name) == names && m.importing == 0 && m.done.map(\.name) == ["Import 12 Files"])
+        #expect(await ModelBench.until { s.pickedFiles.count == 12 })
+        // Again: nothing new, and nothing to undo.
+        m.bring([folder], s)
+        #expect(await ModelBench.until { m.importing == 0 })
+        #expect(m.project?.media.count == 12 && m.done.count == 1)
+        let empty = folder.appendingPathComponent("Empty", isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        m.bring([empty], s)
+        #expect(await ModelBench.until { m.toast != nil })
+        #expect(m.toast?.text == "There are no videos, pictures or sounds in there." && m.importing == 0)
+    }
+
+    /// What macOS can't open is converted after a question, and then goes where it was dropped. Stopping leaves nothing behind.
+    @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func foreignFiles() async throws {
+        let m = try ModelBench.open(), folder = ModelBench.home.appendingPathComponent("Foreign \(UUID().uuidString)", isDirectory: true), film = folder.appendingPathComponent("Talk.mkv")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let p = Process()
+        p.executableURL = MediaProbe.converter
+        p.arguments = ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x48:rate=10", "-c:v", "mpeg4", film.path]
+        try p.run()
+        p.waitUntilExit()
+        let id = try #require(m.project?.id), own = Places.assets(id)
+        func left() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: own.path)) ?? []).sorted() }
+
+        m.place(files: [film], at: .playhead)
+        #expect(await ModelBench.until { m.panels.question != nil })
+        #expect(m.panels.question?.title == "Convert “Talk.mkv”?" && m.done.isEmpty)
+        m.panels.question?.action()
+        m.conversions.first?.stop()
+        #expect(await ModelBench.until { m.conversions.isEmpty })
+        #expect(m.project?.media.isEmpty == true && left() == [])
+
+        m.place(files: [film], at: .playhead)
+        #expect(await ModelBench.until { m.panels.question?.title == "Convert “Talk.mkv”?" })
+        m.panels.question?.action()
+        #expect(await ModelBench.until { !m.comp.clips.isEmpty })
+        #expect(left() == ["Talk.mp4"])
+        #expect(m.done.map(\.name) == ["Add Talk"] && m.conversions.isEmpty)
+        #expect(m.project?.media.first?.path == "asset:Talk.mp4" && abs((m.comp.clips.first?.duration ?? 0) - 2) < 0.11)
+    }
+
+    /// What is wrong with a file is said without a line for the Terminal.
+    @Test func plainReasons() throws {
+        func why(_ name: String, _ first: [UInt8]) throws -> String {
+            let u = ModelBench.home.appendingPathComponent(name)
+            try Data(first + [UInt8](repeating: 0, count: 60)).write(to: u)
+            do { _ = try MediaProbe.inspect(u); return "" } catch { return MediaWords.why(error, u) }
+        }
+        #expect(try why("Talk.mkv", [0x1A, 0x45, 0xDF, 0xA3]) == "“Talk.mkv” is an MKV (Matroska) file, which macOS can't open. Convert it to MP4 first, or install ffmpeg: then chimeraVFX does it for you.")
+        #expect(try why("Song.wma", [0x30, 0x26, 0xB2, 0x75]) == "“Song.wma” is a Windows Media file, which macOS can't open. Convert it to M4A first, or install ffmpeg: then chimeraVFX does it for you.")
+        #expect(MediaWords.why(CommandError("It is empty."), URL(fileURLWithPath: "/tmp/One.png")) == "One.png: It is empty.")
+    }
+
+    // MARK: Looks
+
+    /// Look files that are dropped lie on a shelf of their own and are selected; what isn't a look is said in plain words.
+    @Test func lookFiles() async throws {
+        let s = try await library(), folder = ModelBench.home, good = folder.appendingPathComponent("Dusk.json"), bad = folder.appendingPathComponent("Broken.json")
+        let json = try #require(LookStore.shared.all.first).json
+        try json.write(to: good, atomically: true, encoding: .utf8)
+        try "{ no".write(to: bad, atomically: true, encoding: .utf8)
+        s.addLooks([good, bad])
+        #expect(s.model.toast?.text.contains("“Broken.json” could not be added") ?? false)
+        #expect(await ModelBench.until { s.tab == .looks && s.lead != nil })
+        let own = try #require(s.shelves.first { $0.symbol == "person.crop.circle" })
+        #expect(own.cards.count == 1 && s.picked == [own.cards[0].id])
+        s.rename(own.cards[0], "Late Dusk")
+        #expect(await ModelBench.until { s.lead?.name == "Late Dusk" })
+        guard case .look(let id)? = s.lead?.item, let l = LookStore.shared.find(id) else { Issue.record("no look is selected"); return }
+        s.delete(l)
+        try #require(s.model.panels.question).action()
+        #expect(await ModelBench.until { !s.shelves.contains { $0.symbol == "person.crop.circle" } })
+    }
+
+    /// The grid in a window that isn't on the screen.
+    private func shown(_ s: LibraryState) -> (CardGrid, NSWindow) {
+        let grid = CardGrid(s), w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 330, height: 400), styleMask: .borderless, backing: .buffered, defer: true)
+        w.isReleasedWhenClosed = false
+        w.contentView = grid
+        grid.layoutSubtreeIfNeeded()
+        grid.sheet.widthChanged()
+        return (grid, w)
+    }
+
+    /// Select All means the files while the library has the keys, and among effects the clips.
+    @Test func selectAll() async throws {
+        let (s, _) = try await files(), (grid, w) = shown(s)
+        defer { grid.sheet.close(); w.close() }
+        let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        #expect(!grid.performKeyEquivalent(with: e))
+        w.makeFirstResponder(grid.sheet)
+        #expect(grid.performKeyEquivalent(with: e) && s.pickedFiles == ["m1", "m2"])
+        s.model.panels.library = .effects
+        #expect(await ModelBench.until { s.tab == .effects && !grid.sheet.slots.contains(where: \.card.isFile) })
+        #expect(!grid.performKeyEquivalent(with: e))
+    }
+
+    /// VoiceOver finds titles and cards, those out of sight too, and can use them.
+    @Test func cardsCanBeHeard() async throws {
+        let s = try await library(), (grid, w) = shown(s)
+        defer { grid.sheet.close(); w.close() }
+        let parts = try #require(grid.sheet.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(parts.filter { $0.accessibilityRole() == .staticText }.map { $0.accessibilityLabel() } == s.shelves.map(\.title))
+        let glow = try #require(parts.first { $0.accessibilityRole() == .button && $0.accessibilityLabel() == "Glow" })
+        #expect(!glow.isAccessibilitySelected() && glow.accessibilityPerformPress() && glow.isAccessibilitySelected())
+        #expect(s.lead?.item == .effect("glow", preset: nil))
+        #expect(glow.accessibilityCustomActions()?.map(\.name) == ["Apply", "Add to Favorites"])
+        // It scrolled into view, and what lies under a point is found.
+        let r = glow.accessibilityFrame()
+        #expect(w.frame.contains(r))
+        #expect(grid.sheet.accessibilityHitTest(NSPoint(x: r.midX, y: r.midY)) as? NSAccessibilityElement === glow)
+        #expect((grid.sheet.accessibilitySelectedChildren() as? [NSAccessibilityElement])?.map { $0.accessibilityLabel() } == ["Glow"])
+    }
+}

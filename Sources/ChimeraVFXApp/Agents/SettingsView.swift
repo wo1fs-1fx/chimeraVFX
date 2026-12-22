@@ -73,7 +73,7 @@ private struct SettingsTab: View {
             .background(RoundedRectangle(cornerRadius: 7).fill((on ? Theme.wash : (over ? Theme.hover.faded(0.5) : .clear)).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }
+        .buttonStyle(.plain).onHover { over = $0 }.accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -90,7 +90,7 @@ private struct Setting<C: View>: View {
                 if !help.isEmpty { Text(help).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
-            control()
+            control().environment(\.controlName, title)
         }
         .frame(minHeight: 24).padding(.vertical, 7)
     }

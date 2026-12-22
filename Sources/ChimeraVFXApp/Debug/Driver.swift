@@ -28,7 +28,8 @@ final class DriverApplication: NSApplication {
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
-///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
+///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving;
+///                                              "hold": doesn't let go; "on": goes on with a drag that was held)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2], "flags": ["option"]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
@@ -47,7 +48,13 @@ final class DriverApplication: NSApplication {
 ///                                              Mac is: compare with these (about ten million are a millisecond); "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
+///   {"front": true}                            as if the person came back from another program
 ///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
+///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
+///                                              can be done with it, and where it is. What has no name shows as "?"
+///                                              "press": "Ferry" then does what it does for someone who can't see it, with the first thing of that name
+///                                              ("action": "Increment", "Decrement"; or one of its own actions by name)
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -101,6 +108,8 @@ enum Driver {
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
     }
 
+    /// Runs agents' commands.
+    private static var engine: CommandEngine?
     /// The tracking areas the pointer is in. Entering one twice would leave SwiftUI with two views under the pointer.
     private static var inside: Set<Int> = []
 
@@ -155,6 +164,14 @@ enum Driver {
         if s["close"] != nil { front.close(); await pause(0.2) }
         if let a = s["agents"]?.text { if a == "listen" { model.agents.start(model) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
+        if let c = s["run"] {
+            let e = engine ?? CommandEngine(host: AppHost(model))
+            engine = e
+            let r = await Task.detached { e.run(c, who: "Test") }.value
+            print("driver: \(r.ok ? "" : "failed: ")\(r.message)")
+            await pause(0.2)
+        }
+        if s["front"] != nil { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
             case "rename": model.start.picked = id; model.start.renaming = id
@@ -174,7 +191,7 @@ enum Driver {
         if s["context"] != nil { context(point(s["context"]), flags(s), choose: s["choose"]?.text); await pause(0.25) }
         if let path = s["drag"]?.array, path.count > 1 {
             let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
-            mouse(.leftMouseDown, pts[0], f)
+            if !(s["on"]?.bool ?? false) { mouse(.leftMouseDown, pts[0], f) }
             await pause(0.05)
             for i in 1..<pts.count { for k in 1...steps {
                 let u = CGFloat(k) / CGFloat(steps)
@@ -192,7 +209,11 @@ enum Driver {
             return
         }
         if let js = s["studio"]?.text {
-            if let w = StudioWindow.windows.values.first { let r = try? await w.web.evaluateJavaScript(js); print("driver: studio: \(r.map { "\($0)" } ?? "nothing")") } else { print("driver: the studio isn't open") }
+            // (WebKit's own way of waiting for the answer crashes when there is none.)
+            if let w = StudioWindow.windows.values.first {
+                let r = await withCheckedContinuation { c in w.web.evaluateJavaScript(js) { v, _ in c.resume(returning: v.map { "\($0)" } ?? "nothing") } }
+                print("driver: studio: \(r)")
+            } else { print("driver: the studio isn't open") }
             await pause(0.3)
         }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
@@ -225,6 +246,7 @@ enum Driver {
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
         // Writing it takes a while with a large project: that isn't the interface's fault.
+        if let p = s["spoken"]?.text { spoken(p, press: s["press"]?.text, s["action"]?.text ?? "Press"); await pause(0.3) }
         if let p = s["state"]?.text { state(p); await pause(0.05); _ = pulse.take() }
     }
 
@@ -379,7 +401,9 @@ enum Driver {
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
 
     private static func event(_ t: NSEvent.EventType, _ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent? {
-        NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+        // Real ones of F9 or an arrow say that they are function keys. Without it menus take ⇧F9 for F9.
+        let fn = c.unicodeScalars.first.map { (0xF700...0xF8FF).contains($0.value) } ?? false
+        return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
@@ -449,6 +473,50 @@ enum Driver {
         let url = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
+    }
+
+    /// Asked for the way VoiceOver does it: SwiftUI answers nobody else.
+    private static func spoken(_ path: String, press wanted: String?, _ action: String) {
+        /// The first one of the name that can do it, with what the system calls that. (Its own actions have long names, with theirs in the middle.)
+        var found: (part: AXUIElement, does: String)?
+        func does(_ e: AXUIElement) -> String? {
+            var a: CFArray?
+            return (AXUIElementCopyActionNames(e, &a) == .success ? a as? [String] : nil)?.first { $0 == "AX" + action || $0.contains("Name:\(action)\n") }
+        }
+        func get(_ e: AXUIElement, _ a: String) -> Any? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil }
+        func words(_ e: AXUIElement, _ a: String) -> String? { get(e, a).flatMap { ($0 as? String) ?? ($0 as? NSNumber)?.stringValue }.flatMap { $0.isEmpty ? nil : $0 } }
+        func frame(_ e: AXUIElement) -> CGRect {
+            var r = CGRect.zero, v: CFTypeRef?
+            if AXUIElementCopyAttributeValue(e, "AXFrame" as CFString, &v) == .success, let v, CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(unsafeBitCast(v, to: AXValue.self), .cgRect, &r) }
+            return r
+        }
+        let high = NSScreen.screens.first?.frame.height ?? 0, home = CGRect(x: front.frame.minX, y: high - front.frame.maxY, width: front.frame.width, height: front.frame.height)
+        var out: [String] = []
+        func walk(_ e: AXUIElement, _ deep: Int) {
+            guard deep < 80, out.count < 4000 else { return }
+            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            if let wanted, name == wanted, found == nil, let d = does(e) { found = (e, d) }
+            // The system's own parts know what they are; groups only matter when they have a name.
+            if role == "AXScrollBar" || role == "AXSplitter" { return }
+            if name != nil || value != nil || !["AXGroup", "AXWindow", "AXSheet", "AXScrollArea", "AXToolbar", "AXSplitGroup"].contains(role), words(e, "AXSubrole")?.hasSuffix("Button") != true {
+                var l = String(repeating: "  ", count: min(deep, 20)) + role.dropFirst(2) + " " + (name ?? (value == nil ? "?" : ""))
+                if let value { l += " = \(value)" }
+                if get(e, "AXSelected") as? Bool == true { l += " (selected)" }
+                if get(e, "AXEnabled") as? Bool == false { l += " (off)" }
+                var a: CFArray?
+                if AXUIElementCopyActionNames(e, &a) == .success, let a = a as? [String] { l += a.filter { $0.hasPrefix("AX") && $0 != "AXPress" && $0 != "AXShowMenu" && $0 != "AXScrollToVisible" }.map { " +" + $0.dropFirst(2) }.joined() }
+                // (Something without a place says it is at infinity.)
+                let place = [f.minX - home.minX, f.minY - home.minY, f.width, f.height].map { $0.isFinite ? "\(Int($0.clamped(-1e6, 1e6)))" : "nowhere" }
+                out.append("\(l)  [\(place[0]), \(place[1]), \(place[2]) × \(place[3])]")
+            }
+            for c in get(e, "AXChildren") as? [AXUIElement] ?? [] { walk(c, deep + 1) }
+        }
+        let windows = get(AXUIElementCreateApplication(getpid()), "AXWindows") as? [AXUIElement] ?? []
+        let all = windows + windows.flatMap { (get($0, "AXChildren") as? [AXUIElement] ?? []).filter { words($0, "AXRole") == "AXSheet" } }
+        guard let w = all.last(where: { let f = frame($0); return abs(f.minX - home.minX) < 2 && abs(f.width - home.width) < 2 && abs(f.height - home.height) < 2 }) else { print("driver: VoiceOver doesn't find the window"); return }
+        walk(w, 0)
+        if let wanted { print("driver: \(action) \(wanted): \(found.map { AXUIElementPerformAction($0.part, $0.does as CFString) == .success ? "done" : "didn't work" } ?? "not possible")") }
+        do { try out.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8); print("driver: \(path) \(out.count) things") } catch { print("driver: \(error)") }
     }
 
     private static func state(_ path: String) {

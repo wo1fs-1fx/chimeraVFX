@@ -17,7 +17,7 @@ final class Player {
     @ObservationIgnored let sound: SoundPlayer
     @ObservationIgnored let media: MediaPool
 
-    private(set) var playing = false
+    private(set) var playing = false { didSet { if playing != oldValue { stayAwake(playing) } } }
     /// 1 forward, 2 twice as fast, -1 backwards.
     private(set) var speed = 1.0
     var loop = Saved.bool("loop", false) { didSet { Saved.set("loop", loop); if playing { play(speed) } } }
@@ -32,6 +32,8 @@ final class Player {
     private(set) var calm = 0.0
     /// Pixels per composition pixel that the viewer needs to look sharp. Set by the viewer.
     @ObservationIgnored var density = 1.0 { didSet { if abs(density - oldValue) > 1e-4 { refresh() } } }
+    /// Dragging the playhead and going frame by frame can be heard, to find a word or a beat.
+    var hearsScrubbing = Saved.bool("hearsScrubbing", true) { didSet { Saved.set("hearsScrubbing", hearsScrubbing) } }
     @ObservationIgnored private var scrubbing = false
     @ObservationIgnored private let gate = Gate()
 
@@ -55,7 +57,22 @@ final class Player {
             guard gate.enter() else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { gate.leave(); self?.moved(to: t) } }
         }
+        // While scrubbing a picture close by shows until the right one is decoded.
+        let door = Gate()
+        media.arrived = { [weak self] in
+            guard door.enter() else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { door.leave(); if self?.playing == false { self?.refresh() } } }
+        }
+        // Nobody wants to hear it go on when the Mac is opened again somewhere else.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.pause() } }
     }
+
+    /// The display stays on while something plays: nobody touches the mouse then.
+    private func stayAwake(_ on: Bool) {
+        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+        if on { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing “\(model?.project?.name ?? "")”") }
+    }
+    @ObservationIgnored private var awake: NSObjectProtocol?
 
     private var comp: Comp { model?.comp ?? AppModel.nothing }
     var duration: Double { comp.duration }
@@ -90,13 +107,19 @@ final class Player {
         media.scrubbing = s
         time = to
         calm = to
-        if playing { play(speed) } else { refresh() }
+        if playing { play(speed) } else { refresh(); if s { hear() } }
+    }
+
+    /// A very short piece of the sound where the playhead is.
+    private func hear() {
+        if hearsScrubbing, let p = model?.project { sound.scrub(p, comp: comp.id, at: time) }
     }
 
     func step(_ frames: Int) {
         pause()
         let r = comp.rate
         seek(r.time(ofFrame: r.nearestFrame(time) + frames))
+        hear()
     }
 
     /// The next or previous cut, marker or keyframe-free edit point.

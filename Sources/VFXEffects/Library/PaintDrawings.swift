@@ -4,7 +4,7 @@ extension PaintEffects {
     static let pencilSketch = EffectDef(
         "pencilSketch", "Pencil Sketch", .paint,
         about: "A graphite drawing on paper: searching outlines, hatched shadows, the grain of the sheet. The lines can tremble as if drawn anew for every frame.",
-        tags: ["graphite", "drawing", "hand drawn", "sketch", "lines", "hatching"],
+        tags: ["graphite", "drawing", "hand drawn", "sketch", "lines", "hatching", "rotoscope", "scribble", "portrait"],
         params: [
             .percent("lines", "Outlines", 65, 0...100, "How dark and complete the contours are"),
             .percent("shading", "Shading", 60, 0...100, "How much graphite goes into the shadows"),
@@ -13,7 +13,7 @@ extension PaintEffects {
             .percent("follow", "Follow Shapes", 55, 0...100, "Shading runs along the shapes, or all one way"),
             .percent("grain", "Paper Grain", 60, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The lines tremble, redrawn eight times a second"),
-            .color("pencil", "Pencil Color", "#232428"),
+            .color("pencil", "Pencil Color", "#232428", "Gray is lead; try red or blue for a designer's sketch"),
             .color("paper", "Paper", "#F7F4EC", "Make it clear to keep only the drawing"),
         ],
         presets: [
@@ -53,7 +53,7 @@ extension PaintEffects {
           float2 miss = hand(q, 1.0) * p.loose * 6.0 * fx.px, again = hand(q * 0.8, 21.0) * p.loose * 10.0 * fx.px;
           float line = outline(fx, p, shaken + miss) + 0.7 * smoothstep(0.0, 0.3, p.loose) * outline(fx, p, again - shaken.yx);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.0 + 13.0 * fx.px;
+          float w = max(p.weight, 1.5), reach = p.weight * 4.0 + 13.0 * fx.px;
           Graphite g;
           g.field = fx.passT[3]; g.origin = fx.padO; g.uvPerPixel = fx.padS / fx.size; g.was = -1e6; g.sum = 0.0;
           // reach / w strokes lie over each other on average, half of each at full strength.
@@ -118,7 +118,7 @@ extension PaintEffects {
           float2 q = fx.pos / fx.px;
           float2 shaken = tremble(fx, p.shake);
           FX at = fx; at.pos += shaken;
-          float w = max(p.weight, 2.0), reach = p.weight * 4.5 + 7.5 * fx.px;
+          float w = max(p.weight, 1.5), reach = p.weight * 4.5 + 7.5 * fx.px;
           Pencils k;
           k.colors = fx.passT[6]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.was = -1e6; k.sum = 0.0; k.variety = p.variety; k.light = exposure(fx);
           float press = mix(0.30, 1.1, p.pressure);
@@ -150,7 +150,7 @@ extension PaintEffects {
             .percent("lights", "Lights", 50, 0...100, "Highlights wiped out with an eraser; on darker paper they are drawn with white chalk"),
             .percent("grain", "Paper Grain", 70, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The drawing trembles, redrawn eight times a second"),
-            .color("coal", "Charcoal", "#141316"),
+            .color("coal", "Charcoal", "#141316", "The color of the stick: black, or a red-brown chalk"),
             .color("paper", "Paper", "#ECE6DB", "Make it clear to keep only the drawing"),
         ],
         presets: [

@@ -18,6 +18,8 @@ class Decoder: @unchecked Sendable {
     // Only with the store's lock held:
     /// How many before it, one after the other, delivered nothing and were replaced by the next.
     var tries = 0
+    /// Another one that tries, while this one does without the video hardware, whether that works again.
+    var rival: Decoder?
     var viewer: ID
     private(set) var used = 0.0
     /// The picture that leads, and which way things go.
@@ -34,6 +36,8 @@ class Decoder: @unchecked Sendable {
     private(set) var asked: [Int] = []
     /// Counts the samples that came back.
     private(set) var arrivals = 0
+    /// Seconds spent on samples before those that are on their way now, and since when those are.
+    private var busy = 0.0, busyFrom = 0.0
     private(set) var closed = false
     /// The next sample to decode, and the one decoding began with (-1: not yet).
     private var next = 0, origin = -1
@@ -131,6 +135,15 @@ class Decoder: @unchecked Sendable {
     /// True when it gets to this picture soon by itself.
     func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }
 
+    /// Seconds it has been at work in all, waiting for the hardware included.
+    var effort: Double { busy + (flying.isEmpty ? 0 : CACurrentMediaTime() - busyFrom) }
+
+    /// Decodes clearly faster than the pictures are shown, and has got as far as what is looked at.
+    var keepsUp: Bool {
+        guard arrivals >= 12, Double(arrivals) > 1.5 * min(60, table.rate) * effort else { return false }
+        return !forward || (front >= 0 && next > Int(table.samples[front]))
+    }
+
     /// Seconds until a picture is likely to be looked at.
     func wait(for picture: Int) -> Double {
         let ahead = forward ? picture - front : front - picture
@@ -166,6 +179,7 @@ class Decoder: @unchecked Sendable {
         let rest = restsUntil - CACurrentMediaTime()
         if rest > 0 { queue.asyncAfter(deadline: .now() + rest) { [weak self] in self?.work() }; return nil }
         let s = step(toward: goal)
+        if flying.isEmpty { busyFrom = CACurrentMediaTime() }
         flying[s] = origin
         defer { isFresh = false }
         return Job(sample: s, run: run, fresh: isFresh, jump: s == origin, onTheWay: s != origin && isUnwanted(s, toward: goal))
@@ -209,6 +223,8 @@ class Decoder: @unchecked Sendable {
     func close() {
         closed = true
         asked = []
+        rival?.close()
+        rival = nil
         queue.async { self.reset() }
     }
 
@@ -219,7 +235,7 @@ class Decoder: @unchecked Sendable {
         let frame = image.map { DecodedFrame($0) }, sample = job.sample
         store.lock.lock(); defer { store.lock.unlock() }
         guard !closed, job.run == run, let begin = flying.removeValue(forKey: sample) else { return }
-        arrivals += 1
+        cameBack()
         if let frame {
             frameBytes = max(1, frame.bytes)
             troubles = 0
@@ -240,8 +256,14 @@ class Decoder: @unchecked Sendable {
         store.lock.lock(); defer { store.lock.unlock() }
         guard job.run == run else { return }
         flying[job.sample] = nil
-        arrivals += 1
+        cameBack()
         footage?.foundSpare.insert(job.sample)
+    }
+
+    /// A sample is done.
+    private func cameBack() {
+        arrivals += 1
+        if flying.isEmpty { busy += CACurrentMediaTime() - busyFrom }
     }
 
     /// The decoder broke down (the Mac slept, the system's decoder crashed), not the picture: begin again with a new one.
@@ -250,7 +272,7 @@ class Decoder: @unchecked Sendable {
         store.lock.lock(); defer { store.lock.unlock() }
         guard !closed, job.run == run else { return }
         troubles += 1
-        if hopeless { footage?.giveUp() } else if troubles > 3 { footage?.replace(self) } else {
+        if hopeless || troubles > 3 { footage?.replace(self, hopeless: hopeless) } else {
             run += 1
             isFresh = true
             origin = -1

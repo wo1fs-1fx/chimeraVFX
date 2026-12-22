@@ -4,13 +4,13 @@ extension PrintEffects {
     static let blueprint = EffectDef(
         "blueprint", "Blueprint", .print,
         about: "An architect's plan: the outlines of the picture as fine white lines on blue paper, with a measuring grid, some hatching and worn folds.",
-        tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention"],
+        tags: ["plan", "technical drawing", "architect", "grid", "outline", "sketch", "engineering", "lines", "invention", "schematics", "architecture", "floor plan", "white lines", "technical", "patent"],
         params: [
             .percent("lines", "Lines", 60, 0...100, "How many outlines are drawn"),
-            .px("width", "Line width", 3, 0.8...20, "", slider: 1...8),
+            .px("width", "Line width", 3, 0.8...20, "How thick the pen is", slider: 1...8).when("lines", over: 0),
             .percent("shade", "Hatching", 45, 0...100, "Slanted lines that give shapes some body: in the bright parts, or in the shadows if the ink is darker than the paper"),
-            .px("grid", "Grid size", 48, 10...400, "", slider: 20...160),
-            .percent("gridShow", "Grid", 35, 0...100),
+            .percent("gridShow", "Grid", 35, 0...100, "How clearly the measuring grid shows"),
+            .px("grid", "Grid size", 48, 10...400, "From one line to the next; every fifth is stronger", slider: 20...160).when("gridShow", over: 0),
             .percent("worn", "Worn paper", 45, 0...100, "Folds, faded patches and chalky lines"),
             .toggle("frame", "Frame", false, "A border as on a drawing sheet"),
             .color("paper", "Paper", "#1D4E9E"),
@@ -121,13 +121,13 @@ extension PrintEffects {
     static let sunPrint = EffectDef(
         "sunPrint", "Sun Print", .print,
         about: "A cyanotype: the picture in deep blue and white on watercolor paper, with the brushed edges of the hand-painted coating around it.",
-        tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog"],
+        tags: ["cyanotype", "blue", "photogram", "botanical", "alternative process", "brush", "watercolor paper", "analog", "cyan print", "blue print", "old photo", "plants"],
         params: [
             .percent("depth", "Exposure", 60, 0...100, "Longer in the sun: deeper blue"),
-            .percent("contrast", "Contrast", 45, 0...100),
+            .percent("contrast", "Contrast", 45, 0...100, "Harder or softer steps from white to blue"),
             .percent("edge", "Brushed edges", 45, 0...100, "How far the bare paper with its brush marks reaches in from the sides"),
             .percent("coat", "Uneven coat", 45, 0...100, "Strokes and clouds in the blue, where the coating was thicker or thinner"),
-            .percent("tooth", "Paper texture", 50, 0...100),
+            .percent("tooth", "Paper texture", 50, 0...100, "The bumps of heavy watercolor paper"),
             .toggle("negative", "Negative", false, "Swaps light and dark, like plants laid on the paper"),
             .color("blue", "Blue", "#12406F"),
             .color("paper", "Paper", "#F4EFE3"),
@@ -181,7 +181,7 @@ extension PrintEffects {
     static let stencil = EffectDef(
         "stencil", "Stencil Spray", .print,
         about: "Spray paint through cut-out stencils: two or three flat colors with soft, speckled edges, overspray, runs of paint and the wall behind.",
-        tags: ["graffiti", "spray paint", "street art", "urban", "drips", "cutout", "poster", "wall", "revolution"],
+        tags: ["graffiti", "spray paint", "street art", "urban", "drips", "cutout", "poster", "wall", "revolution", "art", "sprayed", "spray can", "graffiti stencil", "wall art"],
         params: [
             .percent("spray", "Overspray", 50, 0...100, "Mist and speckles around the shapes"),
             .percent("drips", "Drips", 45, 0...100, "Paint that ran down"),
@@ -190,7 +190,7 @@ extension PrintEffects {
             .color("dark", "Dark", "#17181C"),
             .color("middle", "Middle", "#D8322F"),
             .color("light", "Light", "#EFE6D2"),
-            .choice("wall", "Wall", "concrete", [("concrete", "Concrete"), ("brick", "Brick"), ("boards", "Wooden boards"), ("plaster", "Plaster"), ("clear", "Nothing")]),
+            .choice("wall", "Wall", "concrete", [("concrete", "Concrete"), ("brick", "Brick"), ("boards", "Wooden boards"), ("plaster", "Plaster"), ("clear", "Nothing")], "What it is sprayed on; “Nothing” leaves only the paint"),
             .seed(),
         ],
         presets: [
@@ -251,7 +251,8 @@ extension PrintEffects {
             float left = len - down,
                 r = (1.6 + 1.9 * exp(-down / 9.0) + 1.5 * exp(-pow((left - 4.5) / 5.5, 2.0))) * (0.7 + 0.6 * h.y)
                     * sqrt(clamp(1.0 - pow(max(1.0 - left / 4.5, 0.0), 2.0), 0.0, 1.0));
-            k = max(k, smoothstep(r + 0.6, r - 0.6, abs(off)) * step(0.0, left));
+            float wide_ = max(0.5 / fx.px, 0.6); // half a pixel: a run thinner than one gets fainter instead of slipping between two
+            k = max(k, clamp((min(off + wide_, r) - max(off - wide_, -r)) / (2.0 * wide_), 0.0, 1.0) * step(0.0, left));
           }
           return k;
         }

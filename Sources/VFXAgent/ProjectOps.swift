@@ -33,7 +33,7 @@ enum Format {
         case "219", "cinema", "cinemascope", "ultrawide": return (2560, 1080)
         default:
             guard let n = Read.numbers(.string(s)), n.count == 2, n[0].value >= 16, n[1].value >= 16 else { return nil }
-            return (Int(n[0].value), Int(n[1].value))
+            return (n[0].value.whole, n[1].value.whole)
         }
     }
 
@@ -45,10 +45,10 @@ enum Format {
             out = f
         }
         let w = try call.number("width"), h = try call.number("height")
-        if w == nil && h == nil { return call.has("format") ? out : nil }
+        if w == nil && h == nil && !call.has("format") { return nil }
         let was = out ?? (1920, 1080)
-        var r = (w: Int(w ?? Double(was.w)), h: Int(h ?? Double(was.h)))
-        guard (16...8192).contains(r.w), (16...8192).contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
+        var r = (w: w?.whole ?? was.w, h: h?.whole ?? was.h)
+        guard Comp.sides.contains(r.w), Comp.sides.contains(r.h) else { throw CommandError("The frame can be 16 to 8192 pixels wide and high, not \(r.w)×\(r.h).") }
         // Video files need even sizes.
         if r.w % 2 + r.h % 2 > 0 { r = (r.w + r.w % 2, r.h + r.h % 2); call.warn("Video needs an even width and height, so the frame is \(r.w)×\(r.h).") }
         return r
@@ -148,7 +148,7 @@ extension Op {
         Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,
             Arg("fps", .number, "Frames per second", aliases: ["frame_rate"]),
-            Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg"]),
+            Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg", "color"]),
             Arg("range", .text, "Part to export, like \"2-10\"; \"all\" for everything", aliases: ["export_range", "in_out"]),
             Arg("notes", .text, "What the video is about, for you and others who work on it", aliases: ["description", "brief"]),
             Arg("magnetic", .flag, "true (default): the main lane closes its gaps by itself"),
@@ -170,9 +170,7 @@ extension Op {
                 }
                 if let r = try fps(call), Swift.abs(r - c.fps) > 1e-6 {
                     said.append("\(c.rate.name) → \(FrameRate(r).name) fps")
-                    c.fps = r
-                    for i in c.clips.indices { let a = c.snapToFrame(c.clips[i].start), b = c.snapToFrame(c.clips[i].end); c.clips[i].start = a; c.clips[i].duration = max(c.frame, b - a) }
-                    Timeline.pack(&c)
+                    c.setRate(r)
                 }
                 if let b = call["background"] {
                     guard let x = Read.color(b) else { throw CommandError("“background” is a color like navy or #101820, not \(Read.quoted(b)).") }
@@ -209,6 +207,10 @@ extension Op {
             let id = try call.projectID(), name = try call.project().name
             try call.engine.host.remove(id)
             return CommandResult("Moved “\(name)” to \(ProjectStore().trash.path). To get it back, move its files up into the Projects folder.", project: id)
+        },
+        Op("save", .projects, .reads, "Not needed: every change is saved at once and can be undone", aliases: ["save_project", "save_changes", "commit"], example: ["project": "trip"]) { call in
+            let p = try call.project()
+            return CommandResult("“\(p.name)” is saved: every change is, at once.", project: p.id)
         },
         Op("undo", .projects, .changes, "Takes back the last change (or several)", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: false) },
         Op("redo", .projects, .changes, "Brings back what was undone", [Arg("steps", .integer, "How many; 1 without it", aliases: ["count", "times", "n"])], order: ["steps"]) { try undo($0, redo: true) },

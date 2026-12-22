@@ -39,6 +39,9 @@ final class TimelinePane: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         for v in [lanes, heads, ruler, corner, overlay, scroller, divider, navigator, strip] as [NSView] { addSubview(v) }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Timeline")
         divider.drag = { [weak self] y in self?.setCurves(top: y) }
         divider.reset = { [weak self] in Saved.set("curveHeight", nil); self?.needsLayout = true }
         watch()
@@ -112,6 +115,16 @@ final class TimelinePane: NSView {
         lanes.needsDisplay = true
         ruler.needsDisplay = true
         heads.refresh()
+        if NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: lanes, notification: .selectedChildrenChanged) }
+    }
+
+    /// From top to bottom, as one sees it. (The views lie in another order, for what covers what.)
+    override func accessibilityChildren() -> [Any]? {
+        var all: [NSView] = [strip, corner, ruler, heads, lanes, scroller]
+        if !divider.isHidden { all += [divider, curves] }
+        all.append(navigator)
+        if let card { all.append(card) }
+        return NSAccessibility.unignoredChildren(from: all)
     }
 
     /// While something is dragged in from elsewhere, the lanes show what letting go would do; nil shows them as they are.
@@ -357,7 +370,8 @@ final class TimelinePane: NSView {
 
     /// What is being done with the button down.
     private(set) var press: Hold?
-    private var dragging = false
+    /// Past the threshold; and whether it has changed something by now.
+    private var dragging = false, changing = false
     private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
     private let roller = Ticker()
 
@@ -367,6 +381,7 @@ final class TimelinePane: NSView {
     func start(_ p: Hold?, _ e: NSEvent) {
         press = p
         dragging = false
+        changing = false
         latest = e.locationInWindow
         flags = e.modifierFlags
         p?.down()
@@ -376,22 +391,36 @@ final class TimelinePane: NSView {
         latest = e.locationInWindow
         flags = e.modifierFlags
         guard let press else { return }
-        let p = pointer()
         if !dragging {
+            let p = pointer()
             guard hypot(p.p.x - press.from.p.x, p.p.y - press.from.p.y) >= press.threshold else { return }
             dragging = true
             overlay.skim(at: nil)
             model.giveUp = { [weak self] in self?.giveUp() }
             press.begin()
         }
-        Meter.measure("drag") { press.move(p) }
+        carry()
         rollAtEdges()
+    }
+
+    /// The next bit of a drag.
+    private func carry() {
+        guard dragging, let press else { return }
+        Meter.measure("drag") { press.move(pointer()) }
+        guard changing, model.gesture == nil else { changing = model.gesture != nil; return }
+        // Something else was changed in between, by an agent for example: what was dragged so far stays, and the rest of it does nothing.
+        roller.stop()
+        dragging = false
+        self.press = nil
+        model.giveUp = nil
+        model.endGesture()
+        finish()
     }
 
     /// A modifier key was pressed or let go while the pointer rests.
     func flagsMoved(_ f: NSEvent.ModifierFlags) {
         flags = f
-        if dragging, let press { press.move(pointer()) }
+        carry()
     }
 
     func released(_ e: NSEvent) {
@@ -449,7 +478,7 @@ final class TimelinePane: NSView {
             guard x != 0 || y != 0 else { return false }
             let before = (self.state.left, self.state.top)
             self.scrollBeyond(Double(x * abs(x)) * 900 * dt, Double(y) * 420 * dt)
-            if before != (self.state.left, self.state.top) { press.move(self.pointer()) }
+            if before != (self.state.left, self.state.top) { self.carry() }
             return true
         }
         let p = lanes.convert(latest, from: nil)
@@ -479,7 +508,16 @@ final class CurveDivider: NSView {
     var drag: (CGFloat) -> Void = { _ in }
     var reset: () -> Void = {}
     override var isFlipped: Bool { true }
-    override init(frame: NSRect) { super.init(frame: frame); isHidden = true; wantsLayer = true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+        wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.splitter)
+        setAccessibilityLabel("Height of the Curve Editor")
+    }
+    override func accessibilityPerformIncrement() -> Bool { drag(frame.midY - 20); return true }
+    override func accessibilityPerformDecrement() -> Bool { drag(frame.midY + 20); return true }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override func draw(_ dirty: NSRect) { Theme.void.setFill(); NSRect(x: 0, y: 3, width: bounds.width, height: 1).fill() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
@@ -504,6 +542,9 @@ final class LaneScroller: NSView {
         bar.opacity = 0
         bar.actions = ["bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
         layer?.addSublayer(bar)
+        setAccessibilityRole(.scrollBar)
+        setAccessibilityOrientation(.vertical)
+        setAccessibilityLabel("Lanes in View")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -551,4 +592,9 @@ final class LaneScroller: NSView {
     }
     override func mouseUp(with e: NSEvent) { grab = nil; follow(); show() }
     override func scrollWheel(with e: NSEvent) { pane.scrollWheel(with: e) }
+
+    override func isAccessibilityElement() -> Bool { scrolls }
+    override func accessibilityValue() -> Any? { pane.sight.top / Double(max(1, content - bounds.height)) }
+    override func accessibilityPerformIncrement() -> Bool { pane.scrollBy(0, -Double(bounds.height) * 0.8); return true }
+    override func accessibilityPerformDecrement() -> Bool { pane.scrollBy(0, Double(bounds.height) * 0.8); return true }
 }

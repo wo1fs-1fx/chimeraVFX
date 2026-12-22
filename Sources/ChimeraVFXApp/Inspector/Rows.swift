@@ -73,7 +73,7 @@ struct Row<Mark: View, Content: View>: View {
                 .help(help.isEmpty ? label : "\(label): \(help)")
                 .onTapGesture(count: 2) { reset?() }
                 .layoutValue(key: RowPlaces.Is.self, value: .label)
-            content()
+            content().environment(\.controlName, label)
         }
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXEffects
 
 /// A command while it runs: what it was given, the project it works on, and what there is to say about it.
 /// Arguments are read leniently, and nothing is dropped in silence: what isn't understood or used ends up in the warnings.
@@ -27,22 +28,68 @@ final class Call {
             // Some models put the arguments in a box of their own.
             if ["args", "arguments", "params", "parameters", "input", "kwargs"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
+        func take(_ a: Arg, _ k: String, _ v: JSON) {
+            let value = [.list, .object, .files, .clips, .value, .media].contains(a.kind) ? Call.unpacked(v) : v
+            if given[a.name] != nil, Easing.key(k) != Easing.key(a.name) { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") } else { given[a.name] = value }
+        }
         for (k, v) in flat.sorted(by: { $0.key < $1.key }) {
             let key = Easing.key(k)
             if ["op", "command", "tool", "as", "who", "agent"].contains(key), op.arg(k) == nil { continue }
             if v == .null || v == .string("null") { continue }
             if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = v.text?.trimmingCharacters(in: .whitespaces); continue }
-            guard let a = op.arg(k) else { rest[k] = v; continue }
+            guard let a = op.arg(k) else {
+                if let u = Call.unit(k, v), let a = op.arg(u.name) { take(a, k, u.value) } else { rest[k] = v }
+                continue
+            }
             // Many models fill in every argument, empty where they have nothing to say.
             if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
-            let value = [.list, .object, .files, .clips, .value, .media].contains(a.kind) ? Call.unpacked(v) : v
-            if given[a.name] != nil, Easing.key(k) != Easing.key(a.name) { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") } else { given[a.name] = value }
+            take(a, k, v)
+        }
+        op.reading?(&given, &rest)
+        for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
+            // "range": [2, 6] is a start and an end.
+            if ["range", "timerange", "interval", "span"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
+                (given[from.name], given[to.name], rest[k]) = (s.from, s.to, nil)
+                continue
+            }
+            // "frame": 45 is a moment.
+            if Easing.key(k) == "frame", let n = v.double, let a = op.arg("at") ?? op.arg("time"), given[a.name] == nil { (given[a.name], rest[k]) = (.string("\(n.short)f"), nil); continue }
+            let u = Call.unit(k, v)
+            guard let a = op.meant(u?.name ?? k, given: given) else { continue }
+            rest[k] = nil
+            take(a, k, u?.value ?? v)
+            warn("“\(k)” was taken as “\(a.name)”.")
         }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
         if !missing.isEmpty {
             let odd = rest.isEmpty ? "" : " It doesn't know \(Read.list(rest.keys.sorted().map { "“\($0)”" }))."
             throw CommandError("\(op.name) needs \(missing.map { "“\($0.name)” (\($0.help))" }.joined(separator: " and ")).\(odd) Example: \(op.exampleJSON)")
         }
+    }
+
+    /// "start_ms": 1500 is a start of 1.5 seconds: a unit at the end of a name belongs to the value.
+    static func unit(_ name: String, _ v: JSON) -> (name: String, value: JSON)? {
+        var w = Op.words(name)
+        guard w.count > 1, let unit = w.popLast() else { return nil }
+        // durationInFrames
+        if w.count > 1, w.last == "in" { w.removeLast() }
+        let bare = w.joined(separator: "_"), n = v.double
+        switch unit {
+        case "seconds", "secs", "sec", "s", "px", "pixels", "degrees", "deg": return (bare, v)
+        case "ms", "millis", "milliseconds": return n.map { (bare, .number($0 / 1000)) }
+        case "frame", "frames": return n.map { (bare, .string("\($0.short)f")) }
+        case "percent", "percentage", "pct": return n.map { (bare, .string("\($0.tidy)%")) }
+        case "db", "decibels": return n.map { (bare, .string("\($0.tidy)dB")) }
+        default: return nil
+        }
+    }
+
+    /// The two ends of [2, 6], "2-6", "0:02 to 0:06" or {"start": 2, "end": 6}.
+    private static func span(_ j: JSON) -> (from: JSON, to: JSON)? {
+        let u = unpacked(j)
+        if let a = u.field("from", "start", "in", "begin", "start_time"), let b = u.field("to", "end", "out", "end_time") { return (a, b) }
+        let ends = u.array ?? u.text?.replacingOccurrences(of: " to ", with: "–").split(whereSeparator: { "-–,;…".contains($0) }).map { .string($0.trimmingCharacters(in: .whitespaces)) } ?? []
+        return ends.count == 2 ? (ends[0], ends[1]) : nil
     }
 
     /// JSON that arrived as text: "[1, 2]" is a list all the same.
@@ -74,11 +121,11 @@ final class Call {
         return n.value
     }
 
-    /// 50, "50%" and "0.5x" are all half.
-    func percent(_ name: String) throws -> Double? {
+    /// 50, "50%", "0.5x", "-6 dB" and 0.5 are all half. `most`: fractions go up to here.
+    func percent(_ name: String, fractions most: Double = 1) throws -> Double? {
         guard let j = self[name] else { return nil }
         guard let n = Read.number(j) else { throw CommandError("“\(name)” should be a number of percent, not \(Read.quoted(j)).") }
-        return n.unit == "x" ? n.value * 100 : n.value
+        return Read.percent(n, name, fractions: most, note: warn)
     }
 
     /// A length in seconds that may be 0.
@@ -109,6 +156,14 @@ final class Call {
         throw CommandError("“\(name)” can be \(Read.list(options, "or")), not \(Read.quoted(j)).")
     }
 
+    /// Names in a list or with commas between them.
+    func names(_ name: String) throws -> [String] {
+        guard let g = self[name] else { return [] }
+        let j = Call.unpacked(g)
+        if let odd = (j.array ?? [j]).first(where: { $0.text == nil }) { throw CommandError("“\(name)” takes names, like \"a, b\", not \(Read.quoted(odd)).") }
+        return j.strings ?? []
+    }
+
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
 
@@ -120,8 +175,10 @@ final class Call {
 
     /// Notes about what the command didn't do anything with. Called when it is done.
     func settle() {
-        for k in rest.keys.sorted() {
-            warn("\(op.name) doesn't take “\(k)”, so it was ignored.\(Words.meant(k, op.args.map(\.name)))\(op.args.isEmpty ? "" : " It takes: \(op.args.map(\.name).joined(separator: ", ")).")")
+        let odd = rest.keys.sorted()
+        if !odd.isEmpty {
+            let near = odd.count == 1 ? Words.meant(odd[0], op.args.map(\.name)) : ""
+            warn("\(op.name) doesn't take \(Read.list(odd.map { "“\($0)”" }, "or")), so \(odd.count == 1 ? "it was" : "they were") ignored.\(near)\(op.args.isEmpty ? "" : " It takes: \(op.args.map(\.name).joined(separator: ", ")).")")
         }
         let idle = given.keys.filter { !used.contains($0) }.sorted()
         if !idle.isEmpty { warn("\(idle.map { "“\($0)”" }.joined(separator: ", ")) had no effect here.") }
@@ -147,12 +204,18 @@ final class Call {
     /// It can run again when someone else changed the project at the same time, so it must work from what it is given.
     func edit<R>(_ change: (inout Project) throws -> (R, String)) throws -> R {
         let id = try projectID()
-        if let draft { return try draft.edit(id, engine.host, change) }
+        // Boxes, lines and sizes of ready-made titles follow their words.
+        func whole(_ p: inout Project) throws -> (R, String) {
+            let was = p, r = try change(&p)
+            TitleUse.follow(from: was, to: &p)
+            return r
+        }
+        if let draft { return try draft.edit(id, engine.host, whole) }
         _ = open
         let before = warnings
         return try engine.host.edit(id, who: who) { p in
             warnings = before
-            return try change(&p)
+            return try whole(&p)
         }
     }
 

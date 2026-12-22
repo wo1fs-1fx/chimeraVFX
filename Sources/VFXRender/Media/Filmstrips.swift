@@ -158,11 +158,15 @@ public final class Filmstrips: @unchecked Sendable {
 
     // MARK: Making them
 
-    /// Two at a time are quick enough and leave room for playback.
+    /// Nobody makes pictures at the moment.
+    var isIdle: Bool { lock.lock(); defer { lock.unlock() }; return workers + stuck == 0 }
+
+    /// Two at a time are quick enough and leave room for playback, which also comes first. Other programs don't: with less priority than
+    /// theirs, pictures take several times as long while something else keeps the Mac busy.
     private func hire() {
         guard workers < 2 else { return }
         workers += 1
-        DispatchQueue.global(qos: .utility).async { [self] in
+        DispatchQueue.global(qos: .default).async { [self] in
             while let (strip, batch) = next() {
                 make(batch, strip)
                 lock.lock()
@@ -234,6 +238,7 @@ public final class Filmstrips: @unchecked Sendable {
     /// Decodes the pictures for some places on the time grid, and hands each over as soon as it is there.
     private static func pictures(_ url: URL, _ w: Wish, _ times: [Int], _ take: (Int, CGImage) -> Void) {
         guard !times.isEmpty else { return }
+        FileMark.wake(url)
         let item = w.item, height = w.spot.height
         if let file = ImageFile(url) {
             let last = file.delays.count - 1, t = file.isAnimated ? file.table : nil

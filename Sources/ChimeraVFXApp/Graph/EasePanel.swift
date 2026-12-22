@@ -1,28 +1,52 @@
 import SwiftUI
 import VFXCore
 
+/// What the panel with the eases shows about the moves it works on.
+struct EaseFacts: Equatable {
+    /// How many there are, and whether selected keyframes say which, not the playhead.
+    var count = 0, selected = false
+    /// The ease of the first one, and the ones of others that are different.
+    var shape: EaseShape?, others: [EaseShape] = []
+    /// The ready-made or saved ease that it is, if they all have it.
+    var tile: String?, name: String?
+    /// There are none because what is in front is locked.
+    var locked = false
+}
+
+extension CurveState {
+    func readEase() -> EaseFacts {
+        let moves = moves
+        var f = EaseFacts(count: moves.count, selected: !model.keys.isEmpty)
+        for m in moves.prefix(200) {
+            guard let s = shape(m) else { continue }
+            guard let first = f.shape else { f.shape = s; continue }
+            if f.others.count < 6, !s.isNear(first), !f.others.contains(s) { f.others.append(s) }
+        }
+        if let s = f.shape, f.others.isEmpty, let k = known(s) { f.tile = k.tile; f.name = k.name }
+        if moves.isEmpty { f.locked = front.map(locked) ?? false }
+        return f
+    }
+}
+
 /// Eases for people who don't think in graphs: the ease of the selected moves in a pad, the usual kinds of keyframes, and a shelf of ready-made
 /// eases. Everything in it works on the selected moves, or on the one under the playhead.
 struct EasePanel: View {
     let state: CurveState
-    private var model: AppModel { state.model }
 
     var body: some View {
-        let moves = state.moves, shapes = moves.prefix(200).compactMap { state.shape($0) }, first = shapes.first
-        let others = shapes.dropFirst().reduce(into: [EaseShape]()) { out, s in if let f = first, !s.isNear(f), !out.contains(s), out.count < 6 { out.append(s) } }
         GeometryReader { g in
             // The pad stays where it is as long as that leaves the shelf some rows.
-            let stays = g.size.height > 230
-            let pad = Pad(state: state, shape: first, others: others, moves: moves, tall: g.size.height > 380)
+            let stays = g.size.height > 230, air = g.size.height < 108 ? 8.0 : 10
+            let pad = Pad(state: state, tall: g.size.height > 380, height: (g.size.height - 2 * air).clamped(50, 88))
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
                     if stays { pad.padding(10); Line() }
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 8) {
                             if !stays { pad }
-                            EaseShelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
+                            Shelf(state: state)
                         }
-                        .padding(10)
+                        .padding(.horizontal, 10).padding(.vertical, air)
                     }
                     .scrollIndicators(.automatic)
                 }
@@ -35,62 +59,63 @@ struct EasePanel: View {
         .overlay(alignment: .leading) { Line(vertical: true) }
     }
 
+    private struct Shelf: View {
+        let state: CurveState
+        var body: some View { EaseShelf(state: state, on: state.easing.tile, off: state.easing.shape == nil, saved: state.saved).equatable() }
+    }
+
     /// The ease of the moves, with the kinds of keyframes next to it or below.
     private struct Pad: View {
         let state: CurveState
-        let shape: EaseShape?
-        let others: [EaseShape]
-        let moves: [CurveState.Move]
         let tall: Bool
+        /// How high the pad is when it isn't tall. The lowest pane has room for little more.
+        let height: CGFloat
 
         var body: some View {
-            let pad = EasePad(state: state, shape: shape, others: others), sides = EaseSides(state: state, off: shape == nil && (state.model.keys.isEmpty || !moves.isEmpty))
-            let facts = Facts(state: state, shape: shape, mixed: !others.isEmpty, moves: moves, short: !tall)
+            let f = state.easing, pad = EasePad(state: state, shape: f.shape, others: f.others), sides = EaseSides(state: state, off: f.shape == nil && (!f.selected || f.count > 0))
             if tall {
                 VStack(spacing: 8) {
                     pad.frame(height: 144)
-                    HStack(alignment: .top, spacing: 8) { facts; Spacer(minLength: 0); sides }
+                    HStack(alignment: .top, spacing: 8) { about(f, 3); Spacer(minLength: 0); sides }
                 }
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    pad.frame(width: 118, height: 88)
-                    VStack(alignment: .leading, spacing: 8) { sides; facts }
+                    pad.frame(width: 118, height: height)
+                    VStack(alignment: .leading, spacing: height < 84 ? 4 : 8) { sides; about(f, height < 84 ? 1 : 2) }
                 }
             }
         }
-    }
 
-    /// What the ease is called, and how many moves it is for.
-    private struct Facts: View {
-        let state: CurveState
-        let shape: EaseShape?
-        let mixed: Bool
-        let moves: [CurveState.Move]
-        let short: Bool
-
-        var body: some View {
+        /// What the ease is called and how many moves it is for, in as many lines as there is room for.
+        private func about(_ f: EaseFacts, _ lines: Int) -> some View {
             VStack(alignment: .leading, spacing: 2) {
-                if let shape {
-                    Text(mixed ? "Different" : state.name(shape) ?? "Custom").font(Theme.font(11.5, 620).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-                    Text(moves.count == 1 ? (state.model.keys.isEmpty ? "at the playhead" : "1 move") : "\(moves.count) moves").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                if f.shape != nil {
+                    Text(f.others.isEmpty ? f.name ?? "Custom" : "Different").font(Theme.font(11.5, 620).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
+                    if lines > 1 { quiet(f.count > 1 ? "\(f.count) moves" : (f.selected ? "1 move" : "at the playhead")).lineLimit(1) }
                 } else {
-                    let locked = moves.isEmpty && (state.front.map(state.locked) ?? false)
-                    let why = locked ? "Locked: its keyframes can be looked at, not changed." : (moves.isEmpty ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease.")
-                    Text(!short ? why : (locked ? "Locked" : (moves.isEmpty ? "Select two keyframes" : "Nothing to ease: it jumps"))).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
+                    let why = f.locked ? "Locked: its keyframes can be looked at, not changed." : (f.count == 0 ? "Select two keyframes, or put the playhead between them." : "It jumps at the keyframe: nothing to ease.")
+                    let brief = f.locked ? "Locked" : (f.count == 0 ? (lines == 1 ? "No move here" : "Select two keyframes") : (lines == 1 ? "It jumps" : "Nothing to ease: it jumps"))
+                    quiet(lines == 3 ? why : brief).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(why)
                 }
             }
         }
+        private func quiet(_ s: String) -> Text { Text(s).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui) }
     }
 }
 
 /// Copy, paste and keep the ease of the selected moves.
 struct EaseActions: View {
     let state: CurveState
-    var body: some View {
-        let off = !state.moves.contains { state.shape($0) != nil }
-        IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.copyEase() }.disabled(off)
-        IconButton("doc.on.clipboard", "Paste an ease here", size: 22, glyph: 10) { state.pasteEase() }.disabled(off)
-        IconButton("plus", "Keep this ease: it joins the others at the end", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
+    var body: some View { Buttons(state: state, off: state.easing.shape == nil) }
+
+    private struct Buttons: View {
+        let state: CurveState
+        let off: Bool
+        var body: some View {
+            IconButton("doc.on.doc", "Copy this ease", size: 22, glyph: 10) { state.copyEase() }.disabled(off)
+            IconButton("doc.on.clipboard", "Paste an ease here", size: 22, glyph: 10) { state.pasteEase() }.disabled(off)
+            IconButton("plus", "Keep this ease: it joins the others at the end", size: 22, glyph: 11) { state.saveEase() }.disabled(off)
+        }
     }
 }
 
@@ -167,8 +192,8 @@ private struct EaseSides: View {
 /// The ready-made eases and the person's own.
 private struct EaseShelf: View, Equatable {
     let state: CurveState
-    /// The ease the selected moves have now.
-    let on: EaseShape?
+    /// The tile of the ease the selected moves have now.
+    let on: String?
     let off: Bool
     let saved: [SavedEase]
     static func == (a: EaseShelf, b: EaseShelf) -> Bool { a.on == b.on && a.off == b.off && a.saved == b.saved }
@@ -180,7 +205,7 @@ private struct EaseShelf: View, Equatable {
             ForEach(EaseGroup.all) { g in
                 Label10(g.name).padding(.top, g.id == EaseGroup.all.first?.id ? 0 : 5)
                 LazyVGrid(columns: grid, spacing: 5) {
-                    ForEach(g.list) { e in EaseTile(ease: e, name: EaseTile.short[e.id] ?? e.name, on: on == EaseShape(e) || (on?.isNear(EaseShape(e)) ?? false), hover: hover) { use(e) }.help(e.name + ": " + e.about) }
+                    ForEach(g.list) { e in EaseTile(ease: e, name: EaseTile.short[e.id] ?? e.name, on: on == e.id, hover: hover) { use(e) }.help(e.name + ": " + e.about) }
                 }
             }
             if !saved.isEmpty {
@@ -188,18 +213,18 @@ private struct EaseShelf: View, Equatable {
                 LazyVGrid(columns: grid, spacing: 5) {
                     ForEach(saved) { s in
                         if let e = s.curve {
-                            EaseTile(ease: e, name: s.name, on: on?.isNear(EaseShape(e)) ?? false, renaming: state.naming == s.id ? { rename(s, $0) } : nil, hover: hover) { use(e) }
+                            EaseTile(ease: e, name: s.name, on: on == s.tile, renaming: state.naming == s.id ? { rename(s, $0) } : nil, hover: hover) { use(e) }
                                 .help("\(s.name): \(s.code)")
                                 .contextMenu { Button("Rename") { state.naming = s.id }; Button("Delete") { state.saved.removeAll { $0.id == s.id } } }
-                                .id("yours \(s.id)")
+                                .id(s.tile)
                         }
                     }
                 }
             }
-            if !off, on != nil, saved.isEmpty { Text("The + above keeps an ease you like.").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).padding(.top, 2) }
+            if !off, saved.isEmpty { Text("The + above keeps an ease you like.").font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui).padding(.top, 2) }
         }
         .opacity(off ? 0.4 : 1)
-        .allowsHitTesting(!off)
+        .allowsHitTesting(!off).disabled(off)
         .onDisappear { state.tryOut(nil) }
     }
 
@@ -273,6 +298,6 @@ private struct EaseTile: View {
         .contentShape(Rectangle())
         .onHover { h in over = h; if h { began = Date() }; hover(h ? ease : nil) }
         .onTapGesture(perform: action)
-        .accessibilityElement().accessibilityLabel(name).accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: renaming == nil ? .ignore : .contain).accessibilityLabel(name).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, action)
     }
 }

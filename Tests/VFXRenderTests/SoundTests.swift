@@ -193,6 +193,14 @@ enum Studio {
         return f + off / (2 * .pi) * 48_000 / Double(half)
     }
 
+    /// Every second sample: the left ones (0) or the right ones (1) of pairs.
+    static func side(_ k: Int, of x: [Float]) -> [Float] {
+        let n = x.count / 2
+        return [Float](unsafeUninitializedCapacity: n) { out, count in
+            x.withUnsafeBufferPointer { if let a = $0.baseAddress, let b = out.baseAddress { vDSP_mmov(a + k, b, 1, vDSP_Length(n), 2, 1) } }
+            count = n
+        }
+    }
     static func rms(_ x: ArraySlice<Float>) -> Double {
         var p: Float = 0
         x.withUnsafeBufferPointer { if let b = $0.baseAddress { vDSP_rmsqv(b, 1, &p, vDSP_Length(x.count)) } }
@@ -238,7 +246,7 @@ enum Studio {
     }
     func mix(_ p: Project, _ from: Double = 0, _ seconds: Double, comp: ID = "main") -> Sides {
         let x = mixer.mix(p, comp: comp, from: from, count: Int((seconds * 48_000).rounded()))
-        return (stride(from: 0, to: x.count, by: 2).map { x[$0] }, stride(from: 1, to: x.count, by: 2).map { x[$0] })
+        return (S.side(0, of: x), S.side(1, of: x))
     }
     func effect(_ id: String, _ params: [String: Prop] = [:], preset: String? = nil) throws -> Effect {
         let d = try #require(EffectRegistry.shared[id])
@@ -415,6 +423,24 @@ extension SoundTests {
         #expect(S.steepest(m[200...]) < S.steepest(S.tone(880, 0.1)[...]) * 1.3)
     }
 
+    /// A time remap with an expression is heard as it is seen. A loop comes round again and again, also for what listens to it.
+    @Test func timeRemapsWithExpressions() throws {
+        let blips = try S.wav("two blips", [S.blips([0.1, 0.3], 2)]), tone = try S.wav("tone", [S.tone(440, 6)]), voice = try S.wav("high", [S.tone(1100, 6)])
+        func loop(_ s: Double) -> Prop { Prop(0, keys: [Keyframe(0, 0), Keyframe(s, .number(s))], expression: "loopOut('cycle')") }
+        let p = try project([clip("a", blips, 0, 3) { $0.props["timeRemap"] = loop(0.5) }]), x = mix(p, 0, 3).l
+        for i in 0..<6 { for t in [0.1, 0.3] { let at = Double(i) / 2 + t; #expect(abs(try #require(S.blip(x, near: at)) - at * 48_000) < 3, "\(at)") } }
+        #expect(mixer.loudness(p, comp: "main", at: 2.61) > 0.05 && mixer.loudness(p, comp: "main", at: 2.7) == 0)
+        let fast = mix(try project([clip("a", tone, 0, 2) { $0.props["timeRemap"] = Prop(0, expression: "time * 2") }]), 0, 2).l
+        #expect(abs(S.frequency(fast[4800..<90_000], near: 880) - 880) < 0.01)
+        // Music makes room for a voice that comes round again; without the loop it stands still after a second.
+        for looped in [true, false] {
+            var anna = clip("Anna", voice, 0, 6, lane: 1) { $0.props["timeRemap"] = loop(1) }
+            if !looped { anna.props["timeRemap"]?.expression = nil }
+            let m = mix(try project([clip("Song", tone, 0, 6) { $0.effects = [try! effect("ducking", ["by": "anna", "amount": 12])] }, anna]), 0, 6).l
+            #expect(abs(S.dB(S.level(m[240_000..<244_800], 440) / 0.3) - (looped ? -12 : 0)) < 0.3, "looped: \(looped)")
+        }
+    }
+
     @Test func volumePanAndFades() throws {
         let x = S.tone(440, 6), url = try S.wav("tone", [x])
         func one(_ props: [String: Prop]) throws -> Sides { mix(try project([clip("a", url, 0, 2) { $0.props = props }]), 0, 2) }
@@ -548,7 +574,7 @@ extension SoundTests {
             }
         }
         #expect(group.wait(timeout: .now() + 60) == .success)
-        let x = results.withLock { $0 }, left = stride(from: 0, to: 19_200, by: 2).map { x.first?[$0] ?? 0 }
+        let x = results.withLock { $0 }, left = S.side(0, of: try #require(x.first))
         #expect(x.count == 4 && x.allSatisfy { $0 == x[0] })
         for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
     }
@@ -583,7 +609,7 @@ extension SoundTests {
             if !(far < 5e-4) { wrong.withLock { $0.append("\(who) at \(i): \(far)") } }
         }
         func start(_ work: @escaping () -> Void) { DispatchQueue.global().async(group: group, execute: DispatchWorkItem(block: work)) }
-        let player = SoundPlayer(mixer: shared, useDevice: false), tape = Tape(player)
+        let player = SoundPlayer(mixer: shared, device: nil), tape = Tape(player)
         player.play(p, comp: "main", from: 0.2)
         for (k, n) in [4800, 480, 1023].enumerated() {
             start { for i in stride(from: k * 9600, to: 144_000 - n, by: n) { check(shared.mix(p, comp: "main", from: Double(i) / 48_000, count: n), whole, i, "mix \(k)") } }
@@ -793,7 +819,7 @@ extension SoundTests {
             let p = try project([clip("a", silent, 0.5, 1) { $0.effects = [e] }]), y = mix(p, 0, 2)
             #expect(S.peak(y.l[..<23_800]) == 0 && S.peak(y.l[73_000...]) == 0 && S.rms(y.l[24_000..<72_000]) > 0.0003, "\(e.type)")
             let again = Mixer(store: S.store).mix(p, comp: "main", from: 1, count: 12_000)
-            #expect(S.apart(stride(from: 0, to: 24_000, by: 2).map { again[$0] }[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
+            #expect(S.apart(S.side(0, of: again)[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
         }
     }
 
@@ -828,11 +854,11 @@ extension SoundTests {
             for name in [nil] + d.presets.map({ Optional($0.name) }) {
                 let p = try project([clip("a", url, 0, 1.2, in: 0.3) { $0.effects = [try! effect(d.id, preset: name)] }]), y = mix(p, 0, 1.2)
                 let change = S.dB(S.rms(y.l[4800..<52_800]) / level), what = "\(d.id) \(name ?? "")"
-                #expect(y.l.allSatisfy(\.isFinite) && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
+                #expect(S.rms(y.l[...]).isFinite && S.rms(y.r[...]).isFinite && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
                 #expect(change > -14 && change < 6, "\(what): \(change) dB")
                 // Another mixer that starts in the middle gets the same.
                 let late = Mixer(store: S.store).mix(p, comp: "main", from: 0.7, count: 4800)
-                #expect(S.apart(stride(from: 0, to: 9600, by: 2).map { late[$0] }[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
+                #expect(S.apart(S.side(0, of: late)[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
             }
         }
     }
@@ -936,7 +962,7 @@ private final class Tape: @unchecked Sendable {
 
 extension SoundTests {
     /// A player that nothing is heard of: it runs by the clock instead of a sound device.
-    private func player() -> (SoundPlayer, Tape) { let p = SoundPlayer(mixer: Mixer(store: S.store), useDevice: false); return (p, Tape(p)) }
+    private func player() -> (SoundPlayer, Tape) { let p = SoundPlayer(mixer: Mixer(store: S.store), device: nil); return (p, Tape(p)) }
     /// Waits for something, but not forever.
     private func wait(_ seconds: Double = 10, for what: () -> Bool) async throws {
         for _ in 0..<Int(seconds * 200) { if what() { return }; try await Task.sleep(for: .milliseconds(5)) }
@@ -988,12 +1014,61 @@ extension SoundTests {
         }
         // Without any sound, without the composition, and with the real device: the time runs all the same.
         for (q, comp, device) in [(try project([]), "main", false), (p, "nothing", false), (p, "main", true)] {
-            let player = SoundPlayer(mixer: Mixer(store: S.store), useDevice: device)
+            let player = SoundPlayer(mixer: Mixer(store: S.store), device: device ? SoundDevice.open : nil)
             player.volume = 0
             player.play(q, comp: comp, from: 1)
             try await wait { (player.time ?? 0) > 1.2 }
             player.stop()
         }
+    }
+
+    /// A device that takes a while to open doesn't hold anything up: the time runs from the start, and the sound goes on from there when it comes.
+    @Test func aSlowDeviceComesInLater() async throws {
+        final class Device: @unchecked Sendable {
+            let lock = NSLock()
+            var isOn = false, stops = 0, heard: [Float] = [], first = 0.0
+            func set(_ f: (Device) -> Void) { lock.lock(); f(self); lock.unlock() }
+            func open(_ play: @escaping SoundDevice.Play) -> SoundDevice {
+                usleep(600_000)
+                set { $0.isOn = true; $0.first = Speaker.now }
+                Thread.detachNewThread { [self] in
+                    let s = Stereo(512)
+                    var at = Speaker.now
+                    while lock.withLock({ isOn }) {
+                        play(512, at + 0.01, s.l, s.r)
+                        set { $0.heard.append(contentsOf: UnsafeBufferPointer(start: s.l, count: 512)) }
+                        at += 512.0 / 48_000
+                        usleep(UInt32(max(0, at - Speaker.now) * 1e6))
+                    }
+                }
+                return SoundDevice(id: SoundDevice.chosen ?? 0, latency: 0.01, isRunning: { true }, stop: { self.set { $0.isOn = false; $0.stops += 1 } })
+            }
+        }
+        let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)]), slow = Device()
+        let player = SoundPlayer(mixer: Mixer(store: S.store), device: { play, _ in slow.open(play) }), start = Speaker.now
+        player.volume = 1
+        player.play(p, comp: "main", from: 1)
+        try await wait { player.time ?? 0 > 1 }
+        #expect(Speaker.now - start < 0.5)
+        var seen: [(host: Double, time: Double)] = []
+        while Speaker.now - start < 1.4 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $1.time >= $0.time && $1.time - $0.time < $1.host - $0.host + 0.06 })
+        // From when it is there the device plays, and nobody else takes samples away from it.
+        let (heard, first) = slow.lock.withLock { (slow.heard, slow.first) }
+        if SoundDevice.chosen != nil {
+            let sound = heard.drop { $0 == 0 }
+            #expect(sound.count > 15_000 && abs(S.frequency(sound.dropFirst(2400).prefix(9600), near: 440) - 440) < 2 && first > start + 0.5)
+            let off = seen.suffix(40).map { $0.time - $0.host }
+            #expect((off.max() ?? 0) - (off.min() ?? 0) < 0.02)
+        }
+        // One that comes when nobody wants it anymore is closed again.
+        let late = Device()
+        var other: SoundPlayer? = SoundPlayer(mixer: Mixer(store: S.store), device: { play, _ in late.open(play) })
+        other?.play(p, comp: "main", from: 1)
+        try await wait { (other?.time ?? 0) > 1 }
+        other?.stop()
+        other = nil
+        try await wait(20) { late.lock.withLock { late.stops == 1 && !late.isOn } }
     }
 
     @Test func thePlayerPlaysTheMix() async throws {

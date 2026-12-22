@@ -85,7 +85,7 @@ public final class ProjectStore: @unchecked Sendable {
                 info.modified = stamp.date
                 lock.lock(); infos[id] = (stamp, info); lock.unlock()
                 out.append(info)
-            } catch { bad.append((id, "\(error)")) }
+            } catch { bad.append((id, Show.error(error))) }
         }
         return (out, bad)
     }
@@ -252,6 +252,8 @@ enum ProjectFile {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        // 0/0 somewhere must not keep all the rest from being saved.
+        e.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "0", negativeInfinity: "0", nan: "0")
         return try e.encode(p)
     }
 

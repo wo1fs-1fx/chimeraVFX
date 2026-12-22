@@ -78,7 +78,7 @@ extension LanesView {
     }
 
     /// A double click: into a composition, the words of a text, a property's curve, or the keyframe rows. False for what is only clicked.
-    private func open(_ s: Spot) -> Bool {
+    func open(_ s: Spot) -> Bool {
         switch s {
         case .clip(let id), .edge(let id, _):
             guard let k = scene.blocks[id]?.clip else { return false }
@@ -229,7 +229,7 @@ extension LanesView {
             guard let b = scene.blocks[id] else { return "" }
             let k = b.clip, r = rect(b)
             if let g = badge(b, r, at: point) { return g }
-            if !b.keys.isEmpty, point.y > r.maxY - 11 {
+            if b.hasKeys, point.y > r.maxY - 11 {
                 let t = pane.sight.time(Double(point.x)) - k.start, near = 5 / pane.sight.perSecond
                 if let key = b.keys.min(by: { abs($0 - t) < abs($1 - t) }), abs(key - t) < near {
                     let names = k.animated.filter { r in k.prop(r).keys.contains { abs($0.t - key) < 1e-3 } }.map { k.title($0) }
@@ -257,7 +257,7 @@ extension LanesView {
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
         let bar = ClipPainter.bar(b, r, pane.sight.rows, pane.sight.perSecond)
         guard p.y < bar.maxY else { return nil }
-        return ClipPainter.badges(b, bar, view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
+        return ClipPainter.badges(b, bar, on: scene.comp.lane(b.clip.lane), view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
 
     // MARK: The pointer's shape

@@ -68,7 +68,7 @@ struct OverlayView: View {
                 case .shortcuts: dim { ShortcutSheet(model: model).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 case .tour: TourView(tour: model.tour, size: g.size)
                 case .agents: bubble("agents", 380, g.size) { AgentsView(model: model) }
-                case .history: bubble("history", 280, g.size) { HistoryView(model: model) }
+                case .history: bubble("history", 340, g.size) { HistoryView(model: model) }
                 case .exports: bubble("exports", 320, g.size) { ExportsView(model: model) }
                 case .custom: bubble("custom", 268, g.size) { CustomFormat(model: model) }
                 case nil: EmptyView()
@@ -173,18 +173,28 @@ struct QuestionView: View {
             .panelShape()
         }
         .transition(.opacity)
+        .onAppear { Aloud.say("\(question.title.typeset) \(question.text.typeset)") }
     }
 }
 
 extension View {
     /// The top bar lies above what darkens the window, so its parts step back by themselves.
-    func rests(_ on: Bool) -> some View { opacity(on ? 0.4 : 1).allowsHitTesting(!on).animation(.easeOut(duration: 0.13), value: on) }
+    func rests(_ on: Bool) -> some View { opacity(on ? 0.4 : 1).allowsHitTesting(!on).animation(.easeOut(duration: 0.13), value: on).accessibilityHidden(on) }
 
     /// The raised surface things over the window lie on.
     func panelShape(_ radius: CGFloat = 14) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(shape.fill(Theme.panel.ui)).clipShape(shape).overlay(shape.strokeBorder(Theme.edge.ui, lineWidth: 1))
             .compositingGroup().shadow(color: .black.opacity(0.55), radius: 40, y: 18)
+    }
+}
+
+/// What everything in the window lies on. While something darkens it, VoiceOver only finds what is on top.
+final class RootView: NSView {
+    weak var model: AppModel?
+    override func accessibilityChildren() -> [Any]? {
+        guard model?.panels.dimmed ?? false else { return super.accessibilityChildren() }
+        return NSAccessibility.unignoredChildren(from: subviews.filter { $0 is OverlayHost || $0 is ToastHost })
     }
 }
 
@@ -205,6 +215,10 @@ final class OverlayHost: NSHostingView<OverlayView> {
         clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
             if let self, let o = model.panels.over, !o.isModal, e.window === self.window, !self.covers(e.locationInWindow), !(Anchor.frame(o.rawValue)?.contains(self.fromTop(e.locationInWindow)) ?? false) { model.panels.over = nil }
             return e
+        }
+        Task { [weak model] in
+            try? await Task.sleep(for: .seconds(2))
+            await model?.palette.prepare()
         }
     }
     @available(*, unavailable) required init(rootView: OverlayView) { fatalError("made with a model") }

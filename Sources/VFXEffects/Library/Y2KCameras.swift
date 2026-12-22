@@ -5,14 +5,14 @@ extension Y2KEffects {
     static let digicam = EffectDef(
         "digicam", "Early Digicam", .y2k,
         about: "A pocket digital camera of the early 2000s: hard flash that falls off into the dark, burnt-out highlights, a color cast, speckled shadows, oversharpened edges and an orange date.",
-        tags: ["2000s", "flash", "party", "date stamp", "ccd", "point and shoot", "nostalgia", "y2k", "snapshot", "camera"],
+        tags: ["2000s", "flash", "party", "date stamp", "ccd", "point and shoot", "nostalgia", "y2k", "snapshot", "camera", "digital camera", "photo", "flash photo", "old camera", "indie sleaze", "weirdcore", "early 2000s", "night out"],
         params: [
             .percent("flash", "Flash", 60, 0...100, "Light from the camera: bright in the middle, dark behind"),
             .percent("harsh", "Harshness", 55, 0...100, "Hard contrast and highlights that burn out"),
             .percent("sharp", "Sharpening", 60, 0...150, "Bright and dark lines around edges"),
             .percent("noise", "Color Noise", 50, 0...100, "Colored speckles, mostly in the shadows"),
             .choice("cast", "Color Cast", "green", [("none", "None"), ("green", "Cool Green"), ("magenta", "Magenta"), ("blue", "Blue"), ("yellow", "Lamp Yellow")], "The white balance it got wrong"),
-            .percent("tint", "Cast Strength", 50, 0...100, "How wrong the white balance is"),
+            .percent("tint", "Cast Strength", 50, 0...100, "How wrong the white balance is").when("cast", "green", "magenta", "blue", "yellow"),
             .percent("smear", "Light Smear", 40, 0...100, "Thin upright streaks through bright lights"),
             .text("date", "Date", "'03 08 14", "Printed in orange at the bottom right; empty for none"),
         ],
@@ -79,7 +79,7 @@ extension Y2KEffects {
     static let flipPhone = EffectDef(
         "flipPhone", "Flip Phone Camera", .y2k,
         about: "Video from a folding phone of the early 2000s: a tiny, soft, washed-out picture in blocks, with frames that lag and smear. The camera display with battery and signal can be shown over it.",
-        tags: ["2000s", "mobile", "low quality", "3gp", "cell phone", "pixelated", "nostalgia", "y2k", "camera"],
+        tags: ["2000s", "mobile", "low quality", "3gp", "cell phone", "pixelated", "nostalgia", "y2k", "camera", "old phone", "quality loss", "old mobile", "phone video", "first phone", "phone"],
         params: [
             .number("lines", "Resolution", 144, 48...480, .none, "Lines of picture; early phones had 144 or fewer", slider: 72...240),
             .percent("washed", "Washed Out", 65, 0...100, "Pale blacks, weak color and a sickly tint"),
@@ -133,7 +133,7 @@ extension Y2KEffects {
     static let oldWebcam = EffectDef(
         "oldWebcam", "Old Webcam", .y2k,
         about: "A cheap webcam on top of a glowing monitor: small and noisy, lit by the screen, with colors and brightness that never settle and frames that drag. For video diaries and late-night chats.",
-        tags: ["2000s", "chat", "vlog", "video call", "computer", "low quality", "noise", "nostalgia", "y2k", "camera"],
+        tags: ["2000s", "chat", "vlog", "video call", "computer", "low quality", "noise", "nostalgia", "y2k", "camera", "old video", "selfie", "bedroom", "diary", "low light", "stream"],
         params: [
             .number("lines", "Resolution", 200, 60...600, .none, "Lines of picture", slider: 96...360),
             .percent("screen", "Screen Light", 60, 0...100, "Cold light from the monitor; the room behind goes dark"),
@@ -192,7 +192,7 @@ extension Y2KEffects {
     static let downloadedVideo = EffectDef(
         "downloadedVideo", "Downloaded Video", .y2k,
         about: "A postage-stamp video file from the early web, blown up to full size: blocks, few frames, parts that stick in place, and a spinner when the connection runs dry.",
-        tags: ["2000s", "web", "internet", "buffering", "low bitrate", "dial-up", "streaming", "pixelated", "nostalgia", "y2k"],
+        tags: ["2000s", "web", "internet", "buffering", "low bitrate", "dial-up", "streaming", "pixelated", "nostalgia", "y2k", "early internet", "old web video", "old", "quality loss", "loading", "low quality", "stuck", "lag"],
         params: [
             .percent("amount", "Compression", 50, 0...100, "How small the file had to be"),
             .number("lines", "Resolution", 144, 40...480, .none, "Lines of picture", slider: 60...240),
@@ -241,7 +241,8 @@ extension Y2KEffects {
           // Twelve spokes, the brightest one step further twelve times a second.
           float turn_ = atan2(q.x, -q.y) / TAU * 12.0, spoke = floor(turn_ + 0.5), age = fmod(floor(s * 12.0) - spoke + 24.0, 12.0) / 12.0; float2 d = turn(q, -spoke / 12.0 * TAU);
           float on = edge((sdSegment(d, float2(0.0, -38.0), float2(0.0, -66.0)) - 7.0) * fx.px) * mix(1.0, 0.22, pow(age, 0.6)), words = fx.aux(0, fx.uv).a, soft = exp(-max(length(q) - 66.0, 0.0) / 70.0) * 0.3;
-          c.rgb *= 1.0 - soft; return float4(mix(c.rgb, float3(c.a), max(on, words)), c.a);
+          // The sign stands over a title's letters and between them alike.
+          float sign = max(on, words); c.rgb *= 1.0 - soft; return float4(mix(c.rgb, float3(1.0), sign), max(c.a, sign));
         }
         """)
 }

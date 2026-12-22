@@ -5,12 +5,12 @@ extension TrippyEffects {
     static let acidWarp = EffectDef(
         "acidWarp", "Acid Warp", .trippy,
         about: "The picture flows like colored liquid: layers of slow swirls push each other around and the colors shift along the current.",
-        tags: ["lsd", "liquid", "marble", "swirl", "flow", "melting", "psychedelic", "warp"],
+        tags: ["lsd", "liquid", "marble", "swirl", "flow", "psychedelic", "warp"],
         params: [
             .percent("amount", "Amount", 60, 0...300, "How far the picture is dragged along"),
             .px("size", "Swirl Size", 420, 40...3000, "From one swirl to the next", slider: 100...1200),
             .integer("layers", "Layers", 4, 1...7, "Swirls inside swirls: more is finer and more tangled"),
-            .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),
+            .number("speed", "Speed", 1, 0...20, .times, "How fast it flows; 0 stands still", slider: 0...4),
             .percent("color", "Color Shift", 55, 0...200, "How far colors wander along the current"),
             .percent("split", "Color Split", 40, 0...200, "Red, green and blue flow a little apart"),
             .percent("gloss", "Gloss", 45, 0...100, "Wet light on the waves"),
@@ -50,11 +50,11 @@ extension TrippyEffects {
     static let melt = EffectDef(
         "melt", "Melt", .trippy,
         about: "The picture softens, slumps and runs down in glossy drips. Keyframe the amount from 0 to let it melt away.",
-        tags: ["drip", "drop", "wax", "paint", "liquefy", "run down", "slime"],
+        tags: ["drip", "drop", "wax", "paint", "liquefy", "run down", "slime", "melting", "face"],
         params: [
             .percent("amount", "Amount", 50, 0...100, "How far it has melted; at 0 the picture is untouched"),
             .px("length", "Drip Length", 620, 0...3000, "How far the longest drips reach", slider: 50...1080),
-            .px("width", "Drip Width", 56, 6...240, "", slider: 12...160),
+            .px("width", "Drip Width", 56, 6...240, "How thick the drips are", slider: 12...160),
             .percent("sag", "Sag", 45, 0...100, "How much the whole picture slumps"),
             .percent("drips", "Drips", 70, 0...100, "How many there are"),
             .number("speed", "Creep", 1, 0...20, .times, "How fast new drips form; 0 holds still", slider: 0...4),
@@ -81,8 +81,10 @@ extension TrippyEffects {
         }
         float4 effect(FX fx, P p) {
           // The whole picture stretches downwards, more in some places than in others.
-          float t = fx.time * p.speed, slump = p.amount * p.sag * (0.10 + 0.95 * smoothstep(0.25, 0.8, fbm(float2(fx.pos.x / (p.width * 7.0), p.seed + t * 0.04), 3))) + pow(p.amount, 6.0) * p.sag * 0.3;
-          float2 at = float2(fx.pos.x, fx.pos.y * (1.0 - min(slump, 0.98))); int edges = fx.margin ? 0 : 1; float4 c = fx.src(at / fx.size, edges);
+          float t = fx.time * p.speed, broad_ = smoothstep(0.22, 0.75, fbm(float2(fx.pos.x / (p.width * 7.0), p.seed + t * 0.04), 3)), thin = smoothstep(0.25, 0.90, vnoise(float2(fx.pos.x / (p.width * 1.4) + 0.25 * sin(fx.pos.y / (p.width * 3.0)), p.seed * 3.1 + t * 0.07)));
+          // Tongues of it run down further, but not the further the lower they are: they would tear.
+          float slump = p.amount * p.sag * (0.08 + 0.80 * broad_) + pow(p.amount, 6.0) * p.sag * 0.3, tongue = p.amount * p.sag * thin * (0.35 + 0.65 * broad_) * 0.55 * min(fx.pos.y, 0.45 * fx.size.y);
+          float2 at = float2(fx.pos.x, (fx.pos.y - tongue) * (1.0 - min(slump, 0.98))); int edges = fx.margin ? 0 : 1; float4 c = fx.src(at / fx.size, edges);
           float tall = max(p.length, 60.0 * fx.px), top = 1e9, shade = 1.0;
           for (int k = 0; k < 2; k++) {
             float wide = p.width * (k == 0 ? 1.7 : 0.9), cell = at.x / wide + float(k) * 7.3;
@@ -131,11 +133,11 @@ extension TrippyEffects {
         params: [
             .percent("amount", "Amount", 75, 0...100, "How strong the film shines"),
             .number("bands", "Bands", 2, 0.2...12, .none, "How many rainbows fit between thin and thick film", slider: 1...6),
-            .px("size", "Swirl Size", 520, 40...4000, "", slider: 120...1500),
+            .px("size", "Swirl Size", 520, 40...4000, "From one swirl of the film to the next", slider: 120...1500),
             .percent("follow", "Follow Picture", 35, 0...100, "Bands run along the light and dark of the picture, or swirl on their own"),
-            .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),
-            .choice("on", "Floats On", "all", [("all", "Everything"), ("dark", "Dark Parts"), ("bright", "Bright Parts")]),
-            .angle("hue", "Hue", 0),
+            .number("speed", "Speed", 1, 0...20, .times, "How fast the film flows; 0 stands still", slider: 0...4),
+            .choice("on", "Floats On", "all", [("all", "Everything"), ("dark", "Dark Parts"), ("bright", "Bright Parts")], "Which parts of the picture carry the film"),
+            .angle("hue", "Hue", 0, "Turns all colors around the wheel"),
             .percent("gloss", "Gloss", 40, 0...100, "Wet highlights on the film"),
             .percent("beat", "Beat", 0, 0...100, "The film ripples with beat markers and loud sound"),
         ],
@@ -181,15 +183,15 @@ extension TrippyEffects {
     static let liquidLight = EffectDef(
         "liquidLight", "Liquid Light Show", .trippy,
         about: "Colored oil and water float over the picture as in a 1960s light show: glowing cells with bright rims grow, merge and burst.",
-        tags: ["oil", "water", "sixties", "lava lamp", "blobs", "bubbles", "projection", "psychedelic", "dye"],
+        tags: ["oil", "water", "sixties", "lava lamp", "blobs", "bubbles", "projection", "psychedelic", "dye", "tie", "60s"],
         params: [
             .percent("amount", "Amount", 80, 0...100, "How much of the picture is dyed"),
-            .px("size", "Cell Size", 300, 40...2000, "", slider: 80...900),
+            .px("size", "Cell Size", 300, 40...2000, "How large the drops of color are", slider: 80...900),
             .percent("bubbles", "Bubbles", 60, 0...100, "Small cells swimming in the large ones"),
-            .choice("dyes", "Dyes", "sixties", [("sixties", "Hot Mix"), ("lagoon", "Lagoon"), ("lava", "Lava"), ("candy", "Candy"), ("ink", "Two Inks")]),
+            .choice("dyes", "Dyes", "sixties", [("sixties", "Hot Mix"), ("lagoon", "Lagoon"), ("lava", "Lava"), ("candy", "Candy"), ("ink", "Two Inks")], "The colors of the liquids"),
             .percent("rims", "Rims", 70, 0...100, "Bright and dark lines where the liquids meet"),
             .percent("lens", "Refraction", 50, 0...100, "Cells bend the picture like drops of water"),
-            .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),
+            .number("speed", "Speed", 1, 0...20, .times, "How fast the liquids move; 0 stands still", slider: 0...4),
             .percent("beat", "Beat", 30, 0...100, "Cells swell with beat markers and loud sound"),
             .seed(),
         ],
@@ -216,20 +218,21 @@ extension TrippyEffects {
             float2 id = i + float2(x, y); float4 h = float4(hash22(id + seed * 7.1), hash22(id * 1.3 + 40.0 + seed));
             if (h.w > share) continue;
             float grown = swarm > 0.0 ? smoothstep(0.0, 0.2, share * smoothstep(0.40, 0.62, vnoise(float3(id * swarm, t * 0.09 + seed * 5.0))) - h.w) : 1.0; if (grown <= 0.0) continue;
-            float2 d = q - id - 0.5 - 0.3 * sin(t * (0.25 + 0.4 * h.yx) + TAU * h.xy); float r = min(large * grown * (0.5 + 0.7 * h.z) * (1.0 + 0.10 * sin(t * 0.7 + h.x * 20.0)), 1.2), k = max(1.0 - dot(d, d) / (r * r), 0.0);
+            float2 d = q - id - 0.5 - 0.3 * sin(t * (0.25 + 0.4 * h.yx) + TAU * h.xy); float r = min(large * grown * (swarm > 0.0 ? 0.30 + 0.95 * h.z * h.z * h.z : 0.5 + 0.7 * h.z) * (1.0 + 0.10 * sin(t * 0.7 + h.x * 20.0)), 1.2), k = max(1.0 - dot(d, d) / (r * r), 0.0);
             sum += k * k * k; slope -= 6.0 * k * k * d / (r * r); c += k * k * k * log(dye(set, fract(h.x * 3.7 + h.y)) + 0.02);
           }
           color = exp(c / max(sum, 1e-4)); return float3(sum - 0.22, slope);
         }
         float4 effect(FX fx, P p) {
           float t = fx.time * p.speed, push = p.beat * hit(fx); float2 w = fx.centered(float2(0.5)) * fx.size.y / p.size + p.seed * 3.7;
-          w += 0.40 * noise2(float3(w * 0.55, t * 0.10)) + 0.13 * noise2(float3(w * 1.7, t * 0.16));
+          // Small drops hold together: they are carried along, but hardly bent.
+          float2 small = w + 0.30 * noise2(float3(w * 0.30, t * 0.10)); w += 0.40 * noise2(float3(w * 0.55, t * 0.10)) + 0.13 * noise2(float3(w * 1.7, t * 0.16));
           // The liquid everything swims in, then large cells, smaller ones and bubbles on top. Dyes take light away.
           float n = fbm(float3(w * 0.45, t * 0.05), 3) * 1.5 - 0.25, m = clamp(n, 0.0, 0.999) * 4.0; int set = p.dyes;
           float3 light = exp(mix(log(dye(set, (floor(m) + 0.5) / 5.0) + 0.02), log(dye(set, (floor(m) + 1.5) / 5.0) + 0.02), smoothstep(0.25, 0.75, fract(m)))), glow = float3(0.0); float2 bend = float2(0.0);
           for (int l = 0; l < 3; l++) {
             float zoom = l == 0 ? 1.0 : (l == 1 ? 2.3 : 6.0), px = p.size / zoom, share = l == 0 ? 0.85 : p.bubbles * (l == 1 ? 0.75 : 1.2); float3 c;
-            float3 d = drops(w * zoom + float(l) * 11.3, t * (1.0 + 0.4 * float(l)), p.seed + float(l), (l == 2 ? 0.62 : 0.95) * (1.0 + 0.22 * push), share, l == 0 ? 0.0 : (l == 1 ? 0.39 : 0.27), set, c);
+            float3 d = drops((l == 0 ? w : small) * zoom + float(l) * 11.3, t * (1.0 + 0.4 * float(l)), p.seed + float(l), (l == 2 ? 0.62 : 0.95) * (1.0 + 0.22 * push), share, l == 0 ? 0.0 : (l == 1 ? 0.39 : 0.27), set, c);
             float steep = length(d.yz), e = d.x / max(steep, 0.35) * px, in_ = clamp(e / fx.px * 0.7 + 0.5, 0.0, 1.0);
             float wide = max((l == 0 ? 5.0 : (l == 1 ? 4.0 : 2.5)) * fx.px, 1.0), dark = exp(-abs(e) / wide * 1.2), bright = exp(-pow((e - wide * 1.9) / wide, 2.0)) + 0.35 * exp(-max(e, 0.0) / (wide * 5.0)) * in_;
             // Thin at the rim and so lighter; the rim gathers the light and leaves a dark line outside.
@@ -249,12 +252,12 @@ extension TrippyEffects {
         tags: ["flow", "smudge", "trail", "wind", "haze", "feedback", "ethereal", "ink", "smoke"],
         params: [
             .number("length", "Length", 2.4, 0.05...4, .seconds, "How long a smear lives", slider: 0.1...4),
-            .choice("what", "Smears", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")]),
+            .choice("what", "Smears", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")], "What the currents carry away"),
             .percent("threshold", "Threshold", 42, 0...100, "Only parts brighter (or darker) than this smear; 0 smears everything"),
             .px("flow", "Flow", 390, 0...3000, "How far the currents carry it in a second", slider: 0...800),
-            .px("size", "Swirl Size", 380, 30...4000, "", slider: 80...1200),
-            .angle("drift", "Wind", -90, "The direction everything also drifts in"),
-            .percent("wind", "Wind Strength", 25, 0...100),
+            .px("size", "Swirl Size", 380, 30...4000, "From one swirl of the currents to the next", slider: 80...1200),
+            .angle("drift", "Wind", -90, "The direction everything also drifts in").when("wind", over: 0),
+            .percent("wind", "Wind Strength", 25, 0...100, "How much the wind blows everything one way"),
             .angle("hue", "Color Drift", 40, "How far colors shift in a second on the way"),
             .percent("haze", "Haze", 40, 0...100, "A soft glow over everything, and smears dissolve like smoke instead of running like paint"),
         ],

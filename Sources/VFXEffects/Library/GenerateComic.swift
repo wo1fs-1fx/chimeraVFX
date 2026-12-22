@@ -5,17 +5,17 @@ extension GenerateEffects {
     static let speedLines = EffectDef(
         "speedLines", "Speed Lines", .generate, kind: .generator,
         about: "Sharp comic rays that shoot toward a point or race past sideways and flicker from drawing to drawing, for impact, speed or shock.",
-        tags: ["manga", "anime", "comic", "action", "focus", "impact", "zoom", "rush", "rays", "overlay"],
+        tags: ["manga", "anime", "comic", "action", "focus", "impact", "zoom", "rush", "rays", "overlay", "fight", "motion lines"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How many lines"),
-            .choice("mode", "Direction", "focus", [("focus", "To a Point"), ("side", "Sideways")]),
+            .choice("mode", "Direction", "focus", [("focus", "To a Point"), ("side", "Sideways")], "Rays around a point, or lines that race past"),
             .spot("focus", "Focus", 50, 50, "Where they all point").when("mode", "focus"),
-            .angle("angle", "Angle", 0).when("mode", "side"),
+            .angle("angle", "Angle", 0, "Which way the lines race").when("mode", "side"),
             .percent("open", "Clear Middle", 48, 0...100, "How much stays free"),
-            .percent("thickness", "Thickness", 45, 5...100),
+            .percent("thickness", "Thickness", 45, 5...100, "How thick the lines are"),
             .percent("ragged", "Uneven", 60, 0...100, "How differently long the lines are"),
             .number("rate", "Flicker", 12, 0...30, .none, "New drawings per second; 0 stands still"),
-            .color("color", "Color", "#FFFFFF"),
+            .color("color", "Color", "#FFFFFF", "Black looks printed, white looks like light"),
             .seed(),
         ],
         presets: [
@@ -63,24 +63,24 @@ extension GenerateEffects {
     static let burstShapes = EffectDef(
         "burstShapes", "Comic Burst", .generate, kind: .generator,
         about: "A comic explosion with spikes or puffy clouds, printed dots and an outline that pops up behind a title, a price or a sound word.",
-        tags: ["explosion", "starburst", "pow", "boom", "sticker", "badge", "comic", "pop art", "sale", "title", "overlay"],
+        tags: ["explosion", "starburst", "pow", "boom", "sticker", "badge", "comic", "pop art", "sale", "title", "overlay", "fight", "bang"],
         params: [
-            .percent("size", "Size", 64, 5...200),
-            .choice("shape", "Shape", "spikes", [("spikes", "Spikes"), ("cloud", "Cloud")]),
-            .spot("position", "Position", 50, 50),
+            .percent("size", "Size", 64, 5...200, "How large it is"),
+            .choice("shape", "Shape", "spikes", [("spikes", "Spikes"), ("cloud", "Cloud")], "A sharp bang, or a puffy cloud"),
+            .spot("position", "Position", 50, 50, "The middle of the burst"),
             .seed(),
-            .integer("points", "Points", 17, 5...60).in("Shape"),
+            .integer("points", "Points", 17, 5...60, "How many spikes or puffs it has").in("Shape"),
             .percent("depth", "Depth", 34, 3...80, "How deep the notches go").when("shape", "spikes").in("Shape"),
             .percent("uneven", "Uneven", 60, 0...100, "0 is a clean star or badge").in("Shape"),
             .percent("wide", "Width", 150, 50...300, "Wider than high, to fit words").in("Shape"),
-            .percent("dots", "Printed Dots", 60, 0...100).in("Print"),
-            .px("outline", "Outline", 12, 0...80, slider: 0...40).in("Print"),
-            .percent("shadow", "Shadow", 60, 0...100).in("Print"),
+            .percent("dots", "Printed Dots", 60, 0...100, "Rows of dots that grow toward the rim, as in a printed comic").in("Print"),
+            .px("outline", "Outline", 12, 0...80, "The drawn line around both shapes", slider: 0...40).in("Print"),
+            .percent("shadow", "Shadow", 60, 0...100, "A hard black shadow to one side").in("Print"),
             .number("pop", "Pops Up In", 0.35, 0...3, .seconds, "0 is there at once").in("Motion"),
             .number("boil", "Flicker", 5, 0...24, .none, "New drawings per second; 0 stands still").when("uneven", over: 0).in("Motion"),
-            .color("color1", "Rim", "#FF4326").in("Colors"),
-            .color("color2", "Middle", "#FFD91A").in("Colors"),
-            .color("line", "Lines", "#17120F").when("outline", over: 0).in("Colors"),
+            .color("color1", "Rim", "#FF4326", "The large shape").in("Colors"),
+            .color("color2", "Middle", "#FFD91A", "The small shape inside, the place for your words").in("Colors"),
+            .color("line", "Lines", "#17120F", "The color of the outline").when("outline", over: 0).in("Colors"),
         ],
         presets: [
             EffectPreset("Cloud Boom", ["shape": "cloud", "points": 11, "color1": "#9BD8FF", "color2": "#FFFFFF", "dots": 80, "wide": 140, "uneven": 70]),
@@ -148,7 +148,7 @@ extension GenerateEffects {
     static let scribbles = EffectDef(
         "scribbles", "Scribbles", .generate, kind: .generator,
         about: "Hand-drawn circles, underlines, arrows, hearts, crowns and other marks that wobble like a flip book, one around something or many all over the frame.",
-        tags: ["doodle", "hand drawn", "marker", "chalk", "boil", "sketch", "arrow", "circle", "underline", "music video", "overlay"],
+        tags: ["doodle", "hand drawn", "marker", "chalk", "boil", "sketch", "arrow", "circle", "underline", "music video", "overlay", "highlight", "notes"],
         params: [
             .percent("draw", "Drawn", 100, 0...100, "How much of it is there; keyframe this to draw it on"),
             .number("in", "Draws Itself In", 0.6, 0...10, .seconds, "At the start of the clip; 0 is there at once", slider: 0...3),
@@ -156,20 +156,20 @@ extension GenerateEffects {
                 ("mix", "Mixed"), ("circle", "Circle"), ("underline", "Underline"), ("arrow", "Arrow"), ("cross", "Cross"), ("check", "Check Mark"),
                 ("star", "Star"), ("heart", "Heart"), ("crown", "Crown"), ("box", "Box"), ("zigzag", "Zigzag"), ("loops", "Loops"), ("spiral", "Spiral"),
                 ("rays", "Rays"), ("scratch", "Scratch Out"), ("exclaim", "Exclamation Mark"), ("smile", "Smile"),
-            ]),
-            .choice("layout", "Where", "one", [("one", "One"), ("around", "Around the Edges"), ("all", "All Over")]),
-            .integer("count", "How Many", 14, 2...30).when("layout", "around", "all"),
-            .spot("position", "Position", 50, 50).when("layout", "one"),
+            ], "What is drawn; Mixed takes turns"),
+            .choice("layout", "Where", "one", [("one", "One"), ("around", "Around the Edges"), ("all", "All Over")], "One mark where you want it, or many at once"),
+            .integer("count", "How Many", 14, 2...30, "How many marks there are").when("layout", "around", "all"),
+            .spot("position", "Position", 50, 50, "The middle of the mark").when("layout", "one"),
             .percent("size", "Size", 60, 3...200, "Many are drawn smaller than one"),
             .number("wide", "Width", 130, 20...500, .percent, "To stretch a circle or a line around words", slider: 30...300).when("layout", "one"),
-            .angle("angle", "Angle", 0).when("layout", "one"),
+            .angle("angle", "Angle", 0, "Turns the mark").when("layout", "one"),
             .seed(),
-            .px("thickness", "Thickness", 11, 1...100, slider: 2...40).in("Hand"),
+            .px("thickness", "Thickness", 11, 1...100, "How thick the pen is", slider: 2...40).in("Hand"),
             .integer("strokes", "Strokes", 2, 1...4, "How often the pen goes over it").in("Hand"),
             .percent("wobble", "Wobble", 50, 0...200, "How shaky the hand is").in("Hand"),
             .number("boil", "Redrawn", 8, 0...24, .none, "Times per second; 0 stands still").in("Hand"),
             .percent("dry", "Dry Pen", 35, 0...100, "Lets the ground show through the strokes").in("Hand"),
-            .color("color", "Color", "#FFFFFF").in("Hand"),
+            .color("color", "Color", "#FFFFFF", "The color of the pen").in("Hand"),
         ],
         presets: [
             EffectPreset("Red Pen", ["color": "#FF2A2A", "thickness": 9, "dry": 0, "wobble": 35]),
@@ -268,8 +268,9 @@ extension GenerateEffects {
         }
         // All points one after the other, then for each part of a stroke a circle around it, so that a pixel can skip what is far away.
         float4 trace(FX fx, P p) {
-          float across = round(fx.size.x * 0.5);
-          int n = int(fx.pos.y * 0.5) * int(across) + int(fx.uv.x * across), strokes = p.strokes * (p.layout == 0 ? 1 : p.count), first = strokes * DOTS;
+          // Counted along the rows of the texture, which has clear room around a title or a smaller clip.
+          float2 rows = max(floor(round(fx.size / fx.padS) * 0.5 + 0.5), 1.0), cell = floor(fx.map(fx.uv) * rows);
+          int n = int(cell.y) * int(rows.x) + int(cell.x), strokes = p.strokes * (p.layout == 0 ? 1 : p.count), first = strokes * DOTS;
           if (n < first) { int i = n / DOTS / p.strokes; return dot_(fx, p, mark(fx, p, i), i, n / DOTS % p.strokes, n % DOTS); }
           n -= first; if (n >= strokes * PARTS) return float4(0.0);
           int i = n / PARTS / p.strokes; Mark m = mark(fx, p, i); float2 lo = 1e9, hi = -1e9;

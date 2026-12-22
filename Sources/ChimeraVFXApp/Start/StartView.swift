@@ -48,17 +48,17 @@ private struct Welcome: View {
     let model: AppModel
 
     var body: some View {
-        let s = model.start
+        let s = model.start, c = model.conversions.first
         GeometryReader { g in
             let mark = SignBoard.fit(g.size).mark
             ZStack(alignment: .top) {
-                SignBoard(shows: s.hovering ? .arrow : .mark, busy: s.looking > 0)
+                SignBoard(shows: s.hovering ? .arrow : .mark, busy: s.looking > 0 || c != nil)
                 VStack(spacing: 0) {
                     (Text("chimera").foregroundStyle(Theme.text.ui) + Text("VFX").foregroundStyle(Theme.accent.ui))
                         .font(Theme.font(mark.width * 0.133, 800, width: 125).ui).kerning(-0.4).fixedSize()
                     Text(line).font(Theme.font(13, 460).ui).foregroundStyle(Theme.text2.ui).multilineTextAlignment(.center).lineSpacing(3).frame(height: 40, alignment: .top).padding(.top, 9)
-                    MainButton(title: s.looking > 0 ? "Opening…" : "Start from Files…") { s.chooseFiles() }.disabled(s.looking > 0).padding(.top, 22)
-                    Text("or drop them anywhere").font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).padding(.top, 10)
+                    MainButton(title: c != nil ? "Stop" : (s.looking > 0 ? "Opening…" : "Start from Files…")) { if let c { c.stop() } else { s.chooseFiles() } }.disabled(s.looking > 0).padding(.top, 22)
+                    Text("or drop them anywhere").font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).padding(.top, 10).opacity(c == nil ? 1 : 0)
                 }
                 .padding(.top, mark.maxY + 46)
                 AgentStrip(model: model).frame(maxHeight: .infinity, alignment: .bottom).padding(16)
@@ -70,6 +70,7 @@ private struct Welcome: View {
 
     private var line: String {
         let s = model.start
+        if let c = model.conversions.first { return "\(c.words)…\n\(c.percent)" }
         if s.looking > 0 { return s.looking == 1 ? "Looking at the file…" : "Looking at \(s.looking) files…" }
         return s.hovering ? "Let go to start a project with this.\nIt takes the size of the first video." : "Edit, animate and add effects,\nby hand or together with AI agents."
     }
@@ -135,8 +136,8 @@ private struct NewProject: View {
             HStack(spacing: 8) {
                 Heading("New Project")
                 Spacer(minLength: 8)
-                Segments($state.lines, [(1080, "1080p"), (2160, "4K")]).help("How large the frame is")
-                Segments($state.fps, state.rates).help("Frames a second")
+                Segments($state.lines, [(1080, "1080p"), (2160, "4K")]).help("How large the frame is").environment(\.controlName, "Resolution")
+                Segments($state.fps, state.rates).help("Frames a second").environment(\.controlName, "Frame rate")
             }
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(FrameFormat.all) { f in
@@ -156,7 +157,7 @@ private struct NewProject: View {
 struct Heading: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(Theme.font(15, 680, width: 106).ui).foregroundStyle(Theme.text.ui).lineLimit(1) }
+    var body: some View { Text(text).font(Theme.font(15, 680, width: 106).ui).foregroundStyle(Theme.text.ui).lineLimit(1).accessibilityAddTraits(.isHeader) }
 }
 
 private struct FormatCard: View {
@@ -195,7 +196,7 @@ private struct FormatCard: View {
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).onHover { hovered = $0 }
-        .accessibilityLabel("New project, \(name), \(size.width) by \(size.height)")
+        .accessibilityLabel(Text(verbatim: "New project, \(name), \(size.width) by \(size.height)"))
     }
 
     private var tallest: CGFloat { large ? 144 : 116 }
@@ -220,14 +221,14 @@ struct CustomFormat: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Custom Format").font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui)
             HStack(spacing: 8) {
-                NumberField(Double(s.customWidth), range: 16...8192, step: 2, integer: true, width: 66) { v, _ in s.customWidth = Int(v) }
+                NumberField(Double(s.customWidth), range: 16...8192, step: 2, integer: true, width: 66) { v, _ in s.customWidth = Int(v) }.environment(\.controlName, "Width")
                 Text("×").font(Theme.font(11, 500).ui).foregroundStyle(Theme.text3.ui)
-                NumberField(Double(s.customHeight), range: 16...8192, step: 2, integer: true, width: 66) { v, _ in s.customHeight = Int(v) }
+                NumberField(Double(s.customHeight), range: 16...8192, step: 2, integer: true, width: 66) { v, _ in s.customHeight = Int(v) }.environment(\.controlName, "Height")
                 IconButton("arrow.left.arrow.right", "Swap width and height") { (s.customWidth, s.customHeight) = (s.customHeight, s.customWidth) }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
-                NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }
+                NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }.environment(\.controlName, "Frame rate")
                 MenuField(width: 118) {
                     [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120].map { f in .act("\(FrameRate(f).name) fps", on: FrameRate(f) == FrameRate(s.fps)) { s.fps = FrameRate(f).value } }
                 } label: { Text("Common Rates").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text.ui) }

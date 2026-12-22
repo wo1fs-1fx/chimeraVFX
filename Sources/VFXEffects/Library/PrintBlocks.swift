@@ -4,11 +4,11 @@ extension PrintEffects {
     static let blockPrint = EffectDef(
         "blockPrint", "Block Print", .print,
         about: "A print from a hand-carved linoleum or wood block: solid ink, bold shapes and tapered gouge marks that follow the forms, with ridges left standing in the cleared parts.",
-        tags: ["linocut", "woodcut", "carved", "relief print", "handmade", "folk", "ink", "stamp", "illustration"],
+        tags: ["linocut", "woodcut", "carved", "relief print", "handmade", "folk", "ink", "stamp", "illustration", "lino print", "wood carving", "rough", "old book"],
         params: [
             .percent("cut", "Cut marks", 65, 0...100, "How much shading is carved into lines instead of plain shapes"),
             .percent("balance", "Cut away", 50, 0...100, "How much of the block is carved off, so how much paper shows"),
-            .px("size", "Gouge width", 8, 3...60, "", slider: 4...24),
+            .px("size", "Gouge width", 8, 3...60, "Wide gouges leave big, simple strokes", slider: 4...24),
             .percent("chatter", "Leftover ridges", 45, 0...100, "Slivers of ink in the cleared parts, where the gouge left some material standing"),
             .percent("salt", "Uneven ink", 45, 0...100, "Specks of paper in the ink and a mottled roll of color"),
             .color("ink", "Ink", "#1A1B22"),
@@ -65,13 +65,13 @@ extension PrintEffects {
     static let stamp = EffectDef(
         "stamp", "Rubber Stamp", .print,
         about: "One color of ink pressed on with a rubber stamp: blotchy, dark along the edges and rough, for titles, logos and people as well as whole pictures.",
-        tags: ["ink", "stamped", "approved", "postmark", "seal", "distressed", "logo", "title", "one color"],
+        tags: ["ink", "stamped", "approved", "postmark", "seal", "distressed", "logo", "title", "one color", "ink stamp", "passport", "grunge", "denied", "wax"],
         params: [
             .percent("inking", "Ink", 65, 0...100, "How evenly and fully the ink took"),
             .choice("parts", "Inked parts", "dark", [("dark", "Dark parts"), ("bright", "Bright parts"), ("all", "Everything")], "“Everything” inks the whole shape, for titles and logos"),
             .percent("balance", "Amount of ink", 50, 0...100, "How much of the picture is inked").when("parts", "dark", "bright"),
             .percent("grain", "Shading", 45, 0...100, "Speckled half-tones between ink and paper").when("parts", "dark", "bright"),
-            .percent("rough", "Rough edges", 45, 0...100),
+            .percent("rough", "Rough edges", 45, 0...100, "Frayed outlines, where the rubber didn't press evenly"),
             .color("color", "Ink color", "#B4232C"),
             .choice("on", "Stamped on", "paper", [("paper", "Paper"), ("clear", "Nothing")], "“Nothing” leaves only the ink, to lie over other clips"),
             .color("paper", "Paper", "#F1E9D9").when("on", "paper"),
@@ -84,6 +84,7 @@ extension PrintEffects {
             EffectPreset("Almost Dry", ["inking": 12, "rough": 80, "grain": 60, "color": "#3F6B4F"]),
         ],
         passes: [.blur(scale: 0.25) { _ in 120 }, .blur(scale: 0.5, input: -1) { _ in 3.5 }, .run("press"), .blur(scale: 0.5) { _ in 11 }, .run("effect")],
+        stage: .title,
         shader: PrintMetal.shapes + PrintMetal.paper + PrintMetal.decay + """
 
         static float2 place(FX fx, P p) { return fx.pos / fx.px + hash21(float(p.seed) * 2.1 + 0.6) * 2000.0; }

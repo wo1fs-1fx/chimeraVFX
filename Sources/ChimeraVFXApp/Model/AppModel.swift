@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import VFXAgent
 import VFXCore
+import VFXEffects
 import VFXRender
 
 /// The open project and everything the panels share: what is selected, the undo history, saving.
@@ -56,6 +57,8 @@ final class AppModel {
     /// The clip the inspector shows: the one clicked last.
     private(set) var lead: ID?
     var keys: Set<KeyRef> = []
+    /// What `keyGroups` gave the last time.
+    @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
     var transition: TransitionRef?
     var marker: ID?
     /// The effect and the mask being worked on, within the lead clip.
@@ -85,6 +88,8 @@ final class AppModel {
     @ObservationIgnored private var toasts = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
+    /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
+    var conversions: [Conversion] = []
 
     /// A short message at the bottom of the window, with buttons for what one may want to do next ("Undo", "Show in Finder").
     func say(_ text: String, bad: Bool = false, _ buttons: [Toast.Button] = []) {
@@ -119,6 +124,7 @@ final class AppModel {
         forget()
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         player.seek(0)
         timeline.fit(0, max(10, comp.duration))
         Saved.set("lastProject", p.id)
@@ -136,12 +142,13 @@ final class AppModel {
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
-        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
+        StudioWindow.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
-        trail = []
+        trail = []; doors = [:]
         breakGesture()
         undone = []; done = []
         clearSelection()
@@ -279,6 +286,8 @@ final class AppModel {
         var p = before
         let r = try change(&p)
         guard !p.same(as: before) else { return r }
+        // Boxes, lines and sizes of ready-made titles follow their words.
+        TitleUse.follow(from: before, to: &p)
         if g == nil || g != gesture {
             breakGesture()
             let ahead = undone
@@ -298,7 +307,9 @@ final class AppModel {
         let from = gesture == g ? base : nil
         return try edit(name, gesture: g) { p in
             if let from { p = from }
-            return try change(&p)
+            let start = p, r = try change(&p)
+            TitleUse.follow(from: start, to: &p)
+            return r
         }
     }
 
@@ -382,6 +393,7 @@ final class AppModel {
         p.counter = max(p.counter, project?.counter ?? 0)
         project = p
         revision += 1
+        ChimeraFX.prepare(p)
         prune()
         saveSoon()
         player.refresh()
@@ -412,19 +424,27 @@ final class AppModel {
         prune()
     }
 
-    /// Lets go of selected things that are gone.
+    /// Lets go of selected things that are gone, and of what is inside clips that are locked now.
     private func prune() {
         trail = trail.filter { project?.comp($0) != nil }
         let c = comp, ids = Set(c.clips.map(\.id))
+        for k in StudioWindow.windows.keys where project?.comps.contains(where: { $0.clip(k) != nil }) != true { StudioWindow.close(k) }
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
         if let l = lead, !ids.contains(l) { lead = selection.first }
-        if let k = clip {
-            if let e = effect, k.effect(e) == nil { effect = nil }
-            if let m = mask, k.mask(m) == nil { mask = nil }
-        } else { effect = nil; mask = nil }
-        if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
+        let free = { (id: ID?) in c.clip(id).flatMap { self.isLocked($0) ? nil : $0 } }
+        if effect != nil || mask != nil {
+            let k = free(lead)
+            if let e = effect, k?.effect(e) == nil { effect = nil }
+            if let m = mask, k?.mask(m) == nil { mask = nil }
+        }
+        if let t = transition { let k = free(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
-        if !keys.isEmpty { keys = keys.filter { r in c.clip(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
+        if !keys.isEmpty {
+            var props: [PropRef: Prop] = [:]
+            for r in Set(keys.map(\.prop)) { props[r] = free(r.clip)?.stored(r) }
+            let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
+            if there.count < keys.count { keys = there }
+        }
         // (Clips of the other compositions stay open for when one comes back to them.)
         if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
     }
@@ -484,11 +504,11 @@ final class AppModel {
         player.pause()
         let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
         let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        let inside = door.map { evaluator.sourceTime($0, at: $0.contains(t) ? t - $0.start : 0) } ?? t
         doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
         timeline.fit(0, max(5, self.comp.duration))
-        let inside = door.map { $0.sourceTime(at: $0.contains(t) ? t - $0.start : 0) } ?? t
         player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
     }
@@ -514,10 +534,10 @@ final class AppModel {
     private func place(_ k: Clip, showing s: Double) -> Double {
         var x = (s - k.sourceIn) / max(0.001, k.speed)
         if k.reversed { x = k.duration - x }
-        if let r = k.props["timeRemap"], !r.keys.isEmpty {
+        if k.props["timeRemap"]?.isAnimated ?? false {
             // This can't be turned around: the nearest of its frames is looked for.
-            let step = max(comp.frame, k.duration / 2000)
-            x = stride(from: 0, to: k.duration, by: step).min { abs(k.sourceTime(at: $0) - s) < abs(k.sourceTime(at: $1) - s) } ?? 0
+            let step = max(comp.frame, k.duration / 2000), e = evaluator
+            x = stride(from: 0, to: k.duration, by: step).map { ($0, abs(e.sourceTime(k, at: $0) - s)) }.min { $0.1 < $1.1 }?.0 ?? 0
         }
         return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
     }

@@ -18,7 +18,7 @@ extension Arg {
 extension Op {
     static let clipOps: [Op] = [
         Op("add_clip", .clips, .changes, "Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too", [
-            .need("media", .media, "Media id, name or full path of a file; several with commas", aliases: ["file", "path", "source", "src", "item", "media_id", "files", "clip", "filename"]),
+            .need("media", .media, "Media id, name or full path of a file; several with commas", aliases: ["file", "path", "source", "src", "item", "media_id", "files", "clip", "filename", "id", "url", "video", "image", "photo", "audio", "music", "sound", "clips", "videos", "images", "photos", "paths", "inputs"]),
             .at, .after, .before, .lane, .how,
             Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
             Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
@@ -27,7 +27,7 @@ extension Op {
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
             Arg("fit", .choice(["fit", "fill", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame"),
             .motion, .effect, .comp,
-        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], run: Adding.media),
+        ], aliases: ["add_video", "add_image", "add_audio", "add_music", "add_photo", "insert_clip", "place_clip", "append_clip", "add_media_to_timeline", "add_to_timeline", "add_sound"], order: ["media", "at"], example: ["media": "beach.mov", "in": 2, "duration": 4], reading: Adding.timed, run: Adding.media),
         Op("add_text", .clips, .changes, "Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor…", [
             .need("text", .text, "What it says; \\n starts a new line", aliases: ["content", "caption", "title", "string", "message"]),
             .at, .duration, .end,
@@ -36,34 +36,45 @@ extension Op {
             Arg("color", .value, "Letter color, like white or #FFCC00", aliases: ["text_color", "font_color"]),
             Arg("font", .text, "Font family; Archivo without it", aliases: ["font_family"]),
             .motion, .lane, .effect, .comp,
-        ], aliases: ["text", "add_caption", "add_subtitle", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], run: Adding.text),
+        ], aliases: ["text", "add_caption", "add_subtitle", "add_label"], order: ["text", "at"], example: ["text": "Rome, 1962", "at": 1, "duration": 3, "position": "bottom left", "size": 72], reading: { given, rest in
+            Adding.timed(&given, &rest)
+            // {"text": {"content": "Hello", "color": "gold"}}
+            guard let o = given["text"].map({ Call.unpacked($0) })?.object, let k = o.keys.first(where: { ["content", "text", "value", "string"].contains(Easing.key($0)) }) else { return }
+            given["text"] = o[k]
+            for (n, v) in o where n != k { if let a = Op.find("add_text")?.arg(n) { given[a.name] = given[a.name] ?? v } else { rest[n] = rest[n] ?? v } }
+        }, run: Adding.text),
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
-            .need("title", .text, "Which design (list_titles)", aliases: ["preset", "style", "template", "design", "name"]),
+            Arg("title", .text, "Which design (list_titles); Clean Title without it"),
             Arg("texts", .list, "What it says: a list of lines in the order of its fields, or {\"Name\": \"…\", \"Role\": \"…\"}", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
-        ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], run: Adding.title),
+        ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
+            Adding.timed(&given, &rest)
+            Adding.design(&given, &rest)
+        }, run: Adding.title),
         Op("list_titles", .clips, .none, "The title designs with their fields", [Arg("query", .text, "Words to look for, or a group: titles, lower thirds, captions, kinetic, credits, social", aliases: ["search", "group", "category", "filter"])],
            aliases: ["titles", "title_presets"], order: ["query"]) { try Library.titles($0) },
         Op("add_shape", .clips, .changes, "Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given", [
             Arg("shape", .choice(ClipProps.shapes.map(\.id)), "", aliases: ["type", "kind", "form"]),
-            .at, .duration, .end,
+            .at, .duration, Arg("end", .time, Arg.end.help, aliases: ["end_time", "until"]),
             Arg("position", .value, "Where: \"center\", \"top right\"… or \"x, y\" in pixels from the middle", aliases: ["pos", "location", "xy"]),
             Arg("size", .value, "Width and height in pixels, like \"400, 200\"", aliases: ["shape_size", "dimensions"]),
+            Arg("from", .value, "Lines and arrows: where they start, like \"20%, 80%\" or \"bottom left\"", aliases: ["start_point", "from_point", "p1"]),
+            Arg("to", .value, "And where they end; an arrow points there", aliases: ["end_point", "to_point", "p2", "point_at", "points_to"]),
             Arg("fill", .value, "Color inside; \"clear\" for none", aliases: ["color", "fill_color"]),
             Arg("stroke", .value, "Outline color", aliases: ["stroke_color", "outline_color", "border_color"]), Arg("strokeWidth", .number, "Outline thickness in pixels", aliases: ["outline", "border", "line_width", "thickness"]),
             .motion, .lane, .comp,
-        ], aliases: ["shape", "add_rectangle", "add_circle", "draw_shape", "add_line", "add_box"], order: ["shape", "at"], example: ["shape": "ellipse", "size": "300, 300", "fill": "gold", "position": "top right"], run: Adding.shape),
+        ], aliases: ["shape", "add_rectangle", "add_circle", "draw_shape", "add_line", "add_box"], order: ["shape", "at"], example: ["shape": "ellipse", "size": "300, 300", "fill": "gold", "position": "top right"], reading: Adding.ends, run: Adding.shape),
         Op("add_solid", .clips, .changes, "Puts a full frame of one color on the timeline, for backgrounds and pauses", [
             Arg("color", .value, "Like navy or #101820", aliases: ["fill", "background"]), .duration, .at, .after, .before, .lane, .how, .end, .comp,
-        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], run: Adding.solid),
+        ], aliases: ["add_color", "add_background", "solid", "add_black"], order: ["color"], example: ["color": "#101820", "duration": 3], reading: Adding.timed, run: Adding.solid),
         Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
             .effect, .at, .duration, .end, .lane, .comp,
-        ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], run: Adding.adjustment),
+        ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
         Op("add_generator", .clips, .changes, "Puts a generated picture on the timeline: gradients, particles, audio bars, countdowns… (list_effects with kind generator)", [
             .need("generator", .text, "Which one", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
-        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], run: Adding.generator),
+        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.timed, run: Adding.generator),
     ]
 }
 
@@ -125,6 +136,44 @@ struct Spot {
 
 /// Commands that make clips.
 enum Adding {
+    /// "position": 5 or "end" can only be a time: places have two numbers.
+    @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        guard given["at"] == nil, given["after"] == nil, given["before"] == nil else { return }
+        func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) }
+        if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
+        else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
+    }
+
+    /// Lines as drawing programs write them: x1, y1, x2, y2, or a start and an end that are places.
+    @Sendable static func ends(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        timed(&given, &rest)
+        for (to, x, y, time) in [("from", "x1", "y1", "at"), ("to", "x2", "y2", "end")] where given[to] == nil {
+            if let a = rest.keys.first(where: { Easing.key($0) == x }), let b = rest.keys.first(where: { Easing.key($0) == y }), let p = rest[a], let q = rest[b] {
+                (given[to], rest[a], rest[b]) = (.array([p, q]), nil, nil)
+            } else if let v = given[time].map({ Call.unpacked($0) }), Read.numbers(v)?.count == 2, v.text?.contains(":") != true { (given[to], given[time]) = (v, nil) }
+        }
+    }
+
+    /// Where a shape goes that was given by two ends: a line or an arrow from one to the other, everything else as the box between them.
+    private static func stretch(_ k: inout Clip, _ call: Call, _ f: Finder) throws {
+        guard call.has("from") || call.has("to") else { return }
+        guard let a = call["from"], let b = call["to"], let spec = k.spec("position") else { throw CommandError("“from” and “to” belong together: both ends of the line, like \"from\": \"20%, 80%\", \"to\": \"center\".") }
+        let size = f.comp.size, plain = [a, b].compactMap(Read.numbers).flatMap { $0 }
+        // Beyond the edge when counted from the middle, so they count from the top left corner.
+        let corner = !plain.isEmpty && plain.allSatisfy { ["", "px"].contains($0.unit) && $0.value >= 0 } && [a, b].compactMap(Read.numbers).contains { $0.count == 2 && ($0[0].value > size.x / 2 || $0[1].value > size.y / 2) }
+        if corner { call.warn("“from” and “to” were counted from the top left corner of the frame. Pixels normally count from its middle, percent from the top left.") }
+        func end(_ j: JSON, _ name: String) throws -> Vec2 {
+            let p = try Read.value(j, spec, old: spec.def, name: name, Read.Scene(frame: size), note: corner ? { _ in } : call.warn).point
+            return corner && Read.numbers(j) != nil ? p - size * 0.5 : p
+        }
+        let p = try end(a, "from"), q = try end(b, "to"), d = q - p, middle = (p + q) * 0.5
+        guard d.length >= 1 else { throw CommandError("“from” and “to” are the same place.") }
+        let line = ["line", "arrow"].contains(k.prop("shape").value.text)
+        k.props["shapeSize"] = Prop(.point(line ? Vec2(d.length.rounded(), 0) : Vec2(abs(d.x).rounded(), abs(d.y).rounded())))
+        k.props["position"] = Prop(.point(Vec2(middle.x.rounded(), middle.y.rounded())))
+        if line { let turn = atan2(d.y, d.x) * 180 / .pi; k.props["rotation"] = Prop(.number((turn * 10).rounded() / 10)) }
+    }
+
     /// “duration”, or the time until “end”. A length that isn't given is the usual one, cut short where the video ends.
     static func length(_ call: Call, _ f: Finder, usual: Double, start: Double, clip: Bool = true) throws -> Double {
         if let d = try f.length("duration") { return d }
@@ -139,8 +188,8 @@ enum Adding {
     /// Settings beyond the arguments go to the new clip, then movement and effects.
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
         if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
-        if call.op.arg("effect") != nil, let s = call["effect"]?.strings { for n in s { for id in ids { _ = try Effects.add(n, [:], preset: nil, to: id, comp, call, in: &p) } } }
-        if call.op.arg("motion") != nil, let s = call["motion"]?.strings { for n in s { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
+        if call.op.arg("effect") != nil { for w in try Effects.wanted(call) { for id in ids { try Effects.add(w.name, w.settings, preset: w.preset, to: id, comp, call, in: &p) } } }
+        if call.op.arg("motion") != nil { for n in try call.names("motion") { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
     }
 
     /// Where the new clips are and what that did to the video.
@@ -175,7 +224,7 @@ enum Adding {
                 let m = Edits.media(x, in: &p)
                 var k = Edits.clip(m, id: p.newID("c"), f.comp)
                 try source(&k, m, call, f)
-                if let v = try call.percent("volume") {
+                if let v = try call.percent("volume", fractions: 4) {
                     if k.kind.hasAudio { k.props["volume"] = Prop(try Read.value(.string("\(v)%"), ClipProps.audio[0], old: 100, f.scene(k), note: call.warn)) } else { call.warn("\(m.label) is a picture: “volume” does nothing there.") }
                 }
                 if let s = try call.choice("fit", FitMode.allCases.map(\.rawValue), also: ["cover": "fill", "crop": "fill", "contain": "fit"]) { k.fit = FitMode(rawValue: s) ?? .fit }
@@ -304,7 +353,9 @@ enum Adding {
         let words = ["circle": "ellipse", "oval": "ellipse", "rect": "rectangle", "square": "rectangle", "box": "rectangle", "triangle": "polygon", "hexagon": "polygon", "pentagon": "polygon", "speechbubble": "bubble", "donut": "ring", "starburst": "burst", "drawing": "path", "roundedrectangle": "rectangle"]
         let said = Easing.key(call["shape"]?.text ?? ""), kind = try call.choice("shape", ClipProps.shapes.map(\.id), also: words) ?? "rectangle"
         var more = call.takeRest()
-        for a in ["size", "fill", "stroke", "strokeWidth", "position"] { if let v = call[a] { more.append((a, v)) } }
+        // A line has no inside: its color is the one of its outline.
+        let bare = ["line", "arrow"].contains(kind)
+        for a in ["size", "fill", "stroke", "strokeWidth", "position"] { if let v = call[a] { more.append((bare && a == "fill" && !call.has("stroke") ? "stroke" : a, v)) } }
         if let n = ["triangle": 3, "pentagon": 5, "hexagon": 6][said], !more.contains(where: { ["points", "sides"].contains(Easing.key($0.name)) }) { more.append(("points", .num(n))) }
         if said == "roundedrectangle", !more.contains(where: { ["round", "cornerradius", "radius"].contains(Easing.key($0.name)) }) { more.append(("round", 40)) }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
@@ -314,6 +365,7 @@ enum Adding {
             // Lines and arrows are nothing but their outline.
             if kind == "line" || kind == "arrow" { k.props["shapeSize"] = Prop(.point(Vec2(600, 0) * f.comp.unit)); k.props["strokeWidth"] = Prop(.number((8 * f.comp.unit).rounded())) } else if f.comp.unit != 1 { k.props["shapeSize"] = Prop(.point(Vec2(400, 400) * f.comp.unit)) }
             if said == "square", let s = call["size"].flatMap(Read.numbers), s.count == 1 { more.removeAll { $0.name == "size" }; more.append(("size", .string("\(s[0].value), \(s[0].value)"))) }
+            try stretch(&k, call, f)
             k = try Spot.place(k, .above, call, f, in: &p)
             try finish([k.id], more, call, f.comp.id, in: &p)
             return ((k.id, f.comp.id, p), "Add \(k.name.lowercased())")
@@ -343,8 +395,8 @@ enum Adding {
             k = p.edit(c.id) { Timeline.place(k, .free, in: &$0) } ?? k
             // Settings are for the effect that comes with it.
             let own = more.filter { k.spec($0.name) != nil || ["name", "blend", "opacity"].contains(Easing.key($0.name)) }, rest = more.filter { m in !own.contains { $0.name == m.name } }
-            let names = call["effect"]?.strings ?? []
-            for (i, n) in names.enumerated() { _ = try Effects.add(n, i == 0 ? Dictionary(rest.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a }) : [:], preset: nil, to: k.id, c.id, call, in: &p) }
+            let list = try Effects.wanted(call), names = list.map(\.name)
+            for (i, w) in list.enumerated() { try Effects.add(w.name, i == 0 ? w.settings.merging(rest.map { ($0.name, $0.value) }) { a, _ in a } : w.settings, preset: w.preset, to: k.id, c.id, call, in: &p) }
             if names.isEmpty { call.warn("An adjustment clip does nothing until it has an effect: add_effect or apply_look on \(k.id).") }
             if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], lenient: true, in: &p) }
             if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = EffectRegistry.shared[e.type]?.name ?? x.name } } }
@@ -373,8 +425,20 @@ enum Adding {
 
     // MARK: Titles
 
+    /// "title" is the design here and what it says for many: a word that is no design is a line of text.
+    @Sendable static func design(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        func key(_ n: String) -> String? { rest.keys.first { Easing.key($0) == n } }
+        let named = ["design", "preset", "template", "style", "type"].compactMap(key).first
+        if named == nil, let t = given["title"]?.text, Words.title(t) != nil || (given["texts"] != nil && key("headline") == nil) { return }
+        if let t = given["title"] { (rest["headline"], given["title"]) = (rest["headline"] ?? t, nil) }
+        if let n = named { (given["title"], rest[n]) = (rest[n], nil) }
+        // "name": "lower third" is the design as well when nothing else is.
+        if given["title"] == nil, let n = key("name"), let t = rest[n]?.text, Words.title(t) != nil { (given["title"], rest[n]) = (rest[n], nil) }
+    }
+
     static func title(_ call: Call) throws -> CommandResult {
-        let name = try call.text("title") ?? "", all = PresetRegistry.shared.titles
+        let all = PresetRegistry.shared.titles, name = try call.text("title") ?? "Clean Title"
+        if !call.has("title") { call.warn("No design was named, so it is \(name). list_titles shows the others.") }
         guard let t = Words.title(name) else {
             let other = Words.elsewhere(name, except: "add_title")
             if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
@@ -406,7 +470,13 @@ enum Adding {
             for (i, v) in a.prefix(out.count).enumerated() { out[i] = v.text ?? v.first("text", "value")?.text ?? "" }
         } else if let s = j?.text { out = zip(out.indices, s.replacingOccurrences(of: "\\n", with: "\n").split(separator: "\n", maxSplits: max(0, out.count - 1), omittingEmptySubsequences: false).map(String.init) + out).map { $1 } }
         // Named directly: "Name": "Ada".
-        for r in call.takeRest() { if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { call.warn("add_title doesn't take “\(r.name)”, so it was ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") } }
+        let first: Set<String> = ["headline", "heading", "header", "maintext", "main", "name", "line1", "toptext"], second: Set<String> = ["subtitle", "subtext", "subheading", "subheadline", "tagline", "role", "jobtitle", "description", "line2", "secondarytext", "bottomtext", "secondline"]
+        for r in call.takeRest().sorted(by: { first.contains(Easing.key($0.name)) && !first.contains(Easing.key($1.name)) }) {
+            let k = Easing.key(r.name)
+            // "headline" and "subtitle" go to the first and the second line, whatever they are called in this design.
+            if !t.fields.contains(where: { Easing.key($0.name) == k }), let i = first.contains(k) ? 0 : second.contains(k) ? 1 : nil, out.indices.contains(i), out[i].isEmpty, let s = r.value.text { out[i] = s; continue }
+            if let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(r.name) }) { out[i] = r.value.text ?? "" } else { call.warn("add_title doesn't take “\(r.name)”, so it was ignored. The fields of “\(t.name)”: \(t.fields.map(\.name).joined(separator: ", ")).") }
+        }
         // Some say something sensible without being told: 3, 2, 1, Go! A bar needs no words.
         if out.allSatisfy(\.isEmpty), let own = ["countdownNumber": t.fields.map(\.example), "followButton": t.fields.map(\.example), "progressBar": [" "]][t.id] { return own }
         if out.allSatisfy(\.isEmpty) { throw CommandError("What should it say? “\(t.name)” has these fields: \(t.fields.map { "\($0.name) (like “\($0.example)”)" }.joined(separator: ", ")). Give them in “texts”, in this order.") }
@@ -421,7 +491,7 @@ enum Adding {
         var ids: [ID: ID] = [:]
         for k in made { ids[k.id] = p.newID("c") }
         var up = max(1, lane ?? 1) - 1
-        while made.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c) || c.lane($0.lane + up).locked }) { up += 1 }
+        while made.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c) || c.lane($0.lane + up).locked || c.lane($0.lane + up).hidden }) { up += 1 }
         for m in made {
             var k = Edits.fresh(m, id: ids[m.id] ?? p.newID("c"), in: &p)
             k.lane += up

@@ -227,7 +227,7 @@ struct TitleRow: View {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
                     .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
                 Label10(part.title, color: over ? Theme.text : Theme.text2)
-                if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed") }
+                if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed").accessibilityElement().accessibilityLabel("Changed") }
                 Spacer(minLength: 4)
                 tools(k, used).disabled(desk.isLocked(k))
             }
@@ -253,7 +253,7 @@ struct TitleRow: View {
                 tool("circle", .ellipse, .ellipse, "Draw a round mask on the picture. ⌥-click puts one in the middle")
                 IconButton("scribble.variable", "Draw a mask of any shape, point by point", on: desk.arms(.pen), size: 22, glyph: 11) { desk.arm(.pen, k) }
             }
-        case .blur: Switch(k.motionBlur) { on in desk.model.editClips("Motion Blur") { $0.motionBlur = on } }.padding(.trailing, Columns.edge - 7)
+        case .blur: Switch(k.motionBlur) { on in desk.model.editClips("Motion Blur") { $0.motionBlur = on } }.environment(\.controlName, part.title).padding(.trailing, Columns.edge - 7)
         default: if used, over { IconButton("arrow.uturn.backward", "Reset \(part.title)", size: 22, glyph: 10) { desk.reset(part, k) } }
         }
     }

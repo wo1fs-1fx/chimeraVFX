@@ -3,18 +3,35 @@ import VFXCore
 enum LightEffects {
     static let all: [EffectDef] = [
         glow, bloom, halation, neonEdges, lightRays, LightFlare.lensFlare, streaks, starGlints,
-        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
+        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightPortrait.portraitLight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
         LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash, LightScene.haze,
     ]
 
     /// The bright parts of the picture as light, for steps drawn at half size.
     private static let bright = LightKit.light + """
+    // The edges of letters and cutouts shine in every color, not only where they are nearly white. `open` tells how much this is such an edge.
+    static float4 edgeLight(FX fx, float4 c, float open, float gain) {
+      if (open <= 0.0 || c.a <= 0.0) return c;
+      float2 rim = min(fx.pos, fx.size - fx.pos) / fx.px; float l = max(luma(c.rgb), 1e-3), k = max(1.0, gain * (0.3 + 0.7 * min(l, 1.0)) / l);
+      // A side of the picture that is covered from end to end is the border of a clip, and stays dark.
+      if (min(rim.x, rim.y) < 20.0) {
+        float full = 0.0; float2 at = clamp(fx.uv, 3.0 * fx.unit(), 1.0 - 3.0 * fx.unit());
+        for (int i = 0; i < 12; i++) { float t = (float(i) + 0.5) / 12.0; full += fx.src(rim.x < rim.y ? float2(at.x < 0.5 ? 3.0 * fx.unit().x : 1.0 - 3.0 * fx.unit().x, t) : float2(t, at.y < 0.5 ? 3.0 * fx.unit().y : 1.0 - 3.0 * fx.unit().y)).a; }
+        if (full > 11.0) k *= smoothstep(12.0, 20.0, min(rim.x, rim.y));
+      }
+      return c * mix(1.0, k, open);
+    }
+    // A pixel of a half-size step stands for four. A lamp may be only one of them: `one` tells how much the brightest counts against all together.
+    static float brightest(FX fx, float2 uv, float one) {
+      float most = 0.0, all = 0.0; for (int i = 0; i < 4; i++) { float y = glareAt(fx, uv + (float2(i & 1, i >> 1) - 0.5) * fx.texel()); most = max(most, y); all += y * 0.25; }
+      return mix(all, most, one);
+    }
     // What is brighter than `from`, with a soft limit. `gain` strengthens the very brightest, which video has clipped.
     static float4 brightPart(FX fx, float from, float gain) {
       float4 c = 0.0;
       for (int i = 0; i < 4; i++) {
-        float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) - 0.5) * fx.texel());
-        c += asLight(s, gain) * smoothstep(from - 0.12, from + 0.2, glare(plain(s)));
+        float2 uv = fx.uv + (float2(i & 1, i >> 1) - 0.5) * fx.texel(); float4 s = fx.src(uv); float y = glareAt(fx, uv), k = smoothstep(0.7, 0.96, y);
+        c += float4(toLinear(plain(s)) * (1.0 + gain * k * k), 1.0) * s.a * smoothstep(from - 0.12, from + 0.2, y);
       }
       return c * 0.25;
     }
@@ -24,7 +41,7 @@ enum LightEffects {
     static let glow = EffectDef(
         "glow", "Glow", .light,
         about: "Bright parts spill light around them, which suits titles, neon signs, screens and skies.",
-        tags: ["bloom", "neon", "shine", "halo", "luminous", "aura"],
+        tags: ["bloom", "neon", "shine", "halo", "luminous", "aura", "glowing", "soft glow", "text glow", "light"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How strong the light is"),
             .px("radius", "Radius", 44, 1...400, "How far the light reaches", slider: 1...200),
@@ -54,7 +71,7 @@ enum LightEffects {
     static let bloom = EffectDef(
         "bloom", "Bloom", .light,
         about: "Strong lights flood the lens: a wide, natural glow in many sizes at once, with the color of each light.",
-        tags: ["glow", "lens", "hdr", "dreamy", "highlights", "light spill", "cinematic"],
+        tags: ["glow", "lens", "hdr", "dreamy", "highlights", "light spill", "cinematic", "heavenly", "ethereal", "soft"],
         params: [
             .percent("amount", "Amount", 60, 0...300, "How much light spills"),
             .px("radius", "Spread", 170, 5...800, "How far the widest part of the glow reaches", slider: 10...400),
@@ -127,35 +144,38 @@ enum LightEffects {
     static let neonEdges = EffectDef(
         "neonEdges", "Neon Edges", .light,
         about: "Everything turns dark and its outlines light up as glowing neon tubes.",
-        tags: ["outline", "tubes", "sign", "night", "edge glow", "line art"],
+        tags: ["outline", "tubes", "sign", "night", "edge glow", "line art", "outlines", "glowing lines", "edges", "drawing", "cyberpunk"],
         params: [
             .percent("glow", "Glow", 100, 0...300, "How much light the tubes give off"),
-            .px("thickness", "Thickness", 3, 1...20, "How thick the tubes are", slider: 1...10),
+            .px("thickness", "Thickness", 5, 1...20, "How thick the tubes are", slider: 1...12),
             .percent("detail", "Detail", 55, 0...100, "From only the strongest outlines to every small edge"),
             .percent("darken", "Darken Picture", 80, 0...100, "How dark the picture behind the tubes gets"),
             .choice("coloring", "Colors", "picture", [("picture", "From the Picture"), ("one", "One Color"), ("two", "Two Colors"), ("rainbow", "Rainbow")], "What color the tubes have"),
-            .color("color", "Color", "#FF3DAE").when("coloring", "one", "two"),
-            .color("color2", "Second Color", "#29D8FF").when("coloring", "two"),
+            .color("color", "Color", "#FF3DAE", "The color of the tubes").when("coloring", "one", "two"),
+            .color("color2", "Second Color", "#29D8FF", "The other tubes have this one").when("coloring", "two"),
             .number("speed", "Color Speed", 0.15, 0...4, .times, "How fast the rainbow travels", slider: 0...1).when("coloring", "rainbow"),
         ],
         presets: [
             EffectPreset("Pink and Blue", ["coloring": "two", "darken": 92, "glow": 130]),
             EffectPreset("Rainbow", ["coloring": "rainbow", "darken": 90]),
-            EffectPreset("Blueprint Light", ["coloring": "one", "color": "#59C8FF", "thickness": 1.5, "detail": 75, "darken": 95, "glow": 60]),
-            EffectPreset("Over the Picture", ["darken": 25, "glow": 140, "thickness": 4, "detail": 40]),
+            EffectPreset("Blueprint Light", ["coloring": "one", "color": "#59C8FF", "thickness": 3, "detail": 75, "darken": 96, "glow": 75]),
+            EffectPreset("Over the Picture", ["darken": 25, "glow": 140, "thickness": 6, "detail": 40]),
         ],
-        passes: [.blur { 2.5 + $0["thickness"] * 0.6 + (100 - $0["detail"]) * 0.05 }, .run("bends"), .run("tubes"),
-                 .blur(scale: 0.5) { 5 + $0["thickness"] * 2 }, .blur(scale: 0.25, input: 2) { 40 + $0["thickness"] * 8 }, .run("effect")],
-        animated: true, margin: { _ in 90 },
+        passes: [.blur { max(3, $0["thickness"] * 0.8) + (100 - $0["detail"]) * 0.09 }, .run("bends"), .run("crowd", scale: 0.5), .blur(scale: 0.25) { _ in 26 }, .run("tubes"),
+                 .blur(scale: 0.5) { 5 + $0["thickness"] * 2 }, .blur(scale: 0.25, input: 4) { 40 + $0["thickness"] * 8 }, .run("effect")],
+        animated: true, still: { $0.text("coloring") != "rainbow" || $0["speed"] == 0 }, margin: { _ in 90 },
         shader: LightKit.light + """
-        static float tone(FX fx, float2 uv) { float4 c = fx.pass(0, uv); float3 v = c.rgb; return 0.6 * luma(v) + 0.4 * max3(v.r, v.g, v.b) + 0.35 * c.a; }
-        // How the brightness bends at each point, and its slope. An outline runs where the bend changes sign, exactly in the middle of an edge.
+        // Dark parts are stretched, so a wood in the shade has outlines like a roof in the sun.
+        static float tone(FX fx, float2 uv) { float4 c = fx.pass(0, uv); float3 v = c.rgb; float y = 0.6 * luma(v) + 0.4 * max3(v.r, v.g, v.b); return 1.9 * y / (y + 0.9) + 0.35 * c.a; }
+        // How the brightness bends at each point (x), and its slope for one reference pixel (yz). An outline runs where the bend changes sign, exactly in the middle of an edge.
         float4 bends(FX fx, P p) {
-          float2 e = max(fx.px * 1.5, 1.0) / fx.size;
+          float step_ = max(fx.px * 1.5, 1.0); float2 e = step_ / fx.size;
           float c = tone(fx, fx.uv), l = tone(fx, fx.uv - float2(e.x, 0)), r = tone(fx, fx.uv + float2(e.x, 0)),
                 u = tone(fx, fx.uv - float2(0, e.y)), d = tone(fx, fx.uv + float2(0, e.y));
-          return float4(l + r + u + d - 4.0 * c, r - l, d - u, 1.0);
+          return float4(l + r + u + d - 4.0 * c, float2(r - l, d - u) * fx.px / (2.0 * step_), 1.0);
         }
+        // The slopes around a point: how many there are, and whether they lead the same way. Windows, leaves and feathers have many in all directions, an outline has one.
+        float4 crowd(FX fx, P p) { float2 g = fx.prev().yz * 10.0; return float4(g.x * g.x, g.y * g.y, g.x * g.y, 1.0); }
         static float3 paint(FX fx, P p, float2 slope) {
           if (p.coloring == 0) { float3 v = plain(fx.src()) + 0.02, h = rgb2hsv(max(v, plain(fx.pass(0, fx.uv)))); return hsv2rgb(float3(h.x, min(h.y * 1.7 + 0.12, 1.0), 1.0)); }
           float2 q = fx.centered();
@@ -164,26 +184,29 @@ enum LightEffects {
           return hsv2rgb(float3(fract(q.x * 0.6 + q.y * 0.35 - fx.time * p.speed), 0.85, 1.0));
         }
         float4 tubes(FX fx, P p) {
-          float2 e = max(fx.px * 1.0, 1.0) / fx.size; float4 b = fx.prev();
-          float2 g = float2(fx.prev(fx.uv + float2(e.x, 0)).x - fx.prev(fx.uv - float2(e.x, 0)).x,
-                            fx.prev(fx.uv + float2(0, e.y)).x - fx.prev(fx.uv - float2(0, e.y)).x) / (2.0 * e * fx.size);
-          float far = abs(b.x) / max(length(g), 1e-6), slope = length(b.yz), from = mix(0.10, 0.012, sqrt(p.detail));
-          float on = smoothstep(from * 0.6, from * 3.2, slope), w = max(p.thickness * 0.5, 0.6);
-          float line = smoothstep(w + 0.8, max(w - 0.8, 0.0), far) * on;
+          float2 e = max(fx.px * 1.0, 1.0) / fx.size; float4 b = fx.pass(1, fx.uv), k = fx.prev();
+          float2 g = float2(fx.pass(1, fx.uv + float2(e.x, 0)).x - fx.pass(1, fx.uv - float2(e.x, 0)).x,
+                            fx.pass(1, fx.uv + float2(0, e.y)).x - fx.pass(1, fx.uv - float2(0, e.y)).x) / (2.0 * e * fx.size);
+          // `rise` is how much the brightness changes across the edge, whatever the blur made of it.
+          float far = abs(b.x) / max(length(g), 1e-6), slope = length(b.yz), rise = slope * (max(3.0, p.thickness / fx.px * 0.8) + (1.0 - p.detail) * 9.0) * 1.25, from = mix(0.13, 0.02, p.detail);
+          float all = k.x + k.y, same = length(float2(k.x - k.y, 2.0 * k.z)) / max(all, 1e-5), alone = slope * slope * 100.0 / max(all, 1e-5);
+          float clear = mix(smoothstep(0.15, 0.65, same) * smoothstep(1.0, 3.2, alone), 1.0, p.detail * p.detail * p.detail);
+          // Thinner than a pixel, a tube keeps a pixel's width and gives less light.
+          float w = p.thickness * 0.5, wide = max(w, 0.6), line = smoothstep(wide + 0.8, max(wide - 0.8, 0.0), far) * smoothstep(from, from * 3.0, rise) * clear * pow(w / wide, 0.8);
           return float4(toLinear(paint(fx, p, b.yz)) * line, line);
         }
         float4 effect(FX fx, P p) {
-          float4 c = fx.src(), t = fx.pass(2, fx.uv); c.rgb *= mix(1.0, 0.10, p.darken) * mix(1.0, 0.5 + luma(plain(c)), p.darken);
-          float3 light = (fx.pass(3, fx.uv).rgb * 1.6 + fx.pass(4, fx.uv).rgb * 2.6) * p.glow;
+          float4 c = fx.src(), t = fx.pass(4, fx.uv); c.rgb *= mix(1.0, 0.10, p.darken) * mix(1.0, 0.5 + luma(plain(c)), p.darken);
+          float3 light = (fx.pass(5, fx.uv).rgb * 2.8 + fx.pass(6, fx.uv).rgb * 4.4) * p.glow;
           // The gas in the middle of a tube is almost white.
-          return addLight(c, (light + t.rgb * 2.2 + t.a * t.a * 0.35) * room(fx));
+          return addLight(c, (light + t.rgb * 3.0 + t.a * t.a * 0.6) * room(fx));
         }
         """)
 
     static let lightRays = EffectDef(
         "lightRays", "Light Rays", .light,
         about: "Beams of light stream out of the bright parts, away from a point: sun through clouds, stage light through smoke, a title that shines.",
-        tags: ["god rays", "beams", "sun", "volumetric", "crepuscular", "shine", "sunbeam"],
+        tags: ["god rays", "beams", "sun", "volumetric", "crepuscular", "shine", "sunbeam", "heaven", "sunshine", "rays", "holy", "dust"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the beams are"),
             .spot("source", "Light Source", 32, 44, "The point the beams come from; it may lie outside the picture"),
@@ -199,7 +222,7 @@ enum LightEffects {
             EffectPreset("Blue Stage", ["amount": 200, "source": .point(Vec2(50, -10)), "length": 90, "threshold": 40, "beams": 100, "tint": "#7FB2FF", "speed": 1]),
         ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .run("effect")],
-        animated: true, margin: { $0["length"] * 5 },
+        animated: true, still: { $0["speed"] == 0 || $0["beams"] == 0 }, margin: { $0["length"] * 5 },
         shader: bright + """
         constant int LONG = 48;
         // Along a beam, t from 0 to 1 leads from here towards the source.
@@ -226,7 +249,7 @@ enum LightEffects {
     static let streaks = EffectDef(
         "streaks", "Light Streaks", .light,
         about: "Long thin lines of light shoot sideways out of lamps and highlights, as with a widescreen movie lens.",
-        tags: ["anamorphic", "flare", "lens", "blue streak", "cinematic", "sci-fi", "headlights"],
+        tags: ["anamorphic", "flare", "lens", "blue streak", "cinematic", "sci-fi", "headlights", "movie lens", "horizontal", "car lights", "night"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the streaks are"),
             .px("length", "Length", 620, 10...4000, "How far the streaks reach to each side", slider: 50...1600),
@@ -249,8 +272,9 @@ enum LightEffects {
         static float2 way(FX fx, P p, float t) { return fx.uv + float2(cos(p.angle), sin(p.angle)) * t * p.length / fx.size; }
         // Large bright areas would only smear: what sticks out from above and below counts most. Fine lines across the lens split wide streaks into many thin ones.
         float4 bright(FX fx, P p) {
-          float4 c = brightPart(fx, p.threshold, 8.0); float2 up = float2(-sin(p.angle), cos(p.angle)), d = up * 12.0 * fx.px / fx.size;
-          float level = glare(plain(fx.src())), side = max(glare(plain(fx.src(fx.uv + d))), glare(plain(fx.src(fx.uv - d))));
+          float2 up = float2(-sin(p.angle), cos(p.angle)), d = up * 12.0 * fx.px / fx.size;
+          float open = 1.0 - min(fx.src(fx.uv + d).a, fx.src(fx.uv - d).a); float4 c = edgeLight(fx, brightPart(fx, p.threshold * (1.0 - 0.4 * open), 8.0), open, 4.0);
+          float level = brightest(fx, fx.uv, 0.0), side = max(glareAt(fx, fx.uv + d), glareAt(fx, fx.uv - d));
           float y = dot(fx.pos, up) / max(fx.px, 0.5), n = vnoise(float2(y / 3.1, 1.0)) * vnoise(float2(y / 11.0, 7.0));
           return c * mix(0.06, 1.0, smoothstep(0.0, 0.3, level - side)) * mix(1.0, 9.0 * n * n + 0.12, exp(-p.softness / fx.px * 0.12));
         }
@@ -278,7 +302,7 @@ enum LightEffects {
     static let starGlints = EffectDef(
         "starGlints", "Star Glints", .light,
         about: "Small lights sparkle as stars with 4, 6 or 8 points, as with a star filter on the lens, for jewelry, water, city lights and Christmas.",
-        tags: ["sparkle", "cross filter", "twinkle", "glitter", "diamond", "bling", "y2k", "starburst"],
+        tags: ["sparkle", "cross filter", "twinkle", "glitter", "diamond", "bling", "y2k", "starburst", "sparkles", "stars", "shiny", "magic", "christmas"],
         params: [
             .percent("amount", "Amount", 100, 0...400, "How bright the stars are"),
             .choice("points", "Points", "4", [("4", "4"), ("6", "6"), ("8", "8")], "How many rays each star has"),
@@ -286,7 +310,7 @@ enum LightEffects {
             .percent("threshold", "Threshold", 66, 0...100, "Only lights brighter than this sparkle"),
             .angle("rotation", "Rotation", 45, "Turns the stars"),
             .percent("twinkle", "Twinkle", 50, 0...100, "How much the stars flicker"),
-            .number("speed", "Twinkle Speed", 1, 0...10, .times, "How fast they flicker", slider: 0...4),
+            .number("speed", "Twinkle Speed", 1, 0...10, .times, "How fast they flicker", slider: 0...4).when("twinkle", over: 0),
             .percent("rainbow", "Rainbow Tips", 35, 0...100, "Splits the ends of the rays into colors"),
         ],
         presets: [
@@ -295,20 +319,20 @@ enum LightEffects {
             EffectPreset("Christmas", ["points": "6", "rotation": 30, "length": 110, "twinkle": 80, "speed": 1.6]),
         ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { $0["length"] * 0.8 }, .run("effect")],
-        animated: true, margin: { $0["length"] },
+        animated: true, still: { $0["twinkle"] == 0 || $0["speed"] == 0 }, margin: { $0["length"] },
         shader: bright + """
         constant int LONG = 14;
         // Small spots of light that stand out from what is around them, twinkling each in its own time.
         float4 bright(FX fx, P p) {
-          float4 c = brightPart(fx, p.threshold, 10.0); float level = glare(plain(fx.src())); float3 top = 0.0;
+          float level = brightest(fx, fx.uv, 0.5), open = 0.0; float3 top = 0.0;
           // The three brightest of eight neighbors: a line or an edge has bright ones along it, a spot has none.
           for (int i = 0; i < 8; i++) {
-            float a = float(i) * TAU / 8.0 + 0.2, v = glare(plain(fx.src(fx.uv + float2(cos(a), sin(a)) * 13.0 * fx.unit())));
+            float a = float(i) * TAU / 8.0 + 0.2; float2 uv = fx.uv + float2(cos(a), sin(a)) * 13.0 * fx.unit(); float full = fx.src(uv).a, v = glareAt(fx, uv) * full; open += (1.0 - full) / 8.0;
             top = v > top.x ? float3(v, top.xy) : (v > top.y ? float3(top.x, v, top.y) : float3(top.xy, max(top.z, v)));
           }
-          c *= smoothstep(0.08, 0.45, level - (top.x + top.y + top.z) / 3.0);
-          // On titles the corners of the letters sparkle. They are smaller than lamps, so they get more; the corners of a whole clip get nothing.
-          float2 side = min(fx.pos, fx.size - fx.pos) / fx.px; if (fx.margin) c *= 2.6 * smoothstep(6.0, 14.0, min(side.x, side.y));
+          // On titles the corners of the letters sparkle. They are smaller than lamps, so they get more.
+          open = smoothstep(0.2, 0.5, open);
+          float4 c = edgeLight(fx, brightPart(fx, p.threshold * (1.0 - 0.4 * open), 10.0), open, 60.0) * smoothstep(0.08, 0.45, level - (top.x + top.y + top.z) / 3.0);
           float2 q = fx.pos / fx.px / 26.0; float t = fx.time * p.speed * 2.2;
           float beat = vnoise(float3(q, t)) * 0.6 + vnoise(float3(q * 1.7 + 5.0, t * 1.9)) * 0.4;
           float rank = vnoise(q * 0.8 + 31.0); // some lights are always stronger than others

@@ -60,10 +60,10 @@ struct LibraryRoot: View {
                 LibraryTabs(state: state, named: g.size.width >= 312)
                 HStack(spacing: 3) { QueryField(state: state).padding(.trailing, 2); LibraryTools(state: state) }.padding(.leading, 10).padding(.trailing, 7).padding(.bottom, 8)
                 if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
-                Line()
-                if model.importing > 0 { ImportNote(count: model.importing) }
                 if tab == .looks, !state.searching { LookMaker(state: state) }
-                if bare { DropNote(state: state) }
+                Line()
+                if model.importing + model.conversions.count > 0 { WorkNote(state: state) }
+                if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
                 ZStack {
                     CardGridHost(state: state)
                     if state.shelves.isEmpty { NothingHere(state: state) }
@@ -78,16 +78,26 @@ struct LibraryRoot: View {
     }
 }
 
-/// Files that are being looked at.
-private struct ImportNote: View {
-    let count: Int
+/// What is being done with new files. What is over in a moment isn't worth moving everything down for.
+private struct WorkNote: View {
+    let state: LibraryState
+    @State private var lasts = false
+
     var body: some View {
-        HStack(spacing: 7) {
-            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
-            Text("Looking at \(count) file\(count == 1 ? "" : "s")…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui)
-            Spacer()
-        }
-        .padding(.horizontal, 12).frame(height: 28).background(Theme.wash.ui)
+        let m = state.model, c = m.conversions.first, n = m.importing
+        if lasts || c != nil {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                Text(c?.words ?? "Looking at \(n) file\(n == 1 ? "" : "s")…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if let c {
+                    Text(c.percent).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text2.ui)
+                    IconButton("xmark", "Stop Converting", size: 20, glyph: 9) { c.stop() }.padding(.trailing, -5)
+                }
+            }
+            .padding(.horizontal, 12).frame(height: 28).background(Theme.wash.ui)
+            .overlay(alignment: .bottomLeading) { if let c { GeometryReader { g in Theme.accent.ui.frame(width: g.size.width * c.whole) }.frame(height: 2) } }
+        } else { Color.clear.frame(height: 0).task { try? await Task.sleep(nanoseconds: 350_000_000); lasts = true } }
     }
 }
 
@@ -149,7 +159,7 @@ private struct LookMaker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { over = $0 }.help("Grade the picture at the playhead. The look is kept here and put on the clip.")
-        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
+        .padding(.horizontal, 10).padding(.top, 1).padding(.bottom, 9)
     }
 
     /// The long words where there is room for them.
@@ -162,8 +172,16 @@ private struct NothingHere: View {
     var body: some View {
         if state.searching {
             let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
-            EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
-                      text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+            VStack(spacing: 0) {
+                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
+                          text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+                    .fixedSize(horizontal: false, vertical: true)
+                if state.tab == .effects || state.tab == .transitions {
+                    TextButton("Ask an Agent to Make It", symbol: "sparkles") { state.askForIt() }
+                        .help("Copies a request for your AI agent. What it writes shows up here")
+                }
+            }
+            .frame(maxHeight: .infinity)
         } else {
             switch state.tab {
             case .looks: EmptyNote(symbol: "camera.filters", title: "No looks yet", text: "Make one in ChimeraFX Studio, or drop look files here.")

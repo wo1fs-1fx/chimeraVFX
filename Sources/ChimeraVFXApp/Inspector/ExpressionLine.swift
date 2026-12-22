@@ -131,7 +131,7 @@ extension Desk {
 }
 
 extension Desk.Trouble {
-    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
+    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "transform", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
                                 "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
                                 "degreesToRadians", "radiansToDegrees", "mix", "Math"]
     private static let math = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "exp", "log", "sign", "PI"]
@@ -164,6 +164,7 @@ extension Desk.Trouble {
             let w = m.replacingOccurrences(of: "TypeError: ", with: "").split(separator: " ").first.map(String.init) ?? "That"
             return "“\(w)” can’t be used with brackets like a function"
         }
+        if let code = quoted(after: "is not an object (evaluating") { return "In “\(code.trimmingCharacters(in: CharacterSet(charactersIn: "')")))”, what stands before the last dot doesn’t exist" }
         if m.contains("gave no value") { return "It gives no value. The last line has to be the result" }
         if m.contains("isn't a number") { return "The result isn’t a number (a division by zero, perhaps)" }
         if m.contains("empty list") { return "It gives an empty list" }

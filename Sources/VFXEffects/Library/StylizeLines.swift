@@ -9,7 +9,8 @@ extension StylizeEffects {
         params: [
             .percent("depth", "Depth", 55, 0...100, "How far the shapes stand out"),
             .px("size", "Roundness", 4, 0.5...40, "Small keeps every hair, large only the big forms", slider: 1...20),
-            .choice("material", "Material", "stone", [("stone", "Stone"), ("metal", "Metal"), ("own", "The Picture's Colors")]),
+            .choice("material", "Material", "stone", [("stone", "Stone"), ("metal", "Metal"), ("own", "The Picture's Colors")],
+                    "What the relief is made of: matte stone, shiny metal, or the picture itself"),
             .angle("light", "Light", -125, "Where the light comes from; -90 is above"),
             .percent("shine", "Shine", 35, 0...100, "How polished the surface is"),
             .color("tint", "Color", "#9A9AA0", "The color of the stone or metal").when("material", "stone", "metal"),
@@ -54,18 +55,20 @@ extension StylizeEffects {
     static let findEdges = EffectDef(
         "findEdges", "Find Edges", .stylize,
         about: "Traces the outlines of everything in the picture as clean lines, thin or thick, on black, white or over the picture.",
-        tags: ["outline", "contour", "lines", "neon", "sketch", "trace", "blueprint", "wire"],
+        tags: ["outline", "contour", "lines", "neon", "sketch", "trace", "blueprint", "wire", "coloring", "book", "line art"],
         params: [
             .px("thickness", "Thickness", 3, 0.5...30, "How thick the lines are", slider: 1...14),
             .percent("detail", "Detail", 55, 0...100, "How faint an edge still gets a line"),
             .px("smooth_", "Simplify", 3, 1...30, "Leaves out texture and small things", slider: 1...16),
-            .choice("ground", "Background", "black", [("black", "Black"), ("white", "White"), ("picture", "The Picture"), ("clear", "Clear")]),
+            .choice("ground", "Background", "black", [("black", "Black"), ("white", "White"), ("picture", "The Picture"), ("clear", "Clear")],
+                    "What the lines are drawn on; Clear leaves only the lines, to lay over something else"),
             .choice("colors", "Line Color", "picture", [("picture", "The Picture's"), ("own", "One Color"), ("rainbow", "By Direction")], "By Direction gives every slant another color"),
-            .color("ink", "Color", "#5CE1FF").when("colors", "own"),
+            .color("ink", "Color", "#5CE1FF", "One color for all lines").when("colors", "own"),
             .percent("glow", "Glow", 25, 0...100, "Light around the lines"),
         ],
         presets: [
             EffectPreset("Pencil Thin", ["thickness": 1.4, "detail": 75, "ground": "white", "colors": "own", "ink": "#22242C", "glow": 0]),
+            EffectPreset("Coloring Book", ["thickness": 5, "detail": 48, "smooth_": 8, "ground": "white", "colors": "own", "ink": "#101014", "glow": 0]),
             EffectPreset("Neon Sign", ["thickness": 5, "glow": 85, "smooth_": 4, "detail": 45]),
             EffectPreset("Rainbow", ["colors": "rainbow", "glow": 45, "thickness": 3.5]),
             EffectPreset("Highlighted", ["ground": "picture", "colors": "own", "ink": "#FFF36B", "thickness": 4, "glow": 50, "detail": 40]),
@@ -76,7 +79,7 @@ extension StylizeEffects {
             .blur(scale: 0.5) { _ in 14 }, .blur(scale: 0.25, input: 4) { _ in 70 }, .run("show"),
         ],
         showcase: ["thickness": 8, "glow": 60],
-        shader: PaintKit.flow + """
+        shader: PaintKit.flow + rims + """
         // How strongly the picture changes here, and which way (as a tensor).
         float4 change(FX fx, P p) {
           float2 e = max(0.7 * fx.unit(), fx.texel()); float4 a = fx.prev(fx.uv + float2(e.x, 0)) - fx.prev(fx.uv - float2(e.x, 0)), b = fx.prev(fx.uv + float2(0, e.y)) - fx.prev(fx.uv - float2(0, e.y));
@@ -105,7 +108,7 @@ extension StylizeEffects {
             // Faint edges get thinner lines.
             line = max(line, clamp(0.5 * w * (0.45 + 0.55 * k) - away + 0.5, 0.0, 1.0) * min(1.0, 0.3 + k) * min(1.0, p.thickness));
           }
-          float3 c = p.ink.rgb;
+          line = max(line, rimmed(fx, 1.2 * p.thickness, 1.0)); float3 c = p.ink.rgb;
           if (p.colors == 0) {
             // The picture's color, made bright enough for black and dark enough for white paper.
             float3 own = plain(fx.pass(0, fx.uv)); float hi = max(max3(own.r, own.g, own.b), 0.02); float3 lit = saturateColor(own / hi, 1.35);
@@ -126,7 +129,7 @@ extension StylizeEffects {
     static let cartoon = EffectDef(
         "cartoon", "Cartoon", .stylize,
         about: "Turns the picture into a cartoon: clean areas of flat, bright color with a few steps of shading and dark ink outlines.",
-        tags: ["toon", "cel", "anime", "animation", "flat", "outline", "illustration", "vector", "comic", "drawn"],
+        tags: ["toon", "cel", "anime", "animation", "flat", "outline", "illustration", "vector", "comic", "drawn", "rotoscope"],
         params: [
             .percent("lines_", "Outlines", 70, 0...100, "How many edges get a line"),
             .px("weight", "Line Weight", 4, 0.8...20, "How thick the outlines are", slider: 1...12).when("lines_", over: 0),
@@ -134,7 +137,7 @@ extension StylizeEffects {
             .integer("tones", "Shading Steps", 5, 2...16, "Few steps look like a cartoon, many like a painting"),
             .percent("color", "Color", 45, -100...100, "Brighter or quieter color"),
             .percent("bright", "Brighten Darks", 50, 0...100, "Lifts dark pictures, as if they had been colored for a page"),
-            .color("ink", "Line Color", "#14121C").when("lines_", over: 0),
+            .color("ink", "Line Color", "#14121C", "The ink of the outlines").when("lines_", over: 0),
         ],
         presets: [
             EffectPreset("Saturday Morning", ["color": 85, "tones": 4, "weight": 5.5, "lines_": 80, "bright": 85]),
@@ -144,17 +147,27 @@ extension StylizeEffects {
         ],
         passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1, times: { _ in 2 }), .run("edges"), .run("trace"), .run("draw")],
         showcase: ["weight": 9, "smooth_": 26],
-        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + flat + """
+        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + rims + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
         // Twice, so that the areas get really flat.
         float4 flat_(FX fx, P p) { float4 c = calmColor(fx, fx.prevT, fx.pass(3, fx.uv), max(p.smooth_ * (fx.iter == 0 ? 0.6 : 0.45), 1.5 * fx.px), 200.0); return premul(c.rgb, step(0.0001, c.a)); }
         float4 draw(FX fx, P p) {
           float light = mix(1.0, lift(glance(fx, 2, int2(4, 3)), 0.60, 0.5), p.bright); float3 rgb = stepped(lifted(rgb2oklab(crisp(fx, 4, fx.uv)), light), float(p.tones), 0.02, p.color, 1.0);
-          rgb = mix(rgb, p.ink.rgb, p.ink.a * outline(fx.pass(6, fx.uv), p.lines_));
+          rgb = mix(rgb, p.ink.rgb, p.ink.a * max(outline(fx.pass(6, fx.uv), p.lines_), rimmed(fx, 1.4 * p.weight, p.lines_)));
           return premul(rgb, fx.src().a);
         }
         """)
+
+    static let rims = """
+    // Letters and cutouts get their outline inside of their own edge. width: the line's, in pixels.
+    static float rimmed(FX fx, float width, float amount) {
+      if (amount <= 0.0 || fx.src().a < 0.004) return 0.0;
+      float least = 1.0; for (int k = 0; k < 12; k++) least = min(least, fx.src(fx.uv + turn(float2(max(width, 1.0), 0.0), (float(k) + 0.5) * PI / 6.0) / fx.size).a);
+      return smoothstep(0.75, 0.25, least);
+    }
+
+    """
 
     /// Flat colors and outlines, for `cartoon` and `comicBook`. Needs `flow`, `areas` and `lines`.
     static let flat = """
@@ -182,7 +195,7 @@ extension StylizeEffects {
     static let comicBook = EffectDef(
         "comicBook", "Comic Book", .stylize,
         about: "Prints the picture as a comic page: black ink lines and shadows, flat colors made of dots, cheap paper and colors that don't quite line up.",
-        tags: ["halftone", "pop art", "print", "dots", "ink", "retro", "newspaper", "superhero", "pulp"],
+        tags: ["halftone", "pop art", "print", "dots", "ink", "retro", "newspaper", "superhero", "pulp", "pop", "art"],
         params: [
             .px("dots", "Dot Size", 8, 3...60, "How big the printed dots are", slider: 4...24),
             .percent("shadows", "Black Shadows", 50, 0...100, "How much of the dark parts is black ink and black dots"),
@@ -200,7 +213,7 @@ extension StylizeEffects {
         ],
         passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("print")],
         showcase: ["dots": 24, "weight": 8, "off": 4],
-        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + PaintKit.paper + flat + """
+        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + PaintKit.paper + rims + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
         float4 flat_(FX fx, P p) { float4 c = calmColor(fx, fx.prevT, fx.pass(3, fx.uv), max(12.0 * fx.px, 1.5), 200.0); return premul(c.rgb, step(0.0001, c.a)); }
@@ -227,7 +240,7 @@ extension StylizeEffects {
           // The black plate: outlines, solid shadows, and dots where it is only half dark.
           float4 t = fx.pass(6, fx.uv); float dark = mix(t.x, fx.pass(3, fx.uv).w, 0.4) + 0.12 * (around(fx) - 0.45), edge_ = mix(1.25, 0.66, p.shadows), soft = max(fwidth(dark) * 0.7, 0.015);
           float black = p.shadows > 0.0 ? smoothstep(edge_ - soft, edge_ + soft, dark) : 0.0, half_ = max(p.shadows > 0.0 ? clamp((dark - edge_ + 0.34) / 0.34, 0.0, 1.0) * 0.62 : 0.0, 1.02 * pow(clamp((gray - 0.12) / 0.66, 0.0, 1.0), 1.15));
-          black = max(max(black, screen(fx.pos, 0.785, size, half_)), outline(t, p.lines_));
+          black = max(max(black, screen(fx.pos, 0.785, size, half_)), max(outline(t, p.lines_), rimmed(fx, 1.4 * p.weight, p.lines_)));
           black *= 1.0 - p.paper * 0.22 * smoothstep(0.55, 0.95, fibers + 0.4 * blots);
           return premul(clamp(mix(rgb * sheet, float3(0.075, 0.065, 0.085), black), 0.0, 1.0), fx.src().a);
         }
@@ -241,11 +254,12 @@ extension StylizeEffects {
             .integer("count", "Lines", 18, 2...100, "How many heights from black to white"),
             .px("weight", "Line Weight", 1.8, 0.5...20, "How thick the lines are; every fifth is bolder", slider: 0.8...6),
             .px("smooth_", "Smoothness", 22, 1...150, "Rounder, simpler lines", slider: 2...70),
-            .choice("ground", "Background", "map", [("map", "Map Colors"), ("paper", "Paper"), ("picture", "The Picture"), ("clear", "Clear")]),
+            .choice("ground", "Background", "map", [("map", "Map Colors"), ("paper", "Paper"), ("picture", "The Picture"), ("clear", "Clear")],
+                    "What lies between the lines: colors by height like in an atlas, plain paper, the picture, or nothing"),
             .percent("relief", "Hill Shading", 40, 0...100, "Light and shadow on the hills").when("ground", "map", "paper", "picture"),
             .number("speed", "Speed", 0, -4...4, .times, "Lines that move over the picture; how many pass by each second"),
-            .color("ink", "Line Color", "#4A2F1D"),
-            .color("sheet", "Paper", "#F4EFE2").when("ground", "paper"),
+            .color("ink", "Line Color", "#4A2F1D", "The color of the height lines"),
+            .color("sheet", "Paper", "#F4EFE2", "The color of the sheet").when("ground", "paper"),
         ],
         presets: [
             EffectPreset("Printed Map", ["ground": "paper", "ink": "#8A4B22", "relief": 55]),

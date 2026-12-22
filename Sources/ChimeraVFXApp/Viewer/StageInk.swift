@@ -116,7 +116,8 @@ struct StageInk {
         /// What a drop will do.
         case action
 
-        var font: NSFont { self == .value ? Theme.digits(11, .medium) : (self == .guide ? Theme.digits(10, .medium) : Theme.font(self == .action ? 11 : 10.5, 600)) }
+        private static let fonts = [Theme.digits(11, .medium), Theme.digits(10, .medium), Theme.font(10.5, 600), Theme.font(11, 600)]
+        var font: NSFont { Style.fonts[rawValue] }
         var ink: NSColor { self == .guide ? Theme.accentBright : (self == .action ? Theme.accentInk : (self == .name ? Theme.warn : Theme.text)) }
         var ground: NSColor { self == .action ? Theme.accent : Theme.void.withAlphaComponent(self == .guide ? 0.78 : 0.86) }
         var pad: CGSize { self == .guide || self == .name ? CGSize(width: 4, height: 2) : CGSize(width: 7, height: 4) }
@@ -136,12 +137,17 @@ struct StageInk {
     }
     nonisolated(unsafe) private static var measured: [String: CGSize] = [:]
 
-    /// A word on a small dark plate. `hang` says which part of the plate lies at the point: 0 its left or top, 1 its right or bottom.
-    /// It is kept inside the view.
+    /// Where a word's plate comes to lie in a view of this size. `hang` says which part of it lies at the point: 0 its left or top,
+    /// 1 its right or bottom. It is kept inside the view.
+    static func plate(_ text: String, _ s: Style, at p: ViewPoint, hang: (Double, Double), in size: CGSize) -> CGRect {
+        let m = measure(text, s), w = Double(m.width), h = Double(m.height)
+        return CGRect(x: (p.x - w * hang.0).clamped(4, max(4, Double(size.width) - w - 4)), y: (p.y - h * hang.1).clamped(4, max(4, Double(size.height) - h - 4)), width: w, height: h)
+    }
+
+    /// A word on a small dark plate.
     mutating func word(_ text: String, _ s: Style, at p: ViewPoint, hang: (Double, Double) = (0.5, 0.5)) {
-        let m = StageInk.measure(text, s), w = Double(m.width), h = Double(m.height)
-        let x = (p.x - w * hang.0).clamped(4, max(4, Double(size.width) - w - 4)), y = (p.y - h * hang.1).clamped(4, max(4, Double(size.height) - h - 4))
-        levels[levels.count - 1].words.append(Word(text: text, style: s, font: s.font, size: m, x: (x * k).rounded(), y: (y * k).rounded()))
+        let r = StageInk.plate(text, s, at: p, hang: hang, in: size)
+        levels[levels.count - 1].words.append(Word(text: text, style: s, font: s.font, size: r.size, x: (Double(r.minX) * k).rounded(), y: (Double(r.minY) * k).rounded()))
     }
 
     var isEmpty: Bool { levels.allSatisfy { $0.fills.isEmpty && $0.marks.isEmpty && $0.sheets.isEmpty && $0.words.isEmpty } }

@@ -51,8 +51,8 @@ enum Transitions3D {
         tags: ["3d", "box", "rotate", "turn", "room", "dice"],
         params: [
             way("left", "Which way the cube turns"),
-            .toggle("inside", "From inside", false, "The viewer stands in the cube, like in a room"),
-            .percent("distance", "Step back", 35, 0...200, "How far the cube moves away while it turns"),
+            .toggle("inside", "From Inside", false, "The viewer stands in the cube, like in a room"),
+            .percent("distance", "Step Back", 35, 0...200, "How far the cube moves away while it turns"),
             perspective, shade(), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Room", ["inside": true, "distance": 0]), EffectPreset("Tumble Up", ["way": "up", "distance": 60]), EffectPreset("Far Away", ["distance": 160, "perspective": 40]), EffectPreset("Close", ["distance": 0, "perspective": 80])],
@@ -85,8 +85,8 @@ enum Transitions3D {
         tags: ["3d", "card", "turn over", "rotate", "reveal"],
         params: [
             way("left", "Which way the card turns"),
-            .percent("distance", "Step back", 45, 0...200, "How far the card moves away while it turns"),
-            .integer("turns", "Extra turns", 0, 0...4, "Full turns on top of the half one"),
+            .percent("distance", "Step Back", 45, 0...200, "How far the card moves away while it turns"),
+            .integer("turns", "Extra Turns", 0, 0...4, "Full turns on top of the half one"),
             .px("thick", "Thickness", 16, 0...400, "The card's edge, seen as it passes", slider: 0...120),
             .percent("shine", "Shine", 50, 0...200, "A band of light sweeps over the card"),
             perspective, shade(), TransitionKit.motionBlur(), TransitionKit.backdrop(),
@@ -119,8 +119,8 @@ enum Transitions3D {
         about: "The picture splits into two doors that swing open, and the viewer walks through to the next one behind them.",
         tags: ["3d", "gate", "open", "enter", "shutters", "walk through"],
         params: [
-            .choice("way", "Doors", "sides", [("sides", "Side by side"), ("hatch", "Upper and lower")], "Two wings beside each other, or one above and one below"),
-            .choice("swing", "Swing", "away", [("away", "Away"), ("towards", "Towards you")], "The side the wings open to"),
+            .choice("way", "Doors", "sides", [("sides", "Side by Side"), ("hatch", "Upper and Lower")], "Two wings beside each other, or one above and one below"),
+            .choice("swing", "Swing", "away", [("away", "Away"), ("towards", "Towards You")], "The side the wings open to"),
             .percent("depth", "Depth", 60, 0...150, "How far behind the doors the new picture waits"),
             perspective, shade(70, "Shadow on the doors, and light that grows on the new picture"), TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
@@ -163,8 +163,8 @@ enum Transitions3D {
         tags: ["page turn", "peel", "paper", "book", "album", "roll"],
         params: [
             .angle("angle", "Direction", 200, "Which way the page is pulled: 180 to the left, 215 from the lower right corner"),
-            .px("radius", "Roll size", 150, 10...800, "Small for a tight fold, large for thick soft paper", slider: 20...400),
-            .color("paper", "Back side", "#F4F1EC"),
+            .px("radius", "Roll Size", 150, 10...800, "Small for a tight fold, large for thick soft paper", slider: 20...400),
+            .color("paper", "Back Side", "#F4F1EC", "The back of the page as it turns over"),
             .percent("through", "See-through", 16, 0...100, "How much of the picture shows on the back"),
             .percent("shadow", "Shadow", 65, 0...100, "How dark it is under the page"),
             TransitionKit.motionBlur(60),
@@ -256,7 +256,7 @@ enum Transitions3D {
         tags: ["3d", "hinge", "sign", "pendulum", "hang", "drop"],
         params: [
             .choice("hinge", "Hinge", "top", [("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right")], "The edge it hangs on"),
-            .choice("move", "Move", "in", [("in", "New swings in"), ("out", "Old swings away")], "The new picture arrives, or the old one leaves"),
+            .choice("move", "Move", "in", [("in", "New Swings In"), ("out", "Old Swings Away")], "The new picture arrives, or the old one leaves"),
             .integer("swings", "Swings", 2, 0...6, "How often it swings back and forth before it rests").when("move", "in"),
             perspective, shade(60, "Shadow on the picture behind, and light on the moving one"), TransitionKit.motionBlur(),
         ],
@@ -357,10 +357,12 @@ enum Transitions3D {
           }
           if (near > 1e4) return 0.0;
           float broken = smoothstep(0.0, 0.03, t - 0.05 * length((at - 0.5) * float2(fx.aspect, 1.0) - hit)) * smoothstep(0.0, 0.02, t);
-          float4 c = next ? fx.to(at) : fx.from(at); float rim = exp(-cut / (line * 3.0)) * broken;
+          float4 c = next ? fx.to(at) : fx.from(at); 
+          // The bright edge is 3.6 pixels of a full-size frame wide. In small pictures it keeps one pixel and gets weaker instead.
+          float wide_ = 3.6 * fx.px, rim = exp(-cut * fx.size.y / max(wide_, 1.0)) * min(wide_, 1.0) * broken;
           c.rgb *= mix(1.0, (rear ? 0.45 : 0.62) + 0.52 * light, broken);
           c.rgb += c.a * p.shine * (glint * 0.6 * broken + rim * 0.55);
-          return c * mix(1.0, clamp(cut / line, 0.0, 1.0), broken);
+          return c * mix(1.0, clamp(cut / line, 0.0, 1.0), broken * mix(0.6, 1.0, min(fx.px, 1.0)));
         }
         float4 leaving(FX fx, P p) { return pieces(fx, p, within(fx), false); }
         // Where nothing covered it, the next picture (a title, mostly) comes together from pieces of its own.
@@ -388,13 +390,13 @@ enum Transitions3D {
         about: "The picture is a wall of boxes that tumble over one after another and carry the next picture on their other side.",
         tags: ["3d", "cubes", "blocks", "grid", "wall", "tiles", "dice"],
         params: [
-            .px("size", "Box size", 216, 20...1080, "Length of a box's edge", slider: 60...540),
+            .px("size", "Box Size", 216, 20...1080, "Length of a box's edge", slider: 60...540),
             way("left", "Which way the boxes tumble"),
-            .choice("order", "Order", "sweep", [("sweep", "Across the picture"), ("middle", "From the middle"), ("random", "Random")], "Which boxes go first"),
-            .percent("stagger", "One by one", 160, 0...500, "0 moves all boxes together"),
-            .percent("lift", "Pop out", 60, 0...300, "How far the boxes come out of the wall as they turn"),
+            .choice("order", "Order", "sweep", [("sweep", "Across the Picture"), ("middle", "From the Middle"), ("random", "Random")], "Which boxes go first").when("stagger", over: 0),
+            .percent("stagger", "One by One", 160, 0...500, "0 moves all boxes together"),
+            .percent("lift", "Pop Out", 60, 0...300, "How far the boxes come out of the wall as they turn"),
             .percent("gap", "Shrink", 25, 0...60, "Makes the boxes smaller while they turn, so they come apart"),
-            .color("side", "Box color", "#3A3644", "The sides without a picture"),
+            .color("side", "Box Color", "#6E6884", "The sides without a picture"),
             TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("From the Middle", ["order": "middle", "way": "up", "side": "#E8E4DC"]), EffectPreset("Small and Random", ["size": 108, "order": "random", "stagger": 300]), EffectPreset("Giant", ["size": 540, "stagger": 60]), EffectPreset("Leap", ["lift": 220, "stagger": 260, "way": "down"])],
@@ -445,12 +447,12 @@ enum Transitions3D {
         about: "The picture is cut into tiles that turn over one after another, with the next picture on their backs, like a flip board or a card stunt.",
         tags: ["tiles", "3d", "grid", "flip board", "cards", "squares", "wave"],
         params: [
-            .px("size", "Tile size", 180, 16...1080, "Length of a tile's side", slider: 50...540),
-            .choice("axis", "Turns", "sideways", [("sideways", "Sideways"), ("over", "Head over heels"), ("mixed", "Either way")], "The way the tiles turn over"),
-            .choice("order", "Order", "sweep", [("sweep", "Across the picture"), ("middle", "From the middle"), ("random", "Random"), ("rows", "Row by row")], "Which tiles go first"),
+            .px("size", "Tile Size", 180, 16...1080, "Length of a tile's side", slider: 50...540),
+            .choice("axis", "Turns", "sideways", [("sideways", "Sideways"), ("over", "Head over Heels"), ("mixed", "Either Way")], "The way the tiles turn over"),
+            .choice("order", "Order", "sweep", [("sweep", "Across the Picture"), ("middle", "From the Middle"), ("random", "Random"), ("rows", "Row by Row")], "Which tiles go first").when("stagger", over: 0),
             .angle("angle", "Direction", 25, "Which way the wave of turning tiles goes").when("order", "sweep"),
-            .percent("stagger", "One by one", 220, 0...800, "0 turns all tiles together"),
-            shade(50), .percent("shine", "Shine", 60, 0...200, "Each tile flashes as it turns"),
+            .percent("stagger", "One by One", 220, 0...800, "0 turns all tiles together"),
+            shade(35), .percent("shine", "Shine", 60, 0...200, "Each tile flashes as it turns"),
             TransitionKit.motionBlur(), TransitionKit.backdrop(),
         ],
         presets: [EffectPreset("Small Sparkle", ["size": 72, "order": "random", "shine": 130, "stagger": 300]), EffectPreset("From the Middle", ["order": "middle", "axis": "over"]), EffectPreset("Row by Row", ["order": "rows", "size": 120, "stagger": 500]), EffectPreset("Six Big Tiles", ["size": 640, "stagger": 40, "axis": "mixed"])],

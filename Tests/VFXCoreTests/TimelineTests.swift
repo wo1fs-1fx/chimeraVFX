@@ -197,6 +197,22 @@ import Testing
         #expect(starts(p)["c3"] == 6)
     }
 
+    /// A source can end between two frames of the timeline, a clip can't.
+    @Test func edgesStopOnWholeFrames() {
+        var p = project()
+        p.media[0].duration = 9.345
+        Timeline.trim("c1", atStart: false, to: 60, comp: "main", in: &p)
+        #expect(abs(p.comps[0].clip("c1")!.duration - 130.0 / 30) < 1e-9)
+        #expect(starts(p)["c2"] == 4.333)
+        p.comps[0].clips[1].sourceIn = 0.345
+        Timeline.trim("c2", atStart: true, to: -60, comp: "main", in: &p)
+        #expect(abs(p.comps[0].clip("c2")!.duration - 130.0 / 30) < 1e-9)
+        Timeline.trim("c1", atStart: false, to: 2, comp: "main", in: &p)
+        Timeline.roll("c1", "c2", to: 60, comp: "main", in: &p)
+        let cut = p.comps[0].clip("c1")!.end
+        #expect(abs(p.comps[0].snapToFrame(cut) - cut) < 1e-9 && abs(p.comps[0].clip("c2")!.start - cut) < 1e-9)
+    }
+
     @Test func rollAndSlip() {
         var p = project()
         Timeline.roll("c1", "c2", to: 5, comp: "main", in: &p)
@@ -241,5 +257,37 @@ import Testing
         let thin = try dec.decode(Project.self, from: Data(#"{"name":"Hand made","comps":[{"id":"main","clips":[{"id":"a","kind":"text","start":0,"duration":2,"props":{"text":"Hi"}}]}]}"#.utf8))
         #expect(thin.mainComp.clips[0].prop("text").value.text == "Hi")
         #expect(p.newID("c") != "c1")
+    }
+
+    /// Looked up quickly for many clips, and only for a moment, they are the same as when all clips are gone through each time.
+    @Test func transitionsAreFoundQuickly() {
+        var seed: UInt64 = 7
+        func random(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+        for round in 0..<30 {
+            var c = Comp(id: "main", name: "Main", fps: [30, 29.97, 24][round % 3])
+            for lane in 0..<3 {
+                var at = 0
+                for i in 0..<(round % 2 == 0 ? 4 : 25) {
+                    at += random(3) == 0 ? random(20) : 0
+                    let long = 5 + random(40)
+                    var k = Clip(id: "c\(lane)-\(i)", kind: .solid, lane: lane, start: c.rate.time(ofFrame: at), duration: c.rate.time(ofFrame: long))
+                    if random(2) == 0 { k.transitionIn = Transition(type: "crossfade", duration: Double(1 + random(30)) / 20, align: [.start, .center, .end][random(3)]) }
+                    if random(3) == 0 { k.transitionOut = Transition(type: "crossfade", duration: Double(1 + random(30)) / 20, align: [.start, .center, .end][random(3)]) }
+                    c.clips.append(k)
+                    at += long
+                }
+            }
+            c.clips.sort { ($0.start, $0.id) < ($1.start, $1.id) }
+            let all = Timeline.transitions(c)
+            for w in all {
+                let k = c.clip(w.owner)!, n = Timeline.neighbor(k, after: !w.atStart, in: c)
+                #expect((w.atStart ? w.from : w.to) == n?.id)
+            }
+            func text(_ w: [TransitionWindow]) -> [String] { w.map { "\($0.owner) \($0.atStart) \($0.start) \($0.end) \($0.from ?? "-") \($0.to ?? "-")" } }
+            for _ in 0..<40 {
+                let t = Double(random(3000)) / 100
+                #expect(text(Timeline.transitions(c, near: t).filter { $0.contains(t) }) == text(all.filter { $0.contains(t) }))
+            }
+        }
     }
 }

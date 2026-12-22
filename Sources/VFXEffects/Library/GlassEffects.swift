@@ -142,8 +142,8 @@ enum GlassEffects {
           float4 c = mix(pane(fx, uv, free_), soft(fx, 0, uv, free_), smoothstep(0.0, 0.6, cover) * step(0.5, p.blur));
           float lit = dot(n.xy, float2(-0.6, -0.8)) * p.grain * cover;
           c.rgb *= 1.0 + clamp(lit * (p.surface == 0 ? 0.07 : 0.2), -0.3, 0.3);
-          float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0);
-          c.rgb = mix(c.rgb, p.color.rgb * c.a, clamp(milk, 0.0, 1.0));
+          float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0); milk = min(milk, 1.0) - 0.1 * pow(min(milk, 1.0), 5.0); // even milk glass lets shadows through
+          c.rgb = mix(c.rgb, p.color.rgb * c.a, max(milk, 0.0));
           c.rgb += (c.a - c.rgb) * clamp(pow(max(lit, 0.0), 2.0) * (p.surface == 0 ? 0.1 : (ice ? 0.14 : 0.4)), 0.0, 0.8);
           return c;
         }
@@ -232,7 +232,7 @@ enum GlassEffects {
     static let glassTiles = EffectDef(
         "glassTiles", "Glass Blocks", .distort,
         about: "A wall of thick glass blocks: each one shows its own bent piece of the picture, with light in its edges.",
-        tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube"],
+        tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube", "insect", "eye", "fly", "lenses"],
         params: [
             .percent("amount", "Refraction", 65, -100...150, "How much each block bends the picture; negative turns it over"),
             .px("size", "Block Size", 180, 6...4000, "From one joint to the next", slider: 30...540),
@@ -250,6 +250,7 @@ enum GlassEffects {
             EffectPreset("Clear Cubes", ["size": 270, "gap": 0, "round": 4, "ripple": 0, "blur": 0, "tint": 0, "amount": 110]),
             EffectPreset("Candy", ["amount": -46, "size": 120, "ripple": 0, "round": 60, "gap": 9]),
             EffectPreset("Upside Down", ["amount": -100, "size": 240, "ripple": 10, "round": 35]),
+            EffectPreset("Insect Eye", ["amount": 150, "size": 124, "gap": 5, "round": 100, "ripple": 0, "blur": 0, "tint": 0, "color": "#07070A"]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["blur"] }, .blur(scale: 0.125, input: -1) { _ in 90 }, .run("effect")],
         margin: { abs($0["amount"]) / 100 * $0["size"] + $0["blur"] },
@@ -283,14 +284,14 @@ enum GlassEffects {
           if (free_) c *= smoothstep(0.02, 0.22, fx.pass(1, fx.uv).a); // blocks far from a title would only catch stray bits of it
           float block = smoothstep(px, -px, d);
           float3 joint = p.color.rgb * (0.75 + 0.35 * saturate(d / max(gap, 0.01)));
-          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * c.a, c, block) : c;
+          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * (free_ ? 0.0 : c.a), c, block) : c; // a title has no wall around it, so nothing shows between its blocks
         }
         """)
 
     static let magnifier = EffectDef(
         "magnifier", "Magnifier", .distort,
         about: "A round magnifying glass over one spot, with a rim and a shadow. Keyframe the spot to look around; use it to show details.",
-        tags: ["loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle"],
+        tags: ["loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle", "magnifying", "glass", "enlarge"],
         params: [
             .number("zoom", "Zoom", 2, 0.1...40, .times, "How much larger things look", slider: 1...8),
             .spot("center", "Center", 50, 50, "Where the glass is held"),
@@ -328,10 +329,10 @@ enum GlassEffects {
           // The shadow falls down and gets wider with the size of the glass.
           float2 low = q - float2(0.03, 0.085) * R; float dark = p.shadow * 0.62 * exp(-max(length(low) - R - band, 0.0) / (R * 0.075));
           c = float4(c.rgb * (1.0 - p.dim * 0.92) * (1.0 - dark), mix(c.a, 1.0, dark));
-          if (d > band + 1.0) return c;
           float x = clamp(r / R, 0.0, 1.0), z = p.zoom / (1.0 + p.curve * (p.zoom * 1.3) * pow(x, 6.0) * 0.8); // the zoom fades towards the rim
           float2 uv = p.center + q / z / fx.size, spread = q / R * p.curve * pow(x, 4.0) * 0.006 * R / fx.size * 2.0;
-          int edges = fx.margin ? 0 : 2; float4 g = p.zoom > 1.15 ? enlarged(fx, uv, edges) : bent(fx, uv, edges);
+          float2 dx = dfdx(uv), dy = dfdy(uv); if (d > band + 1.0) return c;
+          int edges = fx.margin ? 0 : 2; float4 g = p.zoom > 1.15 ? enlarged(fx, uv, edges) : bent(fx, uv, dx, dy, edges);
           if (p.curve > 0.0 && x > 0.4) { g.r = fx.src(uv - spread, edges).r * 0.75 + g.r * 0.25; g.b = fx.src(uv + spread, edges).b * 0.75 + g.b * 0.25; }
           float2 n = q / max(r, 1e-3); float lit = dot(n, float2(-0.55, -0.83));
           g.rgb *= 1.0 - p.curve * 0.5 * pow(x, 9.0) - 0.22 * p.shine * smoothstep(0.75, 1.0, x);

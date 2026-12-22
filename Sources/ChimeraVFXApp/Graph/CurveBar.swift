@@ -86,7 +86,8 @@ private struct CurveGraphPicker: View {
 private struct CurveFront: View {
     let state: CurveState
 
-    private func about(_ r: PropRef, _ t: CurveTrack) -> String {
+    private func about(_ r: PropRef, _ t: CurveTrack, locked: Bool) -> String {
+        if locked { return "Locked: its keyframes can be looked at, not changed." }
         if t.nature == .switching { return state.speed ? "It jumps at its keyframes, so it has no speed." : "It jumps at each keyframe. Drag them to change when." }
         if !state.speed, t.nature == .progress { return "Each keyframe is one step up. The curve shows how it gets from one to the next." }
         if !state.speed { return "Drag keyframes and handles. Double-click a curve to add a keyframe." }
@@ -98,8 +99,9 @@ private struct CurveFront: View {
         if let r = state.front, let k = state.model.comp.clip(r.clip), let t = state.track(r) {
             HStack(spacing: 8) {
                 Text(k.title(r)).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-                if t.spec?.isPosition ?? false, t.isAnimated { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
-                    Text(about(r, t)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                let locked = state.model.isLocked(k)
+                if t.spec?.isPosition ?? false, t.isAnimated, !locked { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
+                    Text(about(r, t, locked: locked)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 }
             }
         }
@@ -129,6 +131,58 @@ private struct CurvePathNote: View {
     }
 }
 
+/// What the fields in the strip show: the numbers of the first of the selected keyframes, and what the others don't share.
+struct CurveNumbers: Equatable {
+    /// One side of a keyframe: its ease, and which part of it is different elsewhere.
+    struct Side: Equatable { var ease: Ease; var speeds = false, influences = false }
+
+    let ref: PropRef
+    var title = ""
+    var time = 0.0, clock = "", frame = 0.0, times = false
+    /// None where nothing can be counted, or while keyframes of several properties are selected.
+    var values: [Double] = [], mixed: [Bool] = []
+    var units: CurveUnits, speeds: CurveUnits
+    var integer = false, locked = false
+    /// Sides without a move, and moves without handles, have nothing to set.
+    var into: Side?, out: Side?
+    /// For a position: whether x and y have an ease each.
+    var split: Bool?
+}
+
+extension CurveState {
+    func readNumbers() -> CurveNumbers? {
+        let groups = model.keyGroups, c = model.comp, front = front
+        guard let first = groups.first(where: { $0.prop == front }) ?? groups.first, let t = track(first.prop), let k = c.clip(first.prop.clip) else { return nil }
+        let ref = first.prop, keys = t.prop.keys, list = first.indexes.filter(keys.indices.contains)
+        guard let a = list.first else { return nil }
+        var f = CurveNumbers(ref: ref, units: CurveUnits(t.spec, speed: false), speeds: CurveUnits(t.spec, t.nature, speed: true))
+        f.time = k.start + keys[a].t
+        f.clock = c.clock(f.time)
+        f.frame = c.frame
+        f.times = groups.contains { g in g.indexes.contains { i in abs((c.clip(g.prop.clip)?.start ?? 0) + (track(g.prop)?.prop.keys[i].t ?? 0) - f.time) > 1e-6 } }
+        f.locked = model.isLocked(k)
+        if groups.count > 1 { f.title = "\(model.keys.count) keyframes"; return f }
+        f.title = k.title(ref)
+        f.integer = t.spec?.integer ?? false
+        if t.spec?.isPosition ?? false { f.split = t.prop.split }
+        if t.nature == .numbers {
+            f.values = keys[a].v.components ?? []
+            f.mixed = f.values.indices.map { d in list.contains { abs((keys[$0].v.components?[d] ?? 0) - f.values[d]) > 1e-9 } }
+        }
+        guard t.nature != .switching else { return f }
+        let all = Set(0..<t.dims), parts = list.map { i in t.path ? [0] : (self.parts[KeyRef(ref, keys[i].t)] ?? all) }
+        if let p = parts.first, !t.path, p.count == 1, t.dims > 1, parts.allSatisfy({ $0 == p }) { f.title += " " + CurveColor.names(t.dims)[p.first ?? 0] }
+        func side(_ into: Bool) -> CurveNumbers.Side? {
+            let own = zip(list, parts).filter { i, _ in let s = into ? i - 1 : i; return s >= 0 && s < keys.count - 1 && keys[s].out != .hold && !t.prop.isFunction(s) }
+            let e = own.flatMap { i, p -> [Ease] in let e = t.prop.eases(i, into: into, path: t.path); return p.sorted().map { e[min($0, e.count - 1)] } }
+            return e.first.map { x in CurveNumbers.Side(ease: x, speeds: e.contains { abs($0.speed - x.speed) > 1e-6 }, influences: e.contains { abs($0.influence - x.influence) > 1e-6 }) }
+        }
+        f.into = side(true)
+        f.out = side(false)
+        return f
+    }
+}
+
 /// The numbers of the selected keyframes: time, value, and speed and influence on both sides. They change all of them at once.
 private struct CurveKeyFields: View {
     let state: CurveState
@@ -137,67 +191,26 @@ private struct CurveKeyFields: View {
     @State private var ring = FieldRing()
     private var model: AppModel { state.model }
 
-    /// What the fields show: the first of the selected keyframes, and what the others don't share.
-    private struct Facts {
-        var ref: PropRef, track: CurveTrack
-        var time = 0.0, times = false
-        var values: [Double] = [], mixed: [Bool] = []
-        var into: Ease?, out: Ease?
-        var intoMixed = (speed: false, influence: false), outMixed = (speed: false, influence: false)
-        var several = false
-        /// Which of the dimensions the eases belong to, where they can have different ones.
-        var part = ""
-    }
-
-    private var facts: Facts? {
-        let groups = model.keyGroups
-        guard let first = groups.first(where: { $0.prop == state.front }) ?? groups.first, let t = state.track(first.prop), let k = model.comp.clip(first.prop.clip) else { return nil }
-        var f = Facts(ref: first.prop, track: t)
-        f.several = groups.count > 1
-        let list = first.indexes.filter { t.prop.keys.indices.contains($0) }
-        guard let a = list.first else { return nil }
-        f.time = k.start + t.prop.keys[a].t
-        f.times = groups.contains { g in g.indexes.contains { i in abs((model.comp.clip(g.prop.clip)?.start ?? 0) + (state.track(g.prop)?.prop.keys[i].t ?? 0) - f.time) > 1e-6 } }
-        f.values = t.prop.keys[a].v.components ?? []
-        f.mixed = f.values.indices.map { d in list.contains { abs((t.prop.keys[$0].v.components?[d] ?? 0) - f.values[d]) > 1e-9 } }
-        guard t.nature != .switching else { return f }
-        let all = Set(0..<t.dims), parts = list.map { i in t.path ? [0] : (state.parts[KeyRef(first.prop, t.prop.keys[i].t)] ?? all) }
-        if let p = parts.first, !t.path, p.count == 1, t.dims > 1, parts.allSatisfy({ $0 == p }) { f.part = CurveColor.names(t.dims)[p.first ?? 0] }
-        for into in [true, false] {
-            // Sides without a move, and moves without handles, have nothing to set.
-            let own = zip(list, parts).filter { i, _ in let s = into ? i - 1 : i; return s >= 0 && s < t.prop.keys.count - 1 && t.prop.keys[s].out != .hold && !t.prop.isFunction(s) }
-            let e = own.flatMap { i, p -> [Ease] in let e = t.prop.eases(i, into: into, path: t.path); return p.sorted().map { e[min($0, e.count - 1)] } }
-            guard let x = e.first else { continue }
-            let mixed = (speed: e.contains { abs($0.speed - x.speed) > 1e-6 }, influence: e.contains { abs($0.influence - x.influence) > 1e-6 })
-            if into { f.into = x; f.intoMixed = mixed } else { f.out = x; f.outMixed = mixed }
-        }
-        return f
-    }
-
     var body: some View {
-        if let f = facts {
-            let title = f.several ? "\(model.keys.count) keyframes" : (model.comp.clip(f.ref.clip)?.title(f.ref) ?? "") + (f.part.isEmpty ? "" : " " + f.part), n = f.several || f.track.nature != .numbers ? 0 : f.values.count
+        if let f = state.numbers {
             // The widths of the parts below.
-            let sides: CGFloat = f.several ? 0 : (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, (title as NSString).size(withAttributes: [.font: Theme.font(11.5, 600)]).width + 2)
-            let base = name + 104 + CGFloat(n) * 80 + 8, places = base + sides + (sides > 0 ? 172 : 0)
-            let button = f.track.spec?.isPosition ?? false && !f.several && room >= places + 130, speeds = room >= places, eases = room >= base + sides
+            let sides: CGFloat = (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, (f.title as NSString).size(withAttributes: [.font: Theme.font(11.5, 600)]).width + 2)
+            let base = name + 104 + CGFloat(f.values.count) * 80 + 8, places = base + sides + (sides > 0 ? 172 : 0)
             HStack(spacing: 10) {
-                Text(title).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).frame(width: name, alignment: .leading).help(title)
-                field("Time") {
-                    NumberField(f.time, step: model.comp.frame, width: 62, mixed: f.times, words: clock, place: "time") { v, done in shift(by: v - f.time, done) }
-                }
-                if n > 0 {
+                Text(f.title).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).frame(width: name, alignment: .leading).help(f.title)
+                named("Time") { Field(value: f.time, step: f.frame, width: 62, mixed: f.times, clock: f.clock, place: "time", model: model) { v, done in shift(to: v, done) }.equatable() }
+                if !f.values.isEmpty {
+                    let names = CurveColor.names(f.values.count), u = f.units
                     HStack(spacing: 4) {
-                        let names = CurveColor.names(n), u = CurveUnits(f.track.spec, speed: false)
                         ForEach(f.values.indices, id: \.self) { d in
-                            NumberField(f.values[d] * u.factor, step: u.factor == 1 ? nil : 0.5, unit: u.unit, digits: 1, integer: f.track.spec?.integer ?? false, width: 76, mark: names[d], mixed: f.mixed[d], place: "value \(d)") { v, done in set(f, d, v / u.factor, done) }
+                            Field(value: f.values[d] * u.factor, step: u.factor == 1 ? nil : 0.5, unit: u.unit, integer: f.integer, width: 76, mark: names[d], mixed: f.mixed[d], place: "value \(d)", model: model) { v, done in set(d, v / u.factor, done) }.equatable()
                         }
                     }
                 }
-                if eases, !f.several { side("In", f, true, speeds); side("Out", f, false, speeds) }
-                if button { CurvePathNote(state: state, prop: f.ref, split: f.track.prop.split, short: true) }
+                if room >= base + sides { side("In", f.into, f.speeds, true, room >= places); side("Out", f.out, f.speeds, false, room >= places) }
+                if let split = f.split, room >= places + 130 { CurvePathNote(state: state, prop: f.ref, split: split, short: true) }
             }
-            .disabled(state.locked(f.ref))
+            .disabled(f.locked)
             .environment(\.fieldRing, ring)
             .onAppear { ring.order = order }
         }
@@ -205,24 +218,23 @@ private struct CurveKeyFields: View {
 
     /// The fields that show, for Tab.
     private func order() -> [String] {
-        guard let f = facts else { return [] }
-        let values = f.several || f.track.nature != .numbers ? [] : f.values.indices.map { "value \($0)" }
-        return ["time"] + values + (f.several ? [] : (f.into == nil ? [] : ["in", "in speed"]) + (f.out == nil ? [] : ["out", "out speed"]))
+        guard let f = state.numbers else { return [] }
+        return ["time"] + f.values.indices.map { "value \($0)" } + (f.into == nil ? [] : ["in", "in speed"]) + (f.out == nil ? [] : ["out", "out speed"])
     }
 
-    private func field<V: View>(_ name: String, @ViewBuilder _ v: () -> V) -> some View {
+    private func named<V: View>(_ name: String, @ViewBuilder _ v: () -> V) -> some View {
         HStack(spacing: 5) { Text(name).font(Theme.font(10.5, 520).ui).foregroundStyle(Theme.text3.ui).fixedSize(); v() }
     }
 
-    @ViewBuilder private func side(_ name: String, _ f: Facts, _ into: Bool, _ speeds: Bool) -> some View {
-        if let e = into ? f.into : f.out {
-            let mixed = into ? f.intoMixed : f.outMixed, u = CurveUnits(f.track.spec, f.track.nature, speed: true), v = e.speed * u.factor
-            field(name) {
+    @ViewBuilder private func side(_ name: String, _ s: CurveNumbers.Side?, _ u: CurveUnits, _ into: Bool, _ speeds: Bool) -> some View {
+        if let s {
+            let v = s.ease.speed * u.factor
+            named(name) {
                 HStack(spacing: 4) {
-                    NumberField(e.influence, range: 0.1...100, step: 0.5, unit: "%", digits: 1, width: 56, mixed: mixed.influence, place: into ? "in" : "out") { v, done in ease(f, into, influence: v, done) }
+                    Field(value: s.ease.influence, range: 0.1...100, step: 0.5, unit: "%", width: 56, mixed: s.influences, place: into ? "in" : "out", model: model) { v, done in ease(into, influence: v, done) }.equatable()
                         .help(into ? "Influence: how far before the keyframe its speed is felt" : "Influence: how far after the keyframe its speed is felt")
                     if speeds {
-                        NumberField(v, step: max(0.1, abs(v) / 100), unit: u.unit, digits: CurveUnits.digits(v), width: 82, mixed: mixed.speed, place: into ? "in speed" : "out speed") { v, done in ease(f, into, speed: v / u.factor, done) }
+                        Field(value: v, step: max(0.1, abs(v) / 100), unit: u.unit, digits: CurveUnits.digits(v), width: 82, mixed: s.speeds, place: into ? "in speed" : "out speed", model: model) { v, done in ease(into, speed: v / u.factor, done) }.equatable()
                             .help(into ? "Speed as it reaches the keyframe" : "Speed as it leaves the keyframe")
                     }
                 }
@@ -230,37 +242,65 @@ private struct CurveKeyFields: View {
         }
     }
 
-    private var clock: NumberField.Words {
-        let c = model.comp, r = c.rate, len = c.duration
-        return .init(show: { c.clock($0) }, read: { s, _ in
-            // "1:12:05" is minutes, seconds and frames here, as it is shown.
-            let p = s.split(separator: ":").compactMap { Double($0) }
-            if p.count == 3 { return p[0] * 60 + p[1] + p[2] / r.value }
-            return TimeText.read(.string(s), rate: r, length: len)
-        })
+    /// A number that is only made again when it is another one, not at every step of a drag. (So what it changes is looked up when it does.)
+    private struct Field: View, Equatable {
+        let value: Double
+        var range: ClosedRange<Double>?, step: Double?
+        var unit = "", digits = 1, integer = false
+        let width: CGFloat
+        var mark = "", mixed = false
+        /// A time, as it is shown.
+        var clock: String?
+        let place: String
+        let model: AppModel
+        let change: (Double, Bool) -> Void
+
+        static func == (a: Field, b: Field) -> Bool {
+            a.value == b.value && a.mixed == b.mixed && a.clock == b.clock && a.unit == b.unit && a.digits == b.digits && a.integer == b.integer && a.range == b.range && a.step == b.step
+                && a.width == b.width && a.mark == b.mark && a.place == b.place
+        }
+
+        var body: some View {
+            NumberField(value, range: range, step: step, unit: unit, digits: digits, integer: integer, width: width, mark: mark, mixed: mixed, words: clock.map(words), place: place, change: change)
+                .environment(\.controlName, ["time": "Time", "in": "Influence in", "in speed": "Speed in", "out": "Influence out", "out speed": "Speed out"][place] ?? "Value")
+        }
+
+        private func words(_ now: String) -> NumberField.Words {
+            .init(show: { t in t == value ? now : model.comp.clock(t) }, read: { s, _ in
+                // "1:12:05" is minutes, seconds and frames here, as it is shown.
+                let c = model.comp, p = s.split(separator: ":").compactMap { Double($0) }
+                if p.count == 3 { return p[0] * 60 + p[1] + p[2] / c.rate.value }
+                return TimeText.read(.string(s), rate: c.rate, length: c.duration)
+            })
+        }
     }
 
-    private func shift(by dt: Double, _ done: Bool) {
-        if model.gesture != "key time" || state.timing == nil { state.timing = (model.keys, facts?.time ?? 0) }
-        if let from = state.timing, dt != 0 { model.moveKeys(by: (facts?.time ?? 0) + dt - from.time, from: from.keys, gesture: "key time") }
+    // MARK: What the fields change
+
+    private func shift(to t: Double, _ done: Bool) {
+        let now = state.readNumbers()?.time ?? t
+        if model.gesture != "key time" || state.timing == nil { state.timing = (model.keys, now) }
+        if let from = state.timing, t != now { model.moveKeys(by: t - from.time, from: from.keys, gesture: "key time") }
         if done { model.endGesture(); state.timing = nil }
     }
 
-    private func set(_ f: Facts, _ d: Int, _ v: Double, _ done: Bool) {
-        let both = f.track.strands.first == [0, 1]
+    private func set(_ d: Int, _ v: Double, _ done: Bool) {
+        guard let ref = state.numbers?.ref, let t = state.track(ref) else { return }
+        let both = t.strands.first == [0, 1]
         model.dragKeys("Change Value", "key value") { p, list, path in
             for i in list {
                 guard var n = p.keys[i].v.components, n.indices.contains(d) else { continue }
                 n[d] = v
                 if both { n[1 - d] = v }
-                p.setValue(i, f.track.spec?.coerce(p.keys[i].v.with(components: n)) ?? p.keys[i].v, path: path)
+                p.setValue(i, t.spec?.coerce(p.keys[i].v.with(components: n)) ?? p.keys[i].v, path: path)
             }
         }
         if done { model.endGesture() }
     }
 
-    private func ease(_ f: Facts, _ into: Bool, speed: Double? = nil, influence: Double? = nil, _ done: Bool) {
-        let ref = f.ref, parts = state.parts, n = f.track.dims
+    private func ease(_ into: Bool, speed: Double? = nil, influence: Double? = nil, _ done: Bool) {
+        guard let ref = state.numbers?.ref, let n = state.track(ref)?.dims else { return }
+        let parts = state.parts
         model.dragKeys("Change Ease", "key ease") { p, list, path in
             for i in list {
                 let s = into ? i - 1 : i

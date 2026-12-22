@@ -172,9 +172,8 @@ extension Desk {
     func picture(_ m: MediaItem, height: Int) -> CGImage? {
         _ = pictures
         let p = model.project?.id ?? "", at = m.kind == .video ? min(1, m.duration / 2) : 0
-        if let i = Filmstrips.shared.cached(m, project: p, at: at, height: height) { return i }
         Filmstrips.shared.request(m, project: p, at: at, height: height) { [weak self] in self?.pictures += 1 }
-        return nil
+        return Filmstrips.shared.cached(m, project: p, at: at, height: height)
     }
 
     func toggleExpression(_ r: PropRef) { if expressions.contains(r) { expressions.remove(r) } else { expressions.insert(r) } }

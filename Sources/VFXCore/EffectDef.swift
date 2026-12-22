@@ -180,6 +180,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let poster: Double
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]
+    /// Its shader listens to how loud the sound is. (Mixing it takes a moment, so nobody else asks.)
+    public let hears: Bool
     /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
     /// it: somebody who changes an effect of their own keeps its id.
     public let version = EffectDef.count.next()
@@ -202,12 +204,13 @@ public struct EffectDef: Sendable, Identifiable {
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
                 still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
+        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
     }
 
-    public func param(_ id: String) -> ParamSpec? { id == "mix" ? ClipProps.mix : params.first { $0.id == id } }
+    public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
     /// Its settings and, for effects and generators, how much of it shows.
-    public var allParams: [ParamSpec] { kind == .filter || kind == .generator ? params + [ClipProps.mix] : params }
+    public var allParams: [ParamSpec] { hasMix ? params + [ClipProps.mix] : params }
+    private var hasMix: Bool { kind == .filter || kind == .generator }
 
     /// Its default settings, with some replaced.
     public func values(_ over: [String: Value] = [:]) -> ParamValues {
@@ -230,18 +233,40 @@ public final class EffectRegistry: @unchecked Sendable {
     private let lock = NSLock()
     private var list: [EffectDef] = []
     private var index: [String: EffectDef] = [:]
+    private var found: [String: (version: Int, text: SearchText)] = [:]
     private var count = 0
 
     public func register(_ defs: [EffectDef]) {
-        lock.lock(); defer { lock.unlock() }
-        for d in defs {
-            if index[d.id]?.version != d.version { count += 1 }
-            if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
-            index[d.id] = d
+        change {
+            for d in defs {
+                if index[d.id]?.version != d.version { count += 1 }
+                if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
+                index[d.id] = d
+            }
         }
     }
 
-    /// Goes up whenever an effect is new or another one than before.
+    /// Takes an effect out of the lists. Clips that have it keep it until the app is started again.
+    public func retire(_ id: String) {
+        change {
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            list.remove(at: i)
+            count += 1
+        }
+    }
+
+    private func change(_ f: () -> Void) {
+        lock.lock()
+        let before = count
+        f()
+        let news = count != before
+        lock.unlock()
+        if news { NotificationCenter.default.post(name: EffectRegistry.changed, object: nil) }
+    }
+
+    /// Posted, on any thread, when effects are new, changed or taken out.
+    public static let changed = Notification.Name("vfx.effects.changed")
+    /// Goes up at the same time.
     public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }
 
     public var all: [EffectDef] { lock.lock(); defer { lock.unlock() }; return list }
@@ -265,42 +290,26 @@ public final class EffectRegistry: @unchecked Sendable {
 
     /// The same, with how well each one fits. Without words everything fits.
     public func ranked(_ query: String, kinds: Set<EffectDef.Kind>? = nil, category: EffectCategory? = nil) -> [(def: EffectDef, score: Int)] {
-        let words = EffectRegistry.words(query)
+        let words = SearchWords(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
         if words.isEmpty { return pool.map { ($0, 0) } }
         var ranked: [(def: EffectDef, score: Int)] = []
-        for d in pool {
-            let s = EffectRegistry.score(d, words)
+        for (d, t) in zip(pool, texts(pool)) {
+            let s = t.fit(words).score
             if s > 0 { ranked.append((d, s)) }
         }
         ranked.sort { a, b in a.score == b.score ? a.def.name < b.def.name : a.score > b.score }
         return ranked
     }
 
-    /// The words of a question.
-    public static func words(_ query: String) -> [String] { query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
-
-    private static func score(_ d: EffectDef, _ words: [String]) -> Int {
-        score(words, name: d.name, id: d.id, tags: d.tags, about: d.about, groups: [d.category.name, d.category.rawValue], details: d.params.map(\.name) + d.presets.map(\.name))
-    }
-
-    /// How well words fit anything that has a name: 12 for the name itself down to 1 for a detail, for every word. The rest of the library
-    /// (movements, titles, looks) is judged by this, too, so that all of it can be on one list.
-    public static func score(_ words: [String], name: String, id: String, tags: [String], about: String, groups: [String] = [], details: [String] = []) -> Int {
-        let name = name.lowercased(), id = id.lowercased(), about = about.lowercased()
-        let nameWords: [String] = name.split(separator: " ").map(String.init)
-        let tags: [String] = tags.map { $0.lowercased() }, groups: [String] = groups.map { $0.lowercased() }
-        let details: [String] = details.map { $0.lowercased() }
-        var total = 0
-        for w in words {
-            if name == w || id == w { total += 12 }
-            else if nameWords.contains(where: { $0.hasPrefix(w) }) { total += 8 }
-            else if name.contains(w) || id.contains(w) { total += 6 }
-            else if tags.contains(where: { $0.hasPrefix(w) }) { total += 5 }
-            else if groups.contains(where: { $0.contains(w) }) { total += 3 }
-            else if about.contains(w) { total += 2 }
-            else if details.contains(where: { $0.contains(w) }) { total += 1 }
+    /// What is searched of each, made once.
+    private func texts(_ pool: [EffectDef]) -> [SearchText] {
+        lock.lock(); defer { lock.unlock() }
+        return pool.map { d in
+            if let t = found[d.id], t.version == d.version { return t.text }
+            let t = SearchText(d)
+            found[d.id] = (d.version, t)
+            return t
         }
-        return total
     }
 }

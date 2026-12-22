@@ -37,7 +37,7 @@ enum Library {
     /// is searched, and every group of answers says which command uses it.
     private static func everything(_ query: String, _ call: Call) -> CommandResult {
         typealias Hit = (id: String, name: String, about: String, score: Int)
-        let words = EffectRegistry.words(query)
+        let words = SearchWords(query)
         var groups: [(title: String, command: String, kind: String, hits: [Hit])] = []
         for (kind, title, command, list) in [(EffectDef.Kind.filter, "Effects", "add_effect", "effects"), (.transition, "Transitions", "add_transition", "transitions"),
                                              (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
@@ -48,16 +48,16 @@ enum Library {
         }
         func rank<T>(_ all: [T], _ hit: (T) -> Hit) -> [Hit] { all.map(hit).filter { $0.score > 0 }.sorted { $0.score > $1.score } }
         let ready = PresetRegistry.shared
-        groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ("", $0.name, $0.about, EffectRegistry.score(words, name: $0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name])) }))
-        groups.append(("Titles", "add_title", "titles", rank(ready.titles) { ("", $0.name, $0.about, EffectRegistry.score(words, name: $0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name])) }))
-        groups.append(("Stacks, several effects at once", "apply_stack", "stacks", rank(ready.stacks) { ("", $0.name, $0.about, EffectRegistry.score(words, name: $0.name, id: $0.id, tags: $0.tags, about: $0.about)) }))
-        groups.append(("Looks, color grades", "apply_look", "looks", rank(LookStore.shared.all) { ("", $0.name, ChimeraFX.describe($0), EffectRegistry.score(words, name: $0.name, id: $0.id, tags: [], about: "", groups: [$0.category])) }))
+        groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ("", $0.name, $0.about, SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name]).fit(words).score) }))
+        groups.append(("Titles", "add_title", "titles", rank(ready.titles) { ("", $0.name, $0.about, SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name]).fit(words).score) }))
+        groups.append(("Stacks, several effects at once", "apply_stack", "stacks", rank(ready.stacks) { ("", $0.name, $0.about, SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about).fit(words).score) }))
+        groups.append(("Looks, color grades", "apply_look", "looks", rank(LookStore.shared.all) { ("", $0.name, ChimeraFX.describe($0), SearchText($0.name, id: $0.id, groups: [$0.category]).fit(words).score) }))
 
         // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
         let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
         groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best }) }.filter { !$0.hits.isEmpty }
         groups = groups.enumerated().sorted { a, b in let x = a.element.hits[0].score, y = b.element.hits[0].score; return x == y ? a.offset < b.offset : x > y }.map(\.element)
-        let byHand = hand(words)
+        let byHand = hand(words.list)
         if groups.isEmpty, byHand == nil {
             let all = EffectRegistry.shared.all
             guard let d = Words.find(query) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) else {

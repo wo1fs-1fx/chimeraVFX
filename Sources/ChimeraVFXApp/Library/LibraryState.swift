@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Observation
 import VFXCore
 import VFXRender
@@ -56,17 +57,25 @@ final class LibraryState {
             Watcher { [weak self] in self?.build() },
             Watcher { [weak self] in self?.lookForMissing() },
         ]
+        let c = NotificationCenter.default
+        ears = [
+            // An agent wrote an effect, or a look was saved in the inspector.
+            c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
+            // Files may have been moved in the Finder meanwhile, and looks made in the ChimeraFX app.
+            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAgain(); self?.storesChanged() },
+        ]
     }
+    @ObservationIgnored private var ears: [AnyCancellable] = []
 
     // MARK: Shelves
 
-    /// Goes up when looks were added or deleted: the store can't be observed.
-    private var looks = 0
-    func looksChanged() { LibraryIndex.forgetLooks(); looks += 1 }
+    /// Goes up when effects or looks are new, changed or gone: their stores can't be observed.
+    private var stores = 0
+    func storesChanged() { LibraryIndex.forget(); stores += 1 }
 
     private func build() {
-        _ = looks
-        let tab = model.panels.library, words = SearchText.words(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
+        _ = stores
+        let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
         let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
         if made != page { page = made }
         let counts = found.mapValues(\.count)
@@ -129,11 +138,11 @@ final class LibraryState {
 
     /// What the words find in each tab: what has the most of them in it, and what has one of them in its name. "Soft glow" brings the glow,
     /// but not everything that is soft.
-    private func search(_ words: [String]) -> [Tab: [LibraryItem]] {
+    private func search(_ words: SearchWords) -> [Tab: [LibraryItem]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
         let files = (model.project?.media ?? []).map { m -> (item: LibraryItem, text: SearchText) in
             let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
-            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", group: kind))
+            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
         }
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
         let most = all.values.joined().map(\.found).max() ?? 0
@@ -192,7 +201,11 @@ final class LibraryState {
     private(set) var chosen: [Tab: [String]] = [:]
     var picked: [String] { chosen[tab] ?? [] }
     var lead: Card? { picked.last.flatMap { id in card(id) } }
-    var pickedCards: [Card] { picked.compactMap { card($0) } }
+    var pickedCards: [Card] {
+        if picked.count < 2 { return picked.compactMap { card($0) } }
+        let all = Dictionary(shelves.flatMap(\.cards).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return picked.compactMap { all[$0] }
+    }
     // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
     @ObservationIgnored var takeKeys: () -> Void = {}
     @ObservationIgnored var focusGrid: () -> Void = {}
@@ -298,5 +311,13 @@ final class LibraryState {
         b.clearContents()
         b.setString(AgentWords.describe(item, file: file(item)), forType: .string)
         model.say("Copied for agents")
+    }
+
+    /// The same with a request to write what the search didn't find.
+    func askForIt() {
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(AgentWords.request(query.trimmingCharacters(in: .whitespaces), transition: tab == .transitions), forType: .string)
+        model.say("Copied. Paste it to your agent: what it writes shows up here")
     }
 }

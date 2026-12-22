@@ -6,7 +6,7 @@ extension GlitchEffects {
     static let datamosh = EffectDef(
         "datamosh", "Datamosh", .glitch,
         about: "Movement drags blocks of an older picture along, as in a video with missing key frames. Strongest on moving footage; on an adjustment clip over a cut, the old shot melts into the new one.",
-        tags: ["melt", "compression", "codec", "bloom", "smear", "key frame", "glitch art", "pixel bleed"],
+        tags: ["melt", "compression", "codec", "bloom", "smear", "key frame", "glitch art", "pixel bleed", "corrupted video", "video glitch", "broken video", "melting", "moshing", "trippy"],
         params: [
             .percent("drag", "Drag", 90, 0...100, "How firmly the old picture sticks; lower lets the real one seep in"),
             .percent("bloom", "Bloom", 40, 0...100, "Movement repeats and grows, so things stretch far beyond where they went"),

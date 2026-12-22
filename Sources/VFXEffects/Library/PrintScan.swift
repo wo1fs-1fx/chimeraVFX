@@ -4,7 +4,7 @@ extension PrintEffects {
     static let scan = EffectDef(
         "scan", "Flatbed Scan", .print,
         about: "The picture moves on a flatbed scanner while the light passes under it: parts bend, slip and smear into streaks with rainbow edges, and every pass gives a new scan.",
-        tags: ["scanner", "glitch", "drag", "smear", "stretch", "scanography", "photocopier", "zine", "light bar", "distort"],
+        tags: ["scanner", "drag", "smear", "stretch", "scanography", "photocopier", "zine", "light bar", "scanned", "scanner art", "photo scan", "warped", "copier", "scan glitch", "distorted"],
         params: [
             .percent("drag", "Movement", 55, 0...100, "How far the page is pushed and turned while it is scanned"),
             .percent("smear", "Smears", 55, 0...100, "Parts that travel along with the light and stretch into streaks"),
@@ -12,8 +12,8 @@ extension PrintEffects {
             .percent("lamp", "Light", 65, 0...100, "The bright bar that moves over the picture"),
             .number("speed", "Speed", 0.3, 0...4, .times, "Scans per second; 0 stops the light", slider: 0...1.5),
             .percent("dust", "Dust and lines", 35, 0...100, "Hairs and specks on the glass, thin lines from dirt on the sensor"),
-            .choice("lid", "Around the page", "white", [("white", "White lid"), ("dark", "Open lid, dark"), ("none", "Nothing, fill the frame")]),
-            .choice("direction", "Direction", "down", [("down", "Downwards"), ("right", "To the right")]),
+            .choice("lid", "Around the page", "white", [("white", "White lid"), ("dark", "Open lid, dark"), ("none", "Nothing, fill the frame")], "What shows where the page doesn't reach"),
+            .choice("direction", "Direction", "down", [("down", "Downwards"), ("right", "To the right")], "The way the light travels"),
             .seed(),
         ],
         presets: [

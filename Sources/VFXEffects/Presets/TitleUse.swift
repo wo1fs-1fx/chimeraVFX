@@ -44,12 +44,20 @@ public struct TitleUse: Sendable {
     }
 
     private init(_ preset: TitlePreset, _ plan: Plan, _ group: [Clip], _ comp: Comp) {
-        let was = plan.parts(group), from = group.map(\.start).min() ?? 0, to = group.map(\.end).max() ?? 0, texts = plan.read(was, preset.fields.count)
+        let was = plan.parts(group), to = group.map(\.end).max() ?? 0, texts = plan.read(was, preset.fields.count)
+        var from = group.map(\.start).min() ?? 0
         func build(_ long: Double, _ color: RGBA?) -> (parts: [String: Clip], place: Place, likeness: Double) {
-            let made = plan.parts(preset.build(TitleUse.words(texts), .init(comp: comp, start: from, duration: long, color: color))), place = Place(was, made)
+            let made = TitleUse.design(preset, plan, texts, .init(comp: comp, start: from, duration: long, color: color)), place = Place(was, made)
             return (made, place, TitleUse.compare(was, made, place))
         }
         var long = to - from, best = build(long, nil)
+        // What is left of a title can begin later and end sooner than all of it did.
+        let left = best.parts.filter { was[$0.key] != nil }.values, late = (left.map(\.start).min() ?? from) - from, early = to - (left.map(\.end).max() ?? to)
+        if late > .sameTime || early > .sameTime {
+            from -= late; long += late + early
+            let other = build(long, nil)
+            if other.likeness > best.likeness { best = other } else { from += late; long -= late + early }
+        }
         // Clips that were made longer or shorter afterwards still move as in the title they come from.
         if best.likeness < 0.97, abs(preset.duration - long) > .sameTime {
             let other = build(preset.duration, nil)
@@ -67,11 +75,25 @@ public struct TitleUse: Sendable {
         start = from; duration = long; made = best.parts; place = best.place; likeness = best.likeness
     }
 
-    /// An empty line that is still there takes the room of a line without letters. (A word joiner: it has no width and isn't a space.)
+    /// A line without letters, for designs. (A word joiner: it has no width and isn't a space.)
     fileprivate static let nothing = "\u{2060}"
     private static func plain(_ s: String) -> String { s.replacingOccurrences(of: nothing, with: "").trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// What the design is given for these texts. A single space leaves a field out.
-    private static func words(_ texts: [String?]) -> [String] { texts.map { t in t.map { plain($0).isEmpty ? nothing : $0 } ?? " " } }
+
+    /// The parts of a title with these words. Without the words of a line everything looks as if it had been left out. But its text is
+    /// still there, to be typed in again, and what belongs to it is only hidden.
+    private static func design(_ preset: TitlePreset, _ plan: Plan, _ texts: [String?], _ ctx: TitlePreset.Context) -> [String: Clip] {
+        // A single space leaves a field out.
+        func parts(_ empty: String) -> [String: Clip] { plan.parts(preset.build(texts.map { t in t.map { plain($0).isEmpty ? empty : $0 } ?? " " }, ctx)) }
+        let seen = parts(" ")
+        guard texts.contains(where: { $0.map { plain($0).isEmpty } ?? false }) else { return seen }
+        let all = parts(nothing), ids = Dictionary(seen.map { ($1.id, all[$0]?.id) }) { a, _ in a }
+        return Dictionary(uniqueKeysWithValues: all.map { part, k in
+            guard var n = seen[part] else { var k = k; k.enabled = plan.fields[part] != nil || Plan.isPiece(part); return (part, k) }
+            n.id = k.id; n.lane = k.lane
+            n.tie(to: { ids[$0] ?? nil })
+            return (part, n)
+        })
+    }
 
     private static func compare(_ was: [String: Clip], _ made: [String: Clip], _ place: Place) -> Double {
         var same = 0, all = 0
@@ -96,7 +118,8 @@ public struct TitleUse: Sendable {
     // MARK: Changing
 
     /// Call this after every change to a project, with the project as it was before. Where somebody typed other words into a title, or
-    /// took a line of it away, or gave the frame another size, the rest of the title follows. Gives the clips that changed for that.
+    /// took a line of it away, or gave the frame another size, the rest of the title follows. What belongs to a line without words is hidden
+    /// until there are some again. Gives the clips that changed for all that.
     @discardableResult
     public static func follow(from before: Project, to after: inout Project) -> [ID] {
         var changed: [ID] = []
@@ -106,11 +129,11 @@ public struct TitleUse: Sendable {
             var done: Set<ID> = []
             for k in old.clips where k.kind == .text && !done.contains(k.id) {
                 let i = at[k.id]
-                guard framed || i.map({ now.clips[$0].says != k.says }) ?? (k.link != nil), let use = find(k.id, in: old) else { continue }
+                guard framed || i.map({ now.clips[$0].says(after: k) != k.says }) ?? (k.link != nil), let use = find(k.id, in: old) else { continue }
                 done.formUnion(use.clips)
                 let left = use.was.compactMapValues { c in at[c.id].map { now.clips[$0] } }, texts = use.plan.read(left, use.texts.count, over: use.was)
                 guard framed || texts != use.texts, texts.contains(where: { $0 != nil }) else { continue }
-                let typed = Set(left.filter { part, k in use.was[part]?.says != k.says }.map(\.value.id))
+                let typed = Set(left.filter { part, k in use.was[part].map { k.says(after: $0) != $0.says } ?? true }.map(\.value.id))
                 changed += use.rebuild(texts, use.color, typed: typed, turns: use.plan.closed(left), in: &after, now.id)
             }
         }
@@ -134,9 +157,8 @@ public struct TitleUse: Sendable {
         func now(_ part: String) -> String? { turns.isEmpty || !Plan.isPiece(part) ? part : turns[part] }
         let was = Dictionary(self.was.compactMap { part, k in c.clip(k.id) == nil ? nil : now(part).map { ($0, k) } }) { a, _ in a }
         let made = Dictionary(self.made.compactMap { part, b in now(part).map { ($0, b) } }) { a, _ in a }
-        let next = plan.parts(preset.build(TitleUse.words(texts), .init(comp: c, start: start, duration: duration, color: color == Board.purple ? nil : color)))
+        let next = TitleUse.design(preset, plan, texts, .init(comp: c, start: start, duration: duration, color: color == Board.purple ? nil : color))
         let framed = c.size != comp.size, place = framed ? self.place.scaled(from: comp.size, to: c.size) : self.place, mine = Set(clips)
-        func isLocked(_ k: Clip) -> Bool { k.locked || c.lane(k.lane).locked }
 
         // Words that take turns share the time between them. That works only as long as nobody moved one of them, and nothing is in the way.
         let timed = was.allSatisfy { part, k in
@@ -144,24 +166,46 @@ public struct TitleUse: Sendable {
             if n.sameSpan(b) { return true }
             return k.sameSpan(b) && !(c.magnetic && k.lane == 0) && Timeline.isFree(k.lane, n.start, n.end, in: c, except: mine)
         }
-        var changed: [ID] = [], gone: Set<ID> = [], edits: [(Int, Clip)] = []
+        var gone: Set<ID> = [], edits: [(Int, Clip)] = []
         for (part, old) in was {
-            guard let b = made[part], let i = c.index(old.id), !isLocked(c.clips[i]) else { continue }
+            guard let b = made[part], let i = c.index(old.id), !c.isLocked(c.clips[i]) else { continue }
             guard let n = next[part] else { gone.insert(old.id); continue }
             var k = c.clips[i]
             merge(&k, old, self.place.moved(b, like: old), place.moved(n, like: old), timed: timed, framed: framed, typed: typed.contains(k.id))
-            if k != c.clips[i] { edits.append((i, k)); changed.append(k.id) }
+            if k != c.clips[i] { edits.append((i, k)) }
         }
         p.edit(id) { c in for (i, k) in edits { c.clips[i] = k } }
-        return changed + add(next, gone, was, made, in: &p, id)
+        if !gone.isEmpty { Timeline.remove(gone, comp: id, in: &p) }
+        // A text that somebody took away comes back with its words, also where the design is never without it.
+        let new = next.filter { part, _ in made[part] == nil || was[part] == nil && plan.fields[part].map { self.texts[$0] == nil && texts[$0] != nil } ?? false }
+        var ids = was.mapValues(\.id).filter { !gone.contains($0.value) }
+        for part in new.keys { ids[part] = p.newID("c") }
+        if !new.isEmpty { add(new.mapValues { place.moved($0, like: $0) }, to: next, ids, was, made, in: &p, id) }
+        // What hangs on what can change, too: without its bubble a name stands for itself.
+        let before = Ties.of(made), after = Ties.of(next), now = Ties.of(was)
+        for (part, n) in next where was[part] != nil && before[part] != after[part] && now[part] == before[part] {
+            p.edit(id) { c in
+                guard let i = c.index(ids[part]), !c.isLocked(c.clips[i]) else { return }
+                c.clips[i].parent = n.parent; c.clips[i].matte = n.matte
+                c.clips[i].tie(to: { x in next.first { $0.value.id == x }.flatMap { ids[$0.key] } })
+            }
+        }
+        let own = Set(ids.values)
+        return p.comp(id)?.clips.filter { own.contains($0.id) && c.clip($0.id) != $0 }.map(\.id) ?? []
     }
 
     /// Takes over what the design changes with the words, unless somebody had changed it.
     private func merge(_ k: inout Clip, _ old: Clip, _ b: Clip, _ n: Clip, timed: Bool, framed: Bool, typed: Bool) {
         let turns = !n.sameSpan(b)
         if turns, timed { k.start = n.start; k.duration = n.duration }
+        if k.enabled == b.enabled { k.enabled = n.enabled }
+        // The app renames a clip that is called what it says. The name of a part has to stay, also when somebody typed just that.
+        if typed, old.name == b.name, old.says.hasPrefix(old.name) { k.name = old.name }
         if k.name == old.name, old.name == b.name { k.name = n.name }
-        if !typed || !k.prop("text").keys.isEmpty, TitleUse.plain(old.says) == TitleUse.plain(b.says) { k.props["text"] = n.props["text"].map { $0.map { .text($0.text == TitleUse.nothing ? "" : $0.text) } } }
+        // Where somebody is typing, the text stays to the letter. But numbers that count down are all made from the first one, once there is one.
+        let says = k.says(after: old), counts = !k.prop("text").keys.isEmpty || !n.prop("text").keys.isEmpty, was = TitleUse.plain(old.says)
+        if typed, TitleUse.plain(says).isEmpty { if counts { k.props["text"] = Prop(.text(says)) } }
+        else if !typed || counts, typed && was.isEmpty || was == TitleUse.plain(b.says) { k.props["text"] = n.props["text"].map { $0.map { .text($0.text == TitleUse.nothing ? "" : $0.text) } } }
         func take(_ now: inout [String: Prop], _ was: [String: Prop], _ b: [String: Prop], _ n: [String: Prop], _ usual: (String) -> Prop?) {
             for id in Set(b.keys).union(n.keys) where id != "text" {
                 guard let mine = was[id] ?? usual(id), let first = b[id] ?? usual(id), let then = n[id] ?? usual(id), !first.isLike(then), mine.isLike(first), framed || now[id] == was[id] else { continue }
@@ -176,39 +220,55 @@ public struct TitleUse: Sendable {
         }
     }
 
-    /// Puts parts on the timeline that weren't there before, and takes away those that are no longer needed.
-    private func add(_ next: [String: Clip], _ gone: Set<ID>, _ was: [String: Clip], _ made: [String: Clip], in p: inout Project, _ id: ID) -> [ID] {
-        let new = next.filter { made[$0.key] == nil }.sorted { $0.value.lane == $1.value.lane ? $0.value.start < $1.value.start : $0.value.lane < $1.value.lane }
-        guard !(new.isEmpty && gone.isEmpty) else { return [] }
-        Timeline.remove(gone, comp: id, in: &p)
-        guard let c = p.comp(id) else { return [] }
-        var ids = was.mapValues(\.id).filter { !gone.contains($0.value) }
-        for (part, _) in new { ids[part] = p.newID("c") }
-        let link = was.values.compactMap(\.link).first ?? (ids.count > 1 ? p.newID("l") : nil), mine = Set(ids.values)
-        // The whole title keeps its order, on the lowest lanes from where it was that have room for it. If somebody had changed the
-        // order, only the new parts look for a place.
-        let steps = Set(was.compactMap { part, k in made[part].map { k.lane - $0.lane } }), here = next.filter { ids[$0.key] != nil }
-        var up = steps.min() ?? 0, top = was.values.map(\.lane).max() ?? 0
-        while steps.count == 1, here.values.contains(where: { !Timeline.isFree($0.lane + up, $0.start, $0.end, in: c, except: mine) || c.lane($0.lane + up).locked }) { up += 1 }
-        let own = Dictionary(here.map { ($1.id, ids[$0]) }) { a, _ in a }
-        for (part, n) in new {
-            guard let i = ids[part] else { continue }
-            var k = place.moved(n, like: n)
-            top = Timeline.freeLane(from: top + 1, n.start, n.end, in: c)
-            k.id = i; k.lane = top
-            k.parent = k.parent.flatMap { own[$0] ?? nil }
-            k.matte = k.matte.flatMap { m in (own[m.clip] ?? nil).map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } }
-            for i in k.effects.indices { k.effects[i].id = p.newID("e") }
-            p.edit(id) { $0.clips.append(k) }
+    /// Puts parts on the timeline that weren't there before.
+    private func add(_ new: [String: Clip], to next: [String: Clip], _ ids: [String: ID], _ was: [String: Clip], _ made: [String: Clip], in p: inout Project, _ id: ID) {
+        guard let c = p.comp(id) else { return }
+        let mine = Set(ids.values), here = c.clips.filter { mine.contains($0.id) }, link = here.compactMap(\.link).first ?? p.newID("l")
+        let own = Dictionary(next.compactMap { part, n in ids[part].map { (n.id, $0) } }) { a, _ in a }
+        func isOpen(_ l: Int) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
+        /// The lane each part is on, and the one it has in a design.
+        func lanes(_ design: [String: Clip]) -> [(now: Int, then: Int)] {
+            was.compactMap { part, k in c.clip(k.id).flatMap { k in design[part].map { (k.lane, $0.lane) } } }.sorted { ($0.now, $0.then) < ($1.now, $1.then) }
+        }
+        // Everything keeps its lane as long as it lies in front of what it has to, and a new part takes the nearest one with room. If
+        // somebody had changed the order or locked a part, all new ones go on top.
+        let order = lanes(made), top = here.map(\.lane).max() ?? 0
+        let inOrder = zip(order, order.dropFirst()).allSatisfy { a, b in (a.now < b.now) == (a.then < b.then) } && !here.contains { $0.locked || !isOpen($0.lane) || c.magnetic && $0.lane == 0 }
+        var rest = c, done: [(then: Int, clip: Clip)] = [], up = lanes(next).first.map { $0.now - $0.then } ?? 0
+        if inOrder { rest.clips.removeAll { mine.contains($0.id) } }
+        if order.first?.now ?? 1 > 0 { up = max(up, 1 - (next.values.map(\.lane).min() ?? 1)) }
+        for (part, n) in next.sorted(by: { ($0.value.lane, $0.value.start) < ($1.value.lane, $1.value.start) }) {
+            let old = c.clip(ids[part])
+            guard let i = ids[part], old == nil || inOrder, var k = old ?? new[part] else { continue }
+            var l = old?.lane ?? (inOrder ? n.lane + up : top + 1)
+            for d in done where d.then < n.lane && d.clip.start < k.end - .sameTime && d.clip.end > k.start + .sameTime { l = max(l, d.clip.lane + 1) }
+            while c.magnetic && l == 0 || !isOpen(l) || !Timeline.isFree(l, k.start, k.end, in: rest) { l += 1 }
+            if old == nil {
+                k.id = i
+                k.tie(to: { own[$0] })
+                for e in k.effects.indices { k.effects[e].id = p.newID("e") }
+            }
+            k.lane = l
+            done.append((n.lane, k)); rest.clips.append(k)
         }
         p.edit(id) { c in
-            for (part, n) in here {
-                guard let i = c.index(ids[part]) else { continue }
-                c.clips[i].link = link
-                if steps.count == 1 { c.clips[i].lane = n.lane + up }
-            }
+            for (_, k) in done { if let i = c.index(k.id) { c.clips[i].lane = k.lane } else { c.clips.append(k) } }
+            for i in c.clips.indices where mine.contains(c.clips[i].id) { c.clips[i].link = link }
         }
-        return new.compactMap { ids[$0.key] }
+    }
+}
+
+private extension Comp {
+    func isLocked(_ k: Clip) -> Bool { k.locked || lane(k.lane).locked }
+}
+
+/// The parts that a part hangs on and shows through; an empty name for clips that aren't of the title.
+private struct Ties: Equatable {
+    var parent: String?, matte: String?
+
+    static func of(_ list: [String: Clip]) -> [String: Ties] {
+        let part = Dictionary(list.map { ($1.id, $0) }) { a, _ in a }
+        return list.mapValues { Ties(parent: $0.parent.map { part[$0] ?? "" }, matte: ($0.matte?.clip).map { part[$0] ?? "" }) }
     }
 }
 
@@ -240,6 +300,8 @@ private struct Plan: Sendable {
             }
             if !name.isEmpty { names.insert(name) }
         }
+        // The credits have their left column only when a line has a colon.
+        faces["Roles"] = faces["Names"]
     }
 
     private static let lock = NSLock()
@@ -291,8 +353,8 @@ private struct Plan: Sendable {
         var out = [String?](repeating: nil, count: count), rank = [Int](repeating: .min, count: count)
         for (part, k) in parts {
             guard let f = fields[part], f < count else { continue }
-            let level = k.lane + (was?[part].map { $0.says != k.says } ?? false ? 100_000 : 0)
-            if level > rank[f] { rank[f] = level; out[f] = k.says }
+            let old = was?[part], says = old.map { k.says(after: $0) } ?? k.says, level = k.lane + (old.map { $0.says != says } ?? false ? 100_000 : 0)
+            if level > rank[f] { rank[f] = level; out[f] = says }
         }
         if let f = pieces, f < count {
             let list = Plan.inTurn(parts.filter { $0.value.kind == .text })
@@ -347,7 +409,19 @@ private struct Place: Sendable {
 private extension Clip {
     /// What a text clip says, at its start.
     var says: String { let p = prop("text"); return (p.keys.first?.v ?? p.value).text }
+    /// The same after somebody typed. Where texts take turns, the app puts a keyframe at the playhead: while the first one is shown, it is
+    /// meant for that one.
+    func says(after old: Clip) -> String {
+        let now = prop("text").keys, was = old.prop("text").keys
+        guard let first = was.first, now.count == was.count + 1, now[0].v == first.v, now[1].t < (was.count > 1 ? was[1].t : old.duration) - .sameTime else { return says }
+        return now[1].v.text
+    }
     func sameSpan(_ o: Clip) -> Bool { abs(start - o.start) < .sameTime && abs(duration - o.duration) < .sameTime }
+    /// Hangs on and shows through the same clips, by their new ids.
+    mutating func tie(to new: (ID) -> ID?) {
+        parent = parent.flatMap(new)
+        matte = matte.flatMap { m in new(m.clip).map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } }
+    }
 }
 
 extension Prop {

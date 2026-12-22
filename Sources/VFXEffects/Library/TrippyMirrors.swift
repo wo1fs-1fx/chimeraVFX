@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let kaleidoscope = EffectDef(
         "kaleidoscope", "Kaleidoscope", .trippy,
         about: "Mirrors turn the picture into a slowly changing star or an endless floor of tiles, like looking through a kaleidoscope.",
-        tags: ["mirror", "symmetry", "star", "snowflake", "tiles", "psychedelic", "hypnotic"],
+        tags: ["mirror", "symmetry", "star", "snowflake", "tiles", "psychedelic", "hypnotic", "festival", "visuals", "vj"],
         params: [
             .integer("segments", "Segments", 6, 2...24, "Arms of the star").when("mirrors", "star"),
             .choice("mirrors", "Mirrors", "star", [("star", "Star"), ("flowers", "Flowers"), ("triangles", "Triangles"), ("squares", "Squares")], "One star, or a floor of mirrored tiles"),
@@ -33,8 +33,9 @@ extension TrippyEffects {
           if (p.mirrors == 3) { q -= 0.5 * round(q / 0.5); n = 4.0; }
           float w = PI / n, f = fract((atan2(q.y, q.x) - lead) / (2.0 * w)) * 2.0 - 1.0, a = abs(f) * w, r = length(q);
           float2 s = r * float2(cos(a - w * 0.5), sin(a - w * 0.5)), from = p.source + 0.12 * float2(sin(t * 0.37), sin(t * 0.29 + 1.0)); float shrink = 1.0 / zoom;
-          // The mirrors turn over the picture. Of a title they see the whole line, so that it shines out from the middle like rays.
-          if (fx.margin) { s = turn(s * 2.0, 0.06 * sin(t * 0.23)); from = p.source - float2(0.5 + 0.06 * sin(t * 0.37), 0.0); shrink *= 2.0; } else s = turn(s, 0.5 + t * 0.23);
+          // The mirrors turn over the picture and see it from one end to the other, with the chosen part in the middle of their view. Of a title they see
+          // the whole line, so that it shines out from the middle like rays.
+          if (fx.margin) { s = turn(s * 2.0, 0.06 * sin(t * 0.23)); from = p.source - float2(0.5 + 0.06 * sin(t * 0.37), 0.0); shrink *= 2.0; } else s = turn(s - float2((p.mirrors == 0 ? 0.45 : 0.18) / max(p.zoom, 0.6), 0.0), 0.5 + t * 0.23);
           float4 c = far(fx, fx.uncentered(s, from), shrink);
           // Each second wedge is one reflection further away; the mirrors meet in a fine dark line.
           float px = r * fx.size.y * zoom, seam = px * sin(min(a, w - a)) / fx.px;
@@ -47,7 +48,7 @@ extension TrippyEffects {
     static let mandala = EffectDef(
         "mandala", "Mandala", .trippy,
         about: "Nested rings of petals cut from the picture turn against each other around a center.",
-        tags: ["kaleidoscope", "flower", "rings", "symmetry", "meditation", "ornament"],
+        tags: ["kaleidoscope", "flower", "rings", "symmetry", "meditation", "ornament", "festival", "visuals"],
         params: [
             .integer("rings", "Rings", 5, 1...8, "How many rings of petals; the last one fills the rest of the picture"),
             .integer("petals", "Petals", 8, 3...24, "Petals of the innermost ring; outer rings have more"),
@@ -56,7 +57,7 @@ extension TrippyEffects {
             .number("speed", "Speed", 1, -20...20, .times, "How fast the rings turn against each other; 0 stands still", slider: 0...4),
             .angle("hue", "Color Steps", 30, "Shifts the colors a little more from ring to ring"),
             .percent("lines", "Lines", 70, 0...100, "Outlines and beads along the petals"),
-            .color("line", "Line Color", "#FFE2A8"),
+            .color("line", "Line Color", "#FFE2A8", "Color of the outlines and beads"),
             .percent("beat", "Beat", 0, 0...100, "Rings swell with beat markers and loud sound"),
         ],
         presets: [
@@ -71,7 +72,7 @@ extension TrippyEffects {
         float4 effect(FX fx, P p) {
           float shown = card(fx), size = p.size * broad(fx); float2 q = fx.centered(p.center) / size; float r = length(q), a = atan2(q.y, q.x), t = fx.time * p.speed, unit = fx.px / (fx.size.y * size);
           // How far inside each ring's outline this pixel is.
-          float inside[8], along[8], bead[8];
+          float inside[8], along[8], bead[8], joint[8];
           for (int i = 0; i < 8; i++) {
             float n = float(p.petals * (1 + i / 2)), odd = float(i % 2), at = (float(i) + 1.0) / float(p.rings), w = PI / n;
             float b = a + t * 0.14 * (1.0 - 2.0 * odd) / (1.0 + float(i) * 0.3) + odd * w;
@@ -80,22 +81,24 @@ extension TrippyEffects {
             // Towards a slanting outline it is nearer than straight outwards, but only close to it.
             float d = 0.62 * swell * at - petal * (1.0 - h) - r, slope = petal * mix(0.5, 1.0 - x, odd) / max(h, 0.12) / (w * max(r, 0.01)) * exp(-4.0 * abs(d) / petal);
             inside[i] = d / sqrt(1.0 + slope * slope);
-            along[i] = (1.0 - x) * w;
-            float2 z = r * float2(cos(x * w), sin(x * w)) - float2(0.62 * swell * (at - 0.30 / float(p.rings)), 0.0);  // from the gap between petals
+            along[i] = (1.0 - x) * w; joint[i] = 0.62 * swell * (at - 0.30 / float(p.rings));  // how far out the beads are
+            float2 z = r * float2(cos(x * w), sin(x * w)) - float2(joint[i], 0.0);  // from the gap between petals
             bead[i] = length(z) - 0.055 / float(p.rings);
           }
           int ring = 0;
           while (ring < p.rings - 1 && inside[ring] < 0.0) ring++;
           float i = float(ring), d = inside[ring], b = along[ring]; bool last = ring == p.rings - 1;
-          float2 s = turn(r * float2(cos(b), sin(b)), i * 1.7 + 0.4 + t * 0.05);
-          float4 c = far(fx, fx.wrap(fx.uncentered(s, 0.5 + 0.16 * float2(sin(i * 2.1 + t * 0.13), cos(i * 1.3 + t * 0.11))), 2), 1.0 / size);
+          float2 s = turn(r * float2(cos(b), sin(b)), i * 1.7 + 0.4 + t * 0.05), from = 0.5 + 0.16 * float2(sin(i * 2.1 + t * 0.13), cos(i * 1.3 + t * 0.11)); float shrink = 1.0 / size;
+          // A title is one line: each petal shows a piece of it, from the first letter in the middle to the last one outside.
+          if (fx.margin) { s = 2.4 * r * float2(cos(b), sin(b)); from = float2(0.04 + 0.03 * sin(t * 0.13 + i), 0.5); shrink *= 2.4; }
+          float4 c = far(fx, fx.margin ? fx.uncentered(s, from) : fx.wrap(fx.uncentered(s, from), 2), shrink);
           // Made from a title it is a single flower: nothing goes on behind it.
           if (fx.margin && last) shown *= clamp(d / unit * fx.px + 0.5, 0.0, 1.0);
           c.rgb = hueShift(plain(c), p.hue * i) * c.a;
           // Each ring lies on the next one: a soft shadow below it, a little light along its edge.
           if (ring > 0) c.rgb *= 1.0 - 0.65 * exp(inside[ring - 1] * 24.0);
           if (!last) c.rgb *= 1.0 + 0.3 * exp(-d * 28.0);
-          float line = last && !fx.margin ? 0.0 : max(hair(fx, d / unit, 1.4), 0.7 * hair(fx, d / unit - 13.0, 0.8));
+          float line = last && !fx.margin ? 0.0 : max(hair(fx, d / unit, 1.4), 0.7 * hair(fx, d / unit - 13.0, 0.8) * smoothstep(-0.02, 0.01, (r - joint[ring]) * float(p.rings))); // the inner one ends at the beads
           if (ring > 0) line = max(line, hair(fx, inside[ring - 1] / unit, 1.4));
           if (!last) line = max(line, 0.9 * edge(bead[ring] / unit * fx.px));
           line *= p.lines; c = fx.margin ? mix(c, float4(p.line.rgb, 1.0), line) : float4(mix(c.rgb, p.line.rgb * c.a, line), c.a);
@@ -112,8 +115,8 @@ extension TrippyEffects {
             .angle("angle", "Fold Angle", 45, "How each fold is turned against the one before"),
             .number("shrink", "Shrink", 1.25, 1...2, .times, "How much smaller each fold makes the picture"),
             .percent("spread", "Spread", 30, 0...100, "How far apart the mirrors stand"),
-            .number("zoom", "Zoom", 1, 0.2...10, .times, "", slider: 0.4...4),
-            .spot("center", "Center", 50, 50),
+            .number("zoom", "Zoom", 1, 0.2...10, .times, "How close you are", slider: 0.4...4),
+            .spot("center", "Center", 50, 50, "The point everything is mirrored around"),
             .number("speed", "Speed", 1, 0...20, .times, "How fast the mirrors move; 0 stands still", slider: 0...4),
             .percent("depth", "Depth", 50, 0...100, "Darker folds further back, light along the edges"),
             .percent("beat", "Beat", 0, 0...100, "Mirrors move apart with beat markers and loud sound"),
@@ -191,10 +194,10 @@ extension TrippyEffects {
     static let tunnel = EffectDef(
         "tunnel", "Tunnel", .trippy,
         about: "You fly through a tunnel whose walls are the picture: round, square or star-shaped, straight or winding.",
-        tags: ["fly", "wormhole", "vortex", "corridor", "warp speed", "hyperspace", "3d"],
+        tags: ["fly", "wormhole", "vortex", "corridor", "warp speed", "hyperspace", "3d", "vj", "visuals"],
         params: [
             .number("speed", "Speed", 1, -20...20, .times, "How fast you fly; negative flies backwards, 0 stands still", slider: -3...3),
-            .choice("shape", "Shape", "round", [("round", "Round"), ("square", "Square"), ("star", "Star")]),
+            .choice("shape", "Shape", "round", [("round", "Round"), ("square", "Square"), ("star", "Star")], "What the tunnel looks like from the front"),
             .integer("around", "Pictures Around", 2, 1...12, "How often the picture goes around the walls"),
             .angle("twist", "Twist", 40, "How far the walls turn on the way in"),
             .percent("bend", "Bend", 50, 0...100, "The tunnel winds from side to side"),

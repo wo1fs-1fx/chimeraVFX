@@ -101,12 +101,39 @@ public final class Evaluator: @unchecked Sendable {
     /// Seconds since the last beat marker.
     fileprivate func sinceBeat(_ t: Double) -> Double { beats.last { $0 <= t + .sameTime }.map { max(0, t - $0) } ?? 1e9 }
 
-    /// The moment of the source that shows `t` seconds into a clip. Not `Clip.sourceTime(at:)`: a time remap can have an expression.
+    /// The moment of the source `t` seconds into a clip. Not `Clip.sourceTime(at:)`: a time remap can have an expression.
     public func sourceTime(_ clip: Clip, at t: Double) -> Double {
         guard var r = clip.props["timeRemap"], r.expression != nil, let s = clip.spec("timeRemap") else { return clip.sourceTime(at: t) }
         // Without keyframes it starts from what would play anyway.
         if r.keys.isEmpty { r.value = .number(clip.sourceTime(at: t)) }
-        return value(r, s, clip: clip, at: t, key: "\(clip.id).timeRemap").number
+        return value(r, s, clip, t, "\(clip.id).timeRemap").number
+    }
+
+    /// The moment of the source whose picture shows for the frame that begins `t` seconds into a clip.
+    public func pictureTime(_ clip: Clip, at t: Double) -> Double {
+        clip.props["timeRemap"] == nil ? clip.pictureTime(at: t, frame: comp.frame) : Clip.picture(at: t, comp.frame) { sourceTime(clip, at: $0) }
+    }
+
+    /// A clip as it looks at a moment, for a still of it: every setting keeps what it is then, and the picture stands still too.
+    public func still(_ clip: Clip, at t: Double) -> Clip {
+        var c = clip
+        func hold(_ props: inout [String: Prop], _ key: String, _ spec: (String) -> ParamSpec?) {
+            for (id, p) in props where p.isAnimated { if let s = spec(id) { props[id] = Prop(value(p, s, clip, t, "\(key).\(id)")) } }
+        }
+        hold(&c.props, clip.id, clip.spec)
+        for (i, e) in clip.effects.enumerated() {
+            hold(&c.effects[i].params, "\(clip.id).\(e.id)") { EffectRegistry.shared[e.type]?.param($0) }
+            // What moves by itself goes on from here.
+            c.effects[i].ahead = (e.ahead + t).tidyTime
+            c.effects[i].seed = e.seed ?? e.id
+        }
+        for (i, m) in clip.masks.enumerated() { hold(&c.masks[i].props, "\(clip.id).\(m.id)") { id in ClipProps.mask.first { $0.id == id } } }
+        guard clip.kind.hasSourceTime else { return c }
+        // At its very end the last picture is meant.
+        let s = Value.number(pictureTime(clip, at: min(t, max(0, clip.duration - comp.frame))))
+        c.props["timeRemap"] = Prop(s, keys: [Keyframe(0, s)])
+        c.sourceIn = s.number; c.speed = 1; c.reversed = false
+        return c
     }
 
     /// All settings of an effect at a time in its clip.
@@ -131,7 +158,7 @@ public final class Evaluator: @unchecked Sendable {
 }
 
 /// Runs property expressions: JavaScript with After Effects' everyday words (time, value, wiggle, loopOut, linear, ease, random,
-/// clamp, thisComp, thisLayer, valueAtTime, numKeys, audio…), and + - * / that work on lists. One JavaScriptCore context for each thread
+/// clamp, thisComp, thisLayer, transform, valueAtTime, numKeys, audio…), and + - * / that work on lists. One JavaScriptCore context for each thread
 /// that renders.
 public final class Expressions: @unchecked Sendable {
     public static let shared = Expressions()
@@ -158,7 +185,7 @@ public final class Expressions: @unchecked Sendable {
         var codes: [String: (text: JSValue, assigns: Bool)] = [:]
         var error: String?
         // What the running expression can see.
-        var prop = Prop(0), clip = Clip(id: "", kind: .null), followsPath = false
+        var prop = Prop(0), clip = Clip(id: "", kind: .null), key = "", followsPath = false
         weak var evaluator: Evaluator?
         /// How often its time was up.
         var strikes = 0
@@ -197,6 +224,8 @@ public final class Expressions: @unchecked Sendable {
             let other: @convention(block) (Int, String, Double) -> Any? = { [unowned self] i, name, t in
                 guard let e = evaluator, i < e.comp.clips.count else { return nil }
                 let c = i < 0 ? clip : e.comp.clips[i], id = c.spec(name) != nil ? name : ClipProps.aliases[Easing.key(name)] ?? name
+                // Its own property is what it was before the expression, as in After Effects.
+                if "\(c.id).\(id)" == self.key { return Expressions.js(prop.keyed(at: t - prop.ahead, path: followsPath)) }
                 if c.spec(id) != nil { return Expressions.js(e.look(c, id, at: begin + t - c.start)) }
                 switch name {
                 case "name": return c.name
@@ -299,10 +328,10 @@ public final class Expressions: @unchecked Sendable {
             b.codes[code] = c
             return c
         }()
-        let was = (b.prop, b.clip, b.followsPath, b.evaluator, b.strikes)
-        b.prop = prop; b.clip = clip; b.followsPath = prop.followsPath(spec); b.evaluator = e; b.strikes = 0
+        let was = (b.prop, b.clip, b.key, b.followsPath, b.evaluator, b.strikes)
+        b.prop = prop; b.clip = clip; b.key = key; b.followsPath = prop.followsPath(spec); b.evaluator = e; b.strikes = 0
         b.depth += 1
-        defer { (b.prop, b.clip, b.followsPath, b.evaluator, b.strikes) = was; b.depth -= 1 }
+        defer { (b.prop, b.clip, b.key, b.followsPath, b.evaluator, b.strikes) = was; b.depth -= 1 }
         let seed = abs((prop.seed ?? key).unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 1_000_003 })
         b.error = nil
         // The value of the last statement is the result, as in After Effects.
@@ -320,6 +349,7 @@ public final class Expressions: @unchecked Sendable {
 
     /// An error without what only we know.
     private static func plain(_ m: String) -> String {
+        if m.contains("call stack") { return "a function in it calls itself without an end" }
         var s = m.hasPrefix("Error: ") ? String(m.dropFirst(7)) : m
         for f in ["__plus(", "__minus(", "__times(", "__over(", "__rest("] { s = s.replacingOccurrences(of: f, with: "(") }
         return s
@@ -469,7 +499,7 @@ public final class Expressions: @unchecked Sendable {
       var __self = __layer(-1);
       var __property = Object.freeze({ get value() { return __s.value; }, get numKeys() { return __s.keys; }, valueAtTime: valueAtTime, velocityAtTime: velocityAtTime, key: key });
 
-      function __run(__code, time, value, numKeys, index, inPoint, outPoint, Math, thisComp, thisLayer, thisProperty, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
+      function __run(__code, time, value, numKeys, index, inPoint, outPoint, Math, thisComp, thisLayer, transform, thisProperty, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
                      degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat) {
         __s.see = function (__i) { return __i ? value : time; };
         return eval(__code);
@@ -478,7 +508,7 @@ public final class Expressions: @unchecked Sendable {
         if (__left) __sweep();
         __left = assigns;
         __s = { time: time, value: value, keys: numKeys, first: first, last: last, seed: seed, fps: fps, count: 0, timeless: false, see: null };
-        return __run(code, time, value, numKeys, index, inPoint, outPoint, __math, __comp, __self, __property, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
+        return __run(code, time, value, numKeys, index, inPoint, outPoint, __math, __comp, __self, __self, __property, add, sub, mul, div, length, clamp, mix, linear, ease, easeIn, easeOut,
                      degreesToRadians, radiansToDegrees, timeToFrames, framesToTime, noise, seedRandom, random, wiggle, valueAtTime, velocityAtTime, key, loopOut, loopIn, audio, sinceBeat, beat);
       };
     })

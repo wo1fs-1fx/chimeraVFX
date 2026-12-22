@@ -9,7 +9,24 @@ final class CurveState {
     @ObservationIgnored let cache = TrackCache()
     @ObservationIgnored private var sweep: Timer?
 
-    init(_ model: AppModel) { self.model = model }
+    init(_ model: AppModel) {
+        self.model = model
+        /// Works something out again after every change of what it follows from, and takes it over when it came out different.
+        func settle<T: Equatable>(_ place: ReferenceWritableKeyPath<CurveState, T>, _ read: @escaping (CurveState) -> T) -> Watcher {
+            var new: T?
+            return Watcher({ [weak self] in new = self.flatMap { $0.model.panels.showCurves ? read($0) : nil } }, then: { [weak self] in
+                if let self, let new, self[keyPath: place] != new { self[keyPath: place] = new }
+            })
+        }
+        watchers = [settle(\.rows) { $0.readRows() }, settle(\.numbers) { $0.readNumbers() }, settle(\.easing) { $0.readEase() }]
+    }
+    @ObservationIgnored private var watchers: [Watcher] = []
+
+    // What the parts around the graph show: the list, the numbers in the strip, the ease in the pad. They only work again when it is something
+    // else than before, so that dragging in the graph stays light.
+    private(set) var rows: [CurveList.Group] = []
+    private(set) var numbers: CurveNumbers?
+    private(set) var easing = EaseFacts()
 
     /// The property in front, as chosen: its lines are bright, and the scale counts in its units.
     var active: PropRef?
@@ -51,13 +68,21 @@ final class CurveState {
     static let most = 60
 
     /// The properties in the list: the chosen ones, or the animated ones of the clip that is worked on and those of the selected keyframes.
-    var shown: [PropRef] {
-        let c = model.comp
-        let chosen = model.timeline.curves.filter { c.clip($0.clip)?.spec($0) != nil }
-        if !chosen.isEmpty { return sorted(chosen, c) }
-        var set = Set(model.clip?.animated ?? [])
-        for k in model.keys { set.insert(k.prop) }
-        return sorted(set, c)
+    var shown: [PropRef] { listed.shown }
+
+    /// All that the list follows from.
+    private struct Origin: Equatable { let revision: Int, project: ID?, comp: ID, lead: ID?, keys: Set<KeyRef>, chosen: Set<PropRef> }
+    @ObservationIgnored private var kept: (from: Origin, shown: [PropRef], picked: Set<PropRef>)?
+
+    /// The properties in the list, and which of all properties have selected keyframes. Everything here asks for it after a change, so it is
+    /// only worked out once.
+    private var listed: (shown: [PropRef], picked: Set<PropRef>) {
+        let o = Origin(revision: model.revision, project: model.project?.id, comp: model.compID, lead: model.lead, keys: model.keys, chosen: model.timeline.curves)
+        if let k = kept, k.from == o { return (k.shown, k.picked) }
+        let c = model.comp, picked = Set(o.keys.map(\.prop)), chosen = o.chosen.filter { c.clip($0.clip)?.spec($0) != nil }
+        let list = sorted(chosen.isEmpty ? picked.union(model.clip?.animated ?? []) : chosen, c)
+        kept = (o, list, picked)
+        return (list, picked)
     }
 
     /// Clip by clip, the one worked on first, each in the inspector's order.
@@ -76,9 +101,8 @@ final class CurveState {
 
     /// The property in front: the chosen one while it shows, unless keyframes of others are selected and none of its own.
     var front: PropRef? {
-        let s = shown, a = active.flatMap { s.contains($0) ? $0 : nil }
-        guard !model.keys.isEmpty else { return a ?? s.first }
-        let picked = Set(model.keys.map(\.prop))
+        let (s, picked) = listed, a = active.flatMap { s.contains($0) ? $0 : nil }
+        if picked.isEmpty { return a ?? s.first }
         if let a, picked.contains(a) { return a }
         return s.first(where: picked.contains) ?? a ?? s.first
     }
@@ -197,13 +221,16 @@ extension CurveState {
     /// The ease of a move.
     func shape(_ m: Move) -> EaseShape? { track(m.prop).flatMap { $0.nature == .switching || m.index + 1 >= $0.prop.keys.count ? nil : EaseShape($0.prop, m.index, path: $0.path, dims: m.dims) } }
 
-    /// What an ease is called, if it is a ready-made or a saved one.
-    func name(_ e: EaseShape) -> String? { e.named?.name ?? saved.first { $0.curve.map { EaseShape($0).isNear(e) } ?? false }?.name }
+    /// The ready-made or saved ease that it is: what it is called, and its tile.
+    func known(_ e: EaseShape) -> (tile: String, name: String)? {
+        if let n = e.named { return (n.id, n.name) }
+        return saved.first { $0.curve.map { EaseShape($0).isNear(e) } ?? false }.map { ($0.tile, $0.name) }
+    }
 
     /// Keeps the ease of the first move. Its name can be typed right away.
     func saveEase() {
         guard let m = moves.first, let e = shape(m) else { return }
-        if let n = name(e) { model.say("\(n) is there already."); return }
+        if let k = known(e) { model.say("\(k.name) is there already."); return }
         var n = 1
         while saved.contains(where: { $0.name == "Ease \(n)" }) { n += 1 }
         let new = SavedEase(name: "Ease \(n)", code: e.text, id: (saved.map(\.id).max() ?? 0) + 1)
@@ -216,7 +243,7 @@ extension CurveState {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(e.text, forType: .string)
-        model.say(name(e).map { "Copied \($0)" } ?? "Copied this ease")
+        model.say(known(e).map { "Copied \($0.name)" } ?? "Copied this ease")
     }
 
     func pasteEase() {

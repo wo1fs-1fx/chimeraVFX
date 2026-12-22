@@ -5,16 +5,16 @@ extension RetroEffects {
     static let homeMovie = EffectDef(
         "homeMovie", "Home Movie Film", .retro,
         about: "Small-gauge family film from the sixties and seventies: rounded frame, warm faded color, big grain, light leaks and a jumpy picture.",
-        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia"],
+        tags: ["8mm", "cine film", "vintage", "family", "summer", "memories", "light leak", "sprocket", "warm", "nostalgia", "super eight", "sixties", "seventies", "1970s", "70s", "60s", "wedding", "retro", "family film"],
         params: [
             .percent("age", "Age", 55, 0...100, "How far the colors have faded and how much dirt there is"),
             .choice("frame", "Frame", "rounded", [("rounded", "Rounded"), ("strip", "Film Strip"), ("none", "None")], "The soft dark edge of the camera's window, or the strip of film with its holes"),
-            .percent("grain", "Grain", 60, 0...200),
+            .percent("grain", "Grain", 60, 0...200, "Small film shows large, colorful grain"),
             .percent("softness", "Softness", 45, 0...100, "Small film and cheap lenses are never sharp"),
-            .percent("warmth", "Warmth", 55, -100...100),
+            .percent("warmth", "Warmth", 55, -100...100, "Right turns golden and red as old film does, left turns blue"),
             .percent("leaks", "Light Leaks", 50, 0...100, "Orange light that got into the camera, most of all where the reel begins and ends"),
             .percent("shake", "Jumpiness", 50, 0...200, "How much the picture hops in the camera"),
-            .number("rate", "Frames a Second", 18, 4...60, .fps, slider: 8...30),
+            .number("rate", "Frames a Second", 18, 4...60, .fps, "Family cameras took 16 to 18", slider: 8...30),
         ],
         presets: [
             EffectPreset("Summer Holiday", ["age": 45, "warmth": 75, "grain": 50, "leaks": 70]),
@@ -91,15 +91,15 @@ extension RetroEffects {
     static let filmBurn = EffectDef(
         "filmBurn", "Film Burn", .retro,
         about: "The film gets stuck in front of the hot lamp and melts away in a glowing, bubbling burn; keyframe Burn to let it eat the whole picture.",
-        tags: ["fire", "melt", "burning", "projector", "transition", "reel", "ending", "orange"],
+        tags: ["fire", "melt", "burning", "projector", "transition", "reel", "ending", "orange", "burned", "melting film", "end of reel", "heat", "light leak"],
         params: [
             .percent("amount", "Burn", 43, 0...100, "How much of the picture is gone. Keyframe it from 0 to 100"),
-            .choice("start", "Starts", "side", [("side", "From a Side"), ("spot", "From a Spot")]),
+            .choice("start", "Starts", "side", [("side", "From a Side"), ("spot", "From a Spot")], "Where the film catches fire"),
             .angle("angle", "Direction", 160, "The way it eats; 0 goes to the right").when("start", "side"),
-            .spot("center", "Center", 56, 46).when("start", "spot"),
+            .spot("center", "Center", 56, 46, "Where the first hole melts open").when("start", "spot"),
             .percent("rough", "Unevenness", 55, 0...100, "How ragged the edge of the burn is"),
             .percent("melt", "Melting", 55, 0...100, "How much the picture runs and bends near the heat"),
-            .percent("glow", "Glow", 60, 0...200),
+            .percent("glow", "Glow", 60, 0...200, "Light from the burning edge"),
             .choice("inside", "Left Behind", "light", [("light", "Lamp Light"), ("black", "Black"), ("clear", "Clear")], "What shows where the film is gone. Clear lets the clip below through"),
             .number("speed", "Speed", 1, 0...10, .times, "How fast the edge boils", slider: 0...4),
         ],
@@ -163,7 +163,7 @@ extension RetroEffects {
     static let projector = EffectDef(
         "projector", "Projector", .retro,
         about: "A film projected on a wall in a dark room: warm light that is brightest in the middle, shutter flicker, drifting focus and dust in the beam.",
-        tags: ["cinema", "movie", "lamp", "beam", "screening", "wall", "flicker", "slide", "home movie"],
+        tags: ["cinema", "movie", "lamp", "beam", "screening", "wall", "flicker", "slide", "home movie", "slideshow", "film screening", "home cinema", "old cinema"],
         params: [
             .percent("lamp", "Lamp", 70, 0...100, "Brighter in the middle, darker to the edges"),
             .percent("warmth", "Warmth", 55, 0...100, "The yellow of an incandescent bulb"),
@@ -171,7 +171,7 @@ extension RetroEffects {
             .percent("focus", "Focus Drift", 45, 0...100, "How far it wanders out of focus and back"),
             .percent("dust", "Dust", 45, 0...100, "Specks on the film and soft ones on the lens"),
             .percent("shake", "Shake", 40, 0...200, "The unsteady film in the gate"),
-            .choice("screen", "Projected On", "wall", [("none", "Nothing"), ("screen", "Beaded Screen"), ("wall", "Rough Wall"), ("sheet", "Bed Sheet")]),
+            .choice("screen", "Projected On", "wall", [("none", "Nothing"), ("screen", "Beaded Screen"), ("wall", "Rough Wall"), ("sheet", "Bed Sheet")], "The surface shows through the light"),
             .percent("size", "Picture Size", 93, 30...100, "Smaller shows more of the dark room around it"),
         ],
         presets: [

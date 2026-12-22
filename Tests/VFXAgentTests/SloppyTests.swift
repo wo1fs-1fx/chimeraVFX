@@ -1,0 +1,375 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+
+/// What small models and people in a hurry send: other names, other units, things in boxes, commands of other programs.
+/// It does what is meant, and says how it was read; nothing is dropped without a word.
+@Lane4 struct SloppyTests {
+    private func bench() throws -> Bench { try Bench.colors() }
+    private func number(_ b: Bench, _ id: ID, _ prop: String) throws -> Double { try b.clip(id).prop(prop).value.number }
+    private func point(_ b: Bench, _ id: ID, _ prop: String) throws -> Vec2 { try b.clip(id).prop(prop).value.point }
+
+    // MARK: Names
+
+    @Test func namesWithMoreWordsAndUnits() throws {
+        let b = try bench()
+        let t = try b.clip(b.ok(["op": "add_text", "text": "Hi", "start_ms": 1500, "durationInFrames": 30]).clip)
+        #expect(t.start == 1.5 && t.duration == 1)
+        let r = b.ok(["op": "split", "clip": "c1", "split_time": 1])
+        #expect(r.warnings.contains("“split_time” was taken as “at”."), "\(r.warnings)")
+        #expect(try b.clip("c1").duration == 1)
+        for (range, start, end) in [([2, 4], 2.0, 4.0), ("2-6", 2, 6), (["start": 1, "end": "0:03"], 1, 3), ("0:02 to 0:05", 2, 5)] as [(JSON, Double, Double)] {
+            let k = try b.clip(b.ok(["op": "add_text", "text": "Hi", "range": range]).clip)
+            #expect(k.start == start && k.end == end, "\(range.string())")
+        }
+        // What nobody can guess is told, with what there is.
+        let odd = b.ok(["op": "add_text", "text": "Hi", "wobble": 3])
+        #expect(odd.warnings.contains { $0.contains("wobble") && $0.contains("ignored") }, "\(odd.warnings)")
+        #expect(b.ok(["op": "set", "clip": "c6", "new_text": "Later", "clip_name": "Greeting", "opacity_percent": 40]).ok)
+        let c = try b.clip("c6")
+        #expect(c.name == "Greeting" && c.prop("text").value.text == "Later" && c.prop("opacity").value.number == 40)
+    }
+
+    @Test func framesAreMoments() throws {
+        let b = try bench(), r = b.ok(["op": "render_frame", "frame": 45, "width": 160])
+        #expect(r.message.contains("0:01.50"), "\(r.message)")
+    }
+
+    @Test func commandsInBoxes() throws {
+        let b = try bench()
+        for j in [
+            ["command": ["op": "add_text", "project": "trip", "text": "Boxed"]],
+            ["tool": "add_text", "arguments": ["project": "trip", "text": "Boxed"]],
+            ["name": "add_text", "input": ["project": "trip", "text": "Boxed"]],
+            ["function": ["name": "add_text", "arguments": #"{"project": "trip", "text": "Boxed"}"#]],
+            ["add_text": ["project": "trip", "text": "Boxed"]],
+            ["command": "add_text trip text=Boxed"],
+            "add_text trip Boxed",
+        ] as [JSON] {
+            let r = b.engine.run(j, who: "tester")
+            #expect(r.ok, "\(j.string()) → \(r.message)")
+            if r.ok { #expect(try b.clip(r.clip).prop("text").value.text == "Boxed", "\(j.string())") }
+        }
+        // A list is a batch.
+        #expect(b.engine.run([["op": "add_text", "project": "trip", "text": "A"], ["op": "add_text", "project": "trip", "text": "B"]], who: "tester").ok)
+        #expect(!b.engine.run(["command": ["wobble": 1]], who: "tester").ok)
+    }
+
+    // MARK: Values
+
+    @Test func unitsAreUnderstood() throws {
+        let b = try bench()
+        for (name, value, want, note) in [
+            ("opacity", 0.5, 50, true), ("opacity", "50%", 50, false), ("opacity", 40, 40, false), ("opacity", 1, 100, true), ("opacity", "1%", 1, false), ("opacity", "0.25x", 25, false),
+            ("rotation", "0.5turn", 180, false), ("rotation", "45°", 45, false), ("rotation", "45%", 45, true), ("leading", 1.2, 120, true), ("leading", 130, 130, false), ("size", "2x", 2, true),
+        ] as [(String, JSON, Double, Bool)] {
+            let r = b.ok(["op": "set", "clip": "c6", "set": [name: value]]), now = try number(b, "c6", name)
+            #expect(abs(now - want) < 0.01, "\(name) \(value.string()) became \(now)")
+            #expect(r.warnings.isEmpty != note, "\(name) \(value.string()): \(r.warnings)")
+        }
+        b.ok(["op": "set", "clip": "c6", "scale": 1.5])
+        #expect(try point(b, "c6", "scale") == Vec2(150, 150))
+        b.ok(["op": "set", "clip": "c6", "scale_x": 1.2])
+        #expect(try point(b, "c6", "scale") == Vec2(120, 150))
+        b.ok(["op": "set", "clip": "c6", "all_caps": true])
+        #expect(try b.clip("c6").prop("case").value.text == "upper")
+        b.ok(["op": "set", "clip": "c6", "uppercase": false])
+        #expect(try b.clip("c6").prop("case").value.text == "asTyped")
+    }
+
+    @Test func loudness() throws {
+        let b = try Bench.full()
+        for (value, want) in [("-6dB", 50.1), (0.4, 40), (1, 100), (1.5, 150), ("80%", 80), (60, 60)] as [(JSON, Double)] {
+            b.ok(["op": "set", "clip": "c6", "volume": value])
+            let now = try number(b, "c6", "volume")
+            #expect(abs(now - want) < 0.05, "\(value.string()) became \(now)")
+        }
+        b.ok(["op": "set", "clip": "c6", "volume_db": -12])
+        #expect(try abs(number(b, "c6", "volume") - 25.1) < 0.05)
+        #expect(b.ok(["op": "set", "clip": "c6", "fade_in": 1]).ok)
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade out"]).ok)
+        #expect(try number(b, "c6", "fadeIn") == 1 && number(b, "c6", "fadeOut") > 0)
+    }
+
+    @Test func places() throws {
+        let b = try bench()
+        func put(_ j: JSON) throws -> (at: Vec2, notes: [String]) {
+            var o: [String: JSON] = ["op": "set", "clip": "c6"]
+            b.ok(["op": "set", "clip": "c6", "position": "7, 7"])
+            for (k, v) in j.object ?? [:] { o[k] = v }
+            let r = b.ok(.object(o))
+            return (try point(b, "c6", "position"), r.warnings)
+        }
+        // Percent are measured from the top left corner, pixels from the middle (the frame is 640×360).
+        #expect(try put(["x": "50%", "y": "80%"]).at == Vec2(0, 108))
+        #expect(try put(["position": "25%, 25%"]).at == Vec2(-160, -90))
+        #expect(try put(["position": [40, -30]]).at == Vec2(40, -30))
+        let bottom = try put(["position": "bottom"]).at
+        #expect(bottom.x == 0 && bottom.y > 90)
+        #expect(try put(["position": ["center", "bottom"]]).at == bottom)
+        #expect(try put(["x": "center", "y": "bottom"]).at == bottom)
+        // Pixels from the top left corner, where only those make sense.
+        let web = try put(["position": [320, 300]])
+        #expect(web.at == Vec2(0, 120) && web.notes.contains { $0.contains("top left") }, "\(web)")
+        #expect(try put(["x": 320, "y": 180]).at == .zero)
+        #expect(try put(["position": "center"]).at == .zero)
+        b.no(["op": "set", "clip": "c6", "position": 5], "two numbers")
+        // For a new clip a single number can only be the time.
+        #expect(try b.clip(b.ok(["op": "add_text", "text": "Hi", "position": 3]).clip).start == 3)
+        #expect(try b.clip(b.ok(["op": "add_solid", "color": "red", "position": "start"]).clip).start == 0)
+    }
+
+    @Test func widthAndHeightAreOneSize() throws {
+        let b = try Bench.full()
+        b.ok(["op": "set", "clip": "c1", "width": 320, "height": 180])
+        #expect(try point(b, "c1", "scale") == Vec2(50, 50))
+        b.ok(["op": "set", "clip": "c1", "width": 640, "height": 360])
+        #expect(try point(b, "c1", "scale") == Vec2(100, 100))
+        // A shape has a size of its own.
+        let s = b.ok(["op": "add_shape", "shape": "circle", "width": 90, "height": 60]).clip
+        #expect(try point(b, s, "shapeSize") == Vec2(90, 60))
+    }
+
+    // MARK: Shapes and masks
+
+    @Test func linesFromHereToThere() throws {
+        let b = try bench()
+        let a = try b.clip(b.ok(["op": "add_shape", "shape": "arrow", "from": "0%, 100%", "to": "center", "color": "red"]).clip)
+        // From the lower left corner of a 640×360 frame to its middle.
+        #expect(a.prop("position").value.point == Vec2(-160, 90))
+        #expect(a.prop("shapeSize").value.point == Vec2(367, 0))
+        #expect(abs(a.prop("rotation").value.number + 29.4) < 0.05)
+        #expect(a.prop("stroke").value.color == RGBA(hex: 0xFF0000))
+        let web = b.ok(["op": "add_shape", "shape": "line", "x1": 100, "y1": 300, "x2": 500, "y2": 300]), l = try b.clip(web.clip)
+        #expect(l.prop("position").value.point == Vec2(-20, 120) && l.prop("shapeSize").value.point == Vec2(400, 0) && web.warnings.contains { $0.contains("top left") }, "\(web.warnings)")
+        let box = try b.clip(b.ok(["op": "add_shape", "shape": "rect", "from": "25%, 25%", "to": "75%, 75%", "end": 2]).clip)
+        #expect(box.prop("shapeSize").value.point == Vec2(320, 180) && box.prop("position").value.point == .zero && box.duration == 2)
+        b.no(["op": "add_shape", "shape": "arrow", "from": "top left"], "belong together")
+        b.no(["op": "add_shape", "shape": "arrow", "from": "center", "to": "center"], "same place")
+    }
+
+    @Test func masksAsBoxes() throws {
+        let b = try bench()
+        func mask(_ j: [String: JSON]) throws -> (center: Vec2, size: Vec2) {
+            let r = b.ok(.object(j.merging(["op": "add_mask", "clip": "c1"]) { a, _ in a })), m = try #require(b.clip("c1").masks.first { $0.id == r.data["mask"]?.text })
+            return (m.props["center"]?.value.point ?? Vec2(50, 50), m.props["size"]?.value.point ?? Vec2(50, 50))
+        }
+        #expect(try mask(["shape": "rect", "x": 10, "y": 20, "width": 40, "height": 30]) == (Vec2(30, 35), Vec2(40, 30)))
+        // As a corner this would leave the picture, so it is the middle.
+        #expect(try mask(["shape": "rect", "x": 25, "y": 50, "width": 50, "height": 100]) == (Vec2(25, 50), Vec2(50, 100)))
+        #expect(try mask(["left": 0.1, "top": 0.1, "right": 0.5, "bottom": 0.6]) == (Vec2(30, 35), Vec2(40, 50)))
+        // Pixels of a 640×360 picture.
+        #expect(try mask(["x": 160, "y": 90, "width": 320, "height": 180]) == (Vec2(50, 50), Vec2(50, 50)))
+        #expect(try mask(["center": [320, 90], "size": "0.5, 0.25"]) == (Vec2(50, 25), Vec2(50, 25)))
+        // One side leaves the other as it is.
+        b.ok(["op": "remove_mask", "clip": "c1"])
+        b.ok(["op": "add_mask", "clip": "c1", "center": "30%, 40%"])
+        b.ok(["op": "set_mask", "clip": "c1", "x": 70])
+        #expect(try b.clip("c1").masks[0].props["center"]?.value.point == Vec2(70, 40))
+        b.ok(["op": "set_mask", "clip": "c1", "set": ["x": 0, "y": 0, "width": 50, "height": 50]])
+        #expect(try b.clip("c1").masks[0].props["center"]?.value.point == Vec2(25, 25))
+        #expect(b.ok(["op": "set_mask", "clip": "c1", "wobble": 1, "feather": 8]).warnings.contains { $0.contains("wobble") })
+    }
+
+    // MARK: Effects and movement
+
+    @Test func effectsInManyForms() throws {
+        let b = try bench()
+        func effects(_ j: JSON) throws -> [Effect] {
+            b.ok(["op": "remove_effect", "clip": "c1", "effect": "all"])
+            b.ok(["op": "add_effect", "clip": "c1", "effect": j])
+            return try b.clip("c1").effects
+        }
+        b.ok(["op": "add_effect", "clip": "c1", "effect": "glow"])
+        for j in [["glow": 40], ["glow": ["amount": 40]], [["type": "glow", "settings": ["amount": 40]]], [["name": "glow", "amount": 40]], #"[{"type": "glow", "amount": 40}]"#] as [JSON] {
+            let e = try effects(j)
+            #expect(e.map(\.type) == ["glow"] && e[0].params["amount"]?.value.number == 40, "\(j.string())")
+        }
+        #expect(try effects([["type": "glow", "amount": 40], "vignette"]).map(\.type) == ["glow", "vignette"])
+        #expect(try effects("glow, vignette").map(\.type) == ["glow", "vignette"])
+        // The place of an effect as x and y, in percent, in parts of 1 or in pixels of the picture.
+        for (x, y) in [(20, 30), (0.2, 0.3), ("128px", "108px")] as [(JSON, JSON)] {
+            b.ok(["op": "remove_effect", "clip": "c1", "effect": "all"])
+            let r = b.ok(["op": "add_effect", "clip": "c1", "effect": "lens flare", "x": x, "y": y])
+            #expect(try b.clip("c1").effects[0].params["position"]?.value.point == Vec2(20, 30), "\(x.string()): \(r.all)")
+        }
+        b.ok(["op": "set_effect", "clip": "c1", "effect": "lens flare", "x": 320])
+        #expect(try b.clip("c1").effects[0].params["position"]?.value.point == Vec2(50, 30))
+        #expect(b.ok(["op": "set_effect", "clip": "c1", "effect": "lens flare", "wobble": 1, "size": 80]).warnings.contains { $0.contains("wobble") })
+        b.no(["op": "add_effect", "clip": "c1", "effect": ["blorp": 1]], "blorp")
+    }
+
+    @Test func severalPropertiesAtOnce() throws {
+        let b = try bench()
+        func keys(_ prop: String) throws -> [String] { try b.clip("c6").prop(prop).keys.map { "\($0.t.short):\($0.v.components?.map(\.short).joined(separator: "/") ?? "?")" } }
+        b.ok(["op": "animate", "clip": "c6", "from": ["scale": 80, "opacity": 0], "to": ["scale": 100, "opacity": 100], "start": 0, "end": 1])
+        #expect(try keys("scale") == ["0:80/80", "1:100/100"] && keys("opacity") == ["0:0", "1:100"])
+        b.ok(["op": "animate", "clip": "c6", "keyframes": [["time": 0, "rotation": 0, "opacity": 100], ["time": 1, "rotation": 90], ["time": 2, "opacity": 0]]])
+        #expect(try keys("rotation") == ["0:0", "1:90"] && keys("opacity") == ["0:100", "2:0"])
+        // What was there after the new keyframes stays.
+        b.ok(["op": "animate", "clip": "c6", "property": "opacity", "keyframes": [["frame": 0, "value": "0%"], ["time_ms": 500, "value": "100%"]]])
+        #expect(try keys("opacity") == ["0:0", "0.5:100", "2:0"])
+        b.ok(["op": "animate", "clip": "c6", "property": "scale", "keyframes": ["0": 100, "1": 120]])
+        #expect(try keys("scale") == ["0:100/100", "1:120/120"])
+        b.ok(["op": "animate", "clip": "c6", "property": "position", "keyframes": [["time": 0, "x": 0, "y": 0], ["time": 1, "x": 100, "y": 50]]])
+        #expect(try keys("position") == ["0:0/0", "1:100/50"])
+        // Off screen is where things fly in from: nothing is corrected here.
+        #expect(b.ok(["op": "animate", "clip": "c6", "property": "position", "from": [640, 0], "to": [0, 0], "start": 0, "end": 1]).ok)
+        #expect(try keys("position") == ["0:640/0", "1:0/0"])
+    }
+
+    @Test func rampsFromOneSpeedToAnother() throws {
+        let b = try Bench.full()
+        b.ok(["op": "speed_ramp", "clip": "c1", "start_speed": 1, "end_speed": 3])
+        // Five seconds at two times the speed on average.
+        #expect(try abs(b.clip("c1").duration - 2.5) < 0.05)
+        b.ok(["op": "speed_ramp", "clip": "c1", "points": [["time": "0%", "speed": 1], ["time": "50%", "speed": 1], ["time": "50%", "speed": 0.5], ["time": "100%", "speed": 0.5]], "smooth": false])
+        #expect(try abs(b.clip("c1").duration - 7.5) < 0.1)
+        b.no(["op": "speed_ramp", "clip": "c1", "points": [["time": "50%"]]], "speed")
+    }
+
+    @Test func transitionsBetweenTwoClips() throws {
+        let b = try bench()
+        b.ok(["op": "add_transition", "from_clip": "c1", "to_clip": "c2", "type": "crossfade", "duration": 0.5])
+        #expect(try b.clip("c2").transitionIn?.type == "crossfade")
+        b.ok(["op": "add_transition", "clip": "c1", "side": "in", "type": "fade from black"])
+        #expect(try b.clip("c1").transitionIn?.type == "dipToColor")
+    }
+
+    // MARK: Changing clips
+
+    @Test func everyClipWithItsOwnValues() throws {
+        let b = try bench()
+        b.ok(["op": "set", "clips": [["id": "c1", "opacity": 50], ["id": "c2", "opacity": 20, "scale": 80]]])
+        #expect(try number(b, "c1", "opacity") == 50 && number(b, "c2", "opacity") == 20 && point(b, "c2", "scale") == Vec2(80, 80) && point(b, "c1", "scale") == Vec2(100, 100))
+        b.ok(["op": "set", "clip": "c1", "property": "opacity", "value": 70])
+        #expect(try number(b, "c1", "opacity") == 70)
+        b.ok(["op": "set", "clip": "c1", "set": "opacity=60, rotation=3"])
+        #expect(try number(b, "c1", "opacity") == 60 && number(b, "c1", "rotation") == 3)
+        b.ok(["op": "set", "clip": "c6", "text": ["content": "New", "color": "red", "font_size": 40]])
+        #expect(try b.clip("c6").prop("text").value.text == "New" && b.clip("c6").prop("color").value.color == RGBA(hex: 0xFF0000) && number(b, "c6", "size") == 40)
+        let t = try b.clip(b.ok(["op": "add_text", "text": ["content": "Styled", "color": "gold", "duration": 1]]).clip)
+        #expect(t.prop("text").value.text == "Styled" && t.duration == 1 && t.prop("color").value.color != .white)
+    }
+
+    @Test func namesGoBeforeWords() throws {
+        let b = try bench()
+        b.ok(["op": "set", "clip": "c2", "name": "Main"])
+        b.ok(["op": "set", "clip": "Main", "opacity": 30])
+        #expect(try number(b, "c2", "opacity") == 30 && number(b, "c1", "opacity") == 100)
+        b.ok(["op": "set", "clip": "main lane", "opacity": 90])
+        #expect(try number(b, "c1", "opacity") == 90 && number(b, "c2", "opacity") == 90 && number(b, "c6", "opacity") == 100)
+    }
+
+    @Test func gapsAreOneAndNobodysClip() throws {
+        let b = try bench()
+        #expect(b.ok(["op": "delete_clips", "clip": "c2, c3", "ripple": false]).message.contains("nothing there now"))
+        // One gap where two clips were, and "last" is a clip somebody made.
+        #expect(try b.comp.clips.filter(Edits.isGap).map { [$0.start, $0.duration] } == [[2, 4]] && b.comp.duration == 10)
+        #expect(b.ok(["op": "get_clip", "clip": "last"]).message.hasPrefix("c6"))
+        b.ok(["op": "delete_clips", "clip": "c4", "ripple": false])
+        #expect(try b.comp.clips.filter(Edits.isGap).map(\.duration) == [6])
+        // At the end there is nothing to hold open.
+        b.ok(["op": "delete_clips", "clip": "c5", "ripple": false])
+        #expect(try b.comp.clips.filter(Edits.isGap).isEmpty && b.comp.duration == 2)
+    }
+
+    @Test func frontAndBack() throws {
+        let b = try bench()
+        b.ok(["op": "add_text", "text": "Over", "at": 0, "duration": 2])
+        #expect(try b.clip("c7").lane == 2)
+        b.ok(["op": "move", "clip": "c6", "to": "front"])
+        #expect(try b.clip("c6").lane == 3)
+        b.ok(["op": "send_to_back", "clip": "c6"])
+        #expect(try b.clip("c6").lane == -1)
+        b.ok(["op": "order", "clip": "c6", "to": "top"])
+        #expect(try b.clip("c6").lane == 3)
+    }
+
+    // MARK: Titles and captions
+
+    @Test func titlesWithoutADesign() throws {
+        let b = try bench()
+        func texts(_ j: [String: JSON]) throws -> [String] {
+            let r = b.ok(.object(j.merging(["op": "add_title"]) { a, _ in a }))
+            return try r.clips.map { try b.clip($0) }.filter { $0.kind == .text }.map { $0.prop("text").value.text }
+        }
+        #expect(try texts(["title": "My Holiday", "subtitle": "Rome 1962"]) == ["My Holiday", "Rome 1962"])
+        #expect(try texts(["style": "lower third", "name": "Jane Doe", "role": "Director"]) == ["Jane Doe", "Director"])
+        #expect(try texts(["name": "lower third", "texts": ["Ada", "Coder"]]) == ["Ada", "Coder"])
+        #expect(try texts(["title": "lower third", "Name": "Ada", "Role": "Coder"]) == ["Ada", "Coder"])
+        #expect(try texts(["text": "Just words"]) == ["Just words"])
+        #expect(b.ok(["op": "add_title", "text": "Just words"]).warnings.contains { $0.contains("Clean Title") })
+        b.no(["op": "add_title", "title": "Wobble Title", "text": "Hello"], "There is no title “Wobble Title”", "Neon Sign")
+        b.no(["op": "add_title", "title": "lower third"], "What should it say?")
+    }
+
+    @Test func captionsAsManyToolsWriteThem() throws {
+        let b = try bench()
+        let r = b.ok(["op": "add_captions", "captions": [["start": 0, "end": 1.5, "text": "One"], ["start_time": 1.5, "end_time": "0:03", "content": "Two"], ["timestamp": [3.2, 4], "text": " Three"], ["start_ms": 4500, "duration": 1, "text": "Four"], [6, 7, "Five"]]])
+        let cues = try r.clips.map { try b.clip($0) }.map { "\($0.prop("text").value.text) \($0.start.short)-\($0.end.short)" }
+        #expect(cues == ["One 0-1.5", "Two 1.5-3", "Three 3.2-4", "Four 4.5-5.5", "Five 6-7"], "\(cues)")
+        b.no(["op": "add_captions", "captions": [["text": "No time"]]], "start")
+        b.ok(["op": "add_markers", "markers": [["timestamp": 4, "label": "Drop"], ["time_ms": 500, "name": "Early"]]])
+        #expect(try b.comp.markers.map { "\($0.name) \($0.t.short)" }.sorted() == ["Drop 4", "Early 0.5"])
+    }
+
+    // MARK: Commands of other programs
+
+    @Test func habitsLeadSomewhere() throws {
+        let b = try bench()
+        b.ok(["op": "lock", "clip": "c1"]); b.ok(["op": "unlock", "clip": "c1"]); b.ok(["op": "hide", "clip": "c2"]); b.ok(["op": "flip", "clip": "c3"]); b.ok(["op": "rotate", "clip": "c4", "angle": 90]); b.ok(["op": "rename", "clip": "c5", "name": "End"])
+        #expect(try !b.clip("c1").locked && !b.clip("c2").enabled && point(b, "c3", "scale") == Vec2(-100, 100) && number(b, "c4", "rotation") == 90 && b.clip("c5").name == "End")
+        #expect(b.no(["op": "mute", "clip": "c2"], "has no sound").warnings.contains("“mute” is called set here, with \"muted\": true."))
+        b.ok(["op": "crop", "project": "trip", "clip": "c4", "left": 10, "right": 20])
+        #expect(try number(b, "c4", "cropLeft") == 10 && number(b, "c4", "cropRight") == 20)
+        b.ok(["op": "zoom_in", "clip": "c5"])
+        #expect(try b.clip("c5").prop("scale").isAnimated)
+        b.ok(["op": "vhs", "clip": "c1"]); b.ok(["op": "add_glow", "clip": "c1", "amount": 30]); b.ok(["op": "fade_in", "clip": "c6"]); b.ok(["op": "glitch_transition", "clip": "c3"])
+        #expect(try b.clip("c1").effects.contains { $0.type == "glow" } && b.clip("c6").prop("opacity").isAnimated)
+        #expect(try b.clip("c3").transitionIn != nil || b.clip("c3").transitionOut != nil)
+        b.ok(["op": "overlay_text", "text": "Hey"]); b.ok(["op": "set_background", "color": "navy"])
+        #expect(try b.comp.background == RGBA(hex: 0x000080))
+        #expect(b.ok(["op": "list_clips"]).message.contains("main lane"))
+        let g = b.ok(["op": "merge_clips", "clips": "c1, c2"])
+        #expect(try b.clip(g.clip).kind == .comp)
+        // Every word of the table is a command that exists.
+        for w in ["mute", "unmute", "hide", "enable", "lock", "unlock", "flip", "flip_vertical", "slow_motion", "speed_up", "change_speed", "zoom_in", "zoom_out", "join", "concat", "overlay", "pip", "text_overlay", "set_resolution", "remove_background",
+                  "get_clips", "bring_to_front", "send_backward", "z_index", "crossfade", "vhs", "neon_sign_title", "ken_burns", "gradient_generator"] { #expect(Habits.op(w) != nil, "\(w)") }
+        #expect(Habits.op("blorp") == nil && Habits.op("") == nil)
+    }
+
+    @Test func adviceForWhatIsDifferentHere() throws {
+        let b = try bench()
+        for (word, tip) in [("crop", "cropLeft"), ("play", "contact_sheet"), ("add_track", "“lane”: 1"), ("add_watermark", "bottom right")] { b.no(["op": .string(word), "clip": "c1"], "There is no command “\(word)”", tip) }
+        b.no(["op": "ad_text"], "Did you mean add_text")
+        // Some save by habit: that is no reason to stop.
+        #expect(b.ok(["op": "batch", "ops": [["op": "add_text", "text": "A"], ["op": "save"]]]).ok)
+        #expect(b.ok(["op": "save_project"]).message.contains("saved"))
+    }
+
+    @Test func listsOfTheLibrary() throws {
+        let b = try bench()
+        #expect(b.ok(["op": "list_effects", "type": "transitions"]).message.contains(" transitions"))
+        #expect(b.ok(["op": "list_effects", "what": "looks"]).message.contains(" looks"))
+        #expect(b.ok(["op": "list_transitions"]).message.contains(" transitions"))
+        #expect(b.ok(["op": "list_effects"]).message.contains(" effects"))
+    }
+
+    @Test func aSizeInsteadOfAQuality() throws {
+        let op = try #require(Op.find("export_video")), read = try #require(op.reading)
+        var given: [String: JSON] = ["quality": "720p"], rest: [String: JSON] = [:]
+        read(&given, &rest)
+        #expect(given["size"] == "720p" && given["quality"] == nil)
+        given = ["quality": "high"]
+        read(&given, &rest)
+        #expect(given["quality"] == "high" && given["size"] == nil)
+    }
+
+    @Test func errorsOfTheSystemInWords() {
+        let e = CocoaError(.fileWriteVolumeReadOnly, userInfo: [NSFilePathErrorKey: "/nope/dir"])
+        #expect(!Show.error(e).contains("NSCocoaErrorDomain") && Show.error(e).contains("dir"), "\(Show.error(e))")
+        #expect(Show.error(CommandError("Plain words.")) == "Plain words.")
+    }
+}

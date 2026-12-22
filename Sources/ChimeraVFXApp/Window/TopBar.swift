@@ -24,7 +24,7 @@ struct TopLeft: View {
     }
 
     private func tip(_ word: String, _ key: String, _ s: AppModel.Step?) -> String {
-        let what = s.map { "\(word) \($0.name)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
+        let what = s.map { "\(word) \($0.name.gist.typeset)" + ($0.who.map { " by \($0)" } ?? "") + " (\(key))" } ?? "\(word) (\(key))"
         return word == "Undo" ? "\(what)\nHold for the history" : what
     }
 }
@@ -100,7 +100,7 @@ struct TopTitle: View {
                 if let why = model.saveProblem {
                     LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
-                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityHidden(!model.unsaved)
                 }
                 ProjectName(model: model, name: p.name)
                 ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
@@ -139,7 +139,7 @@ private struct ProjectName: View {
                 }
                 .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
                 Button { Anchor.open(menu, under: "project") } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).accessibilityLabel("Project")
+                    .buttonStyle(.plain).accessibilityLabel("Project Menu")
             }
             .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui)).background(Anchor("project"))
             .onHover { over = $0 }
@@ -217,7 +217,7 @@ private struct AgentPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain).onHover { over = $0 }.background(Anchor("agents"))
-        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one"))
+        .help(a.failure ?? (a.port == nil ? "Agents are switched off" : "What AI agents are doing, and how to connect one")).accessibilityValue(a.port == nil ? "Off" : "On")
     }
 }
 
@@ -239,7 +239,7 @@ private struct ExportButton: View {
                     .background(RoundedRectangle(cornerRadius: 7).fill((over ? Theme.hover : Theme.raised).ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.accent.faded(0.45).ui, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”")
+                .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”").accessibilityLabel("Exporting “\(j.name)”, \(Int(j.progress * 100)) percent")
             } else {
                 TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.comp.clips.isEmpty)
                     .help(model.comp.clips.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
@@ -301,7 +301,7 @@ private struct HistoryRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Circle().fill((state == .here ? Theme.accent : (over ? Theme.edgeHover : Theme.edge)).ui).frame(width: 6, height: 6)
-                Text(name).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
+                Text(name.gist.typeset).font(Theme.font(12, state == .here ? 620 : 500).ui).foregroundStyle((state == .here ? Theme.text : (state == .ahead ? Theme.text3 : (over ? Theme.text : Theme.text2))).ui)
                 Spacer(minLength: 6)
                 if let who { Text(who).font(Theme.font(10.5, 540).ui).foregroundStyle(Theme.accent.faded(state == .ahead ? 0.5 : 1).ui) }
             }
@@ -309,7 +309,7 @@ private struct HistoryRow: View {
             .background(RoundedRectangle(cornerRadius: 6).fill((state == .here ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name), by \($0)" } ?? name)
+        .buttonStyle(.plain).onHover { over = $0 }.help(who.map { "\(name.typeset)\nBy \($0)" } ?? name.typeset)
     }
 }
 
