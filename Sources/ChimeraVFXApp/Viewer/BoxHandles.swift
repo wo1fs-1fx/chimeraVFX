@@ -20,11 +20,11 @@ final class BoxHandles: StageHandles {
         // Several clips: thin outlines, and one box around all of them.
         let group = movable.count > 1
         for r in s.rigs {
-            guard let c = r.corners?.map(s.map.view) else { continue }
+            guard !group || !s.mattes.contains(r.id), let c = r.corners?.map(s.map.view) else { continue }
             let locked = r.fixed || s.isLocked(r.clip)
             ink.path(c, closed: true, r.fixed ? StageInk.faint : (locked ? StageInk.gray : (group ? StageInk.faint : StageInk.accent)), width: 1, dash: r.fixed || locked ? (4, 3) : nil, ends: .square)
         }
-        if group, let b = StageBox(movable.compactMap(\.corners).flatMap { $0 }) {
+        if group, let b = s.frame(around: movable) {
             let c = b.corners.map(s.map.view)
             ink.path(c, closed: true, StageInk.accent, ends: .square)
             if !quiet { BoxHandles.knobs(&ink, c, sides: false, lit: view.grip?.id) }
@@ -72,7 +72,7 @@ final class BoxHandles: StageHandles {
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
         let list = s.movable
         guard let first = list.first else { return nil }
-        let single = list.count == 1, box = single ? nil : StageBox(list.compactMap(\.corners).flatMap { $0 })
+        let single = list.count == 1, box = single ? nil : s.frame(around: list)
         guard let c = (single ? first.corners : box?.corners)?.map(s.map.view) else { return nil }
 
         if single, let a = first.picture.seen(first.anchor), !flags.isDisjoint(with: [.option, .command]), (s.map.view(a) - p).length < 9 {
@@ -119,7 +119,7 @@ final class BoxHandles: StageHandles {
         }
         let g = making ?? view.gesture("move"), snap = StageSnap(s, moving: Set(s.rigs.map(\.id)), stops: list.count == 1 ? list[0].stops(around: s.local(list[0].clip)) : [])
         let starts = list.compactMap { r in r.picture.seen(r.anchor).map { (rig: r, at: $0) } }
-        let around = StageBox(list.compactMap(\.corners).flatMap { $0 }), one = starts.count == 1 ? starts[0] : nil
+        let around = list.count == 1 ? list[0].corners.flatMap { StageBox($0) } : s.frame(around: list), one = starts.count == 1 ? starts[0] : nil
         return StageDrag(move: { [weak self] to, flags in
             guard let self else { return }
             var d = to - press.at, axes: Set<Int> = [0, 1]
@@ -245,7 +245,7 @@ final class BoxHandles: StageHandles {
 
     /// Several clips grow together around the middle of their box, or with Option around the opposite corner.
     private func scaleAll(_ list: [Rig], _ i: Int, _ press: StagePress, _ s: StageScene) -> StageDrag? {
-        guard let b = StageBox(list.compactMap(\.corners).flatMap { $0 }) else { return nil }
+        guard let b = s.frame(around: list) else { return nil }
         let g = view.gesture("scale"), snap = StageSnap(s, moving: Set(list.map(\.id))), corner = b.corners[i], off = corner - press.at
         let starts = list.compactMap { r in r.picture.seen(r.anchor).map { (rig: r, at: $0) } }
         return StageDrag(move: { [weak self] to, flags in
@@ -273,7 +273,7 @@ final class BoxHandles: StageHandles {
     /// Turns around the anchor; several clips around the middle of their box. Shift goes in steps of 15°.
     private func turn(_ list: [Rig], _ press: StagePress, _ s: StageScene, _ away: Double) -> StageDrag? {
         let g = view.gesture("turn"), starts = list.compactMap { r in r.picture.seen(r.anchor).map { (rig: r, at: $0) } }
-        guard let b = StageBox(list.compactMap(\.corners).flatMap { $0 }) else { return nil }
+        guard let b = s.frame(around: list) else { return nil }
         if list.count == 1, let r = list.first {
             guard var last = r.angle(to: press.at) else { return nil }
             var turned = 0.0

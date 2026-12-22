@@ -13,6 +13,9 @@ public struct TransitionWindow: Hashable, Sendable {
     public let owner: ID
     public let atStart: Bool
 
+    /// True while it runs (its end belongs to what comes after it).
+    public func contains(_ t: Double) -> Bool { t >= start - .sameTime && t < end - .sameTime }
+
     /// 0…1 through the transition, eased.
     public func progress(at t: Double) -> Double {
         guard end > start else { return 1 }
@@ -443,11 +446,13 @@ public enum Timeline {
         var n = k
         n.speed = s
         if keepLength {
-            if let len = sourceLength(k, in: p) { n.duration = max(c.frame, min(k.duration, (len - k.sourceIn) / s)) }
+            // A time remap says itself what plays when, and holds its last picture at the end.
+            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { n.props["timeRemap"]?.stretchKeys(by: k.speed / s) }
+            else if let len = sourceLength(k, in: p) { n.duration = max(c.frame, min(k.duration, (len - k.sourceIn) / s)) }
         } else {
             n.duration = max(c.frame, c.snapToFrame(k.duration * k.speed / s))
             let f = n.duration / k.duration
-            for x in n.props.keys where x != "timeRemap" { n.props[x]?.stretchKeys(by: f) }
+            for x in n.props.keys { n.props[x]?.stretchKeys(by: f) }
             for i in n.effects.indices { for x in n.effects[i].params.keys { n.effects[i].params[x]?.stretchKeys(by: f) } }
             for i in n.masks.indices { for x in n.masks[i].props.keys { n.masks[i].props[x]?.stretchKeys(by: f) } }
         }

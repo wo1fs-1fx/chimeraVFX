@@ -226,7 +226,8 @@ extension ParamSpec {
     var small: CGFloat? {
         switch kind {
         case .toggle: return Switch.width
-        case .angle, .number where isSeed: return 21 + Columns.gap + Columns.value
+        case .angle: return 21 + Columns.gap + Columns.value
+        case .number: return isSeed ? 21 + Columns.gap + Columns.value : nil
         case .color: return ColorWell.swatch + Columns.gap + Columns.value
         case .curve: return 20
         default: return nil
