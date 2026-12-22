@@ -1,6 +1,16 @@
 import Foundation
 import VFXCore
 
+extension Clip {
+    private static let bars = "fillBars"
+    /// Whether what it leaves free in the frame is filled with a soft copy of it.
+    public var blursBars: Bool { effects.contains { $0.type == Clip.bars } }
+    /// `new`: an id for the effect that does it.
+    public mutating func blurBars(_ on: Bool, _ new: ID) {
+        if !on { effects.removeAll { $0.type == Clip.bars } } else if !blursBars { effects.append(Effect(id: new, type: Clip.bars)) }
+    }
+}
+
 /// Another size or shape of frame. What is measured in pixels goes with it, titles are laid out anew, and what stood in a corner still does.
 public enum Reframe {
     /// For the app: the same, with everything that has to be looked at together. The videos and pictures that filled the whole frame go on filling it,
@@ -18,6 +28,35 @@ public enum Reframe {
         let upright = bars.filter { let n = Sizing.natural($0, p, new); return n.y > n.x && new.width >= new.height }.map(\.id), cut = bars.map(\.id).filter { !upright.contains($0) }
         p.edit(id) { c in for i in c.clips.indices where cut.contains(c.clips[i].id) { c.clips[i].fit = .fill } }
         return (cut, upright)
+    }
+
+    /// For the app: new clips on the main lane sit in the frame as those of their shape do there, when these all fill it or all have blurred bars.
+    public static func seat(_ new: Set<ID>, _ comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp), case let all = odd(c, p) else { return }
+        for (k, shape) in all where new.contains(k.id) && k.fit == .fit {
+            let like = all.filter { !new.contains($0.clip.id) && $0.shape == shape }.map(\.clip), fills = like.allSatisfy { $0.fit == .fill }
+            guard !like.isEmpty, fills || like.allSatisfy(\.blursBars), case let e = p.newID("e") else { continue }
+            p.edit(comp) { c in if let i = c.index(k.id) { if fills { c.clips[i].fit = .fill } else { c.clips[i].blurBars(true, e) } } }
+        }
+    }
+
+    /// Which of them leave bars, and where those are, unless others of their shape do so already: then that is how it is meant.
+    public static func barred(_ new: Set<ID>, _ c: Comp, _ p: Project) -> (clips: [Clip], place: String) {
+        let all = odd(c, p).filter { $0.clip.fit != .fill && !$0.clip.blursBars }, known = Set(all.filter { !new.contains($0.clip.id) }.map(\.shape))
+        let news = all.filter { new.contains($0.clip.id) && !known.contains($0.shape) }, flat = news.filter { $0.shape == .flat }.count
+        return (news.map(\.clip), flat == 0 ? "at the sides" : flat == news.count ? "above and below" : "around them")
+    }
+
+    /// As a frame sees a picture of another shape: flatter, narrower, or upright in a wide one. (That one would lose its head if it were cut.)
+    private enum Shape { case flat, narrow, upright }
+    /// The pictures of the main lane that don't have the shape of the frame, however they sit in it.
+    private static func odd(_ c: Comp, _ p: Project) -> [(clip: Clip, shape: Shape)] {
+        Timeline.lane(0, of: c).compactMap { k in
+            var whole = k
+            whole.fit = .fit
+            guard Structure.hasBars(whole, p, c), case let n = Sizing.natural(whole, p, c) else { return nil }
+            return (k, n.y < c.size.y * 0.97 ? .flat : n.y > n.x && c.width >= c.height ? .upright : .narrow)
+        }
     }
 
     static func change(_ id: ID, _ width: Int, _ height: Int, in p: inout Project) {

@@ -1,3 +1,4 @@
+import VFXAgent
 import VFXCore
 import VFXRender
 
