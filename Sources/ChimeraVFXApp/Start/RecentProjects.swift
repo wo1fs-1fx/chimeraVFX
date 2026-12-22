@@ -19,10 +19,10 @@ struct RecentProjects: View {
                     // With few projects it only shows once letters are typed.
                     let shows = n > 6 || searching || !state.search.isEmpty
                     MenuButton("arrow.up.arrow.down", "Sort projects", size: 26) { [.title("Sort By")] + StartState.Order.allCases.map { o in .act(o.title, on: state.order == o) { state.order = o } } }
-                        .opacity(shows ? 1 : 0).allowsHitTesting(shows).accessibilityHidden(!shows)
+                        .opacity(shows ? 1 : 0).allowsHitTesting(shows).unspoken(!shows)
                     SearchField("Search projects", text: $state.search).frame(width: 210).focused($searching).background(Anchor("projects"))
                         .onSubmit { if let p = state.picked ?? state.shown.first?.id { state.open(p) } }
-                        .opacity(shows ? 1 : 0).allowsHitTesting(shows).accessibilityHidden(!shows)
+                        .opacity(shows ? 1 : 0).allowsHitTesting(shows).unspoken(!shows)
                 }
             }
             .frame(height: 26).padding(.horizontal, 36).padding(.top, 30)
