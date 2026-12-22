@@ -105,9 +105,10 @@ Where an outline is worked on, the clip itself can't be dragged by accident.
 
 `Screen` draws up to five frames ahead on a thread of its own and puts each on the display when its time comes. When this Mac can't keep up (`adapt`),
 the picture gets softer; where that doesn't help or isn't enough, every second frame is drawn, or every third, evenly. The quality menu shows it.
-A still frame doesn't wait for a look that is new: it is drawn with a coarse one (`Output.unfinished`) and again when `ChimeraFX.ready` says so.
+A still frame doesn't wait for a look that is new, or for how the camera moved in footage that is to be steadied: it is drawn with a coarse one, or without
+(`Output.unfinished`), and again when `ChimeraFX.ready` says so. Pictures that are drawn once wait a while (`RenderEngine.patience`), so never on the main thread.
 What takes longer than a frame is begun before it is needed: files (`MediaPool.prepare`), shaders (`GPU.prepare`), looks (`ChimeraFX.prepare`; finished
-tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
+tables stay in the caches folder), shaky footage (`Steadying.prepare`), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
 
 ### Hearing
 

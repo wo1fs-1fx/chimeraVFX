@@ -228,13 +228,15 @@ public final class Steadying: @unchecked Sendable {
         r.timeRange = CMTimeRange(start: time(t.times[from] - a), end: time(t.times[to - 1] + a))
         guard r.startReading() else { throw broken() }
         defer { r.cancelReading() }
+        // Of several for the same place the last one counts: where a film begins later than its file, a black one comes first.
+        var held: (picture: CVPixelBuffer, number: Int)?
         while let s = o.copyNextSampleBuffer() {
-            guard let b = CMSampleBufferGetImageBuffer(s) else { continue }
-            let i = t.picture(at: CMSampleBufferGetPresentationTimeStamp(s).seconds + a)
-            guard i >= from, i < to else { continue }
-            if try !autoreleasepool(invoking: { try use(b, i) }) { return }
+            guard let b = CMSampleBufferGetImageBuffer(s), case let i = t.nearest(CMSampleBufferGetPresentationTimeStamp(s).seconds), i >= from, i < to else { continue }
+            if let h = held, h.number != i, try !autoreleasepool(invoking: { try use(h.picture, h.number) }) { return }
+            held = (b, i)
         }
         if r.status == .failed { throw broken() }
+        if let h = held { _ = try use(h.picture, h.number) }
     }
 
     // MARK: Files

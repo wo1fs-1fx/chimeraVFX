@@ -28,6 +28,8 @@ final class Exports: @unchecked Sendable {
         var state = State.waiting
         var progress = 0.0
         var began: Date?
+        /// Its first frame is done. What it waited for before that says nothing about how long the others take.
+        var moving: Date?
         var ended: Date?
         var bytes = 0
         var seconds = 0.0
@@ -35,7 +37,7 @@ final class Exports: @unchecked Sendable {
         var problems: [String] = []
         var isOver: Bool { state != .waiting && state != .running }
         /// Seconds it will still take, once that can be told.
-        var left: Double? { state == .running && progress > 0.02 ? began.map { Date().timeIntervalSince($0) * (1 - progress) / progress } : nil }
+        var left: Double? { state == .running && progress > 0.02 ? moving.map { Date().timeIntervalSince($0) * (1 - progress) / progress } : nil }
 
         var text: String {
             switch state {
@@ -80,7 +82,7 @@ final class Exports: @unchecked Sendable {
                 // Its own decoders and mixer, so pictures for agents don't wait for it.
                 let mixer = Mixer()
                 let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder()) { k in
-                    self.change(id) { $0.progress = k.clamped(0, 1) }
+                    self.change(id) { if $0.progress == 0, k > 0 { $0.moving = Date() }; $0.progress = k.clamped(0, 1) }
                     let now = ProcessInfo.processInfo.systemUptime
                     if now - told > 0.1 { told = now; tell(.running(k.clamped(0, 1))) }
                     return !self.isStopped(id)

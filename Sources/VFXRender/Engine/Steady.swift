@@ -31,7 +31,7 @@ extension FrameContext {
         guard part > 0, let wish = wishes(comp)[clip.id], let place = f.place, case .footage(let film)? = OpenFiles.shared.open(item, project: project.id), film.seed == place.film else { return nil }
         switch Steadying.shared.answer(wish, film, patience: hurry ? 0 : engine.patience) {
         case .path(let p, let first):
-            if p.zoom == 1 { notes[fx.id] = "The camera hardly shook here, so the picture stays as it is." }
+            if p.zoom == 1, wish.smoothness > 0 { notes[fx.id] = "The camera hardly shook here, so the picture stays as it is." }
             return p.places.isEmpty || p.zoom == 1 ? nil : Moved(place: p.places[min(max(0, place.number - first), p.places.count - 1)].part(part), height: film.height)
         case .looking(let done):
             unfinished = true

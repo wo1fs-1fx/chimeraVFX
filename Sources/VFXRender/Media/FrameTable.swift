@@ -57,6 +57,8 @@ struct FrameTable: Sendable {
         while lo < hi { let m = (lo + hi) / 2; if times[m] <= t { lo = m + 1 } else { hi = m } }
         return max(0, lo - 1)
     }
+    /// The picture that appears closest to a time.
+    func nearest(_ time: Double) -> Int { let i = picture(at: time); return i + 1 < count && times[i + 1] - time < time - times[i] ? i + 1 : i }
 
     /// The sample to begin with so that this one comes out right. Usually the last start before it; the one before that for pictures
     /// that are stored after a start but shown before it, as they can be made from the group before.

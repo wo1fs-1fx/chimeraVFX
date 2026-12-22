@@ -39,7 +39,7 @@ import VideoToolbox
     }
 
     /// A scene full of edges, larger than the picture, filmed from where `lie` says. `over` is drawn on top and stays where it is.
-    private func film(_ frames: Int, scene n: (Int) -> UInt64 = { _ in 7 }, name: String = "film", over: ((Int, CGContext) -> Void)? = nil, _ lie: (Int) -> Lie) throws -> MediaItem {
+    private func film(_ frames: Int, scene n: (Int) -> UInt64 = { _ in 7 }, name: String = "film", at time: (Int) -> Double = { Double($0) / Double(fps) }, over: ((Int, CGContext) -> Void)? = nil, _ lie: (Int) -> Lie) throws -> MediaItem {
         let u = folder.appendingPathComponent("\(name).mov"), w = try AVAssetWriter(url: u, fileType: .mov), (wide, high, fps) = (Self.width, Self.height, Self.fps)
         // (Without the video hardware, which all programs share.)
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: wide, AVVideoHeightKey: high, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 12_000_000],
@@ -66,15 +66,15 @@ import VideoToolbox
             over?(i, c)
             CVPixelBufferUnlockBaseAddress(b, [])
             while !v.isReadyForMoreMediaData, w.status == .writing { usleep(500) }
-            #expect(to.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps))))
+            #expect(to.append(b, withPresentationTime: CMTime(seconds: time(i), preferredTimescale: 600 * 25)))
         }
         v.markAsFinished()
-        w.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: CMTimeScale(fps)))
+        w.endSession(atSourceTime: CMTime(seconds: time(frames), preferredTimescale: 600 * 25))
         let done = DispatchSemaphore(value: 0)
         w.finishWriting { done.signal() }
         done.wait()
         #expect(w.status == .completed, "\(String(describing: w.error))")
-        return MediaItem(id: "m", name: name, kind: .video, path: u.path, duration: Double(frames) / Double(fps), width: wide, height: high, fps: Double(fps))
+        return MediaItem(id: "m", name: name, kind: .video, path: u.path, duration: time(frames), width: wide, height: high, fps: Double(fps))
     }
 
     /// Twice as large as it is shown.
@@ -145,6 +145,18 @@ import VideoToolbox
                 let u = m.x * c.x + m.y * c.y + b.x, v = m.z * c.x + m.w * c.y + b.y
                 #expect(min(u, v) > -1e-6 && max(u, v) < 1 + 1e-6, "an edge shows in frame \(i): \(u), \(v)")
             }
+        }
+    }
+
+    /// Phones take pictures at uneven times and leave some out, and a film can begin a little later than its file. Every frame still gets its own movement.
+    @Test func unevenFramesKeepTheirPlaces() throws {
+        var dice = AnalysisTests.Dice(5), times = [0.05]
+        for i in 0..<60 { times.append(times[i] + (i % 9 == 4 ? 0.08 : 0.04) + dice.between(-0.007, 0.007)) }
+        let lies = (0..<60).map(Self.trembling), way = try path(project(film(60, at: { times[$0] }) { lies[$0] }))
+        for s in spots {
+            let before = tremble(ways(lies, nil, s)), calm = ways(lies, way.places, s), after = tremble(calm), first = (calm[1] - calm[0]) * 1920
+            #expect(way.places.count == 60 && before > 6 && after < before / 12, "\(s): \(before) points before, \(after) after")
+            #expect(max(abs(first.x), abs(first.y)) < 1, "\(s): the first frame jumps by \(first)")
         }
     }
 
