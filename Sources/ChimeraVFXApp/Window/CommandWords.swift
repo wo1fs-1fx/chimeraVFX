@@ -2,9 +2,13 @@ import Foundation
 
 /// What commands are called in After Effects, Final Cut Pro and Premiere, and by people in a hurry: the command palette and the
 /// shortcut sheet find them by these words too, the first ones best. In front of the colon stands a command, a tool, or a menu for
-/// everything in it.
+/// everything in it. What stands before a semicolon means it and nothing else: "slow" is half the speed.
 enum CommandWords {
-    static func of(_ titles: [String]) -> String { titles.compactMap { all[$0] }.joined(separator: " ") }
+    static func of(_ titles: [String]) -> String { titles.compactMap { all[$0] }.flatMap { $0.components(separatedBy: ";").reversed() }.joined(separator: " ") }
+    static func just(_ title: String) -> Set<String> {
+        let parts = (all[title] ?? "").components(separatedBy: ";")
+        return parts.count < 2 ? [] : Set(parts[0].components(separatedBy: ", "))
+    }
 
     /// What people look for and this app doesn't do, with the way around it. Other things are found by the same words, and lead astray.
     static func missing(_ query: String) -> String? {
@@ -31,13 +35,13 @@ enum CommandWords {
         New Project from Files…: create import open
         Projects…: open home start screen recent browse
         Save: store
-        Import Media…: add files footage photos videos music open
-        Export…: render share output movie publish save send mp4 mov gif prores hevc h264 youtube tiktok instagram upload
+        Import Media…: music, song, songs, sound, sounds, audio, photo, photos, picture, pictures, image, images, video, videos, files; add footage open
+        Export…: share, render, download, mp4; output movie publish save send mov gif prores hevc h264 youtube tiktok instagram upload
         Recent Exports: render queue
         Save Picture…: frame still snapshot screenshot image photo png thumbnail poster
         Copy Picture: frame still snapshot screenshot image photo
         Save Captions…: export subtitles srt vtt closed
-        Project Format: aspect ratio vertical 9:16 16:9 settings resolution frame rate fps canvas size properties composition sequence dimensions square background length duration
+        Project Format: vertical, 9:16, aspect ratio, ratio, 16:9, tiktok, instagram, reels, shorts, stories; settings resolution frame rate fps canvas size properties composition sequence dimensions square background length duration
         Rename Project…: name
         Duplicate Project: save as copy version
         Show Project in Finder: reveal folder file
@@ -48,39 +52,47 @@ enum CommandWords {
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
         Save Effects as Stack…: preset keep own favorite look combination
-        Duplicate: copy clone
+        Duplicate: copy, clone;
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract
         Delete and Leave Gap: lift replace with gap remove
         Select All: everything
         Deselect All: none unselect
         Find in Library: search browser
-        Split at Playhead: cut blade razor slice divide
+        Split at Playhead: cut, split, slice, divide; blade razor
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
         Trim Edge to Playhead: extend edit trim roll cut longer shorter lengthen
         Move Start to Playhead: layer begin here shift slide
         Move End to Playhead: layer finish here shift slide
-        Speed: slow motion fast up down slower faster retime timelapse
+        Speed: retime
+        25 %: slow motion slower slowmo quarter
+        50 %: slow motion, slow, slowmo, slow mo, slower, slow down, speed; half
+        75 %: slow motion slower slowmo
+        100 %: normal speed; original
+        125 %: fast faster speed up
+        150 %: fast faster speed up
+        200 %: fast, faster, fast forward, speed up, time lapse, timelapse, hyperlapse, speed; double twice
+        400 %: fast faster speed up time lapse timelapse hyperlapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
-        Picture in Picture: pip small corner inset overlay facecam webcam reaction floating
-        Split Screen: side by side splitscreen collage grid duet dual two half halves both layout
+        Picture in Picture: pip, facecam, webcam, reaction; small corner inset overlay floating
+        Split Screen: side by side, splitscreen, collage, duet; grid dual two half halves both layout
         Center in Frame: align middle position
         Line Up: align alignment distribute arrange layout row column
         Equal Gaps Across: distribute horizontally space spacing evenly
         Equal Gaps Down: distribute vertically space spacing evenly
         Center Anchor: pivot origin anchor point middle content
-        Flip Horizontally: mirror horizontal
+        Flip Horizontally: mirror horizontal, mirror, flip;
         Flip Vertically: mirror vertical upside
         Rotate 90° Right: turn clockwise
         Rotate 90° Left: turn counterclockwise
         Bring Forward: front above arrange order
         Send Backward: back behind below arrange order
         Reset Transform: position scale rotation
-        Reverse: backwards rewind
-        Freeze Frame: still hold pause
+        Reverse: rewind, backwards, backward;
+        Freeze Frame: freeze, still; hold pause
         Time Remap: speed ramp velocity
         Blend Mode: blending composite
         Label Color: tag
@@ -97,11 +109,11 @@ enum CommandWords {
         Sound: audio
         Duck Under Voice: ducking lower music quieter background sidechain voiceover
         Match Loudness: normalize volume level equal gain balance louder
-        End with the Picture: music fade out trim song
-        Cut Out Pauses: jump cut silence remove gaps tighten dead air
-        Captions from Speech…: subtitles transcribe transcription text srt auto
-        Detach Audio: separate extract unlink sound expand
-        Link Clips: group sync
+        End with the Picture: music fade out, fade music, fade out music, trim song;
+        Cut Out Pauses: jump cut, jump cuts, remove silence, silence; gaps tighten dead air
+        Captions from Speech…: subtitles, captions, subtitle, caption, auto captions, transcribe, transcription; text srt
+        Detach Audio: extract audio, separate audio; separate extract unlink sound expand
+        Link Clips: group together sync
         Unlink Clips: ungroup separate
         Nest Clips: precompose pre-compose precomp compound group composition combine merge
         Unnest Clips: ungroup break apart decompose uncompose separate composition compound
@@ -134,8 +146,8 @@ enum CommandWords {
         Range Around Clips: mark in out clip selection selected work area
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
-        Find Beats: detect detection music rhythm tempo bpm sync metronome
-        Fit Cuts to Beats: cut to the beat sync align snap edit music rhythm montage automatic auto move
+        Find Beats: beat, beats, bpm, tempo; detect detection music rhythm sync metronome
+        Fit Cuts to Beats: beat sync, sync, cut to the beat; align snap edit music rhythm montage automatic auto move
         Find Scene Cuts: detect detection scenes shots edits
         Range Start: in point mark set work area
         Range End: out point mark set work area
@@ -186,12 +198,12 @@ enum CommandWords {
         Rectangle Tool: draw mask square box shape
         Ellipse Tool: draw mask circle oval shape
         Pen Tool: draw mask path shape
-        Text Tool: type
+        Text Tool: text; type
         Position: move place
-        Scale: size resize zoom bigger smaller
+        Scale: size, resize, bigger, smaller; zoom
         Rotation: rotate turn angle spin
-        Opacity: transparency transparent fade alpha
+        Opacity: transparency, transparent; fade alpha
         Anchor Point: pivot origin center
-        Volume: audio level levels gain loudness loud louder quiet quieter sound db
+        Volume: loud, louder, quiet, quieter; audio level levels gain loudness sound db
         """
 }
