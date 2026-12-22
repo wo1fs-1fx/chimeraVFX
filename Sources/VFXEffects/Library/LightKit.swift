@@ -22,6 +22,10 @@ enum LightKit {
       float3 b = toLinear(plain(c)), k = 1.0 - exp(-max(light, 0.0)), g = toGamma(k);
       return float4(mix(g, toGamma(b + max(1.0 - b, 0.0) * k), c.a), c.a + (1.0 - c.a) * max3(g.r, g.g, g.b));
     }
+    // More or less light (linear). Above 1, bright parts roll off instead of clipping.
+    static float3 expose(float3 v, float3 k) { return select(v * k, 1.0 - pow(max(1.0 - v, 0.0), max(k, 1.0)), k > 1.0); }
+    // Light that falls on the picture alone: what is clear stays clear.
+    static float4 lightOn(float4 c, float3 light) { float3 b = toLinear(plain(c)); return premul(toGamma(b + max(1.0 - b, 0.0) * (1.0 - exp(-max(light, 0.0)))), c.a); }
     // Light around a title fades out before its clear room ends.
     static float room(FX fx) { if (!fx.margin) return 1.0; float2 t = fx.map(fx.uv), e = min(t, 1.0 - t) / fx.padO; return smoothstep(0.0, 0.6, min(e.x, e.y)); }
     // The step before, continued past the edges: clear around titles, mirrored on pictures that fill the frame.

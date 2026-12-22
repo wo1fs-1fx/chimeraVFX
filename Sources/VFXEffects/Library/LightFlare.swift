@@ -8,7 +8,6 @@ enum LightFlare {
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the flare is"),
             .spot("position", "Position", 31, 45, "Where the light is; keyframe it to follow the sun or a lamp"),
-            .toggle("find", "Follow the Brightest Light", false, "Puts the flare on the brightest part of the picture by itself"),
             .percent("size", "Size", 100, 10...400, "Makes the whole flare larger or smaller"),
             .color("color", "Color", "#FFB765", "The color of the light"),
             .percent("rays", "Rays", 60, 0...200, "Fine rays around the light"),
@@ -24,16 +23,11 @@ enum LightFlare {
             EffectPreset("Old Zoom", ["rays": 30, "ring": 20, "ghosts": 190, "streak": 0, "color": "#FF9D45"]),
             EffectPreset("Starburst", ["rays": 200, "ring": 0, "ghosts": 0, "streak": 30, "color": "#FFE7CC", "size": 150]),
         ],
-        passes: [.blur(scale: 0.25) { _ in 34 }, .run("search", scale: 0.02), .run("effect")],
+        passes: [.blur(scale: 0.25) { _ in 34 }, .run("effect")],
         margin: { _ in 340 },
         shader: LightKit.light + """
-        // Where the light is (xy) and how bright the picture is there (z).
-        float4 search(FX fx, P p) {
-          float2 at = p.position; float best = -1.0;
-          if (p.find) for (int y = 0; y < 27; y++) for (int x = 0; x < 48; x++) { float2 c = (float2(x, y) + 0.5) / float2(48.0, 27.0); float4 s = fx.pass(0, c); float v = glare(s.rgb); if (v > best) { best = v; at = c; } }
-          float2 out = max(abs(at - 0.5) - 0.5, 0.0); // a light outside the picture can't be covered by anything in it
-          return float4(at, max(glare(plain(fx.pass(0, clamp(at, 0.02, 0.98)))), smoothstep(0.0, 0.08, max(out.x, out.y))), 1.0);
-        }
+        // How bright the picture is where the light stands. A light outside the picture can't be covered by anything in it.
+        static float seen(FX fx, float2 at) { float2 out = max(abs(at - 0.5) - 0.5, 0.0); return max(glare(plain(fx.pass(0, clamp(at, 0.02, 0.98)))), smoothstep(0.0, 0.08, max(out.x, out.y))); }
         // A ghost: a disc or polygon, `hollow` ones with a bright rim. Red, green and blue are bent differently, so the edge is colored.
         static float3 ghost(float2 d, float r, float corners, float spin, float hollow) {
           float3 v; float a = atan2(d.y, d.x) + spin, s = TAU / max(corners, 1.0);
@@ -42,9 +36,9 @@ enum LightFlare {
           return v;
         }
         float4 effect(FX fx, P p) {
-          float4 found = fx.pass(1, float2(0.5)); float2 at = found.xy, q = fx.centered(at) / p.size, middle = fx.centered(at) - fx.centered(); // from the light to the center of the picture
+          float2 at = p.position, q = fx.centered(at) / p.size, middle = fx.centered(at) - fx.centered(); // from the light to the center of the picture
           float d = length(q), a = atan2(q.y, q.x) + 0.9 * at.x; float3 tint = toLinear(p.color.rgb), light = 0.0;
-          float k = p.amount * mix(1.0, smoothstep(0.25, 0.85, found.z), p.react);
+          float k = p.amount * mix(1.0, smoothstep(0.25, 0.85, seen(fx, at)), p.react);
           if (k <= 0.0) return fx.src();
           // The light itself: a hot middle and a wide veil.
           float core = 0.0011 / (d * d + 0.00035), veil = 0.34 * exp(-d * 5.5) + 0.05 * exp(-d * 1.8);
