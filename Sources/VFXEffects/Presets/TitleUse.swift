@@ -82,8 +82,14 @@ public struct TitleUse: Sendable {
     /// The parts of a title with these words. Without the words of a line everything looks as if it had been left out. But its text is
     /// still there, to be typed in again, and what belongs to it is only hidden.
     private static func design(_ preset: TitlePreset, _ plan: Plan, _ texts: [String?], _ ctx: TitlePreset.Context) -> [String: Clip] {
-        // A single space leaves a field out.
-        func parts(_ empty: String) -> [String: Clip] { plan.parts(preset.build(texts.map { t in t.map { plain($0).isEmpty ? empty : $0 } ?? " " }, ctx)) }
+        // A single space leaves a field out. (Every part lies on frames, as on the timeline.)
+        func parts(_ empty: String) -> [String: Clip] {
+            plan.parts(preset.build(texts.map { t in t.map { plain($0).isEmpty ? empty : $0 } ?? " " }, ctx).map { k in
+                var k = k
+                k.start = ctx.comp.snapToFrame(k.start); k.duration = max(ctx.comp.frame, ctx.comp.snapToFrame(k.duration))
+                return k
+            })
+        }
         let seen = parts(" ")
         guard texts.contains(where: { $0.map { plain($0).isEmpty } ?? false }) else { return seen }
         let all = parts(nothing), ids = Dictionary(seen.map { ($1.id, all[$0]?.id) }) { a, _ in a }
@@ -155,16 +161,28 @@ public struct TitleUse: Sendable {
     private func rebuild(_ texts: [String?], _ color: RGBA?, typed: Set<ID> = [], turns: [String: String] = [:], in p: inout Project, _ id: ID) -> [ID] {
         guard let c = p.comp(id) else { return [] }
         func now(_ part: String) -> String? { turns.isEmpty || !Plan.isPiece(part) ? part : turns[part] }
+        func lane(_ part: String, _ l: Int, _ b: Clip, _ n: Clip) -> Int { Plan.isPiece(part) ? l + n.lane - b.lane : l }
         let was = Dictionary(self.was.compactMap { part, k in c.clip(k.id) == nil ? nil : now(part).map { ($0, k) } }) { a, _ in a }
         let made = Dictionary(self.made.compactMap { part, b in now(part).map { ($0, b) } }) { a, _ in a }
         let next = TitleUse.design(preset, plan, texts, .init(comp: c, start: start, duration: duration, color: color == Board.purple ? nil : color))
         let framed = c.size != comp.size, place = framed ? self.place.scaled(from: comp.size, to: c.size) : self.place, mine = Set(clips)
 
-        // Words that take turns share the time between them. That works only as long as nobody moved one of them, and nothing is in the way.
-        let timed = was.allSatisfy { part, k in
-            guard let b = made[part], let n = next[part] else { return true }
-            if n.sameSpan(b) { return true }
-            return k.sameSpan(b) && !(c.magnetic && k.lane == 0) && Timeline.isFree(k.lane, n.start, n.end, in: c, except: mine)
+        // Words that take turns share the time between them, and where they overlap they alternate between lanes. That works only as long as
+        // nobody moved one of them or locked it, and nothing is in the way.
+        let moves = was.compactMap { part, old -> (from: Clip, to: Clip, alike: Bool)? in
+            guard let b = made[part], let n = next[part], let k = c.clip(old.id) else { return nil }
+            var to = k
+            to.lane = lane(part, k.lane, b, n)
+            if !n.sameSpan(b) { to.start = n.start; to.duration = n.duration }
+            return (k, to, k.sameSpan(b))
+        }
+        let timed = moves.allSatisfy { k, to, alike in
+            if to.lane == k.lane, to.sameSpan(k) { return true }
+            return alike && !c.isLocked(k) && !c.isLocked(to) && !(c.magnetic && (k.lane == 0 || to.lane == 0)) && c.lane(to.lane).hidden == c.lane(k.lane).hidden
+                && Timeline.isFree(to.lane, to.start, to.end, in: c, except: mine)
+        } && moves.indices.allSatisfy { i in
+            let k = moves[i].to
+            return !moves[..<i].contains { $0.to.lane == k.lane && $0.to.start < k.end - .sameTime && $0.to.end > k.start + .sameTime }
         }
         var gone: Set<ID> = [], edits: [(Int, Clip)] = []
         for (part, old) in was {
@@ -172,6 +190,7 @@ public struct TitleUse: Sendable {
             guard let n = next[part] else { gone.insert(old.id); continue }
             var k = c.clips[i]
             merge(&k, old, self.place.moved(b, like: old), place.moved(n, like: old), timed: timed, framed: framed, typed: typed.contains(k.id))
+            if timed { k.lane = lane(part, k.lane, b, n) }
             if k != c.clips[i] { edits.append((i, k)) }
         }
         p.edit(id) { c in for (i, k) in edits { c.clips[i] = k } }
