@@ -8,11 +8,11 @@ extension TrippyEffects {
         tags: ["flower of life", "star", "hexagram", "mandala", "meditation", "mystic", "lines", "astral", "yoga"],
         params: [
             .percent("unfold", "Unfold", 100, 0...100, "How much of the figure is drawn; keyframe it from 0 to let it draw itself"),
-            .choice("figure", "Figure", "flower", [("flower", "Flower"), ("stars", "Nested Stars"), ("cube", "Circles and Lines"), ("rings", "Turning Rings"), ("all", "One After the Other")]),
-            .number("size", "Size", 1, 0.1...6, .times, "", slider: 0.3...2),
-            .spot("center", "Center", 50, 50),
-            .px("width", "Line Width", 2.5, 0.5...30, "", slider: 1...8),
-            .color("color", "Color", "#FFC46B"),
+            .choice("figure", "Figure", "flower", [("flower", "Flower"), ("stars", "Nested Stars"), ("cube", "Circles and Lines"), ("rings", "Turning Rings"), ("all", "One After the Other")], "What is drawn"),
+            .number("size", "Size", 1, 0.1...6, .times, "How large the figure is", slider: 0.3...2),
+            .spot("center", "Center", 50, 50, "The middle of the figure"),
+            .px("width", "Line Width", 2.5, 0.5...30, "How thick the lines are", slider: 1...8),
+            .color("color", "Color", "#FFC46B", "The color of the light"),
             .percent("rainbow", "Color Range", 30, 0...100, "One color, or all of them across the figure"),
             .number("speed", "Speed", 1, -20...20, .times, "How fast it turns and changes; 0 holds still", slider: 0...4),
             .percent("beat", "Beat", 20, 0...100, "Glows up and grows with beat markers and loud sound"),
@@ -25,8 +25,9 @@ extension TrippyEffects {
         passes: [.blur(scale: 0.25) { _ in 50 }, .run("figure"), .blur(scale: 0.25) { 14 + $0["width"] * 5 }, .run("effect")], animated: true, margin: { min(1200, 520 * $0["size"]) },
         shader: kit + """
         // x collects the light of the lines, y counts how many shapes a point is in (petals are lit like glass).
-        struct Pen { float unit, wide, drawn; float2 sum; };
-        static void stroke(thread Pen &k, float d, float order) { d = abs(d) / k.unit; k.sum.x = max(k.sum.x, (edge(d - k.wide * 0.5) + 0.25 * exp(-d / (k.wide + 2.0))) * smoothstep(0.0, 0.03, k.drawn - order)); }
+        // Lines and the shine around them are never thinner than a pixel, but fainter instead (`full` and `glow`).
+        struct Pen { float unit, wide, full, soft, glow, drawn; float2 sum; };
+        static void stroke(thread Pen &k, float d, float order) { d = abs(d) / k.unit; k.sum.x = max(k.sum.x, (edge(d - k.wide * 0.5) * k.full + k.glow * exp(-d / k.soft)) * smoothstep(0.0, 0.03, k.drawn - order)); }
         // A circle, drawn all around from its outer side, starting at a moment.
         static void ring(thread Pen &k, float2 q, float2 c, float r, float start) {
           float2 v = q - c; float along = abs(atan2(v.x * c.y - v.y * c.x, dot(v, c) + (length(c) < 1e-4 ? v.y : 0.0))) / PI; stroke(k, length(v) - r, start + 0.28 * along);
@@ -64,7 +65,7 @@ extension TrippyEffects {
         }
         static float grown(FX fx, P p) { return 430.0 * fx.px * p.size * (1.0 + 0.015 * sin(fx.time * p.speed * 0.8) + 0.05 * p.beat * hit(fx)); }
         float4 figure(FX fx, P p) {
-          float r = grown(fx, p), t = fx.time * p.speed; float2 q = (fx.uv - p.center) * fx.size / r; Pen k; k.unit = 1.0 / r; k.wide = max(p.width, 1.0); k.drawn = p.unfold * 1.08; k.sum = float2(0.0);
+          float r = grown(fx, p), t = fx.time * p.speed; float2 q = (fx.uv - p.center) * fx.size / r; Pen k; k.unit = 1.0 / r; k.wide = max(p.width, 1.0); k.full = min(p.width, 1.0); k.soft = max(p.width + 2.0 * fx.px, 1.2); k.glow = 0.25 * min((p.width + 2.0 * fx.px) / 1.2, 1.0); k.drawn = p.unfold * 1.08; k.sum = float2(0.0);
           int which = p.figure;
           if (which == 4) { float x = fract(t / 9.0); which = int(fmod(floor(t / 9.0), 4.0) + 4.0) % 4; k.drawn *= smoothstep(0.0, 0.45, x) * smoothstep(1.0, 0.88, x); }
           if (length(q) < 1.0 + 12.0 * k.wide * k.unit + 0.08) { if (which == 0) flower(k, q, t); if (which == 1) stars(k, q, t); if (which == 2) cube(k, q, t); if (which == 3) rings(k, q, t); }
@@ -91,7 +92,7 @@ extension TrippyEffects {
             .percent("gain", "Sensitivity", 100, 0...500, "Turn it up for quiet music"),
             .px("spacing", "Spacing", 80, 12...600, "From one ring or ridge to the next", slider: 25...200).when("shape", "rings", "figures", "ridges"),
             .number("size", "Size", 1, 0.1...6, .times, "How far the waves reach", slider: 0.3...2),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "Where the waves come from"),
             .percent("light", "Light", 75, 0...100, "Glowing crests"),
             .angle("hue", "Hue", 0, "Turns the colors of the light"),
             .number("speed", "Speed", 1, -20...20, .times, "How fast the waves run outwards", slider: -3...3),
