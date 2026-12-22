@@ -63,7 +63,9 @@ public enum Reframe {
     /// the format was changed: its titles would stand beside the frame.
     public static func unnest(_ id: ID, in comp: ID, _ p: inout Project) -> Timeline.Apart? {
         guard let c = p.comp(comp), let k = c.clip(id), Timeline.isPlain(k), let inner = p.comp(k.comp), isOther(inner, c) else { return Timeline.unnest(id, in: comp, &p) }
-        _ = fit(inner.id, c.width, c.height, in: &p)
+        let cut = fit(inner.id, c.width, c.height, in: &p).cut
+        // Where it had bars itself, the pictures in it have them.
+        if k.fit != .fill { p.edit(inner.id) { n in for i in n.clips.indices where cut.contains(n.clips[i].id) { n.clips[i].fit = inner.clip(n.clips[i].id)?.fit ?? .fit } } }
         // (Where else it plays it stays as it was.)
         defer { p.edit(inner.id) { $0 = inner } }
         return Timeline.unnest(id, in: comp, &p)
