@@ -5,6 +5,8 @@ import VFXRender
 /// A menu item that runs a closure, and asks another whether it can.
 @MainActor
 final class ActionItem: NSMenuItem, NSMenuItemValidation {
+    /// The key that the menu bar is asked about just now.
+    static var pressed: NSEvent?
     private let run: @MainActor () -> Void
     private let can: @MainActor () -> Bool
     private let mark: (@MainActor () -> Bool)?
@@ -24,7 +26,7 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     }
     required init(coder: NSCoder) { fatalError("menus are built in code") }
 
-    @objc private func go() { run() }
+    @objc private func go() { ActionItem.pressed = nil; run() }
 
     // For the command palette and the shortcut sheet.
     /// Whether it could be used now, whatever has the keyboard.
@@ -39,11 +41,32 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     func again(_ title: String? = nil) -> ActionItem { ActionItem(title ?? self.title, keyEquivalent, keyEquivalentModifierMask, if: can, on: mark, label: title == nil ? label : nil, run) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let e = ActionItem.pressed, hasOtherKey(than: e) { return isEnabled }
         if let label { title = label() }
         if let mark { state = mark() ? .on : .off }
         // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text.
         if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]), NSApp.keyWindow?.firstResponder is NSText { return false }
         return (!ActionItem.resting() || awake()) && can()
+    }
+
+    /// Whether this key can't be meant for it. When in doubt it is: on some keyboards macOS puts signs like [ on other keys.
+    private func hasOtherKey(than e: NSEvent) -> Bool {
+        guard let own = keyEquivalent.lowercased().unicodeScalars.first else { return true }
+        let typed = [e.charactersIgnoringModifiers, e.characters].compactMap { $0?.lowercased().unicodeScalars.first }
+        func isPlain(_ c: UnicodeScalar) -> Bool { ("a"..."z").contains(c) || ("0"..."9").contains(c) || (0xF700...0xF8FF).contains(c.value) }
+        guard isPlain(own), typed.contains(where: isPlain) else { return false }
+        let held: NSEvent.ModifierFlags = [.command, .option, .control]
+        return !typed.contains(own) || e.modifierFlags.intersection(held) != keyEquivalentModifierMask.intersection(held)
+    }
+}
+
+/// The menu bar. It is asked about every key that is pressed, letters of a text included, and first asks all of its items whether they could be
+/// used now. Most of them have another key and needn't work that out.
+final class MenuBar: NSMenu {
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        MainActor.assumeIsolated { ActionItem.pressed = e }
+        defer { MainActor.assumeIsolated { ActionItem.pressed = nil } }
+        return super.performKeyEquivalent(with: e)
     }
 }
 
@@ -71,7 +94,7 @@ enum MainMenu {
     private static func key(_ code: Int) -> String { String(UnicodeScalar(code)!) }
 
     static func build(_ m: AppModel, _ app: AppDelegate) -> NSMenu {
-        let bar = NSMenu()
+        let bar = MenuBar()
         func menu(_ title: String, _ items: [NSMenuItem]) {
             let top = NSMenuItem(), sub = NSMenu(title: title)
             for i in items { sub.addItem(i) }
