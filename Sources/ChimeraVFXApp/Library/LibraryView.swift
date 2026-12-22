@@ -63,7 +63,7 @@ struct LibraryRoot: View {
                 if tab == .looks, !state.searching { LookMaker(state: state) }
                 Line()
                 if model.importing > 0 { ImportNote(count: model.importing) }
-                if bare { DropNote(state: state) }
+                if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
                 ZStack {
                     CardGridHost(state: state)
                     if state.shelves.isEmpty { NothingHere(state: state) }
