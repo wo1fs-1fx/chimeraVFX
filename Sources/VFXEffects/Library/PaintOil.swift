@@ -78,7 +78,9 @@ extension PaintEffects {
             // Strokes of a color that doesn't fit here lose, so the picture's shapes stay clear.
             // At its sides and ends it sinks below the others, so steeply (in ranks per pixel).
             float edge = rim(w), slope = max(0.02, 2.0 * max(step(1.0 - edge, v) / edge, step(0.88, u) / 0.36) / w);
-            Stroke s = { rank(rnd) + fuss * c.a - exact * length(c.rgb - here) - smoothstep(1.0 - edge, 1.0, v) - smoothstep(0.88, 1.0, u), slope, uv, at, rnd.z, w };
+            // Nearly the same color is close enough. If not, every stroke would win right at its own start and lose next to it, and the paint would lie in beads.
+            float other = length(c.rgb - here); other *= other / (other + 0.08);
+            Stroke s = { rank(rnd) + fuss * c.a - exact * other - smoothstep(1.0 - edge, 1.0, v) - smoothstep(0.88, 1.0, u), slope, uv, at, rnd.z, w };
             if (s.z > a.z) { b = a; a = s; } else if (s.z > b.z) b = s;
           }
         };
@@ -113,7 +115,7 @@ extension PaintEffects {
           // Where no stroke comes close to the color, the finest dabs do.
           k.a = { -0.9, 0, float2(0), float2(0), 0, 0 }; k.b = k.a;
           k.colors = fx.passT[5]; k.origin = fx.padO; k.uvPerPixel = fx.padS / fx.size; k.here = base.rgb;
-          k.exact = (1.8 + 9.0 * p.detail) * 0.6 / (0.22 + luma(base.rgb)); k.clock = fx.time * p.boil * 0.4;
+          k.exact = (2.3 + 11.0 * p.detail) * 0.6 / (0.22 + luma(base.rgb)); k.clock = fx.time * p.boil * 0.4;
           k.width = w * 1.25; k.lift = 0.0; k.fuss = 0.0;
           walk(fx, 4, k.width, w * 3.3, 0.0, k);
           // Small strokes on top where there is detail.
