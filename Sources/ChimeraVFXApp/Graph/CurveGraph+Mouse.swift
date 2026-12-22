@@ -205,6 +205,7 @@ extension CurveGraph {
         guard !l.locked else { return false }
         state.active = l.ref
         state.pick([KeyRef(l.ref, l.track.prop.keys[i].t): l.own(speed)])
+        refresh()
         return true
     }
 

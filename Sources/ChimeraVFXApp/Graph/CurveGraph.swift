@@ -51,8 +51,7 @@ final class CurveGraph: NSView {
     var note: Tag?
     var edgeTimer: Timer?
     var scrollAxis: NSUserInterfaceLayoutOrientation?
-    /// The keyframes as VoiceOver knows them.
-    var spoken: [SpokenKey.Place: SpokenKey] = [:]
+    let spoken = HeardParts()
 
     /// A thin line that shows what a drag has snapped to.
     struct GuideLine { var time: Double?; var value: Double? }
@@ -130,7 +129,7 @@ final class CurveGraph: NSView {
         let picked = Dictionary(model.keyGroups.map { ($0.prop, Set($0.indexes)) }, uniquingKeysWith: { a, _ in a })
         if picked != chosen {
             chosen = picked
-            if gesture == nil { NSAccessibility.post(element: self, notification: .selectedChildrenChanged) }
+            if gesture == nil, NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: self, notification: .selectedChildrenChanged) }
         }
         // While something is dragged or the scale was set by hand, the ranges stay: nothing may move under the pointer by itself.
         let follows = gesture == nil && state.fitting || snapScale
