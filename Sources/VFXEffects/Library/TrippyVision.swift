@@ -20,10 +20,10 @@ extension TrippyEffects {
             EffectPreset("Slightly Off", ["amount": 30, "twist": 12, "blur": 30, "fringe": 20]), EffectPreset("Falling", ["amount": 200, "twist": 0, "blur": 90, "hold": 15]),
             EffectPreset("Blackout Spin", ["amount": 60, "twist": 160, "blur": 80, "speed": 0.35]), EffectPreset("Bass Hit", ["amount": 40, "twist": 15, "beat": 100, "speed": 0.1]),
         ],
-        animated: true,
+        animated: true, margin: { 200 + min(1200, max(0, $0["amount"]) * 8) },
         shader: kit + """
         float4 effect(FX fx, P p) {
-          float2 q = fx.centered(p.center); float r = length(q), t = fx.time * p.speed * TAU, jolt = p.beat * hit(fx);
+          float2 q = fx.centered(p.center); float r = length(q) * 2.04 / length(float2(fx.aspect, 1.0)), t = fx.time * p.speed * TAU, jolt = p.beat * hit(fx);
           float out_ = smoothstep(p.hold * 0.55, p.hold * 0.55 + 0.75, r);
           float stretch = p.amount * (0.7 + 0.3 * sin(t) + jolt) * out_, turn_ = p.twist * (0.65 + 0.35 * sin(t * 0.77 + 1.0) + 0.6 * jolt) * out_;
           // From where the picture was to where it is now: the smear, with the colors arriving one after the other.
@@ -58,7 +58,7 @@ extension TrippyEffects {
             EffectPreset("Tipsy", ["distance": 30, "blur": 8, "color": 15, "sway": 1]), EffectPreset("Wasted", ["distance": 160, "views": 3, "blur": 30, "sway": 8, "speed": 0.8]),
             EffectPreset("Anaglyph Drift", ["distance": 24, "blur": 0, "color": 100, "sway": 0]), EffectPreset("Light Ghosts", ["views": 5, "distance": 120, "blend": "lighten", "color": 70, "beat": 40]),
         ],
-        passes: [.blur(scale: 0.5) { $0["blur"] }, .run("effect")], animated: true,
+        passes: [.blur(scale: 0.5) { $0["blur"] }, .run("effect")], animated: true, margin: { 40 + $0["distance"] * (0.6 + 0.01 * $0["beat"]) + $0["blur"] * 1.5 },
         shader: kit + """
         float4 effect(FX fx, P p) {
           float t = fx.time * p.speed, far_ = p.distance * 0.5 * (1.0 + 1.5 * p.beat * hit(fx)) / fx.size.y; float4 sum = float4(0.0), most = float4(0.0);
@@ -94,11 +94,11 @@ extension TrippyEffects {
             EffectPreset("Barely There", ["amount": 10, "light": 15, "color": 10, "speed": 0.15]), EffectPreset("Deep Breaths", ["amount": 60, "size": 140, "speed": 0.18, "light": 50]),
             EffectPreset("Crawling Skin", ["amount": 14, "size": 18, "speed": 0.6, "follow": 40]), EffectPreset("Heartbeat", ["amount": 20, "beat": 100, "speed": 0.1, "color": 50]),
         ],
-        passes: [.run("shape", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 0.8 }, .run("effect")], animated: true,
+        passes: [.run("shape", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 0.8 }, .run("effect")], animated: true, margin: { $0["amount"] * 2 },
         shader: kit + """
         float4 shape(FX fx, P p) { return float4(luma(fx.src().rgb), 0.0, 0.0, 1.0); }
         // A surface that rises and falls: x is its height from the picture's own light and dark, y from slow waves.
-        static float2 height(FX fx, P p, float2 uv) { return float2(fx.prev(uv, 2).x, fbm(float3(uv * fx.size / (p.size * 3.5), fx.time * p.speed * 0.9), 2) * 2.0 - 1.0); }
+        static float2 height(FX fx, P p, float2 uv) { return float2(fx.prev(uv, fx.margin ? 0 : 2).x, fbm(float3(uv * fx.size / (p.size * 3.5), fx.time * p.speed * 0.9), 2) * 2.0 - 1.0); }
         float4 effect(FX fx, P p) {
           float2 e = p.size * 0.3 / fx.size, r = height(fx, p, fx.uv + float2(e.x, 0)) - height(fx, p, fx.uv - float2(e.x, 0)), d = height(fx, p, fx.uv + float2(0, e.y)) - height(fx, p, fx.uv - float2(0, e.y));
           float2 shape_ = float2(r.x, d.x), wave = float2(r.y, d.y) * 1.7;
@@ -179,7 +179,7 @@ extension TrippyEffects {
             EffectPreset("Stare", ["open": 100, "speed": 0, "rays": 0, "hue": 0]), EffectPreset("Cold Oracle", ["hue": -60, "glow": "#8FE9FF", "size": 1.4]),
             EffectPreset("Half Asleep", ["open": 35, "speed": 0.5, "rays": 20, "glow": "#FF9AD5"]), EffectPreset("Awakening", ["size": 1.8, "rays": 100, "beat": 80, "hue": 210]),
         ],
-        passes: smaller + [.run("effect")], animated: true,
+        passes: smaller + [.run("effect")], animated: true, margin: { min(1200, 500 * $0["size"]) },
         shader: kit + far + """
         // A color of the iris: never gray, never too light or dark.
         static float3 vivid(float3 c, float3 hint, float turn_) {
@@ -217,7 +217,7 @@ extension TrippyEffects {
             if (left < 0.004) break;
             float k = 0.52 / (iris * pupil); at = g * k; shrink *= k / p.size;
           }
-          return sum;
+          return sum * rim(fx, min(1200.0, 500.0 * p.size));
         }
         """)
 }
