@@ -810,7 +810,8 @@ public enum Timeline {
         // How far main clips really went: others that belong to them go just as far.
         func went(_ k: Clip) -> Double { (starts[k.id] ?? k.start) - k.start }
         // (Not to before the start of the timeline: they keep their arrangement there.)
-        let far = max(shift ?? main.first.map(went) ?? 0, -(moving.filter { !inMain.contains($0.id) && taker($0) == nil }.map(\.start).min() ?? 0))
+        let loose = moving.filter { !inMain.contains($0.id) && taker($0) == nil }, first: Double = loose.map(\.start).min() ?? 0
+        let far: Double = max(shift ?? main.first.map(went) ?? 0, -first)
         func there(_ k: Clip) -> Clip { let m = taker(k); return moved(k, to: k.start + (m.map(went) ?? far), with: m, c) }
         // What is taken along keeps its lanes, and `untangle` makes room. What was asked for goes where there is room.
         c.clips += along.map(there)
