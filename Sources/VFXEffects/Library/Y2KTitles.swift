@@ -52,7 +52,7 @@ extension Y2KEffects {
             EffectPreset("Gold Chain", ["metal": "gold", "contrast": 80, "ripples": 20]),
             EffectPreset("Melting Mercury", ["ripples": 100, "size": 420, "speed": 1, "round": 60, "relief": 80]),
             EffectPreset("Frozen Blue", ["metal": "blue", "ripples": 55, "size": 140, "speed": 0.2]),
-            EffectPreset("Black Mirror", ["metal": "black", "contrast": 90, "ripples": 30]),
+            EffectPreset("Black Chrome", ["metal": "black", "contrast": 90, "ripples": 30]),
         ],
         passes: inflatePasses + [.blur(scale: 0.5, input: -1) { _ in 8 }, .blur(scale: 0.25, input: -1) { _ in 26 }, .run("chrome")],
         animated: true, stage: .cutout,
@@ -99,8 +99,8 @@ extension Y2KEffects {
 
     static let glossyGel = EffectDef(
         "glossyGel", "Glossy Gel", .y2k,
-        about: "Makes titles and cutouts look like candy or a wet glass button: deep color above, light glowing through below, and a sharp white shine along the top.",
-        tags: ["button", "glass", "candy", "jelly", "aqua", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s"],
+        about: "Makes titles and cutouts look like candy or a wet glass button: deep color above, light glowing through below, and a sharp white shine along the top. A full picture becomes a glossy plate with round corners.",
+        tags: ["button", "glass", "candy", "jelly", "water", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s"],
         params: [
             .color("color", "Color", "#1E8CFF", "The color of the gel"),
             .percent("round", "Roundness", 90, 10...150, "How far shapes are blown up"),
@@ -108,7 +108,7 @@ extension Y2KEffects {
             .percent("glow", "Inner Glow", 70, 0...100, "Light that collects in the lower part"),
             .percent("edge", "Dark Edge", 55, 0...100, "A thin, deep outline"),
             .percent("clear", "See-Through", 15, 0...100, "How much of what is behind shows"),
-            .percent("own", "Own Colors", 0, 0...100, "Keeps the colors of the picture instead"),
+            .percent("own", "Own Colors", 0, 0...100, "Keeps the colors of the title or picture instead"),
             .percent("shadow", "Shadow", 45, 0...100, "Soft colored shade underneath"),
         ],
         presets: [
@@ -121,7 +121,19 @@ extension Y2KEffects {
         passes: inflatePasses + [.blur(scale: 0.25, input: -1) { _ in 15 }, .run("gel")],
         margin: { $0["shadow"] > 0 ? 70 : 10 }, stage: .cutout,
         shader: inflate + """
+        // A picture that fills the frame: a plate of glass with round corners, bright along its upper half.
+        static float4 plate(FX fx, P p) {
+          float px = fx.px; float4 s = fx.src(); float2 half_ = fx.size * 0.5 - 40.0 * px, q = fx.pos - fx.size * 0.5; float r = 120.0 * px, d = -sdBox(q, half_, r), dy = -sdBox(q + float2(0.0, 1.0), half_, r) - d;
+          float3 own = saturateColor(plain(s), 1.15), c = mix(p.color.rgb * (0.40 + 0.85 * luma(own)), own, mix(0.78, 1.0, p.own)), deep = c * c * 0.62 + c * 0.10, pale = mix(c, float3(1.0), 0.50) + 0.05;
+          // Near the rim the plate bends away: k is 1 at the very edge, `up` says how much it faces the light above.
+          float k = clamp(1.0 - d / (90.0 * px * p.round), 0.0, 1.0), up = -dy * k; float2 u = q / half_;
+          float3 v = mix(c, deep, 0.8 * smoothstep(0.0, 0.9, up)); v = mix(v, pale, clamp(0.75 * smoothstep(-0.1, 1.05, u.y) * exp(-u.x * u.x * 1.6) + 0.55 * smoothstep(0.0, 0.8, -up), 0.0, 1.0) * p.glow); v *= 1.0 - p.edge * (0.50 * k * k * k + 0.5 * smoothstep(7.0 * px, 0.5, d));
+          // The shine follows the rim at a small distance and ends in an arc.
+          float arc = 0.04 - 0.20 * u.x * u.x, window = edge(18.0 * px - d) * edge((u.y - arc) * half_.y), t = clamp((u.y + 0.96) / (arc + 0.96), 0.0, 1.0); v = mix(v, float3(1.0), window * mix(0.60, 0.11, pow(t, 0.6)) * p.shine);
+          float4 top = premul(clamp(v, 0.0, 1.0), s.a * edge(-d) * (1.0 - 0.75 * p.clear * (1.0 - k))); return over(top, premul(deep * 0.4, 0.7 * p.shadow * smoothstep(34.0, -16.0, sdBox(q - float2(0.0, 14.0 * px), half_, r) / px)));
+        }
         float4 gel(FX fx, P p) {
+          if (!fx.margin) return plate(fx, p);
           float4 s = fx.src(); float2 g = steep(fx, fx.uv) * p.round; float3 n = normalize(float3(-g.x, g.y, 1.0)); float high = sqrt(max(cushion(fx, fx.uv), 0.0)), l = luma(plain(s)), up = n.y;
           float3 c = mix(p.color.rgb * mix(1.0, 0.45 + 0.75 * l, 0.6), plain(s), p.own), deep = c * c * 0.62 + c * 0.10, pale = mix(c, float3(1.0), 0.50) + 0.05;
           // Deep color where light comes in, pale where it gathers after passing through.
@@ -143,19 +155,19 @@ extension Y2KEffects {
         about: "Shiny rainbow foil like on trading cards and stickers: bands of color slide over silver while tiny facets flash. Covers a title or cutout, or shimmers over a picture.",
         tags: ["iridescent", "rainbow", "sticker", "trading card", "prism", "hologram", "shiny", "metallic", "title", "y2k", "2000s"],
         params: [
-            .percent("amount", "Foil", 85, 0...100, "How much of the surface is foil instead of picture"),
-            .choice("pattern", "Pattern", "ice", [("smooth", "Smooth"), ("ice", "Cracked Ice"), ("squares", "Prism Squares"), ("glitter", "Fine Glitter"), ("stars", "Stars"), ("lines", "Light Pillars"), ("hearts", "Hearts")], "What is pressed into the foil"),
-            .px("size", "Pattern Size", 70, 6...600, "Size of one facet or shape", slider: 12...240),
+            .percent("amount", "Foil", 80, 0...100, "How much of the surface is foil instead of picture"),
+            .choice("pattern", "Pattern", "squares", [("smooth", "Smooth"), ("ice", "Cracked Ice"), ("squares", "Prism Squares"), ("glitter", "Fine Glitter"), ("stars", "Stars"), ("lines", "Light Pillars"), ("hearts", "Hearts")], "What is pressed into the foil"),
+            .px("size", "Pattern Size", 110, 6...600, "Size of one facet or shape", slider: 12...240),
             .px("bands", "Rainbow Width", 620, 60...6000, "From one red to the next", slider: 150...2000),
             .percent("color", "Color", 75, 0...100, "From plain silver to full rainbow"),
             .percent("flash", "Flashes", 65, 0...100, "Facets that light up as the foil turns"),
-            .percent("print", "Printed Picture", 65, 0...100, "How much of the picture's own color is printed on the foil"),
+            .percent("print", "Printed Picture", 80, 0...100, "How much of the picture's own color is printed on the foil"),
             .angle("angle", "Angle", 30, "The way the rainbow runs"),
             .number("speed", "Speed", 0.5, 0...5, .times, "How fast the foil is tilted; 0 holds it still"),
         ],
         presets: [
-            EffectPreset("Trading Card", ["pattern": "stars", "print": 80, "amount": 65, "size": 90]),
-            EffectPreset("Sticker Sheet", ["pattern": "squares", "size": 44, "color": 95, "print": 15]),
+            EffectPreset("Trading Card", ["pattern": "stars", "amount": 70, "size": 80]),
+            EffectPreset("Cracked Ice", ["pattern": "ice", "size": 90, "color": 90, "print": 45]),
             EffectPreset("Soft Pearl", ["pattern": "smooth", "color": 45, "flash": 20, "bands": 1100, "print": 30]),
             EffectPreset("Wrapping Paper", ["pattern": "hearts", "size": 80, "color": 85, "print": 20]),
             EffectPreset("Pillars", ["pattern": "lines", "size": 26, "angle": 0, "bands": 420, "print": 60]),
@@ -169,7 +181,7 @@ extension Y2KEffects {
           if (p.pattern == 1) {
             float4 c = cells(q / s, 1.0); float2 h = hash22(c.zw + 3.0), n = q / s - c.zw - 0.5;
             // Long splinters inside each piece, like ice that has been struck.
-            float a = h.x * TAU, k = floor(dot(n, float2(cos(a), sin(a))) * (2.0 + 3.0 * h.y)); return float4(hash22(c.zw + k * 7.0) * 2.0 - 1.0, h.y, (c.y - c.x) * s * 0.5);
+            float a = h.x * TAU, k = floor(dot(n, float2(cos(a), sin(a))) * (2.0 + 3.0 * h.y)); return float4((mix(hash22(c.zw + 31.0), hash22(c.zw + k * 7.0), 0.45) * 2.0 - 1.0) * 0.8, h.y, (c.y - c.x) * s * 0.5);
           }
           if (p.pattern == 2) {
             float2 g = q / s, i = floor(g), f = fract(g) - 0.5; float2 t = abs(f.x) > abs(f.y) ? float2(sign(f.x), 0.0) : float2(0.0, sign(f.y));
@@ -202,8 +214,9 @@ extension Y2KEffects {
           c += (0.35 + 0.65 * mix(float3(1.0), rain * 1.2, 0.35 * p.color)) * hit * hit * p.flash * (p.pattern == 0 ? 0.30 : 0.75);
           // Thin bright seams between the facets, and one soft glare that sweeps across.
           c += smoothstep(1.6, 0.0, f.w / fx.px) * 0.22 * p.flash; float g = fract(dot(q / fx.size, normalize(float2(1.0, 0.45))) * 0.7 - t * 0.22); c += exp(-pow((g - 0.5) * 9.0, 2.0)) * 0.30 * p.flash;
-          // Ink lies on the foil: dark parts stay dark, colors tint the shine.
-          c = mix(c, c * (own * 1.22 + 0.06) + own * 0.17, p.print); c *= mix(1.0, smoothstep(-0.2, 0.5, l), 0.5 * p.print);
+          // Ink lies on the foil: dark parts stay dark, colors tint the shine, and only white paper shows it bare. Titles and
+          // cutouts are meant to be foil themselves, so they get a thinner print.
+          float print = p.print * (fx.margin ? 0.5 : 1.0), ink = print * (1.0 - smoothstep(0.80, 1.0, min(own.r, min(own.g, own.b)))); c = mix(c, c * (own * 1.05 + 0.10) + own * 0.42, ink); c *= mix(1.0, smoothstep(-0.2, 0.45, l), 0.6 * print);
           return premul(clamp(mix(own, c, p.amount), 0.0, 1.0), s.a);
         }
         """)
