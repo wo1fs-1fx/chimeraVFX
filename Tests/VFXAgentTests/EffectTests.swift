@@ -5,7 +5,7 @@ import VFXCore
 import VFXRender
 
 /// Effects, looks, masks, movement and transitions, called the way agents call them.
-struct EffectTests {
+@Lane3 struct EffectTests {
     // MARK: Finding things
 
     @Test func everydayWordsLeadToTheRightThing() {

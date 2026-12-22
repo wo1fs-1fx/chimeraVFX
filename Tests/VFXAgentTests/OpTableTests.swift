@@ -4,7 +4,7 @@ import Testing
 import VFXCore
 
 /// The table of commands: what the tools, the help and the docs are made from.
-struct OpTableTests {
+@Lane4 struct OpTableTests {
     @Test func namesAndAliasesAreUnique() {
         var seen: [String: String] = [:]
         for o in Op.all {
