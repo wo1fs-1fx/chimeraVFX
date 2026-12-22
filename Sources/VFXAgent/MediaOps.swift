@@ -86,7 +86,8 @@ enum Media {
     }
 
     /// Copies that work, in the project's folder, in place of files macOS can't open.
-    private static func converted(_ paths: [String], _ call: Call, project: ID) throws -> [String] {
+    /// - Parameter made: gets those that are ready, also when a later one fails.
+    private static func converted(_ paths: [String], _ call: Call, project: ID, _ made: inout [URL]) throws -> [String] {
         let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
         guard !odd.isEmpty else { return paths }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -94,6 +95,8 @@ enum Media {
             guard let i = odd.firstIndex(of: p) else { return p }
             let u = URL(fileURLWithPath: p)
             let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
+            Exporter.note(new, isLoose: true)
+            made.append(new)
             call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")
             return new.path
         }
@@ -160,7 +163,10 @@ enum Media {
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
-        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
+        // Copies would lie in the project's folder for ever, and nobody would know, when this fails or is stopped.
+        var made: [URL] = [], isIn = false
+        defer { for u in made where !isIn { Exporter.note(u, isLoose: false); try? FileManager.default.removeItem(at: u) } }
+        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id, &made) : found.files, call)
         // What lies in the project's own folder goes wherever the project goes.
         for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
         items = try kept(items, call)
@@ -169,11 +175,13 @@ enum Media {
         let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
         if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }
         items.sort { (order[$0.path] ?? 0) < (order[$1.path] ?? 0) }
+        for u in made { Exporter.note(u, isLoose: false) }
         let (all, new): ([MediaItem], Int) = try call.edit { p in
             let n = p.media.count
             let all = items.map { Edits.media($0, in: &p) }
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
+        isIn = true
         let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
         return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy), "width": .num($0.width), "height": .num($0.height), "sound": .bool($0.kind == .audio || $0.hasAudio)] })])

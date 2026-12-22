@@ -20,13 +20,22 @@ struct Workshop {
             m.open[url] = .some(nil)
         }
     }
-    /// When this program quits, that one ends too.
-    func uses(_ p: Process) { Workshop.mine.withLock { [url] in $0.open[url] = p } }
+    /// Starts a program that works in here. When this one quits, that one ends too: also when that happens at this very moment.
+    func start(_ p: Process) throws {
+        try Workshop.mine.withLockUnchecked { [url] m in
+            guard !m.quits else { throw Exporter.stopped }
+            try p.run()
+            m.open[url] = p
+        }
+    }
 
     func remove() {
         try? FileManager.default.removeItem(at: url)
         Workshop.mine.withLock { [url] in $0.open[url] = nil }
     }
+
+    /// A finished file that nobody knows yet: until somebody does, it goes away with the rest.
+    static func note(_ u: URL, isLoose: Bool) { mine.withLock { $0.open[u] = isLoose ? .some(nil) : nil } }
 
     /// Clears away everything of this program, before it quits.
     static func removeAll() {
@@ -100,4 +109,7 @@ extension Exporter {
 
     /// Before the program quits: takes away what unfinished exports have written so far.
     public static func clearAway() { Workshop.removeAll() }
+
+    /// A file that was made for a project and isn't in it yet goes away, too. `isLoose` ends when it is about to get in.
+    public static func note(_ copy: URL, isLoose: Bool) { Workshop.note(copy, isLoose: isLoose) }
 }
