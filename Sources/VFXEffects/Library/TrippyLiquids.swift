@@ -165,7 +165,7 @@ extension TrippyEffects {
             float l = 0.40 + 0.0325 * float(i), x = float(i) / 8.0;
             c += max(float3(1.0 - abs(x - 0.80) * 3.4, 1.0 - abs(x - 0.50) * 3.6, 1.0 - abs(x - 0.18) * 4.2), 0.0) * (0.5 - 0.5 * cos(TAU * path / l));
           }
-          c = mix(c / float3(2.35, 2.25, 1.95), rainbow(path * 1.15 + 0.1), 0.45 + 0.35 * foil); c = clamp(saturateColor(c, 1.25), 0.0, 1.0);
+          c = mix(c / float3(2.35, 2.25, 1.95), rainbow(path * 1.15 + 0.1), 0.56 + 0.24 * foil); c = clamp(saturateColor(c, 1.25), 0.0, 1.0);
           // Petrol has teal where a plain rainbow is grass green.
           c = hueShift(c + max(c.g - max(c.r, c.b), 0.0) * float3(0.05, -0.18, 0.75), p.hue);
           // Titles and cutouts keep their outline; the film bends only what is inside.
@@ -173,7 +173,7 @@ extension TrippyEffects {
           float on = p.amount * max(p.on == 0 ? 1.0 : (p.on == 1 ? smoothstep(0.65, 0.15, k) : smoothstep(0.25, 0.65, k)), 0.8 * foil); on = mix(on, 1.0 - (1.0 - on) * (1.0 - on), foil);
           float3 n = normalize(float3(-slope * 0.16, 1.0)); float shine = pow(max(dot(n, normalize(float3(-0.25, -0.45, 1.0))), 0.0), 70.0);
           // The film shines in its own colors, as light as the picture below, which still shows through a little.
-          float3 lit = c * mix(0.20 + 1.05 * k, 0.70 + 0.50 * k, foil) + v * (0.22 - 0.17 * foil);
+          float3 lit = c * mix(0.28 + 0.98 * k, 0.70 + 0.50 * k, foil) + v * (0.22 - 0.17 * foil);
           return premul(mix(v, lit, on) + p.gloss * on * shine * 0.45, o.a * shown);
         }
         """)
