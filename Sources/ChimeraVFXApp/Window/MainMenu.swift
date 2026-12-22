@@ -180,6 +180,8 @@ enum MainMenu {
         var arranging: [NSMenuItem] = [
             ActionItem("Fit to Frame", "f", [.command, .option], if: there) { m.arrange("Fit to Frame") { $0.filling($1, whole: true) } },
             ActionItem("Fill Frame", if: there) { m.arrange("Fill Frame") { $0.filling($1, whole: false) } },
+            ActionItem("Picture in Picture", if: there) { m.pictureInPicture() },
+            ActionItem("Split Screen", if: there) { m.splitScreen() },
             line,
             ActionItem("Center in Frame", if: there) { m.arrange("Center") { r, _ in r.centered() } },
             ActionItem("Center Horizontally", if: there) { m.arrange("Center Horizontally") { r, _ in r.centered(y: false) } },

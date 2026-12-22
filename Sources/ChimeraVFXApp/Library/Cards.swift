@@ -182,7 +182,7 @@ enum Catalog {
 
     struct Element { let id, name, symbol, about: String; let tags: [String] }
     static let elements: [Element] = [
-        Element(id: "text", name: "Text", symbol: "textformat", about: "A line of text to type into.", tags: ["title", "type", "word", "letters"]),
+        Element(id: "text", name: "Text", symbol: "textformat", about: "A line of text to type into.", tags: ["title", "type", "word", "letters", "emoji", "sticker", "smiley"]),
         Element(id: "rectangle", name: "Rectangle", symbol: "rectangle", about: "A box, with rounded corners if you like.", tags: ["shape", "square", "box"]),
         Element(id: "ellipse", name: "Ellipse", symbol: "circle", about: "A circle or an oval.", tags: ["shape", "circle", "oval", "dot"]),
         Element(id: "polygon", name: "Polygon", symbol: "hexagon", about: "A shape with as many corners as you want.", tags: ["shape", "triangle", "hexagon"]),
