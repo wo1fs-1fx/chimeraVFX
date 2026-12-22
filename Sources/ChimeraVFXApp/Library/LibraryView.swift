@@ -78,7 +78,7 @@ struct LibraryRoot: View {
                     if state.shelves.isEmpty { NothingHere(state: state) }
                 }
                 .frame(maxHeight: .infinity)
-                if let c = state.lead { Line(); DetailStrip(state: state, card: c) }
+                if let c = state.lead, c.id != state.passing { Line(); DetailStrip(state: state, card: c) }
             }
         }
         .background(Theme.panel.ui)

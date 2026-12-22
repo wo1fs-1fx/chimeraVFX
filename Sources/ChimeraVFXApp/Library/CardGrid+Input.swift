@@ -96,7 +96,7 @@ extension CardSheet {
         case "i", "o": m.mark(now.id, start: key == "i", at: now.time)
         case "x": if m.parts[now.id] == nil { return false }; m.parts[now.id] = nil
         case "e", "q", "w", "d", "r":
-            if !state.picked.contains(c.id) { state.pick([c.id]) }
+            if !state.picked.contains(c.id) { state.pick([c.id], passing: true) }
             return put(key)
         default: return false
         }

@@ -207,6 +207,20 @@ struct LibraryPanelTests {
         #expect(try !press("r") && m.done.count == n + 4)
     }
 
+    /// Keys over a card that is only pointed at don't open the strip below, which would push the cards away from under the pointer. A click does.
+    @Test func keysInPassing() async throws {
+        let (s, _) = try await files(), ids = try #require(s.shelves.first).cards.prefix(2).map(\.id)
+        s.pick([ids[0]], passing: true)
+        #expect(s.lead?.id == ids[0] && s.passing == ids[0])
+        s.pick([ids[1]], passing: true)
+        #expect(s.lead?.id == ids[1] && s.passing == ids[1])
+        s.pick([ids[1]])
+        #expect(s.passing == nil)
+        // It is open now, and goes on to the next.
+        s.pick([ids[0]], passing: true)
+        #expect(s.lead?.id == ids[0] && s.passing == nil)
+    }
+
     /// One missing file is shown where it is now, and the other one in the same folder is found with it.
     @Test func filesThatMoved() async throws {
         let (s, urls) = try await files(), there = ModelBench.home.appendingPathComponent("Moved \(UUID().uuidString)", isDirectory: true)
