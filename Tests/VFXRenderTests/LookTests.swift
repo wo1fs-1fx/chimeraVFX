@@ -588,6 +588,17 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
     }
 
+    /// A pack that is being added while another look is saved or deleted: all of it happens.
+    @Test func changesAtTheSameTime() async throws {
+        try await temporary { root in
+            let s = store(root), old = try (0..<8).map { try s.save(dark, name: "Old \($0)") }
+            DispatchQueue.concurrentPerform(iterations: 24) { i in
+                if i % 3 == 0 { try? s.delete(old[i / 3].id) } else { _ = try? s.save(i % 2 == 0 ? dark : bright, name: "New \(i)") }
+            }
+            #expect(Set(s.all.filter { $0.origin == .mine }.map(\.name)) == Set((0..<24).filter { $0 % 3 > 0 }.map { "New \($0)" }))
+        }
+    }
+
     @Test func droppedFiles() async throws {
         try await temporary { root in
             let s = store(root), builtIn = s.all.count
