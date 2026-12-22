@@ -30,7 +30,8 @@ struct Workshop {
 
     /// Clears away everything of this program, before it quits.
     static func removeAll() {
-        for (u, p) in mine.withLockUnchecked({ m in m.quits = true; return m.open }) {
+        let all = mine.withLockUnchecked { m -> [URL: Process?] in m.quits = true; return m.open }
+        for (u, p) in all {
             p?.terminate()
             // (Whoever works in it may make a file at this very moment.)
             for _ in 0..<20 where FileManager.default.fileExists(atPath: u.path) { if (try? FileManager.default.removeItem(at: u)) == nil { usleep(5000) } }
