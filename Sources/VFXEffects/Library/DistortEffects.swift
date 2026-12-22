@@ -2,18 +2,28 @@ import VFXCore
 
 enum DistortEffects {
     static let all: [EffectDef] = [wave, ripple, twirl, bulge, fisheye, lensDistortion, mirror, turbulence, displacementMap, polar, cornerPin, bend,
-                                    shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify]
+                                    shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify] + GlassEffects.all
 
     /// Metal that the effects here share: reading the picture through a bend, and smooth moving noise.
     static let bends = """
+    static bool outside(float2 uv) { return any(abs(uv - 0.5) > 0.5); }
+    // Photos end in a straight edge, titles and cutouts end before it. This tells which, at the edge next to uv: 1 for a photo.
+    // Only photos go on beyond their edge, mirrored or stretched; doing that to a title would repeat bits of its letters.
+    static float firm(FX fx, float2 uv) {
+      float2 d = min(uv, 1.0 - uv) * fx.size, e = uv;
+      if (d.x < d.y) e.x = step(0.5, uv.x); else e.y = step(0.5, uv.y);
+      return fx.src(e, 1).a;
+    }
     // Reads the picture at a bent place. dx and dy say how far `uv` moves to the next pixel: where the bend squeezes the picture more
     // samples are taken, so nothing shimmers. Clips with room around them keep their own clear edge, whatever the edge setting says.
     static float4 bent(FX fx, float2 uv, float2 dx, float2 dy, int edges) {
       int e = fx.margin ? 0 : edges;
       int nx = clamp(int(ceil(length(dx * fx.size) - 0.25)), 1, 6), ny = clamp(int(ceil(length(dy * fx.size) - 0.25)), 1, 6);
       float4 c = 0.0;
-      for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++)
-        c += fx.src(uv + dx * ((float(x) + 0.5) / float(nx) - 0.5) + dy * ((float(y) + 0.5) / float(ny) - 0.5), e == 0 && !fx.margin ? 1 : e);
+      for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) {
+        float2 at = uv + dx * ((float(x) + 0.5) / float(nx) - 0.5) + dy * ((float(y) + 0.5) / float(ny) - 0.5);
+        c += fx.src(at, e == 0 && !fx.margin ? 1 : e) * ((e == 1 || e == 2) && outside(at) ? firm(fx, at) : 1.0);
+      }
       c /= float(nx * ny);
       if (e == 0 && !fx.margin) { // a clean cut along the picture's edge
         float2 d = min(uv, 1.0 - uv) / max(abs(dx) + abs(dy), 1e-6) + 0.5;
@@ -227,7 +237,7 @@ enum DistortEffects {
           float soft = max(p.soft * 0.5 * rim, 1.5 / fx.size.y);
           float3 in_ = smoothstep(float3(0.0), float3(1.0), (rim * (1.0 + float3(-0.014, 0.0, 0.018) * p.fringe) - r) / soft);
           c.rgb *= in_ * mix(1.0, 0.7, smoothstep(0.35, 1.0, far));
-          return float4(c.rgb, p.corners == 1 ? 1.0 : c.a * in_.g);
+          return float4(c.rgb, mix(c.a * in_.g, 1.0, p.corners == 1 ? firm(fx, fx.uv) : 0.0)); // no black box around titles
         }
         """)
 
@@ -473,7 +483,7 @@ enum DistortEffects {
             .edges(),
         ],
         presets: [
-            EffectPreset("Rainbow", ["amount": 180, "zoom": 80, "edges": "clear"]), EffectPreset("Smile", ["amount": -60]),
+            EffectPreset("Rainbow", ["amount": 180, "zoom": 82, "edges": "clear"]), EffectPreset("Smile", ["amount": -60]),
             EffectPreset("Rise", ["style": "rise", "amount": 90]), EffectPreset("Hourglass", ["style": "waist", "amount": 110]),
             EffectPreset("Column", ["style": "column", "amount": 170, "edges": "clear"]),
         ],
@@ -482,14 +492,14 @@ enum DistortEffects {
         float4 effect(FX fx, P p) {
           bool tall = p.axis == 1; float2 q = fx.centered() / p.zoom, size = float2(fx.aspect, 1.0);
           if (tall) { q = q.yx; size = size.yx; }
-          float a = p.amount, k = a / PI, way = a < 0.0 ? -1.0 : 1.0, shade = 1.0;
+          float a = p.amount, k = a / PI, way = a < 0.0 ? -1.0 : 1.0, shade = 1.0, round_ = 1e6;
           float x = q.x / size.x * 2.0, lift = size.x * 0.25 * k; // x is -1…1 across the picture
           if (abs(a) < 1e-3) {}
           else if (p.style == 0) {
-            // The line through the middle keeps its length and becomes part of a circle.
-            float r = size.x / abs(a), drop = r * (1.0 - cos(min(abs(a) * 0.5, PI)));
-            float2 d = float2(q.x, q.y * way + drop * 0.5 - r); // from the circle's middle
-            q = float2(bearing(d) * r, (r - length(d)) * way);
+            // The line through the middle keeps its length and becomes part of a circle. The whole arc stays in the middle of the frame.
+            float r = size.x / abs(a), top = r + size.y * 0.5, end = cos(min(abs(a) * 0.5, PI)), low = (end > 0.0 ? max(r - size.y * 0.5, 0.0) : top) * end;
+            float2 d = float2(q.x, q.y * way - (top + low) * 0.5); // from the circle's middle
+            q = float2(bearing(d) * r, (r - length(d)) * way); round_ = TAU * r;
           }
           else if (p.style == 1) q.y -= lift * (x * x - 0.5);
           else if (p.style == 2) q.y -= lift * (x * x - 0.5) * (0.5 - q.y / size.y);
@@ -502,8 +512,11 @@ enum DistortEffects {
             q = float2(t * r, q.y / near); shade = mix(1.0, 0.35 + 0.65 * z, 0.8);
             if (abs(s) > 1.0) q.x = size.x * 4.0;
           }
-          if (tall) q = q.yx;
-          float4 c = bent(fx, fx.uncentered(q, 0.5), p.style == 5 && abs(q.x) > size.x * 2.0 ? 0 : p.edges);
+          // Where the circle closes, q jumps once around: that is no real step from pixel to pixel.
+          float2 dx = dfdx(q), dy = dfdy(q); dx.x -= round_ * round(dx.x / round_); dy.x -= round_ * round(dy.x / round_);
+          if (tall) { q = q.yx; dx = dx.yx; dy = dy.yx; }
+          float2 wide = float2(fx.aspect, 1.0);
+          float4 c = bent(fx, fx.uncentered(q, 0.5), dx / wide, dy / wide, p.style == 5 && abs(q.x) > size.x * 2.0 ? 0 : p.edges);
           return float4(c.rgb * shade, c.a);
         }
         """)
@@ -768,6 +781,7 @@ enum DistortEffects {
         shader: bends + """
         float4 effect(FX fx, P p) {
           float2 go = float2(cos(p.angle), sin(p.angle)) * p.speed, uv = fx.uv - float2(p.x, p.y) - go * fx.time, smear = go / fx.fps * 0.5 * p.blur;
+          if (outside(fx.uv)) return 0.0;
           int edges = p.wrap == 0 ? 3 : 2, n = clamp(int(length(smear * fx.size) / 2.0) + 1, 1, 24); float shift = n > 1 ? hash12(fx.pos) : 0.5;
           float4 c = 0.0;
           for (int i = 0; i < n; i++) c += fx.src(uv + smear * ((float(i) + shift) / float(n) - 0.5), edges);
@@ -796,11 +810,12 @@ enum DistortEffects {
         animated: true,
         shader: bends + """
         float4 effect(FX fx, P p) {
+          if (outside(fx.uv)) return 0.0;
           float2 q = turn(fx.pos - p.center * fx.size, -p.turn) / fx.size / p.size + 0.5 - float2(cos(p.angle), sin(p.angle)) * p.speed * fx.time;
           float2 dx = dfdx(q), dy = dfdy(q); // before the jumps between rows
           float row = floor(p.along == 0 ? q.y : q.x), push = p.phase * (row - 2.0 * floor(row * 0.5));
           if (p.along == 0) q.x += push; else q.y += push;
-          return bent(fx, q, dx, dy, fx.margin || !p.mirror ? 3 : 2);
+          return p.mirror ? bent(fx, fx.wrap(q, 2), dx, dy, 1) : bent(fx, q, dx, dy, 3);
         }
         """)
 
