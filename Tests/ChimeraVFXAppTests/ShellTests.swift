@@ -324,6 +324,14 @@ struct ShellTests {
         #expect(left(m) == ["A short film about paper"] && left(m, 10...12).isEmpty)
         let form = ExportForm(try #require(m.project), m.comp, m.exports), h = try #require(form.hints.first), place = try #require(h.clip)
         #expect(h.warns && h.text == "“A short film about paper” is still the sample text of a title.")
+        // What doesn't show in the video needn't be said.
+        let lane = try #require(m.comp.clip(place.id)).lane
+        m.editComp("Hide") { $0.lanes[lane] = Lane(hidden: true) }
+        #expect(left(m).isEmpty)
+        m.undo()
+        m.editComp("Solo") { c in if let i = c.index("a") { c.clips[i].solo = true } }
+        #expect(left(m).isEmpty)
+        m.undo()
         // The button beside it leads there.
         m.panels.showExport = true
         m.select(nil)
