@@ -12,7 +12,7 @@ extension PaintEffects {
             .percent("wash", "Gray Wash", 0, 0...100, "Thinned ink for the tones in between"),
             .percent("rough", "Dry Brush", 45, 0...100, "Streaky, broken edges where the brush runs dry"),
             .percent("shake", "Shake", 0, 0...100, "The lines tremble, redrawn eight times a second"),
-            .color("ink", "Ink", "#0E0E12"),
+            .color("ink", "Ink", "#0E0E12", "The color of the lines and the black areas"),
             .color("paper", "Paper", "#F8F5EC", "Make it clear to keep only the ink"),
         ],
         presets: [
@@ -65,7 +65,7 @@ extension PaintEffects {
             .percent("bend", "Bend", 35, 0...100, "Lines swell over light and dark as if over a relief"),
             .percent("hand", "Hand Drawn", 45, 0...100, "Wobbling, tapered, lifted lines instead of ruled ones"),
             .percent("outline", "Outlines", 55, 0...100, "Contours around the shapes"),
-            .color("ink", "Ink", "#1A1B26"),
+            .color("ink", "Ink", "#1A1B26", "The color of the pen"),
             .color("paper", "Paper", "#F6F1E4", "Make it clear to keep only the ink"),
         ],
         presets: [
