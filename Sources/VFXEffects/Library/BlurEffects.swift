@@ -164,7 +164,7 @@ enum BlurEffects {
             .px("length", "Length", 110, 0...1500, "How far the colors are spread", slider: 0...400),
             .choice("style", "Style", "out", [("out", "Outwards"), ("line", "Sideways"), ("round", "Around")], "Away from the center, along a line, or in circles"),
             .spot("center", "Center", 50, 50, "The point the colors spread from").when("style", "out", "round"),
-            .angle("angle", "Angle", 0).when("style", "line"),
+            .angle("angle", "Angle", 0, "0 is sideways, 90 up and down").when("style", "line"),
             .percent("color", "Color", 100, 0...100, "From a plain blur to pure rainbow colors"),
             .percent("sharp", "Keep Sharp", 35, 0...100, "How much of the sharp picture shows through"),
             .percent("highlights", "Highlights", 60, 0...100, "How brightly lamps and reflections spread into colors"),

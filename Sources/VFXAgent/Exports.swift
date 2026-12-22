@@ -2,6 +2,18 @@ import Foundation
 import VFXCore
 import VFXRender
 
+/// How an export goes that a command started, for whoever wants to show it.
+public struct ExportNews: Sendable {
+    public enum State: Sendable { case waiting, running(Double), done(Exporter.Result), failed(String), stopped }
+    public let id: String
+    public let who: String
+    public let project: Project
+    public let comp: ID
+    public let settings: ExportSettings
+    public let url: URL
+    public let state: State
+}
+
 /// Exports run in the background, one after the other, and can be asked about and stopped.
 final class Exports: @unchecked Sendable {
     enum State: String { case waiting, running, done, failed, cancelled }
@@ -42,36 +54,45 @@ final class Exports: @unchecked Sendable {
 
     private let lock = NSCondition()
     private var jobs: [Job] = []
-    private var stop: Set<String> = []
+    private var stopped: Set<String> = []
     private let queue = DispatchQueue(label: "chimeravfx.exports", qos: .userInitiated)
+    /// Hears of every export that begins, moves on or ends. Called from any thread, some ten times a second. Set once, before the first command.
+    var news: (@Sendable (ExportNews) -> Void)?
 
     /// Letters and digits that can't be mistaken for each other.
     static func newID() -> String { String((0..<4).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement() ?? "x" }) }
 
-    func start(_ p: Project, comp: ID, to url: URL, _ s: ExportSettings, id: String = newID()) -> Job {
+    func start(_ p: Project, comp: ID, to url: URL, _ s: ExportSettings, who: String, id: String = newID()) -> Job {
         let job = Job(id: id, project: p.id, title: "“\(p.name)”", url: url)
+        @Sendable func tell(_ state: ExportNews.State) { news?(ExportNews(id: id, who: who, project: p, comp: comp, settings: s, url: url, state: state)) }
         lock.lock(); jobs.append(job); lock.unlock()
+        tell(.waiting)
         queue.async { [self] in
             change(id) { if $0.state == .waiting { $0.state = .running; $0.began = Date() } }
-            guard let j = self[id], j.state == .running else { return }
+            guard let j = self[id], j.state == .running else { return tell(.stopped) }
+            var told = 0.0
             do {
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 // Its own decoders and mixer, so pictures for agents don't wait for it.
                 let mixer = Mixer()
                 let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder()) { k in
                     self.change(id) { $0.progress = k.clamped(0, 1) }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if now - told > 0.1 { told = now; tell(.running(k.clamped(0, 1))) }
                     return !self.isStopped(id)
                 }
+                tell(.done(r))
                 change(id) { $0.state = .done; $0.progress = 1; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() }
             } catch {
-                change(id) { if self.stop.contains(id) { $0.state = .cancelled } else { $0.state = .failed; $0.problems = [Show.error(error)] } }
+                tell(isStopped(id) ? .stopped : .failed(Show.error(error)))
+                change(id) { if self.stopped.contains(id) { $0.state = .cancelled } else { $0.state = .failed; $0.problems = [Show.error(error)] } }
             }
             change(id) { $0.ended = Date() }
         }
         return job
     }
 
-    private func isStopped(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return stop.contains(id) }
+    private func isStopped(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return stopped.contains(id) }
 
     private func change(_ id: String, _ f: (inout Job) -> Void) {
         lock.lock()
@@ -97,14 +118,15 @@ final class Exports: @unchecked Sendable {
         return self[id]
     }
 
-    @discardableResult func cancel(_ id: String) -> Job? {
+    func stop(_ id: String) {
         lock.lock()
-        stop.insert(id)
+        stopped.insert(id)
         if let i = jobs.firstIndex(where: { $0.id == id }), jobs[i].state == .waiting { jobs[i].state = .cancelled; jobs[i].ended = Date() }
         lock.broadcast()
         lock.unlock()
-        return wait(id, 10)
     }
+
+    @discardableResult func cancel(_ id: String) -> Job? { stop(id); return wait(id, 10) }
 
     // MARK: Where files go
 

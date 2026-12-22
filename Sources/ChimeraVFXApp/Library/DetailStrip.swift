@@ -6,8 +6,8 @@ import VFXRender
 struct DetailStrip: View {
     let state: LibraryState
     let card: Card
-    /// What the tools in a look do, by its card. ChimeraFX needs a moment to say so.
-    @State private var told: (card: String, text: String)?
+    /// The tools in a look, and what they are set to, by its card. ChimeraFX needs a moment to say so.
+    @State private var told: (card: String, tools: String, detail: String)?
 
     var body: some View {
         let name = several.isEmpty ? card.name : "\(several.count) Files"
@@ -22,16 +22,19 @@ struct DetailStrip: View {
                 if !card.isFile { TextButton(verb, style: .accent, height: 23) { state.use(card) }.help("\(verb) (Return, or double-click the card)") }
             }
             .frame(height: 24)
-            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(about)
+            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card.id ? told?.detail ?? about : about)
             extras.frame(height: 22).padding(.top, 7)
         }
         .padding(.top, 9).padding(.bottom, 10)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The grid gives way, never the words.
+        .fixedSize(horizontal: false, vertical: true)
         .background(Theme.panel.ui)
         .task(id: card.id) {
             guard case .look(let id) = card.item, let l = LookStore.shared.find(id) else { return }
-            told = (card.id, await Task.detached { ChimeraFX.describe(l) }.value)
+            let all = await Task.detached { ChimeraFX.describe(l) }.value
+            told = (card.id, all.replacingOccurrences(of: " \\([^)]*\\)", with: "", options: .regularExpression).replacingOccurrences(of: ", ", with: " · "), all)
         }
     }
 
@@ -43,7 +46,7 @@ struct DetailStrip: View {
     }
 
     private var about: String {
-        if case .look = card.item { return told?.card == card.id ? told?.text ?? "" : " \n " }
+        if case .look = card.item { return told?.card == card.id ? told?.tools ?? "" : " \n " }
         if !several.isEmpty { return MediaWords.about(several) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }
@@ -59,14 +62,11 @@ struct DetailStrip: View {
 
     @ViewBuilder private var extras: some View {
         switch card.item {
-        case .media where !several.isEmpty: ViewThatFits(in: .horizontal) { ways(named: true); ways(named: false) }
+        case .media where !several.isEmpty: ways
         case .media(let id):
             if let word = state.busy[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
-            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.model.locate(id, state) } } else {
-                // Names with their keys, or only the keys when there is no room for all of the names.
-                ViewThatFits(in: .horizontal) { ways(named: true); ways(named: false) }
-            }
+            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.model.locate(id, state) } } else { ways }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
         case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }
@@ -76,12 +76,14 @@ struct DetailStrip: View {
         }
     }
 
-    private func ways(named: Bool) -> some View {
-        HStack(spacing: 5) {
-            KeyButton("Append", "E", "Put it at the end", named) { state.place(.append) }
-            KeyButton("Connect", "Q", "Put it over the playhead", named) { state.place(.free) }
-            KeyButton("Insert", "W", "Put it in at the playhead and move the rest", named) { state.place(.insert) }
-            KeyButton("Overwrite", "D", "Put it over what is at the playhead", named) { state.place(.overwrite) }
+    /// The ways to put files on the timeline, with their keys where there is room for them.
+    private var ways: some View { ViewThatFits(in: .horizontal) { ways(keys: true); ways(keys: false) } }
+    private func ways(keys: Bool) -> some View {
+        HStack(spacing: keys ? 5 : 4) {
+            KeyButton("Append", "E", "Put it at the end", keys) { state.place(.append) }
+            KeyButton("Connect", "Q", "Put it over the playhead", keys) { state.place(.free) }
+            KeyButton("Insert", "W", "Put it in at the playhead and move the rest", keys) { state.place(.insert) }
+            KeyButton("Overwrite", "D", "Put it over what is at the playhead", keys) { state.place(.overwrite) }
         }
     }
 
@@ -120,19 +122,19 @@ struct DetailStrip: View {
 /// A small button that shows its key.
 private struct KeyButton: View {
     let title: String, key: String, help: String
-    let named: Bool
+    let keyed: Bool
     let action: () -> Void
     @State private var over = false
-    init(_ t: String, _ k: String, _ h: String, _ named: Bool, action: @escaping () -> Void) { title = t; key = k; help = h; self.named = named; self.action = action }
+    init(_ t: String, _ k: String, _ h: String, _ keyed: Bool, action: @escaping () -> Void) { title = t; key = k; help = h; self.keyed = keyed; self.action = action }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if named { Text(title).font(Theme.font(11, 540).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui) }
-                Text(key).font(Theme.font(9.5, 640).ui).foregroundStyle((over ? Theme.accentBright : Theme.text3).ui)
+                Text(title).font(Theme.font(keyed ? 11 : 10.5, 540).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui)
+                if keyed { Text(key).font(Theme.font(9.5, 640).ui).foregroundStyle((over ? Theme.accentBright : Theme.text3).ui) }
             }
             .fixedSize()
-            .padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 22)
+            .padding(.horizontal, keyed ? 6 : 3).frame(maxWidth: .infinity).frame(height: 22)
             .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover : Theme.raised).ui))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder((over ? Theme.edgeHover : Theme.edge).ui, lineWidth: 1))
             .contentShape(Rectangle())

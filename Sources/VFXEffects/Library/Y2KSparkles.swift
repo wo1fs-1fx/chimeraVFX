@@ -46,7 +46,7 @@ extension Y2KEffects {
             EffectPreset("Gold Dust", ["color": "#FFC94A", "size": 56, "amount": 100, "above": 35, "speed": 1.6]),
             EffectPreset("Chrome Edges", ["place": "edges", "shape": "cross", "size": 240, "color": "#9FD0FF", "amount": 80]),
         ],
-        passes: [.run("spots"), .run("sparkle")], animated: true, margin: { $0["size"] * 0.6 }, stage: .dark,
+        passes: [.run("spots"), .run("sparkle")], animated: true, margin: { $0["size"] * 0.6 }, showcase: ["amount": 90, "size": 270, "glow": 90],
         shader: spots + """
         static float cellOf(FX fx, P p) { return max(max(p.size * 0.52, 40.0 * fx.px), 4.0); }
         static float worth(FX fx, P p, float2 uv) {

@@ -360,11 +360,13 @@ private struct QualityMenu: View {
     }
 
     var body: some View {
-        let ease = player.screen.ease
         HStack(spacing: 4) {
             Text(player.quality.name).font(Theme.font(11, 540).ui)
             if player.quality == .auto {
-                TimelineView(.animation(minimumInterval: 0.5, paused: !player.playing)) { _ in Text("\(Int((player.screen.ease * 100).rounded())) %").font(Theme.digits(11).ui).foregroundStyle((ease < 0.99 ? Theme.warn : Theme.text3).ui) }
+                TimelineView(.animation(minimumInterval: 0.5, paused: !player.playing)) { _ in
+                    let ease = player.screen.ease
+                    Text("\(Int((ease * 100).rounded())) %").font(Theme.digits(11).ui).foregroundStyle((ease < 0.99 ? Theme.warn : Theme.text3).ui)
+                }
             }
         }
         .foregroundStyle((over ? Theme.text : Theme.text2).ui).lineLimit(1)

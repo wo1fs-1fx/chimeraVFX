@@ -26,7 +26,7 @@ enum TransitionEffects {
         params: [
             .color("color", "Color", "#000000", "The color in the middle"),
             .percent("hold", "Hold", 12, 0...90, "How long the color stays"),
-            .percent("linger", "Lingering light", 40, 0...100, "Parts unlike the color stay longest, so lights glow on while the rest goes dark, as on film"),
+            .percent("linger", "Lingering Light", 40, 0...100, "Parts unlike the color stay longest, so lights glow on while the rest goes dark, as on film"),
         ],
         presets: [EffectPreset("White", ["color": "#FFFFFF"]), EffectPreset("Long Black", ["hold": 45, "linger": 70]), EffectPreset("Violet", ["color": "#2A1458", "linger": 60])],
         poster: 0.32, shader: kit + """
@@ -44,9 +44,9 @@ enum TransitionEffects {
         tags: ["additive", "film dissolve", "glow", "dream", "fade"],
         params: [
             .percent("glow", "Glow", 70, 0...300, "How much light spills while the pictures overlap"),
-            .percent("lead", "Lights first", 60, 0...100, "How far bright parts run ahead of dark ones"),
-            .px("radius", "Spread", 90, 5...400, "How far the glow reaches", slider: 5...250),
-            .color("tint", "Tint", "#FFE9D2", "Colors the glow"),
+            .percent("lead", "Lights First", 60, 0...100, "How far bright parts run ahead of dark ones"),
+            .px("radius", "Spread", 90, 5...400, "How far the glow reaches", slider: 5...250).when("glow", over: 0),
+            .color("tint", "Tint", "#FFE9D2", "Colors the glow").when("glow", over: 0),
         ],
         presets: [EffectPreset("Subtle", ["glow": 0, "lead": 35]), EffectPreset("Dream", ["glow": 160, "radius": 180, "tint": "#FFD9F0"]), EffectPreset("Cold Light", ["glow": 120, "tint": "#BFE4FF"])],
         passes: [.run("lights", scale: 0.25), .blur(scale: 0.25) { $0["radius"] }, .run("effect")],
@@ -72,8 +72,8 @@ enum TransitionEffects {
         tags: ["brightness", "threshold", "gradient", "organic", "key"],
         params: [
             .percent("softness", "Softness", 22, 0...100, "Soft fades, or shapes with an edge"),
-            .choice("first", "First", "bright", [("bright", "Bright parts"), ("dark", "Dark parts")], "What changes first"),
-            .choice("by", "Follow", "both", [("from", "Outgoing picture"), ("to", "Incoming picture"), ("both", "Both")], "Whose brightness decides"),
+            .choice("first", "First", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")], "What changes first"),
+            .choice("by", "Follow", "both", [("from", "Outgoing Picture"), ("to", "Incoming Picture"), ("both", "Both")], "Whose brightness decides"),
             .px("detail", "Smoothing", 14, 0...300, "Small for fine detail, large for big calm shapes", slider: 0...120),
         ],
         presets: [EffectPreset("Dark First", ["first": "dark", "softness": 35]), EffectPreset("Cut-out", ["softness": 2, "detail": 26]), EffectPreset("Mist", ["softness": 60, "detail": 90])],
@@ -103,7 +103,7 @@ enum TransitionEffects {
         params: [
             .px("radius", "Blur", 70, 0...400, "How far out of focus it gets", slider: 0...200),
             .percent("overlap", "Overlap", 55, 5...100, "How long both pictures show at once"),
-            .percent("lights", "Lights", 50, 0...100, "Bright spots grow into glowing discs"),
+            .percent("lights", "Lights", 50, 0...100, "Bright spots grow into glowing discs").when("radius", over: 0),
         ],
         presets: [EffectPreset("Hint", ["radius": 24, "lights": 20]), EffectPreset("City Lights", ["radius": 110, "lights": 100]), EffectPreset("Quick Refocus", ["radius": 90, "overlap": 15])],
         passes: [.run("blend", scale: 0.5), .run("fill", scale: 0.5), .run("lens", scale: 0.5), .run("fill", scale: 0.5), .run("effect")],
@@ -131,7 +131,7 @@ enum TransitionEffects {
 
     private static let softness = ParamSpec.px("softness", "Softness", 24, 0...2000, "Width of the soft edge", slider: 0...500)
     private static func line(_ width: Double = 0) -> ParamSpec { .px("line", "Line", width, 0...200, "A line along the edge; 0 for none", slider: 0...60) }
-    private static let lineColor = ParamSpec.color("color", "Line color", "#FFFFFF")
+    private static let lineColor = ParamSpec.color("color", "Line Color", "#FFFFFF").when("line", over: 0)
 
     static let wipe = EffectDef(
         "wipe", "Wipe", .transition, kind: .transition,
@@ -224,9 +224,9 @@ enum TransitionEffects {
         params: [
             .choice("shape", "Shape", "circle", [("circle", "Circle"), ("square", "Square"), ("diamond", "Diamond"), ("star", "Star"), ("heart", "Heart"), ("polygon", "Polygon")], "What the opening looks like"),
             .integer("sides", "Corners", 6, 3...12, "Of the star or polygon").when("shape", "star", "polygon"),
-            .choice("move", "Move", "open", [("open", "Opens on the new"), ("close", "Closes on the old")], "The shape grows with the new picture in it, or shrinks around the old one"),
+            .choice("move", "Move", "open", [("open", "Opens on the New"), ("close", "Closes on the Old")], "The shape grows with the new picture in it, or shrinks around the old one"),
             ParamSpec.px("softness", "Softness", 6, 0...2000, "Width of the soft edge", slider: 0...500),
-            .angle("turn", "Turn", 0, "How far the shape turns on its way", -720...720),
+            .angle("turn", "Turn", 0, "How far the shape turns on its way", -720...720).when("shape", "square", "diamond", "star", "heart", "polygon"),
             line(), lineColor,
             TransitionKit.center("The middle of the shape"),
         ],
@@ -251,7 +251,7 @@ enum TransitionEffects {
         tags: ["open", "close", "elevator", "curtain", "wipe"],
         params: [
             .angle("angle", "Direction", 0, "0 opens sideways, 90 up and down"),
-            .choice("move", "Move", "open", [("open", "Open from the middle"), ("close", "Close from the sides")], "From the middle to the sides, or from the sides to the middle"),
+            .choice("move", "Move", "open", [("open", "Open from the Middle"), ("close", "Close from the Sides")], "From the middle to the sides, or from the sides to the middle"),
             softness, line(), lineColor,
         ],
         presets: [EffectPreset("Eyelids", ["angle": 90, "move": "close", "softness": 90]), EffectPreset("Slanted", ["angle": 30, "softness": 0]), EffectPreset("White Lines", ["softness": 0, "line": 10])],
@@ -269,13 +269,13 @@ enum TransitionEffects {
         about: "The frame splits into slats that turn over, or are wiped, to show the next picture.",
         tags: ["venetian", "slats", "strips", "louver", "shutter"],
         params: [
-            .px("size", "Slat width", 135, 8...2000, "From one slat to the next", slider: 20...500),
+            .px("size", "Slat Width", 135, 8...2000, "From one slat to the next", slider: 20...500),
             .angle("angle", "Direction", 90, "Across the slats: 90 makes horizontal slats, 0 upright ones"),
-            .choice("style", "Style", "turn", [("turn", "Turn over"), ("wipe", "Wipe")], "The slats turn in space, or the new picture simply grows on each"),
-            .percent("stagger", "One by one", 150, 0...400, "0 turns all slats together, more makes a wave"),
+            .choice("style", "Style", "turn", [("turn", "Turn Over"), ("wipe", "Wipe")], "The slats turn in space, or the new picture simply grows on each"),
+            .percent("stagger", "One by One", 150, 0...400, "0 turns all slats together, more makes a wave"),
             .percent("shade", "Shading", 50, 0...100, "Light and shadow on turning slats").when("style", "turn"),
             ParamSpec.px("softness", "Softness", 6, 0...500, "Width of the soft edges", slider: 0...200).when("style", "wipe"),
-            TransitionKit.backdrop(),
+            .color("backdrop", "Backdrop", "#0D0C12A6", "Lies over the next picture between the slats; make it solid to hide what comes").when("style", "turn"),
         ],
         presets: [EffectPreset("Upright Slats", ["angle": 0, "size": 160]), EffectPreset("All at Once", ["stagger": 0, "size": 180]), EffectPreset("Diagonal Strips", ["style": "wipe", "angle": 35, "stagger": 120, "size": 110]),
                   EffectPreset("Soft Strips", ["style": "wipe", "softness": 90, "size": 220, "stagger": 40])],
@@ -293,7 +293,7 @@ enum TransitionEffects {
             float k = mix(wiped(fx, p, x, f < 0.5 ? i - 1.0 : i + 1.0, n, wide), wiped(fx, p, x, i, n, wide), clamp(0.5 + min(f, 1.0 - f) * wide, 0.5, 1.0));
             return mix(fx.from(fx.uv), fx.to(fx.uv), k);
           }
-          float2 full = filled(fx), across = float2(-d.y, d.x); float open = shutter(fx, 1.0) * (1.0 + p.stagger), along = dot(q, across); float4 sum = 0.0, back = behind(p.backdrop, full);
+          float2 full = filled(fx), across = float2(-d.y, d.x); float open = shutter(fx, 1.0) * (1.0 + p.stagger), along = dot(q, across); float4 sum = 0.0, back = over(behind(p.backdrop, full), fx.to(fx.uv) * min(full.x, full.y));
           const int N = 8;
           for (int k = 0; k < N; k++) {
             float t = within(fx) + open * ((float(k) + speck(fx)) / float(N) - 0.5), a = turned(fx, p, i, n, t) * PI, c = max(abs(cos(a)), 1e-3);
@@ -314,9 +314,9 @@ enum TransitionEffects {
         about: "Every other square changes and then the rest, like a checkerboard that fills up, for a graphic and playful cut.",
         tags: ["checkerboard", "squares", "grid", "tiles", "game"],
         params: [
-            .px("size", "Square size", 180, 12...2000, "Length of a square's side", slider: 30...540),
+            .px("size", "Square Size", 180, 12...2000, "Length of a square's side", slider: 30...540),
             TransitionKit.direction(0, "Which way the squares fill: 0 right, 90 down"),
-            .percent("turns", "Take turns", 100, 0...100, "0 fills all squares together, 100 one half after the other"),
+            .percent("turns", "Take Turns", 100, 0...100, "0 fills all squares together, 100 one half after the other"),
             .percent("sweep", "Sweep", 60, 0...300, "How far the change runs across the picture instead of starting everywhere"),
             ParamSpec.px("softness", "Softness", 0, 0...500, "Width of the soft edges", slider: 0...200),
         ],
@@ -339,7 +339,7 @@ enum TransitionEffects {
         tags: ["cover", "uncover", "over", "card", "swipe"],
         params: [
             TransitionKit.direction(180),
-            .choice("move", "Move", "cover", [("cover", "New slides in"), ("uncover", "Old slides away")], "The new picture comes in on top, or the old one leaves from the top"),
+            .choice("move", "Move", "cover", [("cover", "New Slides In"), ("uncover", "Old Slides Away")], "The new picture comes in on top, or the old one leaves from the top"),
             .percent("follow", "Follow", 25, 0...100, "How far the picture underneath moves along"),
             .percent("dim", "Dim", 45, 0...100, "How dark the picture underneath gets"),
             .percent("shadow", "Shadow", 60, 0...100, "Shadow at the edge of the upper picture"),
@@ -378,8 +378,8 @@ enum TransitionEffects {
             TransitionKit.direction(180),
             TransitionKit.motionBlur(),
             .px("gap", "Gap", 0, 0...1000, "Space between the pictures", slider: 0...200),
-            .color("color", "Gap color", "#0D0C12"),
-            .percent("depth", "Step back", 0, 0...60, "How much both pictures shrink while they move"),
+            .color("color", "Backdrop", "#0D0C12", "Fills the gap, and the room around pictures that step back"),
+            .percent("depth", "Step Back", 0, 0...60, "How much both pictures shrink while they move"),
         ],
         presets: [EffectPreset("Up", ["angle": -90]), EffectPreset("Film Gap", ["gap": 60]), EffectPreset("Step Back", ["depth": 18, "gap": 40]), EffectPreset("Diagonal", ["angle": 215])],
         shader: kit + """
@@ -408,7 +408,7 @@ enum TransitionEffects {
         tags: ["halves", "cut", "part", "open", "slice"],
         params: [
             .angle("angle", "Direction", 0, "Where the halves go: 0 left and right, 90 up and down"),
-            .choice("move", "Move", "apart", [("apart", "Apart"), ("along", "Along the cut")], "Halves part, or slide past each other"),
+            .choice("move", "Move", "apart", [("apart", "Apart"), ("along", "Along the Cut")], "Halves part, or slide past each other"),
             .percent("zoom", "Zoom", 18, 0...100, "The new picture settles from this much larger"),
             .percent("shadow", "Shadow", 60, 0...100, "Shadow of the halves on the new picture"),
             TransitionKit.motionBlur(),
@@ -512,7 +512,7 @@ enum TransitionEffects {
             .number("distance", "Distance", 2.5, 0.5...10, .times, "How many frame widths it covers", slider: 0.5...6),
             TransitionKit.direction(180),
             TransitionKit.motionBlur(220),
-            .percent("lights", "Light streaks", 40, 0...100, "Bright spots draw glowing lines"),
+            .percent("lights", "Light Streaks", 40, 0...100, "Bright spots draw glowing lines"),
         ],
         presets: [EffectPreset("Up", ["angle": -90]), EffectPreset("Quick Nudge", ["distance": 1, "blur": 120]), EffectPreset("Neon Streaks", ["distance": 4, "blur": 260, "lights": 100]), EffectPreset("Tilted", ["angle": 200, "distance": 3])],
         passes: [.run("move"), .run("effect")],

@@ -107,9 +107,13 @@ public struct Prop: Hashable, Sendable {
     /// Sorted by time.
     public var keys: [Keyframe]
     /// JavaScript, After Effects style: "wiggle(2, 30)", "value + Math.sin(time * 4) * 10".
-    public var expression: String?
+    public var expression: String? { didSet { if expression == nil { ahead = 0; seed = nil } } }
     /// A position animated as separate x and y (each with its own ease) instead of along a path.
     public var split: Bool
+    /// Seconds that were cut off the clip's start since it has its expression, which runs on from there instead of beginning again.
+    public var ahead = 0.0
+    /// Where the expression gets its random numbers from after a cut: from the property it had before, so that a wiggle goes on.
+    public var seed: String?
 
     public init(_ value: Value, keys: [Keyframe] = [], expression: String? = nil, split: Bool = false) {
         self.value = value
@@ -122,9 +126,9 @@ public struct Prop: Hashable, Sendable {
 }
 
 extension Prop: Codable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case value, keys, expression, split }
+    enum CodingKeys: String, CodingKey, CaseIterable { case value, keys, expression, split, ahead, seed }
 
-    /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"}.
+    /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"} (after a cut also "ahead" and "seed").
     public init(from decoder: Decoder) throws { self = try PropInFile(from: decoder).prop }
 
     public func encode(to encoder: Encoder) throws {
@@ -138,6 +142,8 @@ extension Prop: Codable {
         if !keys.isEmpty { try c.encode(keys, forKey: .keys) }
         try c.encodeIfPresent(expression, forKey: .expression)
         if split { try c.encode(true, forKey: .split) }
+        if ahead != 0 { try c.encode(ahead.tidyTime, forKey: .ahead) }
+        try c.encodeIfPresent(seed, forKey: .seed)
     }
 }
 
@@ -256,7 +262,7 @@ public extension Prop {
     func travel(_ i: Int, path: Bool) -> [Double] {
         guard i >= 0, i + 1 < keys.count else { return [0] }
         if path { return [MotionPath(keys[i], keys[i + 1]).length] }
-        guard let a = keys[i].v.components, let b = keys[i + 1].v.components, a.count == b.count else { return [1] }
+        guard let a = keys[i].v.components, let b = keys[i + 1].v.components, a.count == b.count else { return [keys[i].v == keys[i + 1].v ? 0 : 1] }
         return zip(a, b).map { $1 - $0 }
     }
 
@@ -325,6 +331,13 @@ public extension Prop {
         if path { return [curve(i, 0, path: true).speed(at: t)] }
         let n = keys[i].v.components?.count ?? 1
         return (0..<n).map { curve(i, $0, path: false).speed(at: t) }
+    }
+
+    /// The way a motion path goes at a time.
+    internal func direction(at t: Double) -> Vec2 {
+        guard let i = segment(at: t) else { return .zero }
+        let p = MotionPath(keys[i], keys[i + 1])
+        return p.direction(p.place(at: curve(i, 0, path: true).value(at: t)))
     }
 }
 
@@ -399,9 +412,10 @@ public extension Prop {
         keys[i - 1].curve = nil
     }
 
-    /// Shifts every keyframe in time (when the start of a clip is trimmed or the clip is cut).
+    /// Shifts the animation in time (when the start of a clip is trimmed or the clip is cut).
     mutating func shiftKeys(by dt: Double) {
         for i in keys.indices { keys[i].t += dt }
+        if expression != nil { ahead = (ahead - dt).tidyTime }
     }
 
     /// Stretches the keyframes in time around 0.
@@ -466,8 +480,10 @@ public extension Prop {
     mutating func reverseKeys(path: Bool) {
         guard keys.count > 1 else { return }
         let a = keys[0].t, b = keys[keys.count - 1].t
-        // Values run the other way, so their speeds change sign; distance along a path still grows.
-        func flip(_ e: [Ease]) -> [Ease] { path ? e : e.map { Ease(speed: -$0.speed, influence: $0.influence) } }
+        // Values run the other way, so their speeds change sign; distance along a path still grows, and so does the way from one outline
+        // to the next.
+        let grows = path || keys[0].v.components == nil
+        func flip(_ e: [Ease]) -> [Ease] { grows ? e : e.map { Ease(speed: -$0.speed, influence: $0.influence) } }
         let old = keys
         keys = old.indices.reversed().map { i in
             let k = old[i]

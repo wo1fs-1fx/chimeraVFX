@@ -517,10 +517,10 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         try await Task.sleep(nanoseconds: 50_000_000)
         #expect(!here(1, 45))
         pool.prepare(p, comp: "main", at: 0.4)
-        #expect(try await soon { here(1, 45) && here(1, 48) } && !here(2, 45))
-        // What comes before is ready too when it goes backwards.
+        #expect(try await soon { here(1, 45) && here(1, 48) } && !here(2, 44))
+        // What comes before is ready too when it goes backwards. At 1.5 s the picture that ends there shows.
         pool.prepare(p, comp: "main", at: 1.4)
-        #expect(try await soon { here(2, 45) && here(2, 40) })
+        #expect(try await soon { here(2, 44) && here(2, 40) })
 
         // Backwards, clips are entered at their end.
         forgetPictures()
@@ -687,6 +687,16 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(MediaProbe.needsConversion(stage.file("it's.mkv")) && !MediaProbe.needsConversion(stage.file("diary.mp4")) && !MediaProbe.needsConversion(sound))
         try FileManager.default.copyItem(at: stage.file("My clip.v2.mp4"), to: stage.file("noending"))
         #expect(problem(stage.file("noending")).contains("Rename it to “noending.mp4”"))
+        // The pictures for a podcast's chapters are in a track that is switched off: it is sound. Without sound, they are what there is.
+        try await stage.film("silent.mp4", times: beat(30))
+        for (name, kind) in [("My clip.v2", MediaKind.audio), ("silent", .video)] {
+            var d = try Data(contentsOf: stage.file("\(name).mp4"))
+            let video = try #require(d.range(of: Data("vide".utf8), options: .backwards))
+            let track = try #require(d.range(of: Data("tkhd".utf8), options: .backwards, in: 0..<video.lowerBound))
+            d[track.upperBound + 3] &= 0xFE
+            try d.write(to: stage.file("off.mp4"))
+            #expect(try stage.item(stage.file("off.mp4")).kind == kind)
+        }
         chmod(sound.path, 0)
         if getuid() != 0 { #expect(problem(sound).contains("may not read “s.wav”")) }
         #expect(MediaProbe.extensions.isSuperset(of: ["mov", "mp4", "m4v", "jpg", "png", "heic", "gif", "wav", "mp3"]) && !MediaProbe.extensions.contains("mkv"))
@@ -798,6 +808,32 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         }
         #expect(one == 21 && many >= 300 && many < 600, "\(one) \(many)")
         #expect((49...50).contains(number(strips.cached(m, project: "p", at: 99, height: 150))))
+    }
+
+    @Test func filesThatDontAnswer() async throws {
+        // Opening a pipe waits until somebody writes to it: like files on a server that is gone.
+        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov"].map { stage.file($0) }
+        strips.patience = 0.1
+        for p in pipes {
+            #expect(mkfifo(p.path, 0o600) == 0)
+            strips.request(MediaItem(id: "x", name: "x", kind: .video, path: p.path), project: "p", at: 0, height: 90) {}
+        }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        strips.request(m, project: "p", at: 0, height: 90) {}
+        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil })
+        for p in pipes {
+            #expect(try await soon(10) {
+                // Works as soon as somebody waits at the other end, and lets him go on.
+                let f = open(p.path, O_WRONLY | O_NONBLOCK)
+                guard f >= 0 else { return false }
+                unlink(p.path)
+                close(f)
+                return true
+            })
+        }
+        // Things go on as usual after that.
+        strips.request(m, project: "p", at: 0.75, height: 90) {}
+        #expect(try await soon { (20...24).contains(number(strips.cached(m, project: "p", at: 0.75, height: 90))) })
     }
 
     @Test func posters() async throws {

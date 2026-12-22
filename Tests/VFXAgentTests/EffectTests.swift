@@ -22,6 +22,28 @@ import VFXRender
         #expect(Words.look("cinematic")?.name == "Golden Reel" && Words.look("nothing like it") == nil)
     }
 
+    /// Whoever looks for something doesn't know on which list it is: a crossfade is a transition, a slow zoom is a movement.
+    @Test func oneQuestionLooksEverywhere() throws {
+        let b = try Bench.trip()
+        let places: [(words: String, first: String, command: String)] = [
+            ("crossfade", "crossfade", "add_transition"), ("old tape", "vhs", "add_effect"), ("slow zoom", "Slow Push In", "apply_motion"), ("lower third", "", "add_title"), ("countdown", "countdown", "add_generator"), ("reverb", "reverb", "add_effect"),
+        ]
+        for p in places {
+            let r = b.ok(["op": "list_effects", "query": .string(p.words)]), lines = r.message.components(separatedBy: "\n")
+            #expect(lines.first?.contains(p.command) == true, "\(p.words): \(lines.first ?? "")")
+            if !p.first.isEmpty { #expect(r.data["results"]?.strings?.first == p.first, "\(p.words): \(r.data["results"]?.strings?.prefix(3) ?? [])") }
+            #expect(r.message.count < 7000 && r.warnings.isEmpty, "\(p.words)")
+        }
+        // The names of the lists work as the question and as the category, too.
+        for j in [["query": "transition"], ["query": "transitions"], ["category": "transitions"], ["kind": "transitions"]] as [[String: JSON]] {
+            #expect(b.ok(.object(j.merging(["op": "list_effects"]) { a, _ in a })).message.contains("whipPan"), "\(j)")
+        }
+        // What can be done with a property is said, too; and a category that is too narrow doesn't hide what there is.
+        #expect(b.ok(["op": "list_effects", "query": "fade"]).message.contains("\"op\": \"animate\""))
+        #expect(b.ok(["op": "list_effects", "query": "grain", "category": "color"]).message.contains("filmGrain"))
+        #expect(b.ok(["op": "list_effects", "query": "vhs", "kind": "effects"]).data["results"]?.strings?.first == "vhs")
+    }
+
     @Test func listsAreShortEnoughToRead() throws {
         let b = try Bench.trip()
         for j in [["op": "list_effects"], ["op": "list_effects", "query": "glow"], ["op": "list_generators"], ["op": "list_transitions"], ["op": "list_motions"], ["op": "list_looks"], ["op": "list_easings"], ["op": "list_effects", "category": "retro"], ["op": "list_effects", "kind": "sounds", "query": "voice"]] as [JSON] {
@@ -242,6 +264,35 @@ import VFXRender
         #expect(try b.clip("c1").props["rotation"]?.expression == "time * 90")
         b.ok(["op": "clear_animation", "clip": "c1"])
         #expect(try b.clip("c1").props["rotation"]?.expression == nil && b.clip("c1").props["opacity"]?.keys.isEmpty == true)
+    }
+
+    /// What is wrong with an expression is said at once, also what only shows together with other clips.
+    @Test func expressionsAreTriedOut() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set_expression", "clip": "c1", "property": "rotation", "expression": "thisComp.layer(\"c2\").rotation + 1"])
+        b.no(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "thisComp.layer(\"c1\").rotation + 1"], "circle")
+        #expect(try b.clip("c2").props["rotation"] == nil)
+        b.no(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "thisComp.layer(\"Nobody\").rotation"], "no clip called “Nobody”")
+        b.no(["op": "set_expression", "clip": "c2", "property": "rotation", "expression": "while (true) {}"], "too long")
+        b.no(["op": "set_expression", "clip": "c2", "property": "position", "expression": "wiggle(1, 5)[0]"], "Position needs two numbers")
+        #expect(b.ok(["op": "set_expression", "clip": "c2", "property": "position", "expression": "value + [5, -5]"]).message.contains("5, -5"))
+        // After a cut, time runs on. Whoever writes a new expression is told.
+        b.ok(["op": "set_expression", "clip": "c3", "property": "rotation", "expression": "time * 90"])
+        b.ok(["op": "split", "clip": "c3", "at": 5])
+        let right = try #require(try b.comp.clips.first { $0.lane == 0 && $0.start == 5 })
+        let r = b.ok(["op": "set_expression", "clip": .string(right.id), "property": "rotation", "expression": "time * 10"])
+        #expect(r.message.contains("10°") && r.warnings.contains { $0.contains("“time” begins at 1 s") }, "\(r.all)")
+        #expect(b.ok(["op": "set_expression", "clip": .string(right.id), "property": "rotation", "expression": "(time - inPoint) * 10"]).message.contains("0°"))
+        #expect(b.ok(["op": "set_expression", "clip": "c4", "property": "rotation", "expression": "time * 10"]).warnings.isEmpty)
+    }
+
+    /// A loop on the time of a video plays that part again and again.
+    @Test func loopsAVideo() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        #expect(b.ok(["op": "animate", "clip": "c2", "property": "timeRemap", "from": 1, "to": 2, "start": 0, "end": 1, "ease": "linear", "loop": "cycle"]).message.contains("repeating"))
+        let k = try b.clip("c2"), e = Evaluator(project: try b.project, comp: try b.comp)
+        for t in [0.25, 1.25, 4.25] { #expect(abs(e.sourceTime(k, at: t) - 1.25) < 0.01, "\(t)") }
     }
 
     @Test func readyMadeMovement() throws {

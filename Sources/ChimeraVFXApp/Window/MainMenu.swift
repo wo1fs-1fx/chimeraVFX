@@ -153,7 +153,7 @@ enum MainMenu {
             speeds.append(ActionItem("\(Int(s)) %", if: some, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
         }
         speeds += [line,
-            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.reversed ?? false }) { m.toggle(\.reversed, "Reverse") },
+            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.reversed ?? false }) { m.reverse() },
             ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]
@@ -194,7 +194,8 @@ enum MainMenu {
             ActionItem("Easy Ease Out", f(9), [.command, .shift], if: keyed) { m.easyEase(into: false) },
             ActionItem("Linear", if: keyed) { m.setSides(.linear) },
             ActionItem("Smooth", if: keyed) { m.setSides(.auto) },
-            ActionItem("Hold", "h", [.command, .option], if: keyed) { m.setSides(.hold) },
+            // (With ⌘ it is the system's: Hide Others.)
+            ActionItem("Hold", "h", .option, if: keyed) { m.setSides(.hold) },
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
             line,

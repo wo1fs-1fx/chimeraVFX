@@ -20,6 +20,14 @@ struct Slot {
         }
     }
 
+    /// What its errors and random numbers go by.
+    func key(_ clip: ID) -> String {
+        switch owner {
+        case .clip: return "\(clip).\(spec.id)"
+        case .effect(let id), .mask(let id): return "\(clip).\(id).\(spec.id)"
+        }
+    }
+
     func set(_ p: Prop, in c: inout Clip) {
         // Only what differs from the default is stored.
         let kept: Prop? = p == Prop(spec.def) ? nil : p

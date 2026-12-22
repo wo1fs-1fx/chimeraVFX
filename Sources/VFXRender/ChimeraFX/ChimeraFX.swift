@@ -49,7 +49,7 @@ public enum ChimeraFX {
     }
     public static func describe(_ look: Look) -> String { describe(look.json) }
 
-    /// A LUT in a .cube file as a look.
+    /// A LUT in a .cube file as a look. It gets the video's own values, as in every editor.
     public static func importCube(_ url: URL) throws -> String {
         guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { throw CommandError("Can't read the LUT \(url.path).") }
         do { return try LookScript.text("cube", text, url.deletingPathExtension().lastPathComponent) } catch { throw CommandError("\(url.lastPathComponent) is not a LUT ChimeraFX can use: \(error)") }

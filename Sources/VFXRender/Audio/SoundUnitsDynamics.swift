@@ -152,10 +152,7 @@ final class Envelope {
     private var pieces: [Int: [Float]] = [:]
     private let sound = Stereo(step * piece)
 
-    init(_ voice: Voice, _ reader: ClipReader, _ plan: SoundPlan) {
-        self.voice = voice; self.reader = reader
-        evaluator = Evaluator(project: plan.project, comp: plan.comp)
-    }
+    init(_ voice: Voice, _ reader: ClipReader, _ evaluator: Evaluator) { self.voice = voice; self.reader = reader; self.evaluator = evaluator }
 
     /// The level in dB of the steps from number `first` on. False when some of it isn't decoded yet.
     func levels(_ first: Int, _ count: Int, wait: Bool) -> ([Float], Bool) {

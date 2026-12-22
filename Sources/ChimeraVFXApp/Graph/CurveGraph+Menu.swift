@@ -41,7 +41,7 @@ extension CurveGraph {
         if !m.keys.isEmpty {
             let moves = state.moves, eases = here?.line.track.nature != .switching
             add(ActionItem("Easy Ease", f9, []) { state.ease(into: true, out: true) }, ActionItem("Easy Ease In", f9, .shift) { state.ease(into: true, out: false) }, ActionItem("Easy Ease Out", f9, [.command, .shift]) { state.ease(into: false, out: true) },
-                ActionItem("Linear") { state.side(.linear) }, ActionItem("Smooth") { state.side(.auto) }, ActionItem("Hold", "h", [.command, .option]) { state.side(.hold) })
+                ActionItem("Linear") { state.side(.linear) }, ActionItem("Smooth") { state.side(.auto) }, ActionItem("Hold", "h", .option) { state.side(.hold) })
             var curves: [NSMenuItem] = []
             for g in EaseGroup.all {
                 if !curves.isEmpty { curves.append(.separator()) }

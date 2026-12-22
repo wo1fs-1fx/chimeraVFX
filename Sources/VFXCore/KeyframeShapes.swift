@@ -79,12 +79,17 @@ public extension Prop {
     }
 
     /// The curve of one dimension as a value graph shows it. On a straight path it follows from the distance travelled; on a bent one no
-    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves run from 0 to 1, on their way to the next
-    /// keyframe; choices and switches jump there.
+    /// single curve draws it (nil), and `keyed` gives its points. Outlines and tone curves have no height of their own: each keyframe is one
+    /// step above the last (0, 1, 2…), and the curve is the way up. Choices and switches jump.
     func component(_ i: Int, _ d: Int, path: Bool) -> SegmentCurve? {
         let c = curve(i, d, path: path), a = keys[i].v
         if !path, a.components == nil, !a.blends {
             return SegmentCurve(t0: c.t0, t1: c.t1, v0: a.number, v1: keys[i + 1].v.number, h0: c.h0, h1: c.h1, function: nil, hold: true)
+        }
+        if !path, a.components == nil {
+            // Between two that are the same nothing moves. The step says how it would.
+            let up = Double(i), h = handles(of: i, path: false) ?? CubicEase(0, 0, 1, 1)
+            return SegmentCurve(t0: c.t0, t1: c.t1, v0: up, v1: up + 1, h0: (c.h0.t, up + h.y1), h1: (c.h1.t, up + h.y2), function: c.function, hold: c.hold || !a.blends(with: keys[i + 1].v))
         }
         guard path else { return c }
         let p = MotionPath(keys[i], keys[i + 1])
@@ -204,11 +209,9 @@ public extension Prop {
         guard let i = segment(at: t) else { return extend(to: t) }
         if isFunction(i) { bakeCurve(i, path: path); return insertKey(t, path: path, tolerance: tolerance) }
         let a = keys[i], b = keys[i + 1]
+        fixSides(around: i, path: path)
         if a.out == .hold { keys.insert(Keyframe(t, a.v, out: .hold), at: i + 1); return i + 1 }
 
-        // Sides that follow their neighbors would turn when a new one comes between them.
-        if a.into == .auto, i > 0 { setEase(i, into: true, dims: [], path: path) }
-        if b.out == .auto, i + 2 < keys.count { setEase(i + 1, into: false, dims: [], path: path) }
         var k = Keyframe(t, keyed(at: t, path: path))
         let cuts = travel(i, path: path).indices.map { Cut(curve(i, $0, path: path), at: t) }
         // In what the two halves count: units as before, distance from their own start (turned around past the ends of a path), or their
@@ -222,7 +225,9 @@ public extension Prop {
                 keys[i].pathOut = l.out; k.pathIn = l.into; k.pathOut = r.out; keys[i + 1].pathIn = r.into
             }
         } else if a.v.components == nil {
-            left = 1 / max(1e-6, cuts[0].v); right = 1 / max(1e-6, 1 - cuts[0].v)
+            // A curve that goes past its ends can be before the start here, or behind the end: then that half runs the other way.
+            let s = cuts[0].v
+            left = abs(s) > 1e-4 ? 1 / s : 0; right = abs(1 - s) > 1e-4 ? 1 / (1 - s) : 0
         }
         if a.out != .linear || b.into != .linear {
             func scaled(_ e: Ease, _ k: Double) -> Ease { Ease(speed: e.speed * k, influence: e.influence) }
@@ -234,6 +239,12 @@ public extension Prop {
         keys[i].curve = nil
         keys.insert(k, at: i + 1)
         return i + 1
+    }
+
+    /// Outside a segment, sides that follow their neighbors would turn when a new keyframe comes into it: they get the speed they have.
+    private mutating func fixSides(around i: Int, path: Bool) {
+        if keys[i].into == .auto, i > 0 { setEase(i, into: true, dims: [], path: path) }
+        if keys[i + 1].out == .auto, i + 2 < keys.count { setEase(i + 1, into: false, dims: [], path: path) }
     }
 
     /// A keyframe before the first or after the last one: with the same value, so nothing moves in between.
@@ -256,6 +267,7 @@ public extension Prop {
     mutating func bakeCurve(_ i: Int, path: Bool) {
         guard i >= 0, i + 1 < keys.count, isFunction(i), let c = keys[i].curve.flatMap({ Easing.named($0) }) else { return }
         let old = self, a = keys[i], b = keys[i + 1], dt = b.t - a.t, motion = MotionPath(a, b)
+        fixSides(around: i, path: path)
         keys[i].curve = nil
         for (n, q) in c.parts.enumerated() {
             let at = i + n

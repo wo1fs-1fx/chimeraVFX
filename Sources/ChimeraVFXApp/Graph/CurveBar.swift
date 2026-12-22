@@ -88,6 +88,7 @@ private struct CurveFront: View {
 
     private func about(_ r: PropRef, _ t: CurveTrack) -> String {
         if t.nature == .switching { return state.speed ? "It jumps at its keyframes, so it has no speed." : "It jumps at each keyframe. Drag them to change when." }
+        if !state.speed, t.nature == .progress { return "Each keyframe is one step up. The curve shows how it gets from one to the next." }
         if !state.speed { return "Drag keyframes and handles. Double-click a curve to add a keyframe." }
         if r.id == "timeRemap" { return "How fast it plays: 1× is normal, 0× a still picture, below that it runs backwards." }
         return "How fast it changes: at 0 it stands still. Drag a handle up for more speed, sideways for a longer ease."

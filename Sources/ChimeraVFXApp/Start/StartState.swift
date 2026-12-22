@@ -40,8 +40,6 @@ final class StartState {
     var search = "" { didSet { if search != oldValue { picked = search.isEmpty ? nil : shown.first?.id } } }
     var picked: ID?
     var renaming: ID?
-    /// Goes up when typing should land in the search field.
-    private(set) var searching = 0
     /// Cards in a row, for the arrow keys.
     @ObservationIgnored var columns = 3
     @ObservationIgnored private var watch: DispatchSourceFileSystemObject?
@@ -113,7 +111,9 @@ final class StartState {
 
     /// Runs file work in the background and reads the list again. Says why when it fails.
     private func work<R: Sendable>(_ f: @escaping @Sendable (ProjectStore) throws -> R, then done: @escaping @MainActor (R) -> Void = { _ in }) {
-        guard let store = model?.store else { return }
+        // (With a store of its own: should the person open the project in the meantime, the model's store sees that the file is newer.)
+        guard let folder = model?.store.folder else { return }
+        let store = ProjectStore(folder: folder)
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try f(store) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
@@ -237,7 +237,10 @@ final class StartState {
                 if var p = new {
                     p.name = self.freeName(p.name)
                     p.id = m.store.freeID(p.name)
-                    m.attempt { try m.store.save(p) }
+                    m.attempt {
+                        for i in p.media.indices { p.media[i].path = Places.path(try AppModel.kept(URL(fileURLWithPath: p.media[i].path), in: p.id), project: p.id) }
+                        try m.store.save(p)
+                    }
                     m.open(p)
                 }
                 if let f = problems.first { m.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
@@ -281,8 +284,16 @@ final class StartState {
 
     /// Arrows move, Return opens, letters search. True when the key was used.
     func handle(_ e: NSEvent) -> Bool {
-        guard let m = model, m.project == nil, m.panels.question == nil, !(e.window?.firstResponder is NSText), e.modifierFlags.isDisjoint(with: [.control, .option]) else { return false }
+        guard let m = model, m.project == nil, m.panels.question == nil, e.modifierFlags.isDisjoint(with: [.control, .option]) else { return false }
         let list = shown
+        if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "f" { return find(nil) }
+        if let t = e.window?.firstResponder as? NSText {
+            // Down goes from the search field to what it found.
+            guard e.keyCode == 125, !list.isEmpty, let f = Anchor.field("projects"), t.delegate === f else { return false }
+            e.window?.makeFirstResponder(nil)
+            picked = picked ?? list[0].id
+            return true
+        }
         if e.modifierFlags.contains(.command) {
             guard e.keyCode == 51, let p = picked else { return false }
             askToTrash(p)
@@ -294,8 +305,23 @@ final class StartState {
         case 53: if !search.isEmpty { search = "" } else { picked = nil }
         default:
             guard list.count > 1 || !search.isEmpty, let c = e.characters, c.count == 1, let u = c.unicodeScalars.first, CharacterSet.alphanumerics.contains(u) else { return false }
-            search += c
-            searching += 1
+            return find(c)
+        }
+        return true
+    }
+
+    /// After a click on a project the keys are about it, no longer about the search.
+    func pick(_ id: ID) {
+        picked = id
+        if let f = Anchor.field("projects"), f.currentEditor() != nil { f.window?.makeFirstResponder(nil) }
+    }
+
+    /// Goes to the search field, and types a letter behind what is there.
+    private func find(_ letter: String?) -> Bool {
+        guard let f = Anchor.field("projects"), f.window?.makeFirstResponder(f) ?? false, let t = f.currentEditor() as? NSTextView else { return false }
+        if let letter {
+            t.selectedRange = NSRange(location: t.string.utf16.count, length: 0)
+            t.insertText(letter, replacementRange: t.selectedRange)
         }
         return true
     }

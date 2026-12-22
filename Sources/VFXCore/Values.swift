@@ -308,9 +308,3 @@ extension Value: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral, Express
     public init(stringLiteral s: String) { self = Value.isHex(s) ? .color(RGBA(s)!) : .text(s) }
     public init(booleanLiteral b: Bool) { self = .bool(b) }
 }
-
-/// Reads what it can from a file and leaves out the rest: one bad entry in a list must not cost all the others.
-struct Lossy<T: Decodable>: Decodable {
-    let value: T?
-    init(from decoder: Decoder) { value = try? T(from: decoder) }
-}

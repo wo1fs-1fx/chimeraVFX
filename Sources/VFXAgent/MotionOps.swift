@@ -366,9 +366,12 @@ enum Motion {
                 if code.isEmpty { done.append((k.id, ["\(s.name) has no expression now"])); continue }
                 guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { continue }
                 // Tried out at once, so a mistake is found here and not in the export.
-                let e = Evaluator(project: p, comp: c), times = [0, k.duration / 2, max(0, k.duration - c.frame)]
-                let v = times.map { e.value(q, s.spec, clip: n, at: $0, key: "try") }
-                if let bad = e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                let e = Evaluator(project: p, comp: c), times = [0, k.duration / 2, max(0, k.duration - c.frame)], key = s.key(k.id)
+                let v = times.map { t in s.owner == .clip && s.spec.id == "timeRemap" ? .number(e.sourceTime(n, at: t)) : e.value(q, s.spec, clip: n, at: t, key: key) }
+                if let bad = e.errors[key] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                if abs(q.ahead) > 1e-6, code.contains("time") {
+                    call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
+                }
                 done.append((k.id, ["\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"]))
             }
             return ((done, f.comp.id, p), code.isEmpty ? "Remove an expression" : "Expression on \(name)")

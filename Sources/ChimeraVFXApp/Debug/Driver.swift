@@ -41,7 +41,8 @@ final class DriverApplication: NSApplication {
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
-///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
+///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "workOver8Ms": all times it was over
+///                                              8 ms, one after the other; "workSumMs": all of its work since the last "state"; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
@@ -86,7 +87,10 @@ enum Driver {
 
     private static func flags(_ s: JSON) -> NSEvent.ModifierFlags {
         var f: NSEvent.ModifierFlags = []
-        for n in s["flags"]?.strings ?? [] { f.insert(["shift": .shift, "command": .command, "option": .option, "control": .control][n] ?? []) }
+        for n in s["flags"]?.strings ?? s["flags"]?.text.map({ [$0] }) ?? [] {
+            guard let k = (["shift": .shift, "command": .command, "cmd": .command, "option": .option, "control": .control] as [String: NSEvent.ModifierFlags])[n] else { print("driver: no key called \(n)"); continue }
+            f.insert(k)
+        }
         return f
     }
     private static func point(_ j: JSON?) -> NSPoint { let a = j?.array?.compactMap(\.double) ?? [0, 0]; return NSPoint(x: a[0], y: front.frame.height - a[1]) }
@@ -147,7 +151,7 @@ enum Driver {
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
         if s["close"] != nil { front.close(); await pause(0.2) }
-        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(CommandEngine(host: AppHost(model))) } else { model.agents.pretend(a == "on" ? nil : a) } }
+        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(model) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
@@ -329,24 +333,36 @@ enum Driver {
     /// The longest stretch of work on the main thread between two rests, counted in its own processor time: the same however busy the Mac is.
     @MainActor private enum Effort {
         private static var began: UInt64 = 0, most: UInt64 = 0
+        /// Every stretch over 8 ms, in milliseconds.
+        private static var long: [Double] = []
+        private static var sum: UInt64 = 0
         static func watch() {
             began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             // First after waking up, and last before going to sleep, when everything has been laid out and drawn.
             for (when, order) in [(CFRunLoopActivity.afterWaiting, CFIndex.min), (.beforeWaiting, .max)] {
                 let o = CFRunLoopObserverCreateWithHandler(nil, when.rawValue, true, order) { _, a in MainActor.assumeIsolated {
                     let now = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                    if a == .beforeWaiting { most = max(most, now - min(now, began)) } else { began = now }
+                    if a == .beforeWaiting {
+                        let d = now - min(now, began)
+                        most = max(most, d); sum += d
+                        if d > 8_000_000 { long.append((Double(d) / 1e5).rounded() / 10) }
+                    } else { began = now }
                 } }
                 CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
             }
         }
-        static func take() -> Double { defer { most = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }; return Double(most) / 1e9 }
+        static func takeLong() -> [Double] { defer { long = [] }; return long }
+        /// All of it together since the last time, in seconds.
+        static func takeSum() -> Double { defer { sum = 0 }; return Double(sum) / 1e9 }
+        static func take() -> Double { defer { most = 0; long = []; sum = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }; return Double(most) / 1e9 }
     }
 
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
 
     private static func event(_ t: NSEvent.EventType, _ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent? {
-        NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+        // Real ones of F9 or an arrow say that they are function keys. Without it menus take ⇧F9 for F9.
+        let fn = c.unicodeScalars.first.map { (0xF700...0xF8FF).contains($0.value) } ?? false
+        return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
@@ -355,8 +371,8 @@ enum Driver {
             "tab": ("\t", 48), "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119), "f9": ("\u{F70C}", 101),
         ]
         let (c, code) = special[name] ?? (name, 0xFFF)
-        // What lies over the window takes its keys before text does, as in the real app.
-        if front === window, f.isEmpty, code != 0xFFF, let e = event(.keyDown, c, code, f), OverlayHost.handle(e, model) { return }
+        // What lies over the window and the start screen take their keys before text and menus do, as in the real app.
+        if front === window, code != 0xFFF || f.contains(.command), let e = event(.keyDown, c, code, f), f.isEmpty && OverlayHost.handle(e, model) || model.start.handle(e) { return }
         // Escape stands for the Cancel button of a sheet, whatever has the focus in it.
         if front !== window, code == 53, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
@@ -445,6 +461,8 @@ enum Driver {
         o["clipboard"] = AppModel.clipboard.string(forType: .string).map { .string($0) } ?? .null
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
+        o["workSumMs"] = .number((Effort.takeSum() * 10000).rounded() / 10)
+        o["workOver8Ms"] = .array(Effort.takeLong().map { .number($0) })
         o["workMs"] = .number((Effort.take() * 10000).rounded() / 10)
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }
