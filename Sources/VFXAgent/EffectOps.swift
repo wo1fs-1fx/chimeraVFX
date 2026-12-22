@@ -441,7 +441,7 @@ enum Effects {
         let fits = ["fill": "fill", "cover": "fill", "fillframe": "fill", "contain": "fit", "stretch": "stretch"], way = fits[Easing.key(w)], k = way == nil ? Easing.key(w) : "fit", w = way == nil ? w : "fit"
         let settings = way.map { ["fit": .string($0)] } ?? settings
         guard let usual = properties[k], let op = Op.find("set") else { return nil }
-        let name = ["zoom": "scale", "slowmotion": "speed", "rotate": "rotation", "backwards": "reversed"][k] ?? w, hit = settings.first { Easing.key($0.key) == k }?.value ?? (settings.count == 1 ? settings.first?.value : nil)
+        let name = ["zoom": "scale", "slowmotion": "slowMotion", "rotate": "rotation", "backwards": "reversed"][k] ?? w, hit = settings.first { Easing.key($0.key) == k }?.value ?? (settings.count == 1 ? settings.first?.value : nil)
         var args: [String: JSON] = ["project": .string(try call.projectID()), "clip": call["clip"] ?? "all"]
         // "scale" with a start of 100 and an end of 120 is a movement.
         func pick(_ words: String...) -> JSON? { settings.first { words.contains(Easing.key($0.key)) }?.value }

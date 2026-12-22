@@ -198,6 +198,8 @@ enum MainMenu {
             ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]
+        speeds.append(line)
+        for w in SlowMotion.allCases { speeds.append(ActionItem(w.name, if: { m.clips.contains { $0.kind == .video } }, on: { m.clips.first { $0.kind == .video }?.slowMotion == w }) { m.setSlowMotion(w) }) }
         // One pixel of the screen, in points.
         let pixel = { 1 / Double(NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2) }
         // What the picture's own menu does, too.

@@ -535,7 +535,7 @@ extension AppModel {
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].add(fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false }) }
                     if c.clips[i].kind.isVisual { c.clips[i].masks += masks }
-                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend }
+                    if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend; if from.kind == .video, c.clips[i].kind == .video { c.clips[i].slowMotion = from.slowMotion } }
                 }
             }
         }

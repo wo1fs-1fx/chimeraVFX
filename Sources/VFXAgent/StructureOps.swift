@@ -368,7 +368,7 @@ enum Structure {
         guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
         let unit = min(c.size.x, c.size.y) / 1080
         var b = Clip(id: p.newID("c"), kind: k.kind, name: k.name + " (background)", start: k.start, duration: k.duration)
-        b.media = k.media; b.comp = k.comp; b.sourceIn = k.sourceIn; b.speed = k.speed; b.reversed = k.reversed
+        b.media = k.media; b.comp = k.comp; b.sourceIn = k.sourceIn; b.speed = k.speed; b.reversed = k.reversed; b.slowMotion = k.slowMotion
         b.fit = .fill
         b.muted = true
         b.link = k.link ?? p.newID("l")

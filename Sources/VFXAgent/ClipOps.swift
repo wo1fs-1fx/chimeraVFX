@@ -23,7 +23,7 @@ extension Op {
             Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
             Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
             .duration, .end,
-            Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
+            Arg("speed", .number, "2 is twice as fast, 0.5 half speed; with \"slowMotion\": \"opticalFlow\" slow videos move smoothly"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
             Arg("fit", .choice(["fit", "fill", "stretch", "none"]), "fit: all of it shows, maybe with bars; fill: covers the frame"),
             .motion, .effect, .comp,
@@ -338,7 +338,9 @@ public enum Adding {
             return ((ids, comp, p), items.count == 1 ? "Add “\(items[0].name)”" : "Add \(items.count) clips")
         }
         let used = ids.compactMap { new.comp(comp)?.clip($0)?.media }
-        return report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
+        var r = report(ids, call, comp, new, extra: ["media": .string(used.first ?? "")])
+        if let c = new.comp(comp), let s = ids.lazy.compactMap({ c.clip($0) }).compactMap({ SlowMotionWords.tip($0, new, c) }).first { r.message += " \(s)." }
+        return r
     }
 
     /// The part of the file a clip plays, from “in”, “out”, “duration”, “end” and “speed”.

@@ -66,6 +66,9 @@ extension AppModel {
         drag("Change Speed", gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
     }
 
+    /// What the selected videos show between two of their frames.
+    func setSlowMotion(_ way: SlowMotion) { editClips("Slow Motion") { if $0.kind == .video { $0.slowMotion = way } } }
+
     /// Plays the same part of the source in another length. A picture and its sound get the same speed, by the one that shows.
     func stretch(to length: Double, gesture: String) {
         retime("Change Speed", gesture, editable.filter { $0.kind.hasSourceTime }) { k, family, c, p in
@@ -77,7 +80,7 @@ extension AppModel {
     func resetTime() {
         let id = compID, ids = Set(editable.map(\.id))
         edit("Reset Time") { p in
-            p.edit(id) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].props["timeRemap"] = nil; c.clips[i].reversed = false; c.clips[i].keepPitch = true } }
+            p.edit(id) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].props["timeRemap"] = nil; c.clips[i].reversed = false; c.clips[i].keepPitch = true; c.clips[i].slowMotion = .repeatFrames } }
             Timeline.setSpeed(ids.filter { p.comp(id)?.clip($0)?.kind.hasSourceTime ?? false }, 1, comp: id, in: &p)
         }
     }

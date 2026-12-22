@@ -20,7 +20,7 @@ enum PanelLine: Hashable {
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
     case mask(ID), maskEnd(ID), noMasks
 
-    enum Extra: Hashable { case fit, bars, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
+    enum Extra: Hashable { case fit, bars, parent, blend, matte, matteKind, speed, stretch, slowMotion, reverse, pitch, remap, shutter }
 
     /// The effect whose card it belongs to.
     var card: ID? {
@@ -117,7 +117,7 @@ extension Desk {
         case .masks: return !k.masks.isEmpty
         case .transform: return k.parent != nil || k.fit != .fit
         case .blending: return k.blend != .normal || k.matte != nil
-        case .time: return k.speed != 1 || k.reversed || !k.keepPitch || k.props["timeRemap"] != nil
+        case .time: return k.speed != 1 || k.reversed || !k.keepPitch || k.slowMotion != .repeatFrames || k.props["timeRemap"] != nil
         case .blur: return k.motionBlur
         default: return false
         }
@@ -156,12 +156,14 @@ extension Desk {
             }
             if k.masks.isEmpty { out.append(.noMasks) }
         case .time:
-            if k.props["timeRemap"]?.keys.isEmpty ?? true {
-                out += [.extra(.speed), .extra(.stretch), .extra(.reverse)]
+            // (What shows between the frames stands right below what makes it slow.)
+            let even = k.props["timeRemap"]?.keys.isEmpty ?? true, between = k.kind == .video ? [PanelLine.extra(.slowMotion)] : []
+            if even {
+                out += [.extra(.speed), .extra(.stretch)] + between + [.extra(.reverse)]
                 if hasSound(k) { out.append(.extra(.pitch)) }
             }
             out.append(.extra(.remap))
-            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }
+            if !even { out += [.setting(.clip, "timeRemap")] + between }
         case .blur: out.append(.extra(.shutter))
         case .blending:
             out.append(.extra(.blend))
