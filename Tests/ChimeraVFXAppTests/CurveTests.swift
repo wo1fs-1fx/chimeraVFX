@@ -237,6 +237,26 @@ import VFXCore
         #expect(abs(at.x - 25) < 0.01 && at.y < 5)
     }
 
+    /// An ease is tried out in the viewer from the start of its move, over and over. The project doesn't hear of it.
+    @Test func tryingOut() throws {
+        let d = try Desk(CurveTests.hill)
+        defer { d.close() }
+        d.m.player.seek(0.5)
+        d.state.pick([KeyRef(d.ref, 2): [0], KeyRef(d.ref, 5): [0]])
+        let was = d.m.revision, p = d.m.player
+        for e in ["whip", "bounce"] {
+            d.state.tryOut(try #require(Easing.named(e)))
+            #expect(p.trying && p.peeking == 3 && d.state.trying?.id == e)
+        }
+        #expect(p.time == 0.5 && d.m.revision == was && d.m.done.isEmpty)
+        d.state.tryOut(nil)
+        #expect(!p.trying && p.peeking == nil && d.state.trying == nil)
+        // Nothing is selected, and the playhead stands before the first move: there is nothing to try it on.
+        d.m.keys = []
+        d.state.tryOut(try #require(Easing.named("whip")))
+        #expect(!p.trying && p.peeking == nil)
+    }
+
     /// VoiceOver finds the curves with their keyframes, and can work with them.
     @Test func canBeHeard() throws {
         let d = try Desk(CurveTests.hill)
