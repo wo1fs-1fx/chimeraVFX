@@ -193,6 +193,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let follows: (@Sendable (ParamValues) -> Set<EffectNeed>)?
     /// Its shader listens to how loud the sound is. (Mixing it takes a moment, so nobody else asks.)
     public let hears: Bool
+    /// It didn't come with the app: its shader is kept on a leash.
+    public let foreign: Bool
     /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
     /// it: somebody who changes an effect of their own keeps its id.
     public let version = EffectDef.count.next()
@@ -238,9 +240,9 @@ public struct EffectDef: Sendable, Identifiable {
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
                 still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, length: Double = 0.5, curve: String = "easyEase", showcase: [String: Value] = [:],
-                follows: (@Sendable (ParamValues) -> Set<EffectNeed>)? = nil, shader: String = "") {
+                follows: (@Sendable (ParamValues) -> Set<EffectNeed>)? = nil, foreign: Bool = false, shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
+        self.passes = passes; self.shader = shader; self.foreign = foreign; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
     }
 
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }

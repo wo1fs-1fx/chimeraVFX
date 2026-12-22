@@ -297,8 +297,9 @@ enum Output {
         // Some send the parts of it side by side.
         let more = call.takeRest()
         if var d = o.object { for m in more where d[m.name] == nil { d[m.name] = m.value }; o = .object(d) }
-        let d = try CustomEffects.save(o)
-        return CommandResult("“\(d.name)” works and is saved: use it as \"\(d.id)\".\n\(Library.describe(d))", data: ["effect": .string(d.id)])
+        let (d, time, before) = try CustomEffects.save(o)
+        let slow = time > 40 ? " It takes about \(Int(time)) ms for a picture in HD, so it won't play smoothly." : ""
+        return CommandResult("“\(d.name)” works and is saved: use it as \"\(d.id)\".\(slow)\(before.map { " The one it takes the place of is kept: \($0.path)." } ?? "")\n\(Library.describe(d))", data: ["effect": .string(d.id)])
     }
 
     static func delete(_ call: Call) throws -> CommandResult {
