@@ -129,7 +129,7 @@ extension LanesView {
     private func aim(_ window: NSPoint, _ f: NSEvent.ModifierFlags) -> Bool {
         guard let i = incoming else { return false }
         dropPoint = (window, f)
-        let p = Pointer(convert(window, from: nil), f, model.timeline)
+        let p = Pointer(convert(window, from: nil), f, pane.sight)
         switch i.kind {
         case .clips: aimClips(i, p)
         case .onClip:
