@@ -105,8 +105,7 @@ private struct AgentRow: View {
     @State private var over = false
 
     var body: some View {
-        // It only looked at something.
-        let reads = Op.find(line.op)?.use != .changes, elsewhere = self.elsewhere
+        let reads = Op.find(line.op)?.onlyLooks ?? true, elsewhere = self.elsewhere
         HStack(alignment: .top, spacing: 9) {
             Image(systemName: line.ok ? (reads ? "eye" : "checkmark") : "exclamationmark.triangle.fill").font(.system(size: line.ok ? 9 : 10, weight: .semibold))
                 .foregroundStyle((line.ok ? (reads ? Theme.text3 : Theme.accent) : Theme.bad).ui).frame(width: 14, height: 15)

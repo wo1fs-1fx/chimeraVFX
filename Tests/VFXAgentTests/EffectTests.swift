@@ -159,7 +159,7 @@ import VFXRender
         b.ok(["op": "remove_effect", "clip": "c1", "effect": "all"])
         #expect(try b.clip("c1").effects.isEmpty)
         b.no(["op": "remove_effect", "clip": "c1"], "no effects")
-        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "amount": 3], "has no effect")
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false], "has no effect")
         b.no(["op": "add_effect", "clip": "c1", "effect": "sparkledust"], "There is no effect “sparkledust”")
         b.no(["op": "add_effect", "clip": "c1"], "effect")
     }
