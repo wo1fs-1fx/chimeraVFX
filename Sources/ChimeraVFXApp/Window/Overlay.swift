@@ -181,7 +181,10 @@ struct QuestionView: View {
 
 extension View {
     /// The top bar lies above what darkens the window, so its parts step back by themselves.
-    func rests(_ on: Bool) -> some View { opacity(on ? 0.4 : 1).allowsHitTesting(!on).animation(.easeOut(duration: 0.13), value: on).accessibilityHidden(on) }
+    func rests(_ on: Bool) -> some View { opacity(on ? 0.4 : 1).allowsHitTesting(!on).animation(.easeOut(duration: 0.13), value: on).unspoken(on) }
+
+    /// Hides it from VoiceOver, or leaves it as it is. (Saying that it isn't hidden would bring out what is hidden inside it, too.)
+    @ViewBuilder func unspoken(_ on: Bool) -> some View { if #available(macOS 15, *) { accessibilityHidden(true, isEnabled: on) } else { accessibilityHidden(on) } }
 
     /// The raised surface things over the window lie on.
     func panelShape(_ radius: CGFloat = 14) -> some View {

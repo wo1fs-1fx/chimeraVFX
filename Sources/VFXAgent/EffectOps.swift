@@ -242,6 +242,8 @@ enum Effects {
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
         if around.contains(d.id), bare(k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
+        // Somebody relies on it, so what it can't do is said.
+        if d.id == "hideFaces" { call.warn("A face that is half hidden, turned away or far off can be missed. Look at some frames before it goes out; “censor” covers what is left.") }
         let ready = said.first { $0.id == "preset" }?.text, own = said.filter { $0.id != "preset" }.map(\.text)
         return (e.id, "\(d.name)\(ready.map { " " + $0 } ?? "") (\(e.id))\(own.isEmpty ? "" : " with \(own.joined(separator: ", "))")", said.map(\.id))
     }

@@ -326,6 +326,14 @@ struct ShellTests {
         #expect(left(m) == ["A short film about paper"] && left(m, 10...12).isEmpty)
         let form = ExportForm(try #require(m.project), m.comp, m.exports), h = try #require(form.hints.first), place = try #require(h.clip)
         #expect(h.warns && h.text == "“A short film about paper” is still the sample text of a title.")
+        // What doesn't show in the video needn't be said.
+        let lane = try #require(m.comp.clip(place.id)).lane
+        m.editComp("Hide") { $0.lanes[lane] = Lane(hidden: true) }
+        #expect(left(m).isEmpty)
+        m.undo()
+        m.editComp("Solo") { c in if let i = c.index("a") { c.clips[i].solo = true } }
+        #expect(left(m).isEmpty)
+        m.undo()
         // The button beside it leads there.
         m.panels.showExport = true
         m.select(nil)
@@ -339,6 +347,18 @@ struct ShellTests {
             if left(one).isEmpty { silent.append(t.name) }
         }
         #expect(silent == ["Word Slam", "Scale Rush", "Stacked Lines", "Follow Button", "Countdown", "Progress Bar"])
+    }
+
+    /// Whatever watches a model doesn't keep it: hundreds of them, each with its graphics queues, would pile up in these tests.
+    @Test func modelsAreLetGo() async throws {
+        weak var kept: AppModel?
+        try autoreleasepool {
+            let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 2)] }
+            m.select("a")
+            m.editComp("Shorten") { $0.clips[0].duration = 1 }
+            kept = m
+        }
+        #expect(await ModelBench.until(8) { kept == nil })
     }
 
     @Test func theHistoryLeadsBackAndForth() throws {

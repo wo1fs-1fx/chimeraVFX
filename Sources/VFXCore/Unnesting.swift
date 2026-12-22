@@ -5,7 +5,7 @@ import Foundation
 extension Timeline {
     /// What became of a nested clip.
     public struct Apart {
-        /// The clips that were in it.
+        /// The clips that were in it, also as nulls what only led others there.
         public var clips: [ID] = []
         /// Others that followed it or showed through it, and stand alone now.
         public var loose: [Clip] = []
@@ -16,7 +16,7 @@ extension Timeline {
     }
 
     /// Whether it plays what is in it as it is. At another speed or backwards its clips can't take its place.
-    public static func isPlain(_ k: Clip) -> Bool { k.speed == 1 && !k.reversed && k.props["timeRemap"]?.keys.isEmpty ?? true }
+    public static func isPlain(_ k: Clip) -> Bool { k.speed == 1 && !k.reversed && !(k.props["timeRemap"]?.isAnimated ?? false) }
 
     /// Its clips take over whether it was off, silent, followed another clip or showed through one. What else was set on it is gone. What lay over
     /// it or under it still does.
@@ -37,20 +37,45 @@ extension Timeline {
         let seen = Set(inner.clips.filter { min($0.end, to) - max($0.start, from) > c.frame * 0.51 }.map(\.id))
         // Those that only give others their shape, and none of those is left.
         let alone = Set(inner.clips.compactMap { $0.matte?.clip }).subtracting(inner.clips.filter { seen.contains($0.id) }.compactMap { $0.matte?.clip })
+        /// Who leads a clip from now on. Those that lay outside of the shown part do that, too, if they are anywhere else than in the middle.
+        func leader(_ x: Clip) -> Clip? {
+            var up = inner.clip(x.parent), line = [x.id]
+            while let u = up, !line.contains(u.id) {
+                if seen.contains(u.id) || u.spec("scale") != nil && ClipProps.specs(for: .null).contains(where: { s in u.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }) { return u }
+                line.append(u.id)
+                up = inner.clip(u.parent)
+            }
+            return nil
+        }
+        func follows(_ x: Clip) -> ID? { leader(x).flatMap { names[$0.id] } ?? k.parent }
         var parts: [Clip] = inner.clips.compactMap { x in
             guard seen.contains(x.id) else { return nil }
             // (One that goes on beyond the edges doesn't fade there.)
             var n = split(x, at: from, id: x.id)?.1 ?? x
             n = split(n, at: to, id: x.id)?.0 ?? n
-            if let new = names[x.id], new != x.id { n = renewed(n) { p.newID($0) }; n.id = new }
+            if let new = names[x.id], new != x.id { fixChance(&n); n = renewed(n) { p.newID($0) }; n.id = new }
             n.link = n.link.flatMap { linked[$0] }
             n.start = c.snapToFrame(n.start + k.start - from); n.duration = c.snapToFrame(n.duration)
-            // (Nothing can follow a clip that lay outside, and what showed through one of those wasn't to be seen.)
+            // (What showed through a clip that lay outside wasn't to be seen.)
             if let m = n.matte, !seen.contains(m.clip) { n.matte = nil; if !m.inverted { hide(&n) } }
             if alone.contains(x.id) { hide(&n) }
-            n.parent = n.parent.flatMap { seen.contains($0) ? names[$0] : nil } ?? (n.kind == .audio ? nil : k.parent)
+            n.parent = n.kind == .audio ? n.parent.flatMap { seen.contains($0) ? names[$0] : nil } : follows(x)
             n.matte = n.matte.flatMap { m in names[m.clip].map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } } ?? (n.kind.isVisual ? k.matte : nil)
             return n
+        }
+        // Those that led without being seen stay as nulls: their movement goes on, and only that.
+        var leads: [Clip] = []
+        for x in inner.clips where seen.contains(x.id) && x.kind != .audio {
+            var up = leader(x)
+            while let u = up, !seen.contains(u.id), let id = names[u.id], !leads.contains(where: { $0.id == id }) {
+                var n = Clip(id: u.id, kind: .null, name: u.name, start: u.start, duration: u.duration)
+                n.props = u.props.filter { n.spec($0.key) != nil }
+                fixChance(&n)
+                n = trimmed(n, start: from, end: to)
+                (n.id, n.parent, n.start, n.duration) = (id, follows(u), k.start, k.duration)
+                leads.append(n)
+                up = leader(u)
+            }
         }
         // The top one goes to its lane and the others below that, as far as there is room down to the main lane. What sounds under the main lane
         // in there does so here.
@@ -68,7 +93,7 @@ extension Timeline {
             if !k.enabled || was.hidden && !now.hidden { parts[i].enabled = false }
             if k.muted || was.muted && !now.muted { parts[i].muted = true }
         }
-        if !stays { out.unseen = inner.clips.filter { x in !parts.contains { $0.id == names[x.id] } } }
+        if !stays { out.unseen = inner.clips.filter { x in !(parts + leads).contains { $0.id == names[x.id] } } }
         if k.lane == 0, c.magnetic {
             // Holes on the main lane are filled, so nothing slides out of place.
             var t = k.start
@@ -88,6 +113,16 @@ extension Timeline {
                 if !isFree(n.lane, n.start, n.end, in: c) { n.lane = freeLane(from: n.lane, n.start, n.end, in: c, down: n.lane < 0) }
                 c.clips.append(n)
                 out.clips.append(n.id)
+            }
+            for var n in leads {
+                n.lane = freeLane(from: max(1, k.lane), n.start, n.end, in: c)
+                c.clips.append(n)
+                out.clips.append(n.id)
+            }
+            // What was marked in there goes along when nothing else shows it. (Beats follow their song.)
+            if !stays {
+                c.markers += inner.markers.filter { $0.kind != .beat && $0.t > from - c.frame / 2 && $0.t < to - c.frame / 2 }.map { var m = $0; m.t = c.snapToFrame(m.t + k.start - from); return m }
+                c.markers.sort { $0.t < $1.t }
             }
             pack(&c)
         }

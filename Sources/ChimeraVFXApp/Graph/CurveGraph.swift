@@ -644,16 +644,18 @@ final class CurveGraph: NSView {
         g.setLineDash(phase: 0, lengths: [])
     }
 
-    /// A line as paths: what moves, and the rest before and after it.
-    private func paths(_ l: Line, speed: Bool) -> (moving: CGPath, rest: CGPath) {
+    /// A line as paths: what moves, and the rest before and after it. Only the part that shows: the dashes along a move that goes on for minutes
+    /// outside of it would take seconds.
+    func paths(_ l: Line, speed: Bool) -> (moving: CGPath, rest: CGPath) {
         let moving = CGMutablePath(), rest = CGMutablePath(), k = l.track.prop.keys, w = bounds.width, t = l.track
         let a = space.time(-30) - l.start, b = space.time(w + 30) - l.start
         guard let first = k.first, let last = k.last else {
-            rest.move(to: point(l, 0, t.height(0, l.dim, speed: speed))); rest.addLine(to: point(l, l.duration, t.height(0, l.dim, speed: speed)))
+            let v = t.height(0, l.dim, speed: speed)
+            if a < l.duration, b > 0 { rest.move(to: point(l, max(0, a), v)); rest.addLine(to: point(l, min(l.duration, b), v)) }
             return (moving, rest)
         }
-        if first.t > a { let v = speed ? 0 : t.value(0, l.dim); rest.move(to: point(l, a, v)); rest.addLine(to: point(l, first.t, v)) }
-        if last.t < b { let v = speed ? 0 : t.value(k.count - 1, l.dim); rest.move(to: point(l, last.t, v)); rest.addLine(to: point(l, b, v)) }
+        if first.t > a { let v = speed ? 0 : t.value(0, l.dim); rest.move(to: point(l, a, v)); rest.addLine(to: point(l, min(first.t, b), v)) }
+        if last.t < b { let v = speed ? 0 : t.value(k.count - 1, l.dim); rest.move(to: point(l, max(last.t, a), v)); rest.addLine(to: point(l, b, v)) }
         let r = t.around(a, b)
         guard r.count > 1 else { return (moving, rest) }
         // More keyframes than points across: straight lines between them look the same.
@@ -673,7 +675,7 @@ final class CurveGraph: NSView {
             guard to >= from else { continue }
             let wide = (to - from) * space.perSecond
             if speed {
-                if along.hold { go(point(l, along.t0, 0)); go(point(l, along.t1, 0)); continue }
+                if along.hold { go(point(l, from, 0)); go(point(l, to, 0)); continue }
                 if along.function != nil {
                     let n = max(6, Int(wide / 1.5)), dt = (to - from) / Double(n)
                     for x in 0..<n { let s = from + dt * Double(x); go(low(point(l, s + dt / 2, (along.value(at: s + dt) - along.value(at: s)) / dt))) }
@@ -696,8 +698,11 @@ final class CurveGraph: NSView {
                 for x in 0...n { let s = from + (to - from) * Double(x) / Double(n); go(point(l, s, t.height(min(s, along.t1 - 1e-9), l.dim, speed: false))) }
                 continue
             }
-            go(point(l, c.t0, c.v0))
-            if c.hold { go(point(l, c.t1, c.v0)); go(point(l, c.t1, c.v1)) } else if c.function != nil {
+            if c.hold {
+                go(point(l, from, c.v0)); go(point(l, to, c.v0))
+                if to == c.t1 { go(point(l, to, c.v1)) }
+            } else if c.function != nil {
+                if from == c.t0 { go(point(l, from, c.v0)) }
                 let n = max(8, Int(wide / 1.25))
                 var last: CGPoint?
                 // Where it jumps, closer and closer: steps have upright edges.
@@ -707,8 +712,14 @@ final class CurveGraph: NSView {
                 }
                 var before = from
                 for x in 0...n { let s = from + (to - from) * Double(x) / Double(n); see(s, before, 0); before = s }
-                go(point(l, c.t1, c.v1))
-            } else { moving.addCurve(to: point(l, c.t1, c.v1), control1: point(l, c.h0.t, c.h0.v), control2: point(l, c.h1.t, c.h1.v)) }
+                if to == c.t1 { go(point(l, to, c.v1)) }
+            } else {
+                let q = c.part(from, to).map { point(l, $0.t, $0.v) }
+                go(low(q[0]))
+                // (One that goes endlessly far up is as good as cut off.)
+                if q.allSatisfy({ abs($0.y) < limit }) { moving.addCurve(to: q[3], control1: q[1], control2: q[2]); continue }
+                for n in 1...200 { let u = Double(n) / 200; go(low(CGPoint(x: CubicEase.bezier(u, q[0].x, q[1].x, q[2].x, q[3].x), y: CubicEase.bezier(u, q[0].y, q[1].y, q[2].y, q[3].y)))) }
+            }
         }
         return (moving, rest)
     }
@@ -900,5 +911,16 @@ final class CurveGraph: NSView {
         p.stroke()
         var x = r.minX + 8
         for s in words { Ink.draw(s, at: CGPoint(x: x, y: r.midY + 4), in: g); x += s.width + gap }
+    }
+}
+
+private extension SegmentCurve {
+    /// The curve between two of its moments, as the four points of a Bézier.
+    func part(_ a: Double, _ b: Double) -> [(t: Double, v: Double)] {
+        let len = max(1e-9, t1 - t0), x1 = (h0.t - t0) / len, x2 = (h1.t - t0) / len
+        let u0 = a > t0 ? CubicEase.solve((a - t0) / len, x1, x2) : 0, u1 = b < t1 ? CubicEase.solve((b - t0) / len, x1, x2) : 1
+        /// Three times half way, each time by another share.
+        func at(_ shares: [Double], _ p: [Double]) -> Double { shares.reduce(p) { p, k in zip(p, p.dropFirst()).map { $0 + ($1 - $0) * k } }[0] }
+        return [[u0, u0, u0], [u0, u0, u1], [u0, u1, u1], [u1, u1, u1]].map { (at($0, [t0, h0.t, h1.t, t1]), at($0, [v0, h0.v, h1.v, v1])) }
     }
 }

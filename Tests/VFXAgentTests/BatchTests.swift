@@ -57,6 +57,32 @@ import VFXRender
         #expect(try b.comp.clips.count == before.mainComp.clips.count + 2)
     }
 
+    /// “Failed and changed nothing” is true for a step that is several commands inside, too.
+    @Test func aStepThatFailsHalfwayLeavesNothing() throws {
+        let b = try Bench.colors()
+        let r = b.ok(["op": "batch", "atomic": false, "ops": [["op": "add_text", "text": "A"], ["op": "style", "clip": "c1", "style": "vhs, backwards"]]])
+        #expect(r.message.contains("1 failed and changed nothing"), "\(r.message)")
+        #expect(try b.comp.clips.count == 7 && b.clip("c1").effects.isEmpty)
+    }
+
+    /// Folders and songs are called “A$AP” and “$1 party”, and people write about “$100 bills”.
+    @Test func dollarsInNamesAreNoSteps() throws {
+        let b = try Bench.colors(), folder = b.folder.appendingPathComponent("A$AP"), file = folder.appendingPathComponent("$1 party.jpg")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: Material.sunset, to: file)
+        b.ok(["op": "batch", "ops": [["op": "add_text", "text": "Hi"], ["op": "add_clip", "media": .string(file.path), "as": "shot"], ["op": "set", "clip": "$shot.clip", "set": ["opacity": 50]]]])
+        #expect(try b.comp.clips.contains { $0.name == "$1 party" && $0.prop("opacity").value.number == 50 })
+        #expect(b.ok(["op": "batch", "ops": [["op": "list_effects", "query": "falling $100 bills"]]]).ok)
+    }
+
+    /// What is written after a batch was saved can fail, and then it isn't said to be done without a word about that.
+    @Test func captionsThatCannotBeWrittenAreTold() throws {
+        let b = try Bench.colors(), taken = b.folder.appendingPathComponent("a file")
+        try "x".write(to: taken, atomically: true, encoding: .utf8)
+        let r = b.run(["op": "batch", "ops": [["op": "add_captions", "captions": [["start": 0, "end": 1, "text": "Hello"]]], ["op": "export_video", "file": .string(taken.appendingPathComponent("words.srt").path)]]])
+        #expect(!r.ok || r.warnings.contains { $0.contains("“words.srt” was not written") }, "\(r.message) \(r.warnings)")
+    }
+
     @Test func aWholeVideoInOneBatch() throws {
         let b = Bench()
         let r = b.engine.run(["op": "batch", "ops": [

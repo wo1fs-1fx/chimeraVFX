@@ -99,7 +99,7 @@ import VFXRender
         b.no(["op": "add_captions", "captions": "/nowhere/words.srt"], "There is no file at /nowhere/words.srt")
         b.no(["op": "add_captions", "captions": "words.srt"], "full path")
         b.no(["op": "add_captions", "captions": []], "no captions in it")
-        b.no(["op": "add_captions", "captions": [["text": "No time"]]], "Caption 1 needs “start”")
+        b.no(["op": "add_captions", "captions": [["text": "No time"]]], "Caption 1 needs “start”", "“silence”")
         b.no(["op": "add_captions", "captions": [["start": 3, "end": 2, "text": "Back"]]], "ends before it starts")
         b.no(["op": "add_captions", "captions": [["start": 1, "end": 2, "text": "x"]], "style": "no such design at all"], "design")
         #expect(try b.project == before)
@@ -262,6 +262,9 @@ import VFXRender
         let w = Montage.window(8, of: 24, starts: StructureTests.bars, energy: StructureTests.energy)
         #expect(w >= 6 && w <= 8)
         #expect(Montage.window(24, of: 24, starts: StructureTests.bars, energy: StructureTests.energy) == 0)
+        // All of the seconds that were asked for, though the best bar begins a hair too late for them.
+        let late = Energy(levels: (0..<2400).map { $0 >= 1600 ? 0.8 : 0.15 }, rate: 100)
+        #expect(Montage.window(8, of: 24, starts: StructureTests.bars, energy: late) == 16 && Montage.window(8, of: 23.97, starts: StructureTests.bars, energy: late) == 14)
     }
 
     @Test func momentsArePickedOffCutsAndNotTwice() {
@@ -301,7 +304,7 @@ import VFXRender
             for k in row.dropFirst() { let t = (k.start + from) * 2; #expect(abs(t - t.rounded()) < 0.12, "cut at \(k.start) in the video, \(k.start + from) in the song") }
             #expect(!c.markers.isEmpty)
         }
-        #expect(try b.engine.run(["op": "check", "project": "trip"], who: "x").message.contains("black") == false)
+        #expect(b.engine.run(["op": "check", "project": "trip"], who: "x").message.contains("black") == false)
         b.no(["op": "cut_to_beat", "every": "sometimes"], "“every” is")
         b.no(["op": "cut_to_beat", "music": "sunset.jpg"], "no sound")
         // Once more in its place, not after it.

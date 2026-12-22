@@ -95,6 +95,19 @@ import VFXCore
         }
     }
 
+    /// Typed one after the other they work, with the ids that are in them.
+    @Test func linesForTheShellWorkInTheirOrder() throws {
+        let b = Bench()
+        for l in Guide.document.components(separatedBy: "\n") where l.hasPrefix("chimeravfx ") {
+            let w = Array(Line.split(l.components(separatedBy: "  #")[0]).dropFirst())
+            if ["guide", "ops", "apply", "export_video"].contains(w[0]) { continue }
+            var c = try Line.command(w.filter { !$0.hasPrefix("--") && $0 != "frame.jpg" }, isProject: { $0 == "trip-to-rome" })
+            if c["media"] != nil { c["media"] = .string(Material.beach.path); c["in"] = 0.5 }
+            let r = b.engine.run(.object(c), who: "tester")
+            #expect(r.ok, "\(l): \(r.message)")
+        }
+    }
+
     @Test func theDocumentIsUpToDate() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("AGENTS.md")
         let text = try String(contentsOf: file, encoding: .utf8)

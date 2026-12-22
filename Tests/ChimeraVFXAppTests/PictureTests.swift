@@ -88,6 +88,32 @@ struct PictureTests {
         #expect(m.comp.clip("below")?.props.isEmpty == true && m.toast != nil)
     }
 
+    /// The crop tool shows the clip whole, with a frame on it that can be dragged. Return is done with it.
+    @Test func croppingOnThePicture() async throws {
+        let m = try model(), v = ViewerView(m), w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 640 + 36, height: 360 + 32), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = v
+        v.layoutSubtreeIfNeeded()
+        func mouse(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        m.select("green")
+        m.viewer.tool = .crop
+        #expect(await ModelBench.until { m.player.trying })
+        // The clip is half as large as the frame, and that shows at half its size: its left side is at 178, and a quarter of it is 80 points.
+        v.mouseDown(with: try mouse(.leftMouseDown, 178, 196))
+        for x in [190.0, 230, 258] { v.mouseDragged(with: try mouse(.leftMouseDragged, x, 196)) }
+        v.mouseUp(with: try mouse(.leftMouseUp, 258, 196))
+        #expect(abs((m.comp.clip("green")?.prop("cropLeft").value.number ?? 0) - 25) < 1 && m.done.last?.name == "Crop")
+        // What the library tries out takes the place of the whole clip only for as long as it lasts.
+        m.player.tryOut { _ in }
+        m.player.tryOut(nil)
+        #expect(await ModelBench.until { m.player.trying })
+        let enter = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        #expect(v.take(enter) && m.viewer.tool == .select)
+        #expect(await ModelBench.until { !m.player.trying })
+    }
+
     /// What VoiceOver finds on the picture.
     @Test func theClipsAreFoundWithoutLooking() async throws {
         let m = try model()

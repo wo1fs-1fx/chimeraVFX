@@ -37,6 +37,27 @@ import VFXRender
         for m in PresetRegistry.shared.motions { #expect((try? Motion.preset(m.name))?.name == m.name, "\(m.name)") }
     }
 
+    /// Commands for several clips, or for "items" and "layers", are the same as for one clip.
+    @Test func clipsByOtherNames() throws {
+        func leads(_ word: String, _ given: [String: JSON]) -> String? { var g = given; return Op.find(word)?.name ?? Habits.command(word, &g)?.op.name }
+        for (verb, name) in ["move": "move", "trim": "trim", "split": "split", "delete": "delete_clips", "remove": "delete_clips", "reverse": "reverse", "slip": "slip", "set": "set", "scale": "set", "rotate": "set", "flip": "set", "mute": "set",
+                             "lock": "set", "hide": "set", "group": "group", "ungroup": "ungroup", "nudge": "move", "slide": "move", "animate": "animate", "ripple_delete": "delete_clips", "select": "show", "get": "get_clip"] {
+            for n in ["clip", "clips", "item", "items", "element", "elements", "segment", "segments"] { #expect(leads("\(verb)_\(n)", ["clip": "c1"]) == name, "\(verb)_\(n) leads to \(leads("\(verb)_\(n)", ["clip": "c1"]) ?? "nothing")") }
+        }
+        for (word, name) in ["move_layer": "move", "delete_layers": "delete_clips", "crossfade_clips": "add_transition", "glitch_clip": "add_effect"] { #expect(leads(word, ["clip": "c1"]) == name, "\(word) leads to \(leads(word, ["clip": "c1"]) ?? "nothing")") }
+        // Without a clip a lane is meant, a stretch of time, or all of it.
+        for (word, given, name) in [("hide_layer", ["lane": 1], "set_lane"), ("remove_segment", ["from": 1, "to": 2], "delete_range"), ("ripple_delete", ["from": 1, "to": 2], "delete_range"), ("get_items", [:], "read_project"), ("list_layers", [:], "read_project")] as [(String, [String: JSON], String)] {
+            #expect(leads(word, given) == name, "\(word) leads to \(leads(word, given) ?? "nothing")")
+        }
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "move_clips", "clips": "c4, c5", "before": "c2"]).warnings.contains("“move_clips” is called move here."))
+        #expect(try b.row() == "c1 0-2, c4 2-4, c5 4-6, c2 6-8, c3 8-10")
+        b.ok(["op": "ripple_delete", "clip": "c4"])
+        #expect(try b.row() == "c1 0-2, c5 2-4, c2 4-6, c3 6-8")
+        b.no(["op": "stretch_clip", "clip": "c2", "duration": 4], "“speed”")
+        #expect(b.ok(["op": "help", "command": "move_clips"]).message.hasPrefix("“move_clips” is called move here."))
+    }
+
     // MARK: Directions
 
     /// Where a help text says which number is which side, a direction in words has to give that number.

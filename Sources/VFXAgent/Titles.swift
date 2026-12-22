@@ -142,12 +142,23 @@ enum Titles {
 
     static func shift(_ parts: [Clip], _ by: Vec2, _ comp: ID, in p: inout Project) { change(parts, comp, in: &p) { $0.props["position"] = $0.prop("position").grown(1, by) } }
 
-    /// Another size. A title in a corner stays in its corner, so it grows away from the edges that it is close to.
-    static func grow(_ parts: [Clip], _ k: Double, from b: Box, _ c: Comp, in p: inout Project) {
-        func still(_ a: Double, _ b: Double, _ frame: Double) -> Double {
-            let before = a + frame / 2, after = frame / 2 - b
-            return before < after * 0.5 ? a : after < before * 0.5 ? b : (a + b) / 2
+    /// What stays where it is when a title gets another size. One in a corner grows away from the edges that it is close to. (One about as wide as
+    /// the frame is close to both, and stays in the middle even when one of them is a hair closer.)
+    private static func still(_ a: Double, _ b: Double, _ frame: Double) -> Double {
+        let before = a + frame / 2, after = frame / 2 - b
+        return abs(before - after) < frame * 0.1 ? (a + b) / 2 : before < after * 0.5 ? a : after < before * 0.5 ? b : (a + b) / 2
+    }
+
+    /// How many times larger it can get without sticking out of the frame.
+    static func room(_ b: Box, _ c: Comp) -> Double {
+        func most(_ a: Double, _ b: Double, _ frame: Double) -> Double {
+            let m = still(a, b, frame)
+            return min(m > a ? (m + frame / 2) / (m - a) : .infinity, b > m ? (frame / 2 - m) / (b - m) : .infinity)
         }
+        return min(most(b.min.x, b.max.x, c.size.x), most(b.min.y, b.max.y, c.size.y))
+    }
+
+    static func grow(_ parts: [Clip], _ k: Double, from b: Box, _ c: Comp, in p: inout Project) {
         let m = Vec2(still(b.min.x, b.max.x, c.size.x), still(b.min.y, b.max.y, c.size.y))
         change(parts, c.id, in: &p) { x in
             x.props["position"] = x.prop("position").grown(k, m * (1 - k))

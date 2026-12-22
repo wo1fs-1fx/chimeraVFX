@@ -175,7 +175,8 @@ extension CurveState {
             let v = model.value(r), u = CurveUnits(t.spec, speed: false), path = speed && t.path
             var row = CurveList.Row(id: r, name: t.spec?.name ?? r.id, colors: path ? [CurveColor.path] : t.strands.map { CurveColor.of(r, dims: t.dims, strand: $0) })
             func number(_ x: Double) -> String { u.text(x, step: abs(x * u.factor) < 10 ? 0.1 / u.factor : 1 / u.factor) }
-            if t.nature == .numbers, let n = v.components {
+            // (An effect of one's own can lose a setting, or make another kind of it, while its curve shows.)
+            if t.nature == .numbers, let n = v.components, n.count == t.dims {
                 row.values = (t.strands.count == 1 ? [n[0]] : n).map(number)
                 if t.strands.count > 1 { row.marks = CurveColor.names(t.dims) }
             } else if t.nature == .switching { row.values = [t.spec?.describe(v) ?? v.text] }

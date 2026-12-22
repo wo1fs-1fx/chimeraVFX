@@ -45,7 +45,7 @@ public protocol CommandHost: AnyObject, Sendable {
     func create(_ project: Project, who: String) throws
     /// Moves a project to the Trash.
     @discardableResult func remove(_ id: ID, who: String) throws -> ProjectStore.Removed
-    /// Takes back the last change (or brings it back) and says which it was; nil when there is none.
+    /// Takes back the last change (or brings it back) and says which it was, and whose (`called`); nil when there is none.
     func undo(_ id: ID, redo: Bool, who: String) throws -> String?
     /// nil when no window is open.
     var open: OpenState? { get }
@@ -56,4 +56,10 @@ public protocol CommandHost: AnyObject, Sendable {
 public extension CommandHost {
     var store: ProjectStore { ProjectStore() }
     func remarks(_ id: ID) -> [String] { [] }
+
+    /// What a step is called for whoever takes it back: with the name of the agent that made it, when that was another one.
+    func called(_ what: String, by author: String?, for who: String) -> String {
+        guard let author, !author.isEmpty, CommandEngine.author(author) != CommandEngine.author(who) else { return what }
+        return "\(what.isEmpty ? "a change" : what) (by \(author))"
+    }
 }

@@ -69,19 +69,20 @@ enum Media {
     /// Files that are going to be in the project. Of what lies in a folder for temporary things it gets a copy of its own.
     static func kept(_ list: [MediaItem], _ call: Call) throws -> [MediaItem] {
         let p = try call.project(), stock = Dictionary(p.media.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-        var copied: [String] = []
+        var copied = false
         let out = try list.map { m -> MediaItem in
             guard m.path.hasPrefix("/"), case let u = URL(fileURLWithPath: m.path), case let own = try Places.kept(u, project: p.id), own != u else { return m }
             var n = try call.engine.tools.probe(own.path)
             n.path = Places.path(own, project: p.id)
             n.bookmark = nil
-            if stock[n.path] == nil { copied.append(u.lastPathComponent) }
+            copied = copied || stock[n.path] == nil
             if own.lastPathComponent != u.lastPathComponent, let old = stock["asset:" + u.lastPathComponent] {
                 call.warn("The project has another “\(u.lastPathComponent)” already, \(old.id). To put this one in its place, in all its clips: \(Show.call("relink_media", ["project": .string(p.id), "media": .string(old.id), "file": .string(m.path)])).")
             }
             return n
         }
-        if let one = copied.first { call.warn("\(copied.count == 1 ? "“\(one)” is" : "\(copied.count) of the files are") in a folder for temporary things, so the project keeps \(copied.count == 1 ? "a copy" : "copies") of its own.") }
+        // Once for each project, and not with every file.
+        if copied, !stock.keys.contains(where: { $0.hasPrefix("asset:") }) { call.warn("What lies in a folder for temporary things is copied into the project, so it stays when that folder is emptied.") }
         return out
     }
 
