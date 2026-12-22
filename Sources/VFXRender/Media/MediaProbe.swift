@@ -25,6 +25,18 @@ public enum MediaProbe {
 
     /// Kind, size, length, frame rate and so on. The id is left empty for the caller to fill in. Throws a message people understand.
     public static func inspect(_ url: URL) throws -> MediaItem {
+        do { return try look(at: url) } catch let e as Foreign { throw CommandError(e.message) }
+    }
+
+    /// True when macOS can't open a file that ffmpeg can turn into one it can: the moment to offer `convert`, if there is a `converter`.
+    public static func needsConversion(_ url: URL) -> Bool {
+        do { _ = try look(at: url); return false } catch { return error is Foreign }
+    }
+
+    /// Fine, but not for macOS.
+    private struct Foreign: Error { let message: String }
+
+    private static func look(at url: URL) throws -> MediaItem {
         guard url.isFileURL else { throw CommandError("\(url.absoluteString) is not on this Mac. Download it first, then import the file.") }
         let url = URL(fileURLWithPath: url.path).standardized
         let bytes = try checkAccess(url)
@@ -48,8 +60,8 @@ public enum MediaProbe {
         if case .footage(let footage)? = OpenFiles.shared.open(item, project: "", fresh: true), let file = footage.file {
             if file.isProtected { throw CommandError("\(quoted(url)) is copy-protected, so it can't be edited.") }
             let codec = videoName(file)
-            // Some files say they can be decoded and can't: only a try tells.
-            guard footage.frame(at: 0, viewer: "import") != nil else { throw needsConversion(url, "macOS can't decode the \(codec) in \(quoted(url))") }
+            // Some files say they can be decoded and can't: only a try tells. When it just takes long, the file isn't to blame.
+            guard footage.frame(at: 0, viewer: "import", patience: 3) != nil || !footage.isHopeless else { throw foreign(url, "macOS can't decode the \(codec) in \(quoted(url))") }
             let sounds = playable(file.asset)
             let soundEnd = sounds.compactMap { ($0.now("timeRange") as NSValue?)?.timeRangeValue.end.seconds }.filter(\.isFinite).max() ?? 0
             // Sound often ends a little after the last picture; only a real difference counts.
@@ -72,10 +84,15 @@ public enum MediaProbe {
             return item
         }
 
-        let tracks: [AVAssetTrack] = asset.now("tracks") ?? []
-        if let kind = foreign(url) { throw needsConversion(url, "\(quoted(url)) is \(kind), which macOS can't open") }
-        if tracks.contains(where: { $0.mediaType == .video || $0.mediaType == .audio }) { throw needsConversion(url, "macOS can't decode what is in \(quoted(url))") }
-        let ext = url.pathExtension.lowercased()
+        let tracks: [AVAssetTrack] = asset.now("tracks") ?? [], ext = url.pathExtension.lowercased()
+        if let kind = foreignKind(url) { throw foreign(url, "\(quoted(url)) is \(kind), which macOS can't open") }
+        if tracks.contains(where: { $0.mediaType == .video || $0.mediaType == .audio }) { throw foreign(url, "macOS can't decode what is in \(quoted(url))") }
+        let start = head(url, 12)
+        if !videos.contains(ext), !sounds.contains(ext), start.dropFirst(4).starts(with: "ftyp".utf8) {
+            // macOS goes by the ending of the name.
+            let right = start.dropFirst(8).starts(with: "qt".utf8) ? "mov" : start.dropFirst(8).starts(with: "M4A".utf8) ? "m4a" : "mp4"
+            throw CommandError("\(quoted(url)) is a .\(right) file with another ending, so macOS can't open it. Rename it to “\(url.deletingPathExtension().lastPathComponent).\(right)”, then import that.")
+        }
         if extensions.contains(ext) || convertible.contains(ext) { throw CommandError("\(quoted(url)) can't be read: it is damaged, incomplete, or not really a .\(ext) file. Export or copy it again.") }
         throw CommandError("\(quoted(url)) is not a video, picture or sound file.")
     }
@@ -97,7 +114,7 @@ public enum MediaProbe {
             if code == EPERM {
                 return CommandError("macOS doesn't allow reading \(name) (Operation not permitted). Allow it in System Settings ▸ Privacy & Security ▸ Files and Folders, for chimeraVFX or for the Terminal when working from there, and try again.")
             }
-            if code == EACCES { return CommandError("\(name) belongs to somebody else and may not be read. Change that in Finder with File ▸ Get Info ▸ Sharing & Permissions.") }
+            if code == EACCES { return CommandError("Your account may not read \(name). Change that in Finder: File ▸ Get Info ▸ Sharing & Permissions.") }
             return CommandError("\(name) can't be read: \(String(cString: strerror(code))).")
         }
         var s = stat()
@@ -152,7 +169,7 @@ public enum MediaProbe {
     // MARK: What it can't open
 
     /// The kind of a file that macOS has no reader for, by its first bytes.
-    private static func foreign(_ url: URL) -> String? {
+    private static func foreignKind(_ url: URL) -> String? {
         let h = head(url, 64), ext = url.pathExtension.lowercased()
         func at(_ i: Int, _ s: String) -> Bool { h.count >= i + s.utf8.count && Array(h[i..<i + s.utf8.count]) == Array(s.utf8) }
         if h.starts(with: [0x1A, 0x45, 0xDF, 0xA3]) { return ext == "webm" || at(24, "webm") || at(31, "webm") ? "a WebM file" : "an MKV (Matroska) file" }
@@ -165,8 +182,10 @@ public enum MediaProbe {
         return nil
     }
 
-    private static func needsConversion(_ url: URL, _ why: String) -> CommandError {
-        CommandError("\(why). Convert it first, for example: ffmpeg -i \(shell(url.path)) -c:v h264_videotoolbox -b:v 20M \(shell(url.deletingPathExtension().path + (url.pathExtension.lowercased() == "mp4" ? " converted" : "") + ".mp4"))")
+    private static func foreign(_ url: URL, _ why: String) -> Foreign {
+        let ext = url.pathExtension.lowercased(), isSound = ext == "wma" || sounds.contains(ext)
+        let new = url.deletingPathExtension().path + (["mp4", "m4a"].contains(ext) ? " converted" : "") + (isSound ? ".m4a" : ".mp4")
+        return Foreign(message: "\(why). Convert it first, for example: ffmpeg -i \(shell(url.path)) \(isSound ? "-c:a aac -b:a 256k" : "-c:v h264_videotoolbox -b:v 20M") \(shell(new))")
     }
 
     static func shell(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }

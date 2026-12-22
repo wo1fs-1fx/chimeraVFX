@@ -56,6 +56,13 @@ final class VideoFile: @unchecked Sendable {
     var isProtected: Bool { asset.now("hasProtectedContent") ?? false }
     /// Not compressed, so there is nothing to decode.
     var isPlain: Bool { VideoFile.plainFormats.contains(codec) }
+    /// macOS can decode it without the Mac's video hardware too. For H.264 only the usual kind, with 8 bits and 4:2:0.
+    var needsNoHardware: Bool {
+        guard codec == kCMVideoCodecType_H264 else { return codec == kCMVideoCodecType_HEVC || codec == kCMVideoCodecType_HEVCWithAlpha }
+        let atoms = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any]
+        guard let setup = atoms?["avcC"] as? Data, setup.count > 1 else { return false }
+        return [66, 77, 88, 100].contains(setup[setup.startIndex + 1])
+    }
 
     /// v210, 2vuy, yuvs, v216, v308, v408, v410, raw, BGRA, b64a, and RGB with 24 or 32 bits.
     private static let plainFormats: Set<FourCharCode> = [kCMPixelFormat_422YpCbCr10, kCMPixelFormat_422YpCbCr8, kCMPixelFormat_422YpCbCr8_yuvs, kCMPixelFormat_422YpCbCr16, kCMPixelFormat_444YpCbCr8,

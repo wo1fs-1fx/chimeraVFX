@@ -14,9 +14,9 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
     private var session: VTDecompressionSession?
     private var plain: PlainReader?
 
-    init(_ footage: Footage, viewer: ID, file: VideoFile) {
+    init(_ footage: Footage, viewer: ID, file: VideoFile, isSafe: Bool) {
         self.file = file
-        super.init(footage, viewer: viewer)
+        super.init(footage, viewer: viewer, isSafe: isSafe)
     }
 
     deinit { reset() }
@@ -36,7 +36,7 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
         if job.onTheWay, file.codec == kCMVideoCodecType_H264, isSpare(data, format) { return skipped(job) }
         let status = file.isPlain ? kVTCouldNotFindVideoDecoderErr : open(format)
         guard status == noErr, let session else {
-            guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: true) }
+            guard status == kVTCouldNotFindVideoDecoderErr else { return failed(job, hopeless: !isPassing(status)) }
             // Uncompressed video has no decoder; AVAssetReader knows how to unpack it.
             let p = PlainReader(file)
             plain = p
@@ -51,12 +51,14 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
     }
 
     private func finished(_ job: Job, _ status: OSStatus, _ image: CVPixelBuffer?) {
-        switch status {
-        case kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr: failed(job)
-        default:
-            if let image, file.hasAlpha { Alpha.multiply(image) }
-            arrived(job, image)
-        }
+        if isPassing(status) { return failed(job) }
+        if let image, file.hasAlpha { Alpha.multiply(image) }
+        arrived(job, image)
+    }
+
+    /// Trouble with the decoder, not with what is decoded.
+    private func isPassing(_ status: OSStatus) -> Bool {
+        [kVTInvalidSessionErr, kVTVideoDecoderMalfunctionErr, kVTVideoDecoderNotAvailableNowErr, kVTVideoDecoderRemovedErr, kVTSessionMalfunctionErr, kVTCouldNotCreateInstanceErr, kVTAllocationFailedErr].contains(status)
     }
 
     /// Whether no other picture is made from this one. H.264 says so in the first byte of each part, but most files don't repeat it where
@@ -99,9 +101,14 @@ final class VideoDecoder: Decoder, @unchecked Sendable {
             reset()
         }
         let wanted: [CFString: Any] = [kCVPixelBufferPixelFormatTypeKey: VideoDecoder.formats(file), kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]]
+        let how: [CFString: Any] = isSafe ? [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: false] : [:]
         var status = noErr
         for _ in 0..<3 {
-            status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: wanted as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
+            status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: how as CFDictionary, imageBufferAttributes: wanted as CFDictionary, outputCallback: nil, decompressionSessionOut: &session)
+            if status == noErr, let session, CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_FieldCount) as? Int == 2 {
+                // Interlaced: without this, things that move look like combs. The decoders for DV and MPEG-2 can do it, others don't mind being asked.
+                VTSessionSetProperty(session, key: kVTDecompressionPropertyKey_FieldMode, value: kVTDecompressionProperty_FieldMode_DeinterlaceFields)
+            }
             if status == noErr || status == kVTCouldNotFindVideoDecoderErr { return status }
             // A Mac can only run so many at once: end the one that has been idle longest and try again.
             let store = FrameStore.shared

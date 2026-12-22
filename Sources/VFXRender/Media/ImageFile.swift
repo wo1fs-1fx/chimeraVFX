@@ -117,7 +117,7 @@ struct ImageFile: @unchecked Sendable {
     func footage(seed: Int) -> Footage? {
         let t = table
         guard t.count > 0 else { return nil }
-        return Footage(table: t, colors: .ours, hasAlpha: hasAlpha, seed: seed) { AnimationDecoder($0, viewer: $1, file: self) }
+        return Footage(table: t, colors: .ours, hasAlpha: hasAlpha, seed: seed) { footage, viewer, _ in AnimationDecoder(footage, viewer: viewer, file: self) }
     }
 }
 
