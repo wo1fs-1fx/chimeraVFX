@@ -33,13 +33,21 @@ final class StageScene {
     func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
     func local(_ k: Clip) -> Double { (time - k.start).clamped(0, max(0, k.duration)) }
 
+    /// Clips whose picture can be seen now: not hidden, not cut out by a solo, not only there to give another clip its shape.
+    private(set) lazy var shown: [Clip] = {
+        let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+        return comp.clips.filter { $0.contains(time) && $0.enabled && $0.kind.isVisual && $0.kind != .adjustment && !comp.lane($0.lane).hidden && !mattes.contains($0.id) && (!solo || $0.solo) }
+    }()
+
     /// The clips under a point, front to back.
-    func hits(_ p: Vec2) -> [ID] { Stage.hits(p, e, time: time, slack: 2 / max(map.zoom, 1e-6)) }
+    func hits(_ p: Vec2) -> [ID] {
+        let seen = Set(shown.map(\.id))
+        return Stage.hits(p, e, time: time, slack: 2 / max(map.zoom, 1e-6)).filter { seen.contains($0) }
+    }
 
     /// Clips that show now and could be lined up with, without these.
     func neighbors(_ but: Set<ID>) -> [(name: String, box: StageBox)] {
-        comp.clips.filter { $0.contains(time) && $0.enabled && $0.kind.isVisual && $0.kind != .adjustment && $0.kind != .null && !comp.lane($0.lane).hidden && !but.contains($0.id) }
-            .compactMap { k in Rig(k, e, time: time)?.corners.flatMap { StageBox($0) }.map { (k.name, $0) } }
+        shown.filter { !but.contains($0.id) }.compactMap { k in Rig(k, e, time: time)?.corners.flatMap { StageBox($0) }.map { (k.name, $0) } }
     }
 
     /// Selected clips a movement applies to: not locked ones, and not those that follow a selected parent anyway.
@@ -89,7 +97,10 @@ struct StageDrag {
 protocol StageHandles: AnyObject {
     func draw(_ ink: inout StageInk, _ s: StageScene)
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip?
+    /// A key while the picture has the focus. True when it was used.
+    func key(_ e: NSEvent) -> Bool
 }
+extension StageHandles { func key(_ e: NSEvent) -> Bool { false } }
 
 extension Comp {
     /// Gives a property a value the way `AppModel.set` does: in a keyframe when it has some, else for the whole clip. `t` is seconds
@@ -138,9 +149,24 @@ extension AppModel {
         let id = compID
         drag(name, gesture) { p in _ = p.edit(id) { c in for (a, b) in list { c.place(a, b, at: time, everywhere: everywhere) } } }
     }
+    /// The same on top of what the gesture has done already.
+    func place(_ list: [(from: Rig, to: Rig)], again name: String, _ gesture: String, time: Double) {
+        let id = compID
+        edit(name, gesture: gesture) { p in _ = p.edit(id) { c in for (a, b) in list { c.place(a, b, at: time) } } }
+    }
 }
 
 extension Rig {
+    /// Lands on whole pixels where it has moved, also when it began between two.
+    func rounded(by grain: Double, from r: Rig) -> Rig {
+        // Inside a parent the numbers aren't pixels of the frame.
+        guard clip.parent == nil, !isTilted else { return self }
+        var n = self
+        if position.x != r.position.x { n.position.x = (position.x / grain).rounded() * grain }
+        if position.y != r.position.y { n.position.y = (position.y / grain).rounded() * grain }
+        return n
+    }
+
     /// Dragging the handles changes the shape's own size instead of its scale, unless the scale is what is animated.
     var resizes: Bool { clip.kind == .shape && !(clip.props["scale"]?.isAnimated ?? false) && !(clip.props["anchor"]?.isAnimated ?? false) }
 }
