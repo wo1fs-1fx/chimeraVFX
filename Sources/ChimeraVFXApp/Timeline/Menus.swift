@@ -24,7 +24,7 @@ struct TimelineMenus {
         let m = m
         guard let k = m.comp.clip(id) else { return NSMenu() }
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
-                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), bar("Edit/Delete and Close Gap"), line]
+                    bar("Clip/Split at Playhead"), bar("Edit/Delete"), k.lane == 0 && m.comp.magnetic ? bar("Edit/Delete and Leave Gap") : bar("Edit/Delete and Close Gap"), line]
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
@@ -51,7 +51,7 @@ struct TimelineMenus {
 
     /// An empty place on a lane.
     func space(_ lane: Int, _ t: Double) -> NSMenu {
-        let m = m, gap = m.gap(lane, at: t), after = m.comp.clips.filter { $0.start >= t && !pane.lanes.isLocked($0) }, empty = remove(lane)
+        let m = m, gap = m.gap(lane, at: t), empty = remove(lane)
         func add(_ title: String, _ kind: String) -> NSMenuItem {
             ActionItem(title) {
                 m.use(.element(kind), at: .lane(max(lane, 0), t, .free))
@@ -65,7 +65,7 @@ struct TimelineMenus {
             line,
         ]
         list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil }) { m.closeGap(lane, at: t) }] : empty
-        list += [ActionItem("Select Everything After This", if: { !after.isEmpty }) { m.select(Set(after.map(\.id))) }, line,
+        list += [ActionItem("Select Everything After This", if: { !m.clips(after: t).isEmpty }) { m.select(after: t) }, line,
                  ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() }, bar("View/Zoom to Fit")]
         return menu(list)
     }
@@ -83,7 +83,7 @@ struct TimelineMenus {
         list += [ActionItem("Select Clips", if: { !clips.isEmpty && !now.locked }) { pane.selectLane(l, adding: false) }]
         let ids = Set(clips.map(\.id).filter { !(pane.scene.blocks[$0]?.keys.isEmpty ?? true) }), open = !ids.isEmpty && ids.isSubset(of: m.timeline.opened)
         list.append(ActionItem("Show Keyframes", if: { !ids.isEmpty }, on: { open }) { m.showRows(ids, !open) })
-        if l != 0 || !m.comp.magnetic { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps(l) }) } else { list.append(bar("View/Magnetic Main Lane")) }
+        if l != 0 || !m.comp.magnetic { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Main Lane")) }
         return menu(list)
     }
 
@@ -155,25 +155,21 @@ struct TimelineMenus {
 
     /// Away from markers, at a time.
     func ruler(_ t: Double) -> NSMenu {
-        let m = m, list = m.clips
+        let m = m
         return menu([
             ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() },
             ActionItem("Add Beat Here") { m.player.seek(t); m.addMarker(.beat) },
             line,
             ActionItem("Range Start Here") { m.setRange(start: .some(t)) },
             ActionItem("Range End Here") { m.setRange(end: .some(t)) },
-            ActionItem("Range Around Selected Clips", if: { !list.isEmpty }) { if let a = list.map(\.start).min(), let b = list.map(\.end).max() { m.setRange(start: .some(a), end: .some(b)) } },
-            bar("Mark/Clear Range"),
+            bar("Mark/Range Around Selected Clips"), bar("Mark/Clear Range"),
             line,
         ] + clearing + [bar("View/Zoom to Fit")])
     }
 
     private var clearing: [NSMenuItem] {
-        let m = m, beats = m.comp.markers.filter { $0.kind == .beat }.count, others = m.comp.markers.count - beats
-        var list: [NSMenuItem] = []
-        if others > 1 { list.append(ActionItem("Remove All Markers") { m.editComp("Remove Markers") { $0.markers.removeAll { $0.kind != .beat } } }) }
-        if beats > 1 { list.append(ActionItem("Remove All Beats") { m.editComp("Remove Beats") { $0.markers.removeAll { $0.kind == .beat } } }) }
-        return list
+        let beats = m.comp.markers.filter { $0.kind == .beat }.count, others = m.comp.markers.count - beats
+        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Remove All Beats")] : [])
     }
 }
 

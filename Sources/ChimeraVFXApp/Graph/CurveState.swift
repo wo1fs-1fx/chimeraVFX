@@ -51,6 +51,8 @@ final class CurveState {
     var fitting = true
     /// Draws every property in a range of its own, so small movements show next to large ones. Otherwise one scale counts for all.
     var normalized = Saved.bool("curvesNormalized", true) { didSet { Saved.set("curvesNormalized", normalized) } }
+    /// The speed goes faintly along with the value, and the value with the speed.
+    var both = Saved.bool("curvesBoth", true) { didSet { Saved.set("curvesBoth", both) } }
     /// The panel with the eases.
     var showEases = Saved.bool("curvesEases", true) { didSet { Saved.set("curvesEases", showEases) } }
     /// The ease under the pointer: tried out in the viewer and drawn in the graph, without changing anything.
@@ -305,16 +307,5 @@ extension Clip {
             if let t { out += (EffectRegistry.shared[t.type]?.allParams.map(\.id) ?? t.params.keys.sorted()).map { PropRef(id, $0, o) } }
         }
         return out
-    }
-
-    /// What a setting belongs to, when it isn't the clip itself: "Glow", "Mask 1".
-    func owner(_ r: PropRef) -> String? {
-        switch r.owner {
-        case .clip: return nil
-        case .effect(let e): return effect(e).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "Effect"
-        case .mask(let m): return mask(m)?.name ?? "Mask"
-        case .transitionIn: return "Transition In"
-        case .transitionOut: return "Transition Out"
-        }
     }
 }

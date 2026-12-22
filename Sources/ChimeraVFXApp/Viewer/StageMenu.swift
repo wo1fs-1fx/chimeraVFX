@@ -88,8 +88,8 @@ extension ViewerView {
 extension AppModel {
     /// Whether something selected lies on the picture now and can be moved there.
     var canArrange: Bool {
-        let t = StageScene.shown(self), c = comp
-        return clips.contains { $0.kind != .audio && $0.kind != .adjustment && $0.contains(t) && !$0.locked && !c.lane($0.lane).locked }
+        let t = StageScene.shown(self)
+        return clips.contains { $0.kind != .audio && $0.kind != .adjustment && $0.contains(t) && !isLocked($0) }
     }
     /// (Where it lies in the view doesn't matter here.)
     private var stage: StageScene { StageScene(self, StageMap()) }

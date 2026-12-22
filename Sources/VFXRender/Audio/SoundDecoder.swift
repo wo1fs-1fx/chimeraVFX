@@ -114,7 +114,7 @@ final class SoundTracks {
         /// Samples (of its own rate) it belongs later than the decoder puts it.
         let shift: Int
     }
-    let asset: AVURLAsset
+    let asset: AVAsset
     let tracks: [Track]
     /// 48 kHz samples.
     let frames: Int
@@ -122,7 +122,7 @@ final class SoundTracks {
     init(_ url: URL) throws {
         let name = url.lastPathComponent
         FileMark.wake(url)
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let asset = AVAsset.opened(url)
         self.asset = asset
         struct Found { let track: AVAssetTrack, range: CMTimeRange, formats: [CMFormatDescription], segments: [AVAssetTrackSegment], enabled: Bool, language: String? }
         let found: [Found]

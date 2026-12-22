@@ -145,6 +145,7 @@ final class Tools: @unchecked Sendable {
             let known = probed[url.path]
             lock.unlock()
             if let known, known.stamp == stamp { return known.item }
+            if ["srt", "vtt"].contains(url.pathExtension.lowercased()) { throw CommandError("“\(url.lastPathComponent)” has captions in it. Put them on the timeline with add_captions: {\"captions\": \"\(url.path)\"}.") }
             var m = try MediaProbe.inspect(url)
             if m.name.isEmpty { m.name = url.lastPathComponent }
             m.path = url.path
@@ -160,7 +161,7 @@ final class Tools: @unchecked Sendable {
         return Words.near(url.lastPathComponent, names)
     }
 
-    /// Files in what was named: folders are opened (one level deep, in the order Finder shows them), other files taken as they are.
+    /// Files in what was named: folders are opened with those in them, in the order Finder shows them, other files taken as they are.
     /// What isn't there is told when at least something is.
     static func files(_ paths: [String]) throws -> (files: [String], skipped: Int, missing: [String]) {
         try Files.patiently("the files") {
@@ -171,6 +172,7 @@ final class Tools: @unchecked Sendable {
                 guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else {
                     // "~/Movies/*.mov"
                     let star = u.lastPathComponent
+                    if let to = try? FileManager.default.destinationOfSymbolicLink(atPath: u.path) { missing.append("“\(star)” is a link to \(to), and there is nothing."); continue }
                     guard star.contains("*"), let all = try? FileManager.default.contentsOfDirectory(atPath: u.deletingLastPathComponent().path) else { missing.append("There is no file or folder at \(u.path).\(near(u).map { " Did you mean “\($0)”?" } ?? "")"); continue }
                     let hits = all.filter { fnmatch(star, $0, FNM_CASEFOLD) == 0 && !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                     if hits.isEmpty { missing.append("No file fits \(u.path).") }
@@ -178,10 +180,11 @@ final class Tools: @unchecked Sendable {
                     continue
                 }
                 guard folder.boolValue, !["app", "photoslibrary", "fcpbundle"].contains(u.pathExtension.lowercased()) else { out.append(u.path); continue }
-                let names = try FileManager.default.contentsOfDirectory(atPath: u.path).filter { !$0.hasPrefix(".") }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-                let media = names.filter { MediaProbe.extensions.contains(($0 as NSString).pathExtension.lowercased()) }
-                skipped += names.count - media.count
-                out += media.map { u.appendingPathComponent($0).path }
+                let names = try FileManager.default.contentsOfDirectory(atPath: u.path).filter { !$0.hasPrefix(".") }, media = MediaProbe.expand([u]).map(\.path)
+                // (A folder counts as one, and only when nothing in it can be used.)
+                let used = Set(media.map { $0.dropFirst(u.path.count).drop { $0 == "/" }.prefix { $0 != "/" } })
+                skipped += names.filter { !used.contains($0[...]) }.count
+                out += media
                 if media.isEmpty, paths.count == 1 { throw CommandError("There is nothing in \(u.path) that can be imported: \(names.isEmpty ? "it is empty" : "\(Read.count(names.count, "other file"))"). Videos, pictures and sound files work.") }
             }
             if out.isEmpty, let m = missing.first { throw CommandError(missing.count == 1 ? m : missing.prefix(8).joined(separator: "\n")) }

@@ -43,18 +43,18 @@ final class FileWatch {
         guard let id = g.id else { return }
         let media = g.media, old = marks, before = missing
         disk.async {
-            var now: [ID: FileMark] = [:], facts: [MediaItem] = [], thrown: [MediaItem] = []
+            var now: [ID: FileMark] = [:], facts: [MediaItem] = [], thrown: [MediaItem] = [], others: Set<ID> = []
             for m in media {
                 guard let u = Places.file(m, project: id), let mark = FileMark(u) else { continue }
                 now[m.id] = mark
                 var n = m
                 // Another length, size and so on, while nobody looked.
-                if let size = m.bytes, size != mark.size, let new = try? MediaProbe.inspect(u), new.kind == m.kind { n = m.playing(new) }
+                if let size = m.bytes, size != mark.size, let new = try? MediaProbe.inspect(u), new.kind == m.kind { n = m.playing(new); others.insert(m.id) }
                 // One that was moved is remembered where it is, so that nothing else can take its place. (The Trash is no place to stay.)
                 if u.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) { thrown.append(m); n.path = m.path } else { n.path = Places.path(u, project: id) }
                 if n != m { facts.append(n) }
             }
-            let other = media.filter { m in now[m.id] != nil && (before.contains(m.id) || old[m.id].map { $0 != now[m.id] } ?? false) }
+            let other = media.filter { m in now[m.id] != nil && (before.contains(m.id) || old[m.id].map { $0 != now[m.id] } ?? others.contains(m.id)) }
             for m in other { Filmstrips.shared.forget(m, project: id); Waveforms.shared.forget(m, project: id) }
             MediaPool.lookAgain(media, project: id)
             let (marks, gone, inTrash, news) = (now, Set(media.map(\.id)).subtracting(now.keys), thrown, facts)

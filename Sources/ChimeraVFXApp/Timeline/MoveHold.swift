@@ -28,6 +28,7 @@ final class MoveHold: Hold {
 
     override func begin() {
         super.begin()
+        if model.selection != ids { model.select(ids, lead: lead) }
         moving = base.clips.filter { ids.contains($0.id) && !$0.locked && !base.lane($0.lane).locked }
         scene.frozen = true
         NSCursor.closedHand.set()
@@ -36,16 +37,14 @@ final class MoveHold: Hold {
     /// The lane a clip of the hand is over.
     private func lane(_ k: Clip, _ dl: Int) -> Int { Timeline.landing(k, dl, with: moving) }
 
-    private func snapper(leavingMain: Bool) -> Snapper {
-        if let s = snappers[leavingMain] { return s }
+    private func prepare(leavingMain: Bool) {
+        guard snappers[leavingMain] == nil else { return }
         var c = base
         if leavingMain {
             c.clips.removeAll { k in moving.contains { $0.id == k.id } }
             Timeline.pack(&c)
         }
-        let s = Snapper(Timeline.snapTargets(c, playhead: model.player.time, moving: ids))
-        snappers[leavingMain] = s
-        return s
+        snappers[leavingMain] = Snapper(Timeline.snapTargets(c, playhead: model.player.time, moving: ids))
     }
 
     override func move(_ p: Pointer) {
@@ -58,11 +57,12 @@ final class MoveHold: Hold {
         let copying = p.option, intoMain = base.magnetic && moving.contains { lane($0, dl) == 0 }
         var hit: SnapTarget?
         if sticks(p), !intoMain, dt != 0 {
-            // The edges of the clip in the hand first; many more would only stick by chance.
+            // The edges of the clip in the hand, and the ends of all that move: the others would only stick by chance.
             var edges = [held.start + dt, held.end + dt]
-            for k in moving.prefix(24) where k.id != held.id { edges += [k.start + dt, k.end + dt] }
+            if moving.count > 1 { edges += [first + dt, (moving.map(\.end).max() ?? held.end) + dt] }
             let leaves = base.magnetic && !copying && moving.contains { $0.lane == 0 }
-            if let s = snapper(leavingMain: leaves).snap(edges, reach), first + dt + s.shift > -1e-9 { dt += s.shift; hit = s.target }
+            prepare(leavingMain: leaves)
+            if let s = snappers[leaves]?.snap(edges, reach), first + dt + s.shift > -1e-9 { dt += s.shift; hit = s.target }
         }
         dt = max(-first, hit == nil ? base.snapToFrame(first + dt) - first : dt)
         stick(hit)

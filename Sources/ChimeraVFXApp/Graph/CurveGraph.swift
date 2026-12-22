@@ -39,6 +39,7 @@ final class CurveGraph: NSView {
     /// The selected keyframes, by property.
     private(set) var chosen: [PropRef: Set<Int>] = [:]
     var speed = false
+    private var both = true
 
     // What the mouse is doing (see CurveGraph+Mouse).
     var gesture: Gesture?
@@ -122,6 +123,7 @@ final class CurveGraph: NSView {
         // Another graph, another clip: nothing to glide from.
         if fast != speed || normal != wasNormal || Set(refs).isDisjoint(with: fits.keys) { fits = [:]; snapScale = true }
         speed = fast
+        both = state.both
         wasNormal = normal
         rate = c.rate
         markers = c.markers
@@ -479,6 +481,7 @@ final class CurveGraph: NSView {
         g.saveGState()
         g.clip(to: CGRect(x: 0, y: space.top, width: bounds.width, height: space.bottom - space.top))
         drawMarked()
+        if both { drawOther(g) }
         for l in lines { draw(l, g) }
         drawNumbers(g, front, scale)
         if gesture?.hidesBox != true { drawBox(g) }
@@ -606,8 +609,39 @@ final class CurveGraph: NSView {
         }
     }
 
+    /// What the other graph's scale shows, from before the drag.
+    private var behind: (lo: Double, hi: Double)?
+
+    /// The other graph of what is in front, faint and in a scale of its own: how fast it changes behind the value, the value behind the speed.
+    private func drawOther(_ g: CGContext) {
+        // With an ease that is tried out it is what that would make of it.
+        let front = lines.filter { $0.front && $0.track.nature == .numbers && $0.track.prop.keys.count > 1 }.map { l in trial[l.ref].map(l.with) ?? l }
+        guard let f = front.first else { return }
+        let t = f.track, a = space.time(0) - f.start, b = space.time(bounds.width) - f.start, seen = t.around(a, b)
+        guard seen.count > 1, seen.count < 200 else { return }
+        // A place has one speed along its path, and two numbers.
+        let list = !t.path ? front : (speed ? (0..<t.dims).map { d in Line(id: CurveID(prop: f.ref, dim: d), dims: [d], track: t, start: f.start, duration: f.duration, color: CurveColor.of(f.ref, dims: t.dims, strand: [d]), name: "", front: true, locked: f.locked) } : [f])
+        var lo = speed ? Double.infinity : 0, hi = speed ? -Double.infinity : 0
+        for l in list { for i in seen.dropLast() { let r = t.reach(i, l.dim, a, b, speed: !speed); lo = min(lo, r.lowerBound); hi = max(hi, r.upperBound) } }
+        guard hi - lo > 1e-9 else { return }
+        // During a drag it rests like the graph itself, unless a curve needs more room: what isn't touched doesn't move.
+        if gesture == nil { behind = (lo, hi) } else if let r = behind { lo = min(lo, r.lo); hi = max(hi, r.hi) }
+        // Within the graph's height, whatever its scale is.
+        let air = 24 * space.perPoint, k = (space.hi - space.lo - 2 * air) / (hi - lo)
+        g.setLineWidth(1)
+        g.setLineDash(phase: 0, lengths: [1.5, 2.5])
+        for l in list {
+            var l = l
+            l.fit = GraphScale(scale: k, shift: space.lo + air - lo * k)
+            g.setStrokeColor((t.path && !speed ? CurveColor.path : l.color.blended(withFraction: 0.5, of: .white) ?? l.color).faded(0.5).cgColor)
+            g.addPath(paths(l, speed: !speed).moving)
+            g.strokePath()
+        }
+        g.setLineDash(phase: 0, lengths: [])
+    }
+
     /// A line as paths: what moves, and the rest before and after it.
-    private func paths(_ l: Line) -> (moving: CGPath, rest: CGPath) {
+    private func paths(_ l: Line, speed: Bool) -> (moving: CGPath, rest: CGPath) {
         let moving = CGMutablePath(), rest = CGMutablePath(), k = l.track.prop.keys, w = bounds.width, t = l.track
         let a = space.time(-30) - l.start, b = space.time(w + 30) - l.start
         guard let first = k.first, let last = k.last else {
@@ -688,13 +722,13 @@ final class CurveGraph: NSView {
         draw(l, g, faint: true)
         g.setStrokeColor(Theme.accentBright.cgColor)
         g.setLineWidth(1.75)
-        g.addPath(paths(l.with(tried)).moving)
+        g.addPath(paths(l.with(tried), speed: speed).moving)
         g.strokePath()
         g.restoreGState()
     }
 
     private func draw(_ l: Line, _ g: CGContext, faint: Bool) {
-        let p = paths(l), lit = l.front && !l.locked && !faint, hot: Bool
+        let p = paths(l, speed: speed), lit = l.front && !l.locked && !faint, hot: Bool
         if case .curve(let id, _, _) = under, gesture == nil { hot = id == l.id } else { hot = false }
         g.setLineJoin(.round)
         g.setLineCap(.butt)
