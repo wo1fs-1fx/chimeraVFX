@@ -89,19 +89,35 @@ enum Words {
         gridRepeat: grid
         floorReflection: reflection
         """
+    /// With the preset that is meant behind the effect.
     private static let sounds = """
-        equalizer: eq, bass boost, bass, treble
-        echo: echo sound, delay
+        voiceIsolation: remove noise, noise removal, noise reduction, reduce noise, denoise, denoiser, background noise, hiss, hum, noise, isolate voice, isolation, clean up, clean up voice, clean voice, clean audio
+        voiceIsolation Without the Voice: karaoke, remove vocals, instrumental, remove voice, vocal remover
+        voiceBoost: voice, voice enhance, enhance voice, speech, podcast, studio voice, louder, better voice
+        equalizer: eq
+        equalizer Bass Boost: bass, more bass, bass booster
         robot: robot voice
-        voiceBoost: voice, voice enhance, enhance voice, speech, podcast
         noiseGate: gate
         lowCut: high pass, highpass, rumble
+        lowCut Wind: wind, wind noise
         ducking: duck, auto duck, sidechain
         muffled: low pass, lowpass
-        telephone: phone, radio, walkie talkie
+        muffled Next Room: next door, through a wall, other room
+        muffled Outside the Club: club next door, club, party next door
+        telephone: phone, phone call
+        telephone Radio: radio, old radio, am radio
+        telephone Laptop Speaker: small speaker, tiny speaker
+        reverb Slowed + Reverb: slowed reverb, slowed and reverb
+        reverb Hall: stadium, arena, concert hall
+        reverb Cathedral: church
+        echo: echo sound, delay
         pan8D: 8d, 8d audio
         pitch: pitch shift
-        tapeWobble: lofi, lo-fi, wow and flutter
+        pitch Deep: deep voice, deeper, low voice
+        pitch Chipmunk: high voice, squeaky
+        tapeWobble: wow and flutter, tape
+        tapeWobble Lo-Fi Beats: lofi, lo-fi
+        stereoWidth Wide: widen, wider
         vinyl: record, crackle
         """
     private static let transitions = """
@@ -333,9 +349,22 @@ enum Words {
     /// The entry that is usually meant by a word.
     static func effect(_ word: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
         for kind in [EffectDef.Kind.filter, .audio, .transition, .generator] where kinds?.contains(kind) ?? true {
-            for w in forms(word) { if let id = tables[kind]?[w], let d = EffectRegistry.shared[id] { return d } }
+            for w in forms(word) { if let id = tables[kind]?[w]?.prefix(while: { $0 != " " }), let d = EffectRegistry.shared[String(id)] { return d } }
         }
         return nil
+    }
+
+    /// What a word means to the ear: a sound effect, and the preset of it that goes by that name, like “Chipmunk” or “Next Room”.
+    static func sound(_ name: String) -> (def: EffectDef, preset: EffectPreset?)? {
+        let all = EffectRegistry.shared.all.filter { $0.kind == .audio }
+        func preset(_ d: EffectDef, _ n: String) -> EffectPreset? { d.presets.first { Easing.key($0.name) == Easing.key(n) } }
+        for w in forms(name) {
+            if let d = all.first(where: { Easing.key($0.id) == w || Easing.key($0.name) == w }) { return (d, preset(d, w)) }
+            if let said = tables[.audio]?[w], let d = EffectRegistry.shared[String(said.prefix { $0 != " " })] { return (d, preset(d, String(said.dropFirst(d.id.count))) ?? preset(d, w)) }
+            let named = all.compactMap { d in preset(d, w).map { (d, $0) } }
+            if named.count == 1 { return named[0] }
+        }
+        return find(name, kinds: [.audio]).map { ($0, nil) }
     }
 
     /// The word as it is, without what goes without saying ("VHS effect", "whip transition"), and without a small ending ("glitchy", "sparkles").
@@ -421,5 +450,6 @@ enum Words {
     }
 
     /// Every entry these words lead to, for a test that they all exist.
-    static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, $0.value, t.key) } } }
+    static var all: [(word: String, id: String, kind: EffectDef.Kind)] { tables.flatMap { t in t.value.map { ($0.key, String($0.value.prefix { $0 != " " }), t.key) } } }
+    static var allPresets: [(word: String, preset: String)] { (tables[.audio] ?? [:]).filter { $0.value.contains(" ") }.map { ($0.key, String($0.value.drop { $0 != " " }.dropFirst())) } }
 }

@@ -363,11 +363,12 @@ struct ClipPainter {
 
     // MARK: Sound
 
-    /// Where a volume lies in the sound's part of a clip. 100 % is at two thirds, so there is room to go louder.
-    static func height(ofVolume v: Double, in r: CGRect) -> CGFloat { r.maxY - 2 - (r.height - 5) * CGFloat((v.clamped(0, 200) / 200).squareRoot()) }
+    /// Where a volume lies in the sound's part of a clip. 100 % is at two thirds, so there is room to go louder. More than 200 % is above it:
+    /// the line is drawn at the top then, and dragging goes on from where it would be.
+    static func height(ofVolume v: Double, in r: CGRect, most: Double = 200) -> CGFloat { r.maxY - 2 - (r.height - 5) * CGFloat((v.clamped(0, most) / 200).squareRoot()) }
     static func volume(atHeight y: CGFloat, in r: CGRect) -> Double {
-        let u = Double((r.maxY - 2 - y) / max(1, r.height - 5)).clamped(0, 1)
-        return 200 * u * u
+        let u = max(0, Double((r.maxY - 2 - y) / max(1, r.height - 5)))
+        return min(400, 200 * u * u)
     }
 
     /// How loud the volume setting makes a clip at a time, with its fades. 1 is as recorded.
@@ -379,10 +380,10 @@ struct ClipPainter {
         return g
     }
 
-    /// Where the handle of a fade sits: at its end, in a sound's upper corners.
+    /// Where the handle of a fade sits: at its end, in a sound's upper corners, but never so far out that it is in the way of the edge.
     static func fadeHandle(_ k: Clip, _ r: CGRect, _ per: Double, atStart: Bool) -> CGPoint {
-        let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per)
-        let x = atStart ? min(r.maxX - 6, max(r.minX + 6, r.minX + w)) : max(r.minX + 6, min(r.maxX - 6, r.maxX - w))
+        let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per), out: CGFloat = 11
+        let x = atStart ? min(r.maxX - out, max(r.minX + out, r.minX + w)) : max(r.minX + out, min(r.maxX - out, r.maxX - w))
         return CGPoint(x: x, y: r.minY + 4.5)
     }
 

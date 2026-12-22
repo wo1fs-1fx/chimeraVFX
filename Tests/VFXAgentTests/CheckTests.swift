@@ -1,0 +1,84 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+
+/// What “check” finds, and what it leaves alone.
+@Lane3 @Suite(.serialized) struct CheckTests {
+    private func lines(_ b: Bench, quick: Bool = true) -> String { b.ok(["op": "check", "quick": .bool(quick)]).message }
+
+    @Test func blackBehindWhatIsNoPicture() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "teal", "duration": 4])
+        b.ok(["op": "add_generator", "generator": "audio bars", "at": 0, "duration": 10])
+        let long = lines(b)
+        #expect(long.contains("The picture ends at 0:04.00, but c") && long.contains("“Audio Bars” goes on until 0:10.00") && long.contains("→ trim {") && long.contains("\"end\": 4"), "\(long)")
+        // A sky fills the frame.
+        b.ok(["op": "add_generator", "generator": "clouds", "duration": 6])
+        #expect(!lines(b).contains("black"), "\(lines(b))")
+        b.ok(["op": "add_generator", "generator": "snow", "at": 12, "duration": 3, "lane": 1])
+        b.ok(["op": "add_solid", "color": "red", "at": 15, "duration": 2, "lane": 1])
+        #expect(lines(b).contains("The picture is black behind") && lines(b).contains("“Snow” from 0:10.00 to 0:15.00"), "\(lines(b))")
+    }
+
+    @Test func wordsOnBlackAreAStyle() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "teal", "duration": 4])
+        b.ok(["op": "add_text", "text": "The End", "at": 4, "duration": 3])
+        let m = lines(b)
+        #expect(m.hasPrefix("No problems") && m.contains("on black until 0:07.00"), "\(m)")
+    }
+
+    @Test func blackBesideThePicture() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": [.string(Material.sunset.path), .string(Material.tower.path)], "duration": 2])
+        let row = try b.comp.clips.map(\.id), m = lines(b)
+        #expect(m.contains("\(row[1]) “tower” leaves the frame black at the left and right") && m.contains("→ fit_media {\"clip\": \"\(row[1])\"}") && !m.contains(row[0]), "\(m)")
+        // The command it names puts it right.
+        b.ok(["op": "fit_media", "clip": .string(row[1])])
+        #expect(lines(b).hasPrefix("No problems") && !lines(b).contains("black"), "\(lines(b))")
+        // A small picture on a color is a design.
+        b.ok(["op": "undo"])
+        b.ok(["op": "update_project", "background": "navy"])
+        #expect(!lines(b).contains("black"))
+    }
+
+    @Test func effectsThatWait() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        let k = try #require(try b.comp.clips.first?.id), first = b.ok(["op": "add_effect", "clip": .string(k), "effect": "beat pulse"])
+        #expect(first.warnings.contains { $0.contains("Beat Pulse: It waits for beats") && $0.contains("analyze_media") }, "\(first.all)")
+        b.ok(["op": "import_media", "media": .string(Material.song.path)])
+        #expect(lines(b).contains("\(k) “beach”, Beat Pulse: It waits for beats") && lines(b).contains("→ add_clip {"), "\(lines(b))")
+        b.ok(["op": "add_clip", "media": "song", "end": "end", "fadeOut": 1])
+        let marks = b.ok(["op": "render_frame", "at": 1]).warnings.first { $0.contains("Beat Pulse") } ?? ""
+        #expect(marks.contains("→ analyze_media {") && marks.contains("\"markers\": true"), "\(marks)")
+        b.ok(["op": "analyze_media", "media": "song", "find": "beats", "markers": true])
+        #expect(!lines(b).contains("Beat Pulse") && b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty, "\(lines(b))")
+        b.ok(["op": "delete_clips", "clip": "song"])
+        let bars = b.ok(["op": "add_generator", "generator": "audio wave", "at": 0])
+        #expect(!bars.warnings.contains { $0.contains("moves with the sound") }, "The video has a sound: \(bars.all)")
+    }
+
+    @Test func musicThatBreaksOff() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_clip", "media": .string(Material.song.path), "end": "end"])
+        #expect(lines(b).contains("breaks off at the end of the video") && lines(b).contains("\"fadeOut\": 2"), "\(lines(b))")
+        b.ok(["op": "set", "clip": "music", "set": ["fadeOut": 2]])
+        #expect(!lines(b).contains("breaks off"))
+    }
+
+    @Test func wordsOverAFace() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_solid", "color": "teal", "duration": 4])
+        b.ok(["op": "add_text", "text": "Hello", "at": 0, "duration": 4])
+        let p = try b.project, k = try #require(p.mainComp.clips.last), face = CGRect(x: 0.4, y: 0.3, width: 0.2, height: 0.35)
+        let hit = try #require(Check.overFace(k, Vec2(0.35, 0.45), Vec2(0.65, 0.55), [face], p, p.mainComp, at: 2))
+        #expect(hit.text.contains("lies over a face") && hit.text.contains("down") && hit.line.contains("→ set {"), "\(hit.line)")
+        // From the middle (50 %) to 84 % of 360 points.
+        #expect(hit.fix?["set"]?["position"]?.array?.last?.double == (0.34 * 360).rounded(), "\(hit.line)")
+        #expect(Check.overFace(k, Vec2(0.35, 0.8), Vec2(0.65, 0.9), [face], p, p.mainComp, at: 2) == nil)
+        #expect(Check.overFace(k, Vec2(0, 0.02), Vec2(1, 0.98), [face], p, p.mainComp, at: 2)?.text.contains("smaller") == true)
+    }
+}

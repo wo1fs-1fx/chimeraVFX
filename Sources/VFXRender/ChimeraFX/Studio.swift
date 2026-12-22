@@ -8,7 +8,8 @@ public final class StudioSession: @unchecked Sendable {
     /// Our folder among those of the programs ChimeraFX works in.
     static let program = "chimeraVFX"
     private static let app = "chimeravfx", longest = 1600
-    /// Where the Studio keeps the look being worked on, a moment after every change.
+    /// Where the Studio keeps My Looks, and the look being worked on, a moment after every change.
+    static let mine = "gfxr.userLooks"
     private static let work = "gfxr.session"
     private static let types = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "json": "application/json", "woff2": "font/woff2",
                                 "woff": "font/woff", "ttf": "font/ttf", "otf": "font/otf", "png": "image/png", "svg": "image/svg+xml", "txt": "text/plain; charset=utf-8"]
@@ -218,6 +219,7 @@ public final class StudioSession: @unchecked Sendable {
             try Data(value.string().utf8).write(to: u, options: .atomic)
         } catch { throw Refusal(status: 500, message: "The Studio could not save in \(storage.path): \(error.localizedDescription)") }
         if key == StudioSession.work { look = value["look"] }
+        if key == StudioSession.mine { LookStore.shared.forget(self) }
     }
 
     // MARK: The picture
