@@ -83,6 +83,8 @@ final class Finder {
 
     func clip(_ j: JSON) throws -> Clip {
         let all = try clips(j, strict: true)
+        // Of a title that is named as a whole its main line.
+        if all.count > 1, case let t = Titles.parts(all[0].id, comp), all.allSatisfy({ x in t.contains { $0.id == x.id } }), let main = Titles.main(t) { return main }
         guard all.count == 1 else { throw CommandError("This works on one clip at a time, and \(Read.quoted(j)) is \(all.count): \(Finder.some(all)). Name one of them.") }
         return all[0]
     }
@@ -185,6 +187,11 @@ final class Finder {
         for w in ["lane", "track", "layer"] where k.hasPrefix(w) {
             let n = word.lowercased().drop { !$0.isNumber && $0 != "-" }
             if let i = Int(n.trimmingCharacters(in: .whitespaces)) { return (Timeline.lane(i, of: comp), true) }
+        }
+        // One title is one thing, whatever it is made of. Captions aren't meant by the word.
+        if ["title", "titles", "thetitle", "maintitle"].contains(k) {
+            let all = clips.filter { $0.kind == .text && $0.notes != Structure.note }, made = all.filter { !Titles.parts($0.id, comp).isEmpty }, m = made.isEmpty ? all : made
+            if !m.isEmpty { return (m, k == "titles" || Titles.each(m, comp).count == 1) }
         }
         if let kind = Finder.kinds[k] { let m = clips.filter { $0.kind == kind }; if m.count == 1 { return (m, true) } else if !m.isEmpty { return (m, false) } }
         if k.hasSuffix("s"), let kind = Finder.kinds[String(k.dropLast())] { return (clips.filter { $0.kind == kind }, true) }

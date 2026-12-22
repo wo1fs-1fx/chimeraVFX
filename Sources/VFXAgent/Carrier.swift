@@ -1,0 +1,177 @@
+import Foundation
+import simd
+import VFXCore
+import VFXRender
+
+/// Moves a title as one thing. All it is made of follows an invisible clip, so what its design does by itself goes on as it was. While a command is
+/// at work that clip is a rectangle as large as the title: whatever can move a clip can move it.
+enum Carrier {
+    private static let note = "Moves the whole title: all of it follows this clip."
+    private static let places = ["position", "scale", "rotation", "rotationX", "rotationY", "depth"]
+
+    static func isOne(_ k: Clip) -> Bool { k.kind == .null && k.notes == note }
+    static func of(_ title: [Clip]) -> Clip? { title.first(where: isOne) }
+
+    /// Whether a movement of this property is one of the whole title. Colors, letters and settings of effects belong to the clip that is named.
+    static func moves(_ name: String, _ title: [Clip], _ named: Clip) -> Bool {
+        let k = isOne(named) ? Titles.main(title) ?? named : named
+        return Finder.slot(name, k, note: { _ in }).map { $0.owner == .clip && (places + ["opacity"]).contains($0.spec.id) } ?? false
+    }
+
+    /// `f` gets a clip that stands for the title; what it does to that is done to all of it. With `seen` numbers for its place and size are meant as
+    /// those of that clip of the title, the way get_clip shows them. Else its place is the title's middle.
+    static func change<R>(_ title: [Clip], seen named: Clip? = nil, _ comp: ID, _ call: Call, in p: inout Project, _ f: (Clip, inout Project) throws -> R) throws -> R {
+        guard let c = p.comp(comp), case let parts = title.compactMap({ c.clip($0.id) }), case let old = of(parts), case let rest = parts.filter({ !isOne($0) }),
+              let from = rest.map(\.start).min(), let to = rest.map(\.end).max(), let top = rest.map(\.lane).max() else { throw CommandError("That title isn't there any more.") }
+        // The title as it is without being moved.
+        var bare = c
+        if let old {
+            bare.clips.removeAll { $0.id == old.id }
+            for i in bare.clips.indices where bare.clips[i].parent == old.id { bare.clips[i].parent = nil }
+        }
+        let still = rest.compactMap { bare.clip($0.id) }, box = Titles.box(still, p, bare) ?? (c.size * -0.5, c.size * 0.5), sum = box.min + box.max
+        let middle = Vec2((sum.x * 50).rounded() / 100, (sum.y * 50).rounded() / 100), before = p
+        var h = old ?? {
+            var n = Clip(id: p.newID("c"), kind: .null, name: "Whole title", lane: Timeline.freeLane(from: top + 1, from, to, in: c), start: from, duration: to - from)
+            n.link = rest[0].link; n.notes = note
+            n.props = ["anchor": Prop(.point(middle)), "position": Prop(.point(middle))]
+            return n
+        }()
+        // Somebody may have cut something off the title.
+        let cut = from - h.start
+        if cut != 0 { h.eachProp { $1.shiftKeys(by: -cut) } }
+        h.start = from; h.duration = to - from
+
+        let e = Evaluator(project: p, comp: bare), one = named.flatMap { n in still.first { $0.id == n.id } }
+        /// Something this far from the point that the title moves by, as the title is turned and scaled by now.
+        func turned(_ q: Vec2) -> Vec2 { let v = Geometry.world(h, e, time: h.start + h.duration / 2) * SIMD4(q.x, q.y, 0, 0); return Vec2(v.x, v.y) }
+        // With other words the title may have got another middle. It turns and grows around that from now on.
+        let moved = middle - h.prop("anchor").value.point
+        if moved.length > 0.005, !["anchor", "scale", "rotation", "rotationX", "rotationY", "depth"].contains(where: { h.prop($0).isAnimated }) {
+            h.props["position"] = h.prop("position").grown(1, turned(moved))
+            h.props["anchor"] = Prop(.point(middle))
+        }
+        let by = turned((one.map { spot($0, e) } ?? middle) - h.prop("anchor").value.point)
+        // (An ease can leave 100.0000001 behind.)
+        let own = one.map { (e.value($0, "scale", at: $0.duration / 2).point.x * 1e4).rounded() / 1e6 } ?? 1, size = own > 0.0001 ? own : 1
+        var s = h
+        s.kind = .shape; s.notes = nil
+        s.props["shapeSize"] = Prop(.point(box.max - box.min))
+        s.props["anchor"] = h.prop("anchor").grown(1, middle * -1)
+        s.props["position"] = h.prop("position").grown(1, by)
+        s.props["scale"] = h.props["scale"]?.grown(size) ?? (size == 1 ? nil : Prop(.point(Vec2(100, 100) * size)))
+        p.edit(comp) { c in if let i = c.index(s.id) { c.clips[i] = s } else { c.clips.append(s) } }
+
+        let r: R
+        do { r = try f(s, &p) } catch { p = before; throw error }
+        guard let n = p.comp(comp)?.clip(h.id) else { p = before; return r }
+        for id in places { h.props[id] = n.props[id] }
+        h.props["position"] = n.prop("position").grown(1, by * -1)
+        h.props["scale"] = n.props["scale"]?.grown(1 / size)
+        h.props["anchor"] = n.prop("anchor").grown(1, middle)
+        let locked = still.filter { $0.locked || c.lane($0.lane).locked }, idle = isIdle(h)
+        if !locked.isEmpty, !idle { call.warn("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and \(locked.count == 1 ? "doesn't" : "don't") move with the title.") }
+
+        // What only a picture can have goes to all that can be seen of it.
+        let effects = Dictionary(uniqueKeysWithValues: Titles.seen(still, c).map { k in (k.id, n.effects.map { $0.copy(p.newID("e")) }) })
+        p.edit(comp) { c in
+            if idle { c.clips.removeAll { $0.id == h.id } } else if let i = c.index(h.id) { c.clips[i] = h }
+            for i in c.clips.indices where rest.contains(where: { $0.id == c.clips[i].id }) && !locked.contains(where: { $0.id == c.clips[i].id }) {
+                var x = c.clips[i]
+                if idle { if x.parent == h.id { x.parent = nil } } else if x.parent == nil { x.parent = h.id }
+                if let new = effects[x.id] {
+                    let late = x.start - from
+                    if let q = n.props["opacity"] { x.props["opacity"] = faded(x.prop("opacity"), by: q, late: late, long: x.duration, seed: h.id) }
+                    x.effects += new.map { e in var e = e; for id in e.params.keys { e.params[id]?.shiftKeys(by: -late) }; return e }
+                    if n.motionBlur { x.motionBlur = true }
+                }
+                c.clips[i] = x
+            }
+        }
+        return r
+    }
+
+    /// New clips of a title, like a line that somebody gave words again, move with the rest of it.
+    static func attach(_ ids: [ID], in p: inout Project) {
+        for c in p.comps {
+            for k in ids.compactMap(c.clip) where k.parent == nil && !isOne(k) { if let h = of(Titles.parts(k.id, c)) { Edits.change(k.id, c.id, in: &p) { $0.parent = h.id } } }
+        }
+    }
+
+    /// In a frame of another shape the title has another middle. What moves it goes as far from there as before, as a part of the frame. `c` has the title as
+    /// it is laid out now, `h` still what it was in `old`, but scaled.
+    static func reframe(_ h: inout Clip, _ title: [Clip], _ p: Project, _ old: Comp, _ to: Vec2, in c: Comp) {
+        guard let was = of(title) else { return }
+        func middle(_ c: Comp) -> Vec2? {
+            var bare = c
+            for i in bare.clips.indices where bare.clips[i].parent == h.id { bare.clips[i].parent = nil }
+            return Titles.box(title.compactMap { bare.clip($0.id) }, p, bare).map { ($0.min + $0.max) * 0.5 }
+        }
+        guard let a = middle(old), let b = middle(c) else { return }
+        func stretched(_ q: Vec2) -> Vec2 { Vec2(q.x * to.x, q.y * to.y) }
+        // (Where it turns around counts from the title's middle, like a point of a picture.)
+        h.props["anchor"] = was.prop("anchor").grown(1, b - a)
+        h.props["position"] = h.prop("position").grown(1, b - stretched(a))
+    }
+
+    /// What it does with the title: "position animated, rotation 10°".
+    static func about(_ h: Clip) -> String {
+        h.specs.compactMap { s -> String? in
+            guard s.id != "anchor", let q = h.props[s.id] else { return nil }
+            if q.isAnimated { return "\(s.id) \(q.expression == nil ? "animated" : "by expression")" }
+            return s.id == "position" ? (q.value.point - h.prop("anchor").value.point).length < 0.006 ? nil : "moved" : q.value == s.def ? nil : "\(s.id) \(s.describe(q.value))"
+        }.joined(separator: ", ")
+    }
+
+    /// Where the point of a clip that its position tells is in the frame, when it is at rest.
+    private static func spot(_ k: Clip, _ e: Evaluator) -> Vec2 {
+        let t = k.duration / 2
+        if k.parent == nil { return e.value(k, "position", at: t).point }
+        let a = e.value(k, "anchor", at: t).point, v = Geometry.world(k, e, time: k.start + t) * SIMD4(a.x, a.y, 0, 1)
+        return Vec2(v.x, v.y)
+    }
+
+    /// It neither moves nor is anywhere else than the title by itself.
+    private static func isIdle(_ h: Clip) -> Bool {
+        let p = h.prop("position"), a = h.prop("anchor")
+        guard !p.isAnimated, !a.isAnimated, (p.value.point - a.value.point).length < 0.006 else { return false }
+        return h.specs.allSatisfy { s in
+            guard s.id != "position", s.id != "anchor", let q = h.props[s.id] else { return true }
+            return !q.isAnimated && zip(q.value.components ?? [], s.def.components ?? []).allSatisfy { abs($0 - $1) < 1e-4 }
+        }
+    }
+
+    /// The title fades. What a clip of it does in that time gives way; before and after, it goes on as far as the title can be seen then. A clip that
+    /// comes later or goes sooner fades in the time it has.
+    private static func faded(_ own: Prop, by q: Prop, late: Double, long: Double, seed: ID) -> Prop {
+        func scaled(_ k: Keyframe, _ f: Double) -> Keyframe {
+            var k = k
+            k.v = .number(k.v.number * f)
+            k.intoEase = k.intoEase.map { Ease(speed: $0.speed * f, influence: $0.influence) }
+            k.outEase = k.outEase.map { Ease(speed: $0.speed * f, influence: $0.influence) }
+            return k
+        }
+        var out = own
+        if let first = q.keys.first, let last = q.keys.last {
+            let a = max(0, first.t - late), b = min(long, last.t - late), start = first.v.number / 100, end = last.v.number / 100
+            if b - a < 0.02 {
+                let f = last.t - late < long / 2 ? end : start
+                out.keys = own.keys.map { scaled($0, f) }
+                out.value = .number(own.value.number * f)
+            } else {
+                let full = (own.keys.map(\.v.number).max() ?? own.value.number) / 100
+                var new = q.keys.map { k in var k = scaled(k, full); k.t -= late; return k }
+                new[0].t = a; new[new.count - 1].t = b
+                new = new.enumerated().filter { $0.offset == 0 || $0.offset == new.count - 1 || $0.element.t > a + 0.001 && $0.element.t < b - 0.001 }.map(\.element)
+                out.keys = own.keys.filter { $0.t < a - 0.001 }.map { scaled($0, start) } + new + own.keys.filter { $0.t > b + 0.001 }.map { scaled($0, end) }
+                out.value = out.keys.last?.v ?? out.value
+            }
+        } else if q.expression == nil {
+            out.keys = own.keys.map { scaled($0, q.value.number / 100) }
+            out.value = .number(own.value.number * q.value.number / 100)
+        }
+        // (All of it flickers in the same way.)
+        if let code = q.expression, own.expression == nil { out.expression = code; out.ahead = q.ahead + late; out.seed = q.seed ?? "\(seed).opacity" }
+        return out
+    }
+}

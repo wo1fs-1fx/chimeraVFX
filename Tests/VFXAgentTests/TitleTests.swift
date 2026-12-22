@@ -83,9 +83,6 @@ import VFXEffects
         b.ok(["op": "set", "clip": "c4", "position": "center"])
         #expect(b.k("c1").prop("position").value.point == old)
         #expect(b.no(["op": "set", "clip": "c4", "link": "c1"]).message.contains("group"))
-        // One clip of it that moves alone is worth a word. A group moves as one.
-        #expect(b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "to": 100]).warnings.contains { $0.contains("group") })
-        #expect(b.ok(["op": "animate", "clip": "c1, c2, c3", "property": "opacity", "from": 0, "to": 100]).warnings.isEmpty)
         b.ok(["op": "group", "clip": "c3", "name": "Lower third"])
         #expect(b.c.clip("c1") == nil && b.c.clip("c2") == nil && b.c.clip("c3") == nil && b.c.clip("c4") != nil)
     }
@@ -367,7 +364,7 @@ import VFXEffects
     }
 }
 
-private extension Bench {
+extension Bench {
     /// What isn't there shows by having nothing of what is asked for.
     func k(_ id: ID) -> Clip { c.clip(id) ?? Clip(id: "?", kind: .null, name: "no \(id)") }
     var p: Project { (try? project) ?? Project(id: "?", name: "?") }

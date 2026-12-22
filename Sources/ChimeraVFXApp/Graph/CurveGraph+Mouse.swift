@@ -476,31 +476,54 @@ extension CurveGraph {
             guard let k = model.comp.clip(r.clip), !state.locked(r) else { return nil }
             let mine = lines.filter { $0.ref == r }, t = state.cache.track(r, k)
             let seen = Set(mine.flatMap(\.dims)), numbers = t.nature == .numbers
-            return Held(ref: r, prop: t.prop, spec: t.spec, path: t.path, start: k.start, list: set.sorted().map { i in
+            // (As it is in the project, not a copy that is equal: then comparing them later takes no time, however many keyframes it has.)
+            return Held(ref: r, prop: k.prop(r), spec: t.spec, path: t.path, start: k.start, list: set.sorted().map { i in
                 (i, numbers || speed ? state.dims(KeyRef(r, t.prop.keys[i].t), of: t.dims).intersection(seen).sorted() : [])
             }, fit: mine.first?.fit ?? GraphScale())
         }
     }
 
+    /// Stores properties in the middle of a drag. False when it's over: an agent has changed one of them in the meantime. What was dragged so far
+    /// stays then, next to the agent's change, and the rest of the way does nothing.
+    private func store(_ list: [(ref: PropRef, was: Prop, now: Prop)], _ words: String, _ name: String) -> Bool {
+        struct Changed: Error {}
+        let id = model.compID, done: Void? = try? model.drag(words, name) { p in
+            _ = try p.edit(id) { c in
+                for x in list {
+                    guard let i = c.index(x.ref.clip), c.clips[i].prop(x.ref) == x.was else { throw Changed() }
+                    c.clips[i].store(x.ref, x.now)
+                }
+            }
+        }
+        guard done == nil else { return true }
+        edgeTimer?.invalidate(); edgeTimer = nil
+        gesture = nil
+        guides = []; note = nil
+        model.timeline.guide = nil
+        refresh()
+        return false
+    }
+
     /// Puts keyframes at new times and values, as one step for the whole drag. The function gets each property as it was and returns it changed,
-    /// with the times its selected keyframes have now.
-    private func put(_ name: String, _ words: String, _ list: [Held], _ f: (Held, Comp) -> (Prop, [Double])) {
+    /// with the times its selected keyframes have now. False when the drag is over.
+    @discardableResult
+    private func put(_ name: String, _ words: String, _ list: [Held], _ f: (Held, Comp) -> (Prop, [Double])) -> Bool {
         var keys: Set<KeyRef> = [], parts: [KeyRef: Set<Int>] = [:]
         let c = model.comp, old = gesture?.parts ?? state.parts
-        let new = list.map { h -> (Held, Prop) in
+        let new = list.map { h -> (ref: PropRef, was: Prop, now: Prop) in
             let (p, times) = f(h, c)
             for (n, t) in times.enumerated() {
                 let k = KeyRef(h.ref, t)
                 keys.insert(k)
                 if let d = old[KeyRef(h.ref, h.prop.keys[h.list[n].i].t)] { parts[k] = d }
             }
-            return (h, p)
+            return (h.ref, h.prop, p)
         }
-        let id = c.id
-        model.drag(words, name) { p in p.edit(id) { c in for (h, q) in new { if let i = c.index(h.ref.clip) { c.clips[i].store(h.ref, q) } } } }
+        guard store(new, words, name) else { return false }
         // (Most of the way from one frame to the next nothing changes, and nobody has to look again.)
         if state.parts != parts { state.parts = parts }
         if model.keys != keys { model.keys = keys }
+        return true
     }
 
     /// Moves the selected keyframes in time and value; in the speed graph, up and down changes how fast they are passed.
@@ -541,7 +564,7 @@ extension CurveGraph {
                 if held != dg { dg = held } else if let w = s.word { lines.append(GuideLine(value: l.up(s.v))); said.append(w) }
             } else { dg = 0; self.gesture?.stuck = l.track.nature != .numbers }
             self.show(lines)
-            self.put(name, copying ? "Copy Keyframes" : "Move Keyframes", list) { h, c in
+            let on = self.put(name, copying ? "Copy Keyframes" : "Move Keyframes", list) { h, c in
                 var to: [Int: (t: Double, v: Value)] = [:], times: [Double] = []
                 let rate = c.rate
                 for x in h.list {
@@ -556,6 +579,7 @@ extension CurveGraph {
                 }
                 return (h.prop.moving(to, tolerance: c.frame * 0.51, path: h.path, copying: copying && (dt != 0 || dg != 0)), times)
             }
+            guard on else { return }
             // One in the hand says where it is, a whole group how far it has gone.
             let numbers = l.track.nature == .numbers, dv = dg / l.scale
             let v = !numbers ? "" : (byHand ? self.words(l, v0 + dv) : (dv > 0 ? "+" : "") + self.words(l, dv)), t = byHand ? self.model.comp.clock(was + dt) : self.model.comp.change(dt)
@@ -573,7 +597,7 @@ extension CurveGraph {
             if let w = s.word { lines.append(GuideLine(value: l.up(s.v))); said.append(w) }
         } else { ds = 0 }
         show(lines)
-        put(name, ds == 0 ? "Move Keyframes" : "Change Speed", list) { h, c in
+        let on = put(name, ds == 0 ? "Move Keyframes" : "Change Speed", list) { h, c in
             let times = h.list.map { dt == 0 ? h.prop.keys[$0.i].t : c.snapToFrame(h.start + h.prop.keys[$0.i].t + dt) - h.start }
             var p = h.prop
             if ds != 0 {
@@ -590,6 +614,7 @@ extension CurveGraph {
             if dt != 0 { p = p.moving(Dictionary(zip(h.list.map(\.i), zip(times, h.list.map { h.prop.keys[$0.i].v }).map { (t: $0, v: $1) }), uniquingKeysWith: { a, _ in a }), tolerance: c.frame * 0.51, path: h.path) }
             return (p, times)
         }
+        guard on else { return }
         let t = l.track.prop.keys[i].t + dt
         note = Tag(text: [words(l, was + ds), model.comp.clock(l.start + t), said.joined(separator: ", ")], at: point(l, t, was + ds))
     }
@@ -598,8 +623,8 @@ extension CurveGraph {
 
     /// Turns a handle: how fast the value moves at the keyframe, and how far that reaches.
     private func turn(_ id: CurveID, _ i: Int, _ into: Bool, _ p: NSPoint) -> Gesture? {
-        guard let l = line(id), let knob = knobs.first(where: { $0.line == id && $0.key == i && $0.into == into }) else { return nil }
-        let base = l.track.prop, path = l.track.path, keys = base.keys, s = into ? i - 1 : i, dt = keys[s + 1].t - keys[s].t, dims = path ? [0] : l.dims
+        guard let l = line(id), let base = model.comp.clip(l.ref.clip)?.prop(l.ref), let knob = knobs.first(where: { $0.line == id && $0.key == i && $0.into == into }) else { return nil }
+        let path = l.track.path, keys = base.keys, s = into ? i - 1 : i, dt = keys[s + 1].t - keys[s].t, dims = path ? [0] : l.dims
         let now = base.eases(i, into: into, path: path), was = now[min(l.dim, now.count - 1)], off = CGPoint(x: knob.at.x - p.x, y: knob.at.y - p.y)
         // Both sides stay in line, as long as they are: a keyframe that is passed smoothly shouldn't get a corner by accident.
         let other = into ? keys[i].out : keys[i].into, there = into ? i < keys.count - 1 : i > 0, o = base.eases(i, into: !into, path: path)
@@ -633,8 +658,7 @@ extension CurveGraph {
             var n = base
             n.setEase(i, into: into, dims: dims, speed: speed, influence: reach * 100, path: path)
             if joined, !f.contains(.option) { n.setEase(i, into: !into, dims: dims, speed: speed, path: path) }
-            let id = self.model.compID
-            self.model.drag("Change Ease", name) { p in p.edit(id) { c in if let k = c.index(l.ref.clip) { c.clips[k].store(l.ref, n) } } }
+            guard self.store([(l.ref, base, n)], "Change Ease", name) else { return }
             let x = keys[i].t + reach * dt * (into ? -1 : 1), y = self.speed ? speed : v0 + speed * reach * dt * (into ? -1 : 1)
             self.note = Tag(text: ["\(Calc.text(reach * 100, digits: 1))%", units.speed(speed)], at: self.point(l, x, y))
         })
@@ -678,7 +702,7 @@ extension CurveGraph {
             }
             if x != 0, y != 0, f.contains(.shift) { let k = abs(kx - 1) > abs(ky - 1) ? kx : max(0, ky); kx = k; ky = k }
             self.show(lines)
-            self.put(name, "Stretch Keyframes", list) { h, c in
+            let on = self.put(name, "Stretch Keyframes", list) { h, c in
                 var to: [Int: (t: Double, v: Value)] = [:], times: [Double] = [], before = -Double.infinity
                 for i in h.list {
                     let k = h.prop.keys[i.i], from = h.start + k.t
@@ -695,6 +719,7 @@ extension CurveGraph {
                 }
                 return (h.prop.moving(to, tolerance: c.frame * 0.51, path: h.path), times)
             }
+            guard on else { return }
             self.note = Tag(text: [[x != 0 ? "\(Calc.text(kx * 100, digits: 0))% time" : "", y != 0 ? "\(Calc.text(ky * 100, digits: 0))% value" : ""].filter { !$0.isEmpty }.joined(separator: ", "), said.joined(separator: ", ")], at: q)
         })
         g.stuck = y == 0 || list.contains { $0.spec?.range != nil }

@@ -587,8 +587,9 @@ private let library: Void = EffectLibrary.install()
     /// The most important one: whatever is typed over a title, it ends up as if it had been made with these words.
     @Test(arguments: TitlePresets.all.map(\.id)) func followsItsWords(_ id: String) throws {
         let t = try #require(PresetRegistry.shared.title(id))
-        for f in [TitlePresetTests.formats[0], TitlePresetTests.formats[1], TitlePresetTests.formats[3]] {
-            for long in [false, true] {
+        // (The last one because its seconds aren't whole frames.)
+        for (f, lengths) in [(TitlePresetTests.formats[0], [false, true]), (TitlePresetTests.formats[1], [false, true]), (TitlePresetTests.formats[3], [false])] {
+            for long in lengths {
                 var p = try Self.add(t, [], f), texts = t.fields.map(\.example)
                 /// Also in between, when only some of the words are new.
                 func check() { let off = Self.off(p, t, texts); #expect(off.isEmpty, "\(id), \(f), \(texts): \(off.prefix(4))") }

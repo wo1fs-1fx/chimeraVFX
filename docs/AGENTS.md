@@ -91,7 +91,7 @@ A project is one video. Its timeline has lanes:
 - Lanes 1, 2, 3 lie on top of it: titles, logos, picture in picture.
 - Lanes -1, -2 lie below it: music and voice.
 
-Times are seconds. "0:03.5", "50%", "end", "end-2", "beat 8" and "end of c2" work too. Positions are pixels from the middle of the frame, y goes down; "top right" works too. Every reply names what it made: c1 is a clip, m1 a file, e1 an effect. Clips also go by their name, or "all", "main lane", "lane 1", "images", "texts", "captions", "last". A title is several clips that belong together, like c2–c5: naming one of them is enough to place, move, trim or delete all of it. An error says how to put it right, a Note says what was ignored. Every change can be undone.
+Times are seconds. "0:03.5", "50%", "end", "end-2", "beat 8" and "end of c2" work too. Positions are pixels from the middle of the frame, y goes down; "top right" works too. Every reply names what it made: c1 is a clip, m1 a file, e1 an effect. Clips also go by their name, or "all", "main lane", "lane 1", "images", "texts", "captions", "last". A title is several clips that belong together, like c2–c5: naming one of them is enough to place, animate, trim or delete all of it. An error says how to put it right, a Note says what was ignored. Every change can be undone.
 
 ### Way of working
 1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
@@ -283,6 +283,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
 - Length: with "duration" or trim, what moves at the end of a clip still does it at its end, and titles come and go as they are designed.
 - Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
+  A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
 - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
@@ -342,7 +343,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?`, `comp?` | Names, hides, mutes or locks a whole lane |
 | `group` | `clip`, `name?`, `comp?` | Puts clips into one clip (a nested composition), to move, animate or grade them together |
 | `ungroup` | `clip`, `comp?` | Takes a group apart again |
-| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own, to cut or move it apart from the picture |
+| `detach_audio` | `clip`, `comp?` | Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?`, `comp?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?`, `comp?` | Plays clips backwards, or forwards again |
 | `speed_ramp` | `clip`, `style?`, `points?`, `smooth?`, `comp?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again |

@@ -31,6 +31,37 @@ struct LibraryPanelTests {
         #expect(Catalog.shelves(.looks).flatMap(\.cards).count == LookStore.shared.all.count)
     }
 
+    /// Under the pointer a card plays, compares or turns a setting, whichever explains most. For people whose Mac dims flashing lights nothing flashes.
+    @Test func cardsExplainThemselves() {
+        _ = ModelBench.home
+        func manner(_ id: String, calm: Bool = false) -> String {
+            switch CardManner.of(.effect(id, preset: nil), calm: calm) { case .plays: "plays"; case .compares: "compares"; case .sweeps(let p): p.id; case .stands: "stands" }
+        }
+        #expect(["strobe", "strobeFrames", "flicker", "deflicker", "trails"].map { manner($0) } == Array(repeating: "plays", count: 5))
+        #expect(["strobe", "strobeFrames", "flicker", "deflicker", "trails"].map { manner($0, calm: true) } == ["stands", "stands", "stands", "compares", "plays"])
+        #expect(["sharpen", "smoothSkin", "reduceNoise", "matteCleanup", "greenScreen", "levels"].map { manner($0) } == Array(repeating: "compares", count: 6))
+        #expect(manner("gaussianBlur") == "radius")
+    }
+
+    /// An effect that waits for beats says so as long as there are none, and knows the music they can be found in.
+    @Test func effectsSayWhatTheyWaitFor() async throws {
+        let s = try await library(), flash = LibraryItem.effect("beatFlash", preset: nil), mirrors = LibraryItem.effect("kaleidoscope", preset: nil)
+        let dance = try #require(EffectRegistry.shared["kaleidoscope"]?.presets.first { ($0.values["beat"]?.number ?? 0) > 0 })
+        #expect(s.lacks(flash) == [.beats] && s.lacks(mirrors).isEmpty && s.lacks(mirrors.with(preset: dance.id)) == [.beats, .sound])
+        #expect(s.lacks(.generator("audioBars", preset: nil)) == [.sound] && s.lacks(.title("headline")).isEmpty && s.music == nil)
+        s.model.edit("Add Music") { p in
+            p.media = [MediaItem(id: "v", name: "Video", kind: .video, path: "/v.mp4", duration: 9, hasAudio: true), MediaItem(id: "s", name: "Song", kind: .audio, path: "/s.wav", duration: 9)]
+            p.mainComp.clips = [Clip(id: "a", kind: .video, duration: 3), Clip(id: "b", kind: .audio, duration: 3)]
+            p.mainComp.clips[0].media = "v"
+            p.mainComp.clips[1].media = "s"
+        }
+        #expect(s.music == "s" && s.lacks(flash) == [.beats] && s.lacks(mirrors.with(preset: dance.id)).isEmpty)
+        s.model.edit("Mute") { $0.mainComp.clips[1].muted = true }
+        #expect(s.music == "v")
+        s.model.edit("Add Beat") { $0.mainComp.markers = [Marker(id: "m", t: 1, name: "", kind: .beat)] }
+        #expect(s.lacks(flash).isEmpty)
+    }
+
     @Test func searchUnderstandsPeople() async throws {
         let s = try await library()
         for (words, tab, wanted) in [("soft glow", PanelState.Library.effects, "glow"), ("make it look like vhs", .effects, "vhs"), ("GAUSS", .effects, "gaussianBlur"), ("wipe", .transitions, "wipe"), ("bounce", .motion, "bounceDrop")] {
@@ -279,6 +310,28 @@ struct LibraryPanelTests {
         s.model.panels.library = .effects
         #expect(await ModelBench.until { s.tab == .effects && !grid.sheet.slots.contains(where: \.card.isFile) })
         #expect(!grid.performKeyEquivalent(with: e))
+    }
+
+    /// Type, Return, ⌘Z: when something was used the keys leave the search field, which would undo letters.
+    @Test func keysAfterASearch() async throws {
+        let s = try await library(), w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        defer { w.contentView = nil; w.close() }
+        w.isReleasedWhenClosed = false
+        w.contentView = LibraryBox(s)
+        w.contentView?.layoutSubtreeIfNeeded()
+        func find<T: NSView>(_ v: NSView?, _ kind: T.Type) -> T? { guard let v else { return nil }; return (v as? T) ?? v.subviews.lazy.compactMap { find($0, kind) }.first }
+        #expect(await ModelBench.until { find(w.contentView, NSTextField.self) != nil && find(w.contentView, CardSheet.self) != nil })
+        let field = try #require(find(w.contentView, NSTextField.self)), cards = try #require(find(w.contentView, CardSheet.self))
+        s.model.edit("Add Shape") { $0.mainComp.clips = [Clip(id: "a", kind: .shape, duration: 3)] }
+        s.model.select("a")
+        w.makeFirstResponder(field)
+        #expect(s.typing)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("glow", replacementRange: editor.selectedRange())
+        #expect(w.firstResponder === editor && s.query == "glow")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(s.model.comp.clip("a")?.effects.map(\.type) == ["glow"])
+        #expect(await ModelBench.until(5) { w.firstResponder === cards } && !s.typing)
     }
 
     /// VoiceOver finds titles and cards, those out of sight too, and can use them.

@@ -40,7 +40,7 @@ import VFXCore
         /// What shows over the whole clip.
         var shown: [Double] { (0...120).map { m.value(ref, at: Double($0) / 20).components?.reduce(0) { $0 * 3 + $1 } ?? 0 } }
 
-        private func send(_ kind: NSEvent.EventType, _ p: CGPoint, _ f: NSEvent.ModifierFlags, _ clicks: Int) throws {
+        func send(_ kind: NSEvent.EventType, _ p: CGPoint, _ f: NSEvent.ModifierFlags = [], _ clicks: Int = 1) throws {
             let e = try #require(NSEvent.mouseEvent(with: kind, location: graph.convert(p, to: nil), modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
             switch kind {
             case .leftMouseDown: graph.mouseDown(with: e)
@@ -175,6 +175,36 @@ import VFXCore
         #expect(d.prop.keys.map(\.t) == [0, 1, 2.5] && d.prop.keys.map(\.v) == [0, 100, 20])
         d.m.undo()
         #expect(d.prop.keys.map(\.t) == [0, 2, 5] && d.m.keys.count == 3)
+    }
+
+    /// An agent at work while something is dragged: what it does elsewhere slips in, and what it does to the same curve ends the drag. Both stay.
+    @Test func agentsDuringADrag() throws {
+        let d = try Desk(CurveTests.hill, eases: ["easyEase", "easyEase"])
+        defer { d.close() }
+        func add(_ id: String, _ t: Double, _ v: Double) { d.m.meanwhile(who: "Robot") { p in p.edit("main") { c in _ = c.clips[0].props[id, default: Prop(0)].setKey(t, .number(v), path: false) }; return ((), "Add Keyframe") } }
+        for handle in [false, true] {
+            let was = d.prop
+            if handle { try d.click(d.spot(1)) }
+            let a = handle ? try d.knob(1, into: false) : d.spot(1)
+            try d.drag(a, by: 20, 30, letGo: false)
+            add("rotation", 1, handle ? 20 : 10)
+            try d.send(.leftMouseDragged, CGPoint(x: a.x + 40, y: a.y + 40))
+            #expect(d.m.comp.clips[0].props["rotation"]?.keys.count == 1 && d.graph.gesture != nil)
+            let before = d.prop
+            #expect(before != was)
+            add("opacity", handle ? 4.5 : 4, 60)
+            try d.send(.leftMouseDragged, CGPoint(x: a.x + 60, y: a.y + 60))
+            try d.send(.leftMouseDragged, CGPoint(x: a.x + 80, y: a.y + 60))
+            #expect(d.prop.keys.count == before.keys.count + 1 && d.prop.keys[1] == before.keys[1] && d.graph.gesture == nil)
+            #expect(d.m.keys.allSatisfy { k in d.prop.keys.contains { $0.t == k.t } })
+            try d.send(.leftMouseUp, CGPoint(x: a.x + 80, y: a.y + 60))
+            // The next drag is a new one.
+            let now = d.spot(0)
+            try d.drag(now, by: 0, -20)
+            #expect(d.prop.keys[0].v != before.keys[0].v)
+            d.m.undo()
+            #expect(d.prop.keys[0].v == before.keys[0].v && d.prop.keys.count == before.keys.count + 1)
+        }
     }
 
     /// Nobody changes what is locked, and it says why.

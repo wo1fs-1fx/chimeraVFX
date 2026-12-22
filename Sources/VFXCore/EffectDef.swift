@@ -317,8 +317,7 @@ public final class EffectRegistry: @unchecked Sendable {
         let words = SearchWords(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
         if words.isEmpty { return pool.map { ($0, 0) } }
-        let hits = zip(pool, texts(pool)).map { (def: $0, fit: $1.fit(words)) }.filter { $0.fit.score > 0 }
-        return hits.sorted { (-$0.fit.score, $0.fit.late, $0.def.name) < (-$1.fit.score, $1.fit.late, $1.def.name) }.map { ($0.def, $0.fit.score) }
+        return SearchText.ranked(zip(pool, texts(pool)).map { ($0, $1) }, words).map { ($0.item, $0.fit.score) }
     }
 
     /// What is searched of each, made once.
