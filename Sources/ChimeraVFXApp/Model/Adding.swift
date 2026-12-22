@@ -287,12 +287,6 @@ extension AppModel {
         if p.runModal() == .OK { importFiles(p.urls); panels.library = .media }
     }
 
-    func removeMedia(_ ids: Set<ID>) {
-        let used = Set(project?.comps.flatMap { $0.clips.compactMap(\.media) } ?? []).intersection(ids)
-        if !used.isEmpty { say(used.count == 1 ? "That file is used on the timeline. Delete its clips first." : "\(used.count) of these files are used on the timeline."); if used == ids { return } }
-        edit("Remove Media") { p in p.media.removeAll { ids.contains($0.id) && !used.contains($0.id) } }
-    }
-
     // MARK: Copy and paste
 
     struct Clippings: Codable { var clips: [Clip]; var media: [MediaItem]; var comps: [Comp] }
