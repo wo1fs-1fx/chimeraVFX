@@ -64,7 +64,9 @@ extension Y2KEffects {
             int2 parts = n == 64 ? int2(8, 4) : (n == 32 ? int2(4, 4) : (n == 16 ? int2(4, 2) : int2(2, 2))), size = ASK / parts, from = int2((i / 2) % parts.x, (i / 2) / parts.x) * size;
             float4 best = asked(fx, p, from + size / 2); float most = -1.0;
             if (i & 1) for (int k = 0; k < size.x * size.y; k += (n < 32 ? 3 : 1)) { float4 s = asked(fx, p, from + int2(k % size.x, k / size.x)); float hi = max3(s.r, s.g, s.b), v = s.a * (hi - min(s.r, min(s.g, s.b)) + 0.3 * hi); if (v > most) { most = v; best = s; } }
-            return best.a > 0.0 ? best : float4(hash31(float(i)), 1.0);
+            // Beside a cut-out there is nothing to see: ask anywhere else, or it would get colors it does not have.
+            for (int k = 0; k < 90 && best.a <= 0.0; k++) best = asked(fx, p, int2(hash21(float(i * 97 + k) + 0.5) * float2(ASK)));
+            return best;
           }
           float4 mine = fx.prevT.read(uint2(t)); if ((fx.iter & 1) == 1) return mine;
           float4 sum = 0.0; for (int k = 64; k < all + 64; k++) { float4 s = fx.prevT.read(uint2(k % room.x, k / room.x)); if (s.a == float(i)) sum += float4(s.rgb, 1.0); }
