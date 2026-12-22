@@ -111,6 +111,7 @@ public final class Evaluator: @unchecked Sendable {
 
     /// The moment of the source whose picture shows for the frame that begins `t` seconds into a clip.
     public func pictureTime(_ clip: Clip, at t: Double) -> Double {
+        guard clip.props["timeRemap"] != nil else { return clip.pictureTime(at: t, frame: comp.frame) }
         let s = sourceTime(clip, at: t)
         // Backwards, `s` is where a picture ends. The one that begins there comes after what the clip shows: often the next shot.
         return sourceTime(clip, at: t + comp.frame) < s ? sourceTime(clip, at: t + comp.frame / 2) : s

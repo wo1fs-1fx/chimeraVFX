@@ -68,7 +68,7 @@ struct OverlayView: View {
                 case .shortcuts: dim { ShortcutSheet(model: model).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 case .tour: TourView(tour: model.tour, size: g.size)
                 case .agents: bubble("agents", 380, g.size) { AgentsView(model: model) }
-                case .history: bubble("history", 280, g.size) { HistoryView(model: model) }
+                case .history: bubble("history", 340, g.size) { HistoryView(model: model) }
                 case .exports: bubble("exports", 320, g.size) { ExportsView(model: model) }
                 case .custom: bubble("custom", 268, g.size) { CustomFormat(model: model) }
                 case nil: EmptyView()

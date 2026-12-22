@@ -193,6 +193,14 @@ enum Studio {
         return f + off / (2 * .pi) * 48_000 / Double(half)
     }
 
+    /// Every second sample: the left ones (0) or the right ones (1) of pairs.
+    static func side(_ k: Int, of x: [Float]) -> [Float] {
+        let n = x.count / 2
+        return [Float](unsafeUninitializedCapacity: n) { out, count in
+            x.withUnsafeBufferPointer { if let a = $0.baseAddress, let b = out.baseAddress { vDSP_mmov(a + k, b, 1, vDSP_Length(n), 2, 1) } }
+            count = n
+        }
+    }
     static func rms(_ x: ArraySlice<Float>) -> Double {
         var p: Float = 0
         x.withUnsafeBufferPointer { if let b = $0.baseAddress { vDSP_rmsqv(b, 1, &p, vDSP_Length(x.count)) } }
@@ -238,7 +246,7 @@ enum Studio {
     }
     func mix(_ p: Project, _ from: Double = 0, _ seconds: Double, comp: ID = "main") -> Sides {
         let x = mixer.mix(p, comp: comp, from: from, count: Int((seconds * 48_000).rounded()))
-        return (stride(from: 0, to: x.count, by: 2).map { x[$0] }, stride(from: 1, to: x.count, by: 2).map { x[$0] })
+        return (S.side(0, of: x), S.side(1, of: x))
     }
     func effect(_ id: String, _ params: [String: Prop] = [:], preset: String? = nil) throws -> Effect {
         let d = try #require(EffectRegistry.shared[id])
@@ -566,7 +574,7 @@ extension SoundTests {
             }
         }
         #expect(group.wait(timeout: .now() + 60) == .success)
-        let x = results.withLock { $0 }, left = stride(from: 0, to: 19_200, by: 2).map { x.first?[$0] ?? 0 }
+        let x = results.withLock { $0 }, left = S.side(0, of: try #require(x.first))
         #expect(x.count == 4 && x.allSatisfy { $0 == x[0] })
         for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
     }
@@ -811,7 +819,7 @@ extension SoundTests {
             let p = try project([clip("a", silent, 0.5, 1) { $0.effects = [e] }]), y = mix(p, 0, 2)
             #expect(S.peak(y.l[..<23_800]) == 0 && S.peak(y.l[73_000...]) == 0 && S.rms(y.l[24_000..<72_000]) > 0.0003, "\(e.type)")
             let again = Mixer(store: S.store).mix(p, comp: "main", from: 1, count: 12_000)
-            #expect(S.apart(stride(from: 0, to: 24_000, by: 2).map { again[$0] }[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
+            #expect(S.apart(S.side(0, of: again)[...], y.l[48_000..<60_000]) < 1e-5, "\(e.type)")
         }
     }
 
@@ -846,11 +854,11 @@ extension SoundTests {
             for name in [nil] + d.presets.map({ Optional($0.name) }) {
                 let p = try project([clip("a", url, 0, 1.2, in: 0.3) { $0.effects = [try! effect(d.id, preset: name)] }]), y = mix(p, 0, 1.2)
                 let change = S.dB(S.rms(y.l[4800..<52_800]) / level), what = "\(d.id) \(name ?? "")"
-                #expect(y.l.allSatisfy(\.isFinite) && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
+                #expect(S.rms(y.l[...]).isFinite && S.rms(y.r[...]).isFinite && S.peak(y.l[...]) <= 0.98 && S.peak(y.r[...]) <= 0.98, "\(what)")
                 #expect(change > -14 && change < 6, "\(what): \(change) dB")
                 // Another mixer that starts in the middle gets the same.
                 let late = Mixer(store: S.store).mix(p, comp: "main", from: 0.7, count: 4800)
-                #expect(S.apart(stride(from: 0, to: 9600, by: 2).map { late[$0] }[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
+                #expect(S.apart(S.side(0, of: late)[...], y.l[33_600..<38_400]) < 1e-3, "\(what)")
             }
         }
     }

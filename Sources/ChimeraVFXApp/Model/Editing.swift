@@ -157,29 +157,22 @@ extension AppModel {
 
     /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
     func moveKeys(by dt: Double, from start: Set<KeyRef>, gesture: String) {
-        let c0 = comp
+        let c0 = comp, rate = c0.rate
         var moved: Set<KeyRef> = []
         let groups = Dictionary(grouping: start, by: \.prop)
         // The first one goes to a frame and the others keep their distance, also where it is less than a frame.
-        let first = start.compactMap { r in c0.clip(r.prop.clip).map { $0.start + r.t } }.min() ?? 0, by = c0.snapToFrame(first + dt) - first
-        func landed(_ t: Double, _ k: Clip) -> Double { let x = k.start + t + by, s = c0.snapToFrame(x); return (abs(s - x) < 0.0005 ? s : x) - k.start }
+        let first = groups.compactMap { r, list in c0.clip(r.clip).flatMap { k in list.map { k.start + $0.t }.min() } }.min() ?? 0
+        func snapped(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
+        let by = snapped(first + dt) - first
+        func landed(_ t: Double, _ start: Double) -> Double { let x = start + t + by, s = snapped(x); return (abs(s - x) < 0.0005 ? s : x) - start }
         drag("Move Keyframes", gesture) { p in
             p.edit(c0.id) { c in
                 for (r, list) in groups {
                     guard let i = c.index(r.clip) else { continue }
-                    var q = c.clips[i].prop(r)
-                    let path = q.followsPath(c.clips[i].spec(r)), picked = Set(list.compactMap { q.keyIndex(at: $0.t) })
-                    // Keys that move together keep their shape; ones in the way of a moved key are replaced by it.
-                    let times = Dictionary(uniqueKeysWithValues: picked.map { ($0, landed(q.keys[$0].t, c.clips[i])) }), landing = times.values.sorted()
-                    var n = 0
-                    let gone = q.keys.indices.filter { k in
-                        guard !picked.contains(k) else { return false }
-                        while n < landing.count, landing[n] <= q.keys[k].t - c.frame * 0.51 { n += 1 }
-                        return n < landing.count && landing[n] < q.keys[k].t + c.frame * 0.51
-                    }
-                    q = q.retimed(times, removing: Set(gone), path: path)
+                    let q = c.clips[i].prop(r), from = c.clips[i].start
+                    let times = Dictionary(list.compactMap { k in q.keyIndex(at: k.t).map { ($0, landed(q.keys[$0].t, from)) } }, uniquingKeysWith: { a, _ in a })
+                    c.clips[i].store(r, q.retimed(times, near: 0.51 / rate.value))
                     for t in times.values { moved.insert(KeyRef(r, t)) }
-                    c.clips[i].store(r, q)
                 }
             }
         }
@@ -188,10 +181,15 @@ extension AppModel {
 }
 
 extension Prop {
-    /// The same animation with some keyframes at other times. Eases keep their shape over the new distances.
-    func retimed(_ times: [Int: Double], removing gone: Set<Int>, path: Bool) -> Prop {
-        var p = self
-        let old = keys
+    /// The same animation with some keyframes at other times, and without some. Those that move together keep their shape: eases follow the new
+    /// distances. Others that are in the way of a moved one are replaced by it.
+    func retimed(_ times: [Int: Double], near: Double, without: Set<Int> = []) -> Prop {
+        var p = self, gone = without, n = 0
+        let old = keys, landing = times.values.sorted()
+        for i in old.indices where times[i] == nil {
+            while n < landing.count, landing[n] <= old[i].t - near { n += 1 }
+            if n < landing.count, landing[n] < old[i].t + near { gone.insert(i) }
+        }
         let list = old.indices.filter { !gone.contains($0) }.map { i -> (Int, Keyframe) in var k = old[i]; if let t = times[i] { k.t = t }; return (i, k) }.sorted { $0.1.t < $1.1.t }
         p.keys = list.map(\.1)
         // Speeds follow the new length of each move that is still between the same two keyframes.

@@ -52,6 +52,13 @@ private struct ToastCard: View {
 extension String {
     /// With the apostrophes of print. The engine's messages have plain ones, which agents and scripts prefer.
     var typeset: String { contains("'") ? replacingOccurrences(of: "(?<=\\p{L})'(?=\\p{L})", with: "’", options: .regularExpression) : self }
+
+    /// The first sentence, for lists with one line for each. The rest shows while the pointer rests on it.
+    var gist: String {
+        let l = split(whereSeparator: \.isNewline).first.map(String.init) ?? self
+        let s = l.range(of: ". ").map { String(l[..<$0.lowerBound]) } ?? l
+        return s.hasSuffix(".") || s.hasSuffix(":") ? String(s.dropLast()) : s
+    }
 }
 
 /// Words that do something, without a box around them.

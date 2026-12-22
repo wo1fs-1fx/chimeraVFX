@@ -76,7 +76,7 @@ extension StylizeEffects {
             .blur(scale: 0.5) { _ in 14 }, .blur(scale: 0.25, input: 4) { _ in 70 }, .run("show"),
         ],
         showcase: ["thickness": 8, "glow": 60],
-        shader: PaintKit.flow + """
+        shader: PaintKit.flow + rims + """
         // How strongly the picture changes here, and which way (as a tensor).
         float4 change(FX fx, P p) {
           float2 e = max(0.7 * fx.unit(), fx.texel()); float4 a = fx.prev(fx.uv + float2(e.x, 0)) - fx.prev(fx.uv - float2(e.x, 0)), b = fx.prev(fx.uv + float2(0, e.y)) - fx.prev(fx.uv - float2(0, e.y));
@@ -105,7 +105,7 @@ extension StylizeEffects {
             // Faint edges get thinner lines.
             line = max(line, clamp(0.5 * w * (0.45 + 0.55 * k) - away + 0.5, 0.0, 1.0) * min(1.0, 0.3 + k) * min(1.0, p.thickness));
           }
-          float3 c = p.ink.rgb;
+          line = max(line, rimmed(fx, 1.2 * p.thickness, 1.0)); float3 c = p.ink.rgb;
           if (p.colors == 0) {
             // The picture's color, made bright enough for black and dark enough for white paper.
             float3 own = plain(fx.pass(0, fx.uv)); float hi = max(max3(own.r, own.g, own.b), 0.02); float3 lit = saturateColor(own / hi, 1.35);
@@ -144,17 +144,27 @@ extension StylizeEffects {
         ],
         passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1, times: { _ in 2 }), .run("edges"), .run("trace"), .run("draw")],
         showcase: ["weight": 9, "smooth_": 26],
-        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + flat + """
+        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + rims + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
         // Twice, so that the areas get really flat.
         float4 flat_(FX fx, P p) { float4 c = calmColor(fx, fx.prevT, fx.pass(3, fx.uv), max(p.smooth_ * (fx.iter == 0 ? 0.6 : 0.45), 1.5 * fx.px), 200.0); return premul(c.rgb, step(0.0001, c.a)); }
         float4 draw(FX fx, P p) {
           float light = mix(1.0, lift(glance(fx, 2, int2(4, 3)), 0.60, 0.5), p.bright); float3 rgb = stepped(lifted(rgb2oklab(crisp(fx, 4, fx.uv)), light), float(p.tones), 0.02, p.color, 1.0);
-          rgb = mix(rgb, p.ink.rgb, p.ink.a * outline(fx.pass(6, fx.uv), p.lines_));
+          rgb = mix(rgb, p.ink.rgb, p.ink.a * max(outline(fx.pass(6, fx.uv), p.lines_), rimmed(fx, 1.4 * p.weight, p.lines_)));
           return premul(rgb, fx.src().a);
         }
         """)
+
+    static let rims = """
+    // Letters and cutouts get their outline inside of their own edge. width: the line's, in pixels.
+    static float rimmed(FX fx, float width, float amount) {
+      if (amount <= 0.0 || fx.src().a < 0.004) return 0.0;
+      float least = 1.0; for (int k = 0; k < 12; k++) least = min(least, fx.src(fx.uv + turn(float2(max(width, 1.0), 0.0), (float(k) + 0.5) * PI / 6.0) / fx.size).a);
+      return smoothstep(0.75, 0.25, least);
+    }
+
+    """
 
     /// Flat colors and outlines, for `cartoon` and `comicBook`. Needs `flow`, `areas` and `lines`.
     static let flat = """
@@ -200,7 +210,7 @@ extension StylizeEffects {
         ],
         passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("print")],
         showcase: ["dots": 24, "weight": 8, "off": 4],
-        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + PaintKit.paper + flat + """
+        shader: PaintKit.flow + PaintKit.calm + PaintKit.areas + PaintKit.lines + PaintKit.paper + rims + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
         float4 flat_(FX fx, P p) { float4 c = calmColor(fx, fx.prevT, fx.pass(3, fx.uv), max(12.0 * fx.px, 1.5), 200.0); return premul(c.rgb, step(0.0001, c.a)); }
@@ -227,7 +237,7 @@ extension StylizeEffects {
           // The black plate: outlines, solid shadows, and dots where it is only half dark.
           float4 t = fx.pass(6, fx.uv); float dark = mix(t.x, fx.pass(3, fx.uv).w, 0.4) + 0.12 * (around(fx) - 0.45), edge_ = mix(1.25, 0.66, p.shadows), soft = max(fwidth(dark) * 0.7, 0.015);
           float black = p.shadows > 0.0 ? smoothstep(edge_ - soft, edge_ + soft, dark) : 0.0, half_ = max(p.shadows > 0.0 ? clamp((dark - edge_ + 0.34) / 0.34, 0.0, 1.0) * 0.62 : 0.0, 1.02 * pow(clamp((gray - 0.12) / 0.66, 0.0, 1.0), 1.15));
-          black = max(max(black, screen(fx.pos, 0.785, size, half_)), outline(t, p.lines_));
+          black = max(max(black, screen(fx.pos, 0.785, size, half_)), max(outline(t, p.lines_), rimmed(fx, 1.4 * p.weight, p.lines_)));
           black *= 1.0 - p.paper * 0.22 * smoothstep(0.55, 0.95, fibers + 0.4 * blots);
           return premul(clamp(mix(rgb * sheet, float3(0.075, 0.065, 0.085), black), 0.0, 1.0), fx.src().a);
         }
