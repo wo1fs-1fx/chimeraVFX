@@ -87,7 +87,9 @@ import VFXRender
             #expect(r.data["state"]?.text == "done", "\(name): \(r.message)")
             return URL(fileURLWithPath: r.data["file"]?.text ?? "")
         }
-        let small = try Film(export("small.mp4", ["from": 1, "to": 2, "size": "50%", "quality": "small", "fps": 15]))
+        // An ending that can't be written is put right.
+        let file = try export("small.webm", ["from": 1, "to": 2, "size": "50%", "quality": "small", "fps": 15]), small = try Film(file)
+        #expect(file.lastPathComponent == "small.mp4")
         #expect(abs(small.seconds - 1) < 0.1 && small.size == CGSize(width: 320, height: 180) && abs(small.rate - 15) < 0.5)
         let wav = try AVAudioFile(forReading: export("sound.wav", ["to": 1.5]))
         #expect(abs(Double(wav.length) / wav.processingFormat.sampleRate - 1.5) < 0.05)
