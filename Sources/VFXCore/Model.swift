@@ -249,14 +249,63 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// A property, or its default when it was never touched.
     public func prop(_ id: String) -> Prop { props[id] ?? Prop(spec(id)?.def ?? .number(0)) }
 
-    /// The moment of the source that shows `t` seconds into the clip (before frame rounding; can be outside the source).
+    /// Keyframes say which second of its source shows when, instead of its speed.
+    public var hasTimeCurve: Bool { !(props["timeRemap"]?.keys.isEmpty ?? true) }
+
+    /// The moment of the source that plays `t` seconds into the clip (before frame rounding; can be outside the source). This is the time
+    /// of sound; pictures go by `pictureTime`.
     public func sourceTime(at t: Double) -> Double {
         if let r = props["timeRemap"], !r.keys.isEmpty { return r.keyed(at: t, path: false).number }
         return reversed ? sourceIn + (duration - t) * speed : sourceIn + t * speed
     }
 
+    /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Where it runs
+    /// backwards that is where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
+    public func pictureTime(at t: Double, frame: Double) -> Double {
+        hasTimeCurve ? Clip.picture(at: t, frame, sourceTime) : sourceTime(at: reversed ? t + frame : t)
+    }
+
+    /// The same along any time curve. Where that jumps at one end of the frame, either side of the jump may be found there. Then the half of
+    /// the frame without the jump tells how it goes on.
+    static func picture(at t: Double, _ frame: Double, _ source: (Double) -> Double) -> Double {
+        let mid = source(t + frame / 2)
+        var a = source(t), b = source(t + frame)
+        let first = mid - a, second = b - mid
+        if first == 0 { return a }
+        if first * second < 0 { if abs(first) > abs(second) { a = 2 * mid - b } else { b = 2 * mid - a } }
+        return min(a, b)
+    }
+
+    /// True when it plays backwards; with a time curve, when that ends earlier in the source than it began.
+    public var playsBackwards: Bool {
+        guard let r = props["timeRemap"], let a = r.keys.first, let b = r.keys.last else { return reversed }
+        return b.v.number < a.v.number
+    }
+
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+
+    /// Plays it backwards, or forwards again: every frame shows what the one as far from the other end showed. With a time remap, its
+    /// keyframes are turned round.
+    public mutating func reverse() {
+        guard var r = props["timeRemap"], let a = r.keys.first?.t, let b = r.keys.last?.t else { reversed.toggle(); return }
+        r.reverseKeys(path: false)
+        // They may reach past the clip or fill only a part of it. (A loop goes round between them, wherever they are.)
+        if r.expression == nil { r.shiftKeys(by: duration - a - b) }
+        props["timeRemap"] = r
+    }
+
+    /// For a copy that has its new id: random numbers of its own. The parts of a clip that was cut share theirs, so that a wiggle goes on
+    /// from one to the next, and so do their copies: `ids` says which clip became which.
+    public mutating func reseed(_ ids: inout [ID: ID]) {
+        let me = id
+        eachProp { _, p in
+            guard let s = p.seed else { return }
+            let dot = s.firstIndex(of: ".") ?? s.endIndex, from = String(s[..<dot])
+            if ids[from] == nil { ids[from] = me }
+            p.seed = (ids[from] ?? me) + s[dot...]
+        }
+    }
 
     /// Changes all its properties, those of its effects and masks too, each with the key its errors and random numbers go by.
     public mutating func eachProp(_ change: (_ key: String, inout Prop) -> Void) {
@@ -450,8 +499,6 @@ public struct Comp: Hashable, Sendable, Identifiable {
 
     /// The nearest frame boundary.
     public func snapToFrame(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
-    /// A time as it was before a file rounded it: exactly on the frame it is next to. Others stay as they are.
-    func unrounded(_ t: Double) -> Double { let s = snapToFrame(t); return abs(s - t) < .sameTime ? s : t }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
 }
 
@@ -475,21 +522,36 @@ extension Comp: Codable {
     }
 
     /// Puts what was read on whole frames, both ends of a clip on their own, so that clips that touched still do. Files round times
-    /// (to six decimals here, to three or two where people and agents write them), and sums of rounded times drift.
+    /// (to nine decimals here, to three or two where people and agents write them), and sums of rounded times drift.
     private mutating func settle(magnetic wanted: Bool?, _ notes: ReadingNotes?, _ path: [CodingKey]) {
         var odd = 0
         for i in clips.indices {
             let k = clips[i], a = max(0, rate.nearestFrame(k.start)), b = max(a + 1, rate.nearestFrame(k.end))
             clips[i].start = rate.time(ofFrame: a)
             clips[i].duration = rate.time(ofFrame: b - a)
-            if abs(clips[i].start - k.start) > .sameTime || abs(clips[i].end - k.end) > 2 * .sameTime { odd += 1 }
+            let head = clips[i].start - k.start, tail = k.end - clips[i].end
+            guard abs(head) > .sameTime || abs(tail) > 2 * .sameTime else { continue }
+            odd += 1
+            // What it plays stays where it was in time: a picture and its sound may have gone to frames on different sides.
+            clips[i].sourceIn = max(0, k.sourceIn + (k.reversed ? tail : head) * k.speed)
+            clips[i].props["timeRemap"]?.shiftKeys(by: -head)
         }
         if odd > 0 { notes?.add(path, "\(odd == 1 ? "a clip was" : "\(odd) clips were") between two frames, before the start or shorter than a frame, and \(odd == 1 ? "was" : "were") put on whole frames") }
         // Gaps on the main lane are meant, unless the file says that it closes them.
         let row = Timeline.lane(0, of: self), gaps = zip([0] + row.map(\.end), row).contains { abs($1.start - $0) > frame / 2 }
         magnetic = wanted ?? !gaps
+        let lanes = clips.map(\.lane)
         Timeline.pack(&self)
+        Timeline.untangle(&self)
         if magnetic, gaps { notes?.add(path, "the main lane of a magnetic timeline has no gaps, so its clips were moved together") }
+        let moved = zip(clips, lanes).filter { $0.lane != $1 }.map(\.0.id)
+        if !moved.isEmpty { notes?.add(path, "clips lay over each other on a lane, so \(moved.prefix(5).joined(separator: ", "))\(moved.count > 5 ? " and \(moved.count - 5) more" : "") went to free lanes") }
+    }
+
+    /// Another frame rate. Clips go to the nearest of its frames, each end on its own, so that those that touched still do.
+    public mutating func setRate(_ rate: Double) {
+        fps = rate
+        settle(magnetic: magnetic, nil, [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -617,7 +679,7 @@ public struct Project: Codable, Hashable, Sendable, Identifiable {
 
     private func isUsed(_ id: ID) -> Bool {
         media.contains { $0.id == id } || comps.contains { c in
-            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
+            c.id == id || c.markers.contains { $0.id == id } || c.clips.contains { k in k.id == id || k.link == id || k.effects.contains { $0.id == id } || k.masks.contains { $0.id == id } }
         }
     }
 

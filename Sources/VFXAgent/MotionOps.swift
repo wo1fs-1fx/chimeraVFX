@@ -6,7 +6,7 @@ extension Op {
     static let motionOps: [Op] = [
         Op("animate", .motion, .changes, "Moves a property from one value to another with keyframes: position, scale, opacity, rotation, volume, reveal, any effect setting", [
             .clips,
-            .need("property", .text, "What moves: opacity, scale, position, x, y, rotation, volume, reveal (text), \"glow.amount\" (effect setting)…", aliases: ["prop", "param", "attribute", "what"]),
+            .need("property", .text, "What moves: opacity, scale, position, x, y, rotation, volume, reveal (text), \"glow.amount\" (effect setting)…", aliases: ["prop", "param", "attribute", "what", "properties"]),
             Arg("from", .value, "Value at the start; what it is now without it", aliases: ["start_value", "from_value"]),
             Arg("to", .value, "Value at the end; what it is now without it", aliases: ["end_value", "to_value", "value"]),
             Arg("start", .time, "Seconds from the clip's start; 0 without it. Negative counts from its end", aliases: ["at", "start_time", "begin", "from_time"]),
@@ -16,7 +16,7 @@ extension Op {
             Arg("keyframes", .list, "Instead of from and to: {\"time\": 0, \"value\": 100, \"ease\": \"snappy\"} for each; ease is how it goes on from there", aliases: ["keys", "frames", "points"]),
             Arg("loop", .choice(["no", "cycle", "pingpong"]), "Repeats it until the clip ends; pingpong goes back and forth", aliases: ["repeat"]), .comp,
         ], aliases: ["add_keyframes", "keyframe", "keyframes", "set_keyframes", "add_animation", "tween", "add_keyframe", "animate_property"], order: ["clip", "property", "from", "to"],
-           example: ["clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 0.5], run: Motion.animate),
+           example: ["clip": "c3", "property": "opacity", "from": 0, "to": 100, "duration": 0.5], reading: { given, _ in Motion.named(&given) }, run: Motion.animate),
         Op("ease", .motion, .changes, "Changes how existing keyframes speed up and slow down", [
             .clips, Arg("property", .text, "Only this one; all animated ones without it", aliases: ["prop", "param"]),
             Arg("ease", .text, "easyEase, snappy, overshoot, linear, hold… or a cubic bezier \"0.2, 0.9, 0.1, 1\"", aliases: ["easing", "curve", "type", "preset", "name"]),
@@ -68,68 +68,109 @@ enum Motion {
 
     // MARK: animate
 
-    static func animate(_ call: Call) throws -> CommandResult {
-        guard let name = try call.text("property") else { throw CommandError("Say which property.") }
-        guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. Example: \(call.op.exampleJSON)") }
-        let usual = try call.text("ease").map(curve) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
-        let (done, keys, comp, p): ([(clip: ID, changes: [String])], JSON, ID, Project) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
-            var done: [(clip: ID, changes: [String])] = [], out: JSON = .null
-            for k in clips {
-                let s = try slot(name, k, f, value: call["to"] ?? call["from"]), scene = f.scene(k)
-                func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
-                var list: [(t: Double, v: Value, ease: EaseCurve)] = []
-                if let j = call["keyframes"] {
-                    var given = try points(j, name)
-                    // An ease on the last keyframe alone can only be meant for the way there.
-                    if given.count > 1, given.last?.ease != nil, given.first?.ease == nil {
-                        for i in given.indices.dropLast() { given[i].ease = given[i + 1].ease }
-                        given[given.count - 1].ease = nil
-                        call.warn("“ease” belongs to the way on from a keyframe. The last one had one and the first had none, so each was used for the way to its keyframe.")
-                    }
-                    list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
-                    if call.has("from") || call.has("to") { _ = (call["from"], call["to"]); call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
-                } else {
-                    let a = try call["start"].map { try time($0, "start", k, f, note: call.warn) } ?? 0
-                    let b = try f.length("duration").map { a + $0 } ?? call["end"].map { try time($0, "end", k, f, note: call.warn) } ?? k.duration
-                    guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
-                    let from = try call["from"].map { try value($0, at: a) } ?? now(s, k, at: call.has("to") ? a : b), to = try call["to"].map { try value($0, at: b) } ?? now(s, k, at: b)
-                    list = [(a, from, usual), (b, to, usual)]
-                    if from == to { call.warn("\(s.name) of \(k.id) is \(s.show(from)) at both ends, so nothing moves.") }
-                }
-                guard let last = list.map(\.t).max(), let first = list.map(\.t).min() else { throw CommandError("“keyframes” is empty.") }
-                if last > k.duration + 0.02 { call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end.") }
-                if first < -1e-6 { throw CommandError("“time” counts from the start of the clip and can't be less than 0.") }
-                var q = s.prop(k)
-                let before = q.keys.count
-                Edits.animate(&q, s.spec, list)
-                if loop != "no" { q.expression = "loopOut(\"\(loop)\")" } else if q.expression != nil { call.warn("\(s.name) of \(k.id) also has an expression, which runs on top of the keyframes (clear_animation removes both).") }
-                Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
-                let path = q.followsPath(s.spec)
-                var text = "\(s.name) " + (list.count > 2 ? list.sorted { $0.t < $1.t }.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") : "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.span(first, last)) of the clip")
-                let ways = list.sorted { $0.t < $1.t }.dropLast().map(\.ease.name), same = Set(ways).count < 2
-                text += ", \(same ? (ways.first ?? usual.name).lowercased() : ways.map { $0.lowercased() }.joined(separator: ", then "))" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
-                if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
-                done.append((k.id, [text]))
-                out = .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] })
-            }
-            return ((done, out, f.comp.id, p), "Animate \(name) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
+    /// Words in a keyframe that don't name a property.
+    private static let own: Set<String> = ["time", "t", "at", "frame", "frametime", "timems", "timeseconds", "offset", "timestamp", "value", "v", "to", "val", "ease", "easing", "curve", "interpolation"]
+
+    /// Finds out what moves when that is only said where the values are: {"time": 0, "scale": 100, "opacity": 0} or "from": {"opacity": 0, "y": 40}.
+    static func named(_ given: inout [String: JSON]) {
+        if let list = given["keyframes"]?.array {
+            given["keyframes"] = .array(list.map { k in
+                guard var o = k.object else { return k }
+                for (n, v) in o where ["properties", "props", "values", "style"].contains(Easing.key(n)) { if let p = v.object { o[n] = nil; o.merge(p) { a, _ in a } } }
+                return .object(o)
+            })
         }
-        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), ["property": .string(name), "keyframes": keys]))
+        guard given["property"] == nil else { return }
+        let all = (given["keyframes"]?.array ?? []) + ["from", "to"].compactMap { given[$0].map(Call.unpacked) }
+        let names = Set(all.flatMap { Array(($0.object ?? [:]).keys) }).filter { !own.contains(Easing.key($0)) }
+        if !names.isEmpty { given["property"] = .list(names == ["x", "y"] ? ["position"] : names.sorted()) }
     }
 
-    /// Keyframes in the ways people write them: objects, pairs, or {"0": 0, "1.5": 100}.
-    private static func points(_ j: JSON, _ name: String) throws -> [(time: JSON, value: JSON, ease: String?)] {
+    static func animate(_ call: Call) throws -> CommandResult {
+        let names = try call.names("property")
+        guard !names.isEmpty else { throw CommandError("Say which property.") }
+        guard call.has("from") || call.has("to") || call.has("keyframes") else { throw CommandError("Say the values: “from” and “to”, or “keyframes” with a time and a value each. Example: \(call.op.exampleJSON)") }
+        let usual = try call.text("ease").map(curve) ?? curve("easyEase"), loop = try call.choice("loop", ["no", "cycle", "pingpong"], also: ["true": "cycle", "yes": "cycle", "repeat": "cycle", "yoyo": "pingpong", "alternate": "pingpong", "false": "no", "none": "no"]) ?? "no"
+        let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable()
+            var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
+            for k in clips {
+                var said: [String] = []
+                keys = []
+                for n in names {
+                    guard let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
+                    let r = try track(n, alone: names.count == 1, now, f, call, usual: usual, loop: loop, in: &p)
+                    said.append(r.text)
+                    keys.append(["property": .string(n), "keyframes": r.keys])
+                }
+                done.append((k.id, [said.joined(separator: "; ")]))
+            }
+            return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
+        }
+        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), names.count == 1 ? keys.first?.object ?? [:] : ["properties": .array(keys)]))
+    }
+
+    /// Moves one property of a clip. Says how, and gives its keyframes.
+    private static func track(_ name: String, alone: Bool, _ k: Clip, _ f: Finder, _ call: Call, usual: EaseCurve, loop: String, in p: inout Project) throws -> (text: String, keys: JSON) {
+        /// The part of {"scale": 100, "opacity": 0} that is about this property.
+        func mine(_ j: JSON?) -> JSON? {
+            guard let o = j.map(Call.unpacked)?.object, let hit = o.first(where: { Easing.key($0.key) == Easing.key(name) })?.value else { return alone || j?.object == nil ? j : nil }
+            return hit
+        }
+        let start = mine(call["from"]), goal = mine(call["to"]), s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
+        func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
+        var list: [(t: Double, v: Value, ease: EaseCurve)] = []
+        if let j = call["keyframes"] {
+            var given = try points(j, name, all: alone, note: call.warn)
+            // An ease on the last keyframe alone can only be meant for the way there.
+            if given.count > 1, given.last?.ease != nil, given.first?.ease == nil {
+                for i in given.indices.dropLast() { given[i].ease = given[i + 1].ease }
+                given[given.count - 1].ease = nil
+                call.warn("“ease” belongs to the way on from a keyframe. The last one had one and the first had none, so each was used for the way to its keyframe.")
+            }
+            list = try given.map { x in let t = try time(x.time, "time", k, f, note: call.warn); return (t, try value(x.value, at: t), try x.ease.map(curve) ?? usual) }
+            if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
+        } else {
+            let a = try call["start"].map { try time($0, "start", k, f, note: call.warn) } ?? 0
+            let b = try f.length("duration").map { a + $0 } ?? call["end"].map { try time($0, "end", k, f, note: call.warn) } ?? k.duration
+            guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
+            let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
+            list = [(a, from, usual), (b, to, usual)]
+            if from == to { call.warn("\(s.name) of \(k.id) is \(s.show(from)) at both ends, so nothing moves.") }
+        }
+        guard let last = list.map(\.t).max(), let first = list.map(\.t).min() else { throw CommandError("“keyframes” is empty.") }
+        if last > k.duration + 0.02 { call.warn("\(k.id) is only \(Show.seconds(k.duration)) long, so the movement (until \(Show.seconds(last))) is cut off by its end.") }
+        if first < -1e-6 { throw CommandError("“time” counts from the start of the clip and can't be less than 0.") }
+        var q = s.prop(k)
+        let before = q.keys.count
+        Edits.animate(&q, s.spec, list)
+        if loop != "no" { q.expression = "loopOut(\"\(loop)\")" } else if q.expression != nil { call.warn("\(s.name) of \(k.id) also has an expression, which runs on top of the keyframes (clear_animation removes both).") }
+        Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
+        let path = q.followsPath(s.spec), row = list.sorted { $0.t < $1.t }
+        var text = "\(s.name) "
+        if row.count > 2 { text += row.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") }
+        else { text += "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.time(first))–\(Show.time(last)) of the clip" }
+        let ways = row.dropLast().map(\.ease.name), same = Set(ways).count < 2
+        text += ", \(same ? (ways.first ?? usual.name).lowercased() : ways.map { $0.lowercased() }.joined(separator: ", then "))" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
+        if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
+        return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
+    }
+
+    /// Keyframes in the ways people write them: objects, pairs, or {"0": 0, "1.5": 100}. `all`: every one of them has to have a value for the property.
+    private static func points(_ j: JSON, _ name: String, all: Bool, note: (String) -> Void) throws -> [(time: JSON, value: JSON, ease: String?)] {
         if let o = j.object, o["time"] == nil, o["t"] == nil { return o.map { (.string($0.key), $0.value, nil) } }
-        let list = j.array ?? (j.object != nil ? [j] : [])
+        let list = j.array ?? (j.object != nil ? [j] : []), last = name.split(separator: ".").last.map(String.init) ?? name
         guard !list.isEmpty else { throw CommandError("“keyframes” is a list like [{\"time\": 0, \"value\": 0}, {\"time\": 1, \"value\": 100}].") }
-        return try list.enumerated().map { i, k in
+        return try list.enumerated().compactMap { i, k in
             if let a = k.array, a.count >= 2 { return (a[0], a.count == 3 && a[2].double != nil ? .array([a[1], a[2]]) : a[1], a.count == 3 ? a[2].double == nil ? a[2].text : nil : nil) }
-            let last = name.split(separator: ".").last.map(String.init) ?? name
-            let named = k.object?.first { Easing.key($0.key) == Easing.key(last) }?.value, point: JSON? = k["x"] != nil && k["y"] != nil ? k : nil
-            let v = k.first("value", "v", "to", "val") ?? k[name] ?? named ?? point
-            guard let t = k.first("time", "t", "at", "frame_time", "offset"), let v else { throw CommandError("Keyframe \(i + 1) needs a “time” (seconds from the clip's start) and a “value”: {\"time\": 0.5, \"value\": 100}.") }
-            return (t, v, k.first("ease", "easing", "curve", "interpolation")?.text)
+            let named = k.object?.first { Easing.key($0.key) == Easing.key(last) }, point: JSON? = k["x"] != nil && k["y"] != nil ? k : .none
+            let v = k[name] ?? named?.value ?? k.field("value", "v", "to", "val") ?? point
+            if v == nil, !all { return nil }
+            guard let t = k.field("time", "t", "at", "frame_time", "offset", "timestamp") ?? k.field("frame").flatMap(\.double).map({ .string("\($0.short)f") }), let v else { throw CommandError("Keyframe \(i + 1) needs a “time” (seconds from the clip's start) and a “value”: {\"time\": 0.5, \"value\": 100}.") }
+            if all, let more = k.object?.keys.filter({ !own.contains(Easing.key($0)) && Easing.key($0) != Easing.key(last) && $0 != name && !["x", "y"].contains($0) }).sorted(), !more.isEmpty {
+                note("\(Read.list(more.map { "“\($0)”" })) in the keyframes \(more.count == 1 ? "was" : "were") ignored: they are for “\(name)”. To move several at once name them all in “property”.")
+            }
+            return (t, v, k.field("ease", "easing", "curve", "interpolation")?.text)
         }
     }
 
@@ -177,7 +218,8 @@ enum Motion {
     /// The animated properties an argument names; all of them without it.
     private static func chosen(_ k: Clip, _ f: Finder, _ call: Call) throws -> [Slot] {
         let all = moving(k)
-        guard let names = call["property"]?.strings, !names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) else { return all }
+        let names = try call.names("property")
+        if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return all }
         return try names.map { n in
             let s = try f.slot(n, k)
             guard s.prop(k).isAnimated else { throw CommandError("\(s.name) of \(k.label) has no keyframes.\(all.isEmpty ? " Nothing on it moves." : " These have: \(all.map(\.name).joined(separator: ", ")).")") }
@@ -268,6 +310,12 @@ enum Motion {
     static func apply(_ name: String, to id: ID, _ comp: ID, duration: Double? = nil, amount: Double = 1, at: Double? = nil, _ call: Call, in p: inout Project) throws -> String {
         let m = try preset(name)
         guard let c = p.comp(comp), let k = c.clip(id) else { return "" }
+        // Sound comes and goes by its volume.
+        if k.kind == .audio, let s = ["fadein": "fadeIn", "fadeout": "fadeOut"][Easing.key(m.name)] {
+            let long = min(duration ?? 1, k.duration / 2)
+            Edits.change(id, comp, in: &p) { $0.props[s] = Prop(.number(long)) }
+            return "\(m.name) of the sound (\(Show.seconds(long)))"
+        }
         guard m.kinds.contains(k.kind) else { throw CommandError("“\(m.name)” is for \(Read.list(m.kinds.map(\.rawValue).sorted(), "or")) clips; \(k.label) is \(k.kind.article) clip.") }
         let whole = m.group == .camera || m.group == .loop
         // Coming and going together take at most the whole clip.
@@ -281,7 +329,7 @@ enum Motion {
     }
 
     static func apply(_ call: Call) throws -> CommandResult {
-        let names = call["motion"]?.strings ?? [], amount = try call.number("amount") ?? 1
+        let names = try call.names("motion"), amount = try call.number("amount") ?? 1
         guard !names.isEmpty else { throw CommandError("Say which motion; list_motions shows them.") }
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
@@ -306,7 +354,10 @@ enum Motion {
 
     static func expression(_ call: Call) throws -> CommandResult {
         guard let name = try call.text("property"), let code = try call.text("expression")?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw CommandError("Say the property and the expression.") }
-        let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
+        func tried(_ s: Slot, _ k: Clip, _ e: Evaluator, _ times: [Double]) -> [Value] {
+            times.map { t in s.owner == .clip && s.spec.id == "timeRemap" ? .number(e.sourceTime(k, at: t)) : e.value(s.prop(k), s.spec, clip: k, at: t, key: s.key(k.id)) }
+        }
+        let (list, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = []
             for k in clips {
@@ -318,12 +369,27 @@ enum Motion {
                 if code.isEmpty { done.append((k.id, ["\(s.name) has no expression now"])); continue }
                 guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { continue }
                 // Tried out at once, so a mistake is found here and not in the export.
-                let e = Evaluator(project: p, comp: c), times = [0, k.duration / 2, max(0, k.duration - c.frame)]
-                let v = times.map { e.value(q, s.spec, clip: n, at: $0, key: "try") }
-                if let bad = e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                let e = Evaluator(project: p, comp: c), v = tried(s, n, e, [0, k.duration / 2, max(0, k.duration - c.frame)])
+                if let bad = e.errors[s.key(k.id)] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
+                if abs(q.ahead) > 1e-6, code.contains("time") {
+                    call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
+                }
                 done.append((k.id, ["\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"]))
             }
             return ((done, f.comp.id, p), code.isEmpty ? "Remove an expression" : "Expression on \(name)")
+        }
+        var done = list
+        // What follows the sound is looked at with the sound, or it would seem to do nothing. Listening takes a moment, so not while the
+        // project is being changed.
+        if code.contains("audio("), let c = p.comp(comp) {
+            let mixer = call.engine.tools.mixer, f = try call.finder(p), e = Evaluator(project: p, comp: c) { mixer.loudness(p, comp: comp, at: $0) }
+            func size(_ v: Value) -> Double { (v.components ?? []).reduce(0, +) }
+            for i in done.indices {
+                guard let k = c.clip(done[i].clip) else { continue }
+                let s = try slot(name, k, f), times = (0..<60).map { k.duration * Double($0) / 60 }, v = tried(s, k, e, times).sorted { size($0) < size($1) }
+                if let low = v.first, let high = v.last, low != high { done[i].changes = ["\(s.name) goes from \(s.show(low)) to \(s.show(high)) with the sound"] }
+                if !times.contains(where: { mixer.loudness(p, comp: comp, at: k.start + $0) > 0 }) { call.warn("Nothing can be heard while \(k.id) shows, so audio() is 0.") }
+            }
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }

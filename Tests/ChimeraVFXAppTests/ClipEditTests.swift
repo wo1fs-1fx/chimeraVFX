@@ -1,0 +1,205 @@
+import AppKit
+import Foundation
+import Testing
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// What the menus and the mouse do with clips on the timeline: linked ones stay in step, and nothing lands between frames.
+@MainActor @Suite(.serialized)
+struct ClipEditTests {
+    /// Three takes on the main lane. The second one has its sound on a lane of its own, and a title over it.
+    private func film(magnetic: Bool = true, fps: Double = 30, _ more: (inout Project) -> Void = { _ in }) throws -> AppModel {
+        try ModelBench.open(fps: fps) { p in
+            p.media = [MediaItem(id: "m1", name: "Take", kind: .video, path: "/take.mov", duration: 60, width: 1280, height: 720, fps: fps, hasAudio: true)]
+            func take(_ id: ID, _ a: Double, _ z: Double, _ from: Double, _ kind: ClipKind = .video, lane: Int = 0, link: ID? = nil) -> Clip {
+                .plain(id, p.mainComp.snapToFrame(a), p.mainComp.snapToFrame(z), kind, lane: lane) { $0.media = "m1"; $0.sourceIn = from; $0.link = link }
+            }
+            p.mainComp.magnetic = magnetic
+            p.mainComp.clips = [take("a", 0, 4, 10), take("b", 4, 8, 20, link: "l1"), take("c", 8, 12, 30), take("s", 4, 8, 20, .audio, lane: -1, link: "l1"), .plain("t", p.mainComp.snapToFrame(5), p.mainComp.snapToFrame(6), .text, lane: 1)]
+            p.counter = 100
+            more(&p)
+        }
+    }
+    private func starts(_ m: AppModel) -> [ID: Double] { Dictionary(uniqueKeysWithValues: m.comp.clips.map { ($0.id, $0.start) }) }
+
+    /// Clips that are linked play the same moment of their file, and all of them lie on whole frames.
+    private func check(_ m: AppModel, pairs: Int, _ what: String = "", at place: SourceLocation = #_sourceLocation) {
+        let c = m.comp
+        var n = 0
+        for k in c.clips {
+            #expect(abs(c.snapToFrame(k.start) - k.start) < 1e-9 && abs(c.snapToFrame(k.duration) - k.duration) < 1e-9, "\(what) \(k.id) \(k.start), \(k.duration) long", sourceLocation: place)
+            guard k.kind == .audio, let v = c.clips.first(where: { $0.kind == .video && $0.link == k.link && k.link != nil && $0.start < k.end && $0.end > k.start }) else { continue }
+            n += 1
+            #expect(abs(k.sourceTime(at: v.start - k.start) - v.sourceTime(at: 0)) < 1e-6 && k.speed == v.speed && abs(k.end - v.end) < 1e-6, "\(what) \(v.id) and \(k.id)", sourceLocation: place)
+        }
+        #expect(n == pairs, "\(what)", sourceLocation: place)
+    }
+
+    // MARK: Menus and keys
+
+    /// With nothing selected it is about what one sees at the playhead, and its sound.
+    @Test func atThePlayhead() throws {
+        var m = try film()
+        m.player.seek(6)
+        m.split()
+        #expect(m.comp.clips.count == 7)
+        check(m, pairs: 2, "split")
+        for (start, t, left) in [(true, 5.0, 3.0), (false, 7.0, 3.0)] {
+            m = try film()
+            m.player.seek(t)
+            m.trimToPlayhead(atStart: start)
+            #expect(m.comp.clip("b")!.duration == left && m.comp.clip("b")!.start == 4 && m.comp.clip("c")!.start == 7 && m.done.count == 1)
+            check(m, pairs: 1, "trim")
+        }
+        // Between two frames, and where it can't be cut, nothing is left behind.
+        m = try film()
+        m.player.seek(4)
+        m.split()
+        #expect(m.comp.clips.count == 5 && m.done.isEmpty && m.project?.counter == 100)
+    }
+
+    @Test func stills() throws {
+        let m = try film(fps: 29.97)
+        m.player.seek(6)
+        m.freeze()
+        let still = try #require(m.comp.clips.first { $0.name.hasSuffix("(still)") })
+        #expect(m.comp.clips.count == 8 && abs(still.duration - 2) < m.comp.frame && still.lane == 0)
+        check(m, pairs: 2)
+        // At its very start there is nothing to hold.
+        m.undo()
+        let counter = m.project?.counter
+        m.player.seek(m.comp.clip("b")!.start)
+        m.freeze()
+        #expect(m.comp.clips.count == 5 && m.done.isEmpty && m.project?.counter == counter)
+    }
+
+    /// Its time as a curve plays the same pictures at first, backwards too; without the curve it goes on inside its file.
+    @Test func timeCurves() throws {
+        for back in [false, true] {
+            let m = try film(fps: 29.97) { p in p.mainComp.clips[1].reversed = back; p.mainComp.clips[1].sourceIn = 57 - 1 }
+            func shown() -> [Double] { let k = m.comp.clip("b")!; return (0..<120).map { k.pictureTime(at: m.comp.rate.time(ofFrame: $0), frame: m.comp.frame) } }
+            let before = shown()
+            m.remapTime("b")
+            #expect(m.comp.clip("b")!.props["timeRemap"] != nil && zip(before, shown()).allSatisfy { abs($0 - $1) < 1e-6 })
+            m.editClip("b", "Longer") { $0.props["timeRemap"] = Prop(56, keys: [Keyframe(0, 56), Keyframe(4, 58)]) }
+            m.edit("Longer") { Timeline.trim("b", atStart: false, to: 11, comp: "main", in: &$0) }
+            m.remapTime("b")
+            // (Backwards there is enough before the picture it starts with.)
+            #expect(m.comp.clip("b")!.props["timeRemap"] == nil && abs(m.comp.clip("b")!.duration - (back ? 7 : 4)) < m.comp.frame)
+        }
+    }
+
+    @Test func theOtherWayRound() throws {
+        let m = try film(fps: 25)
+        m.edit("Curve") { p in p.mainComp.clips[2].props["timeRemap"] = Prop(30, keys: [Keyframe(0, 30), Keyframe(1, 31), Keyframe(4, 39)]) }
+        func shown(_ id: ID) -> [Double] { let k = m.comp.clip(id)!; return (0..<100).map { k.pictureTime(at: Double($0) / 25, frame: 0.04) } }
+        let before = ["b", "s", "c"].map(shown)
+        m.select(["b", "s", "c", "t"])
+        m.reverse()
+        #expect(zip(before, ["b", "s", "c"].map(shown)).allSatisfy { zip($0.reversed(), $1).allSatisfy { abs($0 - $1) < 1e-6 } } && !m.comp.clip("t")!.reversed)
+        m.reverse()
+        #expect(zip(before, ["b", "s", "c"].map(shown)).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 1e-6 } })
+    }
+
+    @Test func speeds() throws {
+        let m = try film { p in p.mainComp.clips[3].start = 4.5; p.mainComp.clips[3].duration = 3.5; p.mainComp.clips[3].sourceIn = 20.5 }
+        m.select(["b", "s"], lead: "b")
+        for (what, f) in [("twice", { m.setSpeed(2) }), ("half", { m.setSpeed(0.5, during: "speed"); m.endGesture() }), ("three seconds", { m.stretch(to: 3, gesture: "stretch"); m.endGesture() }), ("as recorded", { m.resetTime() })] as [(String, () -> Void)] {
+            f()
+            check(m, pairs: 1, what)
+        }
+        #expect(m.comp.clip("b")!.duration == 4 && m.comp.clip("b")!.speed == 1 && m.done.count == 4)
+    }
+
+    @Test func otherFrameRates() throws {
+        let m = try film(fps: 29.97)
+        for fps in [25, 23.976, 60] {
+            m.resize(1280, 720, fps: fps)
+            check(m, pairs: 1, "\(fps)")
+            #expect(m.comp.fps == fps)
+        }
+    }
+
+    @Test func gaps() throws {
+        let m = try film(magnetic: false)
+        m.edit("Remove") { Timeline.remove(["a"], comp: "main", in: &$0) }
+        m.closeGap(0, at: 1)
+        #expect(starts(m) == ["b": 0, "s": 0, "c": 4, "t": 5])
+        check(m, pairs: 1)
+        m.edit("Remove") { Timeline.remove(["b", "s"], comp: "main", in: &$0) }
+        m.closeGaps(0)
+        #expect(starts(m)["c"] == 0 && !m.hasGaps(0))
+    }
+
+    /// What follows a clip that is nested, or shows through it, can't do so any longer; neither can those in there.
+    @Test func nesting() throws {
+        let m = try film(magnetic: false) { p in
+            p.mainComp.clips[4].parent = "b"
+            p.mainComp.clips[2].matte = Matte(clip: "t")
+            p.mainComp.clips[1].matte = Matte(clip: "t")
+        }
+        m.select(["b", "s"])
+        m.nest()
+        let inner = try #require(m.project?.comps.last)
+        #expect(m.comp.clip("t")!.parent == nil && m.comp.clip("c")!.matte != nil && inner.clip("b")!.matte == nil && inner.clips.count == 2)
+    }
+
+    /// A file put in at the playhead cuts what is there, with its sound.
+    @Test func filesGoInBetween() throws {
+        let m = try film { $0.media.append(MediaItem(id: "m2", name: "Photo", kind: .image, path: "/photo.png", width: 100, height: 100)) }
+        m.player.seek(6)
+        m.place(media: ["m2"], .insert)
+        #expect(m.comp.clips.count == 8 && m.clip?.start == 6)
+        check(m, pairs: 2)
+    }
+
+    // MARK: Drags
+
+    /// Drags from one moment and lane to another.
+    private func drag(_ m: AppModel, from a: (t: Double, lane: Int), to b: (t: Double, lane: Int), _ flags: NSEvent.ModifierFlags = [], _ hold: (TimelinePane, Pointer) -> Hold) {
+        let pane = TimelinePane(m)
+        pane.frame = NSRect(x: 0, y: 0, width: 1400, height: 600)
+        pane.layoutSubtreeIfNeeded()
+        pane.sync()
+        m.timeline.snapping = false
+        func at(_ p: (t: Double, lane: Int)) -> Pointer { Pointer(CGPoint(x: pane.sight.x(p.t), y: Double(pane.scene.layout.top(p.lane)) + 6 - pane.sight.top), flags, pane.sight) }
+        let h = hold(pane, at(a))
+        h.begin()
+        for n in 1...4 { h.move(at((a.t + (b.t - a.t) * Double(n) / 4, n == 4 ? b.lane : a.lane))) }
+        h.end(at(b))
+    }
+
+    @Test func edgesTakeTheSoundAlong() throws {
+        for (start, to) in [(true, 5.5), (true, 2.0), (false, 6.5), (false, 9.0)] {
+            let m = try film()
+            m.select(["b", "s"], lead: "b")
+            drag(m, from: (start ? 4 : 8, 0), to: (to, 0)) { TrimHold($0, $1, "b", atStart: start) }
+            #expect(abs(m.comp.clip("b")!.duration - (start ? 8 - to : to - 4)) < 1e-6 && m.comp.clip("b")!.start == 4 && m.done.count == 1)
+            check(m, pairs: 1, "\(start ? "start" : "end") to \(to)")
+        }
+        for magnetic in [true, false] {
+            let m = try film(magnetic: magnetic)
+            drag(m, from: (8, 0), to: (6, 0)) { StretchHold($0, $1, "b", atStart: false) }
+            #expect(m.comp.clip("b")!.speed == 2)
+            check(m, pairs: 1, "faster")
+            drag(m, from: (4, 0), to: (3, 0)) { StretchHold($0, $1, "b", atStart: true) }
+            #expect(abs(m.comp.clip("b")!.duration - 3) < 1e-6 && m.comp.clip("b")!.end == (magnetic ? 7 : 6))
+            check(m, pairs: 1, "from the start")
+        }
+    }
+
+    /// Copies are linked to each other, not to the originals, and leave those and the titles over them alone.
+    @Test func copiesByDragging() throws {
+        let m = try film(), before = m.comp
+        m.select(["b", "s"], lead: "b")
+        drag(m, from: (5, 0), to: (12, 0), .option) { MoveHold($0, $1, ["b", "s"], lead: "b") {} }
+        let new = m.comp.clips.filter { before.clip($0.id) == nil }
+        #expect(new.count == 2 && Set(new.map(\.link)).count == 1 && new[0].link != nil && new[0].link != "l1" && new.allSatisfy { $0.start == 12 })
+        #expect(before.clips.allSatisfy { m.comp.clip($0.id) == $0 } && m.done.count == 1)
+        check(m, pairs: 2)
+        // Put in before the original everything else makes room.
+        drag(m, from: (5, 0), to: (1, 0), .option) { MoveHold($0, $1, ["b", "s"], lead: "b") {} }
+        #expect(starts(m)["b"] == 8 && starts(m)["t"] == 9 && starts(m)["s"] == 8)
+        check(m, pairs: 3)
+    }
+}

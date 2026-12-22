@@ -13,7 +13,7 @@ extension TrippyEffects {
             .percent("blur", "Blur", 50, 0...100, "Smears the edges along their movement"),
             .percent("fringe", "Color Fringe", 40, 0...100, "Splits the smear into colors"),
             .number("speed", "Sway", 0.2, 0...10, .times, "How often it swings back and forth in a second; 0 holds still", slider: 0...2),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "The point that holds still"),
             .percent("beat", "Beat", 0, 0...100, "Jolts with beat markers and loud sound"),
         ],
         presets: [
@@ -46,11 +46,11 @@ extension TrippyEffects {
         tags: ["drunk", "dizzy", "ghost", "overlap", "blur", "woozy", "concussion"],
         params: [
             .px("distance", "Distance", 70, 0...1000, "How far the views drift apart", slider: 0...300),
-            .integer("views", "Views", 2, 2...6),
+            .integer("views", "Views", 2, 2...6, "How many pictures float over each other"),
             .px("blur", "Blur", 14, 0...200, "How far each view goes out of focus, one after the other", slider: 0...60),
             .percent("color", "Color Split", 45, 0...100, "Tints the views in opposite colors; where they meet the colors are true"),
             .number("sway", "Tilt", 3, 0...180, .degrees, "How far the views tip over while they drift", slider: 0...30),
-            .number("speed", "Speed", 1, 0...20, .times, "", slider: 0...4),
+            .number("speed", "Speed", 1, 0...20, .times, "How fast the views drift; 0 holds still", slider: 0...4),
             .choice("blend", "Blend", "mix", [("mix", "Mix"), ("lighten", "Lighten")], "Lighten keeps bright parts of every view"),
             .percent("beat", "Beat", 0, 0...100, "Views jump apart with beat markers and loud sound"),
         ],
@@ -95,6 +95,7 @@ extension TrippyEffects {
             EffectPreset("Crawling Skin", ["amount": 14, "size": 18, "speed": 0.6, "follow": 40]), EffectPreset("Heartbeat", ["amount": 20, "beat": 100, "speed": 0.1, "color": 50]),
         ],
         passes: [.run("shape", scale: 0.25), .blur(scale: 0.25) { $0["size"] * 0.8 }, .run("effect")], animated: true, margin: { $0["amount"] * 2 },
+        showcase: ["amount": 85, "light": 85, "color": 80],
         shader: kit + """
         float4 shape(FX fx, P p) { return float4(luma(fx.src().rgb), 0.0, 0.0, 1.0); }
         // A surface that rises and falls: x is its height from the picture's own light and dark, y from slow waves.
@@ -119,13 +120,13 @@ extension TrippyEffects {
         tags: ["phosphene", "hallucination", "honeycomb", "spiral", "tunnel", "meditation", "dream", "dmt"],
         params: [
             .percent("amount", "Amount", 75, 0...100, "How far the eyes are closed: the picture darkens, the patterns glow"),
-            .choice("pattern", "Pattern", "changing", [("changing", "Changing"), ("honeycomb", "Honeycomb"), ("spiral", "Spiral"), ("tunnel", "Tunnel"), ("web", "Web")]),
+            .choice("pattern", "Pattern", "changing", [("changing", "Changing"), ("honeycomb", "Honeycomb"), ("spiral", "Spiral"), ("tunnel", "Tunnel"), ("web", "Web")], "What glows behind the eyelids"),
             .integer("density", "Density", 8, 2...30, "How many cells go around the middle"),
             .number("speed", "Speed", 1, -20...20, .times, "Negative flows inwards", slider: -3...3),
             .percent("weave", "Weave", 60, 0...100, "How much the picture bends the patterns and shines through them"),
             .angle("hue", "Hue", 0, "Shifts all colors of the patterns"),
             .percent("rainbow", "Color Range", 60, 0...100, "One color, or many at once"),
-            .spot("center", "Center", 50, 50),
+            .spot("center", "Center", 50, 50, "Where the patterns come from"),
             .percent("beat", "Beat", 20, 0...100, "Patterns flash with beat markers and loud sound"),
         ],
         presets: [
@@ -166,8 +167,8 @@ extension TrippyEffects {
         tags: ["eye", "recursive", "vision", "mystic", "all-seeing", "awakening", "portal"],
         params: [
             .percent("open", "Open", 85, 0...100, "How far the lids are open; keyframe it from 0 to let it awaken"),
-            .number("size", "Size", 1, 0.1...5, .times, "", slider: 0.3...2),
-            .spot("center", "Center", 50, 50),
+            .number("size", "Size", 1, 0.1...5, .times, "How large the eye is", slider: 0.3...2),
+            .spot("center", "Center", 50, 50, "Where the eye opens"),
             .integer("depth", "Depth", 4, 0...6, "How often the picture repeats inside the pupil"),
             .angle("hue", "Iris Hue", 150, "How far the iris is from the picture's own colors"),
             .color("glow", "Glow", "#FFD98A", "The light along the lids and the rays"),
@@ -210,7 +211,10 @@ extension TrippyEffects {
             float3 v = vivid(plain(far(fx, fx.uncentered(look, float2(0.5)), shrink * 1.2 / size)), p.glow.rgb, p.hue + 0.6 * sin(d * 5.0));
             v *= (0.45 + 1.2 * smoothstep(0.30, 0.72, fiber)) * mix(1.4, 0.85, smoothstep(pupil, 0.95, d));
             v = (v + p.glow.rgb * 0.5 * exp(-abs(d - pupil - 0.05) * 16.0)) * (1.0 - 0.85 * smoothstep(0.80, 1.0, d));
-            float3 white = mix(float3(0.94, 0.90, 0.88), p.glow.rgb, 0.2) * (0.45 + 0.55 * smoothstep(0.0, 0.13, min(up, low + 0.03)));
+            // The white of it is a wet ball: darker towards the corners and under the lid, rosy with fine veins at the sides, and it mirrors the light of the picture.
+            float2 ball = float2(x, (q.y + 0.03) / 0.40); float rosy = smoothstep(0.40, 1.0, abs(x)), vein = q.y * 15.0 * (1.6 - abs(x)) + 1.7 * vnoise(q * 10.0 + 3.0) + 0.5 * vnoise(q * 37.0), net = abs(fract(vein) - 0.5) + 0.5 * step(hash12(float2(floor(vein), step(0.0, x))), 0.35);
+            float3 white = mix(mix(float3(0.95, 0.92, 0.90), p.glow.rgb, 0.12), float3(0.93, 0.56, 0.52), 0.42 * rosy + 0.4 * smoothstep(0.055, 0.0, net) * smoothstep(0.42, 0.8, abs(x)));
+            white *= (0.35 + 0.65 * smoothstep(0.0, 0.15, min(up, low + 0.04))) * (1.0 - 0.42 * dot(ball, ball)) * (0.70 + 0.75 * plain(fx.pass(3, fx.uncentered(q * float2(0.9, 1.6), float2(0.5)))));
             v = mix(v, white, smoothstep(1.0 - e, 1.0 + e, d)) * (0.4 + 0.6 * smoothstep(0.0, 0.12, up));
             float wet = 0.85 * smoothstep(0.045, 0.020, length((g + float2(0.095, 0.10)) * float2(1.0, 1.35))) + 0.35 * smoothstep(0.022, 0.012, length(g - float2(0.09, 0.085)));
             float hole = smoothstep(pupil + e, pupil - e, d) * show; bool last = i == p.depth;

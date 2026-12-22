@@ -9,7 +9,7 @@ struct OwnShot: Sendable {
     let comp: ID
     let time: Double
     let width: Int
-    /// Text and shapes stand on nothing, so effects can work around their edges.
+    /// What is clear in the clip stays clear, so effects can work around its edges.
     let clear: Bool
 
     /// The clip as it looks at a time of its composition, straight and full size, however it is placed in the picture. nil for sound and helpers.
@@ -17,7 +17,12 @@ struct OwnShot: Sendable {
         guard k.kind.isVisual else { return nil }
         self.time = time.clamped(k.start, max(k.start, k.end - c.frame))
         // An adjustment clip has no picture: what it changes does.
-        if k.kind == .adjustment { project = p; comp = c.id; width = c.width; clear = false; return }
+        if k.kind == .adjustment {
+            var q = p
+            _ = q.edit(c.id) { c in if let i = c.index(k.id) { c.clips[i] = k } }
+            project = q; comp = c.id; width = c.width; clear = false
+            return
+        }
         var one = k, frame = c
         for s in ClipProps.transform { one.props[s.id] = nil }
         one.parent = nil; one.matte = nil; one.transitionIn = nil; one.transitionOut = nil; one.enabled = true; one.blend = .normal; one.lane = 0; one.fit = .fill
@@ -33,9 +38,9 @@ struct OwnShot: Sendable {
             size = Vec2(w, w * 9 / 16)
         default: break
         }
-        clear = k.kind == .text || k.kind == .shape
+        clear = true
         // The short side stays as it was, so effects keep their size.
-        let grow = clear ? 1 : Double(min(c.width, c.height)) / max(1, min(size.x, size.y))
+        let grow = k.kind == .text || k.kind == .shape ? 1 : Double(min(c.width, c.height)) / max(1, min(size.x, size.y))
         frame.width = Int((size.x * grow).rounded().clamped(16, 8192))
         frame.height = Int((size.y * grow).rounded().clamped(16, 8192))
         width = frame.width
@@ -83,8 +88,10 @@ final class OwnPicture {
     private func take() {
         let m = state.model
         guard let p = m.project else { return }
-        let k = m.aimed.first { $0.kind.isVisual }
-        guard let k, let shot = OwnShot(k, in: p, comp: m.comp, at: m.player.time) else { source = nil; show(.scene, []); return }
+        var clip = m.aimed.first { $0.kind.isVisual }
+        // A look takes the place of the one the clip has: they are all shown on the footage itself.
+        if state.tab == .looks { clip?.effects.removeAll { $0.type == ChimeraFX.effect } }
+        guard let k = clip, let shot = OwnShot(k, in: p, comp: m.comp, at: m.player.time) else { source = nil; show(.scene, []); return }
         if let s = source, s.clip == k, abs(s.time - shot.time) < 0.02, k.kind != .adjustment, k.kind != .comp { return }
         source = (k, k.media, shot.time)
         turn += 1

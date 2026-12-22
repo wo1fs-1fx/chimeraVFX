@@ -1,3 +1,4 @@
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -47,8 +48,8 @@ enum LibraryIndex {
     struct Hit { let item: LibraryItem; let found: Int; let score: Int }
     private static var made: [Tab: [(item: LibraryItem, text: SearchText)]] = [:]
 
-    /// Looks were added, changed or deleted.
-    static func forgetLooks() { made[.looks] = nil }
+    /// Effects or looks were added, changed or deleted.
+    static func forget() { made = [:] }
 
     /// What fits in a tab, the best first. Files are added by the library itself.
     static func hits(_ words: [String], _ tab: Tab) -> [Hit] {
@@ -70,7 +71,7 @@ enum LibraryIndex {
         let presets = PresetRegistry.shared
         func effects(_ kinds: Set<EffectDef.Kind>, _ item: (String) -> LibraryItem) -> [(item: LibraryItem, text: SearchText)] {
             EffectRegistry.shared.all.filter { kinds.contains($0.kind) && $0.id != ChimeraFX.effect }.map {
-                (item($0.id), SearchText($0.name, tags: $0.tags + [$0.id], about: $0.about, group: "\($0.category.name) \($0.category.rawValue)", more: $0.presets.map(\.name)))
+                (item($0.id), SearchText($0.name, tags: $0.tags + [$0.id], about: $0.about, group: "\($0.category.name) \($0.category.rawValue)" + (CustomEffects.isMine($0.id) ? " my own effects" : ""), more: $0.presets.map(\.name)))
             }
         }
         switch tab {

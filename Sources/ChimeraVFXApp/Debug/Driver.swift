@@ -28,7 +28,8 @@ final class DriverApplication: NSApplication {
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
-///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
+///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving;
+///                                              "hold": doesn't let go; "on": goes on with a drag that was held)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2], "flags": ["option"]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
@@ -45,6 +46,8 @@ final class DriverApplication: NSApplication {
 ///                                              8 ms, one after the other; "workSumMs": all of its work since the last "state"; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
+///   {"front": true}                            as if the person came back from another program
 ///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
 ///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
 ///                                              can be done with it, and where it is. What has no name shows as "?"
@@ -101,6 +104,8 @@ enum Driver {
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
     }
 
+    /// Runs agents' commands.
+    private static var engine: CommandEngine?
     /// The tracking areas the pointer is in. Entering one twice would leave SwiftUI with two views under the pointer.
     private static var inside: Set<Int> = []
 
@@ -155,6 +160,14 @@ enum Driver {
         if s["close"] != nil { front.close(); await pause(0.2) }
         if let a = s["agents"]?.text { if a == "listen" { model.agents.start(model) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
+        if let c = s["run"] {
+            let e = engine ?? CommandEngine(host: AppHost(model))
+            engine = e
+            let r = await Task.detached { e.run(c, who: "Test") }.value
+            print("driver: \(r.ok ? "" : "failed: ")\(r.message)")
+            await pause(0.2)
+        }
+        if s["front"] != nil { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
             case "rename": model.start.picked = id; model.start.renaming = id
@@ -174,7 +187,7 @@ enum Driver {
         if s["context"] != nil { context(point(s["context"]), flags(s), choose: s["choose"]?.text); await pause(0.25) }
         if let path = s["drag"]?.array, path.count > 1 {
             let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
-            mouse(.leftMouseDown, pts[0], f)
+            if !(s["on"]?.bool ?? false) { mouse(.leftMouseDown, pts[0], f) }
             await pause(0.05)
             for i in 1..<pts.count { for k in 1...steps {
                 let u = CGFloat(k) / CGFloat(steps)
@@ -363,7 +376,9 @@ enum Driver {
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
 
     private static func event(_ t: NSEvent.EventType, _ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) -> NSEvent? {
-        NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
+        // Real ones of F9 or an arrow say that they are function keys. Without it menus take ⇧F9 for F9.
+        let fn = c.unicodeScalars.first.map { (0xF700...0xF8FF).contains($0.value) } ?? false
+        return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {

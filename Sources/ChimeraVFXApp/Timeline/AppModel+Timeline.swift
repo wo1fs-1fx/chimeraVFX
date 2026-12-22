@@ -23,22 +23,22 @@ extension AppModel {
     /// Stretches or squeezes a group of keyframes around a moment of the timeline. They land on frames; others in their way are replaced.
     func stretchKeys(from start: Set<KeyRef>, around anchor: Double, by k: Double, gesture: String) {
         var made: Set<KeyRef> = []
-        let groups = Dictionary(grouping: start, by: \.prop), id = compID
+        let groups = Dictionary(grouping: start, by: \.prop), id = compID, rate = comp.rate
         drag("Stretch Keyframes", gesture) { p in
             p.edit(id) { c in
                 for (r, list) in groups {
                     guard let i = c.index(r.clip) else { continue }
-                    let from = c.clips[i].start, long = c.clips[i].duration, near = c.frame * 0.51
-                    let q = c.clips[i].prop(r), path = q.followsPath(c.clips[i].spec(r))
-                    var times: [Int: Double] = [:], used: Set<Int> = []
-                    // From the anchor outwards; two that come to lie on the same frame become one.
-                    for n in Set(list.compactMap { q.keyIndex(at: $0.t) }).sorted(by: { abs(from + q.keys[$0].t - anchor) < abs(from + q.keys[$1].t - anchor) }) {
-                        let t = (c.snapToFrame(anchor + (from + q.keys[n].t - anchor) * k) - from).clamped(min(0, q.keys[n].t), max(long, q.keys[n].t))
-                        if used.insert(c.rate.nearestFrame(from + t)).inserted { times[n] = t }
+                    let from = c.clips[i].start, long = c.clips[i].duration, q = c.clips[i].prop(r), picked = Set(list.compactMap { q.keyIndex(at: $0.t) })
+                    var times: [Int: Double] = [:], last: (frame: Int, key: Int)?
+                    for n in picked.sorted() {
+                        let was = q.keys[n].t, to = rate.time(ofFrame: rate.nearestFrame(anchor + (from + was - anchor) * k))
+                        let t = (to - from).clamped(min(0, was), max(long, was)), frame = rate.nearestFrame(from + t)
+                        // Of two that come to lie on the same frame the one nearer to the anchor stays.
+                        if let l = last, l.frame == frame { if from + was <= anchor + .sameTime { times[l.key] = nil } else { continue } }
+                        times[n] = t
+                        last = (frame, n)
                     }
-                    let picked = Set(list.compactMap { q.keyIndex(at: $0.t) })
-                    let gone = Set(q.keys.indices.filter { n in picked.contains(n) ? times[n] == nil : times.values.contains { abs($0 - q.keys[n].t) < near } })
-                    c.clips[i].store(r, q.retimed(times, removing: gone, path: path))
+                    c.clips[i].store(r, q.retimed(times, near: 0.51 / rate.value, without: picked.filter { times[$0] == nil }))
                     for t in times.values { made.insert(KeyRef(r, t)) }
                 }
             }
@@ -76,7 +76,7 @@ extension AppModel {
     /// Closes the empty stretch of a lane at a time: what comes after it moves up.
     func closeGap(_ lane: Int, at t: Double) {
         guard let g = gap(lane, at: t) else { return }
-        editComp("Close Gap") { c in for i in c.clips.indices where c.clips[i].lane == lane && c.clips[i].start >= g.upperBound - 1e-6 { c.clips[i].start -= g.upperBound - g.lowerBound } }
+        editComp("Close Gap") { Timeline.close(g, lane: lane, in: &$0) }
     }
 
     /// The empty stretch between two clips of a lane, or before its first one.
@@ -97,7 +97,10 @@ extension AppModel {
     func closeGaps(_ lane: Int) {
         editComp("Close Gaps") { c in
             var t = 0.0
-            for k in Timeline.lane(lane, of: c) { if let i = c.index(k.id) { c.clips[i].start = t; t += k.duration } }
+            for id in Timeline.lane(lane, of: c).map(\.id) {
+                if let k = c.clip(id), k.start - t > c.frame * 0.51 { Timeline.close(t...k.start, lane: lane, in: &c) }
+                t = max(t, c.clip(id)?.end ?? t)
+            }
         }
     }
 }

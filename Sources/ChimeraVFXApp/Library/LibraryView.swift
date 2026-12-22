@@ -60,9 +60,9 @@ struct LibraryRoot: View {
                 LibraryTabs(state: state, named: g.size.width >= 312)
                 HStack(spacing: 3) { QueryField(state: state).padding(.trailing, 2); LibraryTools(state: state) }.padding(.leading, 10).padding(.trailing, 7).padding(.bottom, 8)
                 if tab != .looks || !state.shelves.isEmpty || state.searching { LibraryChips(state: state, most: max(121, g.size.height * 0.34)) }
+                if tab == .looks, !state.searching { LookMaker(state: state) }
                 Line()
                 if model.importing > 0 { ImportNote(count: model.importing) }
-                if tab == .looks, !state.searching { LookMaker(state: state) }
                 if bare { DropNote(state: state) }
                 ZStack {
                     CardGridHost(state: state)
@@ -149,7 +149,7 @@ private struct LookMaker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { over = $0 }.help("Grade the picture at the playhead. The look is kept here and put on the clip.")
-        .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
+        .padding(.horizontal, 10).padding(.top, 1).padding(.bottom, 9)
     }
 
     /// The long words where there is room for them.
@@ -162,8 +162,16 @@ private struct NothingHere: View {
     var body: some View {
         if state.searching {
             let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
-            EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
-                      text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+            VStack(spacing: 0) {
+                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
+                          text: others.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+                    .fixedSize(horizontal: false, vertical: true)
+                if state.tab == .effects || state.tab == .transitions {
+                    TextButton("Ask an Agent to Make It", symbol: "sparkles") { state.askForIt() }
+                        .help("Copies a request for your AI agent. What it writes shows up here")
+                }
+            }
+            .frame(maxHeight: .infinity)
         } else {
             switch state.tab {
             case .looks: EmptyNote(symbol: "camera.filters", title: "No looks yet", text: "Make one in ChimeraFX Studio, or drop look files here.")

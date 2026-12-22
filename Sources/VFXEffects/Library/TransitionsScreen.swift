@@ -13,21 +13,22 @@ enum TransitionsScreen {
     static let glitchCut = EffectDef(
         "glitchCut", "Glitch Cut", .transition, kind: .transition,
         about: "The picture breaks into jumping slices, stuck lines and split colors, and when it recovers it is the next one, for tech, games and hard music cuts.",
-        tags: ["digital", "error", "rgb split", "slices", "data", "corrupt", "cyber"],
+        tags: ["digital", "error", "rgb split", "slices", "data", "corrupt", "cyber", "gaming", "broken"],
         params: [
             .percent("amount", "Damage", 100, 0...200, "How many slices and blocks jump, and how far"),
-            .px("size", "Slice height", 64, 6...600, "How tall the jumping slices are", slider: 10...200),
-            .px("split", "Color split", 26, 0...300, "How far red and blue drift apart", slider: 0...100),
-            .percent("stuck", "Stuck lines", 45, 0...100, "Slices that freeze into streaks of color"),
-            .percent("noise", "Digital noise", 35, 0...100, "Broken pixels and wrong colors in the damaged parts"),
+            .px("size", "Slice Height", 64, 6...600, "How tall the jumping slices are", slider: 10...200),
+            .px("split", "Color Split", 26, 0...300, "How far red and blue drift apart", slider: 0...100),
+            .percent("stuck", "Stuck Lines", 45, 0...100, "Slices that freeze into streaks of color"),
+            .percent("noise", "Digital Noise", 35, 0...100, "Broken pixels and wrong colors in the damaged parts"),
             .number("rate", "Jumps", 16, 1...60, .hertz, "How often everything jumps, per second", slider: 4...30),
             .seed(),
         ],
         presets: [EffectPreset("Slight Error", ["amount": 45, "stuck": 0, "noise": 15, "split": 16]), EffectPreset("Meltdown", ["amount": 190, "size": 30, "stuck": 90, "noise": 80, "split": 60]), EffectPreset("Big Slabs", ["size": 190, "stuck": 20, "noise": 0, "split": 40])],
         shader: kit + """
         float4 effect(FX fx, P p) {
-          float t = within(fx), e = sqrt(hump(t)); if (e <= 0.0) return t < 0.5 ? fx.from(fx.uv) : fx.to(fx.uv);
-          float2 full = filled(fx), u = fx.uv; float tick = floor(fx.time * p.rate) + float(p.seed) * 31.0, hurt = e * p.amount;
+          float t = within(fx), tick = floor(fx.time * p.rate) + float(p.seed) * 31.0, h0 = hump(t), e = pow(h0, 0.6); if (e <= 0.0) return t < 0.5 ? fx.from(fx.uv) : fx.to(fx.uv);
+          // It starts and ends with single hits; between them the picture is still, or whole again. Only around the cut it is broken all the time.
+          e *= mix(0.12, 1.0, step(hash11(tick * 3.7 + 0.3), 0.30 + 0.85 * h0)); float2 full = filled(fx), u = fx.uv; float hurt = e * p.amount;
           // Rows of uneven height: some are cut again.
           float y = fx.pos.y / (p.size * 2.5) + hash11(tick * 1.3), cuts = 1.0 + floor(4.0 * hash12(float2(floor(y), tick))), row = floor(y) * 8.0 + floor(fract(y) * cuts); float3 h = hash32(float2(row, tick * 1.7 + 3.0));
           bool torn = h.x < hurt * 0.5; if (torn) u.x += (h.y - 0.5) * abs(h.y - 0.5) * 1.5 * hurt;
@@ -53,10 +54,10 @@ enum TransitionsScreen {
         about: "The next picture swipes in with its red, green and blue arriving one after the other, so colors split and snap together again.",
         tags: ["chromatic", "color split", "push", "3d glasses", "trendy", "offset"],
         params: [
-            .percent("spread", "Color delay", 45, 0...200, "How far the colors run apart"),
+            .percent("spread", "Color Delay", 45, 0...200, "How far the colors run apart"),
             TransitionKit.direction(180),
             .choice("style", "Style", "push", [("push", "Push"), ("wipe", "Wipe")], "Whether the pictures move, or only their edge"),
-            .choice("first", "Leading color", "red", [("red", "Red"), ("blue", "Blue"), ("green", "Green")], "The color that arrives before the others"),
+            .choice("first", "Leading Color", "red", [("red", "Red"), ("blue", "Blue"), ("green", "Green")], "The color that arrives before the others").when("spread", over: 0),
             .number("snap", "Snap", 1.5, 1...5, .none, "Slow start and end, fast middle"),
             TransitionKit.motionBlur(50),
         ],
@@ -88,8 +89,8 @@ enum TransitionsScreen {
             .integer("rolls", "Rolls", 3, 1...12, "How many pictures pass"),
             .choice("way", "Direction", "up", [("up", "Up"), ("down", "Down")], "Which way the picture rolls"),
             .percent("tear", "Bending", 60, 0...200, "How far the lines are pulled sideways"),
-            .percent("bleed", "Color bleed", 60, 0...200, "Colors smear and shift against the picture"),
-            .percent("noise", "Tape noise", 60, 0...100, "Grain and white dashes, as on a worn tape"),
+            .percent("bleed", "Color Bleed", 60, 0...200, "Colors smear and shift against the picture"),
+            .percent("noise", "Tape Noise", 60, 0...100, "Grain and white dashes, as on a worn tape"),
             .percent("bar", "Bar", 12, 0...60, "The dark band between two pictures"),
             TransitionKit.motionBlur(70),
             .seed(),
@@ -136,10 +137,10 @@ enum TransitionsScreen {
         tags: ["tv", "crt", "power off", "switch", "retro", "shut down", "turn on"],
         params: [
             .percent("glow", "Glow", 100, 0...300, "How bright the line and the dot shine"),
-            .color("color", "Glow color", "#CFE6FF"),
-            .percent("dark", "Dark pause", 12, 0...60, "How long the screen stays black in between"),
-            .percent("width", "Line width", 100, 10...100, "How much of the width the line keeps before it shrinks to a dot"),
-            .choice("order", "What happens", "both", [("both", "Off and on"), ("off", "Off, the next is behind"), ("on", "On over the old one")], "Off and on again, or only one of them"),
+            .color("color", "Glow Color", "#CFE6FF"),
+            .percent("dark", "Dark Pause", 12, 0...60, "How long the screen stays black in between").when("order", "both"),
+            .percent("width", "Line Width", 100, 10...100, "How much of the width the line keeps before it shrinks to a dot"),
+            .choice("order", "What Happens", "both", [("both", "Off and On"), ("off", "Off, the Next Is Behind"), ("on", "On over the Old One")], "Off and on again, or only one of them"),
             TransitionKit.backdrop("#000000"),
         ],
         presets: [EffectPreset("Switch Off", ["order": "off"]), EffectPreset("Switch On", ["order": "on"]), EffectPreset("Green Screen", ["color": "#7CFFB0", "glow": 150]), EffectPreset("Long Pause", ["dark": 45])],
@@ -176,7 +177,7 @@ enum TransitionsScreen {
             .px("grain", "Grain", 4, 1...60, "Size of the flakes", slider: 1...16),
             .percent("hold", "Length", 25, 0...90, "How long the snow stays at its fullest"),
             .percent("tear", "Tearing", 50, 0...200, "How far the lines jump sideways"),
-            .percent("color", "Color noise", 15, 0...100, "Tints the snow in random colors"),
+            .percent("color", "Color Noise", 15, 0...100, "Tints the snow in random colors"),
             .percent("light", "Brightness", 100, 20...200, "How bright the snow is"),
             .seed(),
         ],
@@ -203,10 +204,10 @@ enum TransitionsScreen {
         params: [
             .integer("frames", "Frames", 5, 1...24, "How many frames run past"),
             .choice("way", "Direction", "up", [("up", "Up"), ("down", "Down"), ("left", "Left"), ("right", "Right")], "Which way the film runs"),
-            .percent("back", "Step back", 22, 0...150, "Shows the edges of the film while it runs"),
-            .percent("line", "Frame line", 7, 0...40, "Space between two frames"),
+            .percent("back", "Step Back", 22, 0...150, "Shows the edges of the film while it runs"),
+            .percent("line", "Frame Line", 7, 0...40, "Space between two frames"),
             .color("film", "Film", "#17120F"),
-            .color("light", "Light", "#FFF0D8", "Shines through the holes"),
+            .color("light", "Light", "#FFF0D8", "Shines through the holes").when("back", over: 0),
             TransitionKit.motionBlur(120),
         ],
         presets: [EffectPreset("One Frame", ["frames": 1, "back": 10]), EffectPreset("Slide Strip", ["way": "left", "frames": 3, "back": 40, "line": 14]), EffectPreset("Racing", ["frames": 14, "back": 30]), EffectPreset("Negative", ["film": "#7A3410", "light": "#FFFFFF", "back": 35])],
@@ -223,7 +224,7 @@ enum TransitionsScreen {
             if (off > 0.0) {
               // Four holes to a frame, with round corners.
               float2 h = float2(off - edge_ * 0.5, (fract(y / whole * 4.0) - 0.5) * whole * 0.25); float hole = clamp(0.5 - sdBox(h, float2(edge_ * 0.24, whole * 0.066), 0.016) / soft, 0.0, 1.0);
-              c = mix(film, light, hole); if (off > edge_) c = mix(c, 0.0, clamp((off - edge_) / soft, 0.0, 1.0));
+              c = mix(film, light, hole); if (off > edge_) c = mix(c, float4(film.rgb * (0.22 + 0.45 * exp(-(off - edge_) * 9.0)), film.a), clamp((off - edge_) / soft, 0.0, 1.0));
             } else if (in_ >= 0.0 && in_ <= 1.0) { float a = (in_ - 0.5) * dir + 0.5; float2 at = up ? float2(across + 0.5, a) : float2(a, across + 0.5); c = over(next ? fx.to(at) : fx.from(at), film * step(1e-4, e)); }
             sum += c;
           }

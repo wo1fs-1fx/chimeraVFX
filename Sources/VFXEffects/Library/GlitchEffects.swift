@@ -34,7 +34,7 @@ enum GlitchEffects {
             .percent("smear", "Smear", 0, 0...100, "Turns the hard copies into soft color streaks"),
             .percent("clean", "Clean Middle", 0, 0...100, "Keeps the middle sharp and splits only toward the edges"),
             .percent("jumps", "Jumps", 40, 0...100, "How often the split leaps to another strength and angle; 0 stands still"),
-            .number("speed", "Jump Speed", 10, 1...60, .times, "Chances to jump per second", slider: 2...30),
+            .number("speed", "Jump Speed", 10, 1...60, .times, "Chances to jump per second", slider: 2...30).when("jumps", over: 0),
         ],
         presets: [
             EffectPreset("Subtle Lens", ["amount": 9, "mode": "center", "smear": 60, "jumps": 0]),
@@ -178,7 +178,7 @@ enum GlitchEffects {
         tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt"],
         params: [
             .px("amount", "Amount", 18, 0...600, "How far single lines are thrown", slider: 0...120),
-            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16),
+            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16).when("amount", over: 0),
             .px("sway", "Sway", 14, 0...600, "Slow waves that bend the whole picture", slider: 0...120),
             .percent("tear", "Tearing", 45, 0...100, "Now and then a wide band breaks away"),
             .percent("roll", "Rolling", 0, 0...100, "The picture slips up or down and catches itself again"),

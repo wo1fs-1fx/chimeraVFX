@@ -5,7 +5,7 @@ extension GenerateEffects {
     static let speedLines = EffectDef(
         "speedLines", "Speed Lines", .generate, kind: .generator,
         about: "Sharp comic rays that shoot toward a point or race past sideways and flicker from drawing to drawing, for impact, speed or shock.",
-        tags: ["manga", "anime", "comic", "action", "focus", "impact", "zoom", "rush", "rays", "overlay"],
+        tags: ["manga", "anime", "comic", "action", "focus", "impact", "zoom", "rush", "rays", "overlay", "fight", "motion lines"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How many lines"),
             .choice("mode", "Direction", "focus", [("focus", "To a Point"), ("side", "Sideways")]),
@@ -63,7 +63,7 @@ extension GenerateEffects {
     static let burstShapes = EffectDef(
         "burstShapes", "Comic Burst", .generate, kind: .generator,
         about: "A comic explosion with spikes or puffy clouds, printed dots and an outline that pops up behind a title, a price or a sound word.",
-        tags: ["explosion", "starburst", "pow", "boom", "sticker", "badge", "comic", "pop art", "sale", "title", "overlay"],
+        tags: ["explosion", "starburst", "pow", "boom", "sticker", "badge", "comic", "pop art", "sale", "title", "overlay", "fight", "bang"],
         params: [
             .percent("size", "Size", 64, 5...200),
             .choice("shape", "Shape", "spikes", [("spikes", "Spikes"), ("cloud", "Cloud")]),
@@ -148,7 +148,7 @@ extension GenerateEffects {
     static let scribbles = EffectDef(
         "scribbles", "Scribbles", .generate, kind: .generator,
         about: "Hand-drawn circles, underlines, arrows, hearts, crowns and other marks that wobble like a flip book, one around something or many all over the frame.",
-        tags: ["doodle", "hand drawn", "marker", "chalk", "boil", "sketch", "arrow", "circle", "underline", "music video", "overlay"],
+        tags: ["doodle", "hand drawn", "marker", "chalk", "boil", "sketch", "arrow", "circle", "underline", "music video", "overlay", "highlight", "notes"],
         params: [
             .percent("draw", "Drawn", 100, 0...100, "How much of it is there; keyframe this to draw it on"),
             .number("in", "Draws Itself In", 0.6, 0...10, .seconds, "At the start of the clip; 0 is there at once", slider: 0...3),
@@ -268,8 +268,9 @@ extension GenerateEffects {
         }
         // All points one after the other, then for each part of a stroke a circle around it, so that a pixel can skip what is far away.
         float4 trace(FX fx, P p) {
-          float across = round(fx.size.x * 0.5);
-          int n = int(fx.pos.y * 0.5) * int(across) + int(fx.uv.x * across), strokes = p.strokes * (p.layout == 0 ? 1 : p.count), first = strokes * DOTS;
+          // Counted along the rows of the texture, which has clear room around a title or a smaller clip.
+          float2 rows = max(floor(round(fx.size / fx.padS) * 0.5 + 0.5), 1.0), cell = floor(fx.map(fx.uv) * rows);
+          int n = int(cell.y) * int(rows.x) + int(cell.x), strokes = p.strokes * (p.layout == 0 ? 1 : p.count), first = strokes * DOTS;
           if (n < first) { int i = n / DOTS / p.strokes; return dot_(fx, p, mark(fx, p, i), i, n / DOTS % p.strokes, n % DOTS); }
           n -= first; if (n >= strokes * PARTS) return float4(0.0);
           int i = n / PARTS / p.strokes; Mark m = mark(fx, p, i); float2 lo = 1e9, hi = -1e9;

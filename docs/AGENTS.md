@@ -273,7 +273,7 @@ The same clip twice with the text between them; from the copy in front everythin
 
 ## Commands
 
-Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. What isn't understood is told, never dropped.
+Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. Effects, motions and transitions work as commands too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told, never dropped.
 
 - Times: 3.5, "3.5", "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "start of c3", "end of c3", the name of a marker.
 - Clips: an id (c3), a name, several with commas, or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
@@ -283,7 +283,8 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 - Animation: animate moves one property from … to … between two times of the clip (0 is its first moment). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
-- Places: "center", "top left", "bottom", or "x, y" in pixels from the middle; y goes down.
+- Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
+- Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%", "stroke": "gold", "at": 2, "duration": 3}.
 
 ### Projects
 
@@ -298,6 +299,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `update_project` | `name?`, `format?`, `width?`, `height?`, `fps?`, `background?`, `range?`, `notes?`, `magnetic?`, `shutter?` | Changes the name, frame size, frame rate, background, export range or notes of a project |
 | `duplicate_project` | `name?` | Copies a project, to try something without touching the original |
 | `delete_project` |  | Moves a project to the trash folder of chimeraVFX. Media files stay where they are |
+| `save` |  | Not needed: every change is saved at once and can be undone |
 | `undo` | `steps?` | Takes back the last change (or several) |
 | `redo` | `steps?` | Brings back what was undone |
 | `show` | `time?`, `clip?`, `comp?` | Brings a project, a moment or clips to the screen in the app, for the person watching |
@@ -320,9 +322,9 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 |---|---|---|
 | `add_clip` | `media`, `at?`, `after?`, `before?`, `lane?`, `how?`, `in?`, `out?`, `duration?`, `end?`, `speed?`, `volume?`, `fit?`, `motion?`, `effect?`, `comp?` | Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too |
 | `add_text` | `text`, `at?`, `duration?`, `end?`, `position?`, `size?`, `color?`, `font?`, `motion?`, `lane?`, `effect?`, `comp?` | Puts text over the video. Any text property can be given: size, font, weight, color, position, strokeWidth, boxColor… |
-| `add_title` | `title`, `texts?`, `at?`, `duration?`, `end?`, `color?`, `lane?`, `comp?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles) |
+| `add_title` | `title?`, `texts?`, `at?`, `duration?`, `end?`, `color?`, `lane?`, `comp?` | Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles) |
 | `list_titles` | `query?` | The title designs with their fields |
-| `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?`, `comp?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
+| `add_shape` | `shape?`, `at?`, `duration?`, `end?`, `position?`, `size?`, `from?`, `to?`, `fill?`, `stroke?`, `strokeWidth?`, `motion?`, `lane?`, `comp?` | Puts a shape over the video: rectangle, ellipse, line, arrow, star, heart, bubble… Any shape property can be given |
 | `add_solid` | `color?`, `duration?`, `at?`, `after?`, `before?`, `lane?`, `how?`, `end?`, `comp?` | Puts a full frame of one color on the timeline, for backgrounds and pauses |
 | `add_adjustment` | `effect?`, `at?`, `duration?`, `end?`, `lane?`, `comp?` | Puts an adjustment clip on top: its effects change everything below it |
 | `add_generator` | `generator`, `settings?`, `preset?`, `at?`, `duration?`, `end?`, `after?`, `before?`, `lane?`, `how?`, `comp?` | Puts a generated picture on the timeline: gradients, particles, audio bars, countdowns… (list_effects with kind generator) |

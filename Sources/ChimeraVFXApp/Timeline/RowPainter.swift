@@ -55,6 +55,21 @@ enum KeyGlyph {
         guard let i = picture(k) else { return }
         c.draw(i, in: CGRect(x: Ink.snap(p.x - size / 2), y: Ink.snap(p.y - size / 2), width: size, height: size))
     }
+
+    /// Many keyframes that stand too close to tell them apart: one long diamond.
+    static func draw(from a: CGFloat, to b: CGFloat, y: CGFloat, on: Bool, in c: CGContext) {
+        let p = CGMutablePath(), r: CGFloat = 4
+        p.addLines(between: [CGPoint(x: a - r, y: y), CGPoint(x: a, y: y - r), CGPoint(x: b, y: y - r), CGPoint(x: b + r, y: y), CGPoint(x: b, y: y + r), CGPoint(x: a, y: y + r)])
+        p.closeSubpath()
+        c.setStrokeColor(Theme.void.cgColor)
+        c.setLineWidth(2)
+        c.setLineJoin(.round)
+        c.addPath(p)
+        c.strokePath()
+        c.setFillColor((on ? Theme.accentBright.withAlphaComponent(0.85) : Theme.hex(0x6B657C)).cgColor)
+        c.addPath(p)
+        c.fillPath()
+    }
 }
 
 /// The selected keyframes, ready to be looked up while drawing.
@@ -132,22 +147,29 @@ struct RowPainter {
             c.setFillColor(Theme.edgeHover.cgColor)
             c.fill(CGRect(x: max(first, dirty.minX), y: Ink.snap(y - 0.5), width: max(0, min(last, dirty.maxX) - max(first, dirty.minX)), height: 1))
         }
-        let on = picked.of(r), m = KeyGlyph.size
-        // Those that are selected lie on top.
+        let on = picked.of(r), m = KeyGlyph.size, list = p.keys
+        func at(_ i: Int) -> CGFloat { x0 + CGFloat(list[i].t * per) }
+        func one(_ i: Int, _ on: Bool, _ hot: Bool) {
+            let into: Keyframe.Side = i > 0 && list[i - 1].out == .hold ? .hold : list[i].into
+            KeyGlyph.draw(.init(into: into, out: list[i].out, on: on, hot: hot), at: CGPoint(x: at(i), y: y), in: c)
+        }
+        var lo = 0, hi = list.count
+        while lo < hi { let n = (lo + hi) / 2; if at(n) < dirty.minX - m { lo = n + 1 } else { hi = n } }
+        var seen = lo
+        while seen < list.count, at(seen) <= dirty.maxX + m { seen += 1 }
+        // Those that are selected lie on top, and the one under the pointer above all.
         for pass in 0..<(on == nil ? 1 : 2) {
-            var seen = -CGFloat.infinity
-            for (i, q) in p.keys.enumerated() {
-                let at = x0 + CGFloat(q.t * per)
-                if at < dirty.minX - m { continue }
-                if at > dirty.maxX + m { break }
-                let sel = PickedKeys.has(on, q.t)
-                if on != nil, sel != (pass == 1) { continue }
-                // Hundreds in the same pixel need drawing once.
-                if at - seen < 0.75 { continue }
-                seen = at
-                let into: Keyframe.Side = i > 0 && p.keys[i - 1].out == .hold ? .hold : q.into
-                KeyGlyph.draw(.init(into: into, out: q.out, on: sel, hot: hot?.t == q.t && hot?.prop == r), at: CGPoint(x: at, y: y), in: c)
+            var i = lo
+            while i < seen {
+                if pass == 1, !PickedKeys.has(on, list[i].t) { i += 1; continue }
+                var n = i
+                while n + 1 < seen, at(n + 1) - at(n) < 2.4, pass == 0 || PickedKeys.has(on, list[n + 1].t) { n += 1 }
+                if n - i > 3 { KeyGlyph.draw(from: at(i), to: at(n), y: y, on: pass == 1, in: c) } else {
+                    for q in i...n where pass == 1 || !PickedKeys.has(on, list[q].t) { one(q, pass == 1, false) }
+                }
+                i = n + 1
             }
         }
+        if let h = hot, h.prop == r, let i = p.keyIndex(at: h.t), i >= lo, i < seen { one(i, PickedKeys.has(on, list[i].t), true) }
     }
 }

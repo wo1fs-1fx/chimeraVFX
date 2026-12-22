@@ -125,6 +125,11 @@ import VFXRender
         #expect(bad.code == 1 && bad.err.contains("Step 2"))
         #expect(try project.mainComp == c)
         #expect(try tool("apply", "nowhere.json").code == 1 && tool("apply", "-", input: "what?").code == 1)
+        // The same without a file, as it goes to MCP and HTTP.
+        #expect(try tool("{\"op\": \"set\", \"clip\": \"c2\", \"opacity\": 45}", "trip").code == 0 && tool("[{\"add_markers\": {\"at\": 1}}]", "project=trip").code == 0)
+        #expect(try project.mainComp.clip("c2")?.props["opacity"]?.value == .number(45) && project.mainComp.markers.count == 1)
+        let half = try tool("{\"op\": \"set\"", "trip")
+        #expect(half.code == 1 && half.err.contains("isn't JSON") && !half.err.contains("DecodingError"), "\(half.err)")
     }
 
     @Test func manyAtOnceLoseNothing() throws {

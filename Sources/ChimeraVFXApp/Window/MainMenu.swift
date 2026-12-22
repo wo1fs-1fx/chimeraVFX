@@ -153,7 +153,7 @@ enum MainMenu {
             speeds.append(ActionItem("\(Int(s)) %", if: some, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
         }
         speeds += [line,
-            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.reversed ?? false }) { m.toggle(\.reversed, "Reverse") },
+            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.playsBackwards ?? false }) { m.reverse() },
             ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]

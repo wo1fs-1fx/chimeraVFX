@@ -82,7 +82,7 @@ struct Note: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
-            Text(text).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text(text.typeset).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: 4)
             if !action.isEmpty { Button(action, action: run).buttonStyle(.plain).font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
         }

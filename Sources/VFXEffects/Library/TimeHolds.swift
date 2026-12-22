@@ -19,7 +19,7 @@ extension TimeEffects {
     static let stopMotion = EffectDef(
         "stopMotion", "Stop Motion", .time,
         about: "Plays like a puppet film taken picture by picture: movement goes in steps, and camera, light and outlines shift a little each time, as if someone had touched the set.",
-        tags: ["choppy", "low frame rate", "animation", "clay", "puppet", "paper", "handmade", "jerky", "boil", "on twos"],
+        tags: ["choppy", "low frame rate", "animation", "clay", "puppet", "paper", "handmade", "jerky", "boil", "on twos", "fps", "low fps", "frame rate", "12 fps", "claymation", "laggy", "cartoon"],
         params: [
             .number("rate", "Pictures per Second", 8, 1...30, .fps, "Real puppet films use 8 to 12", slider: 2...16),
             .px("shake", "Camera Jitter", 3, 0...100, "How far the camera slips from one picture to the next", slider: 0...20),
@@ -63,12 +63,12 @@ extension TimeEffects {
     static let stutter = EffectDef(
         "stutter", "Stutter", .time,
         about: "The video gets stuck and plays short bits again and again before it jumps on, like a skipping disc or a remix; every jump can punch in and split the colors.",
-        tags: ["repeat", "loop", "skip", "glitch", "remix", "beat", "jump back", "scratch", "stuck", "ping pong"],
+        tags: ["repeat", "loop", "skip", "glitch", "remix", "beat", "jump back", "scratch", "stuck", "ping pong", "boomerang", "rewind", "back and forth", "lag", "buffering", "freeze", "reverse", "replay"],
         params: [
             .number("length", "Bit Length", 0.17, 0.02...2, .seconds, "How long the bit is that gets repeated", slider: 0.03...0.6),
             .integer("times", "Repeats", 4, 2...16, "How often a bit plays before the video jumps on"),
             .percent("often", "How Often", 75, 0...100, "How much of the time it gets stuck; the rest plays normally"),
-            .choice("way", "Way", "again", [("again", "Again and Again"), ("back", "Back and Forth")]),
+            .choice("way", "Way", "again", [("again", "Again and Again"), ("back", "Back and Forth")], "Jumps back to the start of the bit each time, or plays it backwards in between"),
             .toggle("rolls", "Rolls", false, "Some bits are cut into halves and quarters, like a drum roll"),
             .percent("punch", "Punch In", 5, 0...40, "How much closer the picture gets with every repeat"),
             .px("split", "Color Split", 14, 0...300, "Red and blue jump apart at every repeat", slider: 0...80),
@@ -77,6 +77,7 @@ extension TimeEffects {
         presets: [
             EffectPreset("Skipping Disc", ["length": 0.1, "times": 5, "often": 60, "punch": 0, "split": 6]),
             EffectPreset("Remix", ["length": 0.25, "times": 4, "often": 100, "rolls": true, "punch": 8, "split": 24]),
+            EffectPreset("Boomerang", ["length": 1, "times": 6, "way": "back", "often": 100, "punch": 0, "split": 0]),
             EffectPreset("Back and Forth", ["length": 0.3, "times": 4, "way": "back", "often": 100, "punch": 0, "split": 0]),
             EffectPreset("Nervous", ["length": 0.07, "times": 4, "often": 90, "punch": 3, "split": 10]),
         ],
@@ -100,13 +101,13 @@ extension TimeEffects {
     static let strobeFrames = EffectDef(
         "strobeFrames", "Strobe Frames", .time,
         about: "Like dancing under a strobe light: every flash freezes the picture for a moment, then it sinks into the dark until the next one.",
-        tags: ["strobe", "flash", "freeze", "club", "disco", "blink", "party", "dark", "lightning", "beat"],
+        tags: ["strobe", "flash", "freeze", "club", "disco", "blink", "party", "dark", "lightning", "beat", "frame", "freeze frame", "stop", "stroboscope"],
         params: [
             .number("rate", "Flashes per Second", 4, 0.25...30, .times, "More than 3 a second can be dangerous for people with photosensitive epilepsy, so warn your viewers", slider: 0.5...15),
             .percent("dark", "Darkness", 92, 0...100, "How dark it gets between the flashes"),
             .percent("glow", "Afterglow", 45, 0...100, "How slowly the light goes out; at 100 it lasts until the next flash"),
             .percent("bright", "Flash Brightness", 35, 0...200, "How much the flash burns out the lights"),
-            .color("light", "Light Color", "#DCE8FF"),
+            .color("light", "Light Color", "#DCE8FF", "The color of the flashes"),
             .toggle("freeze", "Freeze", true, "Shows every flash as a still; without it, movement goes on in the light"),
             .percent("uneven", "Missing Flashes", 0, 0...80, "Some flashes don't come, so it feels less regular"),
         ],

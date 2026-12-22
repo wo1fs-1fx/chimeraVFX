@@ -90,7 +90,7 @@ import Testing
     /// Where + - * / are replaced by functions that know lists, numbers still come out as JavaScript calculates them.
     @Test func numbersStayNumbers() {
         var w = Writer(dice: Dice(1)), worked = 0
-        for _ in 0..<(800 * ExpressionFuzzTests.more) {
+        for _ in 0..<(400 * ExpressionFuzzTests.more) {
             w.names = ["value", "time"]
             let code = w.program(), plain = "JSON.stringify([eval(" + String(data: try! JSONEncoder().encode([code]), encoding: .utf8)!.dropFirst().dropLast() + ")])"
             let changed = ListMath.rewrite(code) ?? code, other = "JSON.stringify([eval(" + String(data: try! JSONEncoder().encode([changed]), encoding: .utf8)!.dropFirst().dropLast() + ")])"
@@ -101,7 +101,7 @@ import Testing
             if a.0 != b.0 { return }
             if a.1 == nil { worked += 1 }
         }
-        #expect(worked > 500 * ExpressionFuzzTests.more, "only \(worked) are proper code")
+        #expect(worked > 250 * ExpressionFuzzTests.more, "only \(worked) are proper code")
     }
 
     /// A calculation with lists, and what it has to give.

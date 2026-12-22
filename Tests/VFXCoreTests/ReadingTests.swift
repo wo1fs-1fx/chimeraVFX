@@ -69,6 +69,16 @@ import Testing
         #expect(c.clips.map(\.start) == [0, 2, 2.5] && said.count == 1)
     }
 
+    /// Two clips can't be at the same time on one lane, on any timeline: the later one goes in front, and that is said.
+    @Test func clipsOverEachOther() throws {
+        let j = #"{"id":"main","clips":[{"id":"c1","kind":"solid","start":0,"duration":4},{"id":"c2","kind":"solid","start":3,"duration":2},{"id":"t1","kind":"text","lane":1,"start":3,"duration":1}],"magnetic":"#
+        let (c, said) = try read(Comp.self, j + "false}")
+        #expect(c.clips.map(\.lane) == [0, 1, 2] && c.clips.map(\.start) == [0, 3, 3] && said.count == 1 && said[0].contains("c2, t1"))
+        // Where the main lane closes up nothing has to leave it.
+        let (d, more) = try read(Comp.self, j + "true}")
+        #expect(d.clips.map(\.lane) == [0, 0, 1] && d.clips.map(\.start) == [0, 4, 4] && more.count == 1)
+    }
+
     @Test func noSuchTimes() {
         let r = FrameRate(30), c = Comp(id: "main", name: "Main")
         for s in ["infinity", "inf", "-inf", "nan", "inf%", "nan%", "1:inf", "inf:00", "00:00:nan:00", "infs", "nanms", "1e999", "infinity frames"] { #expect(TimeText.read(.string(s), rate: r, length: 10) == nil, "\(s)") }
