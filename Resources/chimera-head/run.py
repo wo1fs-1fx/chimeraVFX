@@ -173,7 +173,7 @@ def phrase(text):
 
 SHAPES = [
     ("vertical", r"\b(?:9\s?[:x/]\s?16|vertical(?:ly)?|tik\s?tok|(?:insta(?:gram)?|ig|facebook)\s+(?:reels?|stor(?:y|ies))|for\s+(?:my\s+|a\s+)?(?:reels|story|stories)|(?:youtube\s+)?shorts|(?:for\s+)?(?:my\s+|a\s+)?phone\s+(?:format|size|screen))\b"),
-    ("vertical", r"\bportrait(?=\s+(?:video|clip|format|mode|orientation|version|shape|movie)|\s*(?:[,.;!?|]|$))"),
+    ("vertical", r"\bportrait(?=\s+(?:video|clip|format|mode(?!\s+(?:look|effect|blur|photo|shot))|orientation|version|shape|movie)|\s*(?:[,.;!?|]|$))"),
     ("portrait", r"\b4\s?[:x/]\s?5\b"),
     ("square", r"(?<!times )(?<!red )(?<!union )\b(?:1\s?[:x/]\s?1|square)\b"),
     ("landscape", r"\b(?:16\s?[:x/]\s?9|wide\s?screen|horizontal(?:ly)?|for\s+youtube|landscape(?=\s+(?:video|clip|format|mode|orientation|version|shape|movie)|\s*(?:[,.;!?|]|$)))"),
@@ -293,7 +293,7 @@ def read_sound(req, wish):
         wish["music"] = None
     if req.take(r"\b(?:no|without|remove|kill|drop|mute|cut)\s+(?:the\s+|any\s+|its\s+|all\s+|original\s+)*(?:sounds?|audio|noise)\b|\bmuted?\b|\bsilent(?:ly)?\b(?!\s+(?:film|movie))"):
         wish["mute"] = True
-    m = req.take(r"\b(?:music|song|sound)\s+(?:a\s+(?:bit|little)\s+)?(louder|quieter|softer|lower)\b|\b(louder|quieter|softer|lower)\s+(?:music|song|sound)\b")
+    m = req.take(r"\b(?:music|song|sound)\s+(?:a\s+(?:bit|little)\s+)?(louder|quieter|softer|lower)\b|\b(louder|quieter|softer|lower)\s+(?:music|song|sound)\b|\b(?:louder|quieter)\b")
     if m:
         wish["change"] = wish.get("change", []) + ["louder" if "louder" in m.group(0).lower() else "quieter"]
 
@@ -314,9 +314,9 @@ def shouted(text):
     return m if m and re.search(r"[A-Z]{2}", m.group(0)) and m.group(0) not in ACRONYMS else None
 
 
-def read_title(req, wish, alone):
+def read_title(req, wish, alone, follow):
     """The words to write: in quotes, after “says” or “write”, in capitals, or what the small model found. `alone`: nothing else is there to
-    make a video of."""
+    make a video of. `follow`: it is about the last video, where “make the title bigger” names no new words."""
     lines = []
     for m in re.finditer(QUOTES, req.left):
         before = req.left[:m.start()]
@@ -365,7 +365,7 @@ def read_title(req, wish, alone):
                 lines.append(t)
                 req.cut(*m.span())
                 break
-    if not lines and cued:
+    if not lines and cued and not follow:
         lines = suggested_title(req)
     if lines:
         wish["title"] = [" ".join(t.split())[:160] for t in lines[:3]]
@@ -375,7 +375,7 @@ def suggested_title(req):
     """What the small model takes for the title, if the words have it."""
     said = str(req.options.get("title") or "").strip()
     at = req.left.lower().find(said.lower())
-    if len(said) < 2 or at < 0 or all(w in FILLER for w in words_of(said)):
+    if len(said) < 2 or at < 0 or all(w in FILLER or w in COLORS or re.fullmatch("(?:bigg|small|larg|loud|quiet|long|short)er", w) for w in words_of(said)):
         return []
     text = req.left[at:at + len(said)]
     req.cut(at, at + len(said))
@@ -388,8 +388,10 @@ PLAIN = set("a an the some animated big large huge small tiny bold nice cool sho
 
 def read_title_style(req, wish, has_title):
     """How the title looks, where and when it is there."""
-    kinds = []
-    for pattern in (r"\|\s*in\s+(?:an?\s+|the\s+)?((?:[\w'-]+\s+){1,3}?)(?:style|look)\b",
+    kinds, about = [], r"(?:titles?|text|words?|letters?|captions?|headline|it)"
+    # “make the letters neon”
+    changed = r"\b(?:make|turn|set|change)\s+(?:the\s+)?%s\s+(?:to\s+|into\s+)?((?:(?!(?:to|the|an?|at|on|in|and|with|bigger|larger|smaller|say|says|read|come|appear|go|stay|last|longer|shorter|start|end|move|fade|slide|a)\b)[\w'-]+\s*){1,3})(?=[,.;!|]|\band\b|$)" % about.replace("|it", "")
+    for pattern in (changed if has_title else r"(?!)", r"\|\s*in\s+(?:an?\s+|the\s+)?((?:[\w'-]+\s+){1,3}?)(?:style|look)\b",
                     r"\b(?:in|with|as|using)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,4}?)(?:letters?|lettering|text|type|font|typeface|writing|script|handwriting|titles?|captions?|headline)\b",
                     r"\b(?:an?|the|with|some)\s+((?:(?!(?:with|the|that|of|and|for|to|in|on|at|my|an?)\b)[\w'-]+\s+){1,3}?)(?:letters?|lettering|font|typeface|titles?|text|captions?|headline)\b"):
         m = re.search(pattern, req.left, re.I)
@@ -421,7 +423,6 @@ def read_title_style(req, wish, has_title):
         wish["design"] = " ".join(kinds)
     if not has_title:
         return
-    about = r"(?:titles?|text|words?|captions?|headline|it)"
     m = req.take(r"\b(?:at|near|in|to|until|towards?)\s+the\s+(?:very\s+)?(end|start|beginning|finish)\b(?:\s+of\s+(?:it|the\s+(?:video|clip|montage)))?")
     if m:
         wish["title_when"] = "end" if m.group(1).lower() in ("end", "finish") else "start"
@@ -431,7 +432,7 @@ def read_title_style(req, wish, has_title):
     if m:
         up = {"upper": "top", "lower": "bottom", "middle": "center", "centre": "center"}.get(m.group(1).lower(), m.group(1).lower())
         wish["title_where"] = up + (" " + m.group(2).lower() if m.group(2) else "")
-    m = req.take(r"\b(bigger|larger|smaller)\s+%s\b|\b%s\s+(?:a\s+(?:bit|little)\s+|much\s+)?(bigger|larger|smaller)\b" % (about, about))
+    m = req.take(r"\b(?:bigger|larger|smaller)(?:\s+%s)?\b" % about)
     if m:
         wish["change"] = wish.get("change", []) + ["title smaller" if "smaller" in m.group(0).lower() else "title bigger"]
 
@@ -708,7 +709,7 @@ def read_project(req, wish):
 
 
 FOLLOW = r"""(?ix)^\W*(?:now|and|also|but|again|then|ok(?:ay)?|instead|same|great|nice|cool|perfect|good|love\s+it|almost|hm+|can\s+you\s+(?:also|now)|could\s+you\s+(?:also|now))\b
- |\b(?:it|that|this|them|the\s+(?:last|previous|same|whole)\s+\w+|the\s+(?:video|clip|title|titles|text|caption|music|song|sound|montage|intro|slideshow|picture|animation|snow|rain|effect|effects|look|zoom|movement|end|start|beginning|cuts|gif|words|background))\b
+ |\b(?:it|that|this|them|the\s+(?:last|previous|same|whole)\s+\w+|the\s+(?:video|clip|title|titles|text|letters|caption|music|song|sound|montage|intro|slideshow|picture|animation|snow|rain|effect|effects|look|zoom|movement|end|start|beginning|cuts|gif|words|background))\b
  |\b(?:faster|slower|longer|shorter|bigger|smaller|brighter|darker|warmer|cooler|louder|quieter|instead|undo|revert|less|more|another|different|without|remove|no)\b"""
 
 
@@ -887,14 +888,14 @@ class History:
         os.replace(self.path + ".part", self.path)
 
 
-def read_wish(req, library, picture=None, last=None, follow=False):
-    """What the words ask for, before chimeravfx has been asked what the looks are."""
-    wish = {}
+def read_wish(req, library, picture=None, last=None):
+    """What the words ask for, before chimeravfx has been asked what the looks are. `last`: the plan of the video they are about."""
+    wish, follow = {}, last is not None
     read_project(req, wish)
     read_shape(req, wish)
     alone = not picture and not follow and not req.has(MONTAGE) and not req.has(r"\bmy\s+(?:\w+\s+){0,4}" + NOUN)
-    read_title(req, wish, alone)
-    read_title_style(req, wish, "title" in wish or bool(follow and last and last.get("title")) and req.has(r"\b(?:titles?|text|words?|captions?|headline)\b"))
+    read_title(req, wish, alone, follow)
+    read_title_style(req, wish, "title" in wish or follow and bool(req.has(r"\b(?:titles?|text|words?|captions?|headline|letters)\b")))
     read_times(req, wish)
     read_speed(req, wish)
     read_sound(req, wish)
@@ -918,6 +919,9 @@ def read_wish(req, library, picture=None, last=None, follow=False):
         wish["change"] = wish.get("change", []) + ["shorter"]
     if req.take(r"\binstead\b"):
         wish["instead"] = True
+    m = req.take(r"^\W*(?:now\s+|and\s+|but\s+)*in\s+(%s)\W*$" % "|".join(COLORS)) if follow and last.get("title") else None
+    if m:
+        wish["title_color"] = m.group(1).lower()
     # Words for a look that is no name in the library: “like a page from an old diary”
     likes = [m.group(1) or m.group(2) for m in re.finditer(r"\b(?:look(?:s|ing)?\s+like|in\s+the\s+style\s+of|as\s+if\s+(?:it\s+(?:was|were)\s+)?|inspired\s+by)\s+(?:it's\s+|it\s+was\s+)?(?:an?\s+|the\s+)?([^|,.;!?]{3,60})|\b((?:[\w'&-]+\s+){1,3}?)(?:look|effect|style|vibes?|aesthetic|filter|feel|colou?rs|grade)\b", req.left, re.I)]
     wish["ask"] = [t.strip() for t in likes if any(w not in FILLER for w in words_of(t))][:3]
@@ -931,7 +935,7 @@ def read_wish(req, library, picture=None, last=None, follow=False):
 
 def look_ups(wish):
     """The questions for chimeravfx about the words of a wish."""
-    ops = [{"op": "style", "style": wish["words"], "exact": True}] + [{"op": "style", "style": t} for t in wish["ask"]]
+    ops = [{"op": "style", "style": wish["words"].strip() or "as it is", "exact": True}] + [{"op": "style", "style": t} for t in wish["ask"]]
     if wish.get("design"):
         ops.append({"op": "list_titles", "query": wish["design"]})
     if wish.get("transition"):
@@ -1008,6 +1012,9 @@ def scene_plan(wish, picture):
     return plan
 
 
+SETTINGS = ("shape", "size", "whole", "part", "each", "pace", "transition", "mute", "reverse", "ramp", "turn", "backdrop", "output")
+
+
 def apply_wish(plan, wish, follow):
     """Changes a plan by a wish. True when there was anything to change."""
     before = json.dumps(plan, sort_keys=True)
@@ -1040,7 +1047,7 @@ def apply_wish(plan, wish, follow):
                 plan["title"][key] = wish["title_" + key]
         if "design" in wish:
             plan["title"]["design"] = wish["design"]
-    for key in ("shape", "size", "whole", "part", "each", "pace", "transition", "mute", "reverse", "ramp", "turn", "backdrop", "output"):
+    for key in SETTINGS:
         if key in wish:
             plan[key] = wish[key]
     if follow and "reverse" in wish and re.search(r'"reverse": true', before):
@@ -1432,7 +1439,7 @@ def make_plan(req, picture, library, history, ask):
     text = req.left
     if same or base and (picture or re.search(FOLLOW, text)) and not re.search(r"(?i)\b(?:make|create|give\s+me|i\s+want|i\s+need|an?)\s+(?:[\w-]+\s+){0,6}(?:intro|outro|montage|slideshow|title\s+card|opener)\b", text):
         plan = json.loads(json.dumps((same or base)["plan"]))
-        wish = read_wish(req, library, picture if same else None, plan, True)
+        wish = read_wish(req, library, picture if same else None, plan)
         # A clip or project of its own makes it something new, even when it says “it”.
         if same or not wish.get("project") and not (wish.get("clips") and (wish.get("many") or not re.search(r"(?i)^\W*(?:now|and|also|use|with)\b|\binstead\b", text))):
             return changed(plan, same or base, wish, picture if same else None, library, history, ask)
@@ -1443,7 +1450,7 @@ def make_plan(req, picture, library, history, ask):
         # “add snow”, “vertical”: there is nothing it could be about but the last video.
         req.left = text
         plan = json.loads(json.dumps(base["plan"]))
-        return changed(plan, base, read_wish(req, library, None, plan, True), None, library, history, ask)
+        return changed(plan, base, read_wish(req, library, None, plan), None, library, history, ask)
     understand(wish, ask(look_ups(wish)))
     if not plan:
         plan = nothing(req, wish, library, ask)
@@ -1462,17 +1469,24 @@ def make_plan(req, picture, library, history, ask):
 def changed(plan, base, wish, picture, library, history, ask):
     """The plan of an earlier video, changed. `picture`: the same once more with another picture."""
     if wish.get("undo"):
-        older = history.before(base)
-        if not older:
+        base = history.before(base)
+        if not base:
             raise JobError("There is no earlier version to go back to. Say what should be different instead.", 2)
-        return json.loads(json.dumps(older["plan"])), older, wish
+        plan = json.loads(json.dumps(base["plan"]))
     understand(wish, ask(look_ups(wish)))
     if picture:
         plan["clips"], plan["kind"] = [picture], "scene"
-    if not apply_wish(plan, wish, True) and not picture:
+    if not apply_wish(plan, wish, True) and not picture and not wish.get("undo"):
         if wish.get("lost"):
             raise JobError(lost_text(*wish["lost"][0], library.folders), 2)
-        raise JobError("I couldn't tell what to change about the last video. Say it like “make it faster”, “now in black and white”, “add snow”, “put the title at the end” or “make it vertical”.", 2)
+        change = wish.get("change", [])
+        if not plan.get("title") and not wish["parts"] and (any(c.startswith("title") for c in change) or any(k == "design" or k.startswith("title_") for k in wish)):
+            raise JobError("There is no title in the last video yet. Say what to write, like “write SALE on it”.", 2)
+        if not plan.get("music") and ("louder" in change or "quieter" in change):
+            raise JobError("There is no music in the last video yet. Name a song of yours, like “with Wraith under it”.", 2)
+        if not wish["parts"] and not any(k in wish for k in SETTINGS + ("title", "seconds", "speed", "music", "clips")):
+            raise JobError("I couldn't tell what to change about the last video. Say it like “make it faster”, “now in black and white”, “add snow”, “put the title at the end” or “make it vertical”.", 2)
+        wish["same"] = True
     return plan, base, wish
 
 
@@ -1511,6 +1525,10 @@ def output_of(plan, req, wish):
         return "video"
     if any(p["moves"] for p in plan["looks"] + plan["overlays"]):
         return "both"
+    if not (plan["looks"] or plan["overlays"] or plan.get("title") or any(k in plan for k in SETTINGS + ("still",))):
+        # The words don't say what to do with the picture (or there are none): it comes to life.
+        wish["vague"] = True
+        return "video"
     return "picture"
 
 
@@ -1535,19 +1553,25 @@ def summary_of(plan, maker, wish):
         if plan["output"] != "picture":
             text += " as %s%s" % (a, "GIF" if plan["output"] == "gif" else "video")
         text += {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2)) + (", backwards" if plan.get("reverse") else "")
+    changed_by = lambda *names: next((", " + c.split()[-1] for c in wish.get("change", []) if c in names), "")
     how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]] + (["turned by %d°" % abs(plan["turn"])] if plan.get("turn") else [])
     if title:
-        how.insert(0 if kind == "title" else len(how), "“%s” in %s%s" % (" / ".join(title["lines"]), maker.design(), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
+        color = title["color"] + " " if title.get("color") else ""
+        how.insert(0 if kind == "title" else len(how), "“%s” in %s%s%s%s" % (" / ".join(title["lines"]), color, maker.design(), changed_by("title bigger", "title smaller"), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
     if kind == "title" and plan.get("backdrop"):
         b = plan["backdrop"]
         how.append("on " + b["color"] if b.get("color") else ("“%s” behind it" if title else "“%s”") % b["name"])
     if plan.get("music") and kind != "montage":
-        how.append("“%s” under it" % plan["music"]["name"])
+        how.append("“%s” under it%s" % (plan["music"]["name"], changed_by("louder", "quieter")))
     if plan.get("mute"):
         how.append("no sound")
     # What was said about the version before isn't said again.
     said = [text[0].upper() + text[1:] + (": " + ", ".join(how) if how else "") + (", and a still of it." if plan["output"] == "both" else ".")] + [n for n in maker.notes if n not in plan.get("told", [])]
     plan["told"] = maker.notes
+    if wish.get("same"):
+        said.append("The last one was like that already.")
+    if wish.get("vague"):
+        said.append("I couldn't tell what to do with it; say it like “VHS look”, “write SALE on it” or “vertical, 8 seconds, zoom out”.")
     if wish.get("picked") and kind == "montage":
         said.append("No clips were named, so I took the newest ones.")
     elif wish.get("clips") and wish.get("fits", 1) > len(clips):

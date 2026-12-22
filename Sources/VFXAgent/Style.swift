@@ -97,7 +97,7 @@ enum Style {
         effect thermal: predator, heat camera
         effect autoEnhance: enhance, enhanced, better, nicer, improve, improved, professional, clean, crisp, better colors, fix the colors, fix the lighting
         effect cutout: without background, no background, without the background, transparent background, remove the background, remove its background, cut out, background removed
-        effect backgroundBlur: blur the background, blurred background, blurry background, background blur, blur background, out of focus background, portrait mode
+        effect backgroundBlur: blur the background, blurred background, blurry background, background blur, blur background, out of focus background, portrait mode, portrait mode blur
         effect bling: sparkly, sparkles, sparkling, glittering
         effect shake: shake, shaking, shaky
         effect sharpen: sharper, crisper, less blurry
