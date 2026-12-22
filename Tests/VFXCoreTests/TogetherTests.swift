@@ -324,6 +324,100 @@ import Testing
         #expect(c.duration == p.comps[0].frame && c.sourceIn < 6 && Invariants.faults(p) == [])
     }
 
+    /// What is slid on the lane of the sound never tears the magnetic lane: sound that is linked to a picture there goes with that, and of the
+    /// ones it is slid between only the sound gets longer or shorter.
+    @Test func slidingSound() {
+        var p = detached()
+        #expect(Timeline.slide(["a2"], by: 1, comp: "main", in: &p) == 1)
+        #expect(starts(p) == ["c1": 0, "c2": 5, "c3": 9, "t1": 6, "a2": 5] && off(p) == 0 && Invariants.faults(p) == [])
+        p = detached()
+        p.comps[0].clips.append(Clip(id: "z", kind: .audio, lane: -1, start: 8, duration: 2))
+        #expect(Timeline.slide(["z"], by: -1, comp: "main", in: &p) == -1)
+        #expect(starts(p)["z"] == 7 && starts(p)["c3"] == 8 && p.comps[0].clip("a2")!.duration == 3 && p.comps[0].clip("c2")!.duration == 4 && Invariants.faults(p) == [])
+    }
+
+    /// Three clips are linked, and one of them isn't in step with the others: a new speed for all leaves the other two in step.
+    @Test func speedOfThree() {
+        for magnetic in [false, true] {
+            // A picture before them that had another speed; or another part of the sound that plays something else.
+            var p = detached(magnetic: magnetic), other = Clip(id: "o", kind: magnetic ? .audio : .image, lane: magnetic ? -2 : 1, start: 1, duration: 2)
+            other.link = "l1"
+            if magnetic { other.media = "m1"; other.sourceIn = 12; other.start = 2.5; other.duration = 1.2 }
+            p.comps[0].clips.removeAll { $0.id == "t1" }
+            p.comps[0].clips.append(other)
+            for i in p.comps[0].clips.indices where p.comps[0].clips[i].link != nil && p.comps[0].clips[i].kind != .image { p.comps[0].clips[i].speed = magnetic ? 1 : 2 }
+            // (The sound begins a little earlier than its picture.)
+            let i = p.comps[0].index("a2")!
+            p.comps[0].clips[i].start = 3.5; p.comps[0].clips[i].duration = 4.5; p.comps[0].clips[i].sourceIn = magnetic ? 4.5 : 4
+            Timeline.setSpeed(["c2", "a2", "o"], 0.5, comp: "main", in: &p)
+            #expect(off(p) < 1e-3 && p.comps[0].clip("c2")!.speed == 0.5 && p.comps[0].clip("a2")!.speed == 0.5 && Invariants.faults(p) == [], "\(magnetic): \(starts(p))")
+        }
+    }
+
+    /// On a free timeline nothing that goes along can go to before the start, so what is slid stops there.
+    @Test func slidingStopsAtTheStart() {
+        var p = detached(magnetic: false)
+        p.comps[0].clips.removeAll { $0.id == "c1" }
+        let i = p.comps[0].index("a2")!
+        p.comps[0].clips[i].start = 1; p.comps[0].clips[i].duration = 7; p.comps[0].clips[i].sourceIn = 2
+        #expect(Timeline.slide(["c2"], by: -3, comp: "main", in: &p) == -1)
+        #expect(starts(p)["c2"] == 3 && starts(p)["a2"] == 0 && off(p) == 0 && Invariants.faults(p) == [])
+    }
+
+    /// A clip that gives others their shape is never seen by itself, also not when a part of it is cut off that nothing shows through.
+    @Test func partsOfAMatteDontShow() {
+        func filled(_ long: Double) -> Project {
+            var p = project(magnetic: false)
+            p.comps[0].clips[3].start = 4; p.comps[0].clips[3].duration = long
+            p.comps[0].clips[1].matte = Matte(clip: "t1")
+            return p
+        }
+        // The picture is there from 4 to 8, the text it is seen in until 12.
+        var p = filled(8)
+        let new = Timeline.blade("t1", at: 10, comp: "main", in: &p)
+        #expect(new != nil && p.comps[0].clip(new)?.enabled == false && p.comps[0].clip("t1")!.enabled && p.comps[0].clip("c2")!.duration == 4)
+        // Something is laid over the middle of the text: what shows through it goes on in its second part.
+        p = filled(4)
+        Timeline.place(Clip(id: "n", kind: .solid, lane: 1, start: 5, duration: 1), .overwrite, in: &p.comps[0])
+        let c = p.comps[0], row = Timeline.lane(0, of: c), text = Timeline.lane(1, of: c)
+        #expect(row.map(\.start) == [0, 4, 6, 8] && text.map(\.start) == [4, 5, 6] && row[2].matte?.clip == text[2].id && row[2].sourceIn == 7 && text.allSatisfy(\.enabled) && Invariants.faults(p) == [])
+        // A video that can be heard still can.
+        p = filled(8)
+        p.comps[0].clips[3].kind = .video; p.comps[0].clips[3].media = "m1"
+        let part = Timeline.blade("t1", at: 10, comp: "main", in: &p), sound = p.comps[0].clip(part)
+        #expect(sound?.enabled == true && sound?.prop("opacity").value.number == 0)
+    }
+
+    /// Where all of a matte is cut out with a range, the rest of its picture stays as unseen as it was, and the other way round.
+    @Test func rangesLeaveNothingBehindThatShows() {
+        func film(text: ClosedRange<Double>, picture: ClosedRange<Double>) -> Project {
+            var p = project(magnetic: false)
+            p.comps[0].clips[3].start = text.lowerBound; p.comps[0].clips[3].duration = text.upperBound - text.lowerBound
+            p.comps[0].clips.append(Clip(id: "fill", kind: .solid, lane: 2, start: picture.lowerBound, duration: picture.upperBound - picture.lowerBound))
+            p.comps[0].clips[4].matte = Matte(clip: "t1")
+            return p
+        }
+        func seen(_ p: Project) -> [Clip] { let mattes = p.comps[0].clips.compactMap { $0.matte?.clip }; return p.comps[0].clips.filter { $0.lane > 0 && $0.enabled && !mattes.contains($0.id) } }
+        var p = film(text: 4...6, picture: 1...11)
+        Timeline.cutOut(3, 7, comp: "main", in: &p)
+        #expect(seen(p) == [] && Timeline.lane(2, of: p.comps[0]).map(\.duration) == [2, 4] && Invariants.faults(p) == [])
+        p = film(text: 1...11, picture: 4...6)
+        Timeline.cutOut(3, 7, comp: "main", in: &p)
+        #expect(seen(p) == [] && Timeline.lane(1, of: p.comps[0]).map(\.duration) == [2, 4] && Invariants.faults(p) == [])
+        // The text ends within the range: what comes after it wasn't seen, and isn't now.
+        p = film(text: 1...6, picture: 1...11)
+        Timeline.cutOut(3, 7, comp: "main", in: &p)
+        #expect(seen(p).map(\.matte?.clip) == ["t1", "t1"] && p.comps[0].clip("t1")?.end == 3 && Invariants.faults(p) == [])
+    }
+
+    /// Music that stays where a range is cut out isn't laid over by what comes after it.
+    @Test func whatStaysKeepsItsPlace() {
+        var p = project(magnetic: false)
+        p.comps[0].clips += [Clip(id: "music", kind: .audio, lane: -1, start: 0, duration: 10), Clip(id: "next", kind: .audio, lane: -1, start: 10, duration: 2)]
+        Timeline.cutOut(2, 4, keep: ["music"], comp: "main", in: &p)
+        #expect(starts(p)["music"] == 0 && starts(p)["next"] == 8 && lanes(p)["music"] == -1 && lanes(p)["next"] == -2 && Invariants.faults(p) == [])
+    }
+
     /// Sound is taken off a video once. After that it is off.
     @Test func soundComesOffOnce() {
         var p = detached()
