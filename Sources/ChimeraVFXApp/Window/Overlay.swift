@@ -164,7 +164,7 @@ struct QuestionView: View {
                 HStack(spacing: 8) {
                     if let o = question.other { TextButton(o.button, style: .danger) { close(); o.action() } }
                     Spacer()
-                    TextButton("Cancel", action: close)
+                    TextButton(question.cancel, action: close)
                     TextButton(question.button, style: question.danger ? .danger : .accent) { close(); question.action() }
                 }
                 .padding(.top, 10)

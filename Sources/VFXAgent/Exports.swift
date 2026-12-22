@@ -68,13 +68,14 @@ final class Exports: @unchecked Sendable {
         let job = Job(id: id, project: p.id, title: "“\(p.name)”", url: url, isBehind: busy)
         @Sendable func tell(_ state: ExportNews.State) { news?(ExportNews(id: id, who: who, project: p, comp: comp, settings: s, url: url, state: state)) }
         lock.lock(); jobs.append(job); lock.unlock()
+        Exporter.promise(url)
         tell(.waiting)
         queue.async { [self] in
+            defer { Exporter.release(url) }
             change(id) { if $0.state == .waiting { $0.state = .running; $0.began = Date() } }
             guard let j = self[id], j.state == .running else { return tell(.stopped) }
             var told = 0.0
             do {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 // Its own decoders and mixer, so pictures for agents don't wait for it.
                 let mixer = Mixer()
                 let r = try Exporter.export(p, comp: comp, to: url, s, media: MediaPool(), sound: mixer, subjects: SubjectFinder()) { k in
@@ -137,13 +138,5 @@ final class Exports: @unchecked Sendable {
     static var folder: URL {
         if ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] != nil { return Places.home.appendingPathComponent("Movies", isDirectory: true) }
         return FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("chimeraVFX", isDirectory: true)
-    }
-
-    /// The same path with a number behind it when something is there already (or is going to be).
-    func free(_ url: URL) -> URL {
-        let coming = Swift.Set(all.filter { !$0.isOver }.map(\.url.path)), base = url.deletingPathExtension().path, ext = url.pathExtension
-        var u = url, n = 2
-        while FileManager.default.fileExists(atPath: u.path) || coming.contains(u.path) { u = URL(fileURLWithPath: "\(base) \(n)" + (ext.isEmpty ? "" : ".\(ext)")); n += 1 }
-        return u
     }
 }

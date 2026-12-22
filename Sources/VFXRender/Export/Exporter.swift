@@ -84,18 +84,6 @@ public final class Exporter: @unchecked Sendable {
         return settings.format == .png ? "\(name) frames" : "\(name).\(ending(settings.format))"
     }
 
-    /// The same place, or the next free name when something is there: “Trip.mp4”, “Trip 2.mp4”, “Trip 3.mp4”.
-    public static func freeName(_ url: URL) -> URL {
-        let fm = FileManager.default, folder = url.deletingLastPathComponent(), ext = url.pathExtension
-        let base = ext.isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
-        var u = url, n = 2
-        while fm.fileExists(atPath: u.path) {
-            u = folder.appendingPathComponent(ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
-            n += 1
-        }
-        return u
-    }
-
     /// About how large the file gets. 0 when there is nothing to export.
     public static func estimate(_ project: Project, comp: ID? = nil, _ settings: ExportSettings) -> Int {
         (try? ExportPlan(project, comp: comp, settings))?.bytes ?? 0
@@ -153,6 +141,8 @@ public struct ExportPlan: Sendable {
     public let transparent: Bool
     /// There is sound to put in it.
     public let audio: Bool
+    /// Seconds at the end in which there is nothing to see any more: music that goes on, usually.
+    public let empty: Double
     /// Where the result differs from what was asked for, in words.
     public let notes: [String]
 
@@ -222,7 +212,18 @@ public struct ExportPlan: Sendable {
         transparent = s.transparent && s.format.canBeTransparent
         if s.transparent, s.format.hasPicture, !transparent { said.append("This format has no transparency, so the background is in the picture. Use prores4444, png or gif for a see-through one.") }
         audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || project.isHeard(c))
+        let rest = to - max(start, ExportPlan.pictureEnd(c))
+        empty = s.format.hasPicture && rest > c.frame * 1.5 ? rest : 0
         notes = said
+    }
+
+    /// Where the last clip ends that shows something.
+    private static func pictureEnd(_ c: Comp) -> Double {
+        let mattes = Set(c.clips.compactMap { $0.matte?.clip }), solo = c.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+        return c.clips.filter { k in
+            guard k.enabled, k.kind.isVisual, k.kind != .adjustment, !c.lane(k.lane).hidden, !solo || k.solo, !mattes.contains(k.id) else { return false }
+            return k.kind != .solid || !k.effects.isEmpty || k.prop("color").value.color.a > 0.01
+        }.map(\.end).max() ?? 0
     }
 
     /// The moment of the composition a frame of the file shows.
