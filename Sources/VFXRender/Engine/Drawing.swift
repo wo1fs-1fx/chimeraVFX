@@ -118,7 +118,7 @@ public enum Fonts {
         }
     }
 
-    static func font(_ family: String, size: Double, weight: Double = 400, width: Double = 100, italic: Bool = false) -> CTFont {
+    public static func font(_ family: String, size: Double, weight: Double = 400, width: Double = 100, italic: Bool = false) -> CTFont {
         let key = "\(family)|\(weight)|\(width)|\(italic)"
         lock.lock()
         if let d = cache[key] { lock.unlock(); return CTFontCreateWithFontDescriptor(d, CGFloat(max(1, size)), nil) }

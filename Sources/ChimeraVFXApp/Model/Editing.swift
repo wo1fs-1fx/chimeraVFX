@@ -1,0 +1,502 @@
+import AppKit
+import Foundation
+import VFXCore
+import VFXRender
+
+// Everything people do to clips. Panels, menus and shortcuts all call these.
+
+// MARK: - Values and keyframes
+
+extension AppModel {
+    /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property.
+    private func targets(_ r: PropRef) -> [PropRef] {
+        guard selection.count > 1, selection.contains(r.clip), let from = comp.clip(r.clip) else { return [r] }
+        var out = [r]
+        for k in clips where k.id != r.clip {
+            switch r.owner {
+            case .clip: if k.spec(r.id) != nil { out.append(PropRef(k.id, r.id)) }
+            case .effect(let e): if let type = from.effect(e)?.type, let twin = k.effects.first(where: { $0.type == type }) { out.append(PropRef(k.id, r.id, .effect(twin.id))) }
+            default: break
+            }
+        }
+        return out
+    }
+
+    /// Half a frame: keyframes this close to the playhead are at the playhead.
+    var tolerance: Double { comp.frame * 0.51 }
+
+    /// Sets a property the way After Effects does: with keyframes on it, at the playhead; otherwise for the whole clip.
+    func set(_ r: PropRef, _ v: Value, gesture: String? = nil) {
+        let list = targets(r), near = tolerance
+        editComp("Change \(comp.clip(r.clip)?.spec(r)?.name ?? "Setting")", gesture: gesture) { c in
+            for r in list {
+                guard let i = c.index(r.clip), let s = c.clips[i].spec(r) else { continue }
+                let new = s.coerce(v) ?? v
+                var p = c.clips[i].prop(r)
+                if p.keys.isEmpty { p.value = new } else { p.setKey(localTime(c.clips[i]), new, path: p.followsPath(s), tolerance: near) }
+                c.clips[i].store(r, p)
+            }
+        }
+    }
+
+    /// Changes what is stored for a property: keyframes, expression, split dimensions.
+    func change(_ r: PropRef, _ name: String, gesture: String? = nil, _ f: (inout Prop) -> Void) {
+        editClip(r.clip, name, gesture: gesture) { k in
+            var p = k.prop(r)
+            f(&p)
+            k.store(r, p)
+        }
+    }
+
+    /// The keyframe of a property at the playhead.
+    func key(_ r: PropRef) -> KeyRef? {
+        guard let k = comp.clip(r.clip), let p = k.stored(r), let i = p.keyIndex(at: localTime(k), tolerance: tolerance) else { return nil }
+        return KeyRef(r, p.keys[i].t)
+    }
+
+    /// The diamond: adds a keyframe at the playhead, or removes the one that is there.
+    func toggleKey(_ r: PropRef) {
+        let near = tolerance, there = key(r) != nil
+        for r in targets(r) {
+            let v = value(r)
+            guard let k = comp.clip(r.clip) else { continue }
+            let t = localTime(k), path = k.followsPath(r)
+            change(r, there ? "Remove Keyframe" : "Add Keyframe", gesture: "key") { p in
+                if there { if let i = p.keyIndex(at: t, tolerance: near) { p.removeKey(i) } } else { p.setKey(t, v, path: path, tolerance: near) }
+            }
+        }
+        endGesture()
+        if !there, let k = comp.clip(r.clip), !timeline.opened.contains(k.id) { timeline.opened.insert(k.id) }
+    }
+
+    /// The stopwatch: starts animating with a first keyframe, or removes them all and keeps the value that shows now.
+    func toggleAnimation(_ r: PropRef) {
+        guard let k = comp.clip(r.clip) else { return }
+        if k.stored(r)?.keys.isEmpty ?? true { toggleKey(r); return }
+        for r in targets(r) { let v = value(r); change(r, "Remove Keyframes", gesture: "clear") { $0.keys = []; $0.value = v } }
+        endGesture()
+    }
+
+    func setExpression(_ r: PropRef, _ code: String?) {
+        let c = code?.trimmingCharacters(in: .whitespacesAndNewlines)
+        change(r, c?.isEmpty ?? true ? "Remove Expression" : "Set Expression") { $0.expression = c?.isEmpty ?? true ? nil : c }
+    }
+
+    func reset(_ list: [PropRef], _ name: String = "Reset") {
+        let all = list.flatMap { targets($0) }
+        editComp(name) { c in for r in all { if let i = c.index(r.clip) { c.clips[i].store(r, nil) } } }
+    }
+
+    /// Goes to the next or previous keyframe of a property, or of the whole clip.
+    func jumpKey(_ r: PropRef?, _ direction: Int) {
+        guard let k = comp.clip(r?.clip ?? lead) else { return }
+        let t = localTime(k), times = r.map { k.prop($0).keys.map(\.t) } ?? k.keyTimes, near = tolerance
+        if let x = direction > 0 ? times.first(where: { $0 > t + near }) : times.last(where: { $0 < t - near }) { player.seek(k.start + x) }
+    }
+
+    // MARK: Selected keyframes
+
+    /// The selected keyframes, sorted into their properties: which clip, which property, and which keyframes of it.
+    var keyGroups: [(prop: PropRef, indexes: [Int])] {
+        Dictionary(grouping: keys, by: \.prop).compactMap { r, list in
+            guard let p = comp.clip(r.clip)?.stored(r) else { return nil }
+            let i = list.compactMap { p.keyIndex(at: $0.t) }.sorted()
+            return i.isEmpty ? nil : (r, i)
+        }
+    }
+
+    /// Changes the selected keyframes, property by property.
+    func editKeys(_ name: String, gesture: String? = nil, _ f: (inout Prop, [Int], Bool) -> Void) {
+        let groups = keyGroups
+        guard !groups.isEmpty else { return }
+        editComp(name, gesture: gesture) { c in
+            for g in groups {
+                guard let i = c.index(g.prop.clip) else { continue }
+                var p = c.clips[i].prop(g.prop)
+                f(&p, g.indexes, p.followsPath(c.clips[i].spec(g.prop)))
+                c.clips[i].store(g.prop, p)
+            }
+        }
+    }
+
+    /// F9.
+    func easyEase(into: Bool = true, out: Bool = true) {
+        editKeys(into && out ? "Easy Ease" : (into ? "Easy Ease In" : "Easy Ease Out")) { p, list, _ in for i in list { p.easyEase(i, into: into, out: out) } }
+    }
+
+    func setSides(_ side: Keyframe.Side) {
+        editKeys(side == .hold ? "Hold Keyframes" : (side == .linear ? "Linear Keyframes" : "Smooth Keyframes")) { p, list, _ in
+            for i in list { p.setSide(i, into: side == .hold ? nil : side, out: side) }
+        }
+    }
+
+    /// Gives the moves between the selected keyframes a named curve; with a single keyframe, the move that leads to it (or away from the first).
+    func setCurve(_ c: EaseCurve) {
+        editKeys("\(c.name) Curve") { p, list, path in
+            let set = Set(list)
+            var segments = list.filter { set.contains($0 + 1) }
+            if segments.isEmpty { segments = list.map { $0 == 0 ? 0 : $0 - 1 } }
+            for i in segments { p.setCurve(i, c, path: path) }
+        }
+    }
+
+    func deleteKeys() {
+        editKeys("Delete Keyframes") { p, list, _ in for i in list.reversed() { p.removeKey(i) } }
+        keys = []
+    }
+
+    func reverseKeys() {
+        let props = Set(keys.map(\.prop))
+        editKeys("Reverse Keyframes") { p, _, path in p.reverseKeys(path: path) }
+        keys = Set(props.flatMap { r in comp.clip(r.clip)?.prop(r).keys.map { KeyRef(r, $0.t) } ?? [] })
+    }
+
+    /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
+    func moveKeys(by dt: Double, from start: Set<KeyRef>, gesture: String) {
+        let c0 = comp
+        var moved: Set<KeyRef> = []
+        let groups = Dictionary(grouping: start, by: \.prop)
+        drag("Move Keyframes", gesture) { p in
+            p.edit(c0.id) { c in
+                for (r, list) in groups {
+                    guard let i = c.index(r.clip) else { continue }
+                    var q = c.clips[i].prop(r)
+                    let path = q.followsPath(c.clips[i].spec(r)), picked = Set(list.compactMap { q.keyIndex(at: $0.t) })
+                    // Keys that move together keep their shape; ones in the way of a moved key are replaced by it.
+                    let landing = picked.map { c.snapToFrame(c.clips[i].start + q.keys[$0].t + dt) - c.clips[i].start }
+                    let gone = q.keys.indices.filter { k in !picked.contains(k) && landing.contains { abs($0 - q.keys[k].t) < c.frame * 0.51 } }
+                    let order = picked.sorted(by: dt > 0 ? (>) : (<))
+                    var times: [Int: Double] = [:]
+                    for k in order { times[k] = c.snapToFrame(c.clips[i].start + q.keys[k].t + dt) - c.clips[i].start }
+                    q = q.retimed(times, removing: Set(gone), path: path)
+                    for t in times.values { moved.insert(KeyRef(r, t)) }
+                    c.clips[i].store(r, q)
+                }
+            }
+        }
+        keys = moved
+    }
+}
+
+extension Prop {
+    /// The same animation with some keyframes at other times. Eases keep their shape over the new distances.
+    func retimed(_ times: [Int: Double], removing gone: Set<Int>, path: Bool) -> Prop {
+        var p = self
+        let old = keys
+        let list = old.indices.filter { !gone.contains($0) }.map { i -> (Int, Keyframe) in var k = old[i]; if let t = times[i] { k.t = t }; return (i, k) }.sorted { $0.1.t < $1.1.t }
+        p.keys = list.map(\.1)
+        // Speeds follow the new length of each move that is still between the same two keyframes.
+        for n in 0..<max(0, list.count - 1) {
+            let (a, b) = (list[n].0, list[n + 1].0)
+            guard b == a + 1 else { continue }
+            let was = old[b].t - old[a].t, now = p.keys[n + 1].t - p.keys[n].t
+            guard was > 1e-9, now > 1e-9, abs(was - now) > 1e-9 else { continue }
+            p.keys[n].outEase = p.keys[n].outEase.map { Ease(speed: $0.speed * was / now, influence: $0.influence) }
+            p.keys[n + 1].intoEase = p.keys[n + 1].intoEase.map { Ease(speed: $0.speed * was / now, influence: $0.influence) }
+        }
+        return p
+    }
+}
+
+// MARK: - Clips
+
+extension AppModel {
+    /// Selected clips, or the ones under the playhead when nothing is selected (the main lane's first).
+    var aimed: [Clip] {
+        let s = clips
+        if !s.isEmpty { return s }
+        let here = comp.clips.filter { $0.contains(player.time) && !$0.locked && !comp.lane($0.lane).locked }
+        return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
+    }
+
+    /// Cuts the selected clips (or the main one) at the playhead. `all` cuts every lane.
+    func split(all: Bool = false) {
+        let t = player.time, list = all ? comp.clips.filter { !$0.locked && !comp.lane($0.lane).locked } : aimed, id = compID
+        var new: [ID] = []
+        edit(list.count == 1 ? "Split Clip" : "Split Clips") { p in new = list.compactMap { Timeline.blade($0.id, at: t, comp: id, in: &p) } }
+        if new.isEmpty { say("The playhead isn't over a clip that can be cut there.") } else if !selection.isEmpty { select(Set(new)) }
+    }
+
+    func blade(_ clip: ID, at t: Double) {
+        let id = compID
+        edit("Split Clip") { p in _ = Timeline.blade(clip, at: t, comp: id, in: &p) }
+    }
+
+    /// The Delete key: whatever is selected goes. `ripple` closes the gap on lanes that don't do it by themselves.
+    func deleteSelection(ripple: Bool = false) {
+        if !keys.isEmpty { deleteKeys(); return }
+        if let t = transition { removeTransition(t); return }
+        if let m = marker { editComp("Delete Marker") { $0.markers.removeAll { $0.id == m } }; marker = nil; return }
+        if let e = effect, let k = lead { removeEffect(e, on: k); return }
+        if let m = mask, let k = lead { removeMask(m, on: k); return }
+        let ids = selection.filter { id in comp.clip(id).map { !$0.locked } ?? false }, id = compID
+        guard !ids.isEmpty else { return }
+        edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
+    }
+
+    /// Moves the start or the end of the selected clips to the playhead.
+    func trimToPlayhead(atStart: Bool) {
+        let t = player.time, list = aimed.filter { $0.contains(t) || (!atStart && abs($0.end - t) < 1e-6) }, id = compID
+        guard !list.isEmpty else { say("Put the playhead over the clip to trim."); return }
+        edit(atStart ? "Trim Start" : "Trim End") { p in for k in list { Timeline.trim(k.id, atStart: atStart, to: t, comp: id, in: &p) } }
+        if atStart, let k = list.first, let n = comp.clip(k.id) { player.seek(n.start) }
+    }
+
+    /// Moves the selected keyframes or clips by frames.
+    func nudge(_ frames: Int) {
+        let d = Double(frames) * comp.frame, id = compID
+        if !keys.isEmpty { moveKeys(by: d, from: keys, gesture: "nudge keys"); endGesture(); return }
+        let ids = selection.filter { i in comp.clip(i).map { !($0.lane == 0 && comp.magnetic) && !$0.locked } ?? false }
+        guard !ids.isEmpty else { if !selection.isEmpty { say("Clips on the magnetic lane sit end to end. Drag them, or turn the magnet off.") }; return }
+        edit("Nudge") { p in Timeline.move(ids, by: d, lanes: 0, comp: id, in: &p) }
+    }
+
+    func moveLanes(_ by: Int) {
+        let ids = selection, id = compID
+        guard !ids.isEmpty else { return }
+        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, comp: id, in: &p) }
+    }
+
+    /// Changes flags of the selected clips together: when some have it and some don't, all get it.
+    func toggle(_ flag: WritableKeyPath<Clip, Bool>, _ name: String) {
+        let ids = selection, on = !clips.allSatisfy { $0[keyPath: flag] }
+        editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
+    }
+
+    func setSpeed(_ s: Double, gesture: String? = nil) {
+        let ids = clips.filter { $0.kind.hasSourceTime }.map(\.id), id = compID
+        edit("Change Speed", gesture: gesture) { p in for i in ids { Timeline.setSpeed(i, s, comp: id, in: &p) } }
+    }
+
+    /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
+    func remapTime(_ id: ID) {
+        guard let k = comp.clip(id), k.kind.hasSourceTime else { return }
+        if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { editClip(id, "Remove Time Remap") { $0.props["timeRemap"] = nil }; return }
+        let a = k.sourceTime(at: 0), b = k.sourceTime(at: k.duration)
+        editClip(id, "Time Remap") { $0.props["timeRemap"] = Prop(.number(a), keys: [Keyframe(0, .number(a)), Keyframe(k.duration, .number(b))]) }
+        timeline.opened.insert(id)
+        timeline.curves = [PropRef(id, "timeRemap")]
+    }
+
+    /// Holds the frame at the playhead for a while.
+    func freeze(_ seconds: Double = 2) {
+        guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
+        let t = comp.snapToFrame(player.time), at = k.sourceTime(at: t - k.start), id = compID
+        edit("Freeze Frame") { p in
+            let right = Timeline.blade(k.id, at: t, comp: id, in: &p)
+            var f = k
+            f.id = p.newID("c")
+            f.name = k.name + " (still)"
+            f.start = t
+            f.duration = seconds
+            f.effects = k.effects.map { var e = $0; e.id = p.newID("e"); e.params = e.params.mapValues { q in q.frozen(at: t - k.start) }; return e }
+            f.props = k.props.mapValues { $0.frozen(at: t - k.start) }
+            f.props["timeRemap"] = Prop(.number(at), keys: [Keyframe(0, .number(at))])
+            f.muted = true
+            f.transitionIn = nil; f.transitionOut = nil
+            _ = p.edit(id) { c in
+                if right == nil { return }
+                for i in c.clips.indices where c.clips[i].start >= t - 1e-6 && c.clips[i].id != k.id && (c.clips[i].lane == k.lane || (k.lane == 0 && c.magnetic)) { c.clips[i].start += seconds }
+                c.clips.append(f)
+                Timeline.pack(&c)
+            }
+        }
+    }
+
+    /// Puts the sound of the selected videos on a lane of its own; the two stay linked.
+    func detachAudio() {
+        let list = clips.filter { $0.kind == .video && project?.item($0.media)?.hasAudio ?? false }, id = compID
+        guard !list.isEmpty else { say("Select a video that has sound."); return }
+        var new: [ID] = []
+        edit("Detach Audio") { p in
+            for k in list {
+                let link = k.link ?? p.newID("l")
+                var a = Clip(id: p.newID("c"), kind: .audio, name: k.name, start: k.start, duration: k.duration)
+                a.media = k.media; a.sourceIn = k.sourceIn; a.speed = k.speed; a.reversed = k.reversed; a.keepPitch = k.keepPitch; a.link = link
+                for s in ClipProps.audio { a.props[s.id] = k.props[s.id] }
+                a.props["timeRemap"] = k.props["timeRemap"]
+                _ = p.edit(id) { c in
+                    a.lane = Timeline.freeLane(from: -1, a.start, a.end, in: c, down: true)
+                    c.clips.append(a)
+                    if let i = c.index(k.id) { c.clips[i].muted = true; c.clips[i].link = link }
+                }
+                new.append(a.id)
+            }
+        }
+        select(Set(new))
+    }
+
+    /// Turns the selected clips into one clip that plays a composition of its own.
+    func nest(_ name: String = "Nested Clip") {
+        let list = clips, id = compID
+        guard !list.isEmpty, let a = list.map(\.start).min(), let b = list.map(\.end).max() else { return }
+        var made: ID?
+        edit("Nest Clips") { p in
+            let c = p.comp(id)!, ids = Set(list.map(\.id)), base = list.map(\.lane).min()!, onMain = list.contains { $0.lane == 0 }
+            var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
+            inner.background = .clear
+            inner.magnetic = false
+            inner.shutter = c.shutter
+            inner.clips = list.map { var k = $0; k.start -= a; k.lane = list.contains { $0.lane >= 0 } ? k.lane - max(0, base) : k.lane - base; return k }
+            p.comps.append(inner)
+            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: onMain ? 0 : list.map(\.lane).max()!, start: a, duration: b - a)
+            k.comp = inner.id
+            made = k.id
+            _ = p.edit(id) { c in
+                c.clips.removeAll { ids.contains($0.id) }
+                if !onMain { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c) }
+                c.clips.append(k)
+                Timeline.pack(&c)
+            }
+        }
+        if let made { select(made) }
+    }
+
+    // MARK: Transitions
+
+    func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double = 0.5) {
+        guard let def = EffectRegistry.shared[type] else { return }
+        let params = def.presets.first { $0.id == preset || $0.name == preset }?.values.mapValues { Prop($0) } ?? [:]
+        editComp("Add \(def.name)") { c in
+            for r in places {
+                guard let i = c.index(r.clip) else { continue }
+                let old = r.atStart ? c.clips[i].transitionIn : c.clips[i].transitionOut
+                let t = Transition(type: def.id, duration: min(old?.duration ?? duration, c.clips[i].duration), align: old?.align ?? .center, ease: old?.ease ?? "easyEase", params: params)
+                if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
+            }
+        }
+        if places.count == 1 { select(transition: places[0]) }
+    }
+
+    /// Where a transition goes when no place was given: the selected one, the ends of the selected clips, or the cut nearest to the playhead.
+    var transitionPlaces: [TransitionRef] {
+        if let t = transition { return [t] }
+        let s = clips.filter { $0.kind.isVisual || $0.kind == .audio }
+        if !s.isEmpty {
+            // Two neighbours: only the cut between them.
+            if s.count == 2, let a = s.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: comp), s.contains(b) { return [TransitionRef(b.id, atStart: true)] }
+            return s.flatMap { k in [TransitionRef(k.id, atStart: true), Timeline.neighbor(k, after: true, in: comp).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: false)] }
+        }
+        let edges = comp.clips.filter { $0.kind.isVisual }.flatMap { k in [(k.start, TransitionRef(k.id, atStart: true)), (k.end, TransitionRef(k.id, atStart: false))] }
+        guard let n = edges.min(by: { (abs($0.0 - player.time), $0.1.atStart ? 0 : 1) < (abs($1.0 - player.time), $1.1.atStart ? 0 : 1) }) else { return [] }
+        return [n.1]
+    }
+
+    func removeTransition(_ r: TransitionRef) {
+        editClip(r.clip, "Remove Transition") { k in if r.atStart { k.transitionIn = nil } else { k.transitionOut = nil } }
+        transition = nil
+    }
+
+    func editTransition(_ r: TransitionRef, _ name: String, gesture: String? = nil, _ f: (inout Transition) -> Void) {
+        editClip(r.clip, name, gesture: gesture) { k in
+            if r.atStart { if k.transitionIn != nil { f(&k.transitionIn!) } } else if k.transitionOut != nil { f(&k.transitionOut!) }
+        }
+    }
+
+    // MARK: Effects and masks
+
+    /// Adds an effect to clips (the selected ones when none are given) and returns the new effects' ids.
+    @discardableResult
+    func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
+        guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
+        let list = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }
+        guard !list.isEmpty else { say(def.kind == .audio ? "Select a clip with sound first." : "Select a clip first."); return [] }
+        var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
+        values.merge(params) { $1 }
+        var made: [ID] = []
+        edit("Add \(def.name)") { p in
+            for k in list {
+                let e = Effect(id: p.newID("e"), type: def.id, params: values.mapValues { Prop($0) })
+                made.append(e.id)
+                _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
+            }
+        }
+        if selection.isEmpty, let k = list.first { select(k.id) }
+        effect = made.first
+        return made
+    }
+
+    func removeEffect(_ e: ID, on clip: ID) {
+        editClip(clip, "Remove Effect") { $0.effects.removeAll { $0.id == e } }
+        if effect == e { effect = nil }
+    }
+
+    func editEffect(_ e: ID, on clip: ID, _ name: String, _ f: (inout Effect) -> Void) {
+        editClip(clip, name) { k in if let i = k.effects.firstIndex(where: { $0.id == e }) { f(&k.effects[i]) } }
+    }
+
+    func moveEffect(_ e: ID, on clip: ID, to index: Int) {
+        editClip(clip, "Reorder Effects") { k in
+            guard let i = k.effects.firstIndex(where: { $0.id == e }) else { return }
+            let x = k.effects.remove(at: i)
+            k.effects.insert(x, at: min(max(0, index > i ? index - 1 : index), k.effects.count))
+        }
+    }
+
+    func duplicateEffect(_ e: ID, on clip: ID) {
+        edit("Duplicate Effect") { p in
+            let n = p.newID("e")
+            _ = p.edit(compID) { c in
+                guard let i = c.index(clip), let j = c.clips[i].effects.firstIndex(where: { $0.id == e }) else { return }
+                var x = c.clips[i].effects[j]
+                x.id = n
+                c.clips[i].effects.insert(x, at: j + 1)
+            }
+        }
+    }
+
+    func applyPreset(_ preset: EffectPreset?, to e: ID, on clip: ID) {
+        editEffect(e, on: clip, preset.map { "\($0.name) Preset" } ?? "Reset Effect") { $0.params = preset?.values.mapValues { Prop($0) } ?? [:] }
+    }
+
+    @discardableResult
+    func addMask(_ shape: Mask.Shape, on clip: ID, props: [String: Prop] = [:]) -> ID? {
+        var made: ID?
+        edit("Add Mask") { p in
+            let id = p.newID("k")
+            made = id
+            _ = p.edit(compID) { c in
+                guard let i = c.index(clip) else { return }
+                c.clips[i].masks.append(Mask(id: id, name: "Mask \(c.clips[i].masks.count + 1)", shape: shape, props: props))
+            }
+        }
+        mask = made
+        return made
+    }
+
+    func removeMask(_ m: ID, on clip: ID) {
+        editClip(clip, "Remove Mask") { k in
+            k.masks.removeAll { $0.id == m }
+            for i in k.effects.indices where k.effects[i].mask == m { k.effects[i].mask = nil }
+        }
+        if mask == m { mask = nil }
+    }
+
+    // MARK: Markers and range
+
+    func addMarker(_ kind: Marker.Kind = .marker, name: String = "") {
+        let t = comp.snapToFrame(player.time)
+        if let m = comp.markers.first(where: { abs($0.t - t) < tolerance && $0.kind == kind }) { marker = m.id; return }
+        var id: ID?
+        edit("Add Marker") { p in
+            let m = Marker(id: p.newID("m"), t: t, name: name, kind: kind)
+            id = m.id
+            _ = p.edit(compID) { $0.markers.append(m); $0.markers.sort { $0.t < $1.t } }
+        }
+        marker = id
+    }
+
+    /// I and O. nil for both clears the range.
+    func setRange(start: Double?? = .none, end: Double?? = .none) {
+        editComp("Set Range") { c in
+            if case .some(let a) = start { c.rangeIn = a.map { c.snapToFrame($0) } }
+            if case .some(let b) = end { c.rangeOut = b.map { c.snapToFrame($0) } }
+            if let a = c.rangeIn, let b = c.rangeOut, b - a < c.frame { if case .some = start { c.rangeOut = nil } else { c.rangeIn = nil } }
+        }
+    }
+}
+
+extension Prop {
+    /// The value at a moment, without the animation.
+    func frozen(at t: Double) -> Prop { keys.isEmpty ? self : Prop(keyed(at: t, path: false), expression: expression) }
+}

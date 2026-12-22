@@ -1,0 +1,200 @@
+#if DEBUG
+import AppKit
+import VFXCore
+import VFXRender
+
+/// Works the app from a script, for checking the interface: the window stays out of sight and never takes the focus.
+///
+///     ChimeraVFXApp --drive script.json
+///
+/// The script is a list of steps, run one after another. Points are window coordinates from the top left.
+///   {"size": [1512, 920]}                      the window's size
+///   {"demo": "edit"}                           opens a made-up project in memory ("edit", "empty", "vertical", "motion")
+///   {"open": "project-id"}                     opens a saved project
+///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true}
+///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
+///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2]}
+///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
+///   {"type": "Hello"}                          types into the field with the focus
+///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
+///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
+///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}
+/// The app quits after the last step.
+@MainActor
+enum Driver {
+    private static var model: AppModel!
+    private static var host: MainWindow!
+    private static var window: NSWindow { host.window }
+
+    static func start(_ path: String, _ m: AppModel, _ w: MainWindow) {
+        model = m; host = w
+        NSApp.setActivationPolicy(.accessory)
+        guard let d = FileManager.default.contents(atPath: path), let steps = (try? JSON.parse(d))?.array else { print("driver: can't read \(path)"); exit(1) }
+        w.window.pretends = true
+        w.window.setFrame(NSRect(x: -20000, y: -20000, width: 1512, height: 920), display: true)
+        w.window.orderFrontRegardless()
+        m.player.screen.setVisible(true)
+        Task { @MainActor in
+            await pause(0.4)
+            for (i, s) in steps.enumerated() { await run(s, i) }
+            exit(0)
+        }
+    }
+
+    private static func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+
+    private static func flags(_ s: JSON) -> NSEvent.ModifierFlags {
+        var f: NSEvent.ModifierFlags = []
+        for n in s["flags"]?.strings ?? [] { f.insert(["shift": .shift, "command": .command, "option": .option, "control": .control][n] ?? []) }
+        return f
+    }
+    private static func point(_ j: JSON?) -> NSPoint { let a = j?.array?.compactMap(\.double) ?? [0, 0]; return NSPoint(x: a[0], y: window.frame.height - a[1]) }
+
+    private static func mouse(_ type: NSEvent.EventType, _ p: NSPoint, _ f: NSEvent.ModifierFlags = [], count: Int = 1) {
+        if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+    }
+
+    private static func run(_ s: JSON, _ index: Int) async {
+        if let a = s["size"]?.array?.compactMap(\.double), a.count == 2 {
+            window.setFrame(NSRect(x: -20000, y: -20000, width: a[0], height: a[1]), display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+            await pause(0.2)
+        }
+        if let n = s["demo"]?.text { model.open(Demo.project(n)); await pause(0.4) }
+        if let id = s["open"]?.text { model.open(id); await pause(0.6) }
+        if let ids = s["select"]?.strings { model.select(Set(ids), lead: ids.last) }
+        if let t = s["seek"]?.double { model.player.seek(t); await pause(0.15) }
+        if let p = s["panel"]?.text.flatMap(PanelState.Library.init(rawValue:)) { model.panels.library = p }
+        if let u = s["use"]?.object?.first {
+            let id = u.value.text ?? "", preset = s["preset"]?.text
+            let item: LibraryItem = ["effect": .effect(id, preset: preset), "transition": .transition(id, preset: preset), "title": .title(id), "motion": .motion(id), "media": .media(id), "element": .element(id), "generator": .generator(id, preset: preset), "look": .look(id), "stack": .stack(id)][u.key] ?? .element(id)
+            if let c = s["on"]?.text { model.use(item, at: .clip(c)) } else if let t = s["at"]?.double { model.use(item, at: .lane(s["lane"]?.int ?? 1, t, .free)) } else { model.use(item) }
+            await pause(0.2)
+        }
+        if let m = s["menu"]?.text { menu(m); await pause(0.2) }
+        if s["click"] != nil {
+            let p = point(s["click"]), f = flags(s), n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
+            for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
+            await pause(0.25)
+        }
+        if let path = s["drag"]?.array, path.count > 1 {
+            let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
+            mouse(.leftMouseDown, pts[0], f)
+            await pause(0.05)
+            for i in 1..<pts.count { for k in 1...steps {
+                let u = CGFloat(k) / CGFloat(steps)
+                mouse(.leftMouseDragged, NSPoint(x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * u, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * u), f)
+                await pause(0.012)
+            } }
+            if let file = s["snap"]?.text { await pause(0.25); snap(file) }
+            if !(s["hold"]?.bool ?? false) { mouse(.leftMouseUp, pts[pts.count - 1], f) }
+            await pause(0.2)
+            return
+        }
+        if s["move"] != nil { mouse(.mouseMoved, point(s["move"])); await pause(0.15) }
+        if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
+            c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
+            if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: window.frame.height - a[1]))?.scrollWheel(with: e) }
+            await pause(0.15)
+        }
+        if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
+        if let t = s["type"]?.text {
+            if let v = window.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
+            await pause(0.15)
+        }
+        if let w = s["wait"]?.double { await pause(w) }
+        if let p = s["snap"]?.text { snap(p) }
+        if let p = s["state"]?.text { state(p) }
+    }
+
+    private static func hit(_ p: NSPoint) -> NSView? { window.contentView?.hitTest(window.contentView!.convert(p, from: nil)) }
+
+    private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
+        let special: [String: (String, UInt16)] = [
+            "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126), "space": (" ", 49), "delete": ("\u{7F}", 51), "escape": ("\u{1B}", 53), "return": ("\r", 36),
+            "tab": ("\t", 48), "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119), "f9": ("\u{F70C}", 101),
+        ]
+        let (c, code) = special[name] ?? (name, 0xFFF)
+        for t in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) else { continue }
+            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
+            NSApp.postEvent(e, atStart: false)
+        }
+    }
+
+    private static func menu(_ path: String) {
+        var m = NSApp.mainMenu
+        let parts = path.split(separator: "/").map(String.init)
+        for (i, p) in parts.enumerated() {
+            m?.update()
+            guard let item = m?.items.first(where: { $0.title == p || $0.submenu?.title == p || $0.title.hasPrefix(p) }) else { print("driver: no menu item \(p)"); return }
+            if i == parts.count - 1 { if item.isEnabled, let a = item.action { NSApp.sendAction(a, to: item.target, from: item) } else { print("driver: \(path) is disabled") } } else { m = item.submenu }
+        }
+    }
+
+    /// The window as it would look on the display.
+    private static func snap(_ path: String) {
+        window.displayIfNeeded()
+        CATransaction.flush()
+        let list = [window] + (window.attachedSheet.map { [$0] } ?? [])
+        guard let i = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(list.last!.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else { print("driver: no picture"); return }
+        let url = URL(fileURLWithPath: path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do { try RenderEngine.write(i, to: url); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") }
+    }
+
+    private static func state(_ path: String) {
+        var o: [String: JSON] = ["playhead": .number(model.player.time), "playing": .bool(model.player.playing), "selection": .array(model.selection.sorted().map { .string($0) }), "keys": .number(Double(model.keys.count))]
+        o["undo"] = .array(model.done.map { .string($0.name) })
+        o["tool"] = .string(model.timeline.tool.rawValue)
+        o["zoom"] = .number(model.timeline.perSecond)
+        o["left"] = .number(model.timeline.left)
+        o["toast"] = model.toast.map { .string($0.text) } ?? .null
+        o["problems"] = .object(model.problems.mapValues { .string($0) })
+        o["comp"] = JSON.from(model.comp)
+        try? JSON.object(o).data(pretty: true).write(to: URL(fileURLWithPath: path))
+    }
+}
+
+/// Made-up projects for trying the interface.
+enum Demo {
+    static func project(_ name: String) -> Project {
+        var p = Project(id: "demo", name: "Harbor Nights", width: name == "vertical" ? 1080 : 1920, height: name == "vertical" ? 1920 : 1080, fps: 30)
+        if name == "empty" { return p }
+        let folder = ProcessInfo.processInfo.environment["CHIMERAVFX_DEMO_MEDIA"] ?? ""
+        for (i, f) in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted().enumerated() where !f.hasPrefix(".") {
+            if var m = try? MediaProbe.inspect(URL(fileURLWithPath: folder).appendingPathComponent(f)) { m.id = "m\(i)"; p.media.append(m) }
+        }
+        let videos = p.media.filter { $0.kind != .audio }, music = p.media.first { $0.kind == .audio }
+        var t = 0.0
+        var c = p.mainComp
+        for i in 0..<5 {
+            let long = [3.2, 2.4, 4.0, 2.0, 3.4][i]
+            var k = Clip(id: "a\(i + 1)", kind: videos.isEmpty ? .solid : (videos[i % videos.count].kind == .video ? .video : .image), name: ["Ferry", "Lanterns", "Crane", "Rain", "Skyline"][i], start: t, duration: long)
+            if videos.isEmpty { k.props["color"] = Prop(.color(RGBA(hex: [0x2B1F4B, 0x1F3A4B, 0x4B1F3A, 0x1F4B38, 0x4B3A1F][i]))) } else { k.media = videos[i % videos.count].id; k.fit = .fill; if videos[i % videos.count].kind == .video { k.sourceIn = Double(i) * 0.4 } }
+            if i == 2 { k.props["scale"] = Prop(.point(Vec2(100, 100)), keys: [Keyframe(0.2, .point(Vec2(100, 100)), into: .bezier, out: .bezier), Keyframe(3.2, .point(Vec2(135, 135)), into: .bezier, out: .bezier)]) }
+            if i == 1 || i == 3 { k.transitionIn = Transition(type: "crossfade", duration: 0.6) }
+            if i == 3 { k.effects = [Effect(id: "e1", type: "glow"), Effect(id: "e2", type: "gaussianBlur", params: ["radius": Prop(.number(12), keys: [Keyframe(0, .number(24)), Keyframe(1, .number(0))])])] }
+            c.clips.append(k)
+            t += long
+        }
+        var title = Clip(id: "t1", kind: .text, name: "Harbor Nights", lane: 1, start: 0.8, duration: 3.4)
+        title.props = ["text": Prop(.text("HARBOR NIGHTS")), "size": Prop(.number(150)), "weight": Prop(.number(850)), "tracking": Prop(.number(20))]
+        title.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-300, 60)), into: .bezier, out: .bezier), Keyframe(0.8, .point(Vec2(0, 0)), into: .bezier, out: .bezier), Keyframe(2.6, .point(Vec2(40, -10)), into: .linear, out: .linear), Keyframe(3.3, .point(Vec2(420, -160)), into: .bezier, out: .bezier)])
+        title.props["opacity"] = Prop(.number(100), keys: [Keyframe(0, .number(0)), Keyframe(0.5, .number(100)), Keyframe(3.0, .number(100)), Keyframe(3.4, .number(0))])
+        c.clips.append(title)
+        var badge = Clip(id: "s1", kind: .shape, name: "Badge", lane: 2, start: 2.0, duration: 4.0)
+        badge.props = ["shape": Prop(.text("star")), "shapeSize": Prop(.point(Vec2(260, 260))), "position": Prop(.point(Vec2(620, -300))), "rotation": Prop(.number(0), keys: [Keyframe(0, .number(-40)), Keyframe(4, .number(60))])]
+        c.clips.append(badge)
+        c.clips.append(Clip(id: "f1", kind: .adjustment, name: "Grade", lane: 3, start: 0, duration: t))
+        if let music {
+            var a = Clip(id: "u1", kind: .audio, name: music.name, lane: -1, start: 0, duration: min(t, music.duration))
+            a.media = music.id
+            c.clips.append(a)
+        }
+        c.markers = (0..<16).map { Marker(id: "b\($0)", t: Double($0), kind: .beat) } + [Marker(id: "mk", t: 5.6, name: "Drop")]
+        p.mainComp = c
+        return p
+    }
+}
+#endif

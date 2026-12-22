@@ -1,0 +1,130 @@
+import Foundation
+import Observation
+import VFXCore
+
+/// How the timeline looks and behaves right now. Shared by the timeline, the keyframe rows and the curve editor, so they stay lined up.
+@MainActor @Observable
+final class TimelineState {
+    enum Tool: String, CaseIterable {
+        case select, blade, slip, hand, zoom
+        var symbol: String {
+            switch self {
+            case .select: return "cursorarrow"
+            case .blade: return "scissors"
+            case .slip: return "arrow.left.and.right.square"
+            case .hand: return "hand.raised"
+            case .zoom: return "magnifyingglass"
+            }
+        }
+        var help: String {
+            switch self {
+            case .select: return "Select and move (V)"
+            case .blade: return "Blade: cut clips (B)"
+            case .slip: return "Slip: show another part of a clip (Y)"
+            case .hand: return "Pan (H, or hold Space and drag)"
+            case .zoom: return "Zoom (Z)"
+            }
+        }
+    }
+    enum Rows: String, CaseIterable { case small, medium, large }
+
+    /// What a drag is lined up with at this moment: where, and in words.
+    struct Guide: Equatable { var t: Double; var label: String; var lanes: ClosedRange<Int>? }
+
+    var tool = Tool.select
+    var snapping = Saved.bool("snapping", true) { didSet { Saved.set("snapping", snapping) } }
+    var rows = Rows(rawValue: Saved.text("rows", "medium")) ?? .medium { didSet { Saved.set("rows", rows.rawValue) } }
+    /// Points for each second: the zoom.
+    var perSecond = 90.0
+    /// The time at the left edge.
+    var left = 0.0
+    /// Points scrolled down.
+    var top = 0.0
+    /// The size of the visible part, set by the timeline.
+    var width = 1000.0
+    /// Clips whose keyframe rows are showing.
+    var opened: Set<ID> = []
+    /// Only these properties in the rows (after pressing P, S, R, T), or all animated ones.
+    var shown: Set<String>?
+    /// The property the curve editor shows, when it isn't simply the animated ones of the selected clip.
+    var curves: Set<PropRef> = []
+    var guide: Guide?
+
+    func x(_ t: Double) -> Double { (t - left) * perSecond }
+    func time(_ x: Double) -> Double { left + x / perSecond }
+    /// Zooms so that the time under `x` stays there.
+    func zoom(by k: Double, at x: Double) { zoom(to: perSecond * k, at: x) }
+    func zoom(to p: Double, at x: Double) {
+        let t = time(x)
+        perSecond = p.clamped(0.5, 6000)
+        left = max(0, t - x / perSecond)
+    }
+    /// Shows a span of time, with a little air around it.
+    func fit(_ a: Double, _ b: Double) {
+        let len = max(0.1, b - a)
+        perSecond = (max(100, width - 48) / len).clamped(0.5, 6000)
+        left = max(0, a - 24 / perSecond)
+    }
+    /// Scrolls just enough to show a time.
+    func reveal(_ t: Double, margin: Double = 40) {
+        let x = x(t)
+        if x < margin { left = max(0, t - margin / perSecond) } else if x > width - margin { left = max(0, t - (width - margin) / perSecond) }
+    }
+}
+
+/// How the viewer shows the picture.
+@MainActor @Observable
+final class ViewerState {
+    enum Tool: String { case select, rectangle, ellipse, pen, text }
+    var tool = Tool.select
+    /// Screen points per composition pixel, or nil to fit the space.
+    var zoom: Double?
+    /// Where the middle of the frame lies, in points from the middle of the view.
+    var pan = Vec2.zero
+    var handles = Saved.bool("handles", true) { didSet { Saved.set("handles", handles) } }
+    var guides = Saved.bool("guides", false) { didSet { Saved.set("guides", guides) } }
+    var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
+    /// Only the picture, over everything.
+    var fullScreen = false
+    /// Shows the picture without this effect, to compare (a clip or effect id), while held.
+    var bypass: ID?
+    /// Text being typed on the picture.
+    var typing: ID?
+}
+
+/// What the panels show.
+@MainActor @Observable
+final class PanelState {
+    enum Library: String, CaseIterable {
+        case media, effects, transitions, titles, motion, looks
+        var symbol: String {
+            switch self {
+            case .media: return "photo.on.rectangle.angled"
+            case .effects: return "wand.and.stars"
+            case .transitions: return "rectangle.righthalf.inset.filled.arrow.right"
+            case .titles: return "textformat"
+            case .motion: return "point.topleft.down.to.point.bottomright.curvepath"
+            case .looks: return "camera.filters"
+            }
+        }
+        var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+    var library = Library(rawValue: Saved.text("library", "media")) ?? .media { didSet { Saved.set("library", library.rawValue) } }
+    var showLibrary = Saved.bool("showLibrary", true) { didSet { Saved.set("showLibrary", showLibrary) } }
+    var showInspector = Saved.bool("showInspector", true) { didSet { Saved.set("showInspector", showInspector) } }
+    /// The curve editor under the timeline.
+    var showCurves = false
+    var curvesSpeed = Saved.bool("curvesSpeed", false) { didSet { Saved.set("curvesSpeed", curvesSpeed) } }
+    var showExport = false
+    var showAgents = false
+    var showSettings = false
+}
+
+/// Small choices that last between launches.
+enum Saved {
+    private static var d: UserDefaults { .standard }
+    static func bool(_ k: String, _ fallback: Bool) -> Bool { d.object(forKey: k) as? Bool ?? fallback }
+    static func number(_ k: String, _ fallback: Double) -> Double { d.object(forKey: k) as? Double ?? fallback }
+    static func text(_ k: String, _ fallback: String) -> String { d.string(forKey: k) ?? fallback }
+    static func set(_ k: String, _ v: Any?) { d.set(v, forKey: k) }
+}

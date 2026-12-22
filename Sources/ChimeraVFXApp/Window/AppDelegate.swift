@@ -1,0 +1,53 @@
+import AppKit
+import VFXAgent
+import VFXCore
+import VFXEffects
+import VFXRender
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private(set) var model: AppModel!
+    private var window: MainWindow!
+    private var keys: Any?
+
+    func applicationWillFinishLaunching(_ n: Notification) {
+        Fonts.register(Places.resources)
+        EffectLibrary.install()
+        ChimeraFX.install()
+        model = AppModel()
+        NSApp.mainMenu = MainMenu.build(model, self)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        window = MainWindow(model)
+        #if DEBUG
+        if let i = CommandLine.arguments.firstIndex(of: "--drive"), i + 1 < CommandLine.arguments.count {
+            Driver.start(CommandLine.arguments[i + 1], model, window)
+            return
+        }
+        #endif
+        NSApp.setActivationPolicy(.regular)
+        model.agents.start(CommandEngine(host: AppHost(model)))
+        window.show()
+        NSApp.activate(ignoringOtherApps: true)
+        let last = Saved.text("lastProject", "")
+        if !last.isEmpty, let p = try? model.store.load(last) { model.open(p) }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        model.player.pause()
+        model.saveNow()
+        model.agents.stop()
+        return .terminateNow
+    }
+
+    /// Files dropped on the app's icon, or opened with it.
+    func application(_ app: NSApplication, open urls: [URL]) {
+        if model.project == nil { model.create(urls[0].deletingPathExtension().lastPathComponent, width: 1920, height: 1080, fps: 30) }
+        model.place(files: urls, at: .playhead)
+    }
+}

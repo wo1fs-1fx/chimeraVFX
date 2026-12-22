@@ -1,0 +1,92 @@
+import AppKit
+import Foundation
+import VFXAgent
+import VFXCore
+
+/// Lets agents work on the project that is on screen, live: their changes appear at once and can be undone by the person watching.
+/// Projects that aren't open are changed as files.
+final class AppHost: CommandHost, @unchecked Sendable {
+    private weak var model: AppModel?
+    private let store: ProjectStore
+    private let files = NSLock()
+
+    @MainActor init(_ model: AppModel) { self.model = model; store = model.store }
+
+    private func onMain<R>(_ f: @MainActor () throws -> R) rethrows -> R {
+        if Thread.isMainThread { return try MainActor.assumeIsolated { try f() } }
+        return try DispatchQueue.main.sync { try MainActor.assumeIsolated { try f() } }
+    }
+
+    /// Waits while the person is in the middle of a drag, so the two don't undo each other's work.
+    private func waitForHands() {
+        for _ in 0..<250 where onMain({ model?.gesture != nil }) { Thread.sleep(forTimeInterval: 0.02) }
+    }
+
+    func projects() throws -> [ProjectInfo] {
+        let live = onMain { model?.project }.map { ProjectInfo($0) }
+        let all = store.list().filter { $0.id != live?.id }
+        return ([live].compactMap { $0 } + all).sorted { $0.modified > $1.modified }
+    }
+
+    func load(_ id: ID) throws -> Project {
+        if let p = onMain({ model?.project }), p.id == id { return p }
+        return try store.load(id)
+    }
+
+    func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R {
+        if onMain({ model?.project?.id == id }) {
+            waitForHands()
+            return try onMain {
+                guard var p = model?.project, p.id == id else { throw CommandError("The project was closed.") }
+                let (r, what) = try change(&p)
+                p.note(who, what)
+                model?.received(from: who, what, p)
+                return r
+            }
+        }
+        files.lock(); defer { files.unlock() }
+        var p = try store.load(id)
+        let (r, what) = try change(&p)
+        p.note(who, what)
+        p.modified = Date()
+        try store.save(p)
+        return r
+    }
+
+    func create(_ project: Project, who: String) throws { try store.save(project) }
+
+    func remove(_ id: ID) throws {
+        try onMain {
+            if model?.project?.id == id { throw CommandError("“\(id)” is open in the app right now. Ask the person to close it first, or show another project.") }
+        }
+        try store.remove(id)
+    }
+
+    func undo(_ id: ID, redo: Bool, who: String) throws -> String? {
+        try onMain {
+            guard let m = model, m.project?.id == id else { throw CommandError("Only the project open in the app can be undone from here. Show it first.") }
+            guard let s = redo ? m.undone.last : m.done.last else { return nil }
+            if redo { m.redo() } else { m.undo() }
+            return s.name
+        }
+    }
+
+    var open: OpenState? {
+        onMain {
+            guard let m = model, let p = m.project else { return nil }
+            return OpenState(project: p.id, comp: m.compID, playhead: m.player.time, selection: m.comp.clips.filter { m.selection.contains($0.id) }.map(\.id))
+        }
+    }
+
+    func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {
+        try onMain {
+            guard let m = model else { throw CommandError("The app is closing.") }
+            if let project, m.project?.id != project { m.open(try store.load(project)) }
+            guard m.project != nil else { throw CommandError("No project is open. Say which one to show.") }
+            if let comp, comp != m.compID { if comp == m.project?.main { m.leave(to: 0) } else { m.enter(comp) } }
+            if let time { m.player.seek(time) }
+            if let select { m.select(Set(select)) }
+            NSApp.windows.first { $0.isVisible && $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        }
+    }
+}
