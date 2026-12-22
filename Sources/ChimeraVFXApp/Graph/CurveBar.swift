@@ -86,7 +86,8 @@ private struct CurveGraphPicker: View {
 private struct CurveFront: View {
     let state: CurveState
 
-    private func about(_ r: PropRef, _ t: CurveTrack) -> String {
+    private func about(_ r: PropRef, _ t: CurveTrack, locked: Bool) -> String {
+        if locked { return "Locked: its keyframes can be looked at, not changed." }
         if t.nature == .switching { return state.speed ? "It jumps at its keyframes, so it has no speed." : "It jumps at each keyframe. Drag them to change when." }
         if !state.speed, t.nature == .progress { return "Each keyframe is one step up. The curve shows how it gets from one to the next." }
         if !state.speed { return "Drag keyframes and handles. Double-click a curve to add a keyframe." }
@@ -98,8 +99,9 @@ private struct CurveFront: View {
         if let r = state.front, let k = state.model.comp.clip(r.clip), let t = state.track(r) {
             HStack(spacing: 8) {
                 Text(k.title(r)).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1)
-                if t.spec?.isPosition ?? false, t.isAnimated { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
-                    Text(about(r, t)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                let locked = state.model.isLocked(k)
+                if t.spec?.isPosition ?? false, t.isAnimated, !locked { CurvePathNote(state: state, prop: r, split: t.prop.split) } else if t.isAnimated {
+                    Text(about(r, t, locked: locked)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
                 }
             }
         }

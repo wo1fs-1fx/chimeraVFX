@@ -488,8 +488,9 @@ extension CurveGraph {
         }
         let id = c.id
         model.drag(words, name) { p in p.edit(id) { c in for (h, q) in new { if let i = c.index(h.ref.clip) { c.clips[i].store(h.ref, q) } } } }
-        state.parts = parts
-        model.keys = keys
+        // (Most of the way from one frame to the next nothing changes, and nobody has to look again.)
+        if state.parts != parts { state.parts = parts }
+        if model.keys != keys { model.keys = keys }
     }
 
     /// Moves the selected keyframes in time and value; in the speed graph, up and down changes how fast they are passed.
@@ -532,8 +533,9 @@ extension CurveGraph {
             self.show(lines)
             self.put(name, copying ? "Copy Keyframes" : "Move Keyframes", list) { h, c in
                 var to: [Int: (t: Double, v: Value)] = [:], times: [Double] = []
+                let rate = c.rate
                 for x in h.list {
-                    let k = h.prop.keys[x.i], t = dt == 0 ? k.t : c.snapToFrame(h.start + k.t + dt) - h.start
+                    let k = h.prop.keys[x.i], t = dt == 0 ? k.t : rate.time(ofFrame: rate.nearestFrame(h.start + k.t + dt)) - h.start
                     var v = k.v
                     if dg != 0, var n = v.components {
                         for d in x.dims where n.indices.contains(d) { n[d] += dg / h.fit.scale }
