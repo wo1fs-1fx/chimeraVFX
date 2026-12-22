@@ -492,6 +492,7 @@ final class TimelinePane: NSView {
         // Lanes that are only there since this drag come into view, with what was put on them.
         let new = model.selection.compactMap { scene.blocks[$0]?.clip.lane }.filter { scene.layout.band($0) == nil }
         arrange(soft: true, seeing: LaneScene.span(new))
+        heads.refresh()
         redraw()
         animate()
     }
