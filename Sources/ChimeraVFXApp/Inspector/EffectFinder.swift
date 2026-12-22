@@ -10,10 +10,11 @@ struct EffectFinder: View {
     /// The mask it is to be limited to.
     var inside: ID?
     @State private var query = ""
+    /// Where the arrow keys went.
     @State private var at: String?
     @State private var over: String?
 
-    /// A line of the list. The same effect can be under Recent and in its group.
+    /// A line of the list. The same effect has another id in each group: SwiftUI stops updating rows that change from one to another.
     private struct Entry: Identifiable { let id: String; let def: EffectDef }
     private struct Group { let title: String; let list: [Entry] }
 
@@ -26,7 +27,7 @@ struct EffectFinder: View {
 
     private var groups: [Group] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if !q.isEmpty { return [Group(title: "", list: EffectRegistry.shared.search(q, kinds: kinds).map { Entry(id: $0.id, def: $0) })] }
+        if !q.isEmpty { return [Group(title: "", list: EffectRegistry.shared.search(q, kinds: kinds).map { Entry(id: "found " + $0.id, def: $0) })] }
         let all = EffectRegistry.shared.all.filter { kinds.contains($0.kind) }
         let recent = Recent.effects.list.compactMap { id in all.first { $0.id == id } }.map { Entry(id: "recent " + $0.id, def: $0) }
         let byCategory = Dictionary(grouping: all, by: \.category)
@@ -36,16 +37,17 @@ struct EffectFinder: View {
     }
 
     var body: some View {
-        let groups = groups, flat = groups.flatMap(\.list)
+        // While something is searched for, the first one found is what Return adds.
+        let groups = groups, flat = groups.flatMap(\.list), here = at ?? (query.isEmpty ? nil : flat.first?.id)
         VStack(spacing: 0) {
-            FindField(prompt: "Find an effect: blur, glow, VHS…", text: $query, move: { step($0, flat) }, enter: { if let e = flat.first(where: { $0.id == at }) ?? (query.isEmpty ? nil : flat.first) { add(e.def) } }).padding(10)
+            FindField(prompt: "Find an effect: blur, glow, VHS…", text: $query, move: { step($0, from: here, flat) }, enter: { if let e = flat.first(where: { $0.id == here }) { add(e.def) } }).padding(10)
             Line()
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.title) { g in
                             if !g.title.isEmpty { Label10(g.title, color: Theme.text3).padding(.horizontal, 14).frame(height: g.title == groups.first?.title ? 18 : 27, alignment: .bottom).padding(.bottom, 4) }
-                            ForEach(g.list) { row($0) }
+                            ForEach(g.list) { row($0, $0.id == here) }
                         }
                     }
                     .padding(.vertical, 5).background(QuietScroller())
@@ -62,11 +64,11 @@ struct EffectFinder: View {
             }
             .padding(.horizontal, 14).frame(height: 32)
         }
-        .onChange(of: query) { at = query.isEmpty ? nil : self.groups.first?.list.first?.id }
+        .onChange(of: query) { at = nil }
     }
 
-    private func row(_ e: Entry) -> some View {
-        let lit = e.id == at, hot = e.id == over
+    private func row(_ e: Entry, _ lit: Bool) -> some View {
+        let hot = e.id == over
         return Button { add(e.def) } label: {
             HStack(spacing: 9) {
                 Image(systemName: e.def.category.symbol).font(.system(size: 11.5, weight: .medium)).foregroundStyle((lit ? Theme.accentBright : Theme.text2).ui).frame(width: 18)
@@ -85,9 +87,9 @@ struct EffectFinder: View {
         .onHover { h in if h { over = e.id; tryOut(e.def) } else if over == e.id { over = nil; desk.model.player.tryOut(nil) } }
     }
 
-    private func step(_ by: Int, _ flat: [Entry]) {
+    private func step(_ by: Int, from here: String?, _ flat: [Entry]) {
         guard !flat.isEmpty else { return }
-        let i = flat.firstIndex { $0.id == at } ?? (by > 0 ? -1 : 0)
+        let i = flat.firstIndex { $0.id == here } ?? (by > 0 ? -1 : 0)
         let e = flat[min(max(0, i + by), flat.count - 1)]
         at = e.id
         tryOut(e.def)

@@ -233,15 +233,15 @@ extension CurveState {
     /// Gives every move the same two handles; each keeps its own values and times.
     func shape(all c: CubicEase, _ done: Bool) {
         if !done {
-            model.editMoves(moves, "Shape Ease", gesture: "ease pad") { p, i, path in
-                p.setHandle(i, out: true, x: c.x1, y: c.y1, path: path)
-                p.setHandle(i, out: false, x: c.x2, y: c.y2, path: path)
+            model.editMoves(moves, "Shape Ease", gesture: "ease pad") { p, m, path in
+                p.setHandle(m.index, out: true, x: c.x1, y: c.y1, path: path, dims: m.dims)
+                p.setHandle(m.index, out: false, x: c.x2, y: c.y2, path: path, dims: m.dims)
             }
         } else { model.endGesture() }
     }
 
     /// One handle back to easy ease.
     func level(_ out: Bool) {
-        model.editMoves(moves, "Easy Ease") { p, i, path in p.setHandle(i, out: out, x: out ? 1.0 / 3 : 2.0 / 3, y: out ? 0 : 1, path: path) }
+        model.editMoves(moves, "Easy Ease") { p, m, path in p.setHandle(m.index, out: out, x: out ? 1.0 / 3 : 2.0 / 3, y: out ? 0 : 1, path: path, dims: m.dims) }
     }
 }

@@ -17,7 +17,7 @@ extension LanesView {
         if f.contains(.shift) {
             let on = model.selection.contains(id)
             model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil { model.select(all, lead: id) }
+        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
     }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
@@ -52,7 +52,8 @@ extension LanesView {
             let on = model.selection.contains(id)
             // Dragging one of several selected clips takes them all; only letting go without a drag selects just this one.
             if !on { pick(id, p.flags) } else if model.lead != id, !p.shift { model.select(model.selection, lead: id) }
-            guard let b = scene.blocks[id], !isLocked(b.clip) else { return nil }
+            guard let b = scene.blocks[id] else { return nil }
+            if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
             return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }

@@ -42,15 +42,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var leaves = false
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        if !leaves, let x = model.exports.running {
-            model.panels.showExport = false
-            model.panels.question = Question(title: "Quit while “\(x.name)” is being exported?", text: "The export stops, and the unfinished file is deleted.", button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
+        model.player.pause()
+        guard model.saveNow() else {
+            window?.window.makeKeyAndOrderFront(nil)
+            model.askAboutSaving { NSApp.terminate(nil) }
             return .terminateCancel
         }
-        model.player.pause()
-        model.saveNow()
+        if !leaves, let e = model.exports.running {
+            model.panels.showExport = false
+            ask("Quit while “\(e.name)” is being exported?", "The export stops, and the unfinished file is deleted.")
+            return .terminateCancel
+        }
         model.agents.stop()
         return .terminateNow
+    }
+
+    private func ask(_ title: String, _ text: String) {
+        model.panels.question = Question(title: title, text: text, button: "Quit Anyway", danger: true) { [weak self] in self?.leave() }
     }
 
     /// Gives the export a moment to tidy up behind itself.

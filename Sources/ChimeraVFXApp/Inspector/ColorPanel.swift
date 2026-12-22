@@ -37,6 +37,7 @@ struct HSB: Equatable {
 struct ColorWell: View {
     let color: RGBA
     /// Names the panel this well opens.
+    static let swatch: CGFloat = 34
     let id: String
     var mixed = false
     var lit = false
@@ -63,7 +64,7 @@ struct ColorWell: View {
                 Button { open(g.frame(in: .global)) } label: { Swatch(color: color, over: over).contentShape(Rectangle()) }
                     .buttonStyle(.plain).onHover { over = $0 }.help("Choose a color").accessibilityLabel("Color")
             }
-            .frame(width: 34, height: 19)
+            .frame(width: ColorWell.swatch, height: 19)
             Group {
                 if typing {
                     TypeLine(text: $text, end: finish).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
@@ -78,7 +79,7 @@ struct ColorWell: View {
             .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : Theme.well.faded(0.55)).ui))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : Theme.edgeSoft).ui, lineWidth: typing ? 1.2 : 1))
         }
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { begin() })
         .onChange(of: color, initial: true) { live.color = color }
     }

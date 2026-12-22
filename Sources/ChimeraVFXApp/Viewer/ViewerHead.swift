@@ -22,7 +22,7 @@ struct ViewerHead: View {
                 tools
                 Spacer(minLength: 8)
                 if g.size.width > 640 { StageHint(view: view, model: model); Spacer(minLength: 8) }
-                ProblemSign(model: model)
+                ProblemSign(model: model, view: view)
                 BeforeButton(model: model, words: g.size.width > 480)
                 LookMenu(model: model)
                 ZoomButton(view: view)
@@ -86,40 +86,61 @@ extension ViewerView {
 /// Shows up when something couldn't be drawn, and says what.
 private struct ProblemSign: View {
     let model: AppModel
-    @State private var open = false
+    let view: ViewerView
 
     var body: some View {
         if !model.problems.isEmpty {
-            IconButton("exclamationmark.triangle.fill", "Something couldn't be drawn as it should. Click to see what.", on: false, glyph: 11, tint: Theme.warn) { open.toggle() }
-                .popover(isPresented: $open, arrowEdge: .bottom) { list }
+            IconButton("exclamationmark.triangle.fill", "Something couldn't be drawn as it should. Click to see what.", glyph: 11, tint: Theme.warn) { show() }.background(Anchor("problems"))
         }
     }
 
-    private struct Problem: Identifiable { let id: ID; let name: String; let text: String; let clip: ID? }
-    private var all: [Problem] {
-        model.problems.sorted { $0.key < $1.key }.map { id, text in
+    private func show() {
+        guard let r = Anchor.frame("problems") else { return }
+        let wide = 290.0, high = Problem.all(model).reduce(13.0) { sum, p in
+            let text = NSAttributedString(string: p.text, attributes: [.font: Theme.font(11, 460)]).boundingRect(with: NSSize(width: wide - 28, height: 900), options: .usesLineFragmentOrigin)
+            return sum + 28 + Double(text.height).rounded(.up)
+        }
+        // Right under the sign.
+        Flyout.shared.show("problems", beside: CGRect(x: r.maxX + 6, y: r.minY, width: 0, height: 0), at: CGRect(x: r.minX, y: r.maxY + 45, width: 0, height: 0), of: view.window, size: CGSize(width: wide, height: min(high, 320))) { ProblemList(model: model) }
+    }
+}
+
+private struct Problem: Identifiable {
+    let id: ID, name: String, text: String
+    let clip: ID?
+
+    @MainActor static func all(_ m: AppModel) -> [Problem] {
+        m.problems.sorted { $0.key < $1.key }.map { id, text in
+            let text = text.prefix(1).uppercased() + text.dropFirst()
             // By clip, or by the effect of a clip.
-            if let k = model.comp.clip(id) { return Problem(id: id, name: k.name, text: text, clip: id) }
-            for k in model.comp.clips { if let e = k.effect(id) { return Problem(id: id, name: "\(EffectRegistry.shared[e.type]?.name ?? e.type) on \(k.name)", text: text, clip: k.id) } }
-            return Problem(id: id, name: model.project?.comps.lazy.compactMap { $0.clip(id)?.name }.first ?? model.comp.name, text: text, clip: nil)
+            if let k = m.comp.clip(id) { return Problem(id: id, name: k.name, text: text, clip: id) }
+            for k in m.comp.clips { if let e = k.effect(id) { return Problem(id: id, name: "\(EffectRegistry.shared[e.type]?.name ?? e.type) on \(k.name)", text: text, clip: k.id) } }
+            return Problem(id: id, name: m.project?.comps.lazy.compactMap { $0.clip(id)?.name }.first ?? m.comp.name, text: text, clip: nil)
         }
     }
+}
 
-    private var list: some View {
+private struct ProblemList: View {
+    let model: AppModel
+    @State private var over: ID?
+
+    var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(all) { p in
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(Problem.all(model)) { p in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.name).font(Theme.font(12, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle)
-                        Text(p.text.prefix(1).uppercased() + p.text.dropFirst()).font(Theme.font(11, 460).ui).foregroundStyle(Theme.text2.ui).fixedSize(horizontal: false, vertical: true)
+                        Text(p.text).font(Theme.font(11, 460).ui).foregroundStyle(Theme.text2.ui).fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    .onTapGesture { if let id = p.clip { model.select(id); open = false } }
+                    .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6).fill((over == p.id && p.clip != nil ? Theme.hover : .clear).ui)).contentShape(Rectangle())
+                    .onHover { over = $0 ? p.id : nil }
+                    .onTapGesture { if let id = p.clip { model.select(id); Flyout.shared.close() } }
+                    .help(p.clip == nil ? "" : "Select this clip")
                 }
             }
-            .padding(14)
+            .padding(6)
         }
-        .frame(width: 280).frame(maxHeight: 320).background(Theme.panel.ui)
     }
 }
 

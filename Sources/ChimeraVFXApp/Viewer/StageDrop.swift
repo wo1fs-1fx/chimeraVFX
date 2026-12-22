@@ -58,6 +58,7 @@ extension ViewerView {
         case .files(let urls): model.place(files: urls, at: .picture(d.at ?? .zero))
         case .items(let list):
             for x in list { model.use(x, at: d.clip.map { .clip($0.id) } ?? .picture(d.at ?? .zero)) }
+            if let id = d.clip?.id, !model.selection.contains(id) { model.select(id) }
             // A new text wants to be written.
             if case .element("text")? = list.first, list.count == 1, let k = model.clip, k.kind == .text { typing.write(in: k.id, at: nil) }
         }
