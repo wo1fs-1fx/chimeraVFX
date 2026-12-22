@@ -553,6 +553,56 @@ extension SoundTests {
         for i in stride(from: 0, to: 96, by: 13) { #expect(S.level(left[...], 200 + 10 * Double(i)) > 0.005, "\(i)") }
     }
 
+    /// The player, the pictures, an export and somebody who changes the project ask one mixer at the same time. Everybody gets what they
+    /// would get alone.
+    @Test func everybodyAsksAtOnce() throws {
+        let noise = try S.wav("noise", [S.noise(4)]), tone = try S.wav("tone", [S.tone(440, 6)])
+        let inside = [clip("x", noise, 0, 2) { $0.effects = [try! effect("pitch")] }, clip("y", tone, 0.5, 2, lane: 1, speed: 1.4)]
+        let clips = [
+            clip("a", noise, 0, 2.8, speed: 1.3) { $0.effects = [try! effect("ducking", ["by": "1", "amount": 12])] },
+            clip("b", tone, 0.6, 1.2, lane: 1) { $0.effects = [try! effect("reverb"), try! effect("equalizer")] },
+            clip("c", tone, 1, 1.5, lane: 2) { $0.props["volume"] = Prop(100, expression: "audio(time) * 100") },
+        ]
+        var nested = Clip(id: "n", kind: .comp, lane: 3, start: 0.3, duration: 2.4)
+        nested.comp = "inner"; nested.speed = 0.8
+        var made = try project(clips + [nested]), inner = Comp(id: "inner", name: "Inner", width: 200, height: 100, fps: 30)
+        inner.magnetic = false
+        inner.clips = inside
+        made.comps.append(inner)
+        try list(inside, in: &made)
+        var changed = made
+        changed.edit("main") { $0.clips[0].props["volume"] = 50 }
+        let p = made, q = changed, times = (0..<40).map { Double($0 * 27 % 40) / 14 }
+
+        let alone = Mixer(store: S.store), shared = Mixer(store: S.store)
+        let whole = alone.mix(p, comp: "main", from: 0, count: 144_000), other = alone.mix(q, comp: "main", from: 0, count: 48_000)
+        let loud = times.map { alone.loudness(p, comp: "main", at: $0) }, bars = times.map { alone.spectrum(p, comp: "main", at: $0).bands }
+        let wrong = OSAllocatedUnfairLock(initialState: [String]()), group = DispatchGroup()
+        func check(_ x: [Float], _ all: [Float], _ i: Int, _ who: String) {
+            let far = S.apart(x[...], all[(i * 2)..<(i * 2 + x.count)])
+            if !(far < 5e-4) { wrong.withLock { $0.append("\(who) at \(i): \(far)") } }
+        }
+        func start(_ work: @escaping () -> Void) { DispatchQueue.global().async(group: group, execute: DispatchWorkItem(block: work)) }
+        let player = SoundPlayer(mixer: shared, useDevice: false), tape = Tape(player)
+        player.play(p, comp: "main", from: 0.2)
+        for (k, n) in [4800, 480, 1023].enumerated() {
+            start { for i in stride(from: k * 9600, to: 144_000 - n, by: n) { check(shared.mix(p, comp: "main", from: Double(i) / 48_000, count: n), whole, i, "mix \(k)") } }
+        }
+        start { for t in times.prefix(16) { let i = Int((t * 48_000).rounded()); check(shared.mix(p, comp: "main", from: t, count: 2400), whole, i, "jump") } }
+        start { for i in stride(from: 0, to: 48_000, by: 4800) { check(shared.mix(q, comp: "main", from: Double(i) / 48_000, count: 4800), other, i, "changed") } }
+        for turn in 0..<2 {
+            let order = turn == 0 ? Array(times.indices) : times.indices.reversed()
+            start { for i in order where shared.loudness(p, comp: "main", at: times[i]) != loud[i] { wrong.withLock { $0.append("loudness at \(times[i])") } } }
+            start { for i in order where shared.spectrum(p, comp: "main", at: times[i]).bands != bars[i] { wrong.withLock { $0.append("spectrum at \(times[i])") } } }
+        }
+        for k in 0..<20 { player.update(k % 2 == 0 ? q : p); Thread.sleep(forTimeInterval: 0.01) }
+        #expect(group.wait(timeout: .now() + 60) == .success)
+        #expect(wrong.withLock { $0 } == [])
+        for _ in 0..<1000 where tape.sound.count < 9600 { Thread.sleep(forTimeInterval: 0.005) }
+        player.stop()
+        #expect(S.rms(tape.sound) > 0.05 && S.peak(tape.all[...]) < 1)
+    }
+
     @Test func whoIsHeard() throws {
         let tones = [300.0, 500, 700, 900], files = try tones.map { try S.wav("tone\(Int($0))", [S.tone($0, 1, 0.1)]) }
         func heard(_ change: (inout Comp) -> Void) throws -> [Double] {
