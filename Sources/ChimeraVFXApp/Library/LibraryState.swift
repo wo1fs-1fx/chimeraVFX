@@ -169,7 +169,8 @@ final class LibraryState {
     var picked: [String] { chosen[tab] ?? [] }
     var lead: Card? { picked.last.flatMap { id in card(id) } }
     var pickedCards: [Card] { picked.compactMap { card($0) } }
-    /// Puts the keys on the grid, and scrolls to a card. Set by the grid.
+    // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
+    @ObservationIgnored var takeKeys: () -> Void = {}
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
 

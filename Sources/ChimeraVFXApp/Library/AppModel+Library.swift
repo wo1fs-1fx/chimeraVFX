@@ -42,6 +42,8 @@ extension AppModel {
         let looks = urls.filter(isLook), rest = urls.filter { !isLook($0) }
         if !looks.isEmpty { s.addLooks(looks) }
         guard !rest.isEmpty else { return }
+        // The new files will be selected, and E or Q puts them on the timeline.
+        s.takeKeys()
         DispatchQueue.global(qos: .userInitiated).async {
             let list = MediaProbe.expand(rest)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in

@@ -198,7 +198,18 @@ enum MediaWords {
         if m.kind == .video, !m.hasAudio { parts.append("No Sound") }
         if let b = m.bpm { parts.append("\(Int(b.rounded())) BPM") }
         if let b = m.bytes, b > 0 { parts.append(ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file)) }
-        return parts.joined(separator: " · ")
+        let text = parts.joined(separator: " · ")
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// "1 video, 4 pictures · 0:26 · 3.9 MB".
+    static func about(_ list: [MediaItem]) -> String {
+        let kinds = MediaKind.allCases.compactMap { k -> String? in
+            let n = list.filter { $0.kind == k }.count, one = [MediaKind.video: "video", .image: "picture", .audio: "sound"][k] ?? ""
+            return n == 0 ? nil : "\(n) \(one)\(n == 1 ? "" : "s")"
+        }
+        let long = list.reduce(0) { $0 + $1.duration }, bytes = list.reduce(0) { $0 + ($1.bytes ?? 0) }
+        return [kinds.joined(separator: ", "), long > 0 ? length(long) : "", bytes > 0 ? ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
