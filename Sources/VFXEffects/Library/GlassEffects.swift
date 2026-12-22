@@ -142,8 +142,8 @@ enum GlassEffects {
           float4 c = mix(pane(fx, uv, free_), soft(fx, 0, uv, free_), smoothstep(0.0, 0.6, cover) * step(0.5, p.blur));
           float lit = dot(n.xy, float2(-0.6, -0.8)) * p.grain * cover;
           c.rgb *= 1.0 + clamp(lit * (p.surface == 0 ? 0.07 : 0.2), -0.3, 0.3);
-          float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0);
-          c.rgb = mix(c.rgb, p.color.rgb * c.a, clamp(milk, 0.0, 1.0));
+          float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0); milk = min(milk, 1.0) - 0.1 * pow(min(milk, 1.0), 5.0); // even milk glass lets shadows through
+          c.rgb = mix(c.rgb, p.color.rgb * c.a, max(milk, 0.0));
           c.rgb += (c.a - c.rgb) * clamp(pow(max(lit, 0.0), 2.0) * (p.surface == 0 ? 0.1 : (ice ? 0.14 : 0.4)), 0.0, 0.8);
           return c;
         }

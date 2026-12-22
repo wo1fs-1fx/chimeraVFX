@@ -129,7 +129,9 @@ public enum MediaProbe {
         guard s.st_flags & UInt32(SF_DATALESS) == 0 else { throw CommandError("\(name) is only in iCloud. Download it first: right-click it in Finder and choose Download Now.") }
         let f = Darwin.open(url.path, O_RDONLY)
         guard f >= 0 else { throw refused(errno) }
-        Darwin.close(f)
+        defer { Darwin.close(f) }
+        var first: UInt8 = 0
+        guard Darwin.read(f, &first, 1) == 1 else { throw refused(errno) }
         return Int(s.st_size)
     }
 

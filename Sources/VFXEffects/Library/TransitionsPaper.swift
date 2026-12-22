@@ -14,7 +14,7 @@ enum TransitionsPaper {
     static let inkBleed = EffectDef(
         "inkBleed", "Ink Bleed", .transition, kind: .transition,
         about: "Drops of ink spread through paper with feathery edges and dark rims, and the next picture is inside them.",
-        tags: ["ink", "watercolor", "spread", "paper", "drops", "organic", "stain", "matte"],
+        tags: ["ink", "watercolor", "spread", "paper", "drops", "organic", "stain", "matte", "splash", "splatter", "liquid"],
         params: [
             .integer("drops", "Drops", 5, 1...14, "How many spots the ink starts from"),
             .percent("rough", "Feathering", 100, 0...250, "How far the ink runs along the fibers of the paper"),
@@ -52,7 +52,7 @@ enum TransitionsPaper {
     static let paintSwipe = EffectDef(
         "paintSwipe", "Paint Swipe", .transition, kind: .transition,
         about: "Broad brush strokes sweep back and forth and paint the next picture over the old one, with bristle marks and thick wet paint.",
-        tags: ["brush", "stroke", "paint", "art", "bristles", "creative", "hand made"],
+        tags: ["brush", "stroke", "paint", "art", "bristles", "creative", "hand made", "splash", "paint splash"],
         params: [
             .integer("strokes", "Strokes", 5, 1...16, "How many strokes it takes to cover the picture"),
             TransitionKit.direction(-8, "Which way the first stroke goes"),
