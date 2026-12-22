@@ -1,0 +1,223 @@
+import CoreVideo
+import Foundation
+import QuartzCore
+import VFXCore
+
+/// A place in a moving picture where decoding goes on, a little ahead of what is on screen. The work happens on its own queue;
+/// pictures land in the store. Subclasses know how to decode a sample.
+class Decoder: @unchecked Sendable {
+    let table: FrameTable
+    private weak var footage: Footage?
+    private let store = FrameStore.shared
+    private let queue = DispatchQueue(label: "chimeravfx.decode", qos: .userInitiated)
+    /// How many samples may be on their way at once.
+    var most: Int { 1 }
+
+    // Only with the store's lock held:
+    var viewer: ID
+    private(set) var used = 0.0
+    /// The picture that is furthest ahead of those looked at lately, and which way they go.
+    private(set) var front = -1
+    private var forward = true
+    /// The last pictures looked at. More than one belong to the same moment when effects show earlier ones too (echoes): up to nine.
+    private var looks: [Int] = []
+    /// How many pictures behind the front are still looked at.
+    private var trail = 0, lag = 0
+    private var stride = 1, lastStep = 1
+    /// Pictures somebody waits for. They come first.
+    private(set) var asked: [Int] = []
+    /// Counts the samples that came back.
+    private(set) var arrivals = 0
+    private(set) var closed = false
+    /// The next sample to decode, and the one decoding began with (-1: not yet).
+    private var next = 0, origin = -1
+    /// The samples being decoded, each with the one decoding began with.
+    private var flying: [Int: Int] = [:]
+    /// Counts new beginnings after a breakdown, so that late results from before aren't mistaken for new ones.
+    private var run = 0, isFresh = true, troubles = 0
+    /// How many more samples may be decoded before somebody looks at another picture. Ends the work when pictures have to be thrown
+    /// away as fast as they come.
+    private var fuel = 0
+    private var awake = false
+    private var frameBytes = 4 << 20
+
+    init(_ footage: Footage, viewer: ID) {
+        self.footage = footage
+        table = footage.table
+        self.viewer = viewer
+    }
+
+    /// Decodes a sample and hands the result to `arrived`, now or later. After a jump it doesn't follow the last one.
+    /// Runs on the queue, without the lock.
+    func feed(_ sample: Int, run: Int, jump: Bool) { arrived(sample, nil, run: run) }
+    /// Lets go of what decoding needs. Runs on the queue; `feed` can come again after it.
+    func reset() {}
+
+    // MARK: What to do (with the lock held)
+
+    /// Within two seconds of what was looked at lately.
+    func isNear(_ picture: Int) -> Bool {
+        guard let lo = looks.min(), let hi = looks.max() else { return false }
+        let far = Int(table.rate * 2) + 1
+        return picture > lo - far && picture < hi + far
+    }
+
+    /// Somebody looks at this picture now.
+    func look(at picture: Int, _ now: Double) {
+        used = now
+        guard picture != looks.last else { return wake() }
+        if isNear(picture), let lo = looks.min(), let hi = looks.max() {
+            // Only the one in front tells where things are going.
+            if picture > hi { move(picture - hi, forward: true) } else if picture < lo { move(lo - picture, forward: false) } else { lag = max(lag, abs(front - picture)) }
+        } else {
+            looks = []
+            forward = true
+            stride = 1; lastStep = 1
+            trail = 0; lag = 0
+        }
+        looks.append(picture)
+        if looks.count > 12 { looks.removeFirst() }
+        front = (forward ? looks.max() : looks.min()) ?? picture
+        fuel = 2 * table.longestGroup + 32
+        wake()
+    }
+
+    private func move(_ step: Int, forward f: Bool) {
+        // A single large step is a dropped picture, not a change of speed.
+        stride = max(1, min(16, step, lastStep))
+        lastStep = step
+        trail = f == forward ? lag : 0
+        lag = 0
+        forward = f
+    }
+
+    func ask(_ picture: Int) { if !asked.contains(picture) { asked.append(picture); wake() } }
+    func forget(_ a: Int, _ b: Int) { asked.removeAll { $0 == a || $0 == b } }
+
+    /// How many pictures to have ready ahead: a quarter of a second, or a whole one when going backwards, as groups are decoded from
+    /// their beginning for that. Less when memory is short.
+    private var reach: Int {
+        let share = Double(store.limit / store.working / frameBytes)
+        return forward ? Int(max(2, min(16, max(4, table.rate / 4), share / 3))) : Int(max(3, min(120, table.rate, share / 2)))
+    }
+
+    /// True when it gets to this picture soon by itself.
+    func covers(_ picture: Int) -> Bool { forward && picture >= front && picture <= front + reach * stride && CACurrentMediaTime() - used < 1 }
+
+    /// Seconds until a picture is likely to be looked at.
+    func wait(for picture: Int) -> Double {
+        let ahead = forward ? picture - front : front - picture
+        // What was just shown is needed later than what comes next, if at all.
+        return Double(ahead >= 0 ? ahead : -ahead <= trail ? 1 : -2 * ahead) / table.rate
+    }
+
+    /// How many samples have to be decoded before this picture is there.
+    func samples(before picture: Int) -> Int {
+        let goal = Int(table.samples[picture]), start = start(for: goal)
+        return goal - (origin >= 0 && origin <= start && next >= start && next <= goal ? next : start) + flying.count
+    }
+
+    private func start(for sample: Int) -> Int { table.start(for: sample, except: footage?.falseStarts ?? []) }
+
+    private struct Job { let sample: Int, run: Int, fresh: Bool, jump: Bool }
+
+    private func wake() {
+        guard !awake, !closed else { return }
+        awake = true
+        queue.async { [weak self] in
+            while let self, let job = self.take() {
+                if job.fresh { self.reset() }
+                self.feed(job.sample, run: job.run, jump: job.jump)
+            }
+        }
+    }
+
+    /// The next thing to do, or nil when there is nothing for now.
+    private func take() -> Job? {
+        store.lock.lock(); defer { store.lock.unlock() }
+        guard !closed, flying.count < most, let goal = goal() else { awake = false; return nil }
+        let s = step(toward: goal)
+        flying[s] = origin
+        defer { isFresh = false }
+        return Job(sample: s, run: run, fresh: isFresh, jump: s == origin)
+    }
+
+    private func isMissing(_ picture: Int) -> Bool { flying[Int(table.samples[picture])] == nil && footage?.isHere(picture) == false }
+
+    /// The picture to work towards: one that somebody waits for, or else the first that is missing from here on.
+    private func goal() -> Int? {
+        if let p = asked.first(where: isMissing) { return p }
+        guard fuel > 0, front >= 0 else { return nil }
+        for k in 0...reach {
+            let p = front + (forward ? k : -k) * stride
+            guard p >= 0, p < table.count else { break }
+            if isMissing(p) { fuel -= 1; return p }
+        }
+        return nil
+    }
+
+    /// The sample to decode next on the way to a picture: the following one, or a start when that is a shortcut or the picture is behind us.
+    private func step(toward picture: Int) -> Int {
+        let goal = Int(table.samples[picture]), start = start(for: goal)
+        if origin < 0 || origin > start || next < start || next > goal { origin = start; next = start }
+        while next < goal, canSkip(next, toward: picture) { next += 1 }
+        defer { next += 1 }
+        return next
+    }
+
+    private func canSkip(_ s: Int, toward picture: Int) -> Bool {
+        // Made from pictures before the one we began with, which aren't there.
+        if s != origin, table.stamps[s] < table.stamps[origin] { return true }
+        if table.empty.contains(s) { return true }
+        guard table.spare[s] else { return false }
+        let p = Int(table.pictures[s])
+        return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 3) : reach) || footage?.isHere(p) != false
+    }
+
+    func close() {
+        closed = true
+        asked = []
+        queue.async { self.reset() }
+    }
+
+    /// Begins again with a new decoder.
+    func restart() {
+        run += 1
+        isFresh = true
+        origin = -1
+        flying = [:]
+        wake()
+    }
+
+    // MARK: Results (from any thread, without the lock)
+
+    /// Takes a decoded picture, or nil when the sample can't be decoded.
+    func arrived(_ sample: Int, _ image: CVPixelBuffer?, run: Int) {
+        let frame = image.map { DecodedFrame($0) }
+        store.lock.lock(); defer { store.lock.unlock() }
+        guard !closed, run == self.run, let begin = flying.removeValue(forKey: sample) else { return }
+        arrivals += 1
+        if let frame {
+            frameBytes = max(1, frame.bytes)
+            troubles = 0
+            footage?.took(sample, frame)
+        } else if begin > 0, sample == begin || footage?.falseStarts.contains(begin) == true {
+            // The file says decoding can begin here, but it can't (video with a gradual refresh does that): begin further back.
+            footage?.falseStarts.insert(begin)
+            if origin == begin { origin = -1 }
+        } else {
+            footage?.took(sample, nil)
+        }
+        store.lock.broadcast()
+        wake()
+    }
+
+    /// The decoder broke down (the Mac slept, the system's decoder crashed), not the picture: a new one will do.
+    func failed(run: Int, hopeless: Bool = false) {
+        store.lock.lock(); defer { store.lock.unlock() }
+        guard !closed, run == self.run else { return }
+        troubles += 1
+        if hopeless || troubles > 4 { footage?.giveUp() } else { restart() }
+        store.lock.broadcast()
+    }
+}
