@@ -13,6 +13,9 @@ extension GenerateEffects {
     // High notes are quieter in nearly all music, so they get a little help.
     static float band(FX fx, float x) { return min(heard(fx, 0, x) * (1.0 + 0.5 * x), 1.0); }
     static float wave(FX fx, float x) { return heard(fx, 1, x) * 2.0 - 1.0; }
+    """
+
+    static let glow = """
     // The drawing of step i with its light around it: a tight glow (the next step) and a wide one (the one after).
     static float4 glowing(FX fx, int i, float k) {
       float4 o = fx.pass(i, fx.uv); float3 light = toLinear(fx.pass(i + 1, fx.uv).rgb) * 0.9 + toLinear(fx.pass(i + 2, fx.uv).rgb) * 1.5; light = toGamma(1.0 - exp(-light * k * 1.6));
@@ -52,7 +55,7 @@ extension GenerateEffects {
         passes: glowPasses(),
         assets: [.sound],
         animated: true,
-        shader: kit + hearing + """
+        shader: kit + glow + hearing + """
         float4 draw(FX fx, P p) {
           float2 q = fx.centered(p.position) * fx.size.y; float n = float(p.count), wide = p.width * fx.size.x / n, half_ = max(0.5 * wide * p.fill, 0.5), at = q.x / wide + n * 0.5, i = floor(at); if (i < 0.0 || i >= n) return float4(0.0);
           float u = (i + 0.5) / n, tall = p.height * min(fx.size.x, fx.size.y), level = band(fx, p.middle ? abs(u * 2.0 - 1.0) : u), long_ = level * tall, y = p.layout == 0 ? -q.y : (p.layout == 3 ? q.y : abs(q.y)), seen = 1.0;
@@ -99,7 +102,7 @@ extension GenerateEffects {
         passes: glowPasses([.run("swing", scale: 0.5)]),
         assets: [.sound],
         animated: true,
-        shader: kit + hearing + """
+        shader: kit + glow + hearing + """
         // How far each of up to 16 lines swings along x: four to a pixel, in four rows. Smoothing takes many samples, so it is done here once.
         float4 swing(FX fx, P p) {
           float x = fx.uv.x, w = p.smooth * p.smooth * 0.0175, v = 0.0, n = 0.0; for (int i = -8; i <= 8; i++) { float k = exp(-0.04 * float(i * i)); v += wave(fx, x + float(i) * w) * k; n += k; } v *= (1.0 + 1.6 * p.smooth) / n;
@@ -155,7 +158,7 @@ extension GenerateEffects {
         passes: glowPasses(),
         assets: [.sound],
         animated: true,
-        shader: kit + hearing + """
+        shader: kit + glow + hearing + """
         // The waveform bent into a circle: both ends meet in their average.
         static float around(FX fx, float u) { u = fract(u); return mix(wave(fx, u), 0.5 * (wave(fx, 0.0) + wave(fx, 1.0)), smoothstep(0.14, 0.0, min(u, 1.0 - u))); }
         float4 draw(FX fx, P p) {
