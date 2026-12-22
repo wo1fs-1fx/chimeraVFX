@@ -44,7 +44,10 @@ struct AddingTests {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }
         m.select("a")
         m.apply(motion: PresetRegistry.shared.motion("spin")!)
-        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true)
+        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true && m.toast == nil)
+        // One that follows the music says so where there is none.
+        m.apply(motion: PresetRegistry.shared.motion("beatPulse")!)
+        #expect(m.toast?.text.contains("beats") == true)
     }
 
     /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.

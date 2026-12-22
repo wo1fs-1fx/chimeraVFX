@@ -223,8 +223,9 @@ final class LibraryState {
     struct Pace: Equatable { var duration: Double; var amount = 1.0 }
     func pace(_ m: MotionPreset) -> Pace { paces[m.id] ?? Pace(duration: m.duration) }
 
-    /// The beats or the sound an effect waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
+    /// The beats or the sound an effect or a movement waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
     func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
+        if case .motion(let id) = item { return PresetRegistry.shared.motion(id).flatMap { m in m.needs.isEmpty ? nil : model.project?.missing(m.needs, in: model.comp) } ?? [] }
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
         return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))

@@ -66,7 +66,7 @@ enum MotionOut {
 
     private static let looks: [Move] = [
         Move("blurOut", "Blur Out", .leave, 0.7, "Goes out of focus while it fades away.", tags: ["focus", "dreamy", "soft", "defocus"])
-            .keys { _ in [.scale([(0, 1, .release), (1, 1.06, .end)]), .effect("gaussianBlur", "radius", [(0, 0, .release), (1, 55, .end)]), .vanish(from: 0.35)] },
+            .keys { _ in [.scale([(0, 1, .fade), (1, 1.07, .end)]), .effect("gaussianBlur", "radius", [(0.1, 0, .fade), (1, 60, .end)]), .vanish(from: 0.55)] },
         Move("glitchOut", "Glitch Out", .leave, 0.5, "Jumps around, flickers and is cut off, like a bad signal.", tags: ["digital", "error", "stutter", "tech"])
             .keys { s in
                 let u = s.u

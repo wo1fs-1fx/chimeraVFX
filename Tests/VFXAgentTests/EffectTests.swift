@@ -375,6 +375,7 @@ import VFXRender
         #expect(try code("rotation").contains("every = 3.0"))
         #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slow push in", "duration": 1]).warnings.contains { $0.contains("as long as its clip") && $0.contains("animate") })
         #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slow push in"]).warnings.isEmpty)
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "beat pulse"]).warnings.contains { $0.contains("stands still") && $0.contains("beats") })
     }
 
     // MARK: Transitions
