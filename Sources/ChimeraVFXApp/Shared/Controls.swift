@@ -132,7 +132,7 @@ struct Well: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: radius).fill(Theme.well.ui))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder((focused ? Theme.accent : Theme.edgeSoft).ui, lineWidth: focused ? 1.2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder((focused ? Theme.accent : Theme.edgeSoft).ui, lineWidth: 1))
     }
 }
 
