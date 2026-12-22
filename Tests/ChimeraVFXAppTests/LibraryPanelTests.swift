@@ -187,6 +187,26 @@ struct LibraryPanelTests {
         #expect(m.comp.clips.isEmpty)
     }
 
+    /// The chosen file goes to the timeline by its keys also when the focus is somewhere else. Without one they stay with the drawing tools.
+    @Test func keysOfTheChosenFile() async throws {
+        let (s, _) = try await files(), m = s.model, w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        defer { w.contentView = nil; w.close() }
+        w.isReleasedWhenClosed = false
+        w.contentView = LibraryBox(s)
+        w.contentView?.layoutSubtreeIfNeeded()
+        #expect(await ModelBench.until { m.looked != nil })
+        func press(_ k: String) throws -> Bool {
+            let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: k, charactersIgnoringModifiers: k, isARepeat: false, keyCode: 0))
+            return m.looked?(e) ?? false
+        }
+        #expect(try !press("q") && m.comp.clips.isEmpty)
+        s.pick([try #require(s.shelves.first?.cards.first?.id)])
+        let n = m.done.count
+        for k in ["e", "q", "w", "d"] { #expect(try press(k), "\(k)") }
+        #expect(m.done.count == n + 4 && m.comp.clips.contains { $0.lane > 0 })
+        #expect(try !press("r") && m.done.count == n + 4)
+    }
+
     /// One missing file is shown where it is now, and the other one in the same folder is found with it.
     @Test func filesThatMoved() async throws {
         let (s, urls) = try await files(), there = ModelBench.home.appendingPathComponent("Moved \(UUID().uuidString)", isDirectory: true)
