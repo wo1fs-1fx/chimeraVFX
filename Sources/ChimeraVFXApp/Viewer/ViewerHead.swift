@@ -15,6 +15,8 @@ final class StageLook {
     var length = ""
     /// What the tool in hand does.
     var hint: String?
+    /// The clip that a drawing tool could cut a mask into.
+    var maskable: String?
     /// The selected clip, when it has effects that could be left out.
     var affected: ID?
 }
@@ -29,6 +31,7 @@ struct ViewerHead: View {
             HStack(spacing: 2) {
                 tools
                 Spacer(minLength: 8)
+                DrawChoice(look: view.look, viewer: model.viewer, words: g.size.width > 640)
                 if g.size.width > 640 { StageHint(look: view.look); Spacer(minLength: 8) }
                 ProblemSign(model: model, view: view)
                 BeforeButton(model: model, look: view.look, words: g.size.width > 480)
@@ -46,9 +49,9 @@ struct ViewerHead: View {
         HStack(spacing: 2) {
             tool(.select, "cursorarrow", "Select and move (V)")
             Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
-            tool(.rectangle, "rectangle", "Rectangle (Q): a mask on the selected clip, or a new shape")
-            tool(.ellipse, "circle", "Ellipse (Q again): a mask on the selected clip, or a new shape")
-            tool(.pen, "scribble.variable", "Pen (W): draw a mask on the selected clip, or a new shape")
+            tool(.rectangle, "rectangle", "Rectangle (Q): a new shape, or a mask on the selected clip")
+            tool(.ellipse, "circle", "Ellipse (Q again): a new shape, or a mask on the selected clip")
+            tool(.pen, "scribble.variable", "Pen (W): a new shape, or a mask on the selected clip")
             tool(.text, "character.cursor.ibeam", "Text: click on the picture and write")
             Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
             tool(.crop, "crop", "Crop the selected clip (C)")
@@ -64,6 +67,21 @@ struct ViewerHead: View {
     }
 }
 
+/// With a drawing tool in hand and a clip selected: what the drawing becomes.
+private struct DrawChoice: View {
+    let look: StageLook
+    let viewer: ViewerState
+    let words: Bool
+    var body: some View {
+        if let n = look.maskable {
+            Segments(words: Binding(get: { viewer.cuts }, set: { viewer.draw(masks: $0) }), [
+                (false, "New Shape", "What you draw is a clip of its own, over the others"), (true, words ? "Mask on \(n)" : "Mask", "What you draw cuts out a part of the selected clip"),
+            ], height: 22)
+            .fixedSize().padding(.trailing, 8)
+        }
+    }
+}
+
 /// One line that says what the tool in hand does.
 private struct StageHint: View {
     let look: StageLook
@@ -75,7 +93,7 @@ private struct StageHint: View {
 extension ViewerView {
     /// What the tool in hand does with what is selected.
     var hint: String? {
-        let k = model.clip.flatMap { $0.kind.isVisual && !$0.locked ? $0 : nil }, name = k.map { "“\($0.name.count > 24 ? $0.name.prefix(23) + "…" : $0.name)”" }
+        let k = model.clip.flatMap { $0.kind.isVisual && !$0.locked ? $0 : nil }, name = k.map(short)
         if model.viewer.picking { return "Click a color, Esc to cancel" }
         if let f = model.player.looking.flatMap({ i in model.gist.media.first { $0.id == i } }) { return "“\(f.name)”: " + (f.kind == .image ? "E puts it at the end, W at the playhead" : "I and O mark the part to use, E puts it at the end") }
         if model.viewer.typing != nil { return "⌘↩ or a click elsewhere when you are done" }
@@ -84,12 +102,16 @@ extension ViewerView {
             let m = model.mask.flatMap { k?.mask($0) }
             guard m != nil || model.viewer.shaping != nil else { return nil }
             return m == nil || m?.shape == .path ? "Click the line to add a point, ⌥-click a point to curve it, Esc to finish" : "Drag the mask by its handles, Esc to finish"
-        case .rectangle, .ellipse: return name.map { "Drag to draw a mask on \($0)" } ?? "Drag to draw a shape"
-        case .pen: return (k?.isBlankShape ?? false ? "Draw the shape" : name.map { "Mask on \($0)" } ?? "New shape") + ": click for corners, drag for curves"
+        case .rectangle, .ellipse: return maskable == nil ? "Drag to draw a shape" : nil
+        case .pen: return (maskable != nil ? "Click" : k?.isBlankShape ?? false ? "Draw the shape: click" : "New shape: click") + " for corners, drag for curves"
         case .text: return "Click where the text should go, or drag to set its width"
         case .crop: return name.map { "Crop \($0), then press ↩" }
         }
     }
+    private func short(_ k: Clip) -> String { "“\(k.name.count > 24 ? k.name.prefix(23) + "…" : k.name)”" }
+
+    /// The clip the tool in hand could draw a mask on. (A shape that is still to be drawn gets no mask, but its outline.)
+    var maskable: String? { [.rectangle, .ellipse, .pen].contains(model.viewer.tool) ? StageSheet.maskable(scene).flatMap { $0.clip.isBlankShape ? nil : short($0.clip) } : nil }
 }
 
 // MARK: What went wrong

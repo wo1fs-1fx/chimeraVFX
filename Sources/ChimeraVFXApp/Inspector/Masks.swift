@@ -65,15 +65,15 @@ extension Mask.Mode {
 extension Desk {
     /// Lets the viewer draw a mask on the clip, or stops it.
     func arm(_ t: ViewerState.Tool, _ k: Clip) {
-        let on = model.viewer.tool == t
-        model.viewer.tool = on ? .select : t
+        let on = arms(t)
+        model.viewer.arm(on ? .select : t, cutting: true)
         guard !on else { return }
         model.viewer.handles = true
         fold(Part.masks.rawValue, true)
         // Drawn over what is on screen: the clip has to be there.
         model.visit([k])
     }
-    func arms(_ t: ViewerState.Tool) -> Bool { model.viewer.tool == t && clip != nil }
+    func arms(_ t: ViewerState.Tool) -> Bool { model.viewer.tool == t && model.viewer.cuts && clip != nil }
 }
 
 extension AppModel {

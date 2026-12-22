@@ -48,7 +48,7 @@ extension ViewerView {
             menu.addItem(sub("Add Mask", [
                 ActionItem("Rectangle", if: can) { m.addMask(.rectangle, on: k.id) },
                 ActionItem("Ellipse", if: can) { m.addMask(.ellipse, on: k.id) },
-                ActionItem("Draw with the Pen", if: can) { m.viewer.tool = .pen },
+                ActionItem("Draw with the Pen", if: can) { m.viewer.arm(.pen, cutting: true) },
             ]))
             if k.spec("cropLeft") != nil { menu.addItem(ActionItem("Crop", if: can) { m.viewer.tool = .crop }) }
             menu.addItem(.separator())
