@@ -21,8 +21,8 @@ enum CommandWords {
         if has("stabili", "steady", "anti shake", "remove shak", "shake reduction", "deshake", "gyro") {
             return "A shaky video can’t be made steady here. Played slower it looks calmer."
         }
-        if has("motion track", "track motion", "track camera", "camera track", "tracker", "planar track", "point track") {
-            return "What moves in a video can’t be followed by itself. Set keyframes for Position by hand: at the start, at the end, and where it strays in between."
+        if has("track camera", "camera track", "planar track", "match move", "matchmove") {
+            return "The camera itself isn’t worked out. But what stands still in the picture can be followed too: Follow Something in the Video, in the Clip menu."
         }
         if has("frame blend", "optical flow", "frame interpol", "interpolate frame", "in between frame") {
             return "Frames in between can’t be made here: slow motion shows each frame longer. It looks smoother from a video with 60 fps or more."
@@ -115,6 +115,7 @@ enum CommandWords {
         Muted: silent off quiet silence
         Solo: only
         Locked: protect unlock
+        Follow Something in the Video…: motion tracking, motion track, track motion, tracking, tracker, track object, object tracking, point track; track stick pin attach sticker title moving face person null
         Follow a New Null: parent parenting group controller rig camera pick whip
         Turn Along Its Path: auto-orient auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order

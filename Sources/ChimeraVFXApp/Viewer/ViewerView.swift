@@ -43,6 +43,7 @@ final class ViewerView: NSView, KeyTaker {
     private(set) lazy var masks = MaskHandles(self)
     private(set) lazy var spots = SpotHandles(self)
     private(set) lazy var crop = CropHandles(self)
+    private(set) lazy var follows = FollowHandles(self)
     private(set) lazy var form = FormTool(self)
     private(set) lazy var pen = PenTool(self)
     private(set) lazy var writer = TextTool(self)
@@ -74,7 +75,7 @@ final class ViewerView: NSView, KeyTaker {
                 guard let self else { return }
                 let m = self.model, v = m.viewer
                 _ = (m.revision, m.compID, m.selection, m.lead, m.keys, m.effect, m.mask)
-                _ = (v.tool, v.cuts, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, m.timeline.tool)
+                _ = (v.tool, v.cuts, v.handles, v.guides, v.grid, v.fullScreen, v.typing, v.shaping, v.picking, v.following, m.timeline.tool)
                 // While playing and trying out there are no handles, so nothing has to follow the playhead.
                 if !m.player.playing, !m.player.trying { _ = (m.player.calm, m.player.peeking, m.player.looking) }
                 self.changed()
@@ -131,6 +132,7 @@ final class ViewerView: NSView, KeyTaker {
             if model.player.playing { model.player.pause() }
             if model.timeline.tool == .hand || model.timeline.tool == .zoom { model.timeline.tool = .select }
             if v.tool == .crop, !crop.isUseful(scene) { v.tool = .select; model.say("Select a video or a picture to crop it.") }
+            if v.tool == .follow, v.following == nil { v.tool = .select }
         }
         typing.follow()
         crop.follow()
@@ -208,6 +210,7 @@ final class ViewerView: NSView, KeyTaker {
         switch model.viewer.tool {
         case .select: return masks.isActive(s) ? [spots, paths, masks] : [spots, masks, paths, box]
         case .crop: return [crop]
+        case .follow: return [follows]
         case .rectangle, .ellipse: return [form]
         case .pen: return pen.isDrawing ? [pen] : [masks, pen]
         case .text: return [writer]

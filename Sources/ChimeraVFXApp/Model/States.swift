@@ -105,8 +105,11 @@ final class TimelineState {
 @MainActor @Observable
 final class ViewerState {
     /// Rectangle, ellipse and pen draw a new shape, or a mask on the selected clip.
-    enum Tool: String { case select, rectangle, ellipse, pen, text, crop }
-    var tool = Tool.select { didSet { if tool == .select { cuts = ViewerState.usuallyCuts } } }
+    enum Tool: String { case select, rectangle, ellipse, pen, text, crop, follow }
+    var tool = Tool.select { didSet { if tool == .select { cuts = ViewerState.usuallyCuts }; if tool != .follow, following != nil { following = nil } } }
+    /// The box around what is to be followed in a video, while it lies over the picture.
+    var following: Following?
+    func follow(_ f: Following) { following = f; tool = .follow }
     /// Drawing makes a mask on the selected clip. The tools above the picture do what was chosen there last, those of the inspector always do this.
     private(set) var cuts = ViewerState.usuallyCuts
     private static var usuallyCuts: Bool { Saved.bool("drawsMasks", false) }

@@ -1,0 +1,155 @@
+import AppKit
+import AVFoundation
+import Foundation
+import Testing
+import VFXCore
+import VFXRender
+@testable import ChimeraVFXApp
+import VideoToolbox
+
+/// A box over the picture says what is to be followed in a video, and a title sticks to it.
+@MainActor @Suite(.serialized)
+struct FollowTests {
+    /// A thing in many colors, 60 × 50 pixels, goes three pixels a picture to the right from (160, 180). After 40 pictures comes another shot without it.
+    private static let film = Result { try movie(60) { g, i in
+        func boxes(_ seed: UInt64, _ r: CGRect, _ n: Int, _ size: Double) {
+            var s = seed
+            func next() -> Double { s = s &* 6364136223846793005 &+ 1442695040888963407; return Double(s >> 40) / Double(1 << 24) }
+            for _ in 0..<n {
+                g.setFillColor(CGColor(srgbRed: next(), green: next(), blue: next(), alpha: 1))
+                let w = size * (0.4 + next()), h = size * (0.4 + next())
+                g.fill(CGRect(x: r.minX + next() * (r.width - w), y: r.minY + next() * (r.height - h), width: w, height: h))
+            }
+        }
+        let all = CGRect(x: 0, y: 0, width: 640, height: 360), r = CGRect(x: 130 + 3 * Double(i), y: 155, width: 60, height: 50)
+        g.setFillColor(CGColor(gray: i < 40 ? 0.3 : 0.8, alpha: 1)); g.fill(all)
+        boxes(i < 40 ? 5 : 99, all, 50, 60)
+        guard i < 40 else { return }
+        g.setFillColor(CGColor(gray: 0.95, alpha: 1)); g.fill(r)
+        boxes(21, r, 24, 13)
+    } }
+
+    private static func movie(_ frames: Int, _ draw: (CGContext, Int) -> Void) throws -> URL {
+        let u = ModelBench.home.appendingPathComponent("moving-\(UUID().uuidString).mov"), w = try AVAssetWriter(url: u, fileType: .mov)
+        // (The video hardware breaks down now and then when many programs want it.)
+        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360, AVVideoEncoderSpecificationKey: [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false]])
+        let to = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 360])
+        w.add(v)
+        guard w.startWriting(), let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw w.error ?? CommandError("not started") }
+        w.startSession(atSourceTime: .zero)
+        for i in 0..<frames {
+            var b: CVPixelBuffer?
+            if let pool = to.pixelBufferPool { CVPixelBufferPoolCreatePixelBuffer(nil, pool, &b) }
+            guard let b else { throw CommandError("no picture") }
+            CVPixelBufferLockBaseAddress(b, [])
+            if let g = CGContext(data: CVPixelBufferGetBaseAddress(b), width: 640, height: 360, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) { draw(g, i) }
+            CVPixelBufferUnlockBaseAddress(b, [])
+            while !v.isReadyForMoreMediaData, w.status == .writing { usleep(500) }
+            to.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
+        }
+        v.markAsFinished()
+        w.endSession(atSourceTime: CMTime(value: CMTimeValue(frames), timescale: 30))
+        let done = DispatchSemaphore(value: 0)
+        w.finishWriting { done.signal() }
+        done.wait()
+        return u
+    }
+
+    /// The film for two seconds, twice as large, and a text over it from the first second on.
+    private func model() throws -> AppModel {
+        let u = try Self.film.get()
+        return try ModelBench.open("Following") { p in
+            p.media = [MediaItem(id: "m1", name: "film", kind: .video, path: u.path, duration: 2, width: 640, height: 360, fps: 30)]
+            p.mainComp.clips = [.plain("film", 0, 2, .video) { $0.media = "m1" }, .plain("words", 0.5, 1.5, .text, lane: 1) { $0.props["position"] = Prop(.point(Vec2(-100, -200))) }]
+        }
+    }
+    /// Where the middle of a clip is, from the middle of the frame.
+    private func place(_ id: ID, _ m: AppModel, _ t: Double) -> Vec2 {
+        guard let k = m.comp.clip(id) else { return Vec2(.infinity, 0) }
+        let v = Geometry.world(k, m.evaluator, time: t) * SIMD4(0, 0, 0, 1)
+        return Vec2(v.x, v.y)
+    }
+    private func view(_ m: AppModel) -> (view: ViewerView, window: NSWindow) {
+        let v = ViewerView(m), w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1280 / 2 + 36, height: 720 / 2 + 32), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = v
+        v.layoutSubtreeIfNeeded()
+        return (v, w)
+    }
+    private func key(_ code: UInt16, _ w: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: code))
+    }
+
+    @Test func aTitleSticksToWhatIsInTheBox() async throws {
+        let m = try model(), (v, w) = view(m)
+        m.select("words")
+        #expect(m.canFollowInVideo)
+        // The playhead goes to where both can be seen.
+        m.openFollowing()
+        #expect(m.viewer.tool == .follow && abs(m.player.time - 0.5) < 0.01 && m.viewer.following?.hung == ["words"] && m.viewer.following?.clip == "film")
+        m.player.seek(1)
+        // At one second its middle is at (250, 180) of 640 × 360: 70 points left of the middle of a view that shows the film at its size. A click puts the box there, a corner makes it fit.
+        func mouse(_ type: NSEvent.EventType, _ x: Double, _ y: Double) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        #expect(await ModelBench.until { abs(StageScene.shown(m) - 1) < 0.01 })
+        v.changed()
+        v.mouseDown(with: try mouse(.leftMouseDown, 268, 196)); v.mouseUp(with: try mouse(.leftMouseUp, 268, 196))
+        let b = try #require(m.viewer.following?.box), c = b.size.x / 4
+        #expect((b.middle - Vec2(-140, 0)).length < 1.5, "\(b)")
+        v.mouseDown(with: try mouse(.leftMouseDown, 268 + c, 196 - c))
+        for k in [0.5, 1] { v.mouseDragged(with: try mouse(.leftMouseDragged, 268 + c + (32 - c) * k, 196 - c - (27 - c) * k)) }
+        v.mouseUp(with: try mouse(.leftMouseUp, 268 + 32, 196 - 27))
+        let now = try #require(m.viewer.following?.box)
+        #expect(abs(now.high.x + 76) < 2 && abs(now.high.y - 54) < 2 && now.low == b.low && m.done.isEmpty, "\(now)")
+        m.viewer.following?.box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
+
+        let before = place("words", m, 1)
+        #expect(v.take(try key(36, w)) && m.viewer.tool == .select && m.viewer.following == nil)
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        let null = try #require(m.comp.clips.first { $0.kind == .null })
+        #expect(m.comp.clip("words")?.parent == null.id && null.name == "Spot in FILM" && m.done.count == 1 && m.done.last?.name == "Follow Something in the Video" && m.selection == ["words"])
+        #expect((place("words", m, 1) - before).length < 0.05)
+        // Three pixels a picture, twice as large.
+        for t in [0.6, 1.2] { let q = place("words", m, t) - before; #expect(abs(q.x - 180 * (t - 1)) < 1.5 && abs(q.y) < 1.5, "\(t): \(q)") }
+        m.undo()
+        #expect(m.comp.clips.count == 2 && m.comp.clip("words")?.parent == nil && m.done.isEmpty)
+    }
+
+    @Test func whereItIsLostItCanGoOn() async throws {
+        let m = try model()
+        m.select("film")
+        m.player.seek(1)
+        m.openFollowing()
+        m.viewer.following?.box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
+        m.follow(try #require(m.viewer.following))
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        let id = try #require(m.comp.clips.first { $0.kind == .null }?.id), said = try #require(m.toast)
+        #expect(m.selection == [id] && said.text.contains("At 0:01:09 it was lost: another shot begins."), "\(said.text)")
+        try #require(said.buttons.first { $0.title == "Go On from There" }).run()
+        // The box lies where it was seen last, one frame later, and what comes goes on the same null.
+        let f = try #require(m.viewer.following)
+        #expect(m.viewer.tool == .follow && f.null == id && f.hung.isEmpty && abs(m.player.time - 40.0 / 30) < 0.01 && abs(f.box.middle.x - (160 + 3 * 39 - 320) * 2) < 3, "\(f), \(m.player.time)")
+        // Escape gives it up.
+        m.viewer.tool = .select
+        #expect(m.viewer.following == nil && m.done.count == 1)
+
+        // Nothing to hold on to: it says so, and nothing has changed.
+        m.player.seek(1)
+        m.follow(Following(clip: "film", box: StageBox(Vec2(-1200, -900), Vec2(-1100, -800))))
+        #expect(await ModelBench.until { m.helper.doing == nil })
+        #expect(m.toast?.bad == true && m.done.count == 1)
+    }
+
+    /// Without a video there is nothing to follow.
+    @Test func itNeedsAVideo() throws {
+        let m = try ModelBench.open("Nothing Filmed") { p in p.mainComp.clips = [.plain("a", 0, 2), .plain("late", 5, 7, .video)] }
+        m.select("a")
+        #expect(!m.canFollowInVideo)
+        m.openFollowing()
+        #expect(m.viewer.tool == .select && m.toast != nil)
+        m.clearSelection()
+        m.player.seek(6)
+        #expect(m.canFollowInVideo)
+    }
+}

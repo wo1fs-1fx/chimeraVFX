@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import VFXAgent
 import VFXCore
 
@@ -9,6 +10,9 @@ import VFXCore
 final class Helper {
     /// What it is doing, in a few words. It does one thing at a time.
     private(set) var doing: String?
+    /// How much of it is done, from 0 to 1.
+    private(set) var part = 0.0
+    @ObservationIgnored private let halt = OSAllocatedUnfairLock(initialState: false)
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let host: AppHost
     @ObservationIgnored let engine: CommandEngine
@@ -17,23 +21,32 @@ final class Helper {
         model = m
         host = AppHost(m, forPerson: true)
         engine = CommandEngine(host: host)
+        engine.stops = { [halt] in halt.withLock { $0 } }
     }
 
-    func run(_ name: String, _ words: String, _ command: JSON, then: @escaping @MainActor (CommandResult) -> Void) {
+    /// - Parameter stops: it says how far it is, and can be stopped: with its button or Escape. What is done by then stays.
+    func run(_ name: String, _ words: String, _ command: JSON, stops: Bool = false, then: @escaping @MainActor (CommandResult) -> Void) {
         guard let model, let id = model.project?.id else { return }
         guard doing == nil else { model.say("One moment, please: “\(doing ?? "")” is still going on."); return }
-        doing = name
+        doing = name; part = 0
+        halt.withLock { $0 = false }
         host.name = name
+        let stop: @MainActor () -> Void = { [halt] in halt.withLock { $0 = true } }, buttons: [AppModel.Toast.Button] = stops ? [.init(title: "Stop", run: stop)] : []
+        let share: @MainActor () -> Double = { [weak self] in self?.part ?? 0 }
+        if stops { model.giveUp = stop }
         var c = command.object ?? [:]
         c["project"] = .string(id)
         c["comp"] = .string(model.compID)
-        let engine = engine, order = JSON.object(c)
+        let engine = engine, order = JSON.object(c), news: CommandEngine.Progress = { [weak self] k, _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.part = k } } }
         // What is done in a blink needs no words.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { [weak self] in if self?.doing == name { model.say(words, busy: true) } } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { [weak self] in
+            if self?.doing == name { model.say(words, busy: true, share: stops ? share : nil, buttons) }
+        } }
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = engine.run(order, who: name)
+            let r = engine.run(order, who: name, progress: news)
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 self?.doing = nil
+                if stops { model.giveUp = nil }
                 if model.toast?.busy ?? false { model.endToast() }
                 then(r)
             } }
