@@ -79,6 +79,20 @@ struct AddingTests {
         #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
+    /// Everything selected, a look is for the pictures. Titles and shapes keep their colors, unless there is nothing else.
+    @Test func aLookIsForPictures() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("t", 1, 2, .text, lane: 1), .plain("s", 2, 4, .shape, lane: 2)] }
+        func graded() -> [ID] { m.comp.clips.filter { k in k.effects.contains { $0.type == ChimeraFX.effect } }.map(\.id).sorted() }
+        let look = try #require(LookStore.shared.all.first)
+        m.select(["a", "b", "t", "s"])
+        m.use(.look(look.id))
+        #expect(graded() == ["a", "b"])
+        m.undo()
+        m.select(["t", "s"])
+        m.use(.look(look.id))
+        #expect(graded() == ["s", "t"])
+    }
+
     /// Who adds a title wants to see it, not the nothing it begins with.
     @Test func titlesShowAtOnce() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
@@ -183,6 +197,21 @@ struct AddingTests {
         m.addTitle(t)
         // (A title begins with nothing.)
         #expect(m.player.time > 1.1 && m.player.time < 1 + t.duration)
+        // Where a movement or a transition has just made it dark, the clip would seem lost.
+        m.select("a")
+        m.player.seek(0)
+        m.use(.motion("fadeIn"))
+        let arrived = m.player.time
+        #expect(arrived > 0.3 && arrived < 1.5 && m.evaluator.value(m.comp.clip("a")!, "opacity", at: arrived).number > 99)
+        m.player.seek(arrived * 0.8)
+        m.use(.effect("glow", preset: nil))
+        #expect(abs(m.player.time - arrived * 0.8) < 0.04)
+        m.player.seek(0)
+        m.addTransition("crossfade", at: [TransitionRef("b", atStart: true)])
+        #expect(m.player.time == 4)
+        m.player.seek(8)
+        m.addTransition("dipToColor", at: [TransitionRef("b", atStart: false)])
+        #expect(m.player.time > 7 && m.player.time < 7.9)
     }
 
     /// A vertical version: what filled the frame still does, what stood in a corner stands in that corner, and the title is all there. An upright
@@ -243,6 +272,34 @@ struct AddingTests {
         #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"] && desk.clip.map { desk.lines($0) }?.prefix(2) == [.title(.text), .words(0)])
         m.select(m.comp.clips[0].id)
         #expect(desk.title == nil)
+    }
+
+    /// Several texts are written in a field each, in the order they come, and are called what they say. What clips of different kinds have in
+    /// common comes first.
+    @Test func severalTextsAreTypedOneByOne() throws {
+        func text(_ id: ID, _ start: Double, _ says: String) -> Clip { .plain(id, start, start + 2, .text, lane: 1) { $0.name = Clip.title(saying: says); $0.props["text"] = Prop(.text(says)) } }
+        let m = try ModelBench.open { $0.mainComp.clips = [text("b", 3, "Two\nlines"), text("a", 0, "One"), text("c", 6, "Three"), .plain("s", 0, 9, .shape, lane: 2)] }, desk = Desk(m)
+        func lines() throws -> [PanelLine] { desk.lines(try #require(m.clip)) }
+        m.select(["a"])
+        #expect(try lines().contains(.setting(.clip, "text")) && desk.texts.isEmpty)
+        m.select(["a", "b", "c"], lead: "c")
+        let all = try lines()
+        #expect(all.starts(with: [.title(.texts), .text("a"), .text("b"), .text("c"), .end(.texts), .title(.text), .setting(.clip, "font")]) && !all.contains(.setting(.clip, "text")))
+        #expect(desk.places(all, m.clip!).starts(with: ["text a", "text b", "text c"]))
+        m.write("Two words", in: "b")
+        #expect(["a", "b", "c"].map { m.comp.clip($0)?.prop("text").value.text } == ["One", "Two words", "Three"] && m.comp.clip("b")?.name == "Two words")
+        // A name of its own stays.
+        m.edit("Rename") { p in p.mainComp.clips[0].name = "Refrain" }
+        m.write("Other words", in: "b")
+        #expect(m.comp.clip("b")?.name == "Refrain")
+        // Typed in the field of a single text it is the same.
+        m.select(["a"])
+        m.set(PropRef("a", "text"), .text("First"))
+        #expect(m.comp.clip("a")?.name == "First")
+        m.select(["a", "s"], lead: "s")
+        #expect(try lines().first == .title(.transform) && lines().contains(.title(.shape)))
+        m.select(["s"])
+        #expect(try lines().first == .title(.shape))
     }
 
     /// A length typed for a title is the length of all of it.

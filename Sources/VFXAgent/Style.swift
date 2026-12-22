@@ -132,10 +132,10 @@ enum Style {
         grade saturation -40: less colorful, less colourful, less saturated, less saturation, less color, less colour
         motion Slow Push In: push in, zoom in, slow zoom in, slow zoom, zoom, zooming, zooming in, zooms in, slowly zoom in, slowly zooming in, dolly in, move closer, moves closer, moving closer, push
         motion Slow Pull Out: pull out, zoom out, slow zoom out, zooming out, zooms out, slowly zoom out, pull back, pulls back, pulling back, dolly out
-        motion Pan Right: pan, panning, slow pan, camera pan, pan across, panning right, left to right, from left to right
-        motion Pan Left: panning left, right to left, from right to left
-        motion Pan Up: tilt up, panning up
-        motion Pan Down: tilt down, panning down
+        motion Pan Right: pan, panning, slow pan, camera pan, pan across, panning right, slow pan right, pan to the right, slow pan to the right, pans right, left to right, from left to right
+        motion Pan Left: panning left, slow pan left, pan to the left, slow pan to the left, pans left, right to left, from right to left
+        motion Pan Up: tilt up, panning up, slow pan up, slow tilt up
+        motion Pan Down: tilt down, panning down, slow pan down, slow tilt down
         motion Drift: drift, drifting, slow movement, gentle movement, subtle movement, slight movement, slow motion camera, alive
         motion Parallax Float: parallax, 3d, 3d effect, 3d movement, depth, 3d photo
         motion Handheld: handheld, hand held, handheld camera, shaky cam, shaky camera, wobbly camera
@@ -173,7 +173,7 @@ enum Style {
     /// Words that say nothing about the style.
     private static let filler: Set<String> = Set("""
         a an the it its this that these those them my your our of to in on at for with and or but then plus also please make makes made making give gives turn put get have has want would like can could be is are
-        some something kind sort very really so too more most just all everything over under across through from into as by i me we you now new again same one nice good great cool
+        some something kind sort very really so too more most just all everything over under across through from into as by i me we you now new again same one nice good great cool slow slowly quick quickly fast
         """.split(whereSeparator: \.isWhitespace).map(String.init)).union(after).union(before).union(things).union(few).union(many)
 
     /// Phrases without spaces and signs, with what they mean.
@@ -254,7 +254,9 @@ enum Style {
         func add(_ p: Part) { if !parts.contains(where: { $0.name == p.name }) { parts.append(p) } }
         let plain = text.lowercased().replacingOccurrences(of: "[’'`]", with: "", options: .regularExpression)
         for phrase in plain.components(separatedBy: CharacterSet(charactersIn: ",;.!?:()[]{}\"“”„\n/+|")) {
-            let w = phrase.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }).map(String.init)
+            let w = phrase.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }).map(String.init), and: Set = ["and", "with", "plus"]
+            /// Says something of its own, and is no other style: “with snow and rain”.
+            func isOther(_ j: Int) -> Bool { !filler.contains(w[j]) && !(named(w[j]) != nil && (j > 0 && and.contains(w[j - 1]) || j + 1 < w.count && and.contains(w[j + 1]))) }
             var i = 0, from = 0, rest: [String] = [], found = false
             while i < w.count {
                 let n = (1...min(6, w.count - i)).reversed().first { n in
@@ -267,7 +269,7 @@ enum Style {
                 // “It looks old” is a style, an old camcorder is a camcorder.
                 if n == 1, w[i] == "old" && !next.isEmpty && !after.contains(next) || found && lead.isEmpty && kinds.contains(w[i]) { i += 1; from = i; continue }
                 // Alone between two commas it can only be the style, unless it is what the video is of or made from.
-                let alone = !w[..<i].contains { !filler.contains($0) || ["of", "from", "my", "our"].contains($0) } && !w[(i + n)...].contains { !filler.contains($0) } && !things.contains(next)
+                let alone = !(0..<i).contains { isOther($0) || ["of", "from", "my", "our"].contains(w[$0]) } && !(i + n..<w.count).contains(where: isOther) && !things.contains(next)
                 let no = lead.contains(where: not.contains) && p.ops[0]["effect"] != "cutout"
                 if exact, p.isCommon, !alone, !no, !said(lead, next) { i += n; continue }
                 p.words = w[i..<i + n].joined(separator: " ")

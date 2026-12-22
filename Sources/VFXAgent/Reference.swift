@@ -1,5 +1,6 @@
 import Foundation
 import VFXCore
+import VFXRender
 
 /// Help and documents made from the op table, and other things the command line needs from it.
 public enum Reference {
@@ -55,6 +56,44 @@ public enum Reference {
         }
         return out
     }
+
+    /// What the last of these words can become, for the TAB key, with a few words about each. The first word is the command.
+    public static func completions(_ words: [String], projects: [(id: String, name: String)] = []) -> [(word: String, about: String)] {
+        let w = words.last ?? "", all = Op.all.map { (word: $0.name, about: gist($0.about)) }
+        func begins(_ list: [(word: String, about: String)]) -> [(word: String, about: String)] { list.filter { $0.word.lowercased().hasPrefix(w.lowercased()) } }
+        guard words.count > 1, let first = words.first else {
+            return begins(all + [("apply", "Runs a file with commands as one step"), ("mcp", "The server for AI agents"), ("serve", "The web API without the app"), ("completion", "This help with the TAB key, for zsh")]).sorted { $0.word < $1.word }
+        }
+        if first == "help" { return begins(all) }
+        guard let op = Op.find(first) else { return [] }
+        if let eq = w.firstIndex(of: "=") {
+            let name = String(w[..<eq])
+            var list: [(word: String, about: String)] = []
+            if name == "project" { list = projects.map { ($0.id, $0.name) } } else if case .choice(let c)? = op.arg(name)?.kind { list = c.map { ($0, "") } } else { list = library(op.arg(name)?.name ?? name, op) }
+            return begins(list.map { (name + "=" + $0.word, $0.about) })
+        }
+        let given = Set(words.dropFirst().dropLast().compactMap { w in w.firstIndex(of: "=").map { String(w[..<$0]) } })
+        let args = op.args.filter { !given.contains($0.name) }.sorted { $0.required && !$1.required }.map { (word: $0.name + "=", about: gist($0.help)) }
+        return begins((op.use != .none && words.count == 2 ? projects.map { (word: $0.id, about: $0.name) } : []) + args)
+    }
+
+    /// Names out of the library that an argument takes.
+    private static func library(_ name: String, _ op: Op) -> [(word: String, about: String)] {
+        _ = CommandEngine.library
+        func effects(_ k: EffectDef.Kind) -> [(word: String, about: String)] { EffectRegistry.shared.all.filter { $0.kind == k }.map { ($0.id, $0.name) } }
+        switch name {
+        case "effect": return effects(.filter) + effects(.audio)
+        case "generator": return effects(.generator)
+        case "transition": return effects(.transition)
+        case "motion": return PresetRegistry.shared.motions.map { ($0.name, "") }
+        case "title" where op.name == "add_title": return PresetRegistry.shared.titles.map { ($0.name, "") }
+        case "look": return LookStore.shared.all.map { ($0.name, "") }
+        default: return []
+        }
+    }
+
+    /// The first thing it says, for one line.
+    private static func gist(_ s: String) -> String { s.components(separatedBy: CharacterSet(charactersIn: ".:;(")).first?.trimmingCharacters(in: .whitespaces) ?? s }
 
     /// AGENTS.md: the guide, and every command.
     public static func document() -> String { Guide.document }

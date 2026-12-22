@@ -77,6 +77,7 @@ final class CommandLineTool: @unchecked Sendable {
       chimeravfx '{"op": …}'                        a command as JSON, or a list of them
       chimeravfx mcp [--tools basic|full|all]       MCP server on standard input and output, for AI agents
       chimeravfx serve                              the local web API, without the app
+      source <(chimeravfx completion)               the TAB key knows commands, projects and arguments (in ~/.zshrc)
       chimeravfx chimera [add|remove]               lets chats in the Chimera app make videos with it
 
     Options: --json (answer as JSON), --progress (how far it is, as lines of JSON on standard error),
@@ -87,6 +88,24 @@ final class CommandLineTool: @unchecked Sendable {
     Example: chimeravfx create_project "Trip to Rome" format=vertical
              chimeravfx cut_to_beat trip-to-rome music=~/Music/song.mp3 media='~/Pictures/Rome' duration=30
              chimeravfx export_video trip-to-rome file=rome.mp4
+    """
+
+    /// For zsh: what may come is asked of the tool itself. Where it knows nothing there are files.
+    static let completion = """
+    #compdef chimeravfx
+    _chimeravfx() {
+      local -a found
+      found=("${(@f)$(chimeravfx complete "${(@Q)words[2,CURRENT]}" 2>/dev/null)}")
+      if [[ -z "${found[1]}" ]]; then
+        compset -P '*='
+        _files
+      elif [[ "${found[1]%%:*}" == *= ]]; then
+        _describe -t arguments 'argument' found -S ''
+      else
+        _describe -t values 'value' found
+      fi
+    }
+    compdef _chimeravfx chimeravfx
     """
 
     // MARK: Running
@@ -105,6 +124,10 @@ final class CommandLineTool: @unchecked Sendable {
         case "chimera": return chimera(rest.first)
         case "docs": say(Reference.document()); return 0
         case "apply": return apply(rest)
+        case "completion": say(CommandLineTool.completion); return 0
+        case "complete":
+            for c in Reference.completions(rest, projects: ProjectStore().list().map { (id: $0.id, name: $0.name) }) { say(c.word.replacingOccurrences(of: ":", with: "\\:") + (c.about.isEmpty ? "" : ":" + c.about)) }
+            return 0
         default: break
         }
         // '{"op": "add_text", …}' as it goes to MCP and HTTP.
@@ -250,9 +273,13 @@ final class CommandLineTool: @unchecked Sendable {
         }
     }
 
+    /// The signal that ended a command. Whichever thread is first to leave says so to the shell.
+    private(set) var stopped: Int32?
+
     /// Gives up what is going on, because someone wants the program to end. False for a server: it ends by itself.
-    func stop() -> Bool {
+    func stop(_ signal: Int32) -> Bool {
         if serves { end.signal(); return false }
+        stopped = signal
         router.cancel()
         return true
     }

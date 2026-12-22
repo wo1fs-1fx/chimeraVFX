@@ -33,7 +33,7 @@ extension Op {
         ], aliases: ["motion", "add_motion", "apply_animation", "motion_preset", "animate_preset"], order: ["clip", "motion"], example: ["clip": "c3", "motion": "fade in"], reading: Motion.ways, run: Motion.apply),
         Op("list_motions", .motion, .none, "The ready-made movements", [Arg("query", .text, "Words, or a group: in, out, accent, camera, loop", aliases: ["search", "group", "filter", "category", "kind"])],
            aliases: ["motions", "motion_presets"], order: ["query"]) { try Library.motions($0) },
-        Op("set_expression", .motion, .changes, "Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut(\"cycle\"), 100 + audio() * 40, beat(); value + pathAngle() on rotation turns a clip along its path", [
+        Op("set_expression", .motion, .changes, "Lets JavaScript work out a property, as in After Effects: wiggle(2, 30), time * 90, loopOut(\"cycle\"), 100 + audio() * 40, beat(). Turning along a path: value + pathAngle() on rotation", [
             .clips, .need("property", .text, "Property or effect setting", aliases: ["prop", "param"]), .need("expression", .text, "The JavaScript; empty removes it", aliases: ["code", "expr", "formula", "script"]), .comp,
         ], aliases: ["expression", "add_expression"], order: ["clip", "property", "expression"], example: ["clip": "c3", "property": "rotation", "expression": "wiggle(1.5, 4)"], run: Motion.expression),
         Op("list_easings", .motion, .none, "The named curves between keyframes, and what they feel like", aliases: ["easings", "list_eases", "eases"]) { _ in Library.easings() },
@@ -190,7 +190,11 @@ enum Motion {
             guard let o = j.map(Call.unpacked)?.object, let hit = o.first(where: { Easing.key($0.key) == Easing.key(name) })?.value else { return alone || j?.object == nil ? j : nil }
             return hit
         }
-        let start = mine(call["from"]), goal = mine(call["to"]), s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
+        let start = mine(call["from"])
+        // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value.
+        var late: JSON?
+        if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], let n = Double(j.text ?? ""), n > k.duration + 1 { late = j }
+        let goal = mine(call["to"]) ?? late, s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
         func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
         // (One keyframe moves nothing: with a start and a goal besides it, those are meant.)
@@ -204,11 +208,12 @@ enum Motion {
             list = try zip(given, try times(given.map { ("time", $0.time) }, k, f, note: call.warn)).map { x, t in (t, try value(x.value, at: t), try x.ease.map { try curve($0, note: call.warn) } ?? usual) }
             if start != nil || goal != nil { call.warn("“keyframes” were given, so “from” and “to” were ignored.") }
         } else {
-            let long = try f.length("duration"), ends = ["start", "end"].compactMap { n in n == "end" && long != nil ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
+            let long = try f.length("duration"), ends = ["start", "end"].compactMap { n in n == "end" && (long != nil || late != nil) ? nil : call[n].map { (name: n, value: $0) } }, t = try times(ends, k, f, note: call.warn)
             let a = ends.first?.name == "start" ? t[0] : 0, b = long.map { a + $0 } ?? (ends.last?.name == "end" ? t[t.count - 1] : k.duration)
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             list = [(a, from, usual), (b, to, usual)]
+            if let j = late { call.warn("“end” is a time, and \(k.id) is only \(Show.seconds(k.duration)) long, so \(j.text ?? "") was taken as “to”.") }
             if from == to { call.warn("\(s.name) of \(k.id) is \(s.show(from)) at both ends, so nothing moves.") }
         }
         guard let last = list.map(\.t).max(), let first = list.map(\.t).min() else { throw CommandError("“keyframes” is empty.") }

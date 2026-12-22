@@ -106,10 +106,14 @@ enum Output {
         tell(r.problems, c, call)
         tell(r.notes, c, call)
         for w in Effects.waiting(p, where: { $0.contains(t) }) where w.comp.id == c.id { call.warn(w.item(p, clips: true).line) }
-        var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t)) What can be made out in it: \(Media.words(Analysis.see(r.image)))."
+        let there = scene(p, c, at: t), seen = there.contains("nothing is on screen") ? "" : " What can be made out in it: \(Media.words(Analysis.see(r.image)))."
+        var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
-        if let path = try call.text("file") {
-            let url = try file(path, "png", overwrite: true, call), full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear)
+        // "file": "trip.mp4" means the video, and this would be written over it.
+        if let path = try call.text("file"), case let ending = (path as NSString).pathExtension.lowercased(), !["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains(ending) {
+            call.warn("“file” is where this picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”.")
+        } else if let path = try call.text("file") {
+            let url = try file(path, "png", call), full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try RenderEngine.write(full.image, to: url)
             text += " Saved in full size to \(url.path)."
@@ -173,13 +177,15 @@ enum Output {
     // MARK: Export
 
     /// Where a file goes: a full path, or a name in the usual folder.
-    private static func file(_ path: String, _ ending: String, overwrite: Bool, _ call: Call) throws -> URL {
+    private static func file(_ path: String, _ ending: String, _ call: Call) throws -> URL {
         let s = (path as NSString).expandingTildeInPath
         guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { throw CommandError("“file” is empty.") }
         var u = s.hasPrefix("/") ? URL(fileURLWithPath: s).standardizedFileURL : Exports.folder.appendingPathComponent(s).standardizedFileURL
         var folder: ObjCBool = false
         if path.hasSuffix("/") || FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) && folder.boolValue && ending != "" { u = u.appendingPathComponent(Slug.make(try call.project().name)) }
-        return u.pathExtension.isEmpty && !ending.isEmpty ? u.appendingPathExtension(ending) : u
+        if u.pathExtension.isEmpty, !ending.isEmpty { u = u.appendingPathExtension(ending) }
+        guard try !call.project().media.contains(where: { $0.path == u.path }) else { throw CommandError("“\(u.lastPathComponent)” is used in this project, so nothing is written over it. Take another name.") }
+        return u
     }
 
     private static let formats: [String: ExportSettings.Format] = ["mp4": .h264, "hevc": .hevc, "prores": .prores422, "prores4444": .prores4444, "gif": .gif, "png": .png, "m4a": .m4a, "wav": .wav]
@@ -219,7 +225,7 @@ enum Output {
             call.warn("Only a few formats can be transparent, so it is written as ProRes 4444.")
         }
         let end = Exporter.ending(s.format)
-        var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, overwrite: true, call)
+        var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, call)
         let own = url.pathExtension.lowercased(), isEnding = Exporter.endings.contains(own)
         if s.format == .png { if isEnding { url.deletePathExtension() } } else if own != end {
             url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end)
@@ -262,7 +268,7 @@ enum Output {
             cues.append(Captions.Cue(start: start, end: min(k.end, to) - from, text: text))
         }
         guard !cues.isEmpty else { throw CommandError("There are no captions \(from > 0 || to.isFinite ? "in this part" : "on the timeline"). add_captions puts them there.") }
-        var url = try file(path ?? p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-"), ending, overwrite: true, call)
+        var url = try file(path ?? p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-"), ending, call)
         if url.pathExtension.lowercased() != ending { url = url.deletingPathExtension().appendingPathExtension(ending) }
         url = try free(url, named: path != nil, call)
         let write = { [url, cues] in

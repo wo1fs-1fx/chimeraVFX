@@ -256,11 +256,14 @@ final class Finder {
         let all = comp.clips
         if all.isEmpty { return "There is no clip “\(w)”: \(comp.id == project.main ? "the timeline" : "“\(comp.name)”") is empty. Put something on it first with add_clip or add_text." }
         let near = Words.near(w, all.map(\.name) + all.map(\.id)).flatMap { n in all.first { $0.name == n || $0.id == n } }
-        return "There is no clip “\(w)”.\(near.map { " Did you mean \($0.label)?" } ?? "") \(roster())"
+        // Ids count everything in a project; "c2" is often meant to be the second clip.
+        let main = Timeline.lane(0, of: comp), n = w.range(of: #"^c(lip)?[ _-]?\d+$"#, options: [.regularExpression, .caseInsensitive]) == nil ? nil : Int(w.filter(\.isNumber)), nth = n.flatMap { (1...max(1, main.count)).contains($0) && !main.isEmpty ? main[$0 - 1] : nil }
+        return "There is no clip “\(w)”.\(near.map { " Did you mean \($0.label)?" } ?? "")\(nth.map { " Clip \(n ?? 0) of the main lane is \($0.label)." } ?? "") \(roster())"
     }
 
     func roster() -> String {
-        comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
+        let copies = Set(Structure.backdrops(of: Set(comp.clips.map(\.id)), comp).map(\.id))
+        return comp.clips.isEmpty ? "The timeline is empty: add something with add_clip or add_text." : "Clips: \(Finder.some(comp.clips.filter { !copies.contains($0.id) }.sorted { $0.start < $1.start })). Lanes (\"lane 1\"), kinds (\"texts\") and \"all\" work too."
     }
 
     /// What lies where: "On the main lane: c1 “beach”, c2 “walk”; on lane 1: c5 “Hello”."
@@ -352,10 +355,9 @@ final class Finder {
         }
         let marks = comp.markers.sorted { $0.t < $1.t }
         if s.range(of: #"^beat\s*#?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil, let n = Int(k.dropFirst(4)) {
-            let beats = marks.filter { $0.kind == .beat }
-            guard !beats.isEmpty else { throw CommandError("There are no beats on the timeline yet. Find them first: \(Show.call("analyze_media", ["media": .string(project.media.first { $0.kind == .audio }?.id ?? "the song"), "markers": true])).") }
+            let beats = try beats(s)
             guard n >= 1, n <= beats.count else { throw CommandError("There is no beat \(n): the timeline has \(beats.count).") }
-            return beats[n - 1].t
+            return beats[n - 1]
         }
         if let m = marks.first(where: { !$0.name.isEmpty && (Easing.key($0.name) == k || "marker" + Easing.key($0.name) == k) }) ?? marks.first(where: { $0.id == s }) { return m.t }
         let l = s.lowercased()
@@ -369,6 +371,14 @@ final class Finder {
         }
         if let c = comp.clip(s) { return c.start }
         return nil
+    }
+
+    /// The beats on the timeline: those that are marked, or those of the music that is there.
+    func beats(_ asked: String) throws -> [Double] {
+        let marks = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted(), all = marks.isEmpty ? call.beats[comp.id] ?? [] : marks
+        if !all.isEmpty { return all }
+        let song = project.media.first { m in m.kind == .audio && !comp.clips.contains { $0.media == m.id } }
+        throw CommandError("There is no music with a clear beat on the timeline, so “\(asked)” isn't known.\(song.map { " “\($0.name)” isn't on it yet: \(Show.call("add_clip", ["media": .string($0.id), "end": "end"]))." } ?? " Give the time in seconds, like 4.")")
     }
 
     /// The moment in an argument, not before the start of the timeline.

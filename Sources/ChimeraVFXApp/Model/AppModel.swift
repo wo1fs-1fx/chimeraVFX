@@ -89,7 +89,8 @@ final class AppModel {
     var mask: ID?
 
     var clip: Clip? { comp.clip(lead) }
-    var clips: [Clip] { comp.clips.filter { selection.contains($0.id) } }
+    /// What is selected. (Asked for by dozens of menu commands at once.)
+    var clips: [Clip] { selection.isEmpty ? [] : comp.clips.filter { selection.contains($0.id) } }
 
     // MARK: Sound (Sound/)
 

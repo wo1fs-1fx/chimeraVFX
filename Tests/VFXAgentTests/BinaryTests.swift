@@ -110,6 +110,22 @@ import VFXRender
         // A picture goes into a file, and the answer says which.
         let to = home.appendingPathComponent("frame.jpg").path, f = try JSON.parse(tool("render_frame", "trip", "at=0.5", "--json", "--picture", to).out)
         #expect(f["picture"]?.text == to && FileManager.default.contents(atPath: to)?.starts(with: [0xFF, 0xD8]) == true)
+        // A list of commands tells how far it is, and in the end which files it made.
+        let film = home.appendingPathComponent("a.mp4").path, all = try tool("apply", "-", "trip", "--json", "--progress", input: "[{\"op\": \"export_video\", \"file\": \"\(film)\", \"size\": \"25%\"}]")
+        let steps = all.err.split(separator: "\n").compactMap { try? JSON.parse(String($0)) }
+        #expect(all.code == 0 && steps.count > 1 && steps.allSatisfy { $0["event"] == "progress" && $0["message"]?.text?.isEmpty == false } && steps.compactMap { $0["fraction"]?.double }.allSatisfy { (0...1).contains($0) }, "\(all.err)")
+        #expect(try JSON.parse(all.out)["exports"]?.array?.first?["file"]?.text == film && FileManager.default.fileExists(atPath: film))
+    }
+
+    /// The Head for the Chimera app, in the Chimera of this test's home.
+    @Test func theHeadForChimera() throws {
+        #expect(try tool("chimera").out.contains("isn't on this Mac") && tool("chimera", "add").code == 1)
+        let there = home.appendingPathComponent("Chimera", isDirectory: true), head = there.appendingPathComponent("plugins/chimeravfx/run.py").path
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        let more = ["CHIMERAVFX_RESOURCES": Places.resources.path]
+        #expect(try tool("chimera", more: more).out.contains("isn't in Chimera") && tool("chimera", "add", more: more).out.contains("Settings → Heads") && FileManager.default.fileExists(atPath: head))
+        #expect(try tool("chimera", "remove", more: more).code == 0 && !FileManager.default.fileExists(atPath: head))
+        #expect(try tool("chimera", "destroy").err.contains("add or remove"))
     }
 
     @Test func listsOfCommands() throws {
@@ -142,6 +158,15 @@ import VFXRender
         #expect(try project.mainComp.markers.isEmpty)
     }
 
+    /// What the TAB key offers.
+    @Test func wordsAreCompleted() throws {
+        try tool("create_project", "Rome", "width=320", "height=180")
+        func offered(_ words: String...) throws -> [String] { try Run(["complete"] + words, home: home).end().out.split(separator: "\n").map { String($0.split(separator: ":")[0]) } }
+        #expect(try offered("add_cl") == ["add_clip"] && offered("").contains("serve"))
+        #expect(try offered("add_clip", "").prefix(2) == ["rome", "media="] && offered("add_clip", "rome", "media=x.mov", "du") == ["duration="])
+        #expect(try offered("add_clip", "rome", "fit=f") == ["fit=fit", "fit=fill"] && offered("add_effect", "rome", "effect=vh") == ["effect=vhs"] && offered("add_clip", "rome", "media=").isEmpty)
+    }
+
     // MARK: Exports
 
     @Test func exportsAreWaitedForAndCanBeStopped() throws {
@@ -151,15 +176,13 @@ import VFXRender
         #expect(r.code == 0 && r.out.contains(to.path), "\(r.out) \(r.err)")
         #expect(abs(try MediaProbe.inspect(to).duration - 1) < 0.1)
         // Ctrl-C in the middle leaves nothing behind.
-        try tool("set", "trip", "c1", "duration=5")
-        try tool("add_effect", "trip", "all", "vhs")
+        #expect(try tool("set", "trip", "all", "duration=20", "speed=0.05").code == 0 && tool("add_effect", "trip", "all", "vhs").code == 0)
         try tool("update_project", "trip", "width=3840", "height=2160")
         let long = home.appendingPathComponent("long.mov"), x = try Run(["export_video", "trip", "file=\(long.path)", "format=prores"], home: home)
         Thread.sleep(forTimeInterval: 1.2)
         kill(x.p.processIdentifier, SIGINT)
         let e = x.end()
-        #expect(e.code == 130 || e.code == 0)
-        if e.code == 130 { #expect(try FileManager.default.contentsOfDirectory(atPath: home.path).filter { $0.contains("long") }.isEmpty) }
+        #expect(try e.code == 130 && FileManager.default.contentsOfDirectory(atPath: home.path).filter { $0.contains("long") }.isEmpty, "\(e.code) \(e.out) \(e.err)")
     }
 
     // MARK: MCP

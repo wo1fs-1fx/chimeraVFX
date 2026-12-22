@@ -63,6 +63,10 @@ struct ShellTests {
         m.select("a")
         p.open()
         func found(_ q: String) -> [String] { p.query = q; return p.hits.map(\.entry.title) }
+        // The library is read once, and not whenever the palette opens.
+        let readings = p.readings
+        p.open()
+        #expect(readings > 0 && p.readings == readings)
         let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
                      "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
                      "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save",
@@ -143,6 +147,31 @@ struct ShellTests {
         #expect(x.contains("Cut") && x.contains("Clear Range") && !x.contains("Export…"))
         #expect(found("backspace").first == "Delete")
         #expect(found(" ").count == found("").count && found("").count > 80 && found("zzz").isEmpty)
+    }
+
+    /// A key that is pressed goes to the item it belongs to, and the others don't work out whether they could be used.
+    @Test func onlyTheItemThatIsMeantIsAsked() throws {
+        _ = NSApplication.shared
+        final class Asked { var names: [String] = [], done: [String] = [] }
+        let asked = Asked(), bar = MenuBar(), top = NSMenuItem(), sub = NSMenu(title: "Clip"), keys: [(String, String, NSEvent.ModifierFlags)] = [
+            ("Split", "b", .command), ("Blade", "b", []), ("Copy", "c", .command), ("Copy Look", "c", [.command, .option]), ("Left", "\u{F702}", .option), ("Closer", "[", .command), ("No Key", "", []),
+        ]
+        for (name, key, mods) in keys { sub.addItem(ActionItem(name, key, mods, if: { asked.names.append(name); return true }) { asked.done.append(name) }) }
+        top.submenu = sub
+        bar.addItem(top)
+        func press(_ c: String, _ mods: NSEvent.ModifierFlags, code: UInt16) throws -> Bool {
+            asked.names = []; asked.done = []
+            return bar.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)))
+        }
+        #expect(try press("c", .command, code: 8) && asked.done == ["Copy"])
+        #expect(!asked.names.contains("Split") && !asked.names.contains("Copy Look") && !asked.names.contains("No Key") && asked.names.contains("Closer"), "\(asked.names)")
+        #expect(try press("c", [.command, .option], code: 8) && asked.done == ["Copy Look"])
+        #expect(try press("[", .command, code: 33) && asked.done == ["Closer"])
+        #expect(try !press("x", .command, code: 7) && asked.done.isEmpty)
+        // When a menu opens, all are.
+        asked.names = []
+        sub.update()
+        #expect(Set(asked.names) == Set(keys.map(\.0)))
     }
 
     /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.

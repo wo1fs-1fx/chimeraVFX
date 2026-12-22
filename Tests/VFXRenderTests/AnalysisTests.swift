@@ -184,6 +184,19 @@ import Testing
         #expect(worst(b.bars, found.bars) < p.near && abs(found.bars.count - b.bars.count) <= 1, "\(found.bars) \(b.bars)")
     }
 
+    /// Slow and fast songs are counted right or twice as fast or slow, and then `near` says how it is meant.
+    @Test func countedTheOtherWay() throws {
+        for bpm in [62.0, 120, 176] {
+            let song = band(bpm), m = try file(song.sound), found = try Analysis.beats(m, project: "p")
+            #expect([0.5, 1, 2].contains { abs(found.bpm / bpm - $0) < 0.01 }, "\(bpm): \(found.bpm)")
+            for k in [0.5, 1, 2] where (50...220).contains(bpm * k) {
+                let b = try Analysis.beats(m, project: "p", near: bpm * k)
+                #expect(abs(b.bpm / bpm - k) < 0.01 && abs(Double(b.beats.count) - Double(song.beats.count) * k) <= 2, "\(bpm) × \(k): \(b.bpm), \(b.beats.count) of \(song.beats.count)")
+                if k <= 1 { #expect(b.beats.allSatisfy { t in song.beats.contains { abs($0 - t) < 0.02 } }) }
+            }
+        }
+    }
+
     @Test func clickTrack() throws {
         var tape = Tape(12)
         let click = Self.piece(0.03) { t in sin(2 * .pi * 1000 * t) * exp(-t / 0.006) }, real = (0..<23).map { 0.25 + Double($0) * 0.5 }
@@ -465,6 +478,24 @@ import Testing
             for g in frames[(i + 1)...].prefix(3) { other.expect(g, device: device) }
             let a = bytes(one.subject(of: f, device: device)), b = bytes(other.subject(of: f, device: device))
             #expect(!a.isEmpty && a == b, "frame \(i)")
+        }
+    }
+
+    /// A part that is played again gets the masks it had the first time, without a new look at it.
+    @Test func subjectsAreKept() async throws {
+        let device = GPU.shared.device, finder = SubjectFinder()
+        let frames = try (0..<24).map { i in try frame(try Self.picture(640, 360) { Self.ball($0, 180 + Double(i) * 8, 200, 100) }, identity: 200 + i) }
+        func bytes(_ t: MTLTexture?) -> [UInt8] {
+            guard let t else { return [] }
+            var b = [UInt8](repeating: 0, count: t.width * t.height)
+            t.getBytes(&b, bytesPerRow: t.width, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+            return b
+        }
+        let first = frames.map { bytes(finder.subject(of: $0, device: device)) }
+        // Those that aren't among the last few are packed by now.
+        try await Task.sleep(for: .milliseconds(300))
+        for _ in 0..<2 {
+            for (i, f) in frames.enumerated() { #expect(finder.knows(f) && !first[i].isEmpty && bytes(finder.subject(of: f, device: device)) == first[i], "frame \(i)") }
         }
     }
 

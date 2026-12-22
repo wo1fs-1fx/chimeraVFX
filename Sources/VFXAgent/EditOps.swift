@@ -51,7 +51,9 @@ extension Op {
                 if let k = rest.keys.first(where: { s.words.contains(Easing.key($0)) }), let v = rest[k], let n = Read.number(v), n.value > 0 { (given[s.arg], rest[k]) = (.string("\(s.sign)\(v.text ?? "")"), nil) }
             }
             // Without a clip a part of the video is meant, and mostly to take it out.
-            guard given["clip"] == nil, let a = given["start"] ?? given["in"], let b = given["end"] ?? given["out"] else { return }
+            guard given["clip"] == nil, var a = given["start"] ?? given["in"], var b = given["end"] ?? given["out"] else { return }
+            func second(_ j: JSON) -> Double? { TimeText.read(j, rate: FrameRate(30), length: 0) }
+            if let x = second(a), let y = second(b), y > 0, x > y { swap(&a, &b) }
             throw CommandError("trim needs “clip”: which one to make shorter. To take \(a.text ?? "that") to \(b.text ?? "that") out of the whole video: \(Show.call("delete_range", ["from": a, "to": b])).")
         }, run: Editing.trim),
         Op("move", .clips, .changes, "Moves clips to another time, place in the row or lane", [
@@ -232,8 +234,7 @@ enum Editing {
             switch word {
             case _ where scenes: break
             case "beats", "beat", "everybeat":
-                times = c.markers.filter { $0.kind == .beat }.map(\.t)
-                if times.isEmpty { throw CommandError("There are no beats on the timeline yet. Find them first with analyze_media (\"markers\": true).") }
+                times = try f.beats("beats")
             case "markers", "marker", "everymarker":
                 times = c.markers.filter { $0.kind != .beat }.map(\.t)
                 if times.isEmpty { throw CommandError("There are no markers on the timeline. Add some with add_markers.") }
@@ -444,7 +445,7 @@ enum Editing {
 
     static func delete(_ call: Call) throws -> CommandResult {
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.editable(), c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
+            let f = try call.finder(p), named = try f.editable(), c = f.comp, first = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), ids = first.union(Structure.backdrops(of: first, c).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
             let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && Titles.parts(k.id, c).isEmpty && clips.contains { $0.link == k.link } }
@@ -470,11 +471,11 @@ enum Editing {
 
     static func deleteRange(_ call: Call) throws -> CommandResult {
         var gone: [String] = []
-        let (a, b, comp, p): (Double, Double, ID, Project) = try call.edit { p in
+        let (a, b, old, p): (Double, Double, Comp, Project) = try call.edit { p in
             let f = try call.finder(p), keep = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? [])
             guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
             guard a < f.comp.duration - 1e-6 else { throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).") }
-            guard b > a else { throw CommandError("“to” has to be after “from”.") }
+            guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
             let end = min(b, f.comp.duration), locked = f.comp.clips.filter { ($0.locked || f.comp.lane($0.lane).locked) && $0.start < end && $0.end > a && !keep.contains($0.id) }
             if !locked.isEmpty { throw CommandError("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and in that stretch. Unlock \(locked.count == 1 ? "it" : "them"), or name \(locked.count == 1 ? "it" : "them") in “keep”.") }
             let joined = f.comp.clips.filter { $0.start > a - 0.01 && $0.start < end + 0.01 }.compactMap { k -> (left: ID, right: ID, how: Transition)? in
@@ -492,10 +493,18 @@ enum Editing {
                     Edits.change(r.id, c.id, in: &p) { $0.transitionIn = t }
                 } else { gone.append("the transition between \(x.left) and \(x.right)") }
             }
-            return ((a, end, f.comp.id, p), "Cut out \(Show.span(a, end))")
+            return ((a, end, f.comp, p), "Cut out \(Show.span(a, end))")
         }
         if !gone.isEmpty { call.warn("\(Read.list(gone).prefix(1).uppercased() + Read.list(gone).dropFirst()) went with it.") }
-        return CommandResult("Took out \(Show.span(a, b)) (\(Show.seconds(b - a))). The timeline is \(Show.time(p.comp(comp)?.duration ?? 0)) long now.", data: ["duration": .number((p.comp(comp)?.duration ?? 0).tidy)])
+        let c = p.comp(old.id) ?? old, lost = old.clips.filter { c.clip($0.id) == nil }, next = Timeline.lane(0, of: c).filter { $0.start > a - c.frame / 2 }
+        var said = "Took out \(Show.span(a, b)) (\(Show.seconds(b - a)))."
+        if !lost.isEmpty { said += " \(Finder.some(lost, 6)) \(lost.count == 1 ? "was" : "were") all in there, so \(lost.count == 1 ? "it is" : "they are") gone." }
+        // (The end of a clip that was cut in two is a new clip.)
+        if !next.isEmpty { said += " After the cut: \(next.prefix(4).map { "\($0.label)\(old.clip($0.id) == nil ? " (new)" : "") \(Show.span($0))" }.joined(separator: ", "))\(next.count > 4 ? "…" : "")." }
+        // A video that has to be shorter is often meant to keep all of its clips.
+        let main = Timeline.lane(0, of: old), whole = lost.filter { $0.lane == 0 && !Timeline.isGap($0) }
+        if next.isEmpty, !whole.isEmpty, a > 1, main.count > 1 { call.warn("For a video of \(Show.seconds(a)) with all of its clips, take this back with undo, then: \(Show.call("trim", ["clip": .string(main.map(\.id).joined(separator: ", ")), "duration": .number((a / Double(main.count)).tidy)])).") }
+        return CommandResult("\(said) The timeline is \(Show.time(c.duration)) long now.", data: ["duration": .number(c.duration.tidy), "deleted": .list(lost.map(\.id)), "clips": .list(next.map(\.id))])
     }
 
     static func duplicate(_ call: Call) throws -> CommandResult {

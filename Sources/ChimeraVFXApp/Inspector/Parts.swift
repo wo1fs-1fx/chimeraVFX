@@ -207,15 +207,16 @@ struct TextBox: NSViewRepresentable {
         func end() {
             guard typing else { return }
             typing = false
-            change(last, true)
+            change(last == first ? last : told, true)
             box.focus(false)
         }
         func textDidChange(_ n: Notification) {
             guard let v = n.object as? NSTextView else { return }
             last = v.string
             v.superview?.invalidateIntrinsicContentSize()
-            change(last, false)
+            change(told, false)
         }
+        private var told: String { box.lines && !box.code ? last.withoutEmptyEnd : last }
         func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {
             switch s {
             case #selector(NSResponder.cancelOperation(_:)):
