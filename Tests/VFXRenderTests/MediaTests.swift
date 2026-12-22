@@ -45,6 +45,8 @@ private final class Stage {
             let usual: [String: Any] = [AVVideoAverageBitRateKey: 3_000_000, AVVideoMaxKeyFrameIntervalKey: group, AVVideoAllowFrameReorderingKey: true]
             settings[AVVideoCompressionPropertiesKey] = usual.merging(compression) { $1 }
         }
+        // The video hardware is one for all programs: with it, films this small take ten times as long, and now and then it breaks down.
+        if codec == .h264 { settings[AVVideoEncoderSpecificationKey] = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false] }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings.merging(more) { $1 })
         input.transform = turn
         input.mediaTimeScale = times[0].timescale
@@ -165,10 +167,15 @@ private final class Stage {
     }
 
     static func write(_ images: [CGImage], _ type: UTType, to url: URL, _ about: [[CFString: Any]] = [], all: [CFString: Any] = [:]) throws {
-        let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
-        CGImageDestinationSetProperties(d, all as CFDictionary)
-        for (i, image) in images.enumerated() { CGImageDestinationAddImage(d, image, (about.isEmpty ? [:] : about[i % about.count]) as CFDictionary) }
-        #expect(CGImageDestinationFinalize(d))
+        // (HEIC needs the video hardware, which can be too busy.)
+        for _ in 0..<5 {
+            let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, images.count, nil))
+            CGImageDestinationSetProperties(d, all as CFDictionary)
+            for (i, image) in images.enumerated() { CGImageDestinationAddImage(d, image, (about.isEmpty ? [:] : about[i % about.count]) as CFDictionary) }
+            if CGImageDestinationFinalize(d) { return }
+            usleep(300_000)
+        }
+        Issue.record("\(url.lastPathComponent) couldn't be written")
     }
 }
 
@@ -1047,14 +1054,14 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         strips.request(m, project: "p", at: 0, height: 90) {}
         #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil } && numbers(m, [0.5]) == [15])
         for p in pipes {
+            var came = false
             #expect(try await soon(10) {
-                // Works as soon as somebody waits at the other end, and lets him go on.
+                // Works while somebody waits at the other end, and lets him go on. Again and again: he misses it when he is only just lying down.
                 let f = open(p.path, O_WRONLY | O_NONBLOCK)
-                guard f >= 0 else { return false }
-                unlink(p.path)
-                close(f)
-                return true
+                if f >= 0 { came = true; close(f) }
+                return f < 0 && came
             })
+            unlink(p.path)
         }
         // Things go on as usual after that, and nobody stays behind.
         strips.request(m, project: "p", at: 0.75, height: 90) {}

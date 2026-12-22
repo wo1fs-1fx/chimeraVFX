@@ -5,6 +5,7 @@ import Foundation
 import Testing
 @testable import VFXCore
 @testable import VFXRender
+import VideoToolbox
 
 /// Music, words and videos are made here, with beats, pauses and cuts at known times, and have to be found again.
 @Suite(.serialized) final class AnalysisTests {
@@ -95,7 +96,9 @@ import Testing
     /// A video of drawings, and sound from `soundAt` on.
     func movie(_ frames: Int, fps: Int32 = 25, sound: [Float] = [], soundAt: Double = 0, _ draw: (Int, CGContext) -> Void) throws -> MediaItem {
         let u = folder.appendingPathComponent("\(UUID().uuidString).mov"), w = try AVAssetWriter(url: u, fileType: .mov), size = (w: 320, h: 180)
-        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.w, AVVideoHeightKey: size.h, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000]])
+        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.w, AVVideoHeightKey: size.h, AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000],
+                                                                                  // Without the video hardware, which breaks down now and then when many programs want it.
+                                                                                  AVVideoEncoderSpecificationKey: [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false]])
         let to = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: size.w, kCVPixelBufferHeightKey as String: size.h])
         w.add(v)
         let pcm = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, channels: 1, interleaved: false))
