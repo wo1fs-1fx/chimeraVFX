@@ -44,7 +44,7 @@ import VFXCore
         b.no(["op": "add_clip"], "media")
         b.no(["op": "add_clip", "media": "beach"], "no media")
         b.no(["op": "add_clip", "media": "/nowhere/beach.mov"], "no file")
-        b.no(["op": "add_clip", "media": .string(Material.beach.deletingLastPathComponent().appendingPathComponent("beech.mov").path)], "Did you mean “beach.mov”")
+        b.no(["op": "add_clip", "media": .string(Material.beach.deletingLastPathComponent().appendingPathComponent("beech.mov").path)], "/beach.mov”?")
         b.no(["op": "add_clip", "media": .string(file), "in": 9], "only")
         b.no(["op": "add_clip", "media": .string(file), "in": 3, "out": 1], "after")
         b.no(["op": "add_clip", "media": .string(file), "after": "c9"], "no clip “c9”")
@@ -101,6 +101,9 @@ import VFXCore
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.
         #expect(try b.clip(b.ok(["op": "add_generator", "generator": "vhs"]).clip).kind == .adjustment)
+        // With a clip it goes on that, however the clip is named.
+        for n in ["clip", "over"] { b.ok(.object(["op": "add_generator", "generator": "vhs", n: "c1"])) }
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs", "vhs"])
     }
 
     /// What would hide the video follows it; what the video shows through lies over it.
@@ -244,6 +247,25 @@ import VFXCore
         #expect(try b.row() == "c1 0-2, c2 2-4, c3 4-6, c4 6-8, c5 8-10")
         #expect(try b.clip("c3").props["opacity"]?.value == .number(30))
         b.no(["op": "ungroup", "clip": "c1"])
+    }
+
+    /// Commands work on a clip in a group as on any other, without being told which group it is in.
+    @Test func clipsInGroupsAreInReach() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "group", "clip": "c2, c3, c4", "name": "Middle"])
+        func inside() throws -> String { try #require(b.project.comps.last).clips.sorted { ($0.start, $0.id) < ($1.start, $1.id) }.map { "\($0.id) \($0.start.short)-\($0.end.short)" }.joined(separator: ", ") }
+        #expect(try inside() == "c2 0-2, c3 2-4, c4 4-6")
+        let copy = b.ok(["op": "duplicate", "clip": "c2"]).clip
+        #expect(try inside().contains(copy))
+        b.ok(["op": "delete_clips", "clip": .string(copy)])
+        #expect(try inside() == "c2 0-2, c3 2-4, c4 4-6")
+        b.ok(["op": "move", "clip": "c4", "to": 0])
+        #expect(try inside() == "c2 0-2, c4 0-2, c3 2-4")
+        b.ok(["op": "add_transition", "clip": "c3", "transition": "dissolve"])
+        #expect(try b.project.comps.last?.clip("c3")?.transitionIn != nil)
+        b.ok(["op": "group", "clip": "c2, c3", "name": "Inner"])
+        #expect(try b.project.comps.count == 3 && b.project.comps.last?.clips.map(\.id).sorted() == ["c2", "c3"])
+        b.no(["op": "delete_clips", "clip": "c1, c2"], "different compositions")
     }
 
     /// What follows a clip that stays outside stands alone in the group, and the other way round; the file has no loose ends then.

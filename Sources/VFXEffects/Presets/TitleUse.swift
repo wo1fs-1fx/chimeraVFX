@@ -15,6 +15,13 @@ public struct TitleUse: Sendable {
     /// Its clips, from the lowest lane up.
     public var clips: [ID] { was.values.sorted { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane }.map(\.id) }
 
+    /// The clip that shows a field's words as they are: typed into it, the rest of the title follows. nil when only `rewrite` can change them,
+    /// because the field was left out, or its words are cut into pieces.
+    public func clip(of field: Int) -> ID? {
+        guard field < texts.count, let says = texts[field] else { return nil }
+        return was.filter { plan.fields[$0.key] == field && $0.value.says == says && $0.value.prop("text").keys.isEmpty }.values.max { $0.lane < $1.lane }?.id
+    }
+
     private let plan: Plan, comp: Comp, start: Double, duration: Double
     /// Its parts as they are in the composition, and as the design makes them from the same words.
     private let was: [String: Clip], made: [String: Clip]
@@ -125,9 +132,9 @@ public struct TitleUse: Sendable {
 
     /// Call this after every change to a project, with the project as it was before. Where somebody typed other words into a title, or
     /// took a line of it away, or gave the frame another size, the rest of the title follows. What belongs to a line without words is hidden
-    /// until there are some again. Gives the clips that changed for all that.
+    /// until there are some again. With `edges` that is so for a start or an end that was dragged, too. Gives the clips that changed for all that.
     @discardableResult
-    public static func follow(from before: Project, to after: inout Project) -> [ID] {
+    public static func follow(from before: Project, to after: inout Project, edges: Bool = false) -> [ID] {
         var changed: [ID] = []
         for now in after.comps {
             guard let old = before.comp(now.id), old.clips != now.clips || old.size != now.size else { continue }
@@ -144,8 +151,73 @@ public struct TitleUse: Sendable {
                 let typed = Set(left.filter { part, k in use.was[part].map { k.says(after: $0) != $0.says } ?? true }.map(\.value.id))
                 changed += use.rebuild(texts, use.color, typed: typed, turns: use.plan.closed(left), in: &after, now.id)
             }
+            // (Where clips are new, something was cut in two: each half goes on as it was.)
+            guard edges, !framed, now.clips.count == old.clips.count else { continue }
+            for (n, k) in old.clips.enumerated() where (k.kind == .text || k.link != nil && k.kind != .audio && k.kind != .video) && !done.contains(k.id) {
+                guard let i = n < now.clips.count && now.clips[n].id == k.id ? n : at[k.id], abs(now.clips[i].duration - k.duration) > .sameTime, let use = find(k.id, in: old) else { continue }
+                done.formUnion(use.clips)
+                changed += use.stretch(in: &after, now.id)
+            }
         }
         return changed
+    }
+
+    /// After somebody dragged the start or the end of one of its clips: the title begins or ends as much earlier or later, and is laid out anew
+    /// for that time. Its parts don't come and go all at once, and words that take turns share the time. What was changed by hand keeps to
+    /// its edge. A clip that begins or ends in the middle of the title only changes itself.
+    private func stretch(in p: inout Project, _ id: ID) -> [ID] {
+        let list = was.values.compactMap { k in p.comp(id)?.clip(k.id).map { (old: k, now: $0) } }
+        let heads = list.filter { abs($0.now.end - $0.old.end) < .sameTime && abs($0.now.start - $0.old.start) > .sameTime && isFirst($0.old) }
+        let tails = list.filter { abs($0.now.start - $0.old.start) < .sameTime && abs($0.now.end - $0.old.end) > .sameTime && isLast($0.old) }
+        return layOut(late: heads.min { $0.old.start < $1.old.start }.map { $0.now.start - $0.old.start } ?? 0, more: tails.max { $0.old.end < $1.old.end }.map { $0.now.end - $0.old.end } ?? 0, in: &p, id)
+    }
+
+    /// Makes all of it last that long, from the start of its first clip to the end of its last.
+    @discardableResult
+    public func setLength(_ s: Double, in p: inout Project, comp: ID) -> [ID] { layOut(late: 0, more: s - (span.to - span.from), in: &p, comp) }
+
+    private var span: (from: Double, to: Double) { (was.values.map(\.start).min() ?? start, was.values.map(\.end).max() ?? start) }
+    /// So near to the start or the end that a clip begins or ends with the title.
+    private var near: Double { max(0.3, (span.to - span.from) * 0.1) }
+    private func isFirst(_ k: Clip) -> Bool { k.start - span.from < near }
+    private func isLast(_ k: Clip) -> Bool { span.to - k.end < near }
+
+    /// Lays it out anew: it begins `late` seconds later and ends `more` seconds later.
+    private func layOut(late: Double, more: Double, in p: inout Project, _ id: ID) -> [ID] {
+        guard late != 0 || more != 0, let c = p.comp(id) else { return [] }
+        let list = was.compactMap { part, k in c.clip(k.id).map { (part: part, old: k, now: $0) } }
+        guard list.count == was.count, !list.contains(where: { c.isLocked($0.now) }) else { return [] }
+        let mine = Set(clips), end = abs(start + duration - span.to) < near ? start + duration : span.to
+        var new: [Clip] = [], late = late, more = more
+        // Where one of them has less room than the one that was dragged, all of them stop there.
+        for _ in 0..<4 {
+            let next = TitleUse.design(preset, plan, texts, .init(comp: c, start: start + late, duration: end + more - start - late, color: color == Board.purple ? nil : color))
+            var over = 0.0, under = 0.0
+            new = list.map { part, old, now in
+                var k = old
+                k.lane = now.lane
+                let b = made[part], n = next[part]
+                if let b, let n, old.sameSpan(b) { k.start = n.start; k.duration = n.duration } else {
+                    k.start = max(0, old.start + (isFirst(old) ? late : 0))
+                    k.duration = max(c.frame, c.snapToFrame(old.end + (isLast(old) ? more : 0) - k.start))
+                }
+                let head = k.start - old.start
+                if abs(head) > .sameTime { k.eachProp { $1.shiftKeys(by: -head) } }
+                k.keepEnds(from: old.duration, head: head, frame: c.frame)
+                if let b, let n {
+                    TitleUse.take(&k, old, place.moved(b, like: old), place.moved(n, like: old))
+                    if !b.prop("text").keys.isEmpty, old.prop("text").isLike(b.prop("text")) { k.props["text"] = n.props["text"] }
+                }
+                for x in c.clips where x.lane == k.lane && !mine.contains(x.id) && x.start < k.end - .sameTime && x.end > k.start + .sameTime {
+                    if x.start >= old.end - .sameTime { over = max(over, k.end - x.start) } else { under = max(under, x.end - k.start) }
+                }
+                return k
+            }
+            if over == 0, under == 0 { break }
+            more -= over; late += under
+        }
+        p.edit(id) { c in for k in new { if let i = c.index(k.id) { c.clips[i] = k } } }
+        return new.filter { c.clip($0.id) != $0 }.map(\.id)
     }
 
     /// Gives the title other words, one text for each field (nil leaves a field out), or another color. Parts come and go as the new
@@ -227,10 +299,15 @@ public struct TitleUse: Sendable {
         let says = k.says(after: old), counts = !k.prop("text").keys.isEmpty || !n.prop("text").keys.isEmpty, was = TitleUse.plain(old.says)
         if typed, TitleUse.plain(says).isEmpty { if counts { k.props["text"] = Prop(.text(says)) } }
         else if !typed || counts, typed && was.isEmpty || was == TitleUse.plain(b.says) { k.props["text"] = n.props["text"].map { $0.map { .text($0.text == TitleUse.nothing ? "" : $0.text) } } }
+        TitleUse.take(&k, old, b, n) { was, now, b, n in !b.isLike(n) && (framed || now == was) && !(turns && !timed && !n.keys.isEmpty) }
+    }
+
+    /// Everything that is as the design had made it becomes what it makes now. `if` may keep some of it: it gets the property as it was and as it is,
+    /// and what the design made and makes of it.
+    private static func take(_ k: inout Clip, _ old: Clip, _ b: Clip, _ n: Clip, if may: (Prop?, Prop?, Prop, Prop) -> Bool = { _, _, _, _ in true }) {
         func take(_ now: inout [String: Prop], _ was: [String: Prop], _ b: [String: Prop], _ n: [String: Prop], _ usual: (String) -> Prop?) {
             for id in Set(b.keys).union(n.keys) where id != "text" {
-                guard let mine = was[id] ?? usual(id), let first = b[id] ?? usual(id), let then = n[id] ?? usual(id), !first.isLike(then), mine.isLike(first), framed || now[id] == was[id] else { continue }
-                if turns, !timed, !then.keys.isEmpty { continue }
+                guard let mine = was[id] ?? usual(id), let first = b[id] ?? usual(id), let then = n[id] ?? usual(id), mine.isLike(first), may(was[id], now[id], first, then) else { continue }
                 now[id] = n[id]
             }
         }

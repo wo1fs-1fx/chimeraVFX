@@ -2,7 +2,24 @@ import Foundation
 import VFXCore
 
 /// Another size or shape of frame. What is measured in pixels goes with it, titles are laid out anew, and what stood in a corner still does.
-enum Reframe {
+public enum Reframe {
+    /// For the app: the same, with everything that has to be looked at together. The videos and pictures that filled the whole frame go on filling it,
+    /// cut off at the sides; upright ones in a wide frame would lose their heads, so they keep bars. Gives back which are cut and which have bars.
+    public static func fit(_ id: ID, _ width: Int, _ height: Int, in p: inout Project) -> (cut: [ID], barred: [ID]) {
+        let before = p
+        change(id, width, height, in: &p)
+        Titles.settle(from: before, id, nil, in: &p)
+        guard let old = before.comp(id), let new = p.comp(id) else { return ([], []) }
+        let bars = new.clips.filter { k in
+            guard Structure.hasBars(k, p, new), let was = old.clip(k.id), !Structure.hasBars(was, before, old), let b = Sizing.box(was, before, old, at: was.start + was.duration / 2) else { return false }
+            let half = old.size * 0.485
+            return b.min.x <= -half.x && b.min.y <= -half.y && b.max.x >= half.x && b.max.y >= half.y
+        }
+        let upright = bars.filter { let n = Sizing.natural($0, p, new); return n.y > n.x && new.width >= new.height }.map(\.id), cut = bars.map(\.id).filter { !upright.contains($0) }
+        p.edit(id) { c in for i in c.clips.indices where cut.contains(c.clips[i].id) { c.clips[i].fit = .fill } }
+        return (cut, upright)
+    }
+
     static func change(_ id: ID, _ width: Int, _ height: Int, in p: inout Project) {
         guard let old = p.comp(id), old.width != width || old.height != height, case let before = p else { return }
         var c = old, done: Set<ID> = []

@@ -247,8 +247,8 @@ enum Titles {
             Edits.change(k.id, comp, in: &p) { x in
                 if let d = plan?[k.id] { x = d }
                 x.start = max(0, c.snapToFrame(n.start)); x.duration = max(c.frame, c.snapToFrame(n.end - n.start)); x.lane += up
+                if plan?[k.id] == nil { x.keepEnds(from: k.duration, head: 0, frame: c.frame) }
             }
-            if plan?[k.id] == nil { Edits.carry(k.id, from: k.duration, head: 0, comp, in: &p) }
         }
         p.edit(comp) { Timeline.pack(&$0) }
         if up > 0 { call.warn("There was no room on its lanes, so the title went up by \(Read.count(up, "lane")).") }
@@ -291,7 +291,7 @@ enum Titles {
                 return k.effects.firstIndex { $0.id == part[1] }.map { $0 >= b.effects.count || b.effects[$0].params[id]?.keys.isEmpty ?? true } ?? true
             }
             if head != 0 { x.eachProp { key, q in if byHand(key) { q.shiftKeys(by: -head) } } }
-            Edits.carry(&x, from: k.duration, head: head, frame: c.frame, byHand)
+            x.keepEnds(from: k.duration, head: head, frame: c.frame, byHand)
             for id in Set(b.props.keys).union(n.props.keys).union(b.parent == nil ? ["position", "scale"] : []) where id != "text" {
                 guard let s = k.spec(id) else { continue }
                 if b.prop(id).keys.isEmpty, !k.prop(id).keys.isEmpty { continue }
@@ -333,14 +333,14 @@ enum Titles {
     }
 
     /// The same, with a note about it.
-    static func dodge(_ ids: [ID], _ comp: ID, _ call: Call, in p: inout Project) {
+    static func dodge(_ ids: [ID], _ comp: ID, _ call: Call?, in p: inout Project) {
         guard let r = dodge(ids, comp, in: &p), let c = p.comp(comp) else { return }
         let who = ids.count == 1 ? c.clip(ids[0])?.label ?? ids[0] : "The title"
-        call.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere.")
+        call?.warn("\(who) stands \(r.below ? "below" : "above") \(Finder.some(r.others, 3)), because both show at the same time. “position” puts it elsewhere, “at” to another time.")
     }
 
     /// After the frame got another shape: texts that lie on each other now and didn't before make way, captions first.
-    static func settle(from old: Project, _ comp: ID, _ call: Call, in p: inout Project) {
+    static func settle(from old: Project, _ comp: ID, _ call: Call?, in p: inout Project) {
         guard let a = old.comp(comp), let b = p.comp(comp) else { return }
         var captions: [[ID]] = [], others: [[ID]] = [], seen: Set<ID> = []
         for k in b.clips.sorted(by: { ($0.lane, $1.start) > ($1.lane, $0.start) }) where k.kind == .text && !seen.contains(k.id) {
@@ -354,7 +354,7 @@ enum Titles {
     }
 
     /// Dodging for captions: only those that something else is in the way of go up, and one note tells about all of them.
-    static func dodge(captions: [[ID]], _ comp: ID, _ call: Call, in p: inout Project) {
+    static func dodge(captions: [[ID]], _ comp: ID, _ call: Call?, in p: inout Project) {
         var moved: [ID] = [], below = false, others: [Clip] = []
         for ids in captions {
             guard let r = dodge(ids, comp, in: &p), let first = ids.first else { continue }
@@ -362,7 +362,7 @@ enum Titles {
             for o in r.others where !others.contains(where: { $0.id == o.id }) { others.append(o) }
         }
         if moved.isEmpty { return }
-        call.warn("\(moved.count == captions.count ? "The captions stand" : "\(Read.count(moved.count, "caption")) (\(moved.prefix(4).joined(separator: ", "))\(moved.count > 4 ? "…" : "")) \(moved.count == 1 ? "stands" : "stand")") \(below ? "below" : "above") \(Finder.some(others, 3)), because both show at the same time. “position” puts them elsewhere.")
+        call?.warn("\(moved.count == captions.count ? "The captions stand" : "\(Read.count(moved.count, "caption")) (\(moved.prefix(4).joined(separator: ", "))\(moved.count > 4 ? "…" : "")) \(moved.count == 1 ? "stands" : "stand")") \(below ? "below" : "above") \(Finder.some(others, 3)), because both show at the same time. “position” puts them elsewhere.")
     }
 }
 

@@ -36,8 +36,7 @@ struct ExportTarget {
             }
             let mine = u.pathExtension.lowercased()
             if let t = fits[mine] { type = t } else {
-                // A wrong ending of ours is replaced; anything else after a dot belongs to the name (“v1.2”).
-                if ["mp4", "m4v", "mov", "gif", "png", "m4a", "wav", "mp3", "webm", "mkv", "avi"].contains(mine) { u.deletePathExtension() }
+                if Exporter.endings.contains(mine) { u.deletePathExtension() }
                 u.appendPathExtension(Exporter.ending(format))
                 type = fits[Exporter.ending(format)] ?? .mp4
             }
@@ -89,6 +88,9 @@ struct ExportTarget {
         let all = (try? fm.contentsOfDirectory(at: final, includingPropertiesForKeys: [.fileSizeKey])) ?? []
         return all.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
     }
+
+    /// How large it is before it goes to its place.
+    var written: Int { ((try? FileManager.default.attributesOfItem(atPath: temp.path))?[.size] as? Int) ?? 0 }
 
     /// True when a file would be gone once this export is in its place.
     func replaces(_ file: URL) -> Bool {

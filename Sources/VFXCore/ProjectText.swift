@@ -49,7 +49,8 @@ public enum TimeText {
         if let d = Double(raw) { return d }
         if raw.hasSuffix("%"), let d = Double(raw.dropLast().trimmingCharacters(in: .whitespaces)) { return length * d / 100 }
         if raw.contains(":") {
-            let p = raw.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) }
+            // (00:00:02,500 as in files with subtitles.)
+            let p = raw.split(separator: ":", omittingEmptySubsequences: false).map { Double($0) ?? Double($0.replacingOccurrences(of: ",", with: ".")) }
             guard p.allSatisfy({ $0 != nil }) else { return nil }
             let v = p.map { $0! }
             switch v.count {
@@ -80,8 +81,9 @@ public enum Slug {
         return out.isEmpty ? "project" : out
     }
 
-    /// Edit distance, for "did you mean".
+    /// Edit distance, for "did you mean". (A whole page of text isn't a name with a mistake in it, and comparing it takes minutes.)
     public static func distance(_ a: String, _ b: String) -> Int {
+        guard max(a.utf8.count, b.utf8.count) < 500 else { return max(a.count, b.count) }
         let x = Array(a), y = Array(b)
         if x.isEmpty { return y.count }
         if y.isEmpty { return x.count }

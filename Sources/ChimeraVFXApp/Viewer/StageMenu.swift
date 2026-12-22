@@ -35,12 +35,12 @@ extension ViewerView {
             menu.addItem(.separator())
         }
         if let k = lead, k.kind == .text { menu.addItem(ActionItem("Edit Text", if: can) { [weak self] in self?.typing.write(in: k.id, at: nil) }); menu.addItem(.separator()) }
-        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open") { m.enter(c) }); menu.addItem(.separator()) }
+        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open Nested Clip", "]") { m.enter(c) }); menu.addItem(.separator()) }
         if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem(k.isBlankShape ? "Draw with the Pen" : "Edit Points", if: can) { [weak self] in self?.openPoints(k) }); menu.addItem(.separator()) }
         // (The same as in the menu bar, with its shortcuts.)
         func bar(_ name: String, _ title: String? = nil) -> NSMenuItem { MainMenu.item("Clip/Transform/\(name)", title) }
-        for i in [bar("Fit to Frame"), bar("Fill Frame"),
-                  sub("Center", [bar("Center in Frame", "Both Ways"), bar("Center Horizontally", "Horizontally"), bar("Center Vertically", "Vertically")]),
+        for i in [bar("Fit to Frame"), bar("Fill Frame"), bar("Picture in Picture"), bar("Split Screen"),
+                  sub("Center", [bar("Center in Frame", "Both Ways"), bar("Center Horizontally", "Horizontally"), bar("Center Vertically", "Vertically"), .separator(), bar("Center Anchor", "Anchor in the Picture")]),
                   sub("Flip", [bar("Flip Horizontally", "Horizontally"), bar("Flip Vertically", "Vertically")]),
                   sub("Rotate", [bar("Rotate 90° Right", "90° Right"), bar("Rotate 90° Left", "90° Left"), bar("Rotate 180°", "180°")]),
                   bar("Reset Transform"), .separator(), bar("Bring Forward"), bar("Send Backward"), .separator()] { menu.addItem(i) }
@@ -111,11 +111,8 @@ extension AppModel {
         // The main lane keeps its order: what lies there is the ground for everything else.
         guard k.lane != 0 else { say("The main lane stays at the back. Move the clip up on the timeline first."); return }
         guard n.lane != 0 else { say("Only the main lane is behind “\(title)”."); return }
-        let both: Set<ID> = [k.id, n.id], name = forward ? "Bring Forward" : "Send Backward"
-        guard Timeline.isFree(n.lane, k.start, k.end, in: c, except: both), Timeline.isFree(k.lane, n.start, n.end, in: c, except: both) else { moveLanes(forward ? 1 : -1); return }
-        edit(name) { p in _ = p.edit(id) { c in
-            if let i = c.index(k.id), let j = c.index(n.id) { c.clips[i].lane = n.lane; c.clips[j].lane = k.lane }
-        } }
+        guard !unlocked([k]).isEmpty else { return }
+        edit(forward ? "Bring Forward" : "Send Backward") { Timeline.move([k.id], by: 0, lanes: n.lane - k.lane, trading: true, comp: id, in: &$0) }
     }
 
     /// A mirrored picture is one with a scale below zero, for shapes too.
@@ -128,6 +125,14 @@ extension AppModel {
                 // In place, also when the anchor isn't in the middle.
                 if let n = r.resized(new, still: middle), (n.position - r.position).length > 1e-6 { c.put(PropRef(r.id, "position"), .point(n.position), was: .point(r.position), at: t) }
             }
+        } }
+    }
+
+    /// The anchor back in the middle of the picture, which stays where it is, with all of its keyframes.
+    func centerAnchor() {
+        let s = stage, id = compID, list = s.movable
+        edit("Center Anchor") { p in _ = p.edit(id) { c in
+            for r in list { c.place(r, r.anchored(at: (r.low + r.high) * 0.5), at: s.time, everywhere: !(r.clip.props["anchor"]?.isAnimated ?? false)) }
         } }
     }
 
@@ -162,6 +167,16 @@ extension Rig {
             r = n
         }
         return r
+    }
+
+    /// Small, in the corner at the bottom right. It takes the same share of the frame whatever its shape: a wide picture in an upright frame
+    /// is more than a third as wide.
+    func inCorner(_ size: Vec2) -> Rig? {
+        guard var r = centered(), let b = r.frameBox, b.size.x > 1e-6, b.size.y > 1e-6 else { return nil }
+        r.scale = r.scale * (0.34 * (size.x * size.y / (b.size.x * b.size.y)).squareRoot())
+        let gap = min(size.x, size.y) * 0.045
+        guard let small = r.frameBox, let a = r.picture.seen(r.anchor) else { return nil }
+        return r.moved(r.anchor, to: a + size * 0.5 - Vec2(gap, gap) - small.high)
     }
 
     /// Turned around its middle.

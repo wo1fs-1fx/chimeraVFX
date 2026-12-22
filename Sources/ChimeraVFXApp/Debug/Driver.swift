@@ -35,11 +35,12 @@ final class DriverApplication: NSApplication {
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
-///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}) over
+///   {"drop": {"effect": "glow"}, "path": [[x, y], [x, y]], "snap": "file.png", "cancel": true}   drags a library item (or {"files": ["/path"]}; {"promised": …} as Photos gives them) over
 ///                                              the window and lets go at the last point; "snap" is taken just before ("flags": as with "drag")
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
+///   {"rest": 10}                               waits without the driver's own stopwatches and prints the processor time that the app took meanwhile
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
 ///                                              main thread used in one go (up to twice as much on a very busy Mac); "workOver8Ms": all times it was over
@@ -264,6 +265,13 @@ enum Driver {
             await pause(0.15)
         }
         if let w = s["wait"]?.double { await pause(w) }
+        if let r = s["rest"]?.double {
+            pulse.stop()
+            let before = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+            await pause(r)
+            print(String(format: "driver: %.1f ms of processor time in %.0f s of rest", Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - before) / 1e6, r))
+            pulse.start()
+        }
         if let p = s["snap"]?.text { snap(p) }
         // Writing it takes a while with a large project: that isn't the interface's fault.
         if let p = s["spoken"]?.text { spoken(p, press: s["press"]?.text, s["action"]?.text ?? "Press"); await pause(0.3) }
@@ -300,8 +308,9 @@ enum Driver {
         let b = NSPasteboard(name: .init("vfx.driver.drag.\(getpid())"))
         defer { b.releaseGlobally() }
         b.clearContents()
-        if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
+        if kind == "promised" { b.declareTypes([Promised.types[0]], owner: nil) } else if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)
+        if kind == "promised" { info.gives = (value.strings ?? []).map(Giver.init) }
         LanesView.held = flags(s)
         defer { LanesView.held = nil }
         var over: NSView?, allowed: NSDragOperation = []
@@ -340,9 +349,26 @@ enum Driver {
         var draggingFormation = NSDraggingFormation.default
         var animatesToDestination = false
         var numberOfValidItemsForDrop = 1
-        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+        var gives: [Giver] = []
+        func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+            var stop = ObjCBool(false)
+            for (i, g) in gives.enumerated() { block(NSDraggingItem(pasteboardWriter: g), i, &stop) }
+        }
         var springLoadingHighlight: NSSpringLoadingHighlight { .none }
         func resetSpringLoading() {}
+    }
+
+    /// Another program that hands over a file a second after it was let go. (The system's own ones do so only in a real drag.)
+    private final class Giver: NSFilePromiseReceiver, NSPasteboardWriting {
+        private var path = ""
+        convenience init(_ p: String) { self.init(); path = p }
+        override var fileTypes: [String] { [(UTType(filenameExtension: (path as NSString).pathExtension) ?? .data).identifier] }
+        override func receivePromisedFiles(atDestination to: URL, options: [AnyHashable: Any] = [:], operationQueue q: OperationQueue, reader: @escaping (URL, Error?) -> Void) {
+            let from = URL(fileURLWithPath: path), u = to.appendingPathComponent(from.lastPathComponent)
+            q.addOperation { Thread.sleep(forTimeInterval: 1); do { try FileManager.default.copyItem(at: from, to: u); reader(u, nil) } catch { reader(u, error) } }
+        }
+        func writableTypes(for b: NSPasteboard) -> [NSPasteboard.PasteboardType] { [] }
+        func pasteboardPropertyList(forType t: NSPasteboard.PasteboardType) -> Any? { nil }
     }
 
     /// Two fingers moving apart: AppKit has no way to make such an event.
@@ -371,6 +397,7 @@ enum Driver {
             t.resume()
             timer = t
         }
+        func stop() { timer?.cancel(); timer = nil; lock.lock(); sent = nil; lock.unlock() }
         /// (What waits right now counts from here on.)
         func take() -> Double { lock.lock(); defer { worst = 0; if sent != nil { sent = CACurrentMediaTime() }; lock.unlock() }; return worst }
     }
@@ -432,7 +459,10 @@ enum Driver {
     private static func pressed(_ c: String, _ e: NSEvent) -> NSEvent? {
         guard let code = letters[c] ?? (e.keyCode < 0xFFF ? e.keyCode : nil), let k = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: true) else { return nil }
         k.flags = CGEventFlags(rawValue: UInt64(e.modifierFlags.rawValue))
-        return NSEvent(cgEvent: k)
+        let made = NSEvent(cgEvent: k)
+        // (Which letter it is, such an event only finds out when it is asked; menus don't.)
+        _ = made?.charactersIgnoringModifiers
+        return made
     }
     /// Where the letters are on it.
     private static let letters: [String: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46]
@@ -458,12 +488,28 @@ enum Driver {
             if let cmd = editing[name] { if !(v.delegate?.textView?(v, doCommandBy: cmd) ?? false) { v.doCommand(by: cmd) }; return }
             if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
         }
+        // A letter by itself isn't given to AppKit: it asks the menus first, and to them a made-up F is the globe key and F, full screen, before the eyes of the person at the Mac.
+        // The same are asked as in the app, in the same order, and of the menus only the app's own items.
+        if f.isEmpty, letters[c] != nil, front === window, let e = event(.keyDown, c, code, f) {
+            if !(OverlayHost.handle(e, model) || model.start.handle(e) || Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e)) { _ = letter(c, in: NSApp.mainMenu) }
+            return
+        }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
             // As in the real app: the single keys come first, then the views of the window, then the menus.
             if t == .keyDown, !f.isEmpty || code == 101, front === window && Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: pressed(name, e) ?? e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
+    }
+
+    /// Uses the menu item whose shortcut is a letter by itself, like M.
+    private static func letter(_ c: String, in menu: NSMenu?) -> Bool {
+        menu?.items.contains { i in
+            if let m = i.submenu { return letter(c, in: m) }
+            guard let a = i as? ActionItem, a.keyEquivalent == c, a.keyEquivalentModifierMask.isEmpty else { return false }
+            if a.validateMenuItem(a) { a.fire() }
+            return true
+        } ?? false
     }
 
     private static func menu(_ path: String) { choose(path, in: NSApp.mainMenu) }
@@ -486,7 +532,7 @@ enum Driver {
         guard let menu else { print("driver: no menu there"); return }
         func words(_ m: NSMenu) -> String {
             m.update()
-            return m.items.map { i in i.isSeparatorItem ? "|" : (i.state == .on ? "✓" : "") + i.title + (i.isEnabled ? "" : " (off)") + (i.submenu.map { " [" + words($0) + "]" } ?? "") }.joined(separator: ", ")
+            return m.items.filter { !$0.isHidden }.map { i in i.isSeparatorItem ? "|" : (i.state == .on ? "✓" : "") + i.title + (i.isEnabled ? "" : " (off)") + (i.submenu.map { " [" + words($0) + "]" } ?? "") }.joined(separator: ", ")
         }
         print("driver: menu: \(words(menu))")
         if let path { choose(path, in: menu) }
@@ -525,7 +571,7 @@ enum Driver {
         var out: [String] = []
         func walk(_ e: AXUIElement, _ deep: Int) {
             guard deep < 80, out.count < 4000 else { return }
-            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValue") ?? words(e, "AXValueDescription") ?? words(e, "AXPlaceholderValue")
+            let role = words(e, "AXRole") ?? "?", f = frame(e), name = words(e, "AXDescription") ?? words(e, "AXTitle"), value = words(e, "AXValueDescription") ?? words(e, "AXValue") ?? words(e, "AXPlaceholderValue")
             if let wanted, name == wanted, found == nil, let d = does(e) { found = (e, d) }
             // The system's own parts know what they are; groups only matter when they have a name.
             if role == "AXScrollBar" || role == "AXSplitter" { return }
@@ -593,6 +639,7 @@ enum Driver {
         play["worstMs"] = ms(s.worst)
         play["resolution"] = .number((model.player.screen.ease * 100).rounded() / 100)
         play["lowestResolution"] = .number(s.lowest)
+        play["everyNth"] = .number(Double(s.pace))
         // From pressing Play until there is another picture.
         play["firstMs"] = ms(s.first)
         o["playback"] = .object(play)

@@ -51,7 +51,7 @@ public enum ChimeraFX {
 
     /// A LUT in a .cube file as a look. It gets the video's own values, as in every editor.
     public static func importCube(_ url: URL) throws -> String {
-        guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { throw CommandError("Can't read the LUT \(url.path).") }
+        let text = try Places.text(url)
         do { return try LookScript.text("cube", text, url.deletingPathExtension().lastPathComponent) } catch { throw CommandError("\(url.lastPathComponent) is not a LUT ChimeraFX can use: \(error)") }
     }
 
@@ -190,5 +190,24 @@ private extension FrameContext {
         let v = evaluator(call.comp).values(m, clip: call.clip, at: call.t)
         guard let c = maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale) else { return nil }
         return withMargin(Picture(tex: c, width: pic.width, height: pic.height, scale: pic.scale), pic.margin).tex
+    }
+}
+
+extension Clip {
+    private var endsInBars: Bool { effects.last?.type == "cinemaBars" }
+    /// Adds effects after those it has. A clip has one look: another one takes its place. The first goes under cinema bars at the end: they stay
+    /// black, whatever it does to the shadows.
+    public mutating func add(_ list: [Effect]) {
+        for e in list {
+            if e.type != ChimeraFX.effect { effects.append(e); continue }
+            if let i = effects.firstIndex(where: { $0.type == e.type }) { effects[i] = e } else { effects.insert(e, at: effects.count - (endsInBars ? 1 : 0)) }
+        }
+    }
+    /// What a new look starts from: the clip without the one it has, and without the bars over it.
+    public var ungraded: Clip {
+        var k = self
+        k.effects.removeAll { $0.type == ChimeraFX.effect }
+        if k.endsInBars { k.effects.removeLast() }
+        return k
     }
 }

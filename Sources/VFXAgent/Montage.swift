@@ -25,6 +25,8 @@ enum Montage {
         var score: Double
         /// How much moves, 0…1.
         var motion: Double
+        /// Where the eye goes first, for those that got a closer look.
+        var focus: [Double]?
     }
 
     // MARK: Rhythm
@@ -159,6 +161,7 @@ enum Montage {
             guard let p = try? tools.picture(of: m, project: project, at: list[i].t, side: 640) else { continue }
             let s = Analysis.see(p), looks = ((s.appeal ?? 0.5) - 0.5) * 0.6
             list[i].score += looks + (s.faces > 0 ? 0.25 : s.people > 0 ? 0.15 : 0) - (s.sharpness < 0.25 ? 0.25 : 0)
+            list[i].focus = s.focus
         }
         var cuts = m.scenes ?? []
         // Only files that seem to be edited already are searched for their cuts, which takes longer.
@@ -200,6 +203,9 @@ enum Montage {
             guard m.count == 1 else { throw CommandError("“music” is one file: \(Read.quoted(j)) is \(m.count).") }
             return m[0]
         }
+        let named = try call["media"].map { try Media.sources($0, call, f) }
+        // A folder with pictures and a song, or both in one list: that is the music.
+        if song == nil { song = named?.filter { $0.kind == .audio }.max { $0.duration < $1.duration } }
         if song == nil {
             let used = before.mainComp.clips.filter { $0.kind == .audio }.max { $0.duration < $1.duration }.flatMap { before.item($0.media) }, all = before.media.filter { $0.kind == .audio }
             song = used ?? (all.count == 1 ? all[0] : all.max { $0.duration < $1.duration })
@@ -207,7 +213,7 @@ enum Montage {
         }
         if let s = song, s.kind != .audio, !s.hasAudio { throw CommandError("\(s.label) has no sound. “music” is a sound file.") }
         // What it shows.
-        var items = try call["media"].map { try Media.sources($0, call, f) } ?? before.media
+        var items = named ?? before.media
         // (Files that aren't in the project yet have no id.)
         func isSong(_ m: MediaItem) -> Bool { song.map { m.path == $0.path } ?? false }
         let sounds = items.filter { $0.kind == .audio }
@@ -243,7 +249,8 @@ enum Montage {
         let every: Int? = try everyText.flatMap { t in
             if ["energy", "auto", "music", "default"].contains(t) { return nil }
             if ["beat", "everybeat"].contains(t) { return 1 }
-            if ["bar", "everybar", "measure"].contains(t) { return 4 }
+            if ["bar", "everybar", "measure", "bars", "downbeat", "downbeats"].contains(t) { return 4 }
+            if t.contains("other") || t.contains("second") { return 2 }
             guard let n = Int(t.filter(\.isNumber)), (1...32).contains(n) else { throw CommandError("“every” is \"energy\" or a number of beats from 1 to 32, not “\(t)”.") }
             return n
         }
@@ -283,7 +290,7 @@ enum Montage {
 
         var change = try call.text("transition"), style = call["look"]
         // "look": "crossfade" is no look.
-        if let w = style?.text, LookStore.shared.find(w) == nil, Words.look(w) == nil, let d = Words.known(w, [.transition]) ?? Words.transition(w)?.def {
+        if let w = style?.text, LookStore.shared.find(w) == nil, Words.look(w) == nil, let d = Words.known(w, [.transition]) {
             call.warn("“\(w)” is a transition and no look, so \(change == nil ? "it was put between the shots" : "it was ignored").")
             (change, style) = (change ?? d.id, nil)
         }
@@ -292,7 +299,15 @@ enum Montage {
         let wanted = try call.names("motion"), motions = Motion.named(wanted), still = !wanted.isEmpty && motions.isEmpty
         for n in motions { _ = try Motion.preset(n) }
         let grade = try style.flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
-        let sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
+        let shape = try call.choice("fit", ["crop", "blur"], also: ["fill": "crop", "cover": "crop", "fit": "blur", "contain": "blur", "whole": "blur"])
+        /// A little cropping is fine; more than a third off would lose the subject, unless it is asked for.
+        func crops(_ m: MediaItem, _ c: Comp) -> Bool {
+            let n = Geometry.fitted(Double(m.width), Double(m.height), .fit, in: c.size), share = min(n.x / c.size.x, n.y / c.size.y)
+            return share < 0.97 && (shape == "crop" || share > 0.62 && shape == nil)
+        }
+        let cropped = items.filter { $0.kind == .image && crops($0, before.mainComp) }
+        let stills = Dictionary(Tools.parallel(cropped, width: 3) { m in (m.path, (try? tools.picture(of: m, project: project, at: 0)).map(Analysis.focus)) }) { a, _ in a }
+        let speed = try call["speed"].map { try Setter.speed($0, note: call.warn) } ?? 1, sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
         /// The files as they are, one after the other: whoever put them there meant them for this.
         func isRaw(_ c: Comp, _ p: Project) -> Bool {
             c.clips.allSatisfy { k in
@@ -314,12 +329,12 @@ enum Montage {
             let marks = shots.map { c.snapToFrame($0.start) } + [c.snapToFrame(shots.last?.end ?? 0)]
             let order = Montage.order(stock.count, shots.count)
             for (i, s) in shots.enumerated() {
-                let d = marks[i + 1] - marks[i]
+                let d = marks[i + 1] - marks[i], need = d * speed
                 guard d > c.frame * 0.5 else { continue }
                 let next = order[i]
                 var m = stock[next]
                 // Too short for this shot: another one that is long enough, if there is.
-                if m.kind == .video, m.duration < d + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= d + 0.1 }) { m = stock[(next + k) % stock.count] }
+                if m.kind == .video, m.duration < need + 0.1, let k = (1..<max(1, stock.count)).first(where: { let x = stock[(next + $0) % stock.count]; return x.kind == .image || x.duration >= need + 0.1 }) { m = stock[(next + k) % stock.count] }
                 var k = Edits.clip(m, id: p.newID("c"), c)
                 k.duration = d
                 k.muted = !sound
@@ -327,14 +342,17 @@ enum Montage {
                 times[m.id] = turn + 1
                 if m.kind == .video {
                     let info = known[m.path], had = used[m.id] ?? []
-                    if m.duration < d { k.speed = max(0.2, (m.duration - c.frame) / d) }
+                    k.speed = m.duration < need ? min(speed, max(0.2, (m.duration - c.frame) / d)) : speed
                     k.sourceIn = pick(d * k.speed, in: m.duration, info?.moments ?? [], cuts: info?.cuts ?? m.scenes ?? [], used: had, level: s.level, spare: cut == nil && accent == nil ? 0 : 0.35)
                     used[m.id] = had + [k.sourceIn...(k.sourceIn + d * k.speed)]
                 }
-                // A little cropping is fine; more than a third off would lose the subject.
-                let n = Sizing.natural(k, p, c), share = min(n.x / c.size.x, n.y / c.size.y)
-                if share < 0.97, share > 0.62 { k.fit = .fill }
+                if crops(m, c) { k.fit = .fill }
                 if motions.isEmpty, !still { move(&k, s, turn: turn + i, c) }
+                if k.fit == .fill {
+                    // What the eye goes to stays in the frame; in a video that is known for its best moments.
+                    let middle = k.sourceIn + d * k.speed / 2, near = known[m.path]?.moments.filter { $0.focus != nil && abs($0.t - middle) < d * k.speed / 2 + 1 }.min { abs($0.t - middle) < abs($1.t - middle) }
+                    if let at = m.kind == .image ? stills[m.path] ?? nil : near?.focus { Structure.aim(&k, at: at, p, c) }
+                }
                 row.append(k)
                 ids.append(k.id)
             }

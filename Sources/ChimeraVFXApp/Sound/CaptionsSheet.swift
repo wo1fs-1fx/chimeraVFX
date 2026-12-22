@@ -147,17 +147,12 @@ struct CaptionsSheet: View {
         case .languageUnknown: text = "Speech recognition doesn’t know this language. Choose the one that is spoken."
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: fine ? "lock.fill" : "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle((fine ? Theme.text3 : Theme.warn).ui)
+            Image(systemName: fine ? "lock.fill" : "exclamationmark.triangle.fill").accessibilityHidden(true).font(.system(size: 10)).foregroundStyle((fine ? Theme.text3 : Theme.warn).ui)
             Text(text).font(Theme.font(11.5, 460).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func chooseFile() {
-        let p = NSOpenPanel()
-        p.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
-        p.message = "Choose a file with subtitles: SRT or VTT."
-        p.prompt = "Add Captions"
-        guard let w = window.window else { return }
-        p.beginSheetModal(for: w) { r in if r == .OK, let u = p.url { model.writeCaptions(from: u) } }
+        if let u = Finder.choose("Choose a file with subtitles: SRT or VTT.", "Add Captions", ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }).first { model.writeCaptions(from: u) }
     }
 }

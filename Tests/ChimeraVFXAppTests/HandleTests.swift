@@ -124,6 +124,24 @@ struct HandleTests {
         }
     }
 
+    /// One end of a line goes where it is dragged, the other one stays, also for turned and stretched lines within a parent.
+    @Test func draggingAnEndOfALine() throws {
+        var tried = 0
+        for n in 0..<200 {
+            var (c, id, d) = scene(n)
+            let r = try rig(c, id), left = Vec2(r.low.x, r.anchor.y), right = Vec2(r.high.x, r.anchor.y), to = d.point(-400, 400)
+            for (moves, stays) in [(right, left), (left, right)] {
+                guard let h = r.picture.seen(stays), let s = r.spanned(moves, to: to, still: stays, at: h, exact: true) else { continue }
+                let w = try written(c, r, s), k = r.resizes ? w.size.x / r.size.x : 1
+                #expect(apart(w.picture.seen(Vec2(moves.x * k, moves.y)), to) < 0.5, "the end, case \(n)")
+                #expect(apart(w.picture.seen(Vec2(stays.x * k, stays.y)), h) < 0.5, "what stays, case \(n)")
+                tried += 1
+            }
+            c.clips = []
+        }
+        #expect(tried > 100)
+    }
+
     @Test func movingTheAnchorLeavesThePicture() throws {
         for n in 0..<200 {
             var (c, id, d) = scene(n)
@@ -132,6 +150,42 @@ struct HandleTests {
             #expect((w.anchor - to).length < 1e-3)
             c.clips = []
         }
+    }
+
+    /// A clip that follows another one from now on, or a new null, or nothing any more, stays where it is: turned, stretched, skewed and
+    /// tilted ones inside parents like that. What is animated stays at all times when the parent only turns and scales it.
+    @MainActor @Test func followingLeavesThePicture() throws {
+        for n in 0..<60 {
+            let (c, id, _) = scene(n), m = try ModelBench.open { $0.mainComp = c }, t = HandleTests.time
+            m.player.seek(t)
+            m.select([id])
+            func corners() throws -> [Vec2] { let k = try #require(m.comp.clip(id)); return try #require(Rig(k, m.evaluator, time: t)?.corners) }
+            let old = try corners(), first = m.comp.clip(id)?.parent
+            for step in 0..<3 {
+                if step == 0 { m.follow(first == nil ? "p" : nil) } else if step == 1 { m.follow(first) } else { m.followNull() }
+                for (a, b) in zip(try corners(), old) { #expect(apart(a, b) < 0.5, "case \(n), step \(step)") }
+                m.select([id])
+            }
+            #expect(m.comp.clips.count == 3 && m.comp.clip(m.comp.clip(id)?.parent)?.kind == .null)
+        }
+        let ease = [Ease(speed: 0, influence: 60)]
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [.plain("p", 0, 6, .null, lane: 2) { $0.props = ["position": Prop(.point(Vec2(200, -80))), "rotation": Prop(.number(30)), "scale": Prop(.point(Vec2(50, 50)))] }, .plain("k", 0, 6, .shape, lane: 1) {
+                $0.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-300, 40)), out: .bezier, outEase: ease, pathOut: Vec2(90, -200)), Keyframe(2, .point(Vec2(400, 100)), into: .bezier, intoEase: [Ease(speed: 220, influence: 40)])])
+                $0.props["rotation"] = Prop(.number(0), keys: [Keyframe(0.5, .number(0)), Keyframe(3, .number(720))])
+                $0.props["scale"] = Prop(.point(Vec2(100, 100)), keys: [Keyframe(0, .point(Vec2(20, 20))), Keyframe(1, .point(Vec2(120, 90)))])
+            }]
+        }
+        m.player.seek(1.2)
+        m.select(["k"])
+        let times = [0, 0.4, 0.9, 1.2, 1.7, 2.6, 4]
+        func way() -> [[Vec2]] { times.map { t in m.comp.clip("k").flatMap { Rig($0, m.evaluator, time: t)?.corners } ?? [] } }
+        let old = way(), before = m.comp.clip("k")
+        for up in ["p", nil] {
+            m.follow(up)
+            for (t, (a, b)) in zip(times, zip(way(), old)) { #expect(a.count == 4 && zip(a, b).allSatisfy { apart($0, $1) < 0.5 }, "at \(t)") }
+        }
+        #expect(m.comp.clip("k")?.prop("rotation").keys.map(\.v.number) == before?.prop("rotation").keys.map(\.v.number))
     }
 
     @Test func viewAndFrame() {

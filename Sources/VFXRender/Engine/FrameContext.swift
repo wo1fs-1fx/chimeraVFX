@@ -32,11 +32,18 @@ public final class FrameContext {
     /// Mattes being drawn right now, and the clips they are for.
     var matting: Set<String> = []
     var fingerprintCache: Int?
+    /// Clips whose subject was already looked for in the frames to come.
+    var lookedAhead: Set<String> = []
     /// Stand-ins for previews, where there is no project to take media and subjects from.
     var samples: (media: Tex?, subject: Tex?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
     private var held: [Any] = []
+    /// How many clips and effects were drawn for it, and since when.
+    private var steps = 0
+    private let began = DispatchTime.now().uptimeNanoseconds
     private(set) var sent: [MTLCommandBuffer] = []
+    /// Effects in this frame that the app doesn't come with.
+    var foreign: [EffectDef] = []
     private var evaluators: [ID: Evaluator] = [:]
     private var sound: [String: (bands: [Float], wave: [Float])] = [:]
     var pool: TexturePool { engine.pool }
@@ -59,12 +66,30 @@ public final class FrameContext {
             c.addCompletedHandler { _ in withExtendedLifetime(keep) {} }
             held = []
         }
-        c.addCompletedHandler { [weak engine] b in if b.error != nil { engine?.failed.withLock { $0 = true } } }
+        c.addCompletedHandler { [weak engine, foreign] b in
+            guard b.error != nil else { return }
+            engine?.failed.withLock { $0 = true }
+            GPU.shared.stop(foreign)
+        }
         c.commit()
         sent.append(c)
         if wait { c.waitUntilCompleted() }
         commands = engine.queue.makeCommandBuffer()!
         return c
+    }
+
+    /// Compositions that show ten others each, ten levels deep, or a row of effects that all look at other times: more than a computer can draw
+    /// in a lifetime. Such a frame is given up.
+    struct TooMuch: Error, CustomStringConvertible {
+        let description = "This moment takes too long to draw: compositions that show each other many times over, or a lot of effects that each need other moments."
+    }
+
+    /// Counts one more clip or effect. The graphics processor gets many of them in parts: what is finished makes room for the rest.
+    func step() throws {
+        steps += 1
+        guard steps % 128 == 0 else { return }
+        flush(wait: true)
+        if steps > 6000 || DispatchTime.now().uptimeNanoseconds - began > 60_000_000_000 { throw TooMuch() }
     }
 
     /// Why the graphics processor gave up on something that was sent, once it is done with it.

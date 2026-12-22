@@ -161,6 +161,8 @@ final class PanelState {
             }
         }
         var name: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        /// Goes there, with ⌘.
+        var key: String { String((Library.allCases.firstIndex(of: self) ?? 0) + 1) }
     }
     var library = Library(rawValue: Saved.text("library", "media")) ?? .media { didSet { Saved.set("library", library.rawValue) } }
     var showLibrary = Saved.bool("showLibrary", true) { didSet { Saved.set("showLibrary", showLibrary) } }
@@ -219,6 +221,8 @@ enum Saved {
     static func text(_ k: String, _ fallback: String) -> String { get(k) as? String ?? fallback }
     static func list(_ k: String) -> [String] { get(k) as? [String] ?? [] }
     static func set(_ k: String, _ v: Any?) { if testing { memory[k] = v } else { UserDefaults.standard.set(v, forKey: k) } }
+    /// Writes them down now, for when the app may not get to it.
+    static func keep() { if !testing { UserDefaults.standard.synchronize() } }
     /// Where views keep their own layout (split views, windows): nil in tests.
     static func autosave(_ name: String) -> String? { testing ? nil : name }
 }

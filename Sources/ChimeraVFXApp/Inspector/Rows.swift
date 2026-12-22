@@ -145,7 +145,20 @@ struct SettingRow: View {
     let columns: Columns
     let owner: PropRef.Owner
     let id: String
-    var body: some View { if let s = desk.spec(id, owner), let r = desk.read(owner, s) { SettingBody(desk: desk, columns: columns, spec: s, r: r).equatable() } }
+    @State private var last = Last()
+
+    /// What it shows. When it comes to be about another setting, it keeps that until there is room for the new one.
+    @MainActor private final class Last {
+        private var shown: (spec: ParamSpec, r: Reading)?
+        func now(_ d: Desk, _ o: PropRef.Owner, _ id: String) -> (spec: ParamSpec, r: Reading)? {
+            guard let s = d.spec(id, o), let r = d.read(o, s) else { return nil }
+            if let was = shown, was.r.ref != r.ref, !d.comes() { return was }
+            shown = (s, r)
+            return shown
+        }
+    }
+
+    var body: some View { if let n = last.now(desk, owner, id) { SettingBody(desk: desk, columns: columns, spec: n.spec, r: n.r).equatable() } }
 }
 
 struct SettingBody: View, Equatable {
@@ -196,7 +209,7 @@ struct SettingControl: View {
         case .color: ColorRow(desk: desk, spec: spec, r: r)
         case .toggle: Switch(r.value.bool) { set(.bool($0)) }.opacity(r.mixed ? 0.5 : 1)
         case .choice: choice
-        case .text: WordsRow(desk: desk, columns: columns, spec: spec, r: r)
+        case .text: WordsRow(desk: desk, spec: spec, r: r)
         case .font: FontField(desk: desk, spec: spec, r: r)
         case .curve: curve
         case .outline: TextButton("Edit on the Picture", symbol: "pencil.and.outline", height: 21) { desk.editOutline(r.ref) }

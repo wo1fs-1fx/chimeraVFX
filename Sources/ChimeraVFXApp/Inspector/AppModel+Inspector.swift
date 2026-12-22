@@ -1,5 +1,6 @@
 import AppKit
 import VFXCore
+import VFXEffects
 import VFXRender
 
 // Changes only the inspector makes. With several clips selected they go to all of them.
@@ -44,6 +45,11 @@ extension AppModel {
             let same = family.filter { i in c.clip(i).map { abs($0.end - k.end) < c.frame * 0.51 } ?? false }
             Timeline.trim(same, atStart: false, to: k.start + max(c.frame, s), comp: c.id, in: &p)
         }
+    }
+
+    /// The length of a whole ready-made title: it is laid out for the time it has.
+    func setTitleLength(_ s: Double, gesture: String) {
+        retime("Change Length", gesture, editable) { k, _, c, p in TitleUse.find(k.id, in: c)?.setLength(max(c.frame, c.snapToFrame(s)), in: &p, comp: c.id) }
     }
 
     /// Moves the selected clips so that the first of them starts at a time.
@@ -132,11 +138,11 @@ extension AppModel {
 
     /// Adds an effect that works only inside a mask, if one is given. Both are one undo step.
     @discardableResult
-    func addEffect(_ type: String, inside m: ID?, to ids: [ID]?) -> ID? {
-        guard let m, let id = ids?.first, let def = EffectRegistry.shared[type] else { return addEffect(type, to: ids).first }
+    func addEffect(_ type: String, preset: EffectPreset?, inside m: ID?, to ids: [ID]?) -> ID? {
+        guard let m, let id = ids?.first, let def = EffectRegistry.shared[type] else { return addEffect(type, preset: preset?.id, to: ids).first }
         var made: ID?
         edit("Add \(def.name)") { p in
-            let e = Effect(id: p.newID("e"), type: def.id, mask: m)
+            let e = Effect(id: p.newID("e"), type: def.id, params: preset?.values.mapValues { Prop($0) } ?? [:], mask: m)
             made = e.id
             _ = p.edit(compID) { c in if let i = c.index(id) { c.clips[i].effects.append(e) } }
         }
@@ -153,7 +159,7 @@ extension AppModel {
         let b = AppModel.clipboard
         b.clearContents()
         b.setData(d, forType: AppModel.clipType)
-        say("Copied. Select clips and choose Paste Effects")
+        say("Copied. Select clips and choose Paste Effects.")
     }
 
     /// Limits an effect to a mask of its clip, or lets it work everywhere.
@@ -186,7 +192,7 @@ extension AppModel {
             let new = p.newID("e")
             _ = p.edit(comp) { c in
                 for i in c.clips.indices where ids.contains(c.clips[i].id) {
-                    if let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) { c.clips[i].effects[j].params["look"] = Prop(.text(look.json)) } else { c.clips[i].effects.append(Effect(id: new, type: ChimeraFX.effect, params: ["look": Prop(.text(look.json))])) }
+                    if let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) { c.clips[i].effects[j].params["look"] = Prop(.text(look.json)) } else { c.clips[i].add([Effect(id: new, type: ChimeraFX.effect, params: ["look": Prop(.text(look.json))])]) }
                 }
             }
         }

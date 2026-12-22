@@ -16,6 +16,7 @@ public struct SearchWords: Sendable {
     }
 
     public var isEmpty: Bool { parts.isEmpty }
+    public var count: Int { parts.count }
     public var list: [String] { parts.map(\.word) }
 
     private static let filler: Set<String> = [
@@ -23,8 +24,8 @@ public struct SearchWords: Sendable {
         "me", "my", "of", "on", "or", "please", "some", "something", "style", "that", "the", "this", "to", "video", "videos", "want", "with",
     ]
 
-    /// Small letters, and one space between words: "8-bit" is "8 bit".
-    static func plain(_ s: String) -> String { s.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
+    /// Small letters, and one space between words: "8-bit" is "8 bit". (An é is one character, however it was typed.)
+    static func plain(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") }
 
     /// The words without those that say nothing. When there are no others, they count.
     private static func telling(_ plain: String) -> [String] {
@@ -80,6 +81,8 @@ public struct SearchFit: Comparable, Sendable {
 public struct SearchText: Sendable {
     private let name: String, id: String, tags: [String], about: String, group: String, more: String
     private let wholeName: String, wholeTags: Set<String>, wholeGroups: Set<String>
+    /// All of it in one piece. Most things don't have a word in them at all: those need no closer look.
+    private let all: ContiguousArray<UInt8>
 
     /// `groups` are the names of what it belongs to.
     public init(_ name: String, id: String = "", tags: [String] = [], about: String = "", groups: [String] = [], more: [String] = []) {
@@ -92,6 +95,7 @@ public struct SearchText: Sendable {
         wholeName = SearchWords.whole(self.name)
         wholeTags = Set(self.tags.map(SearchWords.whole))
         wholeGroups = Set(groups.map { SearchWords.whole(SearchWords.plain($0)) })
+        all = ContiguousArray(([self.name, self.id, self.about, group, self.more] + self.tags + wholeGroups).joined(separator: "\n").utf8)
     }
 
     public init(_ d: EffectDef) {
@@ -129,6 +133,8 @@ public struct SearchText: Sendable {
     private static let endings: Set<String> = ["s", "es", "e", "y", "ed", "er", "ing", "ate", "ize"]
 
     private func weight(_ w: String) -> Int {
+        var w = w
+        guard w.withUTF8({ word in all.withUnsafeBytes { memmem($0.baseAddress, $0.count, word.baseAddress, word.count) != nil } }) else { return 0 }
         if name == w || id == w { return 12 }
         // The same word in another form: "Pixelate" for "pixel", "Trails" for "trail".
         if name.hasPrefix(w), SearchText.endings.contains(String(name.dropFirst(w.count))) { return 10 }
@@ -149,4 +155,18 @@ public struct SearchText: Sendable {
     private func words(_ s: String, _ w: String) -> Bool { (" " + s + " ").contains(" " + w + " ") }
     /// One of the words in it begins like this.
     private func begins(_ s: String, _ w: String) -> Bool { s.hasPrefix(w) || s.contains(" " + w) }
+}
+
+public extension EffectDef {
+    /// The preset that is called what somebody looks for: "chipmunk" brings Pitch with “Chipmunk”, "soft glow" Glow with “Soft”.
+    /// nil when the words only say what the effect is.
+    func preset(for words: SearchWords) -> EffectPreset? {
+        func split(_ s: String) -> [String] { SearchWords.plain(s).split(separator: " ").map(String.init) }
+        let all = words.list, own = split(name), left = all.filter { !own.contains($0) }
+        guard !left.isEmpty else { return nil }
+        let named = presets.map { (preset: $0, words: split($0.name)) }
+        return named.first { SearchWords.whole($0.preset.name.lowercased()) == words.whole }?.preset
+            ?? named.first { $0.words.allSatisfy(all.contains) }?.preset
+            ?? named.first { p in left.allSatisfy { w in p.words.contains { $0 == w || w.count > 2 && $0.hasPrefix(w) } } }?.preset
+    }
 }

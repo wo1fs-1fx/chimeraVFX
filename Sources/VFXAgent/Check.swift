@@ -37,7 +37,7 @@ enum Check {
     /// Everything that can be told without drawing. Quick enough to come with every outline.
     static func structure(_ p: Project) -> [Item] {
         let c = p.mainComp
-        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + waiting(p, c) + [unused(p)].compactMap { $0 }
+        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
     }
 
     /// A few files that nobody sees were forgotten; of many somebody chose.
@@ -132,15 +132,6 @@ enum Check {
         if steps.allSatisfy({ free($0, -0.48) }) { sides.append("top") }
         if steps.allSatisfy({ free($0, 0.48) }) { sides.append("bottom") }
         return (share, sides.isEmpty ? "beside it" : sides.count == 4 ? "all around" : "at the \(Read.list(sides))")
-    }
-
-    /// Effects that follow beats or sound where nothing of the kind is.
-    private static func waiting(_ p: Project, _ c: Comp) -> [Item] {
-        var by: [(effect: Effect, clips: [Clip])] = []
-        for k in c.clips where k.enabled {
-            for e in k.effects where !p.missing(e, in: c).isEmpty { if let i = by.firstIndex(where: { $0.effect.type == e.type }) { by[i].clips.append(k) } else { by.append((e, [k])) } }
-        }
-        return by.map { e, list in let w = Effects.waits(e, p, c); return Item(level: .hint, text: "\(Finder.some(list, 4)), \(w.text)", clips: list.map(\.id), time: list[0].start, fix: w.fix) }
     }
 
     private static func clips(_ p: Project, _ c: Comp) -> [Item] {
@@ -258,8 +249,10 @@ enum Check {
         }
         let main = c.clips.filter { $0.enabled && $0.kind.isVisual && $0.kind != .null && $0.kind != .adjustment && !c.lane($0.lane).hidden }.sorted { $0.start < $1.start }
         let step = max(1, main.count / 28), looking = main.filter { k in k.effects.contains { Effects.needs($0).contains(.subject) } }.prefix(20)
-        let times = Set(stride(from: 0, to: main.count, by: step).map { settled(main[$0]) } + looking.map(settled)).sorted()
+        let times = Set(stride(from: 0, to: main.count, by: step).map { settled(main[$0]) } + looking.map(settled)).sorted(), end = Date() + 25
         for (i, t) in times.enumerated() {
+            // Whoever asked waits for an answer.
+            if i > 2, Date() > end { out.append(Item(level: .hint, text: "The frames take long to draw, so only \(i) of \(times.count) moments were looked at, up to \(Show.time(times[i - 1])).")); break }
             progress(Double(i) / Double(max(1, times.count)) * 0.6, "Looking at \(Show.time(t))")
             do {
                 let r = try tools.frame(p, c.id, at: t, side: 256)

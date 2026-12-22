@@ -143,9 +143,25 @@ extension AppModel {
         return list
     }
 
-    /// Changes the selected keyframes, property by property.
-    func editKeys(_ name: String, gesture: String? = nil, _ f: (inout Prop, [Int], Bool) -> Void) {
-        let groups = keyGroups
+    /// What F9 and its siblings change: the selected keyframes, or without any those of the selected clips that the inspector shows as
+    /// being here, like the one just set.
+    var easable: [(prop: PropRef, indexes: [Int])] {
+        if !keys.isEmpty { return keyGroups }
+        let near = tolerance
+        return clips.filter { !isLocked($0) }.flatMap { k in k.animated.compactMap { r in k.prop(r).keyIndex(at: localTime(k), tolerance: near).map { (r, [$0]) } } }
+    }
+
+    /// Changes the eases of `easable`. Where their rows don't show, nothing would seem to happen: a line says what did.
+    private func ease(_ name: String, _ f: (inout Prop, [Int], Bool) -> Void) {
+        let list = easable, unseen = keys.isEmpty ? list.filter { !timeline.opened.contains($0.prop.clip) } : []
+        editKeys(name, list, f)
+        let names = unseen.reduce(into: [String]()) { n, g in if let s = comp.clip(g.prop.clip)?.title(g.prop), !n.contains(s) { n.append(s) } }
+        if !names.isEmpty { say("\(name) for \(names.count > 3 ? "\(names.count) settings" : names.joined(separator: ", ")).") }
+    }
+
+    /// Changes the selected keyframes, or others, property by property.
+    func editKeys(_ name: String, _ some: [(prop: PropRef, indexes: [Int])]? = nil, gesture: String? = nil, _ f: (inout Prop, [Int], Bool) -> Void) {
+        let groups = some ?? keyGroups
         guard !groups.isEmpty else { return }
         editComp(name, gesture: gesture) { c in
             for g in groups {
@@ -159,18 +175,18 @@ extension AppModel {
 
     /// F9.
     func easyEase(into: Bool = true, out: Bool = true) {
-        editKeys(into && out ? "Easy Ease" : (into ? "Easy Ease In" : "Easy Ease Out")) { p, list, _ in for i in list { p.easyEase(i, into: into, out: out) } }
+        ease(into && out ? "Easy Ease" : (into ? "Easy Ease In" : "Easy Ease Out")) { p, list, _ in for i in list { p.easyEase(i, into: into, out: out) } }
     }
 
     func setSides(_ side: Keyframe.Side) {
-        editKeys(side == .hold ? "Hold Keyframes" : (side == .linear ? "Linear Keyframes" : "Smooth Keyframes")) { p, list, _ in
+        ease(side == .hold ? "Hold Keyframes" : (side == .linear ? "Linear Keyframes" : "Smooth Keyframes")) { p, list, _ in
             for i in list { p.setSide(i, into: side == .hold ? nil : side, out: side) }
         }
     }
 
     /// Gives the moves between the selected keyframes a named curve; with a single keyframe, the move that leads to it (or away from the first).
     func setCurve(_ c: EaseCurve) {
-        editKeys("\(c.name) Curve") { p, list, path in
+        ease("\(c.name) Curve") { p, list, path in
             let set = Set(list)
             var segments = list.filter { set.contains($0 + 1) }
             if segments.isEmpty { segments = list.map { $0 == 0 ? 0 : $0 - 1 } }
@@ -264,6 +280,14 @@ extension AppModel {
         if !s.isEmpty { return s }
         let here = comp.clips.filter { $0.contains(player.time) && !isLocked($0) }
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
+    }
+
+    /// It has something to hear, also when it is muted. (Not every video has.)
+    func hasSound(_ k: Clip) -> Bool { k.kind == .audio || k.kind == .comp || (k.kind == .video && project?.item(k.media)?.hasAudio ?? false) }
+
+    /// What is done to a clip should be seen: when the playhead is on none of these, it goes to the first.
+    func visit(_ list: [Clip]) {
+        if let k = list.first, !player.playing, !list.contains(where: { $0.contains(player.time) }) { player.seek(k.showing) }
     }
 
     /// Locked by itself or by its lane: it can be selected and looked at, not moved, cut or deleted.
@@ -429,7 +453,7 @@ extension AppModel {
     func moveLanes(_ by: Int) {
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, comp: id, in: &p) }
+        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, trading: true, comp: id, in: &p) }
     }
 
     /// Changes flags of the selected clips together: when some have it and some don't, all get it.
@@ -529,6 +553,25 @@ extension AppModel {
         if let k = alone.first { say("\(alone.count == 1 ? "“\(k.name)” doesn't" : "\(alone.count) clips don't") follow or show through another clip any more: one of the two is inside now.") }
     }
 
+    /// Nested clips it is possible for, and the way back: their clips go where they were.
+    var unnestable: [Clip] { clips.filter { $0.kind == .comp && Timeline.isPlain($0) } }
+    func unnest() {
+        let list = changeable(unnestable, hint: "Select a nested clip first."), id = compID
+        guard !list.isEmpty else { return }
+        var made: [ID] = [], alone: [Clip] = [], own = false
+        edit(list.count == 1 ? "Unnest “\(list[0].name)”" : "Unnest Clips") { p in
+            for k in list {
+                guard let a = Timeline.unnest(k.id, in: id, &p) else { continue }
+                made += a.clips; alone += a.loose
+                own = own || !k.effects.isEmpty || !k.masks.isEmpty || k.blend != .normal || k.specs.contains { s in k.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }
+            }
+        }
+        select(Set(made).intersection(comp.clips.map(\.id)))
+        alone.removeAll { k in list.contains { $0.id == k.id } }
+        let ties = alone.isEmpty ? "" : " \(alone.count == 1 ? "“\(alone[0].name)” doesn't" : "\(alone.count) clips don't") follow or show through \(list.count == 1 ? "it" : "them") any more."
+        if own || !ties.isEmpty { say((own ? "Effects and settings of the nested clip itself are gone." : "") + ties) }
+    }
+
     // MARK: Transitions
 
     func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double? = nil) {
@@ -544,31 +587,58 @@ extension AppModel {
             }
         }
         if places.count == 1 { select(transition: places[0]) }
+        // It should be seen: the playhead goes to the middle of the nearest one.
+        let now = player.time, made = Timeline.transitions(comp).filter { w in places.contains { $0.clip == w.owner && $0.atStart == w.atStart } }.map { ($0, ($0.start + $0.end) / 2) }
+        if !player.playing, !made.contains(where: { $0.0.contains(now) }), let near = made.map(\.1).min(by: { abs($0 - now) < abs($1 - now) }) { player.seek(near) }
     }
 
-    /// Where a transition goes when no place was given: the selected one, the edge clicked last, the ends of the selected clips, or the cut
-    /// nearest to the playhead.
+    /// Where a transition goes when no place was given: the selected one, the edge clicked last, the cuts between the selected clips and their
+    /// neighbours, or the cut nearest to the playhead. The open ends of clips only count where there is no cut: hardly anybody wants the first
+    /// picture to come out of the dark.
     var transitionPlaces: [TransitionRef] {
         if let t = transition { return [t] }
+        let c = comp
         // (At a cut it belongs to the clip after it.)
-        if let e = edge, let k = comp.clip(e.clip) {
-            let next = e.atStart ? nil : Timeline.neighbor(k, after: true, in: comp)
-            return [next.map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: e.atStart)]
+        if let e = edge, let k = c.clip(e.clip) { return [(e.atStart ? nil : Timeline.neighbor(k, after: true, in: c)).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: e.atStart)] }
+        let some = clips.filter { $0.kind.isVisual || $0.kind == .audio }, list = some.isEmpty ? c.clips.filter { $0.kind.isVisual } : some
+        // Of two neighbours only the cut between them.
+        if some.count == 2, let a = some.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: c), some.contains(b) { return [TransitionRef(b.id, atStart: true)] }
+        var places: [(t: Double, lane: Int, at: TransitionRef)] = []
+        for k in list {
+            if Timeline.neighbor(k, after: false, in: c) != nil { places.append((k.start, k.lane, TransitionRef(k.id, atStart: true))) }
+            if !some.isEmpty, let n = Timeline.neighbor(k, after: true, in: c), !some.contains(n) { places.append((k.end, k.lane, TransitionRef(n.id, atStart: true))) }
         }
-        let s = clips.filter { $0.kind.isVisual || $0.kind == .audio }
-        if !s.isEmpty {
-            // Two neighbours: only the cut between them.
-            if s.count == 2, let a = s.min(by: { $0.start < $1.start }), let b = Timeline.neighbor(a, after: true, in: comp), s.contains(b) { return [TransitionRef(b.id, atStart: true)] }
-            return s.flatMap { k in [TransitionRef(k.id, atStart: true), Timeline.neighbor(k, after: true, in: comp).map { TransitionRef($0.id, atStart: true) } ?? TransitionRef(k.id, atStart: false)] }
-        }
-        // (Of several at the same time the one of the main lane.)
-        let t = now, edges = comp.clips.filter { $0.kind.isVisual }.flatMap { k in [true, false].map { (far: abs(($0 ? k.start : k.end) - t), after: (k.lane == 0 ? 0 : 2) + ($0 ? 0 : 1), ref: TransitionRef(k.id, atStart: $0)) } }
-        return edges.min { ($0.far, $0.after) < ($1.far, $1.after) }.map { [$0.ref] } ?? []
+        if places.isEmpty { places = list.flatMap { k in [(k.start, k.lane, TransitionRef(k.id, atStart: true)), (k.end, k.lane, TransitionRef(k.id, atStart: false))] } }
+        guard some.isEmpty else { return places.map(\.at) }
+        return places.min { (abs($0.t - now), abs($0.lane)) < (abs($1.t - now), abs($1.lane)) }.map { [$0.at] } ?? []
     }
 
     func removeTransition(_ r: TransitionRef) {
         editClip(r.clip, "Remove Transition") { k in if r.atStart { k.transitionIn = nil } else { k.transitionOut = nil } }
         transition = nil
+    }
+
+    /// The other cuts of its lane, where the same one could be, too. None for a fade at an open end.
+    func cutsBeside(_ r: TransitionRef) -> [TransitionRef] {
+        let c = comp
+        guard let k = c.clip(r.clip), let other = Timeline.neighbor(k, after: !r.atStart, in: c) else { return [] }
+        let own = r.atStart ? k.id : other.id
+        return c.clips.filter { $0.lane == k.lane && $0.id != own && Timeline.neighbor($0, after: false, in: c) != nil }.map { TransitionRef($0.id, atStart: true) }
+    }
+
+    /// Every cut of the lane gets it as it is, in place of what is there. Each clip keeps half of its time for the next one.
+    func useOnAllCuts(_ r: TransitionRef) {
+        guard let k = comp.clip(r.clip), let t = r.atStart ? k.transitionIn : k.transitionOut else { return }
+        let ids = unlocked(cutsBeside(r).compactMap { comp.clip($0.clip) }).map(\.id)
+        guard !ids.isEmpty else { return }
+        editComp("Use \(EffectRegistry.shared[t.type]?.name ?? "Transition") on All Cuts") { c in
+            for id in ids {
+                guard let i = c.index(id), let before = Timeline.neighbor(c.clips[i], after: false, in: c) else { continue }
+                var t = t
+                t.duration = min(t.duration, min(c.clips[i].duration, before.duration) / 2)
+                c.clips[i].transitionIn = t
+            }
+        }
     }
 
     func editTransition(_ r: TransitionRef, _ name: String, gesture: String? = nil, _ f: (inout Transition) -> Void) {
@@ -583,7 +653,7 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : "Select a clip first.")
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? hasSound($0) : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
         guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }
@@ -598,6 +668,7 @@ extension AppModel {
         if selection.isEmpty, let k = list.first { select(k.id) }
         // (They can be on others than the one in the inspector.)
         effect = clip?.effects.first { made.contains($0.id) }?.id
+        if def.kind != .audio { visit(list) }
         return made
     }
 

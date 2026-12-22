@@ -139,6 +139,7 @@ final class Thumbs {
             var text = "\(build)|\(w.name)|\(CardPainter.width)"
             if let d = w.item.def { text += "|\(d.shader)|\(d.params.map { "\($0.id)=\($0.def.json)" })|\(d.presets.map { $0.values.map { "\($0)=\($1.json)" }.sorted() })" }
             if case .look(let id) = w.item { text += "|\(LookStore.shared.find(id)?.json ?? "")" }
+            if case .stack(let id) = w.item { for e in PresetRegistry.shared.stacks.first(where: { $0.id == id })?.effects ?? [] { text += "|\(e.type)\(e.params.map { "\($0)=\($1.json)" }.sorted())" } }
             return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         }
         private static let build: String = {

@@ -194,6 +194,14 @@ enum Studio {
         return f + off / (2 * .pi) * 48_000 / Double(half)
     }
 
+    /// The loudest 10 ms of what is above 3 kHz, in decibels: where a low tone crackles.
+    static func crackle(_ x: ArraySlice<Float>) -> Double {
+        let a = exp(-2 * Double.pi * 3000 / 48_000), section = [a, -a, 0, -a, 0]
+        guard var high = vDSP.Biquad(coefficients: section + section + section + section, channelCount: 1, sectionCount: 4, ofType: Float.self) else { return .infinity }
+        let y = high.apply(input: Array(x))
+        return dB(stride(from: 480, to: y.count - 480, by: 240).map { rms(y[$0..<($0 + 480)]) }.max() ?? 0)
+    }
+
     /// Every second sample: the left ones (0) or the right ones (1) of pairs.
     static func side(_ k: Int, of x: [Float]) -> [Float] {
         let n = x.count / 2
@@ -837,10 +845,15 @@ extension SoundTests {
         #expect(S.level(body, 1320) > 0.03 && S.level(body, 2200) > 0.01 && S.level(body, 880) < 0.001)
         let high = try through(try effect("distortion", ["kind": "hard", "drive": 70, "tone": 20_000]), try S.wav("eleven", [S.tone(11_000, 2)]), 2).l
         #expect(S.level(high[24_000..<90_000], 15_000) < S.level(high[24_000..<90_000], 11_000) / 1000)
-        // Three bits are steps of a quarter, and at 8 kHz each value stays for six samples.
-        let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), tone, 1).l[4800..<43_200]
-        #expect(Set(crushed) == [-0.25, 0, 0.25])
-        #expect(zip(crushed, crushed.dropFirst()).filter { $0 != $1 }.count <= 38_400 / 6)
+        // Three bits are steps of a quarter of the loudest, and at 8 kHz each value stays for six samples. What is quiet isn't gone.
+        for (file, loud) in [(tone, Float(0.3)), (try S.wav("faint tone", [S.tone(440, 2, 0.02)]), 0.06)] {
+            let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), file, 1).l[4800..<43_200], steps = Set(crushed.map { ($0 / loud * 40).rounded() / 10 })
+            #expect(steps.count > 2 && steps.allSatisfy { $0 == $0.rounded() }, "\(steps)")
+            #expect(zip(crushed, crushed.dropFirst()).filter { abs($0 - $1) > 1e-3 }.count <= 38_400 / 6)
+        }
+        // From muffled to clear in one step, as when the beat drops: nothing cracks. (Above 5 kHz is nothing in this tone.)
+        let drop = Prop(0, keys: [Keyframe(0, 100, out: .hold), Keyframe(0.5, 0, out: .hold), Keyframe(1, 100)]), x = try through(try effect("muffled", ["amount": drop]), tone, 1.5).l
+        for f in [5000.0, 9000] { for at in [24_000, 48_000] { #expect(S.dB(S.level(x[(at - 480)..<(at + 2400)], f)) < -75, "\(f) \(at)") } }
         // The pitch of a tape strays, but not far, and comes back.
         let tape = try through(try effect("tapeWobble", ["wow": 60, "flutter": 30, "age": 0, "hiss": 0]), tone, 6).l
         let pitches = stride(from: 4800, to: 280_000, by: 2400).map { S.frequency(tape[$0..<($0 + 2400)], near: 440) / 440 - 1 }
@@ -873,6 +886,21 @@ extension SoundTests {
         // Copies that waver, different on both sides.
         let choir = try through(try effect("chorus", preset: "Eighties"), one, 2)
         #expect(S.apart(choir.l[...], choir.r[...]) > 0.05 && abs(S.dB(S.rms(choir.l[...]) / S.rms(S.noise(4)[...]))) < 3)
+    }
+
+    /// Every slider of every sound effect can be animated from one end to the other: nothing crackles, whistles or breaks.
+    @Test func everySettingCanBeSwept() throws {
+        let tone = try S.wav("low", [S.tone(220, 2)])
+        // (Not of those that add noise or overtones themselves, and isolation takes a tone away.)
+        for d in EffectRegistry.shared.all where d.kind == .audio && !["voiceIsolation", "telephone", "distortion", "bitCrusher", "tapeWobble", "vinyl", "robot"].contains(d.id) {
+            for p in d.params where p.kind == .number || p.kind == .angle {
+                let ends = try #require(p.slider ?? p.range), there = Prop(.number(ends.lowerBound), keys: [Keyframe(0.15, .number(ends.lowerBound)), Keyframe(0.5, .number(ends.upperBound))])
+                var all = [p.id: there]
+                if ["threshold", "ratio"].contains(p.id), d.id == "compressor" { all["manual"] = Prop(true) }
+                let y = try through(try effect(d.id, all), tone, 0.6), noise = max(S.crackle(y.l[4800..<28_000]), S.crackle(y.r[4800..<28_000]))
+                #expect(noise < -76 && S.peak(y.l[...]) < 0.98, "\(d.id) \(p.id): \(noise) dB, \(S.peak(y.l[...]))")
+            }
+        }
     }
 
     /// Each effect with each of its presets, on something like music.
@@ -1056,51 +1084,51 @@ extension SoundTests {
 
     /// A device that takes a while to open doesn't hold anything up: the time runs from the start, and the sound goes on from there when it comes.
     @Test func aSlowDeviceComesInLater() async throws {
-        final class Device: @unchecked Sendable {
-            let lock = NSLock()
-            var isOn = false, stops = 0, heard: [Float] = [], first = 0.0
-            func set(_ f: (Device) -> Void) { lock.lock(); f(self); lock.unlock() }
-            func open(_ play: @escaping SoundDevice.Play) -> SoundDevice {
-                usleep(600_000)
-                set { $0.isOn = true; $0.first = Speaker.now }
-                Thread.detachNewThread { [self] in
-                    let s = Stereo(512)
-                    var at = Speaker.now
-                    while lock.withLock({ isOn }) {
-                        play(512, at + 0.01, s.l, s.r)
-                        set { $0.heard.append(contentsOf: UnsafeBufferPointer(start: s.l, count: 512)) }
-                        at += 512.0 / 48_000
-                        usleep(UInt32(max(0, at - Speaker.now) * 1e6))
-                    }
-                }
-                return SoundDevice(id: SoundDevice.chosen ?? 0, latency: 0.01, isRunning: { true }, stop: { self.set { $0.isOn = false; $0.stops += 1 } })
-            }
-        }
-        let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)]), slow = Device()
-        let player = SoundPlayer(mixer: Mixer(store: S.store), device: { play, _ in slow.open(play) }), start = Speaker.now
+        let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)]), slow = FakeDevice(after: 0.9)
+        let player = SoundPlayer(mixer: Mixer(store: S.store), device: slow.open), start = Speaker.now
         player.volume = 1
         player.play(p, comp: "main", from: 1)
         try await wait { player.time ?? 0 > 1 }
-        #expect(Speaker.now - start < 0.5)
+        #expect(Speaker.now - start < 0.8)
         var seen: [(host: Double, time: Double)] = []
-        while Speaker.now - start < 1.4 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
+        while Speaker.now - start < 1.7 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
         #expect(zip(seen, seen.dropFirst()).allSatisfy { $1.time >= $0.time && $1.time - $0.time < $1.host - $0.host + 0.06 })
         // From when it is there the device plays, and nobody else takes samples away from it.
-        let (heard, first) = slow.lock.withLock { (slow.heard, slow.first) }
+        let (heard, first) = (slow.heard, slow.first)
         if SoundDevice.chosen != nil {
             let sound = heard.drop { $0 == 0 }
-            #expect(sound.count > 15_000 && abs(S.frequency(sound.dropFirst(2400).prefix(9600), near: 440) - 440) < 2 && first > start + 0.5)
+            #expect(sound.count > 15_000 && abs(S.frequency(sound.dropFirst(2400).prefix(9600), near: 440) - 440) < 2 && first > start + 0.8)
             let off = seen.suffix(40).map { $0.time - $0.host }
             #expect((off.max() ?? 0) - (off.min() ?? 0) < 0.02)
         }
         // One that comes when nobody wants it anymore is closed again.
-        let late = Device()
-        var other: SoundPlayer? = SoundPlayer(mixer: Mixer(store: S.store), device: { play, _ in late.open(play) })
+        let late = FakeDevice(after: 0.9)
+        var other: SoundPlayer? = SoundPlayer(mixer: Mixer(store: S.store), device: late.open)
         other?.play(p, comp: "main", from: 1)
         try await wait { (other?.time ?? 0) > 1 }
         other?.stop()
         other = nil
-        try await wait(20) { late.lock.withLock { late.stops == 1 && !late.isOn } }
+        try await wait(20) { late.stops == 1 && !late.isOn }
+    }
+
+    /// Headphones are plugged in while it plays: the device stops, another one opens, and the music goes on where it was.
+    @Test func anotherDeviceTakesOver() async throws {
+        guard SoundDevice.chosen != nil else { return }
+        let p = try project([clip("a", try S.wav("tone", [S.tone(440, 9)]), 0, 9)]), speakers = FakeDevice(after: 0.02), headphones = FakeDevice(after: 0.2)
+        let player = SoundPlayer(mixer: Mixer(store: S.store), device: { play, changed in (speakers.isNew ? speakers : headphones).open(play, changed) })
+        player.volume = 1
+        player.play(p, comp: "main", from: 1)
+        try await wait { speakers.heard.count > 24_000 }
+        speakers.pull()
+        var seen: [(host: Double, time: Double)] = []
+        try await wait { seen.append((Speaker.now, player.time ?? .nan)); return headphones.heard.count > 30_000 }
+        player.stop()
+        #expect(seen[0].time > 1.4 && zip(seen, seen.dropFirst()).allSatisfy { $1.time >= $0.time && $1.time - $0.time < $1.host - $0.host + 0.06 })
+        // It is as late afterwards as before: nothing was left out, and nothing came twice.
+        let off = seen.map { $0.time - $0.host }
+        #expect(abs(off[0] - off[off.count - 1]) < 0.25, "\(off[0] - off[off.count - 1])")
+        let sound = headphones.heard.drop { $0 == 0 }.dropFirst(2400).prefix(9600)
+        #expect(sound.count == 9600 && abs(S.frequency(sound, near: 440) - 440) < 2 && speakers.stops == 1)
     }
 
     @Test func thePlayerPlaysTheMix() async throws {
@@ -1152,5 +1180,40 @@ extension SoundTests {
         try await wait { (player.time ?? 0) > 3.2 }
         player.stop()
         #expect(S.peak(tape.all[...]) <= S.peak(whole[...]) * 1.01)
+    }
+}
+
+/// A sound device that is only a thread. It takes its time to open, and it can be pulled out.
+private final class FakeDevice: @unchecked Sendable {
+    private let lock = NSLock(), delay: Double
+    private var on = false, new = true, sound: [Float] = [], ends = 0, start = 0.0, tell: @Sendable () -> Void = {}
+    init(after seconds: Double) { delay = seconds }
+
+    var isNew: Bool { lock.withLock { new } }
+    var isOn: Bool { lock.withLock { on } }
+    var stops: Int { lock.withLock { ends } }
+    /// When it was open, and what it played.
+    var first: Double { lock.withLock { start } }
+    var heard: [Float] { lock.withLock { sound } }
+
+    func open(_ play: @escaping SoundDevice.Play, _ changed: @escaping @Sendable () -> Void) -> SoundDevice? {
+        lock.withLock { new = false; tell = changed }
+        Thread.sleep(forTimeInterval: delay)
+        lock.withLock { on = true; start = Speaker.now }
+        Thread.detachNewThread { [self] in
+            let s = Stereo(512)
+            var at = Speaker.now
+            while isOn {
+                play(512, at + 0.01, s.l, s.r)
+                lock.withLock { sound.append(contentsOf: UnsafeBufferPointer(start: s.l, count: 512)) }
+                at += 512.0 / 48_000
+                Thread.sleep(forTimeInterval: max(0, at - Speaker.now))
+            }
+        }
+        return SoundDevice(id: SoundDevice.chosen ?? 0, latency: 0.01, isRunning: { self.isOn }, stop: { self.lock.withLock { self.on = false; self.ends += 1 } })
+    }
+    func pull() {
+        let tell = lock.withLock { on = false; return self.tell }
+        tell()
     }
 }

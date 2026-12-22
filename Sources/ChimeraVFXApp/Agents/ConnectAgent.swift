@@ -2,63 +2,104 @@ import SwiftUI
 import VFXAgent
 import VFXCore
 
-/// How to let an agent in: a few ways, each with something to copy.
+/// How to let an agent in: a few ways. Chimera's chats take a click, all others something to copy.
 struct ConnectAgent: View {
     let model: AppModel
-    @State private var way = Way(rawValue: Saved.text("agentWay", "claude")) ?? .claude
+    private let head = ChimeraHead()
+    @State private var way = Way(rawValue: Saved.text("agentWay", "")) ?? .chimera
 
-    enum Way: String, CaseIterable { case claude, apps, terminal, local
+    enum Way: String, CaseIterable { case chimera, claude, apps, terminal, local
         var name: String {
-            switch self { case .claude: return "Claude Code"; case .apps: return "Other Apps"; case .terminal: return "Terminal"; case .local: return "Local Models" }
+            switch self { case .chimera: return "Chimera"; case .claude: return "Claude Code"; case .apps: return "Other Apps"; case .terminal: return "Terminal"; case .local: return "Web" }
         }
     }
 
     var body: some View {
+        // Who doesn't have Chimera doesn't hear of it.
+        let ways = Way.allCases.filter { $0 != .chimera || head.hasChimera }, way = ways.contains(way) ? way : .claude
         VStack(alignment: .leading, spacing: 10) {
-            Segments($way, Way.allCases.map { ($0, $0.name) }, fills: true)
-            Text(intro).font(Theme.font(12, 460).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
-            CodeBox(code)
-            Text(note).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-        }
-        .onChange(of: way) { Saved.set("agentWay", way.rawValue) }
-    }
-
-    private var intro: String {
-        switch way {
-        case .claude: return "Paste this into Terminal once. Then ask Claude Code to edit your project."
-        case .apps: return "For any app that speaks MCP: add this to its settings."
-        case .terminal: return "Everything agents can do works in Terminal and in scripts too."
-        case .local: return "A model on this Mac can send its commands as web requests."
+            Segments(Binding { way } set: { self.way = $0; Saved.set("agentWay", $0.rawValue) }, ways.map { ($0, $0.name) }, fills: true)
+            if let r = recipe(way) {
+                Remark(r.intro, 12)
+                CodeBox(r.code)
+                Remark(r.note, 11).textSelection(.enabled)
+            } else { AddToChimera(head) }
         }
     }
 
-    private var note: String {
-        switch way {
-        case .claude: return "It is then known in the folder you are in. With “--scope user” after “add” it is known everywhere."
-        case .apps: return "Claude Desktop, Cursor, LM Studio and others have a place for this, often a file called mcp.json. For a small model, make it [\"mcp\", \"--tools\", \"basic\"]."
-        case .terminal: return "“open” is the project on screen. “chimeravfx help add_text” tells all about one command."
-        case .local: return "The token is new each time the app starts; it is kept in the file named here. /v1/ops lists all commands. Other computers get no answer."
-        }
-    }
-
-    private var code: String {
+    /// What it is for, what to copy, and what else to know.
+    private func recipe(_ way: Way) -> (intro: String, code: String, note: String)? {
         let tool = Connect.quoted(Places.tool.path)
         switch way {
-        case .claude: return "claude mcp add chimeravfx -- \(tool) mcp"
-        case .apps: return Connect.mcp
-        case .terminal: return """
+        case .chimera: return nil
+        case .claude: return ("Paste this into Terminal once. Then ask Claude Code to edit your project.", "claude mcp add chimeravfx -- \(tool) mcp",
+            "It is then known in the folder you are in. With “--scope user” after “add” it is known everywhere.")
+        case .apps: return ("For any app that speaks MCP: add this to its settings.", Connect.mcp,
+            "Claude Desktop, Cursor, LM Studio and others have a place for this, often a file called mcp.json. For a small model, make it [\"mcp\", \"--tools\", \"basic\"].")
+        case .terminal: return ("Everything agents can do works in Terminal and in scripts too.", """
             alias chimeravfx=\(tool)
             chimeravfx help
             chimeravfx read_project open
             chimeravfx add_text open "Hello" start=2
-            """
-        case .local: return """
+            """, "“open” is the project on screen. “chimeravfx help add_text” tells all about one command.")
+        case .local: return ("A model on this Mac can send its commands as web requests.", """
             TOKEN=$(plutil -extract token raw \(Connect.quoted(AgentState.file.path)))
             curl http://\(model.agents.address)/v1/command \\
               -H "Authorization: Bearer $TOKEN" \\
               -d '{"op": "list_projects"}'
-            """
+            """, "The token is new each time the app starts; it is kept in the file named here. /v1/ops lists all commands. Other computers get no answer.")
         }
+    }
+}
+
+/// Lines that explain something.
+private struct Remark: View {
+    let text: String, size: CGFloat
+    init(_ text: String, _ size: CGFloat) { self.text = text; self.size = size }
+    var body: some View { Text(text).font(Theme.font(size, 455).ui).foregroundStyle(Theme.text2.ui).lineSpacing(size - 9.3).fixedSize(horizontal: false, vertical: true) }
+}
+
+/// Puts the Head into the Chimera app and takes it out again. Nothing is copied without a click here.
+private struct AddToChimera: View {
+    let head: ChimeraHead
+    @State private var state: ChimeraHead.State
+    @State private var failure: String?
+    init(_ head: ChimeraHead) { self.head = head; _state = State(initialValue: head.state) }
+
+    var body: some View {
+        Remark("Any chat in Chimera can then make videos with this app: from words, an attached picture, or your own clips and songs. Just ask, for example:", 12)
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(["Make this picture a 6 second clip with a slow push in and a VHS look", "A 30 second montage of my Iceland clips to Wraith, with quick cuts"], id: \.self) {
+                Text("“\($0)”").font(Theme.font(12, 500).ui).foregroundStyle(Theme.text.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 11).padding(.vertical, 10).well(radius: 8)
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if state == .ready { Image(systemName: "checkmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Theme.accent.ui) }
+            Remark(line, 11)
+        }
+        HStack(spacing: 7) {
+            if state != .ready { TextButton(state == .older ? "Update" : "Add to Chimera", style: .accent) { change { try head.add() } } }
+            if state != .missing {
+                LinkButton("Media Folders…") { NSWorkspace.shared.open(head.mediaFolders) }.help("Where it looks for clips and songs that you name").padding(.leading, state == .ready ? -7 : 0)
+                Spacer(minLength: 0)
+                LinkButton("Remove", quiet: true) { change { try head.remove() } }.padding(.trailing, -7)
+            }
+        }
+        if let failure { Text(failure).font(Theme.font(11, 480).ui).foregroundStyle(Theme.warn.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
+    }
+
+    private var line: String {
+        switch state {
+        case .missing: return "This copies a small folder, called a Head, into Chimera. Nothing else changes there."
+        case .older: return "Chimera has an older version of it. Your list of media folders stays."
+        case .ready: return "It is in Chimera. Within a minute you see it there under Settings\u{a0}→\u{a0}Heads." + (ChimeraHead.findsApp ? "" : " For it to work, chimeraVFX has to be in the Applications folder.")
+        }
+    }
+
+    private func change(_ f: () throws -> Void) {
+        do { try f(); failure = nil } catch { failure = error.localizedDescription }
+        state = head.state
     }
 }
 

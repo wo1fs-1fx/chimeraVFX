@@ -75,7 +75,7 @@ extension FrameContext {
             else if c.blend == .stencil { clear(p.tex.mtl) }
         }
         let end = place(stop)
-        for i in items {
+        for (n, i) in items.enumerated() {
             // By place, because at other times the clip to stop at may not be there.
             if let end, let stop, i.clips.contains(stop) || i.place >= end { break }
             // What effects were given and what they made may be kept for the next frame, so neither is drawn on: it goes on with a copy.
@@ -86,7 +86,7 @@ extension FrameContext {
                 let clips = chain.flatMap { [$0.from, $0.to].compactMap { $0 } }
                 if clips.allSatisfy({ $0.kind != .adjustment && $0.blend == clips[0].blend }) {
                     // Mixed on their own, then blended like each of them.
-                    let p = try run(chain, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale) }
+                    let p = try run(chain, comp, at: time, scale: scale, nothing: nil, behind: n > 0) { try flatten($0, comp, at: time, scale: scale) }
                     placeFlat(p, like: clips[0], onto: canvas, comp, scale: scale)
                 } else {
                     // Adjustment clips, and clips that are blended differently: from the frame with the one to the frame with the other.
@@ -111,13 +111,14 @@ extension FrameContext {
     /// Transitions that share clips, one after the other: each works on what the one before made of the clip they share.
     /// - Parameters:
     ///   - nothing: what shows where a clip appears from nothing or goes away to nothing.
+    ///   - behind: other clips show behind them.
     ///   - picture: draws a clip on its own.
-    private func run(_ chain: [Change], _ comp: Comp, at time: Double, scale: Double, nothing: Picture?, _ picture: (Clip) throws -> Picture) throws -> Picture {
+    private func run(_ chain: [Change], _ comp: Comp, at time: Double, scale: Double, nothing: Picture?, behind: Bool = false, _ picture: (Clip) throws -> Picture) throws -> Picture {
         var made: [ID: Picture] = [:], out: Picture?
         for c in chain {
             guard let lead = c.to ?? c.from else { continue }
             func side(_ k: Clip?) throws -> Picture? { try k.map { try made[$0.id] ?? picture($0) } ?? nothing }
-            let p = try transition(c.window, from: side(c.from), to: side(c.to), lead, comp, at: time, scale: scale)
+            let p = try transition(c.window, from: side(c.from), to: side(c.to), behind: behind, lead, comp, at: time, scale: scale)
             for k in [c.from, c.to] { if let k { made[k.id] = p } }
             out = p
         }
@@ -133,7 +134,7 @@ extension FrameContext {
         return p
     }
 
-    private func transition(_ win: TransitionWindow, from: Picture?, to: Picture?, _ lead: Clip, _ comp: Comp, at time: Double, scale: Double) throws -> Picture {
+    private func transition(_ win: TransitionWindow, from: Picture?, to: Picture?, behind: Bool, _ lead: Clip, _ comp: Comp, at time: Double, scale: Double) throws -> Picture {
         let like = (to ?? from)!
         func empty() -> Picture { var p = like; p.tex = Tex(engine.clear); return p }
         let a = from ?? empty(), b = to ?? empty()
@@ -148,7 +149,7 @@ extension FrameContext {
         var a2 = a
         // The outgoing picture sets the size the transition works at, so it can't be the empty one.
         if from == nil { a2 = like; a2.tex = pool.take(like.tex.width, like.tex.height); clear(a2.tex.mtl) }
-        let m = EffectMoment(clip: lead, comp: comp, t: time - win.start, progress: progress, shutter: win.shutter(at: time, frame: comp.frame), duration: win.end - win.start, zero: win.start)
+        let m = EffectMoment(clip: lead, comp: comp, t: time - win.start, progress: progress, shutter: win.shutter(at: time, frame: comp.frame), sides: (from != nil, to != nil, behind), duration: win.end - win.start, zero: win.start)
         do { return try apply(fx, def, v, to: a2, second: b, moment: m, covers: true, source: nil, earlier: nil) } catch {
             problems[win.owner] = "\(error)"
             return Float(progress) < 0.5 ? a : b
@@ -171,6 +172,9 @@ extension FrameContext {
         defer { depth -= 1 }
         // Effects that look at other times ask for effects that look at other times, and so on.
         guard depth <= 12 else { guesses += 1; return nil }
+        return try Stack.roomy { [self] in try painted(clip, comp, at: t, scale: scale, upTo: limit) }
+    }
+    private func painted(_ clip: Clip, _ comp: Comp, at t: Double, scale: Double, upTo limit: Int?) throws -> (picture: Picture, size: Vec2)? {
         let e = evaluator(comp)
         let effects = clip.effects.prefix(limit ?? clip.effects.count).filter(\.enabled).compactMap { fx -> (Effect, EffectDef, ParamValues)? in
             guard let def = EffectRegistry.shared[fx.type], def.kind == .filter || def.kind == .generator else {
@@ -186,7 +190,7 @@ extension FrameContext {
         let masks = clip.masks.filter { $0.enabled && !borrowed.contains($0.id) }.map { (mask: $0, values: e.values($0, clip: clip, at: t)) }
 
         var h = Hasher()
-        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
+        h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.width); h.combine(comp.height)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
         var moves = false, hears = false
         // Effects can ask how long the clip is without moving by themselves.
@@ -203,6 +207,8 @@ extension FrameContext {
         // Effects have no room around a clip that fills the frame: nobody sees its edges.
         let covers = masks.isEmpty && effects.contains { $0.1.margin != nil } && alwaysCovers(clip, content.size, comp, e)
         h.combine(colored); h.combine(covers)
+        let view = !covers && effects.contains { $0.1.margin?($0.2) == .infinity } ? Geometry.placement(clip, size: content.size, e, time: clip.start + t).view(of: comp.size) : nil
+        if let view { h.combine(view.middle); h.combine(view.size) }
         if moves { h.combine(t); h.combine(fingerprint) }
         if hears { h.combine(e.loudness?(clip.start + t)) }
         // Sound that is still being worked out looks silent at first.
@@ -214,13 +220,14 @@ extension FrameContext {
             return (hit.picture, content.size)
         }
 
+        try step()
         // What goes wrong from here on is kept with the picture, to be told again when that is used again.
         let others = (problems, notes), sure = guesses
         problems = [:]; notes = [:]
         defer { problems = others.0.merging(problems) { $1 }; notes = others.1.merging(notes) { $1 } }
         func mask(_ margin: Int) -> Tex? { maskCoverage(masks, width: content.width, height: content.height, scale: content.density, margin: margin) }
         var pic: Picture
-        do { pic = try content.draw(mask) } catch {
+        do { pic = try content.draw(mask) } catch let e as TooMuch { throw e } catch {
             // Something else in its place: the rest of the frame can still be seen.
             problems[clip.id] = "\(error)"
             guesses += 1
@@ -229,7 +236,7 @@ extension FrameContext {
         let list = clip.effects
         var shape: Picture?, started = false
         for (fx, def, v) in effects {
-            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+            var m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start, view: view)
             if carrier, def.kind == .generator {
                 // What its crop and masks leave of the solid is where they show, whatever color it has.
                 if !started { shape = try content.shape?(mask) }
@@ -237,11 +244,12 @@ extension FrameContext {
                 started = true
             }
             let i = list.firstIndex { $0.id == fx.id } ?? 0
+            try step()
             do {
                 pic = try apply(fx, def, v, to: pic, moment: m, covers: covers, source: content.frame) { dt in
                     try self.processed(clip, comp, at: t + dt, scale: scale, upTo: i)?.picture
                 }
-            } catch { problems[fx.id] = "\(error)" }
+            } catch let e as TooMuch { throw e } catch { problems[fx.id] = "\(error)" }
         }
         if limit == nil, guesses == sure { engine.pictures.put(slot, PictureCache.Entry(key: key, picture: pic, problems: problems, notes: notes, draft: draft)) }
         return (pic, content.size)
@@ -345,7 +353,7 @@ extension FrameContext {
             })
         case .comp:
             guard let inner = project.comp(clip.comp) else { problems[clip.id] = "The composition it plays is gone."; return missing(comp, clip, pixels(comp.size)) }
-            // Seven deep: more would need more stack than threads have.
+            // Seven deep is more than anybody can follow.
             let loops = inner.id == comp.id || nest.contains { $0.comp == inner.id }
             if loops || nest.count >= 7 { problems[clip.id] = loops ? "“\(inner.name)” contains itself." : "The compositions are nested too deep."; return missing(comp, clip, pixels(comp.size)) }
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
@@ -455,6 +463,7 @@ extension FrameContext {
             let top: Float = f.tenBit ? 1023 : 255, step: Float = f.tenBit ? 4 : 1
             u.color.z = k; u.color.w = k
             u.chroma.x = Float(-f.colorOffset.x / Double(max(1, f.width))); u.chroma.y = Float(-f.colorOffset.y / Double(max(1, f.height)))
+            u.chroma.z = f.isInterlaced ? 1 : 0
             let a: Float = f.fullRange ? 1 : top / (219 * step), b: Float = f.fullRange ? 0 : -16 * step / top * a
             let ca: Float = f.fullRange ? 1 : top / (224 * step), cb: Float = -128 * step / top * ca
             let m: (Float, Float, Float, Float)
@@ -639,13 +648,14 @@ extension FrameContext {
                 }
                 let v = e.values(fx, def, clip: clip, at: t)
                 let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / max(clip.duration, 1e-6)).clamped(0, 1), duration: clip.duration, zero: clip.start)
+                try step()
                 do {
                     p = try apply(fx, def, v, to: p, moment: m, covers: true, source: nil) { dt in
                         guard self.depth < 8 else { self.guesses += 1; return nil }
                         let before = try self.compose(comp, at: max(0, clip.start + t + dt), scale: scale, until: clip.id)
                         return try run(before, at: t + dt, upTo: i)
                     }
-                } catch { problems[fx.id] = "\(error)" }
+                } catch let e as TooMuch { throw e } catch { problems[fx.id] = "\(error)" }
             }
             return p
         }

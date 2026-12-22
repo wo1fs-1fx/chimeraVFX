@@ -53,12 +53,13 @@ public final class CommandEngine: @unchecked Sendable {
         _ = CommandEngine.library
     }
 
-    /// The effects, looks and fonts, made known once.
-    static let library: Void = {
+    /// The effects, looks and fonts, and what the person has made of them, made known once.
+    public static let library: Void = {
         Fonts.register(Places.resources)
         if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
         ChimeraFX.install()
         CustomEffects.load()
+        CustomStacks.load()
     }()
 
     /// One command: `{"op": "add_text", "project": "…", …}`. Never throws: errors come back as results.
@@ -129,7 +130,7 @@ public final class CommandEngine: @unchecked Sendable {
         return "There is no command “\(name)”.\(effect)\(tips.isEmpty || k.isEmpty ? " \"help\" lists them all." : " Did you mean \(Read.list(Array(tips), "or"))?")"
     }
 
-    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress) -> CommandResult {
+    func perform(_ op: Op, _ args: [String: JSON], who: String, draft: Draft?, progress: @escaping Progress, detours: Int = 3) -> CommandResult {
         var call: Call?
         do {
             let c = try Call(op, args, engine: self, who: who, draft: draft, progress: progress)
@@ -140,8 +141,8 @@ public final class CommandEngine: @unchecked Sendable {
             r.warnings = Read.joined(c.warnings + r.warnings.filter { !c.warnings.contains($0) })
             r.project = r.project ?? c.found
             return r
-        } catch let d as Detour {
-            var r = perform(d.op, d.args, who: who, draft: draft, progress: progress)
+        } catch let d as Detour where detours > 0 {
+            var r = perform(d.op, d.args, who: who, draft: draft, progress: progress, detours: detours - 1)
             r.warnings.insert(d.note, at: 0)
             return r
         } catch {
@@ -156,7 +157,7 @@ public final class CommandEngine: @unchecked Sendable {
         let open = host.open?.project
         guard let r = ref, !r.isEmpty else {
             if op.use == .reads, let id = try draft?.new.last?.id ?? open ?? host.projects().first?.id { return id }
-            if op.use == .reads { throw CommandError("There are no projects yet. Make one: \(Show.call("create_project", ["name": "My video"])).") }
+            if op.use == .reads { throw CommandError(try listing()) }
             // There can be no doubt when there is only one.
             let all = try host.projects()
             if all.count == 1, draft?.new.isEmpty ?? true { return all[0].id }
@@ -178,6 +179,11 @@ public final class CommandEngine: @unchecked Sendable {
         // "trip.json", "the trip project". For looking a part of the name will do; changes only go where they are sent.
         let bare = ((r as NSString).lastPathComponent.lowercased().replacingOccurrences(of: ".json", with: "")).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { !["the", "project"].contains($0) }.joined()
         if let p = all.first(where: { Easing.key($0.id) == bare }) ?? all.first(where: { Easing.key($0.name) == bare }) { return p.id }
+        // Its file is there and can't be read. What brings it back can be asked for all the same.
+        if let p = host.store.problems().first(where: { [k, bare].contains(Easing.key($0.id)) || Easing.key($0.name) == k }) {
+            if ["undo", "versions", "delete_project"].contains(op.name) { return p.id }
+            throw CommandError(p.text)
+        }
         let part = op.use == .reads && k.count > 2 ? all.filter { Easing.key($0.name).contains(k) } : []
         if part.count == 1 { return part[0].id }
         throw CommandError("There is no project “\(r)”.\(Words.meant(r, all.map(\.name) + all.map(\.id))) \(try listing())")
@@ -185,16 +191,35 @@ public final class CommandEngine: @unchecked Sendable {
 
     func listing() throws -> String {
         let all = try host.projects()
-        if all.isEmpty { return "There are no projects yet: make one with create_project." }
+        if all.isEmpty { return host.store.problems().isEmpty ? "There are no projects yet: make one with create_project." : "None of the projects can be opened: list_projects says why." }
         return "Projects: " + all.prefix(12).map { "\($0.id)\(Easing.key($0.id) == Easing.key($0.name) ? "" : " (“\($0.name)”)")" }.joined(separator: ", ") + (all.count > 12 ? " and \(all.count - 12) more" : "") + "."
     }
 
     // MARK: Several commands as one
 
+    /// Runs commands for one that stands for several, as one undo step: all of them or none.
+    func together(_ ops: [JSON], _ call: Call, label: String) throws {
+        if let draft = call.draft {
+            for j in ops {
+                let (op, args, _) = try CommandEngine.understand(j)
+                let r = perform(op, args.merging(["project": .string(try call.projectID())]) { a, _ in a }, who: call.who, draft: draft, progress: call.progress)
+                r.warnings.forEach(call.warn)
+                if !r.ok { throw CommandError(r.message) }
+            }
+        } else {
+            let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
+            // (The steps are nobody's concern.)
+            r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
+            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: ", with: "", options: .regularExpression)) }
+        }
+    }
+
     /// Runs commands on copies of the projects and keeps the result as one step, or nothing at all when one fails.
     func batch(_ call: Call) throws -> CommandResult {
         guard let list = call["ops"]?.array, !list.isEmpty else { throw CommandError("“ops” is a list of commands: [{\"op\": \"add_clip\", …}, {\"op\": \"add_text\", …}].") }
         let all = try call.flag("atomic") ?? true, name = try call.text("label")
+        // (A step that turned out to be several.)
+        if let draft = call.draft { return try steps(list, call, draft, all: true) }
         // Someone may change the project while a long batch works on its copy; then it is worked out again from the new version.
         for n in 0..<16 {
             // Two that keep getting in each other's way are kept apart by waits of uneven length.
@@ -237,7 +262,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
-        warnings += Read.joined(draft.barsLeft(project))
+        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting
         let done = list.count - failed
         let head = failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:"
         return CommandResult(ok: done > 0, head + "\n" + lines.joined(separator: "\n"), project: project, data: ["steps": .array(data)], warnings: warnings, picture: picture)

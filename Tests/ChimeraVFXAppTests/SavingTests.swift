@@ -294,6 +294,65 @@ struct SavingTests {
         #expect(await ModelBench.until { m.start.broken.isEmpty })
     }
 
+    /// A newer version of the app has changed the project meanwhile: its file stays as it is, and the work from here goes on in a copy.
+    @Test func aNewerVersionKeepsItsFile() throws {
+        let m = try ModelBench.open("Newer"), id = m.project!.id, u = m.store.file(id)
+        var j = try #require(JSON.parse(Data(contentsOf: u)).object)
+        j["version"] = 99
+        let theirs = try JSON.object(j).data(pretty: true)
+        try theirs.write(to: u)
+        m.edit("Notes") { $0.notes = "mine" }
+        #expect(m.saveNow() && m.toast?.bad == true)
+        let p = try #require(m.project)
+        #expect(p.id != id && p.name == "Newer Copy" && p.notes == "mine")
+        #expect(try Data(contentsOf: u) == theirs && ModelBench.file(p.id).notes == "mine")
+    }
+
+    /// Its file was thrown away, or something else was written there, while the project is open.
+    @Test func aFileThatIsGoneIsWrittenAgain() async throws {
+        let m = try ModelBench.open("Gone"), id = m.project!.id, u = m.store.file(id)
+        m.edit("Notes") { $0.notes = "mine" }
+        m.saveNow()
+        try FileManager.default.removeItem(at: u)
+        #expect(m.store.changedByOthers(id))
+        m.saveAgain()
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(try ModelBench.file(id).notes == "mine")
+        try Data("nonsense".utf8).write(to: u)
+        try FileManager.default.setAttributes([.modificationDate: Date() - 10], ofItemAtPath: u.path)
+        m.saveAgain()
+        #expect(await ModelBench.until { !m.unsaved })
+        #expect(try ModelBench.file(id).notes == "mine")
+        // What was there is in the trash folder.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: m.store.trash.path).contains { $0.hasPrefix("\(id) before") })
+    }
+
+    /// A project that ends the app as soon as it is opened doesn't do so for ever.
+    @Test func reopeningGivesUp() async throws {
+        let m = try edited(1), id = m.project!.id
+        m.saveNow()
+        // As if the app had started, opened it and died, twice.
+        for _ in 0..<2 {
+            let next = AppModel()
+            next.reopen()
+            #expect(next.project?.id == id)
+            Saved.set("lastProject", id)
+        }
+        let third = AppModel()
+        third.reopen()
+        #expect(third.project == nil && third.toast?.buttons.first?.title == "Open It Anyway")
+        try #require(third.toast?.buttons.first).run()
+        #expect(third.project?.id == id)
+        // After a proper end it opens as always.
+        third.finish()
+        Saved.set("lastProject", id)
+        let fourth = AppModel()
+        fourth.reopen()
+        #expect(fourth.project?.id == id)
+        fourth.finish()
+        Saved.set("lastProject", nil)
+    }
+
     /// The same ids are other things in another project.
     @Test func nothingGoesOnInTheNextProject() throws {
         func change(_ p: inout Project) { p.mainComp.clips = [.plain("a", 0, 4) { $0.effects = [Effect(id: "e1", type: ModelBench.effect)] }] }
@@ -311,6 +370,28 @@ struct SavingTests {
         #expect(m.selection.isEmpty && m.lead == nil && m.effect == nil && m.gesture == nil && m.done.isEmpty)
         #expect(m.timeline.opened.isEmpty && m.timeline.renaming == nil && m.timeline.curves.isEmpty)
         #expect(m.viewer.bypass == nil && m.viewer.typing == nil && !m.viewer.picking && picked == [false])
+    }
+
+    /// What was thrown away on the start screen comes back with ⌘Z, one after the other, the last one first.
+    @Test func undoBringsProjectsBack() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open(), names = ["Thrown First", "Thrown Second"], ids = try names.map { try ModelBench.saved($0, m.store).id }
+        let undo = try #require(MainMenu.build(m, AppDelegate()).items.compactMap(\.submenu).first { $0.title == "Edit" }?.items.first as? ActionItem)
+        m.close()
+        func there() -> [String] { (m.start.all ?? []).map(\.name).filter(names.contains).sorted() }
+        m.start.reload()
+        #expect(await ModelBench.until { there() == names } && !undo.ready)
+        for id in ids {
+            m.start.askToTrash(id)
+            m.panels.question?.action()
+            m.panels.question = nil
+            #expect(await ModelBench.until { m.start.thrown.last?.id == id })
+        }
+        #expect(there().isEmpty && undo.ready)
+        undo.fire()
+        #expect(await ModelBench.until { there() == ["Thrown Second"] })
+        undo.fire()
+        #expect(await ModelBench.until { there() == names } && !undo.ready)
     }
 
     /// Renamed on the start screen and opened at once: the open project doesn't bring the old name back.

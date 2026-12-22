@@ -75,16 +75,16 @@ enum Read {
     /// Notes that say the same about several clips, as one: "c3 “beach” and c5 “walk” have another shape than the frame…".
     static func joined(_ notes: [String]) -> [String] {
         guard notes.count > 1, let one = try? NSRegularExpression(pattern: #"\b[ce]\d+\b( “[^”]*”)?( \(\d+×\d+\))?"#) else { return notes }
-        var groups: [(form: String, names: [String])] = []
+        var groups: [(form: String, names: [String], first: String)] = []
         for n in notes {
             let all = NSRange(n.startIndex..., in: n)
-            guard let r = one.firstMatch(in: n, range: all).flatMap({ Range($0.range, in: n) }) else { groups.append((n, [])); continue }
+            guard let r = one.firstMatch(in: n, range: all).flatMap({ Range($0.range, in: n) }) else { groups.append((n, [], n)); continue }
             // Also in the commands further on, where it is only the id.
             let name = String(n[r]), form = n.replacingOccurrences(of: name, with: "\u{1}").replacingOccurrences(of: "\\b\(name.prefix { $0 != " " })\\b", with: "\u{1}", options: .regularExpression)
-            if let i = groups.firstIndex(where: { $0.form == form }) { groups[i].names.append(name) } else { groups.append((form, [name])) }
+            if let i = groups.firstIndex(where: { $0.form == form }) { groups[i].names.append(name) } else { groups.append((form, [name], n)) }
         }
         return groups.map { g in
-            guard g.names.count > 1 else { return g.names.first.map { g.form.replacingOccurrences(of: "\u{1}", with: $0) } ?? g.form }
+            guard g.names.count > 1 else { return g.first }
             let who = g.names.count > 9 ? g.names.prefix(8).joined(separator: ", ") + " and \(g.names.count - 8) more" : list(g.names)
             // "is a text clip" → "are text clips"
             var s = g.form.replacingOccurrences(of: "\u{1} is an? (\\w+) clip", with: "\u{1} are $1 clips", options: .regularExpression)
@@ -111,7 +111,7 @@ enum Read {
         /// The clip's picture as it is shown, for places like "top right".
         var size: Vec2 = .zero
         /// Where the middle of what can be seen of it is, from the clip's own middle.
-        var off = 0.0
+        var off = Vec2.zero
         var rate = FrameRate(30)
         /// The clip's length.
         var length = 0.0
@@ -136,7 +136,10 @@ enum Read {
             }
             // "x": "center", "y": "bottom"
             if s.id == "position", let spot = j.text.flatMap(ParamSpec.namedSpot) { let at = place(spot, scene); return .number(name.hasSuffix(".y") ? at.y : at.x) }
-            guard let n = number(j) else { throw fail("is a number\(bounds(s).map { " \($0)" } ?? "")") }
+            // "angle": "left", for angles that are a direction.
+            let way = Way(side: Vec2(-1, 0)).value(s) != nil
+            if way, let d = j.text.flatMap(Way.read)?.value(s)?.double { return .number(d) }
+            guard let n = number(j) else { throw fail(way ? "is a direction: left, right, up, down, or degrees" : "is a number\(bounds(s).map { " \($0)" } ?? "")") }
             return limited(scaled(n, s, name, scene, note: note), s, name, note: note)
         case .point:
             return try point(j, s, name, scene, note: note)
@@ -147,7 +150,7 @@ enum Read {
             if let b = j.bool { return .bool(b) }
             throw fail("is on or off: use true or false")
         case .choice:
-            if let v = j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) { return v }
+            if let v = option(j, s) ?? j.text.flatMap({ s.coerce(.text($0)) }) ?? j.double.flatMap({ s.coerce(.number($0)) }) ?? j.text.flatMap(Way.read)?.value(s)?.text.map({ .text($0) }) { return v }
             throw CommandError("“\(name)” can be \(list(s.options.map(\.id), "or")), not \(quoted(j)).\(Words.meant(j.text ?? "", s.options.map(\.id)))")
         case .text:
             guard let t = j.text ?? j.array?.compactMap(\.text).joined(separator: "\n") else { throw fail("is text") }
@@ -234,6 +237,19 @@ enum Read {
         return n.value * 100
     }
 
+    /// A choice that is a number or a shape, by the one that is nearly it: "2.35:1" is 2.39 : 1, and 1.78 is 16 : 9.
+    private static func option(_ j: JSON, _ s: ParamSpec) -> Value? {
+        func size(_ t: String) -> Double? {
+            let n = t.split(separator: ",")[0].split(whereSeparator: { ":/x×".contains($0) }).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard let a = n.first ?? nil, n.count < 3 else { return nil }
+            if n.count < 2 { return a }
+            return n[1].flatMap { $0 > 0 ? a / $0 : nil }
+        }
+        guard let t = j.text, !t.isEmpty, t.first != ",", !s.options.contains(where: { Easing.key($0.id) == Easing.key(t) }), let n = size(t) else { return nil }
+        let all = s.options.compactMap { o in size(o.name).map { (id: o.id, off: abs($0 - n)) } }
+        return all.min { $0.off < $1.off }.flatMap { $0.off <= abs(n) * 0.04 ? .text($0.id) : nil }
+    }
+
     private static func limited(_ d: Double, _ s: ParamSpec, _ name: String, note: (String) -> Void) -> Value {
         guard case .number(let v)? = s.coerce(.number(d)) else { return .number(d) }
         if abs(v - d) > 1e-6 {
@@ -302,9 +318,9 @@ enum Read {
         func along(_ k: Double, _ frame: Double, _ size: Double, _ a: Double, _ b: Double) -> Double {
             let lo = -frame / 2 + a + size / 2, hi = frame / 2 - b - size / 2
             guard lo < hi else { return 0 }
-            return k == 50 ? 0 : (k < 50 ? lo : hi)
+            return ((k / 100 - 0.5) * frame).clamped(lo, hi)
         }
-        return Vec2((along(spot.x, s.frame.x, s.size.x, side, side) - s.off).rounded(), along(spot.y, s.frame.y, s.size.y, top, bottom).rounded())
+        return Vec2((along(spot.x, s.frame.x, s.size.x, side, side) - s.off.x).rounded(), (along(spot.y, s.frame.y, s.size.y, top, bottom) - s.off.y).rounded())
     }
 
     /// A color from its name, "#F80", "rgb(…)", [255, 136, 0] or {"r": …, "g": …, "b": …}.

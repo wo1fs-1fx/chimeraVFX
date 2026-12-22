@@ -455,19 +455,23 @@ extension CurveGraph {
         let list: [(i: Int, dims: [Int])]
         /// From values to the graph's.
         let fit: GraphScale
+        /// How much lower and higher all of them can go together: the first one at its limit stops them, so they keep their shape.
+        let room: ClosedRange<Double>
+
+        init(ref: PropRef, prop: Prop, spec: ParamSpec?, path: Bool, start: Double, list: [(i: Int, dims: [Int])], fit: GraphScale) {
+            (self.ref, self.prop, self.spec, self.path, self.start, self.list, self.fit) = (ref, prop, spec, path, start, list, fit)
+            var a = -Double.infinity, b = Double.infinity
+            if let r = spec?.range {
+                for x in list {
+                    let v = prop.keys[x.i].v.components ?? []
+                    for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
+                }
+            }
+            room = min(a, 0)...max(b, 0)
+        }
 
         func up(_ i: Int, _ d: Int) -> Double { let c = prop.keys[i].v.components ?? [0]; return fit.up(c[min(d, c.count - 1)]) }
-
-        /// How much higher (or lower) all of them can go together: the first one at its limit stops them, so they keep their shape.
-        func reach(_ dv: Double) -> Double {
-            guard let r = spec?.range else { return dv }
-            var a = -Double.infinity, b = Double.infinity
-            for x in list {
-                let v = prop.keys[x.i].v.components ?? []
-                for d in x.dims where v.indices.contains(d) { a = max(a, r.lowerBound - v[d]); b = min(b, r.upperBound - v[d]) }
-            }
-            return dv.clamped(min(a, 0), max(b, 0))
-        }
+        func reach(_ dv: Double) -> Double { dv.clamped(room.lowerBound, room.upperBound) }
     }
 
     private func held() -> [Held] {
@@ -748,10 +752,8 @@ extension CurveGraph {
     }
 
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
-        // Select All means the keyframes that show, while the graph is being worked in.
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: e) }
         let f = e.modifierFlags.intersection([.command, .shift, .option, .control])
-        if f == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
         // F9 without selected keyframes is for the move under the playhead, like the panel with the eases, and it leaves x alone where only y is
         // selected. (The rest the menu does.)
         if e.keyCode == 101, model.keys.isEmpty ? !state.moves.isEmpty : state.inPart, [[], .shift, [.command, .shift]].contains(f) { state.ease(into: f != [.command, .shift], out: f != .shift); return true }
@@ -763,6 +765,8 @@ extension CurveGraph {
         for l in lines where !l.locked { for k in l.track.prop.keys { list[KeyRef(l.ref, k.t), default: []].formUnion(l.own(speed)) } }
         state.pick(list)
     }
+    /// The keyframes that show.
+    func selectEverything() -> Bool { chooseAll(); return true }
 }
 
 extension CurveGraph: KeyTaker {

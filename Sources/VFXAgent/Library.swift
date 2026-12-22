@@ -98,11 +98,15 @@ enum Library {
         let what = of?.count == 1 ? word(of?.first ?? .filter) : "effect"
         if all.isEmpty { return CommandResult("There are no \(what)s in this version.", data: ["results": []]) }
         var query = try call.text("query") ?? ""
-        var category: EffectCategory?
+        var category: EffectCategory?, named: EffectDef?
         if call.op.arg("category") != nil, let c = try call.text("category") {
             guard let x = Library.category(c) else { throw CommandError("There is no category “\(c)”. Categories: \(EffectCategory.allCases.filter { c in all.contains { $0.category == c } }.map { "\($0.rawValue) (\($0.name))" }.joined(separator: ", ")).") }
             category = x
-        } else if let x = Library.category(query) { category = x; query = "" }
+        } else if let x = Library.category(query), all.contains(where: { $0.category == x }) {
+            // The word may be the name of one of them, too, like grunge: that one comes first.
+            named = Words.effect(query, of)
+            category = x; query = ""
+        }
         if query.isEmpty, category == nil, all.count > 12 {
             let groups = EffectCategory.allCases.compactMap { c -> String? in
                 let l = all.filter { $0.category == c }
@@ -112,7 +116,7 @@ enum Library {
         }
         var hits = EffectRegistry.shared.search(query, kinds: of, category: category)
         // What the word usually means comes first.
-        if category == nil, let d = Words.effect(query, of) { hits = [d] + hits.filter { $0.id != d.id } }
+        if let d = named ?? (category == nil ? Words.effect(query, of) : nil) { hits = [d] + hits.filter { $0.id != d.id } }
         // A category that is too narrow doesn't hide what there is.
         var elsewhere: [EffectDef] = []
         if let category, !query.isEmpty {
@@ -125,7 +129,8 @@ enum Library {
         let kinds = Set(hits.map(\.kind)), name = kinds.count == 1 ? word(kinds.first ?? .filter) : what
         var out = [hits.isEmpty ? "Nothing in \(category?.name ?? "this category") fits “\(query)”." : "\(Read.count(hits.count, name))\(hits.count > limit ? ", the best \(limit)" : ""):"] + hits.prefix(limit).map { line($0, hits.count <= 8) }
         if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
-        return CommandResult(out.joined(separator: "\n"), data: ["results": .list((hits.prefix(limit) + elsewhere.prefix(5)).map(\.id))])
+        let told = hits.prefix(limit) + elsewhere.prefix(5)
+        return CommandResult(out.joined(separator: "\n"), data: ["results": .list(told.map(\.id)), "names": .list(told.map(\.name))])
     }
 
     /// The start of a description, which says what it does: enough to pick one from a long list.
@@ -148,6 +153,10 @@ enum Library {
         if d.allParams.isEmpty { out.append("  no settings") }
         if d.kind == .transition { out.append("usually \(Show.seconds(d.length)) on the curve \(d.curve)") }
         if !d.presets.isEmpty { out.append("presets: \(d.presets.map(\.name).joined(separator: ", "))") }
+        let needs = d.needs(d.values()), sound = needs.contains(.sound), beats = needs.contains(.beats)
+        if sound || beats { out.append("needs: \(beats ? "beats on the timeline (analyze_media with “find”: “beats” and “markers”: true)" : "")\(beats && sound ? " or " : "")\(sound ? "something that can be heard" : "")") }
+        if needs.contains(.subject) { out.append("needs: a person or a thing that stands out in the picture") }
+        if Effects.idle.contains(d.id) { out.append("It changes nothing until something is set.") }
         out.append("example: \(example(d))")
         return out.joined(separator: "\n")
     }
@@ -215,8 +224,10 @@ enum Library {
     }
 
     static func stacks(_ call: Call) throws -> CommandResult {
-        try pick(call, PresetRegistry.shared.stacks, "stack", group: { _ in [] }, name: \.name, words: { SearchText($0) },
-                 line: { "\($0.name) (\($0.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))): \($0.about)" })
+        try pick(call, PresetRegistry.shared.stacks, "stack", group: { CustomStacks.isMine($0.id) ? ["mine", "saved"] : [] }, name: \.name, words: { SearchText($0) }, line: { s in
+            let parts = s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + ")
+            return CustomStacks.isMine(s.id) ? "\(s.name) (\(parts)), saved by the user" : "\(s.name) (\(parts)): \(s.about)"
+        })
     }
 
     static func looks(_ call: Call) throws -> CommandResult {

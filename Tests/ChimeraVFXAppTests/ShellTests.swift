@@ -74,8 +74,17 @@ struct ShellTests {
         for (typed, name) in usual { #expect(found(typed).first == name, "\(typed)") }
         #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
         #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // What all things of a kind are called leads to their place in the library, and to them.
+        for t in PanelState.Library.allCases {
+            m.panels.library = t == .media ? .looks : .media
+            m.panels.showLibrary = false
+            #expect(found(t.name).first == t.name && p.hits.first?.entry.keys == ["⌘", t.key])
+            p.hits.first?.entry.run()
+            #expect(m.panels.library == t && m.panels.showLibrary)
+        }
+        #expect(found("effect").prefix(20).contains("Glow") && found("background").prefix(3).contains("Gradient") && found("overlays").contains("Snow") && found("elements").contains("Star"))
         // The name of a submenu leads to what is in it.
-        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Picture in Picture"])
         // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
         m.clearSelection()
         p.open()
@@ -86,10 +95,23 @@ struct ShellTests {
         // It does nothing without a look, and those are there by their own names.
         #expect(!found("chimerafx").contains("ChimeraFX Look"))
 
+        // The library offers a command where that is meant, and only there.
+        let menus = p.menus()
+        for (typed, place) in ["slow motion": "Clip ▸ Speed", "reverse": "Clip ▸ Speed", "freeze": "Clip ▸ Speed", "subtitles": "Clip ▸ Sound", "9:16": "File", "crop": "On the Picture", "mirror": "Clip ▸ Transform"] {
+            #expect(CommandList.called(typed, in: menus).first?.detail == place, "\(typed)")
+        }
+        for typed in ["glow", "vhs", "title", "overlay", "photo", "arrow"] { #expect(CommandList.called(typed, in: menus).isEmpty, "\(typed)") }
+
         // In the list of other words stand only names that exist.
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }
         let there = Set(names(bar))
         for name in CommandWords.all.keys where !there.contains(name) { #expect(found(name).first == name) }
+        // A command that two people have added at the same time stands in its menu once.
+        func doubles(_ menu: NSMenu) -> [String] {
+            let all = menu.items.compactMap { ($0 as? ActionItem)?.plain }
+            return Dictionary(grouping: all) { $0 }.filter { $0.value.count > 1 }.map(\.key) + menu.items.flatMap { $0.submenu.map(doubles) ?? [] }
+        }
+        #expect(doubles(bar) == [])
 
         // Menus change the title of Undo; it is offered all the same.
         m.edit("Move Clips") { $0.mainComp.clips[0].name = "Moved" }
@@ -106,7 +128,6 @@ struct ShellTests {
         #expect(!other.palette.hits.contains { $0.entry.kind == "Clip" })
     }
 
-    /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
     /// The sheet with all shortcuts answers “how do I …” and “what does this key do”.
     @Test func shortcutsAreFoundByWordsAndByKeys() throws {
         _ = NSApplication.shared
@@ -124,6 +145,7 @@ struct ShellTests {
         #expect(found(" ").count == found("").count && found("").count > 80 && found("zzz").isEmpty)
     }
 
+    /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
     @Test func clipsAreArrangedFromTheMenuBar() throws {
         _ = NSApplication.shared
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 0, 1, lane: 1) { $0.props["position"] = Prop(.point(Vec2(200, 100))) }, .plain("c", 2, 3, lane: 1)] }, bar = MainMenu.build(m, AppDelegate())
@@ -239,6 +261,8 @@ struct ShellTests {
         let f = ExportForm(try #require(m.project), m.comp, m.exports), end = f.ending
         func file(_ n: String) -> String { f.name = n; return f.file.lastPathComponent }
         #expect(file(" a/b:c ") == "a-b-c\(end)" && file("Trip\(end.uppercased())") == "Trip\(end)")
+        // The format decides about the ending; other dots are part of the name.
+        #expect(file("Trip.mov") == "Trip\(end)" && file("Trip.webm") == "Trip\(end)" && file("Trip v1.2") == "Trip v1.2\(end)")
         // A dot in front would hide it, and names can't be endless.
         #expect(file("..trip") == "trip\(end)" && file(String(repeating: "ü", count: 300)).count > 60)
         try FileManager.default.createDirectory(at: f.folder, withIntermediateDirectories: true)

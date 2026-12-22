@@ -87,6 +87,7 @@ Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **m
 | `texel()`, `unit()` | one render pixel, one reference pixel, in uv |
 | `centered()`, `centered(c)`, `uncentered(q, c)` | square coordinates around a point: y from -0.5 to 0.5 |
 | `inside(uv)`, `wrap(uv, edges)`, `margin` | 1 inside the picture; edge rules by hand; true when it has room around it |
+| `whole`, `middle` | the size of the whole frame, in the same pixels as `size`, and where its middle is on the picture (uv) |
 
 `plain(c)` gives the color without its alpha multiplied in, `premul(rgb, a)` puts it back. The prelude
 (`Sources/VFXRender/Engine/Prelude.swift`) has color spaces (`rgb2hsv`, `rgb2hsl`, `rgb2oklab`, `rgb2yiq`, `toLinear`, `hueShift`, `mixColor`,
@@ -155,6 +156,7 @@ Leave out what only adds a little by default. A test (`NeedsTests`) compares thi
 Shadows, outlines and glows need space on clips that don't fill the frame (titles, cutouts): `margin: { $0["radius"] * 2 }`, in reference pixels.
 Then `fx.uv` goes past 0…1 there and `src` is clear outside. So does everything that moves the picture (waves, shakes, mirrors), or titles get repeated edges.
 The engine adds a little more and fades out there, so light never ends in a hard line. Nothing reaches further than 2048 pixels of the render.
+`margin: { _ in .infinity }` is room up to the frame's edges, for what fills the bars around a clip of another shape.
 
 Clips that fill the frame don't get a margin, and `src` repeats their edge pixels instead of going dark; `fx.margin` is false then. It is also false on titles
 when the closure gives 0, which can make an effect jump when a slider leaves 0: give at least 1.
@@ -163,7 +165,7 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 
 - `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes or goes dark),
   `.walking` (always that scene and never the person's own clip, for what only shows on things that move by themselves),
-  `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word). For tools that take something
+  `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word), `.upright` (an upright clip with room at its sides). For tools that take something
   away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps); these
   always show before and after. For effects with a memory the person walks from side to side.
 - `poster:` the second that shows best (1 unless told otherwise). For transitions, how far through: 0.3.
@@ -176,6 +178,14 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 already applied. At 0 the result must be exactly `from`, at 1 exactly `to`, at every setting. Either can be clear: the same transition brings in a single title.
 `fx.from(uv)` is clear outside the frame; `fx.from(uv, 2)` mirrors there (1 stretch, 3 tile), so moving pictures don't leave holes unless showing
 what is behind is the point.
+
+`length: 0.7, curve: "smooth"` is how long it usually takes, and its curve ("smooth" lets what moves start and land softly; without one it runs evenly, for shaders that
+bring their own). What flies needs motion blur: `fx.shutter` is how much of the progress passes while a camera's shutter is open; average the picture over that much of the way.
+
+Where a film begins or ends there is only one picture. `fx.hasFrom()` and `fx.hasTo()` tell which there is, `fx.behind()` whether other clips show behind the two. Most need
+none of that; light that hides the cut has to come and go by itself there, and a dip to a color is only half of one. `TransitionKit.swift` has what most of them need:
+`within` (the progress, always 0…1), `filled` (does each picture fill the frame?), `fromFar`/`toFar` (edges mirrored only when it does), `behind` (the color behind them),
+`covered` (where light or color may lie).
 
 ## Generators
 

@@ -121,6 +121,53 @@ import VFXRender
         }
     }
 
+    /// Pictures and titles over a voice begin with the same words as before and aren't cut to pieces. What was filmed with it is cut with it.
+    @Test func picturesStayWholeWherePausesGo() throws {
+        // Words at 0–1, 2–3, 4–5 and 6–7.
+        let b = try Bench.colors(), id = try add(b, Material.voice, at: 0, lane: -1, spoken: true)
+        let main = try Timeline.lane(0, of: b.comp), r = b.ok(["op": "remove_silence", "padding": 0.1])
+        let now = try Timeline.lane(0, of: b.comp), voice = try Timeline.lane(-1, of: b.comp)
+        #expect(r.message.contains("Cut 4 pauses") && r.message.contains("in one piece"), "\(r.message)")
+        #expect(voice.count == 4 && now.map(\.id) == Array(main.map(\.id).prefix(now.count)), "\(now.map(\.id)) \(main.map(\.id))")
+        // Each begins where its word is now, right after the one before it.
+        #expect(zip(now, now.dropFirst()).allSatisfy { abs($0.end - $1.start) < 0.001 } && now.allSatisfy { k in main.first { $0.id == k.id }?.sourceIn == k.sourceIn })
+        let text = try b.comp.clips.filter { $0.kind == .text }
+        #expect(try text.count == 1 && text[0].start == 0 && text[0].duration < 1.4 && b.clip(id).start == 0, "\(text.map(\.duration))")
+        // Somebody speaks in this video, too: a camera that ran along.
+        let v = try Bench.trip(), film = try add(v, Material.beach, at: 0, lane: 0, duration: 3, spoken: true)
+        v.ok(["op": "set", "clip": .string(film), "muted": true])
+        _ = try add(v, Material.voice, at: 0, lane: -1, spoken: true)
+        v.ok(["op": "remove_silence", "padding": 0.1])
+        #expect(try Timeline.lane(0, of: v.comp).count == 2)
+    }
+
+    /// The words of the song under a voice aren't what somebody wants to read. Where nobody speaks they are.
+    @Test func captionsAreWhatIsSaid() throws {
+        let b = try Bench.colors(), id = try add(b, Self.tone("lead", -20), at: 1, lane: -1, spoken: true), song = try add(b, Self.tone("chorus", -20), at: 0, lane: -2, spoken: false)
+        b.engine.pretend([.init(start: 0.5, end: 0.9, text: "Hello"), .init(start: 1, end: 1.4, text: "there")])
+        func starts() throws -> [Double] { try b.comp.clips.filter { $0.notes == "caption" }.map(\.start) }
+        b.ok(["op": "add_captions"])
+        #expect(try starts() == [1.5])
+        b.ok(["op": "add_captions", "replace": true, "clip": .string(song)])
+        #expect(try starts() == [0.5])
+        b.ok(["op": "remove_clip", "clip": .string(id)])
+        b.ok(["op": "add_captions", "replace": true])
+        #expect(try starts() == [0.5])
+    }
+
+    /// The beats are found on the way, and stay with the song.
+    @Test func cutsMoveToTheBeats() throws {
+        let b = try Bench.trip()
+        for d in [1.3, 0.9, 2.2, 1.6] { b.ok(["op": "add_solid", "color": "red", "duration": .number(d)]) }
+        b.no(["op": "fit_cuts_to_beats"], "no music with a clear beat")
+        let song = try add(b, Material.song, at: 0.8, lane: -1, duration: 12, spoken: false), was = try Timeline.lane(0, of: b.comp).map(\.end)
+        let r = b.ok(["op": "fit_cuts_to_beats"]), now = try Timeline.lane(0, of: b.comp).map(\.end), beats = try b.comp.markers.filter { $0.kind == .beat }.map(\.t)
+        #expect(beats.count > 20 && r.message.contains("cuts moved to the nearest beat of “song” (120 BPM)"), "\(r.message)")
+        #expect(zip(was, now).allSatisfy { old, new in abs(old - new) < 0.27 && beats.contains { abs($0 - new) < 0.02 } }, "\(was) \(now)")
+        #expect(try b.clip(song).start.tidy == 0.8)
+        #expect(b.ok(["op": "fit_cuts_to_beats"]).message.hasPrefix("No cut had to move."))
+    }
+
     /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.
     @Test func beatsAreMarkedOnceAndEverywhere() throws {
         let b = try Bench.colors(), id = try add(b, Material.song, at: 0, lane: -1, duration: 10, spoken: false)

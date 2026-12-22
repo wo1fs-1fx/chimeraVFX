@@ -29,7 +29,9 @@ final class BoxHandles: StageHandles {
             ink.path(c, closed: true, StageInk.accent, ends: .square)
             if !quiet { BoxHandles.knobs(&ink, c, sides: false, lit: view.grip?.id) }
         } else if let r = movable.first, !quiet {
-            if let c = r.corners?.map(s.map.view) { BoxHandles.knobs(&ink, c, sides: true, lit: view.grip?.id) }
+            if let e = ends(r) {
+                for (i, p) in e.enumerated() { if let f = r.picture.seen(p) { ink.dot(s.map.view(f), 10, view.grip?.id == "end \(i)" ? StageInk.bright : StageInk.white, edge: StageInk.deep, border: 1) } }
+            } else if let c = r.corners?.map(s.map.view) { BoxHandles.knobs(&ink, c, sides: true, lit: view.grip?.id) }
             if let a = r.picture.seen(r.anchor), let c = r.corners?.map(s.map.view) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor", small: min((c[1] - c[0]).length, (c[3] - c[0]).length) < 44) }
         }
         if !quiet, let l = lost(s) { ink.raise(); ink.word(l.text, .action, at: l.at, hang: l.hang) }
@@ -46,7 +48,7 @@ final class BoxHandles: StageHandles {
     }
 
     /// While the clip moves, or something else on it is dragged, its outline is enough.
-    private var isQuiet: Bool { view.isMoving || (view.isDragging && !["corner", "side", "turn", "anchor"].contains { view.grip?.id.hasPrefix($0) ?? false }) }
+    private var isQuiet: Bool { view.isMoving || (view.isDragging && !["corner", "side", "turn", "anchor", "end"].contains { view.grip?.id.hasPrefix($0) ?? false }) }
 
     /// Handles on the corners and sides of a frame. The mask's have other colors and names of their own.
     static func knobs(_ ink: inout StageInk, _ c: [ViewPoint], sides: Bool, lit: String?, prefix: String = "", edge: StageInk.Color = StageInk.deep, bright: StageInk.Color = StageInk.bright) {
@@ -80,6 +82,9 @@ final class BoxHandles: StageHandles {
 
     // MARK: What is under the pointer
 
+    /// The pointer is on the anchor.
+    var onAnchor = false
+
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
         if let l = lost(s) {
             guard StageInk.plate(l.text, .action, at: l.at, hang: l.hang, in: view.bounds.size).insetBy(dx: -4, dy: -4).contains(p.cg) else { return nil }
@@ -90,8 +95,15 @@ final class BoxHandles: StageHandles {
         let single = list.count == 1, box = single ? nil : s.frame(around: list)
         guard let c = (single ? first.corners : box?.corners)?.map(s.map.view) else { return nil }
 
-        if single, let a = first.picture.seen(first.anchor), !flags.isDisjoint(with: [.option, .command]), (s.map.view(a) - p).length < 9 {
-            return StageGrip(id: "anchor", cursor: StageCursor.anchor, drag: { [weak self] in self?.moveAnchor(first, $0, s) })
+        if single, let a = first.picture.seen(first.anchor), (s.map.view(a) - p).length < 9 {
+            onAnchor = true
+            // (Many take a clip by its middle: that goes on moving the clip.)
+            if !flags.isDisjoint(with: [.option, .command]) { return StageGrip(id: "anchor", cursor: StageCursor.anchor, drag: { [weak self] in self?.moveAnchor(first, $0, s) }) }
+        }
+        if single, let e = ends(first) {
+            let at = e.compactMap { first.picture.seen($0).map(s.map.view) }
+            guard at.count == 2, let i = [0, 1].min(by: { (at[$0] - p).length < (at[$1] - p).length }), (at[i] - p).length < min(12, max(5, (at[1] - at[0]).length / 3)) else { return nil }
+            return StageGrip(id: "end \(i)", cursor: StageCursor.resize((at[1] - at[0]).angle), drag: { [weak self] in self?.span(first, e, i, $0, s) })
         }
         let middle = c.reduce(ViewPoint.zero, +) * 0.25, inside = BoxHandles.inside(p, c)
         let short = min((c[1] - c[0]).length, (c[3] - c[0]).length)
@@ -280,6 +292,31 @@ final class BoxHandles: StageHandles {
             self.model.place(new, "Scale Clips", g, time: s.time)
             self.view.guides = snap.guides
             self.view.note = "\(BoxHandles.round(k * 100)) %"
+        })
+    }
+
+    // MARK: The ends of a line
+
+    /// Lines and arrows are held by their two ends: that is all there is to say about them.
+    private func ends(_ r: Rig) -> [Vec2]? {
+        guard r.resizes, r.canSpan, ["line", "arrow"].contains(r.clip.prop("shape").value.text) else { return nil }
+        let y = (r.low.y + r.high.y) / 2
+        return [Vec2(r.low.x, y), Vec2(r.high.x, y)]
+    }
+
+    /// Takes one end somewhere else while the other one stays. With Shift the line lies level, upright or halfway between.
+    private func span(_ r: Rig, _ ends: [Vec2], _ i: Int, _ press: StagePress, _ s: StageScene) -> StageDrag? {
+        guard let start = r.picture.seen(ends[i]), let still = r.picture.seen(ends[1 - i]) else { return nil }
+        let g = view.gesture("end"), snap = StageSnap(s, moving: [r.id]), off = start - press.at
+        return StageDrag(move: { [weak self] to, flags in
+            guard let self else { return }
+            var p = to + off
+            snap.clear()
+            if flags.contains(.shift) { p = still + (p - still).stepped } else if self.view.snaps(flags) { p = p + snap.pull(point: p) }
+            guard let n = r.spanned(ends[i], to: p, still: ends[1 - i], at: still, exact: !snap.guides.isEmpty) else { return }
+            self.model.place([(r, n)], "Move End", g, time: s.time)
+            self.view.guides = snap.guides
+            self.view.note = "\(BoxHandles.round(r.size.x * n.scale.x / r.scale.x)) px, \(BoxHandles.round(n.rotation))°"
         })
     }
 

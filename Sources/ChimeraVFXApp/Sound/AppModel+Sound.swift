@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -8,6 +9,8 @@ import VFXRender
 extension AppModel {
     /// Something can be heard on the timeline.
     var sounds: Bool { project?.isHeard(comp) ?? false }
+    /// All that is selected can only be heard: nothing that changes pictures fits.
+    var onlySounds: Bool { !clips.isEmpty && clips.allSatisfy { $0.kind == .audio } }
 
     /// The clips a command about sound is for: the selected ones that can be heard. nil means all.
     private var heard: [Clip]? {
@@ -20,7 +23,7 @@ extension AppModel {
     }
     /// The clips an answer names.
     private func clips(_ r: CommandResult, _ key: String) -> [Clip] { let c = comp; return r.data[key]?.array?.compactMap { c.clip(($0["clip"] ?? $0).text) } ?? [] }
-    private var undoing: Toast.Button { .init(title: "Undo") { [weak self] in self?.undo() } }
+    var undoing: Toast.Button { .init(title: "Undo") { [weak self] in self?.undo() } }
     private func words(_ k: [Clip], _ one: String, _ many: String) -> String { k.count == 1 ? "“\(k[0].name)” \(one)" : "\(k.count) clips \(many)" }
 
     // MARK: Music under a voice
@@ -137,6 +140,20 @@ extension AppModel {
                 let n = r.data["captions"]?.int ?? ids.count
                 say(n == 1 ? "1 caption was added." : "\(n) captions, all selected: change their font, size or color together.", [undoing])
             }
+        }
+    }
+
+    var hasCaptions: Bool { comp.clips.contains { $0.notes == "caption" && $0.enabled } }
+
+    /// Captions as a file of their own: video sites take them beside the video, and people can switch them off there.
+    func saveCaptions() {
+        guard let p = project else { return }
+        if let u = Finder.save("\(p.name.replacingOccurrences(of: "/", with: "-")).srt", "Captions as a file of their own, for video sites and players", UTType(filenameExtension: "srt") ?? .text) { saveCaptions(to: u) }
+    }
+
+    func saveCaptions(to u: URL) {
+        helper.run("Save Captions", "Writing the captions…", ["op": "export_video", "format": "srt", "file": .string(u.path), "overwrite": true]) { [weak self] r in
+            self?.say(r.ok ? "Saved \(u.lastPathComponent)" : r.message, bad: !r.ok, r.ok ? [.init(title: "Show in Finder") { Finder.show([u]) }] : [])
         }
     }
 }

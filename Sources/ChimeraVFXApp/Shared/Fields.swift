@@ -293,11 +293,9 @@ struct NumberField: View {
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.55)
-        .accessibilityElement().accessibilityLabel(mark.isEmpty ? name : "\(name) \(mark)").accessibilityValue(shown + (unit.first?.isLetter ?? false ? " " : "") + unit)
-        .accessibilityAction { begin() }
-        .accessibilityAdjustableAction { d in
+        .spokenSlider(mark.isEmpty ? name : "\(name) \(mark)", shown + (unit.first?.isLetter ?? false ? " " : "") + unit, press: { begin() }) { way in
             let wide = range.map { $0.upperBound - $0.lowerBound } ?? 100, by = words != nil ? step ?? 1 : (wide < 10 && !integer ? wide / 20 : 1)
-            change(fit(value + (d == .increment ? by : -by)), true)
+            change(fit(value + way * by), true)
         }
     }
 
@@ -306,14 +304,18 @@ struct NumberField: View {
         let letter = mark.isEmpty ? nil : c.resolve(Text(mark).font(Theme.font(10, 550).ui).foregroundStyle(Theme.text3.ui))
         let number = c.resolve(Text(shown).font(Theme.digits(11, .medium).ui).foregroundStyle((mixed ? Theme.text2 : (lit ? Theme.accentBright : Theme.text)).ui))
         let unit = unit.isEmpty || mixed ? nil : c.resolve(Text(unit).font(Theme.font(9.5, 500).ui).foregroundStyle(Theme.text3.ui))
-        let all = [letter, number, unit].compactMap { $0 }.map { ($0, $0.measure(in: CGSize(width: 1000, height: 100))) }, room = size.width - 12
-        // Too long for the field: all of it a little smaller.
-        let k = min(1, max(0.7, room / max(1, all.reduce(0) { $0 + $1.1.width } + 1.5 * CGFloat(all.count - 1)))), dot = 1 / c.environment.displayScale
+        var all = [letter, number, unit].compactMap { $0 }.map { ($0, $0.measure(in: CGSize(width: 1000, height: 100))) }
+        func fits() -> CGFloat { (size.width - 12) / max(1, all.reduce(0) { $0 + $1.1.width } + 1.5 * CGFloat(all.count - 1)) }
+        // A number is never cut off: too long for the field, it goes without its unit, and then all of it is a little smaller.
+        if unit != nil, fits() < 0.94 { all.removeLast() }
+        let k = min(1, max(0.7, fits())), dot = 1 / c.environment.displayScale
         var x = size.width - 6
         for (i, (t, s)) in all.enumerated().reversed() {
-            let w = s.width * k, h = s.height * k
-            let r = CGRect(x: letter != nil && i == 0 ? 6 : x - w, y: (size.height - h) / 2, width: w, height: h)
-            c.draw(t, in: CGRect(x: (r.minX / dot).rounded() * dot, y: (r.minY / dot).rounded() * dot, width: w, height: h))
+            let w = s.width * k, left = letter != nil && i == 0 ? 6 : x - w
+            var c = c
+            c.translateBy(x: (left / dot).rounded() * dot, y: ((size.height - s.height * k) / 2 / dot).rounded() * dot)
+            if k < 1 { c.scaleBy(x: k, y: k) }
+            c.draw(t, at: .zero, anchor: .topLeading)
             x -= w + 1.5
         }
     }
@@ -431,10 +433,17 @@ struct SlideBar: View {
             })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.55)
-        .accessibilityElement().accessibilityLabel(name).accessibilityValue(Calc.text(value))
-        .accessibilityAdjustableAction { d in
-            let by = max(integer ? 1 : 0, (range.upperBound - range.lowerBound) / 20)
-            change((value + (d == .increment ? by : -by)).clamped(range.lowerBound, range.upperBound), true)
+        .spokenSlider(name, Calc.text(value)) { change((value + $0 * max(integer ? 1 : 0, (range.upperBound - range.lowerBound) / 20)).clamped(range.lowerBound, range.upperBound), true) }
+    }
+}
+
+extension View {
+    /// VoiceOver finds a slider here, whatever it looks like: its name, its value in words, and one step up or down (1 or -1).
+    func spokenSlider(_ name: String, _ value: String, press: (() -> Void)? = nil, step: @escaping (Double) -> Void) -> some View {
+        accessibilityRepresentation {
+            Slider(value: .constant(0.5)) { Text(name) }.accessibilityValue(value)
+                .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
+                .accessibilityAction { press?() }
         }
     }
 }

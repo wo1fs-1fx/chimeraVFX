@@ -27,14 +27,14 @@ struct TimelineMenus {
         var list = [bar("Edit/Cut"), bar("Edit/Copy"), bar("Edit/Paste"), bar("Edit/Paste Effects"), bar("Edit/Duplicate"), line,
                     bar("Clip/Split at Playhead"), bar("Edit/Delete"), k.lane == 0 && m.comp.magnetic ? bar("Edit/Delete and Leave Gap") : bar("Edit/Delete and Close Gap"), line]
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
-        let heard = k.kind == .audio || k.kind == .comp || k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
+        let heard = m.hasSound(k)
         if heard { list.append(bar("Clip/Sound")) }
         if heard, k.kind != .comp { list.append(bar("Mark/Find Beats")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         list.append(bar("Clip/Nest Clips"))
-        if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Composition") { m.enter(c) }) }
+        if k.kind == .comp, let c = k.comp { list += [bar("Clip/Unnest Clips"), ActionItem("Open Nested Clip", "]") { m.enter(c) }] }
         list += [line, bar("Animate/Show Keyframes"), bar("Clip/Rename…"), bar("Clip/Label Color"), line, bar("Clip/Enabled")]
         if heard { list.append(bar("Clip/Muted")) }
         list += [bar("Clip/Solo"), bar("Clip/Locked")]
@@ -85,7 +85,7 @@ struct TimelineMenus {
         list += [ActionItem("Select Clips", if: { !clips.isEmpty && !now.locked }) { pane.selectLane(l, adding: false) }]
         let ids = Set(clips.map(\.id).filter { !(pane.scene.blocks[$0]?.keys.isEmpty ?? true) }), open = !ids.isEmpty && ids.isSubset(of: m.timeline.opened)
         list.append(ActionItem("Show Keyframes", if: { !ids.isEmpty }, on: { open }) { m.showRows(ids, !open) })
-        if l != 0 || !m.comp.magnetic || m.hasGaps(l) { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Main Lane")) }
+        if l != 0 || !m.comp.magnetic || m.hasGaps(l) { list.append(ActionItem("Close Gaps", if: { !now.locked && m.hasGaps(l) }) { m.closeGaps([l]) }) } else { list.append(bar("View/Magnetic Lane")) }
         return menu(list)
     }
 
@@ -127,7 +127,7 @@ struct TimelineMenus {
         func now() -> Transition? { m.comp.clip(r.clip).flatMap { r.atStart ? $0.transitionIn : $0.transitionOut } }
         let w = pane.lanes.window(r), cut = w?.from != nil && w?.to != nil
         let lengths = [0.25, 0.5, 1, 1.5, 2].map { d in ActionItem("\(Calc.text(d, digits: 2)) s", on: { now().map { abs($0.duration - d) < 1e-3 } ?? false }) { m.editTransition(r, "Transition Length") { $0.duration = d } } }
-        let sides = [("Centered on the Cut", Transition.Align.center), ("Starts at the Cut", .start), ("Ends at the Cut", .end)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Position") { $0.align = a } } }
+        let sides = [("Before the Cut", Transition.Align.end), ("In the Middle", .center), ("After the Cut", .start)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Place") { $0.align = a } } }
         let others = transitions { c in
             let type = c.item.def?.id ?? ""
             return ActionItem(c.name, on: { now()?.type == type }) { m.addTransition(type, at: [r]) }
@@ -136,7 +136,7 @@ struct TimelineMenus {
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
         return menu([
             sub("Change To", others),
-            sub("Length", lengths), sub("Position", sides), line,
+            sub("Length", lengths), sub("Place", sides), ActionItem("Use on All Cuts", if: { !m.cutsBeside(r).isEmpty }) { m.useOnAllCuts(r) }, line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])
     }
@@ -171,7 +171,7 @@ struct TimelineMenus {
 
     private var clearing: [NSMenuItem] {
         let beats = m.comp.markers.filter { $0.kind == .beat }.count, others = m.comp.markers.count - beats
-        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Remove All Beats")] : [])
+        return (others > 1 ? [bar("Mark/Remove All Markers")] : []) + (beats > 1 ? [bar("Mark/Fit Cuts to Beats"), bar("Mark/Remove All Beats")] : [])
     }
 }
 
@@ -201,7 +201,7 @@ extension LanesView {
         guard let b = scene.blocks[id] else { return }
         model.timeline.reveal(b.clip.start + min(b.clip.duration / 2, 0.5))
         // The words stay where they are, the field comes around them.
-        let r = rect(b), x = max(2, ClipPainter.nameLeft(r, view: bounds) - 4), w = max(130, min(r.maxX, bounds.maxX - 4) - x - 2)
+        let r = rect(b), x = max(2, ClipPainter.nameLeft(b, r, view: bounds) - 4), w = max(130, min(r.maxX, bounds.maxX - 4) - x - 2)
         InlineField.show(in: self, CGRect(x: x, y: r.minY - 2, width: min(w, 260), height: 20), b.clip.name, font: ClipPainter.nameFont) { [weak self] s in
             if let s, s != b.clip.name { self?.model.rename(id, s) }
         }

@@ -27,7 +27,7 @@ struct ToolStrip: View {
             adds.padding(.horizontal, 6)
             Spacer(minLength: 8)
             IconButton("point.bottomleft.forward.to.point.topright.scurvepath", "Curve editor (G)", on: model.panels.showCurves) { model.panels.showCurves.toggle() }
-            Segments(words: Binding(get: { t.rows }, set: { t.rows = $0 }), [(.small, "S", "Small lanes: just names"), (.medium, "M", "Medium lanes"), (.large, "L", "Large lanes: big pictures, and the sound under them")], height: 22).padding(.horizontal, 6)
+            Segments(words: Binding(get: { t.rows }, set: { t.rows = $0 }), [(.small, "S", "Small lanes: just names"), (.medium, "M", "Medium lanes: pictures, with the sound at their foot"), (.large, "L", "Large lanes: big pictures, and under them the sound with its volume")], height: 22).padding(.horizontal, 6)
             ZoomControl(model: model).padding(.trailing, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,10 +108,10 @@ private struct ZoomControl: View {
     var body: some View {
         let t = model.timeline, z = model.zooms, lo = log2(z.lowerBound), hi = log2(z.upperBound)
         HStack(spacing: 0) {
-            IconButton("minus", "Wider (⌘−)", size: 20, glyph: 9.5) { model.zoom(by: 1 / 1.5) }
+            IconButton("minus", "Zoom out (⌘−)", size: 20, glyph: 9.5) { model.zoom(by: 1 / 1.5) }
             SlideBar(((log2(t.perSecond) - lo) / max(0.01, hi - lo)).clamped(0, 1), in: 0...1) { v, _ in model.zoom(by: exp2(lo + v * (hi - lo)) / t.perSecond) }.frame(width: 104).environment(\.controlName, "Timeline Zoom")
-            IconButton("plus", "Closer (⌘+)", size: 20, glyph: 9.5) { model.zoom(by: 1.5) }
-            IconButton("arrow.up.left.and.arrow.down.right", "Everything (⇧Z), and again: back", glyph: 11.5) { model.zoomToFit() }.padding(.leading, 2)
+            IconButton("plus", "Zoom in (⌘+)", size: 20, glyph: 9.5) { model.zoom(by: 1.5) }
+            IconButton("arrow.up.left.and.arrow.down.right", "Zoom to fit, and again to go back (⇧Z)", glyph: 11.5) { model.zoomToFit() }.padding(.leading, 2)
         }
     }
 }

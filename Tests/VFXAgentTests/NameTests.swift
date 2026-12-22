@@ -1,0 +1,401 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// Names, directions, settings and numbers as agents know them from other tools, and what they lead to here.
+@Lane1 struct NameTests {
+    // MARK: The tables
+
+    @Test func everyWordLeadsToSomethingThatIsThere() {
+        _ = CommandEngine.library
+        var about = 0
+        for (w, id, _) in Words.all {
+            guard let d = EffectRegistry.shared[id], let a = Words.about(w, d) else { continue }
+            about += 1
+            let s = d.param(a.setting)
+            #expect(s != nil, "“\(w)” is about \(id).\(a.setting)")
+            if let v = a.value { #expect(s?.coerce(.text(v)) != nil, "“\(w)” sets \(id).\(a.setting) to \(v)") }
+        }
+        #expect(about > 20)
+        #expect(MotionWords.all.count > 100)
+        for (w, n) in MotionWords.all { #expect(PresetRegistry.shared.motions.contains { $0.name == n }, "“\(w)” leads to the motion “\(n)”") }
+    }
+
+    /// An effect has to be found by its own name, whatever words others have.
+    @Test func everythingIsFoundByItsOwnName() {
+        _ = CommandEngine.library
+        for d in EffectRegistry.shared.all where d.id != "chimeraFX" {
+            for n in [d.id, d.name, d.name.lowercased()] {
+                let got = try? Effects.def(n, [d.kind], "effect")
+                // (Another test makes effects of its own and deletes them meanwhile.)
+                if EffectRegistry.shared[d.id] == nil { continue }
+                #expect(got.map { $0.id == d.id || Easing.key($0.name) == Easing.key(d.name) } ?? false, "“\(n)” leads to \(got?.id ?? "nothing")")
+            }
+        }
+        for m in PresetRegistry.shared.motions { #expect((try? Motion.preset(m.name))?.name == m.name, "\(m.name)") }
+    }
+
+    // MARK: Directions
+
+    /// Where a help text says which number is which side, a direction in words has to give that number.
+    @Test func directionsAgreeWithTheHelp() {
+        _ = CommandEngine.library
+        var checked = 0
+        for d in EffectRegistry.shared.all {
+            for s in d.params where s.kind == .angle {
+                for t in Way.told(s.help.lowercased()) {
+                    guard let v = Way.read(t.word)?.value(s)?.double else { continue }
+                    let off = (v - t.angle).truncatingRemainder(dividingBy: 360)
+                    #expect(abs(off) < 0.5 || abs(abs(off) - 360) < 0.5, "\(d.id).\(s.id): “\(t.word)” gave \(v). \(s.help)")
+                    checked += 1
+                }
+            }
+        }
+        #expect(checked > 60, "\(checked)")
+    }
+
+    @Test func transitionsGoWhereTheyAreTold() throws {
+        let b = try Bench.colors()
+        func angle(_ j: JSON) -> Double? {
+            var o = j.object ?? [:]
+            o["op"] = "add_transition"; o["clip"] = "c2"
+            b.ok(.object(o))
+            return b.k("c2").transitionIn.flatMap { t in t.params["angle"]?.value.number ?? EffectRegistry.shared[t.type]?.param("angle")?.def.number }
+        }
+        for (n, id) in [("slide", "slide"), ("push", "push"), ("wipe", "wipe")] {
+            for (w, a) in [("left", 180.0), ("right", 0), ("up", -90), ("down", 90)] {
+                for j in [["transition": .string("\(n) \(w)")], ["transition": .string(n + w.capitalized)], ["transition": .string("\(n)_\(w)")], ["transition": .string(n), "direction": .string(w)],
+                          ["transition": .string(n), "settings": ["direction": .string(w)]], ["transition": .string(n), "settings": ["angle": .string(w)]]] as [JSON] {
+                    #expect(angle(j) == a, "\(j.string())")
+                    #expect(b.k("c2").transitionIn?.type == id)
+                }
+            }
+            // From one side is to the other.
+            #expect(angle(["transition": .string("\(n) from the left")]) == 0)
+            #expect(angle(["transition": .string(n), "from": "right"]) == 180)
+        }
+        // What moved is said in words, too.
+        #expect(b.ok(["op": "add_transition", "clip": "c2", "transition": "push", "direction": "up"]).message.contains("angle -90° = to the top"))
+        // Some go somewhere without an angle.
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "zoom out"])
+        #expect(b.k("c2").transitionIn?.type == "zoomThrough" && b.k("c2").transitionIn?.params["way"]?.value == .text("out"))
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "iris out"])
+        #expect(b.k("c2").transitionIn?.type == "iris" && b.k("c2").transitionIn?.params["move"] != nil)
+    }
+
+    @Test func effectsTakeDirections() throws {
+        let b = try Bench.colors()
+        #expect(put("horizontal blur", on: b)["angle"]?.number ?? 0 == 0)
+        #expect(put("vertical motion blur", on: b)["angle"] == .number(90))
+        #expect(put("drop shadow", ["direction": "left"], on: b)["angle"]?.number.magnitude == 180)
+        #expect(put("mirror", ["direction": "vertical"], on: b)["sides"] == .text("topBottom"))
+        b.ok(["op": "add_generator", "generator": "gradient", "colors": ["navy", "gold"], "direction": "down"])
+        #expect(b.c.clips.last { $0.effects.first?.type == "gradient" }?.effects.first?.params["angle"]?.value == .number(90))
+    }
+
+    // MARK: Names of other tools
+
+    @Test func transitionsByOtherNames() throws {
+        let b = try Bench.colors()
+        let names = [
+            "crossDissolve": "crossfade", "dissolve": "crossfade", "fade": "crossfade", "fadeToBlack": "dipToColor", "dip to white": "dipToColor", "clock wipe": "clockWipe", "radial wipe": "clockWipe", "circleOpen": "iris",
+            "barn door": "barnDoors", "page turn": "pageCurl", "cube spin": "cube", "card flip": "flip", "zoom": "zoomThrough", "radial blur": "crossZoom", "swish pan": "whipPan", "whoosh": "whipPan", "motion blur": "blurDissolve",
+            "rgb split": "glitchCut", "pixelize": "pixelMelt", "white flash": "flashCut", "light leak": "lightLeakCut", "film burn": "filmBurnCut", "luma fade": "lumaDissolve", "ink": "inkBleed", "vhs": "tapeRoll", "tv static": "staticBurst",
+            "curtain": "barnDoors", "smoothleft": "wipe", "wipetl": "wipe", "hblur": "blurDissolve", "cover": "slide", "morph": "morphFlow",
+        ]
+        for (n, id) in names.sorted(by: { $0.key < $1.key }) {
+            b.ok(["op": "add_transition", "clip": "c2", "transition": .string(n)])
+            #expect(b.k("c2").transitionIn?.type == id, "“\(n)” leads to \(b.k("c2").transitionIn?.type ?? "nothing")")
+        }
+        #expect(b.k("c2").transitionIn?.params["color"] == nil)
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "fade to white"])
+        #expect(b.k("c2").transitionIn?.params["color"]?.value == .color(RGBA(1, 1, 1, 1)))
+        // A cut is what there is without one.
+        b.ok(["op": "remove_transition", "clip": "all"])
+        #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": "cut"]).message.contains("Nothing to change"))
+        for n in ["cut", "jump cut", "none"] {
+            b.ok(["op": "add_transition", "clip": "c3", "transition": "wipe"])
+            #expect(b.ok(["op": "add_transition", "clip": "c3", "transition": .string(n)]).warnings.contains { $0.contains("remove_transition was used") } && b.k("c3").transitionIn == nil, "\(n)")
+        }
+        b.no(["op": "add_transition", "clip": "c3", "transition": "gaussian blurrr"], "no transition")
+    }
+
+    @Test func motionsByOtherNames() throws {
+        let b = try Bench.colors()
+        let names = [
+            "slideInLeft": "Slide from Left", "slide in from the right": "Slide from Right", "slideInUp": "Slide from Bottom", "slide_in_down": "Slide from Top", "slideOutLeft": "Slide to Left", "fly out": "Slide to Left", "fadeInUp": "Rise",
+            "fadeInDown": "Drop", "fade out": "Fade Out", "appear": "Fade In", "bounceIn": "Pop", "zoomIn": "Zoom In", "scale down": "Soft Shrink", "rotateIn": "Spin In", "flipInX": "Flip In", "headShake": "Wiggle", "tada": "Look Here",
+            "slow zoom": "Slow Push In", "pull out": "Slow Pull Out", "kenburns": "Ken Burns", "type on": "Typewriter", "letter by letter": "Typewriter", "jitter": "Shake", "blur in": "Blur In",
+        ]
+        for (n, m) in names.sorted(by: { $0.key < $1.key }) {
+            let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": .string(n)])
+            #expect(r.message.contains(m), "“\(n)”: \(r.message)")
+        }
+        // Words that only say how, and other endings.
+        for (n, m) in [("gentle float", "Float"), ("handheld camera", "Handheld"), ("slides in from below", "Slide from Bottom"), ("flies in from the left", "Slide from Left"), ("fading out", "Fade Out"), ("slide up", "Slide from Bottom"), ("flip", "Flip In")] {
+            #expect(try Motion.preset(n).name == m, "\(n)")
+        }
+        // Coming or going? The likelier one, and the other is named.
+        #expect(b.ok(["op": "apply_motion", "clip": "c6", "motion": "slide left"]).warnings.contains { $0.contains("“Slide from Left”") && $0.contains("“Slide to Left”") })
+        // What isn't a movement is done by the command it belongs to.
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "camera shake"])
+        b.ok(["op": "apply_motion", "clip": "c6", "motion": "whip pan right"])
+        #expect(b.k("c6").effects.map(\.type) == ["shake"] && b.k("c6").transitionIn?.type == "whipPan" && b.k("c6").transitionIn?.params["angle"]?.value.number == 0)
+        // Of these alone nobody can tell.
+        for n in ["text", "smooth", "animation"] { b.no(["op": "apply_motion", "clip": "c6", "motion": .string(n)], "Slide from Left", "Slow Push In") }
+    }
+
+    @Test func easesByOtherNames() throws {
+        _ = CommandEngine.library
+        for n in ["easeInQuad", "power2.in", "easeInCubic", "expo.in", "ease-in", "easeInSine", "accelerate"] {
+            let e = try #require(Words.curve(n), "\(n)")
+            #expect(e(0.25) < 0.25 && e(0.5) < 0.5, "\(n) starts slowly")
+        }
+        for n in ["easeOutQuad", "power2.out", "easeOutCubic", "expo.out", "ease-out", "easeOutQuart", "decelerate"] {
+            let e = try #require(Words.curve(n), "\(n)")
+            #expect(e(0.25) > 0.25 && e(0.5) > 0.5, "\(n) ends slowly")
+        }
+        for n in ["easeInOutCubic", "power2.inOut", "ease-in-out", "easeInOutSine"] {
+            let e = try #require(Words.curve(n), "\(n)")
+            #expect(e(0.15) < 0.15 && e(0.85) > 0.85 && abs(e(0.5) - 0.5) < 0.1, "\(n) does both")
+        }
+        for n in ["back.out(1.7)", "easeOutBack", "elastic.out", "easeOutElastic"] {
+            let e = try #require(Words.curve(n), "\(n)")
+            #expect(stride(from: 0.1, to: 1, by: 0.02).contains { e($0) > 1.01 }, "\(n) goes too far first")
+        }
+        #expect(Words.curve("cubic-bezier(.17,.67,.83,.67)") != nil && Words.curve("sideways") == nil)
+    }
+
+    /// Rain is no effect on a clip but a picture of its own: it goes over the clip, or into one that has nothing but a color.
+    @Test func whatIsNoEffectIsDoneAnotherWay() throws {
+        let b = try Bench.colors()
+        for (n, id) in [("rain", "rain"), ("snowfall", "snow"), ("fire", "fire"), ("stars", "starfield"), ("matrix", "codeRain"), ("confetti", "confetti")] {
+            let k = b.k(b.ok(["op": "add_effect", "clip": "c6", "effect": .string(n)]).clip), under = b.k("c6")
+            #expect(k.id != "c6" && k.effects.first?.type == id && k.start == under.start && k.duration == under.duration && k.lane > under.lane, "\(n): \(k.start), \(k.duration)")
+            b.ok(["op": "add_effect", "clip": "c2", "effect": .string(n)])
+            #expect(b.k("c2").effects.last?.type == id)
+        }
+        func told(_ n: String, _ command: String) { #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": .string(n)]).warnings.contains { $0.contains("\(command) was used") }, "\(n)") }
+        told("wiggle", "apply_motion"); told("slide in left", "apply_motion"); told("whip pan right", "add_transition"); told("neon alley", "apply_look"); told("dark and moody", "apply_look")
+        #expect(b.k("c6").transitionIn?.params["angle"]?.value.number == 0)
+        // Where something is missing for that, or nothing fits, the answer says how to go on.
+        let n = b.k("c6").effects.count
+        for (w, words) in [("lower third", "add_title"), ("subtitles", "add_captions"), ("crop", "cropLeft"), ("speed", "speed"), ("quarterly report", "list_effects")] { b.no(["op": "add_effect", "clip": "c6", "effect": .string(w)], words) }
+        #expect(b.k("c6").effects.count == n)
+    }
+
+    /// Names with a color, a preset or a style in them.
+    @Test func namesSayMoreThanTheEffect() throws {
+        let b = try Bench.colors()
+        #expect(put("red neon", on: b)["color"] == .color(RGBA(1, 0, 0, 1)) && put("red neon", on: b)["coloring"] != nil)
+        #expect(put("gold outline", on: b, is: "outline")["color"] == RGBA("gold").map { .color($0) })
+        #expect(put("creepy fog", on: b, is: "haze").count > 1)
+        #expect(put("earthquake", on: b, is: "shake").count > 1)
+        for (n, id) in ["film": "filmTone", "cinematic": "filmTone", "80s": "broadcast80s", "retro": "vhs", "chrome": "liquidChrome", "echo": "motionEcho", "black and white": "blackWhite", "dream": "softFocus", "y2k": "digicam"] { put(n, on: b, is: id) }
+        #expect(put("warm", on: b, is: "colorAdjust") == ["temperature": .number(30)])
+        #expect(put("cool", ["amount": 40], on: b, is: "colorAdjust") == ["temperature": .number(-40)])
+        #expect(put("darken", on: b, is: "colorAdjust")["exposure"]?.number ?? 0 < 0)
+        #expect(put("tint", ["color": "red", "amount": 50], on: b, is: "hueSaturation") == ["colorize": .bool(true), "color": .color(RGBA(1, 0, 0, 1)), "mix": .number(50)])
+    }
+
+    // MARK: Settings
+
+    @Test func settingsByOtherNames() throws {
+        let b = try Bench.colors()
+        func same(_ effect: String, _ settings: JSON, _ want: [String: Value], _ at: SourceLocation = #_sourceLocation) {
+            let got = put(effect, settings, on: b)
+            for (k, v) in want { #expect(got[k].map { near($0, v) } ?? false, "\(effect) \(settings.string()): \(k) is \(got[k].map { "\($0)" } ?? "not set"), not \(v)", sourceLocation: at) }
+            #expect(got.count == want.count, "\(effect) \(settings.string()) set \(got.keys.sorted())", sourceLocation: at)
+        }
+        let red = Value.color(RGBA(1, 0, 0, 1)), navy = Value.color(RGBA(0, 0, 128.0 / 255, 1))
+        same("blur", ["amount": 10], ["radius": .number(10)])
+        same("blur", ["size": 12], ["radius": .number(12)])
+        same("blur", ["blur_radius": "12px"], ["radius": .number(12)])
+        same("blur", ["radius": 9, "opacity": 50], ["radius": .number(9), "mix": .number(50)])
+        same("glow", ["strength": 80, "color": "red"], ["amount": .number(80), "tint": red])
+        same("glow", ["radius": 20, "size": 10], ["radius": .number(20)])
+        same("drop shadow", ["color": "red", "blur": 20, "offset": 10, "opacity": 0.5], ["color": red, "soft": .number(20), "distance": .number(10), "opacity": .number(50)])
+        same("drop shadow", ["x": 3, "y": 4, "shadow_blur": 6], ["distance": .number(5), "angle": .number(53), "soft": .number(6)])
+        same("drop shadow", ["offset": [0, 10]], ["distance": .number(10), "angle": .number(90)])
+        same("pixelate", ["block_size": 21], ["size": .number(21)])
+        same("vignette", ["radius": 0.4, "darkness": 61], ["size": .number(40), "amount": .number(61)])
+        same("chroma key", ["color": "green", "similarity": 0.3, "blend": 0.1], ["key": .color(RGBA("green") ?? .clear), "tolerance": .number(30), "softness": .number(10)])
+        same("digital glitch", ["intensity": 81, "frequency": 3], ["amount": .number(81), "often": .number(3)])
+        same("wave", ["amplitude": 31, "wavelength": 201], ["height": .number(31), "length": .number(201)])
+        same("posterize", ["levels": 4], ["steps": .number(4)])
+        same("lens flare", ["x": "80%", "y": "20%"], ["position": .point(Vec2(80, 20))])
+        same("sepia", ["amount": 50], ["mix": .number(50)])
+        same("duotone", ["colors": ["navy", "red"]], ["dark": navy, "light": red])
+        same("duotone", ["shadows": "navy", "highlights": "red"], ["dark": navy, "light": red])
+        same("duotone", ["color1": "navy", "color_b": "red"], ["dark": navy, "light": red])
+        same("letterbox", ["ratio": 1.85], ["ratio": .text("185")])
+        same("letterbox", ["aspect_ratio": "4:3"], ["ratio": .text("43")])
+        same("hue", ["degrees": 90], ["hue": .number(90)])
+        // What was read in another way than it was written is told, with the name to use the next time.
+        let r = b.ok(["op": "add_effect", "clip": "c3", "effect": "glow", "settings": ["color": "red", "size": 10, "radius": 20, "wobble": 3]])
+        #expect(r.all.contains("“color” is called “tint” here") && r.all.contains("no setting “size”") && r.all.contains("no setting “wobble”"), "\(r.all)")
+    }
+
+    /// Numbers as other tools count them.
+    @Test func numbersOfOtherTools() throws {
+        let b = try Bench.colors()
+        func value(_ effect: String, _ settings: JSON, _ id: String) -> Double? { put(effect, settings, on: b)[id]?.number }
+        func close(_ a: Double?, _ z: Double) -> Bool { a.map { abs($0 - z) < 0.011 } ?? false }
+        // Brightness is in stops here.
+        #expect(close(value("brightness", ["amount": 20], "exposure"), 0.4) && close(value("color adjust", ["brightness": 1.2], "exposure"), 0.26) && close(value("color adjust", ["brightness": 0.2], "exposure"), 0.4))
+        #expect(close(value("color adjust", ["brightness": -30], "exposure"), -0.6) && close(value("color adjust", ["brightness": "120%"], "exposure"), 0.26) && close(value("exposure", ["amount": 0.5], "exposure"), 0.5))
+        // Contrast and saturation are 0 when nothing changes, and 1 elsewhere.
+        #expect(close(value("contrast", ["value": 1.2], "contrast"), 20) && close(value("contrast", ["amount": 20], "contrast"), 20) && close(value("color adjust", ["contrast": -20], "contrast"), -20))
+        #expect(close(value("color adjust", ["saturation": 1.5], "saturation"), 50) && close(value("color adjust", ["saturation": 150], "saturation"), 150))
+        // No saturation is gray. Among other settings it is one that stays as it is.
+        #expect(close(value("color adjust", ["saturation": 0], "saturation"), -100) && value("color adjust", ["saturation": 0, "contrast": 10], "saturation") == nil)
+        // Half of it is half of what is usual.
+        let top = try #require(EffectRegistry.shared["gaussianBlur"]?.param("radius")?.slider?.upperBound)
+        #expect(close(value("blur", ["strength": 0.5], "radius"), top / 2) && close(value("blur", ["radius": "50%"], "radius"), top / 2) && close(value("blur", ["radius": 0.5], "radius"), 0.5))
+        #expect(close(value("sharpen", ["amount": 1.5], "amount"), 150) && close(value("sharpen", ["amount": 15], "amount"), 15))
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "brightness", "settings": ["amount": 20]]).all.contains("in stops"))
+    }
+
+    /// A color for something that isn't there shows nothing: it is turned on with it.
+    @Test func whatASettingNeedsIsTurnedOn() throws {
+        let b = try Bench.colors()
+        #expect(put("neon edges", ["color": "red"], on: b)["coloring"] != nil)
+        #expect(put("halftone", ["color": "red"], on: b)["inks"] != nil)
+        b.ok(["op": "add_transition", "clip": "c2", "transition": "wipe", "color": "red"])
+        #expect(b.k("c2").transitionIn?.params["line"]?.value.number ?? 0 > 0)
+        // For an effect that is there already, too.
+        b.ok(["op": "add_effect", "clip": "c4", "effect": "neon edges"])
+        #expect(b.ok(["op": "set_effect", "clip": "c4", "effect": "neon edges", "settings": ["color": "blue"]]).message.contains("coloring"))
+        #expect(b.k("c4").effects.first?.params["coloring"] != nil)
+        // But not against what was asked for.
+        let r = b.ok(["op": "add_effect", "clip": "c5", "effect": "neon edges", "settings": ["color": "blue", "coloring": "picture"]])
+        #expect(b.k("c5").effects.first?.params["coloring"] == nil && r.all.contains("only shows with"), "\(r.all)")
+    }
+
+    @Test func picturesMadeOfColors() throws {
+        let b = try Bench.colors()
+        func gradient(_ more: JSON) -> [String: Value] {
+            let k = b.k(b.ok(.object((more.object ?? [:]).merging(["op": "add_generator", "generator": "gradient"]) { a, _ in a })).clip)
+            return k.effects.first?.params.mapValues(\.value) ?? [:]
+        }
+        let two: [String: Value] = ["color1": .color(RGBA(1, 0, 0, 1)), "color2": .color(RGBA(0, 0, 1, 1)), "count": .text("2")]
+        for j in [["colors": ["red", "blue"]], ["colors": "red, blue"], ["settings": ["colors": ["red", "blue"]]], ["color1": "red", "color2": "blue"], ["start_color": "red", "end_color": "blue"], ["from": "red", "to": "blue"],
+                  ["colors": [["color": "red", "position": 0], ["color": "blue", "position": 1]]]] as [JSON] {
+            #expect(gradient(j) == two, "\(j.string()): \(gradient(j))")
+        }
+        #expect(gradient(["colors": ["red", "blue", "gold", "white"]])["count"] == .text("4"))
+        #expect(gradient(["colors": ["red", "blue"], "count": 3])["count"] != .text("2"))
+        // "from" and "to" stay times when they are times, and what any clip has goes to the clip.
+        let k = b.k(b.ok(["op": "add_generator", "generator": "stars", "from": 1, "to": 3, "opacity": 60, "name": "Sky", "background_color": "navy", "count": 40]).clip)
+        #expect(k.start == 1 && k.duration == 2 && k.name == "Sky" && k.props["opacity"]?.value == .number(60) && k.props["color"]?.value == .color(.clear))
+        #expect(k.effects.first?.params["background"]?.value == .color(RGBA(0, 0, 128.0 / 255, 1)) && k.effects.first?.params["amount"]?.value == .number(40))
+        #expect(b.k(b.ok(["op": "add_generator", "name": "Sky", "type": "stars"]).clip).name == "Sky")
+        let t = b.k(b.ok(["op": "add_text", "text": "Rome", "from": "0:01", "to": "0:03.5"]).clip), s = b.k(b.ok(["op": "add_shape", "shape": "circle", "from": 1, "to": 2]).clip)
+        #expect(t.start == 1 && t.end == 3.5 && s.start == 1 && s.end == 2)
+    }
+
+    // MARK: Outlines and boxes
+
+    @Test func outlinesAndBoxesCanBeSeen() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "set": ["strokeColor": "red"]])
+        #expect(b.k("c6").prop("strokeWidth").value.number > 0 && b.k("c6").prop("strokeColor").value == .color(RGBA(1, 0, 0, 1)))
+        // Who says how wide it is, or takes it away, is right.
+        b.ok(["op": "set", "clip": "c6", "set": ["strokeColor": "red", "strokeWidth": 0]])
+        #expect(b.k("c6").prop("strokeWidth").value.number == 0)
+        b.ok(["op": "set", "clip": "c6", "set": ["stroke": ["color": "blue", "width": 5]]])
+        #expect(b.k("c6").prop("strokeWidth").value.number == 5 && b.k("c6").prop("strokeColor").value == .color(RGBA(0, 0, 1, 1)))
+        let r = b.ok(["op": "set", "clip": "c6", "set": ["background": ["color": "black", "opacity": 0.5, "padding": 20, "radius": 10, "blur": 3]]])
+        #expect(abs(b.k("c6").prop("boxColor").value.color.a - 0.5) < 0.01 && b.k("c6").prop("boxPadding").value.number == 20 && b.k("c6").prop("boxRound").value.number == 10 && r.all.contains("no “blur”"), "\(r.all)")
+        b.ok(["op": "set", "clip": "c6", "set": ["box": false]])
+        #expect(b.k("c6").prop("boxColor").value.color.a == 0)
+        #expect(b.ok(["op": "set", "clip": "c6", "set": ["boxPadding": 30]]).all.contains("no box behind its text yet"))
+        let t = b.k(b.ok(["op": "add_text", "text": "Rome", "outline": "red", "shadow": ["x": 0, "y": 8, "blur": 12, "color": "navy"]]).clip), s = t.effects.first
+        #expect(t.prop("strokeWidth").value.number > 0 && s?.type == "dropShadow" && s?.params["distance"]?.value == .number(8) && s?.params["angle"]?.value == .number(90) && s?.params["soft"]?.value == .number(12))
+        #expect(b.k(b.ok(["op": "add_shape", "shape": "circle", "stroke": "red"]).clip).prop("strokeWidth").value.number > 0)
+    }
+
+    @Test func shortcutsCountLikeTheirEffects() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c1", "set": ["brightness": 1.2, "blur": 10]])
+        #expect(b.k("c1").effects.map(\.type).sorted() == ["colorAdjust", "gaussianBlur"])
+        // The second time it is the same effect that changes.
+        b.ok(["op": "set", "clip": "c1", "set": ["brightness": -40, "blur": 4]])
+        let all = Dictionary(b.k("c1").effects.map { ($0.type, $0.params) }) { a, _ in a }
+        #expect(b.k("c1").effects.count == 2 && all["colorAdjust"]?["exposure"]?.value == .number(-0.8) && all["gaussianBlur"]?["radius"]?.value == .number(4), "\(all)")
+    }
+
+    /// One word for clips of all kinds is one effect: that of the pictures, if there are any.
+    @Test func oneNameForPicturesAndSounds() throws {
+        let b = try Bench.colors()
+        let m = b.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0]).clip
+        let r = b.ok(["op": "add_effect", "clip": "all", "effect": "vhs"])
+        #expect(b.k(m).effects.isEmpty && b.k("c1").effects.first?.type == "vhs" && r.warnings.isEmpty, "\(r.all)")
+        b.ok(["op": "add_effect", "clip": .list(["c2", m]), "effect": "echo"])
+        #expect(b.k("c2").effects.last?.type == "motionEcho" && b.k(m).effects.isEmpty)
+        b.ok(["op": "add_effect", "clip": .string(m), "effect": "echo"])
+        #expect(b.k(m).effects.map(\.type) == ["echo"])
+        // On sound alone the word is a sound, here a preset of one; what sounds have nothing like is refused.
+        b.ok(["op": "add_effect", "clip": .string(m), "effect": "vhs"])
+        #expect(b.k(m).effects.map(\.type) == ["echo", "tapeWobble"])
+        b.no(["op": "add_effect", "clip": .string(m), "effect": "gaussian blur"], "changes pictures")
+    }
+
+    // MARK: Effects that wait or change nothing
+
+    /// Whoever adds one of these and sees no difference has to be told why.
+    @Test func effectsThatChangeNothingYetSaySo() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_text", "text": "Rome", "at": 2, "duration": 2, "color": "gold"])
+        func frame() -> Data? { b.ok(["op": "render_frame", "at": 3, "size": 240, "format": "png"]).picture }
+        let plain = try #require(frame())
+        for id in Effects.idle.sorted() {
+            let e = b.ok(["op": "add_effect", "clip": "c2", "effect": .string(id)])
+            #expect(e.all.contains("changes nothing until"), "\(e.all)")
+            #expect(frame() == plain, "\(id) changes the picture")
+            b.ok(["op": "remove_effect", "clip": "c2", "effect": .string(id)])
+        }
+        #expect(!b.ok(["op": "add_effect", "clip": "c2", "effect": "contrast", "settings": ["amount": 20]]).all.contains("changes nothing"))
+        #expect(frame() != plain)
+        // A shadow falls outside, and a picture that fills the frame has no outside there. Around a text it can be seen.
+        #expect(b.ok(["op": "add_effect", "clip": "c3", "effect": "drop shadow"]).all.contains("fills the frame"))
+        #expect(!b.ok(["op": "add_effect", "clip": "c6", "effect": "drop shadow"]).all.contains("fills the frame"))
+    }
+
+    @Test func effectsThatWaitForSoundSaySo() throws {
+        let b = try Bench.colors(), music: JSON = ["op": "add_clip", "media": .string(Material.song.path), "lane": -1, "at": 0]
+        let bars: JSON = ["op": "add_generator", "generator": "audio bars", "at": 0, "duration": 2]
+        let r = b.ok(bars)
+        #expect(r.all.contains("add_clip"), "\(r.all)")
+        #expect(b.ok(["op": "check"]).all.contains("Audio Bars"))
+        #expect(b.ok(["op": "describe_effect", "effect": "audio bars"]).message.contains("needs: "))
+        // A copy is no news.
+        #expect(!b.ok(["op": "duplicate", "clip": .string(r.clip)]).all.contains("nothing can be heard"))
+        // In a batch the music may still come.
+        let two = try Bench.colors()
+        #expect(!two.ok(["op": "batch", "ops": [bars, music]]).all.contains("nothing can be heard"))
+        let one = try Bench.colors()
+        #expect(one.ok(["op": "batch", "ops": [bars, ["op": "add_text", "text": "Rome"]]]).all.contains("nothing can be heard"))
+    }
+
+    // MARK: -
+
+    /// The settings an effect ends up with, which is of the type `id` if one is given. It is taken off again.
+    @discardableResult private func put(_ effect: String, _ settings: JSON = [:], on b: Bench, is id: String? = nil, _ at: SourceLocation = #_sourceLocation) -> [String: Value] {
+        b.ok(["op": "add_effect", "clip": "c1", "effect": .string(effect), "settings": settings], at)
+        let e = b.k("c1").effects.last
+        if let id { #expect(e?.type == id, "“\(effect)” leads to \(e?.type ?? "nothing")", sourceLocation: at) }
+        b.ok(["op": "remove_effect", "clip": "c1", "effect": .string(e?.id ?? "?")], at)
+        return e?.params.mapValues(\.value) ?? [:]
+    }
+
+    private func near(_ a: Value, _ z: Value) -> Bool {
+        switch (a, z) {
+        case (.number(let x), .number(let y)): return abs(x - y) < 0.01
+        case (.color(let x), .color(let y)): return abs(x.r - y.r) + abs(x.g - y.g) + abs(x.b - y.b) + abs(x.a - y.a) < 0.01
+        default: return a == z
+        }
+    }
+}

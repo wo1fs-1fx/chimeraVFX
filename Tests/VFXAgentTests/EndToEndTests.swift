@@ -87,7 +87,9 @@ import VFXRender
             #expect(r.data["state"]?.text == "done", "\(name): \(r.message)")
             return URL(fileURLWithPath: r.data["file"]?.text ?? "")
         }
-        let small = try Film(export("small.mp4", ["from": 1, "to": 2, "size": "50%", "quality": "small", "fps": 15]))
+        // An ending that can't be written is put right.
+        let file = try export("small.webm", ["from": 1, "to": 2, "size": "50%", "quality": "small", "fps": 15]), small = try Film(file)
+        #expect(file.lastPathComponent == "small.mp4")
         #expect(abs(small.seconds - 1) < 0.1 && small.size == CGSize(width: 320, height: 180) && abs(small.rate - 15) < 0.5)
         let wav = try AVAudioFile(forReading: export("sound.wav", ["to": 1.5]))
         #expect(abs(Double(wav.length) / wav.processingFormat.sampleRate - 1.5) < 0.05)
@@ -96,5 +98,19 @@ import VFXRender
         let frames = try FileManager.default.contentsOfDirectory(atPath: export("frames", ["format": "png", "to": 0.2, "size": "25%"]).path)
         #expect(frames.count == 6 && frames.allSatisfy { $0.hasSuffix(".png") })
         b.no(["op": "export_video", "size": "enormous"], "4k, 1080p")
+    }
+
+    /// Files that have to fit into a message: never larger than asked for, and smaller pictures before ugly ones.
+    @Test func filesOfALimitedSize() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_generator", "generator": "tvStatic", "duration": 3])
+        for (mb, small) in [(4.0, false), (0.6, true)] {
+            let u = b.folder.appendingPathComponent("\(mb).mp4"), r = b.ok(["op": "export_video", "file": .string(u.path), "max_mb": .number(mb), "wait": 100]), size = try MediaProbe.inspect(u)
+            #expect(try Double(Data(contentsOf: u).count) <= mb * 1_000_000 && Double(size.width) / Double(size.height) == 1920 / 1080, "\(r.message)")
+            #expect((size.width < 1920) == small && r.warnings.contains { $0.contains("small enough") } == small, "\(mb): \(size.width), \(r.warnings)")
+        }
+        b.no(["op": "export_video", "max_mb": 0.001], "don't fit into a file")
+        b.no(["op": "export_video", "max_mb": 5, "format": "gif"], "works for mp4 and hevc")
+        b.no(["op": "export_video", "max_mb": -1], "how many megabytes")
     }
 }

@@ -22,7 +22,7 @@ struct Header: View, Equatable {
                 if others.isEmpty {
                     NameField(clip.name, prompt: Theme.word(clip.kind)) { n in m.editClip(clip.id, "Rename Clip") { $0.name = n } }.disabled(locked)
                 } else {
-                    Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
+                    Text(desk.title?.preset.name ?? "\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
                     flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
@@ -51,12 +51,13 @@ struct Header: View, Equatable {
 
     @ViewBuilder private func times(_ all: [Clip]) -> some View {
         let c = comp, words = Times.words(c.rate), first = all.map(\.start).min() ?? clip.start
-        let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, long = all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
+        let fixed = all.allSatisfy { $0.lane == 0 && c.magnetic }, title = desk.title != nil, length = title ? (all.map(\.end).max() ?? clip.end) - first : clip.duration
+        let mixed = !title && all.contains { abs($0.duration - clip.duration) > c.frame / 2 }
         Text("Start").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
-        NumberField(first, range: 0...86400, step: c.frame, width: 62, words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
+        NumberField(first, range: 0...86400, step: c.frame, width: Times.width(c.duration), words: words, place: "start") { v, done in desk.move("start", done) { desk.model.setStart(v, gesture: $0) } }
             .disabled(fixed || locked).environment(\.controlName, "Start").help(fixed ? "Clips on the magnetic lane sit end to end: their start follows from the clips before them" : "When it starts: minutes, seconds, frames. “+10f” moves it by ten frames")
         Text("Length").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
-        NumberField(clip.duration, range: c.frame...86400, step: c.frame, width: 62, mixed: long, words: words, place: "length") { v, done in desk.move("length", done) { desk.model.setLength(v, gesture: $0) } }
+        NumberField(length, range: c.frame...86400, step: c.frame, width: Times.width(length), mixed: mixed, words: words, place: "length") { v, done in desk.move("length", done) { title ? desk.model.setTitleLength(v, gesture: $0) : desk.model.setLength(v, gesture: $0) } }
             .disabled(locked).environment(\.controlName, "Length").help("How long it plays: minutes, seconds, frames")
     }
 
@@ -122,7 +123,7 @@ struct Note: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
             Text(text.typeset).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: 4)
             if !action.isEmpty { Button(action, action: run).ownButton().font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
@@ -162,7 +163,7 @@ struct KindTile: View {
                 Image(systemName: many ? "square.on.square" : Theme.symbol(clip.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(t.ink.ui)
                     .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(t.bar.ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(t.edge.faded(over ? 1 : 0.45).ui))
             }
-            .ownButton().onHover { over = $0 }
+            .ownButton().onHover { over = $0 }.accessibilityLabel("Clip color")
         }
         .frame(width: 26, height: 26).help(about)
     }

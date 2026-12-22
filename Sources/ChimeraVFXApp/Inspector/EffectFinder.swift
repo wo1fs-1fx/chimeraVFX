@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VFXAgent
 import VFXCore
 
 /// All effects in a list with a search field. The one under the pointer or the arrow keys shows on the clip already; Return adds it.
@@ -15,7 +16,11 @@ struct EffectFinder: View {
     @State private var over: String?
 
     /// A line of the list. The same effect has another id in each group: SwiftUI stops updating rows that change from one to another.
-    private struct Entry: Identifiable { let id: String; let def: EffectDef }
+    private struct Entry: Identifiable {
+        let id: String; let def: EffectDef
+        /// The one that is called what was typed.
+        var preset: EffectPreset?
+    }
     private struct Group { let title: String; let list: [Entry] }
 
     static func open(_ desk: Desk, at r: CGRect, of w: NSWindow?, inside: ID? = nil) {
@@ -23,11 +28,11 @@ struct EffectFinder: View {
         Flyout.shared.show("effects", beside: desk.frame, at: r, of: w, size: size, typing: true, closed: { desk.model.player.tryOut(nil) }) { EffectFinder(desk: desk, clip: k, inside: inside) }
     }
 
-    private var kinds: Set<EffectDef.Kind> { inside != nil ? [.filter] : clip.kind.isVisual ? (clip.kind.hasAudio ? [.filter, .audio] : [.filter]) : [.audio] }
+    private var kinds: Set<EffectDef.Kind> { inside != nil ? [.filter] : clip.kind.isVisual ? (desk.hasSound(clip) ? [.filter, .audio] : [.filter]) : [.audio] }
 
     private var groups: [Group] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if !q.isEmpty { return [Group(title: "", list: EffectRegistry.shared.search(q, kinds: kinds).map { Entry(id: "found " + $0.id, def: $0) })] }
+        if !q.isEmpty { return [Group(title: "", list: EffectRegistry.shared.search(q, kinds: kinds).map { Entry(id: "found " + $0.id, def: $0, preset: $0.preset(meant: q)) })] }
         let all = EffectRegistry.shared.all.filter { kinds.contains($0.kind) }
         let recent = Recent.effects.list.compactMap { id in all.first { $0.id == id } }.map { Entry(id: "recent " + $0.id, def: $0) }
         let byCategory = Dictionary(grouping: all, by: \.category)
@@ -40,7 +45,7 @@ struct EffectFinder: View {
         // While something is searched for, the first one found is what Return adds.
         let groups = groups, flat = groups.flatMap(\.list), here = at ?? (query.isEmpty ? nil : flat.first?.id)
         VStack(spacing: 0) {
-            FindField(prompt: "Find an effect: blur, glow, VHS…", text: $query, move: { step($0, from: here, flat) }, enter: { if let e = flat.first(where: { $0.id == here }) { add(e.def) } }).padding(10)
+            FindField(prompt: kinds == [.audio] ? "Find an effect: echo, radio, noise…" : "Find an effect: blur, glow, VHS…", text: $query, move: { step($0, from: here, flat) }, enter: { if let e = flat.first(where: { $0.id == here }) { add(e) } }).padding(10)
             Line()
             ScrollViewReader { scroll in
                 ScrollView {
@@ -59,7 +64,11 @@ struct EffectFinder: View {
             HStack(spacing: 0) {
                 Text("Return adds it").font(Theme.font(10.5, 460).ui).foregroundStyle(Theme.text3.ui)
                 Spacer()
-                Button("Browse the Library") { Flyout.shared.close(); desk.model.panels.library = .effects; desk.model.panels.showLibrary = true }
+                Button("Browse the Library") {
+                    Flyout.shared.close()
+                    desk.model.panels.library = .effects; desk.model.panels.showLibrary = true
+                    if kinds == [.audio] { desk.model.library?.go(to: EffectCategory.audio.rawValue) }
+                }
                     .ownButton().font(Theme.font(11, 580).ui).foregroundStyle(Theme.accentBright.ui)
             }
             .padding(.horizontal, 14).frame(height: 32)
@@ -69,11 +78,14 @@ struct EffectFinder: View {
 
     private func row(_ e: Entry, _ lit: Bool) -> some View {
         let hot = e.id == over
-        return Button { add(e.def) } label: {
+        return Button { add(e) } label: {
             HStack(spacing: 9) {
                 Image(systemName: e.def.category.symbol).font(.system(size: 11.5, weight: .medium)).foregroundStyle((lit ? Theme.accentBright : Theme.text2).ui).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(e.def.name).font(Theme.font(12, 560).ui).foregroundStyle(Theme.text.ui)
+                    HStack(spacing: 5) {
+                        Text(e.def.name).font(Theme.font(12, 560).ui).foregroundStyle(Theme.text.ui)
+                        if let p = e.preset { Text(p.name).font(Theme.font(11, 500).ui).foregroundStyle(Theme.accentBright.ui) }
+                    }
                     Text(e.def.about).font(Theme.font(10.5, 450).ui).foregroundStyle((lit || hot ? Theme.text2 : Theme.text3).ui)
                 }
                 .lineLimit(1)
@@ -84,7 +96,7 @@ struct EffectFinder: View {
             .padding(.horizontal, 5).contentShape(Rectangle())
         }
         .ownButton().id(e.id).help(e.def.about)
-        .onHover { h in if h { over = e.id; tryOut(e.def) } else if over == e.id { over = nil; desk.model.player.tryOut(nil) } }
+        .onHover { h in if h { over = e.id; tryOut(e) } else if over == e.id { over = nil; desk.model.player.tryOut(nil) } }
     }
 
     private func step(_ by: Int, from here: String?, _ flat: [Entry]) {
@@ -92,17 +104,17 @@ struct EffectFinder: View {
         let i = flat.firstIndex { $0.id == here } ?? (by > 0 ? -1 : 0)
         let e = flat[min(max(0, i + by), flat.count - 1)]
         at = e.id
-        tryOut(e.def)
+        tryOut(e)
     }
-    private func tryOut(_ d: EffectDef) {
-        guard d.kind != .audio else { return }
-        desk.tryOut { $0.effects.append(Effect(id: "trial", type: d.id, mask: inside)) }
+    private func tryOut(_ e: Entry) {
+        guard e.def.kind != .audio else { return }
+        desk.tryOut { $0.effects.append(Effect(id: "trial", type: e.def.id, params: e.preset?.values.mapValues { Prop($0) } ?? [:], mask: inside)) }
     }
-    private func add(_ d: EffectDef) {
-        Recent.effects.add(d.id)
+    private func add(_ e: Entry) {
+        Recent.effects.add(e.def.id)
         Flyout.shared.close()
         desk.fold(Part.effects.rawValue, true)
-        let made = desk.model.addEffect(d.id, inside: inside, to: desk.model.selection.contains(clip.id) && inside == nil ? nil : [clip.id])
+        let made = desk.model.addEffect(e.def.id, preset: e.preset, inside: inside, to: desk.model.selection.contains(clip.id) && inside == nil ? nil : [clip.id])
         if let e = made { desk.folded.remove(e) }
     }
 }

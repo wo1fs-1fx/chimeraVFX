@@ -13,11 +13,16 @@ struct EffectMoment {
     let progress: Double
     /// Transitions: how much of that passes while the shutter is open.
     var shutter = 0.0
+    /// Transitions: which of the two pictures there are (a clip can come out of nothing, or go away to nothing), and whether other clips show behind them.
+    var sides = (from: true, to: true, behind: false)
     let duration: Double
     /// Where `t` counts from, in the composition: the clip's start, or the transition's.
     let zero: Double
     /// For generators on a clip without a picture of its own: where the clip shows (nil is everywhere), and whether this one starts from nothing.
     var ground: (shape: Picture?, empty: Bool)?
+    /// For what fills the room around a clip: the frame's middle and size, seen from the clip's picture. nil is a clip in the middle at its own size.
+    var view: (middle: Vec2, size: Vec2)?
+    var frame: (middle: Vec2, size: Vec2) { view ?? (.zero, comp.size) }
     /// Seconds in the composition.
     var time: Double { zero + t }
 }
@@ -40,7 +45,7 @@ public typealias CustomEffect = @Sendable (CustomCall) throws -> Picture
 
 struct EngineUniforms {
     var size = SIMD4<Float>.zero, pad = SIMD4<Float>.zero, clock = SIMD4<Float>.zero, state = SIMD4<Float>.zero
-    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, room = SIMD4<Float>.zero, beat = SIMD4<Float>.zero
+    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, room = SIMD4<Float>.zero, beat = SIMD4<Float>.zero, frame = SIMD4<Float>.zero
 }
 
 extension FrameContext {
@@ -53,7 +58,10 @@ extension FrameContext {
         let px = input.scale * moment.comp.unit
         var pic = input, fade = 0
         if let m = def.margin, !covers {
-            let need = min(2048, Int((m(values) * px).rounded(.up)))
+            let room = m(values), f = moment.frame
+            /// As far as the frame's edges.
+            func far(_ middle: Double, _ size: Double, _ own: Int) -> Double { (abs(middle) + size / 2) * input.scale - Double(own) / 2 }
+            let need = Int(min(2048, room.isInfinite ? max(0, far(f.middle.x, f.size.x, pic.width), far(f.middle.y, f.size.y, pic.height)) : room * px).rounded(.up))
             if need > 0 {
                 // A little more than it asks for: there, what is left of its light fades out. Rounded up, so that a glow that grows
                 // doesn't need a new size of texture for every frame.
@@ -68,6 +76,7 @@ extension FrameContext {
             return try run(CustomCall(ctx: self, def: def, effect: effect, values: values, input: pic, clip: moment.clip, comp: moment.comp, t: moment.t, frame: source))
         }
         let program = try engine.gpu.program(def)
+        if def.foreign { foreign.append(def) }
 
         // Pictures from other moments.
         let frame = 1 / moment.comp.rate.value
@@ -188,6 +197,8 @@ extension FrameContext {
         let lut = def.params.first { $0.kind == .lut }.flatMap { engine.luts.texture(values.text($0.id), problems: &problems, id: effect.id) }
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
         u.beat = SIMD4(Float(beat), Float(pic.slack), Float(moment.shutter), Float(beats))
+        let f = moment.frame
+        u.frame = SIMD4(Float(f.size.x * pic.scale), Float(f.size.y * pic.scale), Float(0.5 + f.middle.x * pic.scale / Double(max(1, pic.width))), Float(0.5 + f.middle.y * pic.scale / Double(max(1, pic.height))))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
         let assets = try def.assets.map { try asset($0, values, pic, moment, at: on, source, px: px) }
         let aux = zip(assets, def.assets).map { t, a -> MTLTexture in
@@ -199,7 +210,7 @@ extension FrameContext {
         if engine.subjects != nil, zip(assets, def.assets).contains(where: { $0 == nil && $1.isSubject(values) }) {
             notes[effect.id] = source == nil ? "It looks for a person or a thing in a video or photo, and this is neither." : "Nobody and nothing stands out in this picture, so all of it counts as background."
         }
-        u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there))
+        u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there | (moment.sides.from ? 256 : 0) | (moment.sides.to ? 512 : 0) | (moment.sides.behind ? 1024 : 0)))
 
         // The assets' textures go back to the pool when nobody holds them, so they are held until the last step is encoded.
         defer { withExtendedLifetime(assets) {} }
@@ -305,6 +316,19 @@ extension FrameContext {
         return tex
     }
 
+    /// Finding somebody takes longer than there is time for a frame. When frames are drawn in a row, the next three are looked at meanwhile.
+    private func expectSubjects(_ m: EffectMoment, _ finder: SubjectSource) {
+        let key = "\(m.comp.id).\(m.clip.id)"
+        guard m.clip.kind == .video, lookedAhead.insert(key).inserted, let media = engine.media, let item = project.item(m.clip.media) else { return }
+        let step = m.t - (engine.subjectTimes.updateValue(m.t, forKey: key) ?? m.t)
+        guard step != 0, abs(step) < 0.2 else { return }
+        for k in 1...3 {
+            let t = m.t + Double(k) * step
+            guard t >= 0, t < m.clip.duration, let f = media.ready(item, project: project.id, at: evaluator(m.comp).pictureTime(m.clip, at: t)) else { return }
+            finder.expect(f, device: engine.gpu.device)
+        }
+    }
+
     private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
         switch a {
         case .blueNoise: return Tex(engine.blueNoise)
@@ -322,8 +346,9 @@ extension FrameContext {
             return try sourcePicture(f, width: pic.width, height: pic.height, scale: pic.scale, crop: nil, mask: nil).tex
         case .subject:
             if let s = samples?.subject { return s }
-            guard let source else { return nil }
-            return engine.subjects?.subject(of: source, device: engine.gpu.device).map { Tex($0) }
+            guard let source, let finder = engine.subjects else { return nil }
+            expectSubjects(moment, finder)
+            return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
         case .sound:
             guard let s = spectrum(moment.comp.id, at: moment.time) else { return nil }
             var data = [Float](repeating: 0, count: 128)

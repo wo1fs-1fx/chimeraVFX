@@ -7,6 +7,8 @@ import VFXCore
 final class LookScript {
     private let context: JSContext
     private let api: JSValue
+    /// It was stopped in the middle of something.
+    private var isBroken = false
 
     static var folder: URL { Places.resources.appendingPathComponent("chimerafx", isDirectory: true) }
     /// The engine and how it reads LUT files here. The Studio's page gets the same, so both always agree.
@@ -30,6 +32,8 @@ final class LookScript {
         }
         context = c
         api = a
+        // A large table is read in a few seconds. What takes longer isn't a look.
+        Expressions.end(c, after: 30)
     }
 
     /// Calls a function of vfx.js. Its errors are sentences for people.
@@ -39,6 +43,7 @@ final class LookScript {
         let r = api.invokeMethod(name, withArguments: args)
         if let e = context.exception {
             context.exception = nil
+            guard e.isObject else { isBroken = true; throw CommandError("ChimeraFX takes too long with this look.") }
             throw CommandError(e.forProperty("message")?.toString() ?? "ChimeraFX failed in “\(name)”.")
         }
         guard let r else { throw CommandError("ChimeraFX gave no answer to “\(name)”.") }
@@ -63,7 +68,7 @@ final class LookScript {
         let kept = idle.popLast()
         lock.unlock()
         let s = try kept ?? LookScript()
-        defer { lock.lock(); idle.append(s); lock.unlock() }
+        defer { if !s.isBroken { lock.lock(); idle.append(s); lock.unlock() } }
         return try autoreleasepool { try work(s) }
     }
 

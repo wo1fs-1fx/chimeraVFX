@@ -60,10 +60,14 @@ final class TimelinePane: NSView {
             Watcher({ _ = m.keys }, then: { [weak self] in self?.lanes.keysChanged(); self?.heads.keysChanged() }),
             Watcher({ _ = m.player.time }, then: { [weak self] in self?.followPlayhead() }),
             Watcher({ _ = m.player.calm }, then: { [weak self] in self?.heads.refresh() }),
+            // Starting to play shows where that is.
+            Watcher({ _ = m.player.playing }, then: { [weak self] in if let self, m.player.playing, !(0...t.width).contains(t.x(m.player.time)) { self.turnPage() } }),
             Watcher({ _ = t.guide }, then: { [weak self] in self?.guide = t.guide }),
             Watcher({ _ = m.glowing }, then: { [weak self] in if let self { self.lanes.glow.follow(m.glowing, self.lanes) } }),
             Watcher({ _ = m.files.changes }, then: { [weak self] in self?.lanes.strips.askAgain() }),
             Watcher({ _ = t.tool }, then: { [weak self] in self?.lanes.toolChanged() }),
+            // What the empty timeline says to do next.
+            Watcher({ _ = m.gist }, then: { [weak self] in if let self, m.comp.clips.isEmpty { self.lanes.needsDisplay = true } }),
             Watcher({ _ = m.panels.showCurves }, then: { [weak self] in
                 let on = m.panels.showCurves
                 guard let self, self.divider.isHidden == on else { return }
@@ -243,10 +247,13 @@ final class TimelinePane: NSView {
         shownTime = t
         guard press == nil, x < 0 || x > w else { return }
         if model.player.playing {
-            // Turns the page when it runs out of the view, not when someone has scrolled away from it.
-            if before >= 0, before <= w { state.left = clampLeft(t - 40 / state.perSecond) }
+            // When it runs out of the view, not when someone has scrolled away from it.
+            if before >= 0, before <= w { turnPage() }
         } else { state.reveal(t, margin: min(120, w / 4)) }
     }
+
+    /// Turns to the page on which playing goes on: from the left edge, or backwards from the right one.
+    private func turnPage() { state.left = clampLeft(model.player.time - (model.player.speed < 0 ? state.width - 40 : 40) / state.perSecond) }
 
     // MARK: Layout
 

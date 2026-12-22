@@ -7,7 +7,7 @@ public final class FileHost: CommandHost, @unchecked Sendable {
     public init(store: ProjectStore = ProjectStore()) { self.store = store }
 
     public func projects() throws -> [ProjectInfo] { store.list() }
-    public func load(_ id: ID) throws -> Project { try store.load(id) }
+    public func load(_ id: ID) throws -> Project { FileHost.fresh(try store.load(id), History(store.history(id)).list(last: History.steps)) }
     public func remarks(_ id: ID) -> [String] { store.remarks(id) }
 
     @discardableResult public func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R {
@@ -15,9 +15,7 @@ public final class FileHost: CommandHost, @unchecked Sendable {
         return try store.locked(id) {
             let old = try store.read(id), history = History(store.history(id)), at = ProjectStore.Stamp(store.file(id))?.date ?? Date()
             let versions = history.list()
-            var p = old.project
-            // Ids that were given out before an undo aren't given out again.
-            p.counter = max(p.counter, versions.compactMap(\.head.counter).max() ?? 0)
+            var p = FileHost.fresh(old.project, versions)
             let (r, what) = try change(&p)
             // A command that changes nothing leaves no undo step.
             guard !p.same(as: old.project) else { return r }
@@ -29,6 +27,13 @@ public final class FileHost: CommandHost, @unchecked Sendable {
             try store.write(new, id: id)
             return r
         }
+    }
+
+    /// Ids that were given out before an undo aren't given out again.
+    private static func fresh(_ project: Project, _ versions: [Version]) -> Project {
+        var p = project
+        p.counter = max(p.counter, versions.compactMap(\.head.counter).max() ?? 0)
+        return p
     }
 
     public func create(_ project: Project, who: String) throws {

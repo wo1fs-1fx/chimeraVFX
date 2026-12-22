@@ -29,8 +29,9 @@ enum Prelude {
       float4 state;   // progress, seed, iter, iters
       float4 end;     // is the last step, mix, has a margin, has an effect mask
       float4 extra;   // curve rows, lut size, echo count, loudness
-      float4 room;    // texture width, texture height, how wide its ends fade out, which assets there are (bits)
+      float4 room;    // texture width, texture height, how wide its ends fade out, which assets and which sides of a transition there are (bits)
       float4 beat;    // seconds since the last beat, how much of the texture's ends is unused, shutter, beats so far
+      float4 frame;   // the whole frame's width and height, and its middle (uv)
     };
 
     // What an effect reads. uv runs from (0, 0) at the top left of the picture to (1, 1) at the bottom right.
@@ -52,6 +53,8 @@ enum Prelude {
       float beat;        // seconds since the last beat marker (large when there is none)
       float beats;       // how many beat markers have passed: for things that change with every beat
       bool margin;       // the picture has clear room around it (a title or a smaller clip), instead of filling the frame
+      float2 whole;      // the whole frame's size, like "size"
+      float2 middle;     // and where its middle is on the picture (0.5, 0.5 when the clip hasn't been moved)
 
       float2 padO, padS;
       float curveRows, lutSize; int assets;
@@ -79,6 +82,10 @@ enum Prelude {
       // Transitions: from is the outgoing picture, to the incoming one. Clear outside the frame.
       float4 from(float2 p) const { return srcT.sample(smpZero, map(p)); }
       float4 to(float2 p) const { return toT.sample(smpZero, map(p)); }
+      // False where a clip comes out of nothing, or goes away to nothing: at the start and the end of a film, or over other clips (behind).
+      bool hasFrom() const { return has(8); }
+      bool hasTo() const { return has(9); }
+      bool behind() const { return has(10); }
       // The same with edge rules (1 stretch, 2 mirror, 3 tile), so moving pictures don't leave holes.
       float4 from(float2 p, int edges) const { return srcT.sample(smpClamp, map(wrap(p, edges))) * (edges == 0 ? inside(p) : 1.0); }
       float4 to(float2 p, int edges) const { return toT.sample(smpClamp, map(wrap(p, edges))) * (edges == 0 ? inside(p) : 1.0); }
@@ -182,8 +189,8 @@ enum Prelude {
       return mix(a, b, f.z);
     }
     // Layered noise: clouds, smoke, paper. Around 0.5.
-    static float fbm(float2 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; float2x2 m = float2x2(0.8, 0.6, -0.6, 0.8); for (int i = 0; i < octaves; i++) { s += a * vnoise(p); n += a; p = m * p * 2.03 + 17.3; a *= 0.5; } return s / n; }
-    static float fbm(float3 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; for (int i = 0; i < octaves; i++) { s += a * vnoise(p); n += a; p = p * 2.03 + float3(17.3, 3.1, 0.7); a *= 0.5; } return s / n; }
+    static float fbm(float2 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; float2x2 m = float2x2(0.8, 0.6, -0.6, 0.8); for (int i = 0; i < min(octaves, 24); i++) { s += a * vnoise(p); n += a; p = m * p * 2.03 + 17.3; a *= 0.5; } return s / n; }
+    static float fbm(float3 p, int octaves) { float s = 0.0, a = 0.5, n = 0.0; for (int i = 0; i < min(octaves, 24); i++) { s += a * vnoise(p); n += a; p = p * 2.03 + float3(17.3, 3.1, 0.7); a *= 0.5; } return s / n; }
     // Two independent noises, -1..1: for pushing coordinates around.
     static float2 noise2(float3 p) { return float2(vnoise(p), vnoise(p + float3(41.7, 19.3, 7.1))) * 2.0 - 1.0; }
     // Cells: x distance to the nearest point, y to the second nearest, zw the nearest cell's id.
@@ -256,7 +263,7 @@ enum Prelude {
           FX fx;
           fx.padO = u.pad.xy; fx.padS = u.pad.zw; fx.uv = (in.uv - u.pad.xy) / u.pad.zw; fx.size = u.size.xy; fx.pos = fx.uv * fx.size; fx.px = u.size.z; fx.aspect = u.size.w;
           fx.time = u.clock.x; fx.frame = u.clock.y; fx.fps = u.clock.z; fx.duration = u.clock.w; fx.progress = u.state.x; fx.seed = u.state.y; fx.iter = int(u.state.z); fx.iters = int(u.state.w);
-          fx.margin = u.end.z > 0.5; fx.curveRows = u.extra.x; fx.lutSize = u.extra.y; fx.loud = u.extra.w; fx.beat = u.beat.x; fx.beats = u.beat.w; fx.shutter = u.beat.z; fx.assets = int(u.room.w);
+          fx.margin = u.end.z > 0.5; fx.curveRows = u.extra.x; fx.lutSize = u.extra.y; fx.loud = u.extra.w; fx.beat = u.beat.x; fx.beats = u.beat.w; fx.shutter = u.beat.z; fx.whole = u.frame.xy; fx.middle = u.frame.zw; fx.assets = int(u.room.w);
           fx.srcT = srcT; fx.prevT = prevT; fx.lastT = lastT; fx.beforeT = beforeT; fx.toT = toT; fx.curvesT = curvesT; fx.lutT = lutT; fx.passT = passT; fx.auxT = auxT; fx.echoT = echoT;
           P p = loadP(raw);
           float4 c = \(function)(fx, p);

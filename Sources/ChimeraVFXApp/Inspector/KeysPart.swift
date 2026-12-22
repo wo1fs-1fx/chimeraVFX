@@ -20,7 +20,7 @@ struct KeysPart: View {
                         .padding(.horizontal, Columns.edge).padding(.bottom, 5)
                     eases(k)
                     Row("Time", columns, help: "When it is: minutes, seconds, frames. “+10f” moves it by ten frames") {
-                        NumberField(k.time, range: 0...86400, step: desk.model.comp.frame, width: Columns.value, words: Times.words(desk.model.comp.rate)) { v, done in move(v - k.time, k, done) }
+                        NumberField(k.time, range: 0...86400, step: desk.model.comp.frame, width: Columns.value, words: Times.words(desk.model.comp.rate), place: "key time") { v, done in move(v - k.time, k, done) }
                     }
                     if k.starts.count > 1 { Row("Stagger", columns, help: "The keyframes of each clip, or of each setting of one clip, come later than the ones before") { StaggerField(desk: desk, starts: k.starts, comp: desk.model.comp) } }
                     if let s = k.spec { KeyValue(desk: desk, columns: columns, spec: s, value: first.v, mixed: k.mixedValue) }
@@ -68,13 +68,13 @@ struct KeysPart: View {
 
     private func ease(_ k: KeySummary, into: Bool, _ half: CGFloat) -> some View {
         let e = into ? k.into : k.out, mixed = into ? k.mixedInto : k.mixedOut, unit = k.spec.map { $0.unit == .none ? "" : $0.unit.rawValue } ?? ""
-        return Row(columns: columns, label: into ? "Arrives" : "Leaves", help: into ? "How the value comes to the keyframe: with which speed, and how much of the way there that speed shapes (After Effects: incoming velocity and influence)"
-            : "How the value leaves the keyframe: with which speed, and how much of the way that speed shapes (After Effects: outgoing velocity and influence)", mark: {
+        return Row(columns: columns, label: into ? "Arrives" : "Leaves", help: into ? "How the value comes to the keyframe: with which speed, and how much of the way there that speed shapes (also known as incoming velocity and influence)"
+            : "How the value leaves the keyframe: with which speed, and how much of the way that speed shapes (also known as outgoing velocity and influence)", mark: {
                 IconButton(into ? "arrow.down.right" : "arrow.up.right", into ? "Ease in: come to rest at the keyframe (⇧F9)" : "Ease out: start slowly from the keyframe (⇧⌘F9)", size: 19, glyph: 9, tint: Theme.text3) { desk.model.easyEase(into: into, out: !into) }
             }) {
             HStack(spacing: 6) {
-                NumberField(e?.influence ?? 0, range: 0.1...100, step: 0.25, unit: "%", width: half, mixed: mixed) { v, done in change(into, nil, v, done) }
-                NumberField(e?.speed ?? 0, step: k.speedStep, unit: unit + "/s", digits: 1, width: half, mixed: mixed) { v, done in change(into, v, nil, done) }
+                NumberField(e?.influence ?? 0, range: 0.1...100, step: 0.25, unit: "%", width: half, mixed: mixed, place: into ? "key in" : "key out") { v, done in change(into, nil, v, done) }
+                NumberField(e?.speed ?? 0, step: k.speedStep, unit: unit + "/s", digits: 1, width: half, mixed: mixed, place: into ? "key in speed" : "key out speed") { v, done in change(into, v, nil, done) }
             }
         }
         .disabled(e == nil).opacity(e == nil ? 0.5 : 1)
@@ -172,7 +172,7 @@ private struct KeyValue: View {
     private func one(_ v: Double, _ own: Double) -> Double { Held.change?(own) ?? v }
 
     private func field(_ v: Double, _ mark: String, _ width: CGFloat?, _ change: @escaping (Double, Bool) -> Void) -> some View {
-        NumberField(v, range: spec.range, step: spec.step, unit: spec.unit.rawValue, digits: spec.digits, integer: spec.integer, width: width, lit: true, mark: mark, mixed: mixed, change: change)
+        NumberField(v, range: spec.range, step: spec.step, unit: spec.unit.rawValue, digits: spec.digits, integer: spec.integer, width: width, lit: true, mark: mark, mixed: mixed, place: "key value\(mark)", change: change)
     }
 }
 
@@ -197,6 +197,12 @@ struct KeySummary {
     var curve: String?
     var speedStep = 1.0
     var locked = false
+    /// The fields that show them, in order, for the Tab key.
+    var places: [String] {
+        guard count > 0, !locked else { return [] }
+        let values = switch spec?.kind { case .point: ["key valueX", "key valueY"]; case .number, .angle: ["key value"]; default: [String]() }
+        return (into == nil ? [] : ["key in", "key in speed"]) + (out == nil ? [] : ["key out", "key out speed"]) + ["key time"] + values
+    }
 
     init(_ m: AppModel) {
         let comp = m.comp, order = Dictionary(comp.clips.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })

@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -18,6 +19,8 @@ public final class RenderEngine: @unchecked Sendable {
     public var media: MediaSource?
     public var sound: SoundSource?
     public var subjects: SubjectSource?
+    /// Where each clip with a subject was in the frame before.
+    var subjectTimes: [String: Double] = [:]
 
     let memory = FeedbackMemory()
     let pictures = PictureCache()
@@ -43,6 +46,8 @@ public final class RenderEngine: @unchecked Sendable {
         self.media = media
         self.sound = sound
         self.subjects = subjects
+        // (It takes 40 ms the first time: the first frame that needs it doesn't have to wait then.)
+        DispatchQueue.global(qos: .utility).async { _ = BlueNoise.tile }
         let d = GPU.shared.device
         queue = d.makeCommandQueue()!
         pool = TexturePool(d)
@@ -346,9 +351,7 @@ public struct CubeFile: Sendable {
     public let title: String?
 
     public init(contentsOf url: URL) throws {
-        let name = url.lastPathComponent
-        guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { throw CommandError("Can't read the LUT \(name).") }
-        try self.init(text, name: name)
+        try self.init(Places.text(url), name: url.lastPathComponent)
     }
 
     public init(_ text: String, name: String = "LUT") throws {
@@ -360,7 +363,9 @@ public struct CubeFile: Sendable {
             let w = l.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
             switch w[0].uppercased() {
             case "TITLE": title = l.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \""))
-            case "LUT_3D_SIZE": n3 = w.count > 1 ? Int(w[1]) ?? 0 : 0
+            case "LUT_3D_SIZE":
+                n3 = w.count > 1 ? Int(w[1]) ?? 0 : 0
+                guard n3 <= 129 else { throw CommandError("\(name) has \(n3) steps a side. 129 is the most, and 33 or 65 are plenty.") }
             case "LUT_1D_SIZE": n1 = w.count > 1 ? Int(w[1]) ?? 0 : 0
             case "DOMAIN_MIN": let v = w.dropFirst().compactMap { Float($0) }; if v.count == 3 { lo = SIMD3(v[0], v[1], v[2]) }
             case "DOMAIN_MAX": let v = w.dropFirst().compactMap { Float($0) }; if v.count == 3 { hi = SIMD3(v[0], v[1], v[2]) }
@@ -417,23 +422,27 @@ public struct CubeFile: Sendable {
 /// An even-looking random tile: white noise, pushed apart again and again until neighbors differ.
 enum BlueNoise {
     static let tile: [Float] = {
-        let n = 128, count = n * n
+        let n = 128, count = n * n, r = 4
         var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
         func next() -> Float { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return Float(seed >> 40) / Float(1 << 24) }
         var x = (0..<count).map { _ in next() }
-        let r = 4
-        let w: [Float] = (-r...r).map { exp(-Float($0 * $0) / (2 * 1.9 * 1.9)) }
-        let sum = w.reduce(0, +)
+        let bell: [Float] = (-r...r).map { exp(-Float($0 * $0) / (2 * 1.9 * 1.9)) }
+        let weights = vDSP.divide(bell, vDSP.sum(bell))
         for _ in 0..<14 {
-            var a = [Float](repeating: 0, count: count), b = a
-            x.withUnsafeBufferPointer { s in a.withUnsafeMutableBufferPointer { d in
-                for j in 0..<n { for i in 0..<n { var v: Float = 0; for k in -r...r { v += s[j * n + ((i + k + n) & (n - 1))] * w[k + r] }; d[j * n + i] = v / sum } }
-            } }
-            a.withUnsafeBufferPointer { s in b.withUnsafeMutableBufferPointer { d in
-                for j in 0..<n { for i in 0..<n { var v: Float = 0; for k in -r...r { v += s[((j + k + n) & (n - 1)) * n + i] * w[k + r] }; d[j * n + i] = v / sum } }
-            } }
-            let high = (0..<count).map { x[$0] - b[$0] }
-            for (rank, i) in (0..<count).sorted(by: { high[$0] < high[$1] }).enumerated() { x[i] = (Float(rank) + 0.5) / Float(count) }
+            // Blurred along its rows, turned over, and the same again. Its edges meet.
+            var soft = x
+            for _ in 0..<2 {
+                var rows = soft
+                for j in 0..<n {
+                    let row = soft[(j * n)..<((j + 1) * n)], wide = Array(row.suffix(r) + row + row.prefix(r))
+                    rows.withUnsafeMutableBufferPointer { vDSP_conv(wide, 1, weights, 1, $0.baseAddress! + j * n, 1, vDSP_Length(n), vDSP_Length(weights.count)) }
+                }
+                vDSP_mtrans(rows, 1, &soft, 1, vDSP_Length(n), vDSP_Length(n))
+            }
+            // What stands out most from its surroundings becomes the brightest.
+            var order = (0..<count).map { vDSP_Length($0) }
+            vDSP_vsorti(vDSP.subtract(x, soft), &order, nil, vDSP_Length(count), 1)
+            for (rank, i) in order.enumerated() { x[Int(i)] = (Float(rank) + 0.5) / Float(count) }
         }
         return x
     }()

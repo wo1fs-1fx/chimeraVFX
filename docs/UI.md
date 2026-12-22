@@ -8,7 +8,8 @@ Everything a person can do here, an agent can do through commands (`AGENTS.md`),
 
 ```
 Sources/ChimeraVFXApp/
-  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), Dragging
+  Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), PartStrip
+              (a part of something with two ends to pull), Finder (choosing, saving and showing files), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
   Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar, Overlay (what lies over the window), CommandPalette, ShortcutSheet, Toasts
   Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
@@ -27,6 +28,9 @@ Sources/ChimeraVFXApp/
   its own, and the drag goes on. Its closure runs twice then. Where that can't be, the drag is over and `drag` returns nil until the mouse is up.
 - What comes back later from another thread first checks that the same project is still open (`project?.id`): ids count from 1 in each,
   so in the next one they are other things. What takes the open project away runs in `whenSaved { … }`: it asks when something can't be saved.
+- What is selected and what is changed should be seen: a click on a clip takes the playhead along when it is on another one, and `visit(clips)`
+  does the same after something was done to clips from elsewhere.
+- Files are chosen, saved and shown in the Finder through `Finder` only: in test runs no window may open on the person's display.
 - Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
@@ -39,6 +43,9 @@ Sources/ChimeraVFXApp/
 - Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
   `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `timeline.curves` holds the properties the curve editor
   shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
+- Where an edge of a clip is dragged (`Timeline.trim`, `roll`, `slide`), what the clip does as it arrives keeps to its start and what it does as it
+  leaves to its end (`Clip.keepEnds`); cutting (`trimmed`, `blade`) leaves keyframes at their moment. All of a ready-made title gets longer or
+  shorter with any of its clips (`TitleUse.follow(edges:)`, called by `edit` and `drag`), unless Option is held.
 - Times are seconds (Double). Snap to frames with `comp.snapToFrame`. The playhead is `player.time`; while playing it changes with every
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a
@@ -53,7 +60,7 @@ Sources/ChimeraVFXApp/
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
 - Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
-  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
+  listen to their `changed` notifications. `CustomEffects.isMine` and `CustomStacks.isMine` tell one's own from the built-in ones.
 
 ### The timeline
 
@@ -61,12 +68,25 @@ Sources/ChimeraVFXApp/
 everything worked out once, `LaneLayout` where lanes and keyframe rows lie. `ClipPainter` and `RowPainter` only draw. Whatever moves without the
 clips (playhead, skimmer, guide, tags, glows) is a layer in `TimelineOverlay` or `GlowLayers`, so playing and skimming draw nothing.
 A drag is a `Hold`: `begin`, `move` for every step, `end` or `cancel`; which one a click starts is decided in `LanesMouse`. `Spoken.swift` tells
-VoiceOver what is drawn: whoever adds something to see there adds it there too.
+VoiceOver what is drawn: whoever adds something to see there adds it there too. No `draw` or `layout` reads the model: from macOS 26 on AppKit
+draws such a view again whenever something it read is set, so they read the copies made in `sync()`.
 
 The lanes draw only what changed: `LaneScene.altered` says which clips a change was about, and `LanesView.redraw(_:)` clears where they were and
 where they are now. So a clip looks the same whichever part of it is drawn (`dirty` is only for leaving things out), and what its look depends on
 has to redraw it when it changes. With `CHIMERAVFX_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
 should have been drawn again and wasn't is printed as "seam", and both pictures go into the folder.
+
+### Playing
+
+`Screen` draws up to five frames ahead on a thread of its own and puts each on the display when its time comes. When this Mac can't keep up (`adapt`),
+the picture gets softer; where that doesn't help or isn't enough, every second frame is drawn, or every third, evenly. The quality menu shows it.
+A still frame doesn't wait for a look that is new: it is drawn with a coarse one (`Output.unfinished`) and again when `ChimeraFX.ready` says so.
+What takes longer than a frame is begun before it is needed: files (`MediaPool.prepare`), shaders (`GPU.prepare`), looks (`ChimeraFX.prepare`; finished
+tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
+
+What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
+and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
+Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
 
 ## The look
 
@@ -76,8 +96,11 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
 - Purple means *selected, active, or the main action*. If everything glows, nothing does.
 - Surfaces get darker the deeper they lie: `panel` for panels, `well` for fields, `canvas` for the timeline, `void` around the picture.
 - Text: Archivo (`Theme.font`), 10 for quiet capitals (`Label10`), 11 for rows, 12 for text, 13 for titles. Numbers that change: `Theme.digits`.
+  `text`, `text2` and `text3` can all be read on every surface (4.5 : 1 and more); `faint` is for ticks, tracks and dots, never for words.
+  With Increase Contrast in the system's settings the theme makes edges and quiet words brighter: use its colors, and that comes for free.
 - Corners 7 (fields, buttons), 6 (icon buttons), 5 (clips). Lines one point. Rows 22–26 high. Panels have 10–12 around the edge.
-- Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do.
+- Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do. VoiceOver takes the tooltip of a
+  small button as its name; what goes up and down is a slider to it (`spokenSlider`).
 - Things move quickly (0.12–0.2 s, ease out) or not at all. Nothing animates while it is being dragged.
 - Right-click works wherever there is something to do. Empty places say in a sentence what goes there.
 - Words are plain and short, in the user's language: "Drop a video here", not "No media assets found". Buttons and menus in Title Case,

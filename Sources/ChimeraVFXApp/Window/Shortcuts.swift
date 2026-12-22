@@ -6,7 +6,10 @@ import VFXCore
 protocol KeyTaker: AnyObject {
     /// True when the key was used.
     func take(_ e: NSEvent) -> Bool
+    /// What Select All means while it has the keys. False when that is the clips, as everywhere else.
+    func selectEverything() -> Bool
 }
+extension KeyTaker { func selectEverything() -> Bool { false } }
 
 /// Single keys: tools, playing, the properties of a clip. They work wherever the focus is, except while typing.
 /// (Shortcuts with ⌘ and the ones shown in menus are the menus' own.)
@@ -19,7 +22,7 @@ enum Shortcuts {
         ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut"), ("⇧↑  ⇧↓", "Previous and next marker or beat")]),
         (overFiles, [("I  O", "Mark the part to use"), ("X", "Clear the marks"), ("Space", "Play it"), ("E", "Append at the end"), ("W", "Insert at the playhead"), ("Q", "Connect over the playhead"), ("D", "Overwrite at the playhead"), ("R", "Replace the selected clip")]),
         ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip, with ⌥ slide"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
-        ("On the picture", [("Q", "Draw a rectangle, Q again an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
+        ("On the picture", [("Q", "Draw a rectangle, Q again an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy; on the cross, the anchor"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
         ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease")]),
         ("Clip", [(",  .", "Move by a frame, or trim the edge clicked last"), ("⇧,  ⇧.", "The same by ten frames"), ("⌥ drag", "Copy a clip; on an edge, move the cut"), ("⌘ held", "Without snapping")]),
         ("Marking", [("M", "Marker"), ("I  O", "Range start and end"), ("⌥X", "Clear the range")]),
