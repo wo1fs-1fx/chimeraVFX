@@ -208,9 +208,12 @@ struct Dice {
             return Edit(what: "clear \(a)–\(b) on lane \(l)", takes: true)
         case 36, 37:
             let a = t, b = a + d.number(0.1...2), keep: Set<ID> = d.chance(0.5) ? ["s1"] : []
+            // (Pictures that were put over somebody who talks stay in one piece, with their sound.)
+            var whole: Set<ID> = d.chance(0.4) ? Timeline.linked(Set(c.clips.filter { $0.lane > 0 && !$0.locked }.map(\.id)), in: c) : []
+            whole = whole.filter { !keep.contains($0) && c.clip($0)?.lane != 0 }
             guard end > 6 else { return Edit(what: "nothing") }
-            Timeline.cutOut(a, b, keep: keep, comp: c.id, in: &p)
-            return Edit(what: "cut \(a)–\(b) out of all\(keep.isEmpty ? "" : " but \(keep)")", ids: keep, parts: true, changes: true, pushes: true, takes: true)
+            Timeline.cutOut(a, b, keep: keep, whole: whole, comp: c.id, in: &p)
+            return Edit(what: "cut \(a)–\(b) out of all\(keep.isEmpty ? "" : " but \(keep)")\(whole.isEmpty ? "" : ", \(whole.sorted()) in one piece")", ids: keep, parts: !keep.isEmpty, changes: true, pushes: true, takes: true)
         case 38:
             Timeline.part(k.lane, at: c.snapToFrame(t), comp: c.id, in: &p)
             return Edit(what: "part lane \(k.lane) at \(t)")
