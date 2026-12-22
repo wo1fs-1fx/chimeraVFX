@@ -110,14 +110,20 @@ struct ExportTarget {
 
     /// What went wrong, in words that help.
     static func explain(_ error: Error, _ url: URL) -> CommandError {
-        if let e = error as? CommandError { return e }
+        if let e = error as? CommandError ?? known(error, url) { return e }
         let e = error as NSError, inner = e.userInfo[NSUnderlyingErrorKey] as? NSError
-        let codes = [e, inner].compactMap { $0 }
-        if codes.contains(where: { ($0.domain == AVFoundationErrorDomain && $0.code == AVError.diskFull.rawValue) || ($0.domain == NSPOSIXErrorDomain && $0.code == Int(ENOSPC)) || ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteOutOfSpaceError) }) {
-            return CommandError("The disk is full. Clear some space or choose another disk, then export again.")
-        }
-        if codes.contains(where: { ($0.domain == NSPOSIXErrorDomain && [EACCES, EPERM, EROFS].map(Int.init).contains($0.code)) || ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteNoPermissionError) }) { return noEntry(url.deletingLastPathComponent()) }
         let why = [e.localizedDescription, e.localizedFailureReason, inner.map { "\($0.domain) \($0.code)" }].compactMap { $0 }.joined(separator: " ")
         return CommandError("“\(url.lastPathComponent)” couldn't be written: \(why)")
+    }
+
+    /// The troubles that somebody has to do something about: no room, or no permission.
+    static func known(_ error: Error, _ url: URL?) -> CommandError? {
+        let e = error as NSError, codes = [e, e.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }
+        func has(_ domain: String, _ list: [Int]) -> Bool { codes.contains { $0.domain == domain && list.contains($0.code) } }
+        if has(AVFoundationErrorDomain, [AVError.diskFull.rawValue]) || has(NSPOSIXErrorDomain, [Int(ENOSPC)]) || has(NSCocoaErrorDomain, [NSFileWriteOutOfSpaceError]) {
+            return CommandError("The disk is full. Clear some space or choose another disk, then export again.")
+        }
+        if has(NSPOSIXErrorDomain, [EACCES, EPERM, EROFS].map(Int.init)) || has(NSCocoaErrorDomain, [NSFileWriteNoPermissionError]) { return noEntry(url?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/")) }
+        return nil
     }
 }

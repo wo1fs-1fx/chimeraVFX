@@ -31,11 +31,32 @@ class FrameMaker {
     }
 }
 
+/// The Mac's encoder broke off or doesn't answer any more, for reasons of its own: other programs use it, too, and it starts anew when it fails.
+struct EncoderTrouble: Error {
+    let why: Error
+    init(_ why: Error?) { self.why = why ?? CommandError("The encoder gave up.") }
+
+    /// Does `work` again when the encoder broke off in it: once more in the same way after a moment, then without the video hardware.
+    /// - Parameter broken: how often it did so far.
+    static func again<R>(_ broken: inout Int, _ rest: () throws -> Void, _ work: (_ safe: Bool) throws -> R) throws -> R {
+        while true {
+            do { return try work(broken > 1) } catch let e as EncoderTrouble {
+                broken += 1
+                // A full disk stays full.
+                guard broken < 3, ExportTarget.known(e.why, nil) == nil else { throw e.why }
+                try rest()
+            }
+        }
+    }
+}
+
 /// Movies and sound files.
 enum MovieExport {
-    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, _ tick: (Double) throws -> Void) throws {
+    /// - Parameter safe: without the video hardware, which is slower but never breaks down.
+    /// - Parameter deaf: never hears from macOS that there is room for more. (For a test.)
+    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, safe: Bool = false, deaf: Bool = false, _ tick: (Double) throws -> Void) throws {
         let plan = frames.plan, project = frames.project
-        let writer = try MovieWriter(url, type, plan) { start, count in
+        let writer = try MovieWriter(url, type, plan, safe: safe, deaf: deaf) { start, count in
             sound.mix(project, comp: plan.comp.id, from: plan.start + Double(start) / Mixer.rate, count: count)
         }
         do {
@@ -79,7 +100,7 @@ enum MovieExport {
 
     static func soundRate(_ q: ExportSettings.Quality) -> Int { q.pick(128_000, 192_000, ExportPlan.soundRate, 320_000) }
 
-    static func videoSettings(_ p: ExportPlan) -> [String: Any] {
+    static func videoSettings(_ p: ExportPlan, safe: Bool = false) -> [String: Any] {
         var s: [String: Any] = [
             AVVideoWidthKey: p.width, AVVideoHeightKey: p.height,
             AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
@@ -112,6 +133,7 @@ enum MovieExport {
             }
             s[AVVideoCompressionPropertiesKey] = c
         }
+        if safe { s[AVVideoEncoderSpecificationKey] = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: false] }
         return s
     }
 
@@ -153,6 +175,8 @@ final class MovieWriter: @unchecked Sendable {
 
     /// Pictures there are at a time: on the GPU, waiting, or inside the encoder, which takes as many as it can get and would fill the memory with them.
     private var most: Int
+    /// Not more of them either way, for an encoder that never lets go.
+    private static let limit = 64
     /// Samples mixed at a time.
     private static let block = 12_000
     /// Picture and sound go into the file side by side, neither more than so many seconds ahead of the other: a player reads both at once.
@@ -175,8 +199,12 @@ final class MovieWriter: @unchecked Sendable {
     private var away = 0, failed: (n: Int, why: LostFrame)?
     /// There is more to come of the picture, of the sound.
     private var shows = false, sounds = false
+    /// Counts what happens, and sound is being mixed right now.
+    private var moves = 0, mixing = false
+    /// The count when somebody who waits looked last, and how many looks ago it was another. (Only for the thread that draws.)
+    private var seen = -1, still = 0
 
-    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, mix: @escaping (Int, Int) -> [Float]) throws {
+    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, safe: Bool = false, deaf: Bool = false, mix: @escaping (Int, Int) -> [Float]) throws {
         self.plan = plan
         self.mix = mix
         most = min(16, max(6, 400_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
@@ -186,7 +214,9 @@ final class MovieWriter: @unchecked Sendable {
         if type != .wav { writer.movieTimeScale = CMTimeScale(scale <= 1_000_000 ? scale : 90_000) }
         var tags: [CFString: Any] = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
         if plan.frames > 0 {
-            let settings = MovieExport.videoSettings(plan), format = MovieExport.layout(plan).pixelFormat
+            var settings = MovieExport.videoSettings(plan, safe: safe)
+            let format = MovieExport.layout(plan).pixelFormat
+            if safe, !writer.canApply(outputSettings: settings, forMediaType: .video) { settings = MovieExport.videoSettings(plan) }
             guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw CommandError("This Mac can't write \(plan.format.rawValue) at \(plan.width) × \(plan.height). Try another format or a smaller size.") }
             let i = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
             // Said for its other effect: the writer then takes what comes, instead of a little at a time with a rest after each. The encoder
@@ -215,9 +245,9 @@ final class MovieWriter: @unchecked Sendable {
             writer.add(i)
             audio = i
         }
-        guard writer.startWriting() else { throw writer.error ?? CommandError("The file couldn't be started.") }
+        guard writer.startWriting() else { throw EncoderTrouble(writer.error ?? CommandError("The file couldn't be started.")) }
         writer.startSession(atSourceTime: .zero)
-        feed()
+        feed(deaf)
     }
 
     private static func common(_ a: Int, _ b: Int) -> Int {
@@ -244,20 +274,20 @@ final class MovieWriter: @unchecked Sendable {
             waits += 1
             if waits % 100 == 0 { try check(tick) }
             // An encoder that wants to see more frames before it lets go of the first gets them.
-            if waits % 2000 == 0 { most += 2 }
+            if waits % 2000 == 0, most < MovieWriter.limit, gate.look({ away == 0 && ready.isEmpty }) { most += 2 }
         }
     }
 
     /// Why there is no picture to draw into. What went wrong first counts: the writer is closed after it.
     private var trouble: Error {
         do { try gate.check() } catch { return error }
-        return writer.error ?? CommandError("The export ran out of video memory.")
+        return writer.error.map { EncoderTrouble($0) } ?? CommandError("The export ran out of video memory.")
     }
 
     /// Hands over a finished frame, or what went wrong with it.
     func put(_ s: Shot, _ error: LostFrame?) {
         gate.change {
-            away -= 1
+            away -= 1; moves += 1
             if let error { if s.n < failed?.n ?? .max { failed = (s.n, error) } } else { ready[s.n] = s }
         }
     }
@@ -276,40 +306,52 @@ final class MovieWriter: @unchecked Sendable {
 
     private func check(_ tick: () throws -> Void) throws {
         try gate.check()
-        if writer.status == .failed { throw writer.error ?? CommandError("The encoder gave up.") }
+        if writer.status == .failed { throw EncoderTrouble(writer.error) }
         try tick()
+        let (now, waits) = gate.look { (moves, away == 0 && !mixing) }
+        guard waits, now == seen else { seen = now; still = 0; return }
+        still += 1
+        // macOS says when there is room for more. Once in a great while that call gets lost, so after a second it is asked, too.
+        if still % 10 == 0 { videoQueue.async { [self] in show() }; audioQueue.async { [self] in play() } }
+        // (Three minutes in which nobody but the encoder had anything to do. Time asleep doesn't count.)
+        if still > 1800 { throw EncoderTrouble(CommandError("The encoder doesn't answer any more.")) }
     }
 
     // MARK: The writing side
 
-    private func feed() {
+    private func feed(_ deaf: Bool) {
         shows = video != nil; sounds = audio != nil
         busy = (shows ? 1 : 0) + (sounds ? 1 : 0)
-        if let i = video, let a = adaptor {
-            i.requestMediaDataWhenReady(on: videoQueue) { [self] in
-                while i.isReadyForMoreMediaData {
-                    guard let s = next() else { return close(i, \.shows) }
-                    let at = CMTime(value: Int64(s.n * plan.rate.den * plan.ticks), timescale: CMTimeScale(plan.rate.num * plan.ticks))
-                    if !a.append(s.buffer, withPresentationTime: at) { gate.fail(writer.error ?? CommandError("The encoder gave up.")) }
-                }
-            }
+        guard !deaf else { return }
+        video?.requestMediaDataWhenReady(on: videoQueue) { [self] in show() }
+        audio?.requestMediaDataWhenReady(on: audioQueue) { [self] in play() }
+    }
+
+    /// Gives the encoder pictures for as long as it takes them. On `videoQueue`.
+    private func show() {
+        guard let i = video, let a = adaptor else { return }
+        while gate.look({ shows }), i.isReadyForMoreMediaData {
+            guard let s = next() else { return close(i, \.shows) }
+            let at = CMTime(value: Int64(s.n * plan.rate.den * plan.ticks), timescale: CMTimeScale(plan.rate.num * plan.ticks))
+            if !a.append(s.buffer, withPresentationTime: at) { gate.fail(EncoderTrouble(writer.error)) }
         }
-        if let i = audio {
-            let format = MovieWriter.format, total = plan.samples
-            var at = 0
-            i.requestMediaDataWhenReady(on: audioQueue) { [self] in
-                while i.isReadyForMoreMediaData {
-                    let count = min(MovieWriter.block, total - at)
-                    guard count > 0, !gate.hasFailed else { return close(i, \.sounds) }
-                    inStep { !shows || Double(at) / Mixer.rate <= Double(taken) / plan.rate.value + MovieWriter.lead }
-                    guard let format, let s = MovieWriter.sound(tidy(mix(at, count), at, count), at: at, format), i.append(s) else {
-                        gate.fail(writer.error ?? CommandError("The sound couldn't be encoded."))
-                        continue
-                    }
-                    at += count
-                    gate.change { mixed = at }
-                }
+    }
+
+    /// Gives it sound for as long as it takes some. On `audioQueue`.
+    private func play() {
+        guard let i = audio else { return }
+        while gate.look({ sounds }), i.isReadyForMoreMediaData {
+            let at = mixed, count = min(MovieWriter.block, plan.samples - at)
+            guard count > 0, !gate.hasFailed else { return close(i, \.sounds) }
+            inStep { !shows || Double(at) / Mixer.rate <= Double(taken) / plan.rate.value + MovieWriter.lead }
+            gate.change { mixing = true }
+            let x = tidy(mix(at, count), at, count)
+            gate.change { mixing = false; moves += 1 }
+            guard let format = MovieWriter.format, let s = MovieWriter.sound(x, at: at, format), i.append(s) else {
+                gate.fail(EncoderTrouble(writer.error ?? CommandError("The sound couldn't be encoded.")))
+                continue
             }
+            gate.change { mixed = at + count }
         }
     }
 
@@ -319,7 +361,7 @@ final class MovieWriter: @unchecked Sendable {
         inStep { !sounds || Double(taken) / plan.rate.value <= Double(mixed) / Mixer.rate + MovieWriter.lead }
         return try? gate.wait({}) {
             guard let s = ready.removeValue(forKey: taken) else { return nil }
-            taken += 1
+            taken += 1; moves += 1
             return s
         }
     }
@@ -346,8 +388,10 @@ final class MovieWriter: @unchecked Sendable {
         writer.endSession(atSourceTime: plan.frames > 0 ? CMTime(value: Int64(plan.frames * plan.rate.den), timescale: CMTimeScale(plan.rate.num)) : CMTime(value: Int64(plan.samples), timescale: CMTimeScale(Mixer.rate)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
-        while done.wait(timeout: .now() + 0.1) == .timedOut { try tick() }
-        guard writer.status == .completed else { throw writer.error ?? CommandError("The file couldn't be finished.") }
+        // (Should this call get lost, too: it is over when it says so.)
+        var over = 0
+        while over < 30, done.wait(timeout: .now() + 0.1) == .timedOut { try tick(); if writer.status != .writing { over += 1 } }
+        guard writer.status == .completed else { throw EncoderTrouble(writer.error ?? CommandError("The file couldn't be finished.")) }
     }
 
     /// Stops and lets go of everything. Safe after an error.
