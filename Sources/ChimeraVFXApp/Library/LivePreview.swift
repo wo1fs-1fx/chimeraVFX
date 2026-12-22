@@ -41,10 +41,11 @@ final class LivePreview {
         start(c, state.item(c), f, x)
     }
 
-    private func start(_ c: Card, _ i: LibraryItem, _ f: CardFace, _ x: CGFloat) {
+    private func start(_ c: Card, _ i: LibraryItem, _ f: CardFace, _ x: CGFloat, still: Bool = false) {
         turn += 1
         card = c; item = i; face = f; self.x = x
         manner = CardManner.of(i)
+        if still { if case .plays = manner {} else { manner = .stands } }
         switch manner {
         case .plays:
             began = CACurrentMediaTime()
@@ -52,8 +53,7 @@ final class LivePreview {
             RunLoop.main.add(t, forMode: .common)
             clock = t
         case .compares: before()
-        case .sweeps: draw()
-        case .stands: break
+        case .sweeps, .stands: draw()
         }
         guard state.trying else { return }
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tryOut() } }
@@ -90,11 +90,7 @@ final class LivePreview {
     /// Shows a card with one of its presets, while the pointer is on the preset's chip.
     func show(_ c: Card, _ i: LibraryItem, _ f: CardFace) {
         leave()
-        start(c, i, f, 0)
-        if case .plays = manner { return }
-        manner = .stands
-        f.compare(nil, 0)
-        draw()
+        start(c, i, f, 0, still: true)
     }
 
     // MARK: On the card
@@ -126,7 +122,7 @@ final class LivePreview {
                 self.drawing = false
                 guard self.turn == turn else { if self.again { self.draw() }; return }
                 if let i { self.face?.move(i); self.face?.note(note) }
-                if self.again, case .sweeps = self.manner { self.draw() }
+                if self.again, self.clock == nil { self.draw() }
             } }
         }
     }
@@ -152,6 +148,7 @@ final class LivePreview {
         guard let item, card != nil else { return }
         let m = state.model
         switch item {
+        case .effect where item.def?.kind == .audio: break
         case .effect, .stack, .look:
             let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null }.map(\.id)), made = CardTrial.effects(item)
             guard !ids.isEmpty, !made.isEmpty else { return }

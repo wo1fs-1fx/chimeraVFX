@@ -29,7 +29,7 @@ final class DriverApplication: NSApplication {
 ///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
 ///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
-///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2]}
+///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2], "flags": ["option"]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
 ///   {"type": "Hello"}                          types into the field with the focus
 ///   {"use": {"effect": "glow"}, "on": "clip"}  adds a library item: effect, transition, title, motion, media, element, generator; "at": seconds, "lane": 1
@@ -38,15 +38,14 @@ final class DriverApplication: NSApplication {
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
-///   {"context": [x, y], "choose": "Speed/200 %"}   the menu under the right mouse button at a point: prints it, or runs one of its items (it never
-///                                              shows: a real menu would wait for the person at the Mac)
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
 ///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"close": true}                            closes the window in front (the settings)
-///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port
+///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
+///                                              with port and token in agent.json in the test's own home
 ///   {"start": "rename", "project": "id"}       what the start screen's context menu does: rename, duplicate, trash
 /// Points belong to the window in front: a sheet or the settings while one is open. The app quits after the last step.
 @MainActor
@@ -134,7 +133,7 @@ enum Driver {
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
         if s["close"] != nil { front.close(); await pause(0.2) }
-        if let a = s["agents"]?.text { model.agents.pretend(a == "on" ? nil : a) }
+        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(CommandEngine(host: AppHost(model))) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
@@ -152,7 +151,7 @@ enum Driver {
             for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
             await pause(0.25)
         }
-        if s["context"] != nil { context(point(s["context"]), choose: s["choose"]?.text); await pause(0.25) }
+        if s["context"] != nil { context(point(s["context"]), flags(s), choose: s["choose"]?.text); await pause(0.25) }
         if let path = s["drag"]?.array, path.count > 1 {
             let f = flags(s), steps = max(1, s["steps"]?.int ?? 12), pts = path.map { point($0) }
             mouse(.leftMouseDown, pts[0], f)
@@ -175,15 +174,16 @@ enum Driver {
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
+            // An event without a window counts its place from the screen's corner, and would otherwise have the one of the person's own pointer.
+            c.location = CGPoint(x: a[0], y: (NSScreen.screens.first?.frame.height ?? 0) - front.frame.height + a[1])
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
             await pause(0.15)
         }
         if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
             let p = point(s["pinch"])
-            for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8)); await pause(0.016) }
+            for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8, flags(s))); await pause(0.016) }
             await pause(0.15)
         }
-        if s["context"] != nil { context(point(s["context"]), s["choose"]?.text, flags(s)); await pause(0.25) }
         if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
         if let t = s["type"]?.text {
             if let v = front.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
@@ -203,22 +203,6 @@ enum Driver {
             model.received(from: who, text, p)
         }
         model.agents.add(who, op, CommandResult(ok: s["ok"]?.bool ?? true, text, project: model.project?.id))
-    }
-
-    private static func context(_ p: NSPoint, _ choice: String?, _ f: NSEvent.ModifierFlags) {
-        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
-        var v = hit(p), m: NSMenu?
-        while m == nil, let x = v { m = x.menu(for: e); v = x.superview }
-        guard let m else { print("driver: no menu here"); return }
-        if let choice { choose(choice, in: m); return }
-        func show(_ m: NSMenu, _ indent: String) {
-            m.update()
-            for i in m.items {
-                print("driver: \(indent)\(i.isSeparatorItem ? "---" : i.title)\(i.state == .on ? " (on)" : "")\(i.isSeparatorItem || i.isEnabled || i.submenu != nil ? "" : " (off)")")
-                if let s = i.submenu, s.items.count < 14 { show(s, indent + "    ") }
-            }
-        }
-        show(m, "")
     }
 
     private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
@@ -277,13 +261,13 @@ enum Driver {
 
     /// Two fingers moving apart: AppKit has no way to make such an event.
     private final class Pinch: NSEvent {
-        private let place: NSPoint, amount: CGFloat
-        init(_ p: NSPoint, _ a: Double) { place = p; amount = CGFloat(a); super.init() }
+        private let place: NSPoint, amount: CGFloat, keys: NSEvent.ModifierFlags
+        init(_ p: NSPoint, _ a: Double, _ f: NSEvent.ModifierFlags) { place = p; amount = CGFloat(a); keys = f; super.init() }
         required init?(coder: NSCoder) { nil }
         override var type: NSEvent.EventType { .magnify }
         override var magnification: CGFloat { amount }
         override var locationInWindow: NSPoint { place }
-        override var modifierFlags: NSEvent.ModifierFlags { [] }
+        override var modifierFlags: NSEvent.ModifierFlags { keys }
     }
 
     /// Notices when the main thread is stuck.
@@ -352,7 +336,8 @@ enum Driver {
         }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = event(t, c, code, f) else { continue }
-            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
+            // As in the real app: the views of the window are asked first, then the menus.
+            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
     }
@@ -370,8 +355,8 @@ enum Driver {
     }
 
     /// A right-click menu would open on the person's display, so it is only read here.
-    private static func context(_ p: NSPoint, choose path: String?) {
-        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+    private static func context(_ p: NSPoint, _ f: NSEvent.ModifierFlags, choose path: String?) {
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
         var v = hit(p), menu: NSMenu?
         while let x = v, menu == nil { menu = x.menu(for: e); v = x.superview }
         guard let menu else { print("driver: no menu there"); return }
@@ -402,6 +387,10 @@ enum Driver {
         o["undo"] = .array(model.done.map { .string($0.name) })
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)
+        o["top"] = .number(model.timeline.top)
+        o["opened"] = .array(model.timeline.opened.sorted().map { .string($0) })
+        o["transition"] = model.transition.map { .string($0.clip + ($0.atStart ? " in" : " out")) } ?? .null
+        o["marker"] = model.marker.map { .string($0) } ?? .null
         o["left"] = .number(model.timeline.left)
         o["lead"] = model.lead.map { .string($0) } ?? .null
         let v = model.viewer

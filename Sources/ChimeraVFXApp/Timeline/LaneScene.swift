@@ -12,6 +12,8 @@ final class Block {
     let tint: Theme.Tint
     /// When any of its properties has a keyframe, in seconds of the clip.
     let keys: [Double]
+    /// The same without those that show on a sound's volume line.
+    let plainKeys: [Double]
     let badges: [Badge]
     let hasSound: Bool
 
@@ -21,6 +23,9 @@ final class Block {
         var help: String { switch self { case .symbol(_, let h), .text(_, let h): return h } }
     }
 
+    /// Seconds at its start and end that lie under a transition.
+    fileprivate(set) var head = 0.0, tail = 0.0
+
     init(_ k: Clip, _ p: Project) {
         clip = k
         item = p.item(k.media)
@@ -28,14 +33,20 @@ final class Block {
         tint = Theme.tint(k)
         hasSound = k.kind == .audio || (k.kind == .video && item?.hasAudio ?? false) || k.kind == .comp
         var t: [Double] = []
-        for q in k.props.values { for x in q.keys { t.append(x.t) } }
+        for (id, q) in k.props where k.kind != .audio || id != "volume" { for x in q.keys { t.append(x.t) } }
         for e in k.effects { for q in e.params.values { for x in q.keys { t.append(x.t) } } }
         for m in k.masks { for q in m.props.values { for x in q.keys { t.append(x.t) } } }
-        t.sort()
-        var one: [Double] = []
-        for x in t where x > (one.last ?? -.infinity) + 1e-4 { one.append(x) }
-        keys = one
+        plainKeys = Block.once(t)
+        let loud = k.kind == .audio ? k.props["volume"]?.keys ?? [] : []
+        keys = loud.isEmpty ? plainKeys : Block.once(t + loud.map(\.t))
         badges = Block.badges(k)
+    }
+
+    /// In order, each time once.
+    private static func once(_ t: [Double]) -> [Double] {
+        var one: [Double] = []
+        for x in t.sorted() where x > (one.last ?? -.infinity) + 1e-4 { one.append(x) }
+        return one
     }
 
     private static func badges(_ k: Clip) -> [Badge] {
@@ -172,7 +183,7 @@ final class LaneScene {
 
     /// With `soft`, clips that changed places glide there. Clips in the hand don't.
     func update(_ m: AppModel, room: CGFloat, soft: Bool) {
-        let p = m.project, c = m.comp, soft = soft && project?.id == p?.id && comp.id == c.id
+        let p = m.project, c = m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         fresh.reserveCapacity(c.clips.count)
         let now = CACurrentMediaTime()
@@ -202,13 +213,22 @@ final class LaneScene {
         glides = moved
         if !held.isEmpty { held = held.filter { fresh[$0.key] != nil } }
         transitions = Timeline.transitions(c)
+        for b in fresh.values { b.head = 0; b.tail = 0 }
+        for w in transitions {
+            if let b = fresh[w.to ?? ""] { b.head = max(0, w.end - b.clip.start) }
+            if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
+        }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
-        arrange(m.timeline, room: room, soft: soft)
+        arrange(m, room: room, soft: soft, fresh: !same)
     }
 
-    /// Works out the lanes and the keyframe rows under them. The main lane keeps its place on the screen when it can.
-    func arrange(_ t: TimelineState, room: CGFloat, soft: Bool) {
+    private var room: CGFloat = 0
+
+    /// Works out the lanes and the keyframe rows under them. What someone looks at stays where it is: a lane whose rows open or close,
+    /// else the main lane, or whatever is in the middle.
+    func arrange(_ m: AppModel, room: CGFloat, soft: Bool, fresh: Bool = false) {
         guard !frozen else { return }
+        let t = m.timeline
         var rows: [Int: [LaneLayout.Row]] = [:], hints: Set<Int> = []
         for id in t.opened { if let b = blocks[id] { hints.insert(b.clip.lane) } }
         for l in hints {
@@ -223,19 +243,35 @@ final class LaneScene {
             }
             rows[l] = order.map { LaneLayout.Row(key: $0, refs: refs[$0] ?? []) }
         }
-        let new = LaneLayout(lanes: Timeline.lanes(comp), rows: rows, hints: hints, size: t.rows, room: room)
-        guard new != goal else { return }
+        let all = Timeline.lanes(comp), was = self.room
+        func made(_ keep: (Int, CGFloat)?) -> LaneLayout { LaneLayout(lanes: all, rows: rows, hints: hints, size: t.rows, room: room, keep: keep) }
+        let before = CGFloat(t.top)
+        guard !fresh, was > 0, let main = goal.band(0) else {
+            self.room = room
+            goal = made(nil)
+            layout = goal
+            t.top = Double(before.clamped(0, max(0, goal.height - room)))
+            return
+        }
+        let plain = made(nil), turned = plain.bands.first { b in goal.band(b.lane).map { $0.open != b.open } ?? false }
+        let there = goal.bands.filter { $0.bottom > before && $0.y < before + was && plain.band($0.lane) != nil }
+        let eye: LaneLayout.Band
+        if let b = turned.flatMap({ goal.band($0.lane) }) { eye = b }
+        // When the view gets another height, what is being worked on stays in it.
+        else if room != was, let l = blocks[m.lead ?? ""]?.clip.lane, let b = there.first(where: { $0.lane == l }) { eye = b }
+        else { eye = there.first { $0.lane == 0 } ?? there.min { abs($0.y + $0.height / 2 - before - was / 2) < abs($1.y + $1.height / 2 - before - was / 2) } ?? main }
+        var y = eye.y - before
+        // Lanes grow and shrink around their middle, and keep their share of the view.
+        if turned == nil { y = (y + eye.height / 2) * (room == was ? 1 : room / was) - (plain.band(eye.lane)?.height ?? 0) / 2 }
+        let new = made((eye.lane, y))
+        self.room = room
+        guard new != goal || room != was, let band = new.band(eye.lane) else { return }
+        // All of it in view, or at least its top.
+        let after = min(max(band.y - y, band.bottom + 6 - room), band.y - 6).clamped(0, max(0, new.height - room))
         origin = layout
         goal = new
         began = CACurrentMediaTime()
-        guard soft, !origin.bands.isEmpty else {
-            layout = new
-            t.top = Double(CGFloat(t.top).clamped(0, max(0, new.height - room)))
-            return
-        }
-        let before = CGFloat(t.top), after = (before + new.top(0) - origin.top(0)).clamped(0, max(0, new.height - room))
-        origin.shift(after - before)
-        layout = origin
+        if soft { origin.shift(after - before); layout = origin } else { layout = new }
         t.top = Double(after)
     }
 }

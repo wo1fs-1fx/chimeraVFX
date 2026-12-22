@@ -193,7 +193,7 @@ extension CurveState {
 
     func pasteEase() {
         guard let e = model.copiedEase else { model.say("Copy an ease first: from another move, or a cubic-bezier(…) from anywhere."); return }
-        model.setEase(e, moves)
+        model.setEase(e, moves, pasting: true)
     }
 
     /// F9 and its relatives: for the selected keyframes, or without any for both ends of the move under the playhead.

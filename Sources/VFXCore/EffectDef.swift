@@ -167,6 +167,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let memory: EffectMemory
     /// It moves by itself (noise, flicker), so it can't be drawn once and kept.
     public let animated: Bool
+    /// With these settings it stands still after all (a speed of 0), so its picture of a photo or title is drawn once.
+    public let still: (@Sendable (ParamValues) -> Bool)?
     /// Room it needs around the picture, in reference pixels (glows, shadows).
     public let margin: (@Sendable (ParamValues) -> Double)?
     /// Drawn by Swift code in VFXRender (registered under the same id) instead of the shader.
@@ -186,15 +188,17 @@ public struct EffectDef: Sendable, Identifiable {
         case cutout
         /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
         case dark
+        /// A word, for effects that are made for titles.
+        case title
         /// Someone in front of a green screen.
         case greenScreen
     }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
-                margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
+                still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
+        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
     }
 
     public func param(_ id: String) -> ParamSpec? { id == "mix" ? ClipProps.mix : params.first { $0.id == id } }

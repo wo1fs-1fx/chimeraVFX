@@ -61,7 +61,9 @@ extension CardSheet {
         case 49:
             guard let c = state.lead, case .media(let id) = c.item, let f = face(c.id) else { return false }
             files.toggle(id, f)
-        case 53: if files.playing { files.stop() } else { window?.makeFirstResponder(nil); return false }
+        case 53:
+            // One thing at a time: what plays here, what is selected here, and only then what is selected on the timeline.
+            if files.playing { files.stop() } else if !state.picked.isEmpty { rest(); state.pick([]) } else { window?.makeFirstResponder(nil); return false }
         case 51, 117: if state.lead?.isFile ?? false { state.model.removeMedia(Set(state.pickedFiles)); return true } else { return false }
         default:
             guard state.lead?.isFile ?? false else { return false }

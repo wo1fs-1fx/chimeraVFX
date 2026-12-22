@@ -66,8 +66,8 @@ struct ClipPainter {
             c.setFillColor(b.tint.bar.cgColor)
             c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar))
         }
-        if r.width >= 16 { title(b, r) }
-        if !b.keys.isEmpty, r.width >= 8, !look.contains(.open) { diamonds(b, r) }
+        title(b, r)
+        if r.width >= 8, !look.contains(.open), !(size == .small ? b.keys : b.plainKeys).isEmpty { diamonds(b, r) }
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
             c.fill(r)
@@ -92,11 +92,18 @@ struct ClipPainter {
         c.strokePath()
     }
 
+    /// The strip with the name. In the smallest lanes that is all of the clip but what lies under transitions.
+    static func bar(_ b: Block, _ r: CGRect, _ size: TimelineState.Rows, _ per: Double) -> CGRect {
+        guard size == .small else { return CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar) }
+        let head = CGFloat(b.head * per), tail = CGFloat(b.tail * per)
+        return CGRect(x: r.minX + head, y: r.minY, width: max(0, r.width - head - tail), height: r.height)
+    }
+
     /// Where the name begins: at the clip's edge, or at the view's when the clip begins further left.
     private static func nameStart(_ r: CGRect, _ view: CGRect) -> CGFloat { max(r.minX, min(view.minX, r.maxX - 60)) + 6 }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
-    /// The small signs at the right end of a clip's name, as many as leave the name enough room.
+    /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`.
     static func badges(_ b: Block, _ r: CGRect, view: CGRect) -> [Sign] {
         guard !b.badges.isEmpty else { return [] }
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view) + 15
@@ -116,8 +123,9 @@ struct ClipPainter {
     }
 
     /// The kind's symbol, the name, and the signs.
-    private func title(_ b: Block, _ r: CGRect) {
-        let ink = b.tint.ink, mid = r.minY + (size == .small ? r.height : size.bar) / 2
+    private func title(_ b: Block, _ whole: CGRect) {
+        let r = ClipPainter.bar(b, whole, size, per), ink = b.tint.ink, mid = r.midY
+        guard r.width >= 16 else { return }
         var x = ClipPainter.nameStart(r, view), right = min(r.maxX, max(view.maxX, r.minX + 60)) - 6
         if right - x > 40 {
             Ink.draw(Ink.symbol(b.symbol, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), in: c)
@@ -142,7 +150,8 @@ struct ClipPainter {
         var last = -CGFloat.infinity
         let origin = r.minX
         c.beginPath()
-        for t in b.keys {
+        // Those of the volume are on its line already.
+        for t in size == .small ? b.keys : b.plainKeys {
             guard t >= -1e-4, t <= b.clip.duration + 1e-4 else { continue }
             let x = (origin + CGFloat(t * per)).clamped(r.minX + h + 1, r.maxX - h - 1)
             // Closer than this they would only smear.
@@ -315,7 +324,7 @@ struct ClipPainter {
     static func fadeHandle(_ k: Clip, _ r: CGRect, _ per: Double, atStart: Bool) -> CGPoint {
         let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per)
         let x = atStart ? min(r.maxX - 6, max(r.minX + 6, r.minX + w)) : max(r.minX + 6, min(r.maxX - 6, r.maxX - w))
-        return CGPoint(x: x, y: r.minY + 5.5)
+        return CGPoint(x: x, y: r.minY + 4.5)
     }
 
     /// The volume line with its keyframes, and the fades: shades with the curve the sound follows.
@@ -373,6 +382,9 @@ struct ClipPainter {
         }
     }
 
+    /// How high a level is drawn: about as loud as it sounds, so that quiet voices show too.
+    private static func loudness(_ v: Double) -> CGFloat { CGFloat(pow(min(1, v), 0.6)) }
+
     private func wave(_ b: Block, _ r: CGRect) {
         let k = b.clip
         let from = max(r.minX, dirty.minX - 2).rounded(.down), to = min(r.maxX, dirty.maxX + 2)
@@ -404,10 +416,9 @@ struct ClipPainter {
                 var hi: Float = 0, avg: Float = 0
                 if let q = top.baseAddress { vDSP_maxv(q + a, 1, &hi, vDSP_Length(n)) }
                 if let q = mean.baseAddress, a + n <= mean.count { vDSP_meanv(q + a, 1, &avg, vDSP_Length(n)) }
-                let g = CGFloat(plain ? still : gain(k, volume, t))
-                let h = CGFloat(hi) * g
-                peaks.addLine(to: CGPoint(x: x, y: base - max(0.5, min(1, h) * high)))
-                body.addLine(to: CGPoint(x: x, y: base - max(0.5, min(1, CGFloat(avg) * g) * high)))
+                let g = plain ? still : gain(k, volume, t), h = Double(hi) * g
+                peaks.addLine(to: CGPoint(x: x, y: base - max(0.5, ClipPainter.loudness(h) * high)))
+                body.addLine(to: CGPoint(x: x, y: base - max(0.5, ClipPainter.loudness(Double(avg) * g) * high)))
                 if h > 1.001 { clipped.addRect(CGRect(x: x, y: base - high, width: 1, height: 2)) }
                 x += 1
             }

@@ -36,4 +36,19 @@ import VFXEffects
             #expect(far <= 3, "\(d.id) \(v) is not clean at \(at): off by \(far)")
         } } }
     }
+
+    /// What an effect calls still is drawn once and kept: it has to look the same at any time.
+    @Test func whatClaimsToStandStillDoes() throws {
+        let preview = EffectPreview(), scene = try preview.image(EffectLibrary.sample, width: 320, height: 180, at: 1), photo = EffectPreview(picture: scene)
+        var checked = 0
+        for d in EffectLibrary.all { guard let still = d.still else { continue }
+            for v in [[:]] + d.presets.map(\.values) where still(d.values(v)) {
+                func bytes(_ t: Double) throws -> [UInt8] { [UInt8](try #require(try photo.image(d, values: v, width: 320, height: 180, at: t).dataProvider?.data) as Data) }
+                let far = zip(try bytes(1), try bytes(2.37)).map { abs(Int($0) - Int($1)) }.max() ?? 0
+                #expect(far <= 1, "\(d.id) \(v) moves: off by \(far)")
+                checked += 1
+            }
+        }
+        #expect(checked > 30)
+    }
 }

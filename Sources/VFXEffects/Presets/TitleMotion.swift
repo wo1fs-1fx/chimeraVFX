@@ -12,13 +12,16 @@ enum TitleMotion {
 
     /// When each part starts, and the end: longer words stay longer, and the last one longest.
     private static func beats(_ parts: [String], _ whole: Double) -> [Double] {
-        let weight = parts.enumerated().map { 1 + 0.06 * Double($1.count) + ($0 == parts.count - 1 ? 0.9 : 0) }, sum = weight.reduce(0, +)
-        var t = [0.0]
-        for w in weight { t.append((t.last ?? 0) + w / sum * whole) }
-        return t
+        var ends = [0.0], sum = 0.0
+        for (n, p) in parts.enumerated() {
+            sum += 1 + 0.06 * Double(p.count)
+            if n == parts.count - 1 { sum += 0.9 }
+            ends.append(sum)
+        }
+        return ends.map { $0 / max(sum, 1) * whole }
     }
 
-    private static let slam = TitlePreset.make(
+    private static let slam: TitlePreset = .make(
         "wordSlam", "Word Slam", .kinetic, "One word at a time hits the frame, as large as it fits, each one pushed out by the next.",
         tags: ["type", "impact", "trailer", "fast", "hype", "beat"], [("Text", "Less talk more clay")], duration: 3, least: 1.4) { b in
         let parts = Board.parts(b.says(0) ?? "", (b.duration / 0.12).clamped(1, 6).whole), t = beats(parts, b.duration)
@@ -37,7 +40,7 @@ enum TitleMotion {
         }
     }
 
-    private static let rush = TitlePreset.make(
+    private static let rush: TitlePreset = .make(
         "scaleRush", "Scale Rush", .kinetic, "Words fly at the camera out of the distance and past it, one chasing the other.",
         tags: ["type", "zoom", "fast", "tunnel", "intro", "energy"], [("Text", "Ready or not here we come")], duration: 3, least: 1.4) { b in
         let parts = Board.parts(b.says(0) ?? "", (b.duration / 0.24).clamped(1, 5).whole), t = beats(parts, b.duration)
@@ -54,7 +57,7 @@ enum TitleMotion {
         }
     }
 
-    private static let roll = TitlePreset.make(
+    private static let roll: TitlePreset = .make(
         "verticalRoll", "Vertical Roll", .kinetic, "A sentence whose last word keeps changing, as on a wheel. Put commas between the words.",
         tags: ["type", "slot", "list", "rotate", "change", "words"], [("Start", "We make"), ("Words", "films, noise, mugs, trouble")], duration: 5, least: 2.2) { b in
         let split = (b.says(1) ?? "").split { ",;/|\n".contains($0) }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -92,7 +95,7 @@ enum TitleMotion {
         b.track(i, "position", keys)
     }
 
-    private static let stack = TitlePreset.make(
+    private static let stack: TitlePreset = .make(
         "stackedLines", "Stacked Lines", .kinetic, "Every line as wide as the others, so short words get huge. They shoot in from both sides.",
         tags: ["type", "poster", "justified", "block", "bold", "stack"], [("Text", "Do it once more with feeling")], duration: 4) { b in
         guard let text = b.says(0) else { return }
@@ -118,7 +121,7 @@ enum TitleMotion {
 
     // MARK: Credits
 
-    private static let credits = TitlePreset.make(
+    private static let credits: TitlePreset = .make(
         "rollingCredits", "Rolling Credits", .credits, "Names roll up the frame at a steady pace. Write “Role: Name” on each line; a longer clip rolls more slowly.",
         tags: ["end", "names", "scroll", "film", "cast", "crew"],
         [("Title", "Paper Boats"), ("Credits", "Director: Ada Holm\nCamera: Ben Ito\nSound: Carla Reyes\nEditing: Dev Nair\nMusic: The Quiet Kilns\n\nThank you: everyone at the harbor hall")], duration: 12, least: 0.1) { b in
@@ -138,16 +141,20 @@ enum TitleMotion {
             } else { left = column(rows.map(\.role), one, size, half); right = column(rows.map(\.name), two, size, half) }
         }
         let title = b.fit(0, Face(800, tracking: -1, leading: 104), 110, lines: 3), space = title == nil || right == nil ? 0 : 130 * b.u
-        let high = (title?.height ?? 0) + space + (right?.height ?? 0), way = b.h / 2 + high / 2 + 60 * b.u, y = high / 2 - (right?.height ?? 0) / 2
+        let high = (title?.height ?? 0) + space + (right?.height ?? 0), way = b.h / 2 + high / 2 + 60 * b.u, y = high / 2 - (right?.height ?? 0)
         // One helper carries all of them: its two keyframes are the whole movement.
         let roll = b.add(.null, "Roll", size: .zero)
         b.track(roll, "position", [(0, .point(Vec2(0, way)), .even), (Board.end, .point(Vec2(0, -way)), .end)])
         b.attach(b.type("Title", title, y: (title?.height ?? 0) / 2 - high / 2), to: roll)
-        b.attach(b.type("Roles", left, x: -gap / 2, y: y, edge: .right, soft), to: roll)
-        b.attach(b.type("Names", right, x: left == nil ? 0 : gap / 2, y: y, edge: left == nil ? .middle : .left), to: roll)
+        func put(_ name: String, _ c: Copy?, x: Double, edge: Board.Edge, _ color: RGBA) {
+            let list = c?.blocks(atMost: left == nil ? 4 : 2) ?? []
+            for (n, part) in list.enumerated() { b.attach(b.type(list.count > 1 ? "\(name) \(n + 1)" : name, part.copy.tight, x: x, y: y + part.y, edge: edge, color), to: roll) }
+        }
+        put("Roles", left, x: -gap / 2, edge: .right, soft)
+        put("Names", right, x: left == nil ? 0 : gap / 2, edge: left == nil ? .middle : .left, .white)
     }
 
-    private static let card = TitlePreset.make(
+    private static let card: TitlePreset = .make(
         "creditCard", "Credit Card", .credits, "One credit in the middle of the frame: small job, large name. Put several behind each other for opening credits.",
         tags: ["opening", "directed by", "name", "film", "single"], [("Job", "Directed by"), ("Name", "Ada Holm")], duration: 4, least: 2.6) { b in
         let a = b.fit(0, Face(500, tracking: 14, leading: 140, upper: true), 32, lines: 2), c = b.fit(1, Face(600, width: 108, tracking: -0.5, leading: 108), 112, lines: 3)
@@ -161,7 +168,7 @@ enum TitleMotion {
 
     // MARK: Social
 
-    private static let follow = TitlePreset.make(
+    private static let follow: TitlePreset = .make(
         "followButton", "Follow Button", .social, "A button pops up, a pointer clicks it, and its text changes.",
         tags: ["subscribe", "like", "click", "cursor", "channel", "button"], [("Before", "Follow"), ("After", "Following")], duration: 4, least: 3) { b in
         // One size and one line for both, whatever they say.
@@ -195,7 +202,7 @@ enum TitleMotion {
         b.clips[pointer].motionBlur = true
     }
 
-    private static let place = TitlePreset.make(
+    private static let place: TitlePreset = .make(
         "locationTag", "Location", .social, "A map pin drops in and the place's name comes out of it.",
         tags: ["map", "pin", "travel", "city", "where", "vlog"], [("Place", "Lisbon"), ("Region", "Portugal")], duration: 4) { b in
         let high = 118 * b.u, wide = high * 0.74, gap = 30 * b.u, room = b.inner - wide - gap
@@ -216,7 +223,7 @@ enum TitleMotion {
         b.key(hole, "opacity", [(0, 0, .fade), (0.1, 100, .end)])
     }
 
-    private static let quote = TitlePreset.make(
+    private static let quote: TitlePreset = .make(
         "quoteCard", "Quote Card", .social, "A quotation on a white card with a large mark and the name below.",
         tags: ["citation", "card", "testimonial", "review", "text", "saying"], [("Quote", "You don\u{2019}t make the pot. You help it find out what it is."), ("Author", "Ada Holm")], duration: 6, least: 3) { b in
         let pad = Vec2(b.tall ? 70 : 92, 88) * b.u, wide = min(b.inner, 1240 * b.u), room = wide - 2 * pad.x
@@ -237,7 +244,7 @@ enum TitleMotion {
         b.attach(b.type("Author", n, x: left, y: size.y / 2 - pad.y - (n?.height ?? 0) / 2, edge: .left, dark.faded(0.62), from: 0.9, in: .move("fadeIn", 0.6)), to: i)
     }
 
-    private static let countdown = TitlePreset.make(
+    private static let countdown: TitlePreset = .make(
         "countdownNumber", "Countdown", .social, "Counts down to one while a ring runs out, with a last word if you like. The clip's length is shared evenly.",
         tags: ["timer", "3 2 1", "number", "seconds", "start", "ring"], [("From", "3"), ("At the End", "Go!")], duration: 4, least: 0.1) { b in
         let last = b.says(1), most = max(1, Int(b.duration / 0.12) - (last == nil ? 0 : 1)), n = (Int((b.says(0) ?? "3").filter(\.isNumber)) ?? 3).limited(1, min(99, most)), steps = n + (last == nil ? 0 : 1)
@@ -261,7 +268,7 @@ enum TitleMotion {
         b.key(i, "opacity", [(0, 0, .fade), (min(0.1, at(0, 0.1)), 100, .end), (-0.12, 100, .fade), (Board.end, 0, .end)])
     }
 
-    private static let progress = TitlePreset.make(
+    private static let progress: TitlePreset = .make(
         "progressBar", "Progress Bar", .social, "A thin bar that fills up from the first to the last moment. Make it as long as the video; delete the label if you don't need it.",
         tags: ["time", "loading", "retention", "timeline", "watch"], [("Label", "Wait for it")], duration: 10, least: 1) { b in
         // At the top in videos for phones: their apps cover the lower part.
@@ -274,7 +281,7 @@ enum TitleMotion {
         b.type("Label", b.fit(0, Face(700, leading: 120), 34, lines: 2), x: b.left, y: y + (b.tall ? 52 : -46) * b.u, edge: .left, from: 0.2, in: .move("fadeIn", 0.4), out: .move("fadeOut", 0.2))
     }
 
-    private static let end = TitlePreset.make(
+    private static let end: TitlePreset = .make(
         "endCard", "End Card", .social, "A dark last page with a thank-you and two empty frames for your next videos.",
         tags: ["outro", "end screen", "thanks", "next video", "channel"], [("Title", "Thanks for watching"), ("Line", "A new film every Sunday")], duration: 8, least: 2.4) { b in
         let a = b.fit(0, Face(800, tracking: -1.5, leading: 100), 108, lines: 2), c = b.fit(1, Face(400, leading: 125), 44, lines: 2), gap = 44 * b.u

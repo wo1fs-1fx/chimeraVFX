@@ -23,7 +23,7 @@ extension PaintEffects {
             EffectPreset("Trembling Line", ["weight": 4, "detail": 60, "shake": 65]),
         ],
         passes: PaintKit.study { $0["weight"] * 1.4 + 5 } + [.run("draw")],
-        animated: true,
+        animated: true, still: { $0["shake"] == 0 },
         shader: PaintKit.flow + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, negative(p.ink, p.paper)); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight, negative(p.ink, p.paper)); }
@@ -202,6 +202,7 @@ extension PaintEffects {
             EffectPreset("Old Banner", ["size": 8, "depth": 60, "worn": 60, "rough": 60]),
         ],
         passes: [.run("cloth"), .run("light")],
+        showcase: ["depth": 130, "size": 14],
         shader: PaintKit.relief + """
         // The height of the threads in w.
         float4 cloth(FX fx, P p) {

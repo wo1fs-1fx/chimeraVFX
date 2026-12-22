@@ -64,37 +64,41 @@ final class LookPlan: @unchecked Sendable {
 
     // MARK: Ready-made plans
 
-    /// Points along each side of a color table. Pictures get what ChimeraFX uses for finished images.
-    static let full = 65, small = 33
+    /// Points along each side of a color table, for finished pictures and for quick ones. White lies at 0.8 of a side, where the tables
+    /// have a bend: with these numbers a point is exactly there. (With ChimeraFX's own 65 and 33, white comes out up to 2 and 5 % too bright.)
+    static let full = 66, small = 36
 
-    private final class Slot: @unchecked Sendable { let lock = NSLock(); var plan: Result<LookPlan, Error>?; var used = 0 }
+    private final class Slot: @unchecked Sendable {
+        let look: String, size: Int, lock = NSLock()
+        var plan: Result<LookPlan, Error>?
+        init(_ look: String, _ size: Int) { self.look = look; self.size = size }
+    }
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var slots: [String: Slot] = [:]
-    nonisolated(unsafe) private static var clock = 0
+    /// The one asked for last is at the end.
+    nonisolated(unsafe) private static var slots: [Slot] = []
     /// How many plans are kept. One takes 2 MB or a little more.
     static let most = 48
 
     private static func slot(_ look: String, _ size: Int) -> (slot: Slot, isNew: Bool) {
-        let key = "\(size)|\(look)"
         lock.lock(); defer { lock.unlock() }
-        clock += 1
-        let old = slots[key], s = old ?? Slot()
-        slots[key] = s
-        s.used = clock
-        if slots.count > most, let oldest = slots.min(by: { $0.value.used < $1.value.used })?.key { slots[oldest] = nil }
+        // Compared, not hashed: a look with a LUT in it can be two million letters long, and this is asked for every picture.
+        let old = slots.lastIndex { $0.size == size && $0.look == look }.map { slots.remove(at: $0) }
+        let s = old ?? Slot(look, size)
+        slots.append(s)
+        if slots.count > most { slots.removeFirst() }
         return (s, old == nil)
     }
 
-    private static func fill(_ s: Slot, _ look: String, _ size: Int) throws -> LookPlan {
+    private static func fill(_ s: Slot) throws -> LookPlan {
         s.lock.lock(); defer { s.lock.unlock() }
         if let p = s.plan { return try p.get() }
-        let made = Result { try LookPlan(look, size: size) }
+        let made = Result { try LookPlan(s.look, size: s.size) }
         s.plan = made
         return try made.get()
     }
 
     /// The plan for a look. Its color is baked the first time it is asked for; whoever else needs it meanwhile waits.
-    static func of(_ look: String, size: Int = full) throws -> LookPlan { try fill(slot(look, size).slot, look, size) }
+    static func of(_ look: String, size: Int = full) throws -> LookPlan { try fill(slot(look, size).slot) }
 
     /// The plan for a picture that is wanted right away: one with small tables, made in a tenth of the time, until the full one is ready.
     static func quick(_ look: String) throws -> LookPlan {
@@ -104,7 +108,7 @@ final class LookPlan: @unchecked Sendable {
             if let p = s.plan { return try p.get() }
         }
         let p = try of(look, size: small)
-        if isNew { DispatchQueue.global(qos: .utility).async { _ = try? fill(s, look, full) } }
+        if isNew { DispatchQueue.global(qos: .utility).async { _ = try? fill(s) } }
         return p
     }
 }

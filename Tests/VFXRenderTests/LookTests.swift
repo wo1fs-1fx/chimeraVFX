@@ -127,8 +127,8 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     let looks = LookStore(folder: URL(fileURLWithPath: "/nowhere"), hosts: URL(fileURLWithPath: "/nowhere")).all
     init() { start(); engine = RenderEngine() }
 
-    private func draw(_ look: String, on p: Pixels, amount: Double = 1, frame: Int = 0, scale: Double = 1, margin: Int = 0) throws -> Pixels {
-        let plan = try LookPlan.of(look, size: LookPlan.small)
+    private func draw(_ look: String, on p: Pixels, amount: Double = 1, frame: Int = 0, scale: Double = 1, margin: Int = 0, size: Int = LookPlan.small) throws -> Pixels {
+        let plan = try LookPlan.of(look, size: size)
         return engine.draw(Project(id: "x", name: "x", width: 64, height: 64, fps: 30)) { ctx in
             var pic = Picture(tex: p.texture(ctx), width: p.w - 2 * margin, height: p.h - 2 * margin, scale: scale)
             pic.margin = margin
@@ -206,6 +206,14 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         }
     }
 
+    @Test func builtInLooksMatchChimeraFX() throws {
+        let p = Pixels.scene(240, 135)
+        for l in looks {
+            let d = try draw(l.json, on: p).off(Reference.draw(l.json, on: p))
+            #expect(d.max < 0.012 && d.mean < 0.0003, "\(l.name): \(d)")
+        }
+    }
+
     @Test func strengthMixesWithTheOriginal() throws {
         let l = look([("exposure", ["stops": -1]), ("glow", [:]), ("fade", ["lift": 0.2])]), p = Pixels.seeThrough
         let all = try draw(l, on: p), half = try draw(l, on: p, amount: 0.5)
@@ -260,7 +268,6 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                         let c = ctx.flush(wait: true)
                         best = min(best, (c.gpuEndTime - c.gpuStartTime) * 1000)
                     }
-                    if ProcessInfo.processInfo.environment["SPEED"] != nil { print(width, l.name, String(format: "%.2f", best)) }
                     #expect(best < most, "\(l.name) at \(width)×\(height): \(best) ms")
                 }
             }
@@ -326,12 +333,36 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         #expect(errors.isEmpty, "\(errors)")
     }
 
+    /// White is the most common color of all, and the tables have a bend there: one of their points has to be exactly on it.
+    @Test func whiteIsExact() throws {
+        let white = Pixels(1, 1) { _, _, _, _ in SIMD4(1, 1, 1, 1) }
+        for tool in [("fade", ["lift": 0.2]), ("splitTone", ["highlightHue": 40, "highlightAmount": 0.6]), ("filmPrint", ["print": "warm"]), ("bleachBypass", ["amount": 0.6])] as [(String, JSON)] {
+            let l = look([tool])
+            // Of six points a side, one is on white too: what ChimeraFX itself makes of it.
+            let exact = try LookScript.bake(l, tables: 1, size: 6)[4 * 36 + 4 * 6 + 4]
+            for size in [LookPlan.small, LookPlan.full] {
+                let drawn = try draw(l, on: white, size: size).at(0, 0)
+                for c in 0..<3 { #expect(abs(Double(drawn[c]) - gamma(Double(exact[c]))) < 0.001, "\(tool.0) \(size): \(drawn)") }
+            }
+        }
+    }
+    private func gamma(_ x: Double) -> Double { x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055 }
+
     /// A preview starts with small tables and goes on with the full ones as soon as they are there.
     @Test func previewsGetBetter() async throws {
         let l = look([("exposure", ["stops": 0.123]), ("contrast", ["amount": 0.234])]), first = try LookPlan.quick(l)
         #expect(try first === LookPlan.of(l, size: LookPlan.small) && first !== LookPlan.of(l))
         #expect(try LookPlan.quick(l) === LookPlan.of(l))
         #expect(throws: CommandError.self) { try LookPlan.quick("{}") }
+        // A project's looks can be made ready ahead of time: then even the first picture has the full tables. (Asking starts the work too, so each try has a look of its own.)
+        var ready = false
+        for i in 1...8 where !ready {
+            let next = look([("exposure", ["stops": .number(0.3 + Double(i) / 100)])])
+            ChimeraFX.prepare(project([solid([effect(next), effect(" "), effect("No Such Look")])]))
+            try await Task.sleep(for: .seconds(0.2 * Double(i)))
+            ready = try LookPlan.quick(next) !== LookPlan.of(next, size: LookPlan.small)
+        }
+        #expect(ready)
     }
 }
 

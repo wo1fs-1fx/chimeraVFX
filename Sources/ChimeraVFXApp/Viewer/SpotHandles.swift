@@ -38,13 +38,17 @@ final class SpotHandles: StageHandles {
             ink.line(a.from + (a.at - a.from).unit * 8, a.at, StageInk.amber)
             ink.dot(a.at, 8, view.grip?.id == "angle" ? StageInk.white : StageInk.amber, edge: StageInk.amberDeep, border: 1)
         }
-        for t in points {
-            let c = view.grip?.id == t.ref.id ? StageInk.white : StageInk.amber, p = t.at
+        // Four points are the corners of something, two the ends.
+        if [2, 4].contains(points.count) { ink.path(points.map(\.at), closed: points.count == 4, StageInk.color(Theme.warn, 0.7), width: 1, rim: 0.4, dash: points.count == 2 ? (4, 4) : nil) }
+        // Names keep clear of the angle's line and of each other.
+        let left = angle.map { $0.at.x > $0.from.x + 20 } ?? false
+        for (n, t) in points.enumerated() {
+            let c = view.grip?.id == t.ref.id ? StageInk.white : StageInk.amber, p = t.at, row = Double(points[..<n].filter { ($0.at - p).length < 18 }.count) * 20
             // An offset is counted from the middle: a line shows from where.
             if t.spec.unit != .percent, let o = t.rig.picture.seen(.zero) { ink.line(s.map.view(o), p, StageInk.color(Theme.warn, 0.6), width: 0.5, dash: (3, 3)) }
             ink.dot(p, 13, StageInk.color(Theme.warn, 0.12), edge: c, border: 1.5)
             for d in [ViewPoint(1, 0), ViewPoint(-1, 0), ViewPoint(0, 1), ViewPoint(0, -1)] { ink.line(p + d * 4, p + d * 10, c) }
-            ink.word(t.spec.name, .name, at: p + ViewPoint(14, 0), hang: (0, 0.5))
+            ink.word(t.spec.name, .name, at: p + ViewPoint(left ? -14 : 14, row), hang: (left ? 1 : 0, 0.5))
         }
     }
 
@@ -63,27 +67,40 @@ final class SpotHandles: StageHandles {
     }
 
     private func move(_ t: Target, _ press: StagePress, _ s: StageScene) -> StageDrag? {
-        let snap = StageSnap(s, moving: []), g = view.gesture("spot"), from = s.map.stage(t.at), plane = t.rig.picture, id = model.compID, at = s.local(t.rig.clip)
+        let g = view.gesture("spot"), from = s.map.stage(t.at), plane = t.rig.picture, id = model.compID, at = s.local(t.rig.clip), share = t.spec.unit == .percent
+        func under(_ v: Vec2) -> Vec2 { share ? t.rig.point(percent: v) : v * s.comp.unit }
+        func seen(_ x: Double, _ y: Double) -> Vec2? { plane.seen(under(Vec2(x, y))) }
+        // It sticks to the middle, the thirds and the edges of its own picture, however that is turned.
+        let stops: [(at: Double, name: String)] = share ? [(50, "Center"), (0, "Edge"), (100, "Edge"), (100.0 / 3, "Third"), (200.0 / 3, "Third")] : [(0, "Center")]
+        let half = share ? Vec2(50, 50) : t.rig.size * (0.5 / s.comp.unit), middle = share ? Vec2(50, 50) : .zero
+        func reach(_ step: Vec2) -> Double { seen(middle.x, middle.y).flatMap { a in seen(middle.x + step.x, middle.y + step.y).map { 6 / max(1e-6, ($0 - a).length * s.map.zoom) } } ?? 0 }
+        let near = Vec2(reach(Vec2(1, 0)), reach(Vec2(0, 1)))
+        var held = 0
         return StageDrag(move: { [weak self] to, flags in
-            guard let self else { return }
-            var f = from + (to - press.at)
-            if self.view.snaps(flags) { f = f + snap.pull(point: f) } else { snap.clear() }
-            guard let q = plane.under(f) else { return }
-            let raw = t.spec.unit == .percent ? t.rig.percent(q) : q * (1 / s.comp.unit), v = Vec2((raw.x * 10).rounded() / 10, (raw.y * 10).rounded() / 10)
+            guard let self, let q = plane.under(from + (to - press.at)) else { return }
+            var v = share ? t.rig.percent(q) : q * (1 / s.comp.unit), guides: [StageGuide] = []
+            if self.view.snaps(flags) {
+                if let x = stops.first(where: { abs($0.at - v.x) < near.x }) { v.x = x.at; if let a = seen(x.at, middle.y - half.y), let b = seen(x.at, middle.y + half.y) { guides.append(StageGuide(a: a, b: b, name: x.name)) } }
+                if let y = stops.first(where: { abs($0.at - v.y) < near.y }) { v.y = y.at; if let a = seen(middle.x - half.x, y.at), let b = seen(middle.x + half.x, y.at) { guides.append(StageGuide(a: a, b: b, name: y.name)) } }
+            }
+            if guides.count > held { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            held = guides.count
+            v = Vec2((v.x * 10).rounded() / 10, (v.y * 10).rounded() / 10)
             self.model.drag("Change \(t.spec.name)", g) { p in _ = p.edit(id) { $0.put(t.ref, .point(v), at: at) } }
-            self.view.guides = snap.guides
+            self.view.guides = guides
             self.view.note = "\(BoxHandles.round(v.x)), \(BoxHandles.round(v.y))\(t.spec.unit == .percent ? " %" : "")"
         })
     }
 
     private func turn(_ a: Hand, _ press: StagePress, _ s: StageScene) -> StageDrag? {
         let plane = a.rig.picture, g = view.gesture("angle"), id = model.compID, at = s.local(a.rig.clip)
+        var free = a.value
         return StageDrag(move: { [weak self] to, flags in
             guard let self, let q = plane.under(to) else { return }
             let d = q - a.middle, raw = atan2(d.y, d.x) * 180 / .pi
-            // The turn closest to where it was, so 350° goes on to 370°.
-            var v = a.value + (raw - a.value).remainder(dividingBy: 360)
-            v = flags.contains(.shift) ? (v / 15).rounded() * 15 : v.rounded()
+            // Around and around: each small step the short way.
+            free += (raw - free).remainder(dividingBy: 360)
+            let v = flags.contains(.shift) ? (free / 15).rounded() * 15 : free.rounded()
             self.model.drag("Change \(a.spec.name)", g) { p in _ = p.edit(id) { $0.put(a.ref, .number(v), at: at) } }
             self.view.note = "\(BoxHandles.round(v))°"
             self.view.dragCursor = StageCursor.turning(atan2(d.y, d.x))

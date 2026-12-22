@@ -107,15 +107,15 @@ private struct CurvePathNote: View {
     @State private var glow = false
     var body: some View {
         HStack(spacing: 8) {
-            if !short { Text(split ? "x and y have an ease each." : (state.speed ? "How fast it moves along its path: at 0 it stands still." : "x and y share one ease along the path. Shape it in the speed graph, or")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
+            if !short { Text(split ? "X and Y have an ease each." : (state.speed ? "How fast it moves along its path: at 0 it stands still." : "X and Y share one ease along the path. Shape it in the speed graph, or")).font(Theme.font(11, 450).ui).foregroundStyle((glow ? Theme.accentBright : Theme.text3).ui).lineLimit(1) }
             Button { state.model.separate(prop, !split) } label: {
-                Text(split ? "Join x and y" : (short || state.speed ? "Separate x and y" : "separate x and y")).font(Theme.font(11, 560).ui).foregroundStyle((glow ? Theme.accentInk : Theme.text).ui)
+                Text(split ? "Join X and Y" : (short || state.speed ? "Separate X and Y" : "separate X and Y")).font(Theme.font(11, 560).ui).foregroundStyle((glow ? Theme.accentInk : Theme.text).ui)
                     .padding(.horizontal, 8).frame(height: 19)
                     .background(RoundedRectangle(cornerRadius: 5).fill((glow ? Theme.accent : Theme.raised).ui))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.edge.ui, lineWidth: glow ? 0 : 1)).contentShape(Rectangle())
             }
             .buttonStyle(.plain).fixedSize()
-            .help(split ? "One ease for both, along the path" : "Give x and y curves of their own, with handles in the value graph")
+            .help(split ? "One ease for both, along the path" : "Give X and Y curves of their own, with handles in the value graph")
         }
         .onChange(of: state.hints) { withAnimation(.easeOut(duration: 0.15)) { glow = true }; DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { withAnimation(.easeOut(duration: 0.5)) { glow = false } } }
     }
@@ -220,11 +220,8 @@ private struct CurveKeyFields: View {
     }
 
     private var clock: NumberField.Words {
-        let r = model.comp.rate, len = model.comp.duration
-        return .init(show: { t in
-            let n = r.nearestFrame(t), b = Int(r.value.rounded())
-            return "\(n / b / 60):" + String(format: "%02d:%02d", n / b % 60, n % b)
-        }, read: { s, _ in
+        let c = model.comp, r = c.rate, len = c.duration
+        return .init(show: { c.clock($0) }, read: { s, _ in
             // "1:12:05" is minutes, seconds and frames here, as it is shown.
             let p = s.split(separator: ":").compactMap { Double($0) }
             if p.count == 3 { return p[0] * 60 + p[1] + p[2] / r.value }

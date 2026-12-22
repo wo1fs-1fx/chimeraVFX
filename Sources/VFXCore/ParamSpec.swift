@@ -75,13 +75,13 @@ public struct ParamSpec: Identifiable, Sendable {
         ParamSpec(id: id, name: name, kind: .number, def: .number(def), range: range, slider: slider, unit: unit, help: help)
     }
 
-    public static func integer(_ id: String, _ name: String, _ def: Int, _ range: ClosedRange<Int>, _ help: String = "") -> ParamSpec {
-        ParamSpec(id: id, name: name, kind: .number, def: .number(Double(def)), range: Double(range.lowerBound)...Double(range.upperBound), help: help, integer: true)
+    public static func integer(_ id: String, _ name: String, _ def: Int, _ range: ClosedRange<Int>, _ help: String = "", slider: ClosedRange<Double>? = nil) -> ParamSpec {
+        ParamSpec(id: id, name: name, kind: .number, def: .number(Double(def)), range: Double(range.lowerBound)...Double(range.upperBound), slider: slider, help: help, integer: true)
     }
 
     /// 0–100 % unless told otherwise. Shaders get it divided by 100.
-    public static func percent(_ id: String, _ name: String, _ def: Double, _ range: ClosedRange<Double> = 0...100, _ help: String = "") -> ParamSpec {
-        ParamSpec(id: id, name: name, kind: .number, def: .number(def), range: range, unit: .percent, help: help)
+    public static func percent(_ id: String, _ name: String, _ def: Double, _ range: ClosedRange<Double> = 0...100, _ help: String = "", slider: ClosedRange<Double>? = nil) -> ParamSpec {
+        ParamSpec(id: id, name: name, kind: .number, def: .number(def), range: range, slider: slider, unit: .percent, help: help)
     }
 
     /// Pixels of a 1080-line frame. Shaders get it in pixels of the picture they are drawing.

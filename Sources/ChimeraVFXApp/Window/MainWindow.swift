@@ -125,6 +125,7 @@ final class MainWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
             w.title = "Settings"
             w.styleMask = [.titled, .closable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
             w.appearance = window.appearance
             w.backgroundColor = Theme.panel
             w.isReleasedWhenClosed = false

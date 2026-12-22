@@ -95,13 +95,15 @@ extension MediaProbe {
         var video: Video?
         var sounds: [(codec: String, channels: Int)] = []
         var duration = 0.0
+        /// How many seconds the first picture comes after the start of the file. Sound that begins a hair earlier makes that.
+        var delay = 0.0
         /// AVI doesn't tell when pictures are shown, only in which order they are stored: decoding sorts that out, copying doesn't.
         var isAVI = false
 
         init(_ url: URL, _ ffmpeg: URL) throws {
             let p = Process(), pipe = Pipe()
             p.executableURL = ffmpeg.deletingLastPathComponent().appendingPathComponent("ffprobe")
-            p.arguments = ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,pix_fmt,width,height,channels,avg_frame_rate,field_order:stream_tags=alpha_mode:stream_disposition=attached_pic", "-of", "json", url.path]
+            p.arguments = ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration,format_name,start_time:stream=start_time,codec_type,codec_name,pix_fmt,width,height,channels,avg_frame_rate,field_order:stream_tags=alpha_mode:stream_disposition=attached_pic", "-of", "json", url.path]
             p.standardOutput = pipe
             p.standardError = FileHandle.nullDevice
             p.standardInput = FileHandle.nullDevice
@@ -123,6 +125,7 @@ extension MediaProbe {
                         || ["yuva", "rgba", "argb", "bgra", "abgr", "gbrap", "ya8", "ya16", "pal8"].contains { v.pixels.hasPrefix($0) }
                     v.isInterlaced = ["tt", "bb", "tb", "bt"].contains(s["field_order"] as? String ?? "")
                     video = v
+                    delay = (Double(s["start_time"] as? String ?? "") ?? 0) - (Double(format?["start_time"] as? String ?? "") ?? 0)
                 } else if s["codec_type"] as? String == "audio" { sounds.append((codec, s["channels"] as? Int ?? 2)) }
             }
         }
@@ -140,8 +143,13 @@ extension MediaProbe {
         private var isDeep: Bool { ["10le", "10be", "12le", "12be", "16le", "16be", "p010", "p016", "p210"].contains { video?.pixels.contains($0) == true } }
         var needsMOV: Bool { video?.codec == "prores" || (video?.isTransparent == true && !keepsVideo) }
 
-        /// ffmpeg's own VP8 and VP9 decoders ignore transparency.
-        var input: [String] { video?.isTransparent == true ? ["vp8": ["-c:v", "libvpx"], "vp9": ["-c:v", "libvpx-vp9"]][video?.codec ?? ""] ?? [] : [] }
+        var input: [String] {
+            // The copy begins with its first picture. Otherwise all of them would lie beside the beat.
+            var a = delay > 0 && delay < 0.1 ? ["-itsoffset", String(format: "%.6f", -delay)] : []
+            // ffmpeg's own VP8 and VP9 decoders ignore transparency.
+            if let v = video, v.isTransparent, let better = ["vp8": "libvpx", "vp9": "libvpx-vp9"][v.codec] { a += ["-c:v", better] }
+            return a
+        }
 
         var output: [String] {
             var a: [String] = []

@@ -47,7 +47,7 @@ extension ViewerView {
 
     override func performDragOperation(_ i: NSDraggingInfo) -> Bool {
         guard let load = Dragged.load(i) else { return false }
-        let p = ViewPoint(convert(i.draggingLocation, from: nil)), d = look(load, at: p, scene)
+        let p = ViewPoint(convert(i.draggingLocation, from: nil)), d = look(load, at: p, freshScene)
         drop = nil
         defer { changed() }
         guard let d else { return false }
@@ -98,5 +98,5 @@ extension ViewerView {
         }
     }
 
-    private func short(_ s: String) -> String { s.count > 34 ? s.prefix(33) + "…" : s }
+    func short(_ s: String) -> String { s.count > 34 ? s.prefix(33) + "…" : s }
 }

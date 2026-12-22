@@ -100,7 +100,7 @@ extension StylizeEffects {
         ],
         passes: [.blur(scale: 0.125, input: -1) { $0["size"] * 0.9 + 20 }, .run("reach", scale: 0.125), .run("effect")],
         margin: { min(1000, $0["distance"] * 0.9) },
-        stage: .cutout,
+        stage: .title,
         shader: """
         // Pieces are sorted into layers. Those of one layer fly alike, so their flight can be followed back from any spot of the picture to the place they left.
         constant int layers = 18;

@@ -29,7 +29,8 @@ public final class EffectPreview: @unchecked Sendable {
     /// The picture that stands for an effect in the library: with settings and at a moment that show what it does.
     public func poster(_ def: EffectDef, width: Int, height: Int) throws -> CGImage {
         let turn = def.kind == .transition, i = try image(def, values: def.showcase, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
-        guard !def.showcase.isEmpty || def.stage == .greenScreen else { return i }
+        let corrects = !def.showcase.isEmpty && [.color, .key, .blur].contains(def.category)
+        guard corrects || def.stage == .greenScreen else { return i }
         // Tools that correct a picture: before on the left, after on the right.
         let target = RenderEngine.target(engine.gpu.device, width, height)
         stage = def.stage
@@ -98,7 +99,7 @@ public final class EffectPreview: @unchecked Sendable {
                     func input(_ t: Double) throws -> Picture { ctx.withMargin(try self.base(ctx, w - 2 * edge, h - 2 * edge, t, on: on, sways: sways), edge) }
                     let now = try input(t)
                     if self.measures { ctx.flush(wait: true) }
-                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: on != .cutout && on != .dark && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
+                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: (on == .picture || on == .greenScreen) && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
                     result = ctx.withMargin(result, edge)
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
@@ -107,7 +108,7 @@ public final class EffectPreview: @unchecked Sendable {
             }
             if result.margin > 0, !self.small { result = ctx.withMargin(result, 0) }
             // Shadows and outlines are easiest to see on something light; where a picture is clear otherwise, squares show it.
-            let light = (self.stage ?? def?.stage) == .cutout && def?.category != .light
+            let light = [.cutout, .title].contains(self.stage ?? def?.stage ?? .picture) && def?.category != .light
             result.tex = self.squares(ctx, below: result.tex, size: Double(min(w, h)) / 24, light: light)
             ctx.output(result.tex, into: target, background: .black, frame: 0)
             last = ctx.flush(wait: true)
@@ -130,6 +131,11 @@ public final class EffectPreview: @unchecked Sendable {
     /// - Parameter sways: moves the picture from side to side, passing the middle at this time.
     private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, on stage: EffectDef.Stage = .picture, sways: Double? = nil) throws -> Picture {
         let sway = sways.map { sin((t - $0) * 2.8) * 0.9 } ?? 0
+        if stage == .title {
+            let scale = Double(min(w, h)) / 1080, wide = Double(w) / scale
+            let word = EffectAsset.Line("Wow!", at: Vec2(50, 50), anchor: Vec2(0.5, 0.5), size: min(560, wide * 0.3), color: RGBA(hex: 0x8F5BFF), weight: 900, tracking: -2)
+            if let t = ctx.linesPicture([word], width: w, height: h, px: scale) { return Picture(tex: t, width: w, height: h, margin: 0, scale: scale) }
+        }
         if let i = picture {
             if pictureTexture == nil, let c = Drawing.canvas(i.width, i.height) {
                 c.saveGState()

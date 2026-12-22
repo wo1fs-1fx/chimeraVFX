@@ -101,6 +101,7 @@ final class ViewerView: NSView, KeyTaker {
         }
         typing.follow()
         crop.follow()
+        loupe.follow()
         if model.viewer.tool != .pen, pen.isDrawing { pen.finish() }
         if let id = masks.shaping, model.selection != [id] { masks.shaping = nil }
         if let p = pointer, drag == nil { look(at: p, NSEvent.modifierFlags) }
@@ -146,7 +147,7 @@ final class ViewerView: NSView, KeyTaker {
         return s
     }
 
-    /// The scene after a change made this very moment.
+    /// The scene after a change made this very moment: clicks and keys start from this, watchers tell of changes a little later.
     var freshScene: StageScene { known = nil; return scene }
 
     /// Something is different: work everything out anew and draw.
@@ -251,7 +252,7 @@ final class ViewerView: NSView, KeyTaker {
                 ink.line(a - d, a + d, StageInk.bright, width: 0.5); ink.line(b - d, b + d, StageInk.bright, width: 0.5)
             }
             if let n = g.distance, (b - a).length > 8 {
-                ink.word(BoxHandles.round(n), .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
+                ink.word("\(Int(n.rounded()))", .guide, at: (a + b) * 0.5 + (upright ? ViewPoint(6, 0) : ViewPoint(0, 6)), hang: upright ? (0, 0.5) : (0.5, 0))
             }
             if let n = g.name { ink.word(n.count > 22 ? n.prefix(21) + "…" : n, .guide, at: upright ? ViewPoint(a.x, max(4, a.y) + 5) : ViewPoint(max(4, a.x) + 5, a.y), hang: upright ? (0.5, 0) : (0, 0.5)) }
         }
@@ -289,7 +290,7 @@ final class ViewerView: NSView, KeyTaker {
         let was = (grip?.id, over)
         grip = grip(at: p, flags)
         over = grip == nil && picks && showsHandles && !masks.isActive(scene) ? scene.hits(map.stage(p)).first : nil
-        if was != (grip?.id, over) { redraw() }
+        if was != (grip?.id, over) || model.viewer.picking { redraw() }
         cursor.set()
     }
 
@@ -313,6 +314,7 @@ final class ViewerView: NSView, KeyTaker {
     override func mouseDown(with e: NSEvent) {
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
+        known = nil
         look(at: p, e.modifierFlags)
         let w = StagePress(at: map.stage(p), point: p, flags: e.modifierFlags, count: e.clickCount)
         press = (grip, w)
@@ -439,7 +441,7 @@ final class ViewerView: NSView, KeyTaker {
             return true
         }
         guard showsHandles else { return false }
-        for h in active(scene) where h.key(e) { changed(); return true }
+        for h in active(freshScene) where h.key(e) { changed(); return true }
         return false
     }
 
@@ -455,7 +457,8 @@ final class ViewerView: NSView, KeyTaker {
         case 126: way = Vec2(0, -far)
         default: return super.performKeyEquivalent(with: e)
         }
-        if !masks.nudge(way) { box.nudge(way, scene) }
+        let s = freshScene
+        if !masks.nudge(way) { box.nudge(way, s) }
         changed()
         return true
     }

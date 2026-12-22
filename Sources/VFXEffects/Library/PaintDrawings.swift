@@ -24,7 +24,7 @@ extension PaintEffects {
             EffectPreset("Trembling", ["lines": 90, "shading": 45, "loose": 75, "shake": 70]),
         ],
         passes: PaintKit.study { _ in 13 } + [.run("draw")],
-        animated: true,
+        animated: true, still: { $0["shake"] == 0 },
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.84 + 0.3 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, negative(p.pencil, p.paper)); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.9, negative(p.pencil, p.paper)); }
@@ -88,7 +88,7 @@ extension PaintEffects {
             EffectPreset("Fine Points", ["weight": 2.6, "pressure": 70, "variety": 35, "grain": 40]),
         ],
         passes: PaintKit.study { $0["weight"] + 8 } + [.blur(scale: 0.5, input: -1) { $0["weight"] * 0.8 + 1 }, .run("draw")],
-        animated: true,
+        animated: true, still: { $0["shake"] == 0 },
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(p.angle + 0.5 * (vnoise(fx.pos / fx.px / 260.0) - 0.5)), p.follow, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8 + 0.8 * fx.px, false); }
@@ -157,7 +157,7 @@ extension PaintEffects {
             EffectPreset("Red Chalk", ["darkness": 60, "size": 10, "smudge": 35, "coal": "#8E3420", "paper": "#F1E6D2"]),
         ],
         passes: PaintKit.study { $0["size"] * 0.5 + 6 } + [.run("draw")],
-        animated: true,
+        animated: true, still: { $0["shake"] == 0 },
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.8 + 0.6 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.75, negative(p.coal, p.paper)); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, 4.0 * fx.px + p.size * 0.12, negative(p.coal, p.paper)); }
@@ -221,7 +221,7 @@ extension PaintEffects {
             EffectPreset("Lively", ["shake": 70, "weight": 7]),
         ],
         passes: PaintKit.study { $0["weight"] * 0.8 + 6 } + [.blur(scale: 0.5, input: -1) { $0["weight"] * 0.8 + 2 }, .run("draw")],
-        animated: true,
+        animated: true, still: { $0["shake"] == 0 },
         shader: PaintKit.flow + PaintKit.strokes + PaintKit.paper + PaintKit.lines + PaintKit.shaky + """
         float4 field(FX fx, P p) { return drawnField(fx, doubleAngle(-0.75 + 0.5 * (vnoise(fx.pos / fx.px / 300.0) - 0.5)), 0.45, true); }
         float4 edges(FX fx, P p) { return across(fx, fx.srcT, p.weight * 0.8, true); }

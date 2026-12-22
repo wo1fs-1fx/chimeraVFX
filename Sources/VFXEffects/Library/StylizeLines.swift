@@ -249,7 +249,7 @@ extension StylizeEffects {
             EffectPreset("Fine", ["count": 40, "weight": 1, "smooth_": 14]),
         ],
         passes: [.blur(scale: 0.5) { $0["smooth_"] }, .blur(scale: 0.5) { _ in 5 }, .run("effect")],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 },
         shader: """
         static float high(FX fx, float2 at) { float4 c = fx.pass(1, at / fx.size); return luma(c.rgb) + 1.0 - c.a; }
         // A line of even width where v is a whole number: slope is how much v changes per pixel.

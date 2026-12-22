@@ -24,7 +24,7 @@ extension PrintEffects {
             EffectPreset("Cardboard Box", ["kind": "board", "color": "#C9A06C", "print": 85, "worn": 60]),
             EffectPreset("Thrown Away", ["relief": 100, "worn": 90, "scale": 70]),
         ],
-        animated: true,
+        animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.paper + PrintMetal.decay + """
 
         // A crease is never thinner than a pixel, or it would break into dots in a small picture. It gets fainter there instead.

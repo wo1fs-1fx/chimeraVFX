@@ -307,7 +307,9 @@ final class CardSheet: NSView, KeyTaker {
                 if case .media(let id) = c.item { media.append(id) } else if let w = wish(for: c), state.thumbs.picture(w) == nil, !list.contains(w) { list.append(w) }
             }
         }
-        state.thumbs.want(list)
+        // Test runs share the Mac with others.
+        let later = Saved.testing ? [] : slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene) } }
+        state.thumbs.want(list, later: later)
         files.want(media)
     }
 
@@ -386,9 +388,10 @@ final class CardSheet: NSView, KeyTaker {
 
     /// Scrolls just enough to show a card.
     func reveal(_ id: String) {
-        guard let s = slot(id) else { return }
-        let first = s.frame.minY < (starts.first { $0.id == shelves[s.shelf].id }?.y ?? 0) + CardSheet.head + 4
-        scrollToVisible(s.frame.insetBy(dx: 0, dy: -8).union(first ? CGRect(x: 0, y: s.frame.minY - CardSheet.head, width: 1, height: 1) : s.frame))
+        guard let s = slot(id), let start = starts.first(where: { $0.id == shelves[s.shelf].id })?.y else { return }
+        // The first row brings the title of its shelf along, and the first shelf everything above it.
+        let top = s.frame.minY < start + CardSheet.head + 14 ? (s.shelf == 0 ? 0 : start) : s.frame.minY - 8
+        scrollToVisible(NSRect(x: 0, y: top, width: 1, height: s.frame.maxY + 8 - top))
     }
 
     // MARK: The pointer
@@ -404,7 +407,7 @@ final class CardSheet: NSView, KeyTaker {
     func slot(at p: NSPoint) -> Slot? { slots[slots(from: p.y, to: p.y)].first { $0.frame.contains(p) } }
 
     func point(at p: NSPoint) {
-        guard let s = slot(at: p), let f = faces[s.card.id] else { rest(); return }
+        guard visibleRect.contains(p), let s = slot(at: p), let f = faces[s.card.id] else { rest(); return }
         let along: CGFloat = p.x - s.frame.minX - f.frame.minX, x = min(max(along / max(1, f.frame.width), 0), 1)
         if over != s.card.id {
             rest()

@@ -16,7 +16,7 @@ final class BoxHandles: StageHandles {
     // MARK: Drawing
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
-        let movable = s.movable, quiet = view.isMoving
+        let movable = s.movable, quiet = isQuiet
         // Several clips: thin outlines, and one box around all of them.
         let group = movable.count > 1
         for r in s.rigs {
@@ -33,6 +33,9 @@ final class BoxHandles: StageHandles {
             if let a = r.picture.seen(r.anchor), let c = r.corners?.map(s.map.view) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor", small: min((c[1] - c[0]).length, (c[3] - c[0]).length) < 44) }
         }
     }
+
+    /// While the clip moves, or something else on it is dragged, its outline is enough.
+    private var isQuiet: Bool { view.isMoving || (view.isDragging && !["corner", "side", "turn", "anchor"].contains { view.grip?.id.hasPrefix($0) ?? false }) }
 
     /// Handles on the corners and sides of a frame. The mask's have other colors and names of their own.
     static func knobs(_ ink: inout StageInk, _ c: [ViewPoint], sides: Bool, lit: String?, prefix: String = "", edge: StageInk.Color = StageInk.deep, bright: StageInk.Color = StageInk.bright) {
