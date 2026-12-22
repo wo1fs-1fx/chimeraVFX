@@ -199,13 +199,14 @@ final class LaneScene {
     private var wasEmpty = false
     /// The beats, and those that are known to begin a bar.
     private(set) var beats: [Double] = [], bars: Set<Double> = []
-    /// The beats that lie at least so many points apart at a zoom: all of them, those that begin a bar, those of every fourth bar, or none.
-    func beats(per: Double, apart: Double = 5) -> [Double] {
+    /// The beats that lie at least so many points apart at a zoom, and which of them stand out: all beats and those that begin a bar, or only
+    /// these and every fourth of them, or only every fourth.
+    func beats(per: Double, apart: Double = 5) -> (all: [Double], strong: Set<Double>) {
         func fit(_ x: [Double]) -> Bool { x.count < 2 || (x[x.count - 1] - x[0]) / Double(x.count - 1) * per >= apart }
         func fourth(_ x: [Double]) -> [Double] { stride(from: 0, to: x.count, by: 4).map { x[$0] } }
-        if fit(beats) { return beats }
-        let ones = bars.isEmpty ? fourth(beats) : beats.filter(bars.contains)
-        return [ones, fourth(ones)].first(where: fit) ?? []
+        if fit(beats) { return (beats, bars) }
+        let ones = bars.isEmpty ? fourth(beats) : beats.filter(bars.contains), few = fourth(ones)
+        return fit(ones) ? (ones, Set(few)) : (fit(few) ? few : [], [])
     }
 
     /// The layout as it shows now, on its way to `goal`.

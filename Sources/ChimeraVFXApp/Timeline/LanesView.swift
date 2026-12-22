@@ -198,10 +198,10 @@ final class LanesView: NSView {
             if zero > dirty.minX { c.fill(CGRect(x: dirty.minX, y: dirty.minY, width: zero - dirty.minX, height: dirty.height)) }
         }
         // Beats run through all lanes when they aren't too close, those that begin a bar a little stronger.
-        let beats = scene.beats(per: state.perSecond, apart: 9), bars = scene.bars
+        let (beats, strong) = scene.beats(per: state.perSecond, apart: 9)
         guard beats.count > 1, let first = beats.first, let last = beats.last else { return }
         let weak = min(0.13, 0.04 + (last - first) / Double(beats.count - 1) * state.perSecond / 900)
-        for (list, alpha) in [(beats.filter { !bars.contains($0) }, weak), (beats.filter(bars.contains), weak * 2)] {
+        for (list, alpha) in [(beats.filter { !strong.contains($0) }, weak), (beats.filter(strong.contains), weak * 2)] {
             c.setFillColor(Theme.accent.withAlphaComponent(alpha).cgColor)
             for t in list {
                 let x = Ink.snap(CGFloat(state.x(t)))
