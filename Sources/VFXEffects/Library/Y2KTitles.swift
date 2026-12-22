@@ -35,7 +35,7 @@ extension Y2KEffects {
     static let liquidChrome = EffectDef(
         "liquidChrome", "Liquid Chrome", .y2k,
         about: "Turns a title, a cutout or the whole picture into flowing polished metal with a studio reflected in it: sharp horizon, white light panels, slow ripples. The chrome lettering of the early 2000s.",
-        tags: ["metal", "silver", "mercury", "3d", "logo", "title", "text", "reflection", "y2k", "2000s", "gold"],
+        tags: ["metal", "silver", "mercury", "3d", "logo", "title", "text", "reflection", "y2k", "2000s", "gold", "chrome type", "club flyer", "flyer", "metallic", "liquid metal", "steel", "letters", "shiny", "melted"],
         params: [
             .percent("round", "Roundness", 85, 0...150, "How far letters and shapes are blown up"),
             .choice("metal", "Metal", "silver", [("silver", "Silver"), ("blue", "Ice Blue"), ("pink", "Pink"), ("gold", "Gold"), ("black", "Black"), ("own", "Own Color")], "What it is made of"),
@@ -103,7 +103,7 @@ extension Y2KEffects {
     static let glossyGel = EffectDef(
         "glossyGel", "Glossy Gel", .y2k,
         about: "Makes titles and cutouts look like candy or a wet glass button: deep color above, light glowing through below, and a sharp white shine along the top. A full picture becomes a glossy plate with round corners.",
-        tags: ["button", "glass", "candy", "jelly", "water", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s"],
+        tags: ["button", "glass", "candy", "jelly", "water", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s", "aero", "web button", "gloss", "shiny", "plastic", "letters", "wet", "logo"],
         params: [
             .color("color", "Color", "#1E8CFF", "The color of the gel"),
             .percent("round", "Roundness", 90, 10...150, "How far shapes are blown up"),
@@ -157,7 +157,7 @@ extension Y2KEffects {
     static let holoFoil = EffectDef(
         "holoFoil", "Holographic Foil", .y2k,
         about: "Shiny rainbow foil like on trading cards and stickers: bands of color slide over silver while tiny facets flash. Covers a title or cutout, or shimmers over a picture.",
-        tags: ["iridescent", "rainbow", "sticker", "trading card", "prism", "hologram", "shiny", "metallic", "title", "y2k", "2000s"],
+        tags: ["iridescent", "rainbow", "sticker", "trading card", "prism", "hologram", "shiny", "metallic", "title", "y2k", "2000s", "holo", "metal foil", "foil sticker", "trading cards", "shimmer", "chrome", "holographic"],
         params: [
             .percent("amount", "Foil", 80, 0...100, "How much of the surface is foil instead of picture"),
             .choice("pattern", "Pattern", "squares", [("smooth", "Smooth"), ("ice", "Cracked Ice"), ("squares", "Prism Squares"), ("glitter", "Fine Glitter"), ("stars", "Stars"), ("lines", "Light Pillars"), ("hearts", "Hearts")], "What is pressed into the foil"),

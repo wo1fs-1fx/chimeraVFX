@@ -5,7 +5,7 @@ extension DistortEffects {
     static let shape3d = EffectDef(
         "shape3d", "3D Shape", .distort,
         about: "Wraps the picture around a turning ball, can or cube with light and shadow. Words run around it in a ring, front and back.",
-        tags: ["sphere", "ball", "globe", "planet", "cylinder", "can", "cube", "box", "dice", "rotate", "spin", "ring", "3d", "orbit"],
+        tags: ["sphere", "ball", "globe", "planet", "cylinder", "can", "cube", "box", "dice", "rotate", "spin", "ring", "3d", "orbit", "360"],
         params: [
             .choice("shape", "Shape", "ball", [("ball", "Ball"), ("can", "Can"), ("cube", "Cube")], "What the picture is wrapped around"),
             .percent("size", "Size", 78, 5...400, "How large the shape is, compared with the frame", slider: 20...150),

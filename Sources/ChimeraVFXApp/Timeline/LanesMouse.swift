@@ -78,7 +78,7 @@ extension LanesView {
     }
 
     /// A double click: into a composition, the words of a text, a property's curve, or the keyframe rows. False for what is only clicked.
-    private func open(_ s: Spot) -> Bool {
+    func open(_ s: Spot) -> Bool {
         switch s {
         case .clip(let id), .edge(let id, _):
             guard let k = scene.blocks[id]?.clip else { return false }

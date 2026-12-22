@@ -474,15 +474,17 @@ enum Editing {
             func ties(_ k: Clip, _ to: Set<ID>) -> Bool { k.parent.map(to.contains) ?? false || k.matte.map { to.contains($0.clip) } ?? false }
             let apart = list.filter { ties($0, rest) }, loose = c.clips.filter { rest.contains($0.id) && ties($0, ids) }
             Timeline.forget(rest, in: &n)
+            let from = list.map(\.lane).filter { !c.lane($0).hidden && !c.lane($0).muted }.min() ?? low
+            let lane = main.isEmpty ? Timeline.freeLane(from: high >= 0 ? max(1, from) : from, a, b, in: c, down: high < 0, except: ids) : 0
+            n.lanes = Timeline.lanes(for: list, down: shift, on: lane, in: c)
             p.comps.append(n)
-            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: main.isEmpty ? (high >= 0 ? max(1, low) : low) : 0, start: a, duration: b - a)
+            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
             k.comp = n.id
             if !apart.isEmpty { call.warn("\(Finder.some(apart)) followed or showed through a clip that isn't in the group, and stand\(apart.count == 1 ? "s" : "") alone.") }
             p.edit(c.id) { c in
                 c.clips.removeAll { ids.contains($0.id) }
                 Timeline.forget(ids, in: &c)
                 if !loose.isEmpty { call.warn("\(Finder.some(loose)) followed or showed through a clip that is in the group now, and stand\(loose.count == 1 ? "s" : "") alone.") }
-                if k.lane != 0 { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0) }
                 c.clips.append(k)
                 Timeline.pack(&c)
             }

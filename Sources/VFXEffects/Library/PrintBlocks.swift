@@ -4,7 +4,7 @@ extension PrintEffects {
     static let blockPrint = EffectDef(
         "blockPrint", "Block Print", .print,
         about: "A print from a hand-carved linoleum or wood block: solid ink, bold shapes and tapered gouge marks that follow the forms, with ridges left standing in the cleared parts.",
-        tags: ["linocut", "woodcut", "carved", "relief print", "handmade", "folk", "ink", "stamp", "illustration"],
+        tags: ["linocut", "woodcut", "carved", "relief print", "handmade", "folk", "ink", "stamp", "illustration", "lino print", "wood carving", "rough", "old book"],
         params: [
             .percent("cut", "Cut marks", 65, 0...100, "How much shading is carved into lines instead of plain shapes"),
             .percent("balance", "Cut away", 50, 0...100, "How much of the block is carved off, so how much paper shows"),
@@ -65,7 +65,7 @@ extension PrintEffects {
     static let stamp = EffectDef(
         "stamp", "Rubber Stamp", .print,
         about: "One color of ink pressed on with a rubber stamp: blotchy, dark along the edges and rough, for titles, logos and people as well as whole pictures.",
-        tags: ["ink", "stamped", "approved", "postmark", "seal", "distressed", "logo", "title", "one color"],
+        tags: ["ink", "stamped", "approved", "postmark", "seal", "distressed", "logo", "title", "one color", "ink stamp", "passport", "grunge", "denied", "wax"],
         params: [
             .percent("inking", "Ink", 65, 0...100, "How evenly and fully the ink took"),
             .choice("parts", "Inked parts", "dark", [("dark", "Dark parts"), ("bright", "Bright parts"), ("all", "Everything")], "“Everything” inks the whole shape, for titles and logos"),

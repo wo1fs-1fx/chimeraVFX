@@ -378,10 +378,12 @@ extension AppModel {
             var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
             inner.background = .clear
             inner.shutter = c.shutter
-            inner.clips = list.map { var k = $0; k.start -= a; k.lane = list.contains { $0.lane >= 0 } ? k.lane - max(0, base) : k.lane - base; return k }
-            // What is left behind can't be followed or shown through from in there, and the other way round.
-            Timeline.forget(Set(c.clips.map(\.id)).subtracting(ids), in: &inner)
-            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: onMain ? 0 : list.map(\.lane).max()!, start: a, duration: b - a)
+            let down = list.contains { $0.lane >= 0 } ? max(0, base) : base, open = list.map(\.lane).filter { !c.lane($0).hidden && !c.lane($0).muted }
+            // (On the magnetic lane the others make room.)
+            let from = onMain ? 0 : open.max() ?? list.map(\.lane).max()!, lane = onMain && c.magnetic ? 0 : Timeline.freeLane(from: from, a, b, in: c, down: from < 0, except: ids)
+            inner.clips = list.map { var k = $0; k.start -= a; k.lane -= down; return k }
+            inner.lanes = Timeline.lanes(for: list, down: down, on: lane, in: c)
+            var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: lane, start: a, duration: b - a)
             // The main lane stays magnetic when that moves nothing, and transitions to clips that aren't in it stay outside.
             let row = Timeline.lane(0, of: inner), starts = [0] + row.map(\.end)
             inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
@@ -397,8 +399,6 @@ extension AppModel {
             _ = p.edit(id) { c in
                 c.clips.removeAll { ids.contains($0.id) }
                 Timeline.forget(ids, in: &c)
-                // (On the magnetic lane the others make room.)
-                if !onMain || !c.magnetic { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0) }
                 c.clips.append(k)
                 Timeline.pack(&c)
             }
@@ -503,6 +503,7 @@ extension AppModel {
                 guard let i = c.index(clip), let j = c.clips[i].effects.firstIndex(where: { $0.id == e }) else { return }
                 var x = c.clips[i].effects[j]
                 x.id = n
+                x.seed = nil
                 c.clips[i].effects.insert(x, at: j + 1)
             }
         }

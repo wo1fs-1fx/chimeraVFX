@@ -5,7 +5,7 @@ extension TrippyEffects {
     static let kaleidoscope = EffectDef(
         "kaleidoscope", "Kaleidoscope", .trippy,
         about: "Mirrors turn the picture into a slowly changing star or an endless floor of tiles, like looking through a kaleidoscope.",
-        tags: ["mirror", "symmetry", "star", "snowflake", "tiles", "psychedelic", "hypnotic"],
+        tags: ["mirror", "symmetry", "star", "snowflake", "tiles", "psychedelic", "hypnotic", "festival", "visuals", "vj"],
         params: [
             .integer("segments", "Segments", 6, 2...24, "Arms of the star").when("mirrors", "star"),
             .choice("mirrors", "Mirrors", "star", [("star", "Star"), ("flowers", "Flowers"), ("triangles", "Triangles"), ("squares", "Squares")], "One star, or a floor of mirrored tiles"),
@@ -48,7 +48,7 @@ extension TrippyEffects {
     static let mandala = EffectDef(
         "mandala", "Mandala", .trippy,
         about: "Nested rings of petals cut from the picture turn against each other around a center.",
-        tags: ["kaleidoscope", "flower", "rings", "symmetry", "meditation", "ornament"],
+        tags: ["kaleidoscope", "flower", "rings", "symmetry", "meditation", "ornament", "festival", "visuals"],
         params: [
             .integer("rings", "Rings", 5, 1...8, "How many rings of petals; the last one fills the rest of the picture"),
             .integer("petals", "Petals", 8, 3...24, "Petals of the innermost ring; outer rings have more"),
@@ -194,7 +194,7 @@ extension TrippyEffects {
     static let tunnel = EffectDef(
         "tunnel", "Tunnel", .trippy,
         about: "You fly through a tunnel whose walls are the picture: round, square or star-shaped, straight or winding.",
-        tags: ["fly", "wormhole", "vortex", "corridor", "warp speed", "hyperspace", "3d"],
+        tags: ["fly", "wormhole", "vortex", "corridor", "warp speed", "hyperspace", "3d", "vj", "visuals"],
         params: [
             .number("speed", "Speed", 1, -20...20, .times, "How fast you fly; negative flies backwards, 0 stands still", slider: -3...3),
             .choice("shape", "Shape", "round", [("round", "Round"), ("square", "Square"), ("star", "Star")], "What the tunnel looks like from the front"),

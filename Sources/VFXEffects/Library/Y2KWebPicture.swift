@@ -11,7 +11,7 @@ extension Y2KEffects {
     static let animatedGif = EffectDef(
         "animatedGif", "Animated GIF", .y2k,
         about: "The clip as a small moving web picture: few colors mixed in patterns, big pixels, a handful of frames a second, a white fringe around cut-outs. It can loop, and load line by line over a slow connection.",
-        tags: ["gif", "web", "internet", "homepage", "90s website", "dial-up", "loading", "loop", "reaction", "meme", "dither", "low quality", "webcore", "pixelated", "y2k", "2000s"],
+        tags: ["gif", "web", "internet", "homepage", "90s website", "dial-up", "loading", "loop", "reaction", "meme", "dither", "low quality", "webcore", "pixelated", "y2k", "2000s", "gifs", "early internet", "old web page", "website", "flash animation", "animation", "8-bit", "animated"],
         params: [
             .number("lines", "Resolution", 240, 24...720, .none, "How many pixels it is high", slider: 48...480),
             .choice("colors", "Colors", "some", [("web", "216 Web Colors"), ("many", "The Best 64"), ("some", "The Best 32"), ("few", "The Best 16"), ("handful", "The Best 8")], "How many colors the file may use"),

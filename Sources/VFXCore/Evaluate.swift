@@ -121,7 +121,12 @@ public final class Evaluator: @unchecked Sendable {
             for (id, p) in props where p.isAnimated { if let s = spec(id) { props[id] = Prop(value(p, s, clip, t, "\(key).\(id)")) } }
         }
         hold(&c.props, clip.id, clip.spec)
-        for (i, e) in clip.effects.enumerated() { hold(&c.effects[i].params, "\(clip.id).\(e.id)") { EffectRegistry.shared[e.type]?.param($0) } }
+        for (i, e) in clip.effects.enumerated() {
+            hold(&c.effects[i].params, "\(clip.id).\(e.id)") { EffectRegistry.shared[e.type]?.param($0) }
+            // What moves by itself goes on from here.
+            c.effects[i].ahead = (e.ahead + t).tidyTime
+            c.effects[i].seed = e.seed ?? e.id
+        }
         for (i, m) in clip.masks.enumerated() { hold(&c.masks[i].props, "\(clip.id).\(m.id)") { id in ClipProps.mask.first { $0.id == id } } }
         guard clip.kind.hasSourceTime else { return c }
         // At its very end the last picture is meant.

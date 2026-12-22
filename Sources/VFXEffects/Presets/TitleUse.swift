@@ -118,7 +118,8 @@ public struct TitleUse: Sendable {
     // MARK: Changing
 
     /// Call this after every change to a project, with the project as it was before. Where somebody typed other words into a title, or
-    /// took a line of it away, or gave the frame another size, the rest of the title follows. Gives the clips that changed for that.
+    /// took a line of it away, or gave the frame another size, the rest of the title follows. What belongs to a line without words is hidden
+    /// until there are some again. Gives the clips that changed for all that.
     @discardableResult
     public static func follow(from before: Project, to after: inout Project) -> [ID] {
         var changed: [ID] = []
@@ -165,31 +166,32 @@ public struct TitleUse: Sendable {
             if n.sameSpan(b) { return true }
             return k.sameSpan(b) && !(c.magnetic && k.lane == 0) && Timeline.isFree(k.lane, n.start, n.end, in: c, except: mine)
         }
-        var changed: [ID] = [], gone: Set<ID> = [], edits: [(Int, Clip)] = []
+        var gone: Set<ID> = [], edits: [(Int, Clip)] = []
         for (part, old) in was {
             guard let b = made[part], let i = c.index(old.id), !c.isLocked(c.clips[i]) else { continue }
             guard let n = next[part] else { gone.insert(old.id); continue }
             var k = c.clips[i]
             merge(&k, old, self.place.moved(b, like: old), place.moved(n, like: old), timed: timed, framed: framed, typed: typed.contains(k.id))
-            if k != c.clips[i] { edits.append((i, k)); changed.append(k.id) }
+            if k != c.clips[i] { edits.append((i, k)) }
         }
         p.edit(id) { c in for (i, k) in edits { c.clips[i] = k } }
+        if !gone.isEmpty { Timeline.remove(gone, comp: id, in: &p) }
         // A text that somebody took away comes back with its words, also where the design is never without it.
-        let new = add(next.filter { part, _ in made[part] == nil || was[part] == nil && plan.fields[part].map { self.texts[$0] == nil && texts[$0] != nil } ?? false }, to: next, gone, was, made, in: &p, id)
+        let new = next.filter { part, _ in made[part] == nil || was[part] == nil && plan.fields[part].map { self.texts[$0] == nil && texts[$0] != nil } ?? false }
+        var ids = was.mapValues(\.id).filter { !gone.contains($0.value) }
+        for part in new.keys { ids[part] = p.newID("c") }
+        if !new.isEmpty { add(new.mapValues { place.moved($0, like: $0) }, to: next, ids, was, made, in: &p, id) }
         // What hangs on what can change, too: without its bubble a name stands for itself.
-        let before = Ties.of(made), after = Ties.of(next), now = Ties.of(was), ids = was.mapValues(\.id).merging(new) { a, _ in a }
-        let loose = was.keys.filter { after[$0] != nil && before[$0] != after[$0] && now[$0] == before[$0] }
-        if !loose.isEmpty {
+        let before = Ties.of(made), after = Ties.of(next), now = Ties.of(was)
+        for (part, n) in next where was[part] != nil && before[part] != after[part] && now[part] == before[part] {
             p.edit(id) { c in
-                for part in loose {
-                    guard let i = c.index(ids[part]), !c.isLocked(c.clips[i]) else { continue }
-                    c.clips[i].parent = after[part]?.parent.flatMap { ids[$0] }
-                    c.clips[i].matte = next[part]?.matte.flatMap { m in after[part]?.matte.flatMap { ids[$0] }.map { Matte(clip: $0, kind: m.kind, inverted: m.inverted) } }
-                    changed.append(c.clips[i].id)
-                }
+                guard let i = c.index(ids[part]), !c.isLocked(c.clips[i]) else { return }
+                c.clips[i].parent = n.parent; c.clips[i].matte = n.matte
+                c.clips[i].tie(to: { x in next.first { $0.value.id == x }.flatMap { ids[$0.key] } })
             }
         }
-        return Array(Set(changed)) + new.values
+        let own = Set(ids.values)
+        return p.comp(id)?.clips.filter { own.contains($0.id) && c.clip($0.id) != $0 }.map(\.id) ?? []
     }
 
     /// Takes over what the design changes with the words, unless somebody had changed it.
@@ -218,47 +220,41 @@ public struct TitleUse: Sendable {
         }
     }
 
-    /// Puts parts on the timeline that weren't there before, and takes away those that are no longer needed.
-    private func add(_ new: [String: Clip], to next: [String: Clip], _ gone: Set<ID>, _ was: [String: Clip], _ made: [String: Clip], in p: inout Project, _ id: ID) -> [String: ID] {
-        guard !(new.isEmpty && gone.isEmpty) else { return [:] }
-        Timeline.remove(gone, comp: id, in: &p)
-        guard let c = p.comp(id) else { return [:] }
-        var ids = was.mapValues(\.id).filter { !gone.contains($0.value) }
-        for (part, _) in new { ids[part] = p.newID("c") }
-        let link = was.values.compactMap(\.link).first ?? (ids.count > 1 ? p.newID("l") : nil), mine = Set(ids.values)
-        // The whole title keeps its order, on the lowest lanes from where it is that have room for it. If somebody had changed the order,
-        // put something between its parts or locked one, only the new parts look for a place, above it.
-        let here = next.filter { ids[$0.key] != nil }, clips = c.clips.filter { mine.contains($0.id) }
-        let low = clips.map(\.lane).min() ?? 1, high = clips.map(\.lane).max() ?? 1
-        let from = clips.map(\.start).min() ?? start, to = clips.map(\.end).max() ?? start
+    /// Puts parts on the timeline that weren't there before.
+    private func add(_ new: [String: Clip], to next: [String: Clip], _ ids: [String: ID], _ was: [String: Clip], _ made: [String: Clip], in p: inout Project, _ id: ID) {
+        guard let c = p.comp(id) else { return }
+        let mine = Set(ids.values), here = c.clips.filter { mine.contains($0.id) }, link = here.compactMap(\.link).first ?? p.newID("l")
+        let own = Dictionary(next.compactMap { part, n in ids[part].map { (n.id, $0) } }) { a, _ in a }
+        func isOpen(_ l: Int) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
+        /// The lane each part is on, and the one it has in a design.
         func lanes(_ design: [String: Clip]) -> [(now: Int, then: Int)] {
             was.compactMap { part, k in c.clip(k.id).flatMap { k in design[part].map { (k.lane, $0.lane) } } }.sorted { ($0.now, $0.then) < ($1.now, $1.then) }
         }
-        let order = lanes(made), inOrder = zip(order, order.dropFirst()).allSatisfy { a, b in (a.now < b.now) == (a.then < b.then) }
-        let alone = (low...high).allSatisfy { Timeline.isFree($0, from, to, in: c, except: mine) }
-        let whole = inOrder && alone && !clips.contains { c.isLocked($0) || c.magnetic && $0.lane == 0 }
-        func fits(_ n: Clip, _ l: Int) -> Bool { !(c.magnetic && l == 0) && !c.lane(l).locked && Timeline.isFree(l, n.start, n.end, in: c, except: mine) }
-        var up = lanes(next).first.map { $0.now - $0.then } ?? 0, top = high
-        if low > 0 { up = max(up, 1 - (here.values.map(\.lane).min() ?? 1)) }
-        while whole, !here.values.allSatisfy({ fits($0, $0.lane + up) }) { up += 1 }
-        let own = Dictionary(here.map { ($1.id, ids[$0]) }) { a, _ in a }
-        for (part, n) in new.sorted(by: { ($0.value.lane, $0.value.start) < ($1.value.lane, $1.value.start) }) {
-            guard let i = ids[part] else { continue }
-            var k = place.moved(n, like: n)
-            top = Timeline.freeLane(from: top + 1, n.start, n.end, in: c)
-            k.id = i; k.lane = top
-            k.tie(to: { own[$0] ?? nil })
-            for i in k.effects.indices { k.effects[i].id = p.newID("e") }
-            p.edit(id) { $0.clips.append(k) }
+        // Everything keeps its lane as long as it lies in front of what it has to, and a new part takes the nearest one with room. If
+        // somebody had changed the order or locked a part, all new ones go on top.
+        let order = lanes(made), top = here.map(\.lane).max() ?? 0
+        let inOrder = zip(order, order.dropFirst()).allSatisfy { a, b in (a.now < b.now) == (a.then < b.then) } && !here.contains { $0.locked || !isOpen($0.lane) || c.magnetic && $0.lane == 0 }
+        var rest = c, done: [(then: Int, clip: Clip)] = [], up = lanes(next).first.map { $0.now - $0.then } ?? 0
+        if inOrder { rest.clips.removeAll { mine.contains($0.id) } }
+        if order.first?.now ?? 1 > 0 { up = max(up, 1 - (next.values.map(\.lane).min() ?? 1)) }
+        for (part, n) in next.sorted(by: { ($0.value.lane, $0.value.start) < ($1.value.lane, $1.value.start) }) {
+            let old = c.clip(ids[part])
+            guard let i = ids[part], old == nil || inOrder, var k = old ?? new[part] else { continue }
+            var l = old?.lane ?? (inOrder ? n.lane + up : top + 1)
+            for d in done where d.then < n.lane && d.clip.start < k.end - .sameTime && d.clip.end > k.start + .sameTime { l = max(l, d.clip.lane + 1) }
+            while c.magnetic && l == 0 || !isOpen(l) || !Timeline.isFree(l, k.start, k.end, in: rest) { l += 1 }
+            if old == nil {
+                k.id = i
+                k.tie(to: { own[$0] })
+                for e in k.effects.indices { k.effects[e].id = p.newID("e") }
+            }
+            k.lane = l
+            done.append((n.lane, k)); rest.clips.append(k)
         }
         p.edit(id) { c in
-            for (part, n) in here {
-                guard let i = c.index(ids[part]) else { continue }
-                c.clips[i].link = link
-                if whole { c.clips[i].lane = n.lane + up }
-            }
+            for (_, k) in done { if let i = c.index(k.id) { c.clips[i].lane = k.lane } else { c.clips.append(k) } }
+            for i in c.clips.indices where mine.contains(c.clips[i].id) { c.clips[i].link = link }
         }
-        return ids.filter { new[$0.key] != nil }
     }
 }
 
@@ -266,13 +262,13 @@ private extension Comp {
     func isLocked(_ k: Clip) -> Bool { k.locked || lane(k.lane).locked }
 }
 
-/// The parts that a part hangs on and shows through.
+/// The parts that a part hangs on and shows through; an empty name for clips that aren't of the title.
 private struct Ties: Equatable {
     var parent: String?, matte: String?
 
     static func of(_ list: [String: Clip]) -> [String: Ties] {
         let part = Dictionary(list.map { ($1.id, $0) }) { a, _ in a }
-        return list.mapValues { Ties(parent: $0.parent.flatMap { part[$0] }, matte: ($0.matte?.clip).flatMap { part[$0] }) }
+        return list.mapValues { Ties(parent: $0.parent.map { part[$0] ?? "" }, matte: ($0.matte?.clip).map { part[$0] ?? "" }) }
     }
 }
 

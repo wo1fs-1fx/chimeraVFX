@@ -80,6 +80,14 @@ public enum Timeline {
     }
     private static func isOpen(_ l: Int, in c: Comp) -> Bool { let x = c.lane(l); return !(x.locked || x.hidden || x.muted) }
 
+    /// The lanes for a composition made of some clips, `down` by so many, when it lies on `lane` as a clip: what is hidden or muted with its
+    /// lane stays so in there, unless all of it is by that lane.
+    public static func lanes(for clips: [Clip], down: Int, on lane: Int, in c: Comp) -> [Int: Lane] {
+        let out = c.lane(lane)
+        return Dictionary(clips.map { ($0.lane, c.lane($0.lane)) }.map { n, l in (n - down, Lane(name: l.name, muted: l.muted && !out.muted, hidden: l.hidden && !out.hidden)) }, uniquingKeysWith: { a, _ in a })
+            .filter { $1 != Lane() }
+    }
+
     /// Longest a clip can be from its in-point, or nil when it can go on forever (pictures, text, shapes).
     public static func sourceLength(_ clip: Clip, in p: Project) -> Double? {
         guard clip.kind.hasSourceTime else { return nil }
@@ -266,6 +274,7 @@ public enum Timeline {
     /// Removes what a lane shows between two times, trimming or splitting clips at the edges.
     public static func clear(_ lane: Int, _ a: Double, _ b: Double, in c: inout Comp, newID: () -> ID = { "c" + String(Int.random(in: 100_000...999_999)) }) {
         let a = c.snapToFrame(a), b = c.snapToFrame(b), e = c.frame * 0.51
+        var gone: Set<ID> = []
         for k in c.clips where k.lane == lane && k.start < b - e && k.end > a + e {
             guard let i = c.index(k.id) else { continue }
             let left = k.start < a - e ? split(k, at: a, id: k.id, c)?.0 : nil
@@ -277,8 +286,10 @@ public enum Timeline {
                 right?.id = id
             }
             c.clips.replaceSubrange(i...i, with: [left, right].compactMap { $0 })
-            if left == nil, right == nil { forget([k.id], in: &c) }
+            if left == nil, right == nil { gone.insert(k.id) }
         }
+        // (At the end: others on this lane can have hung on them.)
+        if !gone.isEmpty { forget(gone, in: &c) }
     }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.
@@ -459,7 +470,9 @@ public enum Timeline {
         // Movements by chance go on in the right part as they were, in copies of the two as well.
         var k = clip
         k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
+        for i in k.effects.indices where k.effects[i].seed == nil { k.effects[i].seed = k.effects[i].id }
         var a = trimmed(k, start: clip.start, end: t), b = trimmed(k, start: t, end: clip.end)
+        for i in b.effects.indices { b.effects[i].ahead = (b.effects[i].ahead + t - clip.start).tidyTime }
         a.transitionOut = nil
         b.transitionIn = nil
         b.id = id

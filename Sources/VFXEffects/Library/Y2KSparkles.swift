@@ -28,7 +28,7 @@ extension Y2KEffects {
     static let bling = EffectDef(
         "bling", "Bling Sparkles", .y2k,
         about: "Sharp little stars flash on jewelry, chrome, water, eyes and every other bright spot, like in music videos and glossy ads of the early 2000s.",
-        tags: ["sparkle", "twinkle", "glint", "star", "shine", "diamond", "jewelry", "flare", "y2k", "2000s"],
+        tags: ["sparkle", "twinkle", "glint", "star", "shine", "diamond", "jewelry", "flare", "y2k", "2000s", "rhinestones", "diamonds", "sparkles", "ice", "iced out", "mcbling", "gems", "glitter", "shining"],
         params: [
             .percent("amount", "Amount", 60, 0...100, "How many sparkles flash at once"),
             .px("size", "Size", 170, 10...800, "The largest sparkles, from tip to tip", slider: 30...400),
@@ -83,7 +83,7 @@ extension Y2KEffects {
     static let glitter = EffectDef(
         "glitter", "Glitter", .y2k,
         about: "Covers a title, a cutout or the bright parts of a picture with loose glitter: thousands of tiny flakes that catch the light one after another.",
-        tags: ["sparkle", "sequin", "craft", "shimmer", "disco", "glam", "gold", "text", "y2k", "2000s"],
+        tags: ["sparkle", "sequin", "craft", "shimmer", "disco", "glam", "gold", "text", "y2k", "2000s", "sparkles", "rhinestones", "sequins", "party", "letters", "bling", "glittery"],
         params: [
             .percent("amount", "Coverage", 90, 0...100, "How densely the flakes lie"),
             .px("size", "Flake Size", 12, 2...120, "Size of the largest flakes", slider: 4...40),
@@ -100,14 +100,17 @@ extension Y2KEffects {
             EffectPreset("Disco Rainbow", ["color": "rainbow", "size": 20, "flash": 90]),
             EffectPreset("Glitter in the Light", ["place": "bright", "color": "own", "size": 7, "amount": 100, "stars": 90]),
         ],
-        animated: true, stage: .title,
+        // Room for the crosses of light, which reach past the edge of a letter.
+        animated: true, margin: { $0["stars"] > 0 ? 6 + max($0["size"] * 6, 34) * 0.75 : 0 }, stage: .title,
         shader: """
+        // How bright a place counts. A word has no bright and dark parts of its own: there the light falls in slowly drifting patches.
+        static float lit(FX fx, P p, float2 at, float l) { return fx.margin ? mix(l, 0.5, 0.6) + 0.75 * (vnoise(float3(at / (105.0 * fx.px), fx.time * p.speed * 0.25 + 4.0)) - 0.46) : l; }
         // One layer of flakes: its color, and how much of the pixel is covered.
         static float4 flakes(FX fx, P p, float size, float salt, float cover, thread float &glint) {
           float2 q = fx.pos / size + salt; float4 c = cells(q, 0.85); float2 id = c.zw; float3 h = hash32(id + salt), g = hash32(id * 1.7 + 11.0 + salt);
           if (h.x >= cover) return 0.0;
           float2 mid = (id + hash22(id) * 0.85 + 0.075 - salt) * size / fx.size; float3 own = plain(fx.src(mid)); float l = luma(own);
-          float part = p.place == 0 ? 1.0 : (p.place == 1 ? smoothstep(0.45, 0.62, l) : smoothstep(0.42, 0.25, l)); if (part < h.y) return 0.0;
+          float part = 1.0; if (p.place != 0) { float b = lit(fx, p, mid * fx.size, l); part = p.place == 1 ? smoothstep(0.45, 0.62, b) : smoothstep(0.42, 0.25, b); } if (part < h.y) return 0.0;
           float3 base = p.color == 0 ? own : (p.color == 1 ? float3(0.70, 0.74, 0.82) : (p.color == 2 ? float3(0.95, 0.67, 0.20) : (p.color == 3 ? float3(0.98, 0.20, 0.58) : (p.color == 4 ? 0.12 + 0.88 * hsv2rgb(float3(g.x, 0.75, 1.0)) : p.tint.rgb))));
           // A picture stays readable through colored glitter; titles and cutouts are covered evenly.
           if (p.color != 0) base *= fx.margin ? 0.72 + 0.42 * l : 0.20 + 1.05 * l;
@@ -119,21 +122,23 @@ extension Y2KEffects {
           return float4(clamp(v, 0.0, 1.0) * mix(0.38 + light, 1.0, smoothstep(0.02, 0.16, c.y - c.x)), 1.0);
         }
         float4 effect(FX fx, P p) {
-          float4 s = fx.src(); if (s.a < 0.002) return 0.0;
-          float size = max(p.size, 1.6), none = 0.0; float3 own = plain(s), c = mix(own, own * 0.55, 0.6 * p.amount * (p.place == 0 ? 1.0 : 0.0));
-          float4 low = flakes(fx, p, max(size * 0.45, 1.3), 3.0, p.amount * 1.02, none); c = mix(c, low.rgb, low.a);
-          float4 mid = flakes(fx, p, size * 0.72, 17.0, p.amount * 0.72, none); c = mix(c, mid.rgb, mid.a);
-          float4 top = flakes(fx, p, size, 41.0, p.amount * 0.38, none); c = mix(c, top.rgb, top.a);
+          float4 s = fx.src(); if (s.a < 0.002 && p.stars <= 0.0) return 0.0;
+          float size = max(p.size, 1.6), none = 0.0, star = 0.0; float3 own = plain(s), c = mix(own, own * 0.55, 0.6 * p.amount * (p.place == 0 ? 1.0 : 0.0));
+          if (s.a >= 0.002) {
+            float4 low = flakes(fx, p, max(size * 0.45, 1.3), 3.0, p.amount * 1.02, none); c = mix(c, low.rgb, low.a);
+            float4 mid = flakes(fx, p, size * 0.72, 17.0, p.amount * 0.72, none); c = mix(c, mid.rgb, mid.a);
+            float4 top = flakes(fx, p, size, 41.0, p.amount * 0.38, none); c = mix(c, top.rgb, top.a);
+          }
           // Little crosses on a few flakes, each for a blink.
           if (p.stars > 0.0) {
             float g = max(size * 6.0, 34.0 * fx.px); float2 cell = floor(fx.pos / g);
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
               float2 i = cell + float2(x, y), o = hash22(i + 3.0); float t = fx.time * p.speed * (0.7 + 0.6 * o.x) + o.y * 7.0, n = floor(t), f = fract(t); float2 at = (i + hash23(float3(i, n))) * g;
-              if (hash13(float3(i, n + 0.5)) > p.stars * p.amount * 0.8) continue; float4 u = fx.src(at / fx.size); float l = luma(plain(u)); if (u.a < 0.5 || (p.place == 1 && l < 0.55) || (p.place == 2 && l > 0.35)) continue;
-              float2 q = abs(fx.pos - at) / (g * (0.35 + 0.65 * o.x)); float k = pow(max(sin(f * PI), 0.0), 3.0); c += (0.0035 / (q.x * q.y + 0.0035)) * smoothstep(0.75, 0.0, length(q)) * k * 1.2 + exp(-dot(q, q) * 30.0) * k * 0.5;
+              if (hash13(float3(i, n + 0.5)) > p.stars * p.amount * 0.8) continue; float4 u = fx.src(at / fx.size); float l = p.place == 0 ? 0.0 : lit(fx, p, at, luma(plain(u))); if (u.a < 0.5 || (p.place == 1 && l < 0.55) || (p.place == 2 && l > 0.35)) continue;
+              float2 q = abs(fx.pos - at) / (g * (0.35 + 0.65 * o.x)); float k = pow(max(sin(f * PI), 0.0), 3.0); star += (0.0035 / (q.x * q.y + 0.0035)) * smoothstep(0.75, 0.0, length(q)) * k * 1.2 + exp(-dot(q, q) * 30.0) * k * 0.5;
             }
           }
-          return premul(clamp(c, 0.0, 1.0), s.a);
+          return over(float4(min(star, 1.0)), premul(clamp(c, 0.0, 1.0), s.a));
         }
         """)
 }
