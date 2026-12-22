@@ -21,6 +21,8 @@ final class CommandList {
         var on = false
         /// What it takes to use it, when that isn't possible right now.
         var needs: String?
+        /// The system's own, like Close Window or Hide Others: hardly what somebody means here.
+        var system = false
         let run: @MainActor () -> Void
     }
     struct Hit: Identifiable { let entry: Entry; let marks: [Int]; var id: String { entry.id } }
@@ -70,7 +72,7 @@ final class CommandList {
                 } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
                 guard title != "Command Palette…" else { continue }
                 let item = i
-                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs) { [weak self] in
+                out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs, system: !(i is ActionItem)) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
                 })
             }
@@ -153,7 +155,7 @@ final class CommandList {
             // Used before: a little ahead of its neighbors.
             if let n = used[entries[i].id] { s += 14 - Double(n) * 0.5 }
             let e = entries[i]
-            if e.kind.isEmpty { s += 3 }
+            if e.kind.isEmpty { s += e.system ? 0 : 3 }
             // What can't be done now comes after what can, unless that only fits by a word on the side.
             if e.needs != nil { s -= 40 }
             // With something selected, what changes it is likelier than what adds something new.
