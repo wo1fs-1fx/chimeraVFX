@@ -67,25 +67,44 @@ final class LookPlan: @unchecked Sendable {
     /// Points along each side of a color table. Pictures get what ChimeraFX uses for finished images.
     static let full = 65, small = 33
 
-    private final class Slot { let lock = NSLock(); var plan: Result<LookPlan, Error>?; var used = 0 }
+    private final class Slot: @unchecked Sendable { let lock = NSLock(); var plan: Result<LookPlan, Error>?; var used = 0 }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var slots: [String: Slot] = [:]
     nonisolated(unsafe) private static var clock = 0
+    /// How many plans are kept. One takes 2 MB or a little more.
+    static let most = 48
+
+    private static func slot(_ look: String, _ size: Int) -> (slot: Slot, isNew: Bool) {
+        let key = "\(size)|\(look)"
+        lock.lock(); defer { lock.unlock() }
+        clock += 1
+        let old = slots[key], s = old ?? Slot()
+        slots[key] = s
+        s.used = clock
+        if slots.count > most, let oldest = slots.min(by: { $0.value.used < $1.value.used })?.key { slots[oldest] = nil }
+        return (s, old == nil)
+    }
+
+    private static func fill(_ s: Slot, _ look: String, _ size: Int) throws -> LookPlan {
+        s.lock.lock(); defer { s.lock.unlock() }
+        if let p = s.plan { return try p.get() }
+        let made = Result { try LookPlan(look, size: size) }
+        s.plan = made
+        return try made.get()
+    }
 
     /// The plan for a look. Its color is baked the first time it is asked for; whoever else needs it meanwhile waits.
-    static func of(_ look: String, size: Int = full) throws -> LookPlan {
-        let key = "\(size)|\(look)"
-        lock.lock()
-        clock += 1
-        let slot = slots[key] ?? Slot()
-        slots[key] = slot
-        slot.used = clock
-        if slots.count > 48, let old = slots.min(by: { $0.value.used < $1.value.used })?.key { slots[old] = nil }
-        lock.unlock()
-        slot.lock.lock(); defer { slot.lock.unlock() }
-        if let p = slot.plan { return try p.get() }
-        let made = Result { try LookPlan(look, size: size) }
-        slot.plan = made
-        return try made.get()
+    static func of(_ look: String, size: Int = full) throws -> LookPlan { try fill(slot(look, size).slot, look, size) }
+
+    /// The plan for a picture that is wanted right away: one with small tables, made in a tenth of the time, until the full one is ready.
+    static func quick(_ look: String) throws -> LookPlan {
+        let (s, isNew) = slot(look, full)
+        if !isNew, s.lock.try() {
+            defer { s.lock.unlock() }
+            if let p = s.plan { return try p.get() }
+        }
+        let p = try of(look, size: small)
+        if isNew { DispatchQueue.global(qos: .utility).async { _ = try? fill(s, look, full) } }
+        return p
     }
 }
