@@ -24,6 +24,7 @@ final class AppModel {
     let agents = AgentState()
     let start = StartState()
     let exports = ExportQueue()
+    let files = FileWatch()
     let palette = CommandList()
     let tour = Tour()
 
@@ -32,6 +33,7 @@ final class AppModel {
         player.model = self
         start.model = self
         exports.model = self
+        files.follow(self)
         palette.model = self
         tour.model = self
     }
@@ -418,6 +420,20 @@ final class AppModel {
         prune()
         saveSoon()
         player.refresh()
+    }
+
+    /// What has become of files on disk is written down in every version of the project: Undo has nothing to do with it.
+    func learn(_ facts: [MediaItem]) {
+        guard let now = project else { return }
+        let new = Dictionary(facts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), was = Dictionary(now.media.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
+        func told(_ p: Project) -> Project {
+            var p = p
+            for i in p.media.indices { if let n = new[p.media[i].id], p.media[i].path == was[n.id] { p.media[i] = p.media[i].playing(n) } }
+            return p
+        }
+        func told(_ list: [Step]) -> [Step] { list.map { var s = $0; s.before = told(s.before); return s } }
+        (done, undone, redoable, base) = (told(done), told(undone), told(redoable), base.map(told))
+        take(told(now))
     }
 
     func undo() { step(from: \.done, to: \.undone, "Undid") }

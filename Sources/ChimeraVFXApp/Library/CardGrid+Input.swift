@@ -195,12 +195,12 @@ extension CardSheet {
         ]
         if let one {
             let gone = state.missing.contains(one.id)
-            if gone { out += [ActionItem("Locate…") { m.locate(one.id, state) }, .separator()] } else {
+            if gone { out += [ActionItem("Locate…") { m.locate(one.id) }, .separator()] } else {
                 if one.kind != .image { out.append(ActionItem("Preview", " ", []) { [weak self] in if let f = self?.face(c.id) { self?.files.toggle(one.id, f) } }) }
                 out.append(ActionItem("Show in Finder") { if let p = m.project, let u = Places.file(one, project: p.id) { NSWorkspace.shared.activateFileViewerSelecting([u]) } })
             }
             out.append(ActionItem("Rename") { [weak self] in self?.rename(c) })
-            out.append(ActionItem("Replace File…") { m.replace(one.id, state) })
+            out.append(ActionItem("Replace File…") { m.replace(one.id) })
             if one.kind != .image, !gone {
                 out.append(.separator())
                 if one.hasAudio || one.kind == .audio { out.append(ActionItem("Find Beats", if: { m.searching[one.id] == nil }) { m.findBeats(one.id) }) }

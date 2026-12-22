@@ -55,14 +55,13 @@ final class LibraryState {
         page = Page(tab: model.panels.library)
         watchers = [
             Watcher { [weak self] in self?.build() },
-            Watcher { [weak self] in self?.lookForMissing() },
         ]
         let c = NotificationCenter.default
         ears = [
             // An agent wrote an effect, or a look was saved in the inspector.
             c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
-            // Files may have been moved in the Finder meanwhile, and looks made in the ChimeraFX app.
-            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAgain(); self?.storesChanged() },
+            // Looks may have been made in the ChimeraFX app meanwhile.
+            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.storesChanged() },
         ]
         LibraryIndex.prepare()
     }
@@ -161,7 +160,7 @@ final class LibraryState {
     // MARK: Files
 
     /// Files that aren't where they were.
-    private(set) var missing: Set<ID> = []
+    var missing: Set<ID> { model.files.missing }
 
     private var files: [Card] {
         var list = model.gist.media.filter { kind == nil || $0.kind == kind }
@@ -182,20 +181,6 @@ final class LibraryState {
     }
 
     func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.gist.media.first { $0.id == id } }; return nil }
-
-    /// Looks on disk, in the background: at the start, when files change and when the app comes back to the front.
-    func lookForMissing() {
-        guard let id = model.gist.id else { return }
-        let media = model.gist.media
-        guard media != looked else { return }
-        looked = media
-        DispatchQueue.global(qos: .utility).async {
-            let gone = Set(media.filter { Places.file($0, project: id) == nil }.map(\.id))
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in if self?.missing != gone { self?.missing = gone } } }
-        }
-    }
-    @ObservationIgnored private var looked: [MediaItem]?
-    func lookAgain() { looked = nil; lookForMissing() }
 
     // MARK: Selecting
 
