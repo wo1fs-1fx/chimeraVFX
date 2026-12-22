@@ -230,6 +230,14 @@ enum Prelude {
     static float3 blendDodge(float3 b, float3 s) { return min(b / max(1.0 - s, 1e-4), 1.0); }
     static float3 blendBurn(float3 b, float3 s) { return 1.0 - min((1.0 - b) / max(s, 1e-4), 1.0); }
 
+    // What a shader returns for a picture of halves. Left to itself the GPU cuts numbers off when it stores them, and every step would
+    // make the picture a little darker.
+    struct Rounded {
+      half4 color [[color(0)]];
+      Rounded(float4 c) : color(half4(c)) {}
+      Rounded(float c) : color(half4(half(c))) {}
+    };
+
     vertex VOut vs_full(uint id [[vertex_id]]) {
       VOut o; float2 p = float2((id << 1) & 2, id & 2);
       o.position = float4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0); o.uv = p; return o;
@@ -240,7 +248,7 @@ enum Prelude {
     static func entry(_ index: Int, _ function: String) -> String {
         """
 
-        fragment float4 step_\(index)(VOut in [[stage_in]], constant EngineU& u [[buffer(0)]], constant float4* raw [[buffer(1)]],
+        fragment Rounded step_\(index)(VOut in [[stage_in]], constant EngineU& u [[buffer(0)]], constant float4* raw [[buffer(1)]],
             texture2d<float> srcT [[texture(0)]], texture2d<float> prevT [[texture(1)]], texture2d<float> lastT [[texture(2)]], texture2d<float> beforeT [[texture(3)]],
             texture2d<float> toT [[texture(4)]], texture2d<float> curvesT [[texture(5)]], texture3d<float> lutT [[texture(6)]], texture2d<float> maskT [[texture(7)]],
             array<texture2d<float>, 8> passT [[texture(8)]], array<texture2d<float>, 8> auxT [[texture(16)]], array<texture2d<float>, 8> echoT [[texture(24)]]) {

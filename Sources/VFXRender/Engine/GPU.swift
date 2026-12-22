@@ -13,6 +13,7 @@ public final class GPU: @unchecked Sendable {
     private var pipelines: [String: MTLRenderPipelineState] = [:]
     private var programs: [String: (version: Int, result: Result<EffectProgram, CommandError>)] = [:]
     private var building: Set<String> = []
+    private let ahead = DispatchQueue(label: "vfx.shaders", qos: .userInitiated)
 
     private init() {
         guard let d = MTLCreateSystemDefaultDevice() else { fatalError("chimeraVFX needs a Mac with Metal.") }
@@ -63,6 +64,15 @@ public final class GPU: @unchecked Sendable {
         lock.unlock()
         return try r.get()
     }
+
+    /// Compiles what a project uses in the background, so that playing doesn't stop where an effect shows for the first time.
+    func prepare(_ project: Project) {
+        let used = Set(project.comps.flatMap(\.clips).flatMap { c in c.effects.map(\.type) + [c.transitionIn, c.transitionOut].compactMap { $0?.type } })
+        let new = used.compactMap { EffectRegistry.shared[$0] }.filter { !$0.custom && $0.kind != .audio && !isReady($0) }
+        if !new.isEmpty { ahead.async { for d in new { _ = try? self.program(d) } } }
+    }
+
+    func isReady(_ def: EffectDef) -> Bool { lock.lock(); defer { lock.unlock() }; return programs[def.id]?.version == def.version }
 
     /// Compiles an effect now and reports what is wrong with its shader, if anything.
     public func check(_ def: EffectDef) -> String? {

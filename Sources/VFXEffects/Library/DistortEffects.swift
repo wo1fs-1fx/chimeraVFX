@@ -2,7 +2,7 @@ import VFXCore
 
 enum DistortEffects {
     static let all: [EffectDef] = [wave, ripple, twirl, bulge, fisheye, lensDistortion, mirror, turbulence, displacementMap, polar, cornerPin, bend,
-                                    shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify] + GlassEffects.all
+                                    shake, beatPulse, heatHaze, underwater, pixelStretch, offset, motionTile, liquify, shape3d] + GlassEffects.all
 
     /// Metal for effects that take several samples: each pixel starts a little further on (0…1), so steps turn into an even, fine grain.
     /// They need `.blueNoise` as their first asset.

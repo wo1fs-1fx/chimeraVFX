@@ -4,12 +4,12 @@ import VFXCore
 /// Something that is only drawn, as VoiceOver finds it (and anyone else who works the screen from outside): what it is, where it is, what
 /// can be done with it. All of that is worked out when it is asked for, so it is never out of date.
 @MainActor
-final class SpokenPart: NSAccessibilityElement {
+final class HeardPart: NSAccessibilityElement {
     struct Words { var name = ""; var value: Any?; var selected = false; var enabled = true }
     private weak var view: NSView?
     private let area: () -> CGRect, words: () -> Words, press: (() -> Void)?, menu: (() -> NSMenu?)?, step: ((Int) -> Void)?
     /// What it consists of.
-    var inside: [SpokenPart] = [] { didSet { for p in inside { p.setAccessibilityParent(self) } } }
+    var inside: [HeardPart] = [] { didSet { for p in inside { p.setAccessibilityParent(self) } } }
 
     /// `kind` says what it is where the system has no word for it; `step` goes one further or back. Everything gets the view it is drawn in:
     /// the system may keep a part for longer than that.
@@ -56,15 +56,15 @@ final class SpokenPart: NSAccessibilityElement {
     }
 
     /// The innermost part at a point of the screen.
-    fileprivate func part(at p: NSPoint) -> SpokenPart? { accessibilityFrame().contains(p) ? inside.lazy.compactMap { $0.part(at: p) }.first ?? self : nil }
+    fileprivate func part(at p: NSPoint) -> HeardPart? { accessibilityFrame().contains(p) ? inside.lazy.compactMap { $0.part(at: p) }.first ?? self : nil }
 }
 
 /// The parts a view has told about. The same thing is the same part the next time, so VoiceOver stays where it was.
 @MainActor
-final class SpokenParts {
-    private var kept: [String: SpokenPart] = [:], used: Set<String> = []
+final class HeardParts {
+    private var kept: [String: HeardPart] = [:], used: Set<String> = []
 
-    func part(_ key: String, _ made: () -> SpokenPart) -> SpokenPart {
+    func part(_ key: String, _ made: () -> HeardPart) -> HeardPart {
         used.insert(key)
         if let p = kept[key] { return p }
         let p = made()
@@ -72,23 +72,23 @@ final class SpokenParts {
         return p
     }
 
-    func list(_ all: () -> [SpokenPart]) -> [SpokenPart] {
+    func list(_ all: () -> [HeardPart]) -> [HeardPart] {
         used = []
         defer { kept = kept.filter { used.contains($0.key) } }
         return all()
     }
 
-    static func hit(_ all: [Any]?, _ p: NSPoint) -> SpokenPart? { (all as? [SpokenPart])?.lazy.compactMap { $0.part(at: p) }.first }
+    static func hit(_ all: [Any]?, _ p: NSPoint) -> HeardPart? { (all as? [HeardPart])?.lazy.compactMap { $0.part(at: p) }.first }
 }
 
 extension LanesView {
     /// Lane by lane from the top: its clips with the transitions between them, then its keyframe rows.
     override func accessibilityChildren() -> [Any]? { spoken.list { scene.goal.bands.map { lane($0.lane) } } }
-    override func accessibilityHitTest(_ p: NSPoint) -> Any? { SpokenParts.hit(accessibilityChildren(), p) ?? self }
+    override func accessibilityHitTest(_ p: NSPoint) -> Any? { HeardParts.hit(accessibilityChildren(), p) ?? self }
 
-    private func lane(_ l: Int) -> SpokenPart {
+    private func lane(_ l: Int) -> HeardPart {
         let p = spoken.part("lane \(l)") {
-            SpokenPart(.list, "lane", in: self, at: { v in
+            HeardPart(.list, "lane", in: self, at: { v in
                 let s = v.scene.layout
                 return CGRect(x: 0, y: s.top(l) - CGFloat(v.pane.sight.top), width: v.bounds.width, height: s.height(l) + (s.band(l)?.open ?? 0))
             }) { v in
@@ -104,10 +104,10 @@ extension LanesView {
         return p
     }
 
-    private func clip(_ k: Clip) -> SpokenPart {
+    private func clip(_ k: Clip) -> HeardPart {
         let id = k.id, opens = k.kind == .comp ? "Open the Composition" : (k.kind == .text ? "Edit the Words" : "Show or Hide Keyframes")
         return spoken.part("clip \(id)") {
-            SpokenPart(.layoutItem, "\(Theme.word(k.kind).lowercased()) clip", in: self, at: { v in v.scene.blocks[id].map { v.rect($0) } ?? .zero },
+            HeardPart(.layoutItem, "\(Theme.word(k.kind).lowercased()) clip", in: self, at: { v in v.scene.blocks[id].map { v.rect($0) } ?? .zero },
                        press: { $0.pick(id, []) }, menu: { $0.pick(id, []); return TimelineMenus($0.pane).clip(id) },
                        more: [("Move the Playhead to It", { v in if let k = v.scene.blocks[id]?.clip { v.model.player.seek(k.start) } }), (opens, { _ = $0.open(.clip(id)) })]) { v in
                 guard let b = v.scene.blocks[id] else { return .init() }
@@ -118,9 +118,9 @@ extension LanesView {
         }
     }
 
-    private func transition(_ r: TransitionRef) -> SpokenPart {
+    private func transition(_ r: TransitionRef) -> HeardPart {
         spoken.part("transition \(r.clip) \(r.atStart)") {
-            SpokenPart(.layoutItem, "transition", in: self, at: { v in v.window(r).flatMap { v.rect($0) } ?? .zero },
+            HeardPart(.layoutItem, "transition", in: self, at: { v in v.window(r).flatMap { v.rect($0) } ?? .zero },
                        press: { $0.model.select(transition: r) }, menu: { $0.model.select(transition: r); return TimelineMenus($0.pane).transition(r) }) { v in
                 guard let w = v.window(r) else { return .init() }
                 let from = w.from.flatMap { v.scene.blocks[$0]?.name }.map { " from \($0)" } ?? "", to = w.to.flatMap { v.scene.blocks[$0]?.name }.map { " to \($0)" } ?? ""
@@ -132,7 +132,7 @@ extension LanesView {
     private func clip(of k: KeyRef) -> Clip? { scene.blocks[k.prop.clip]?.clip }
 
     /// The keyframes of a property. Of very many only those in view are told.
-    private func row(_ l: Int, _ i: Int, _ r: LaneLayout.Row) -> SpokenPart {
+    private func row(_ l: Int, _ i: Int, _ r: LaneLayout.Row) -> HeardPart {
         func place(_ v: LanesView) -> CGRect {
             guard let b = v.scene.layout.band(l) else { return .zero }
             return CGRect(x: 0, y: b.rowsTop - CGFloat(v.pane.sight.top) + CGFloat(i) * LaneLayout.row, width: v.bounds.width, height: LaneLayout.row)
@@ -140,11 +140,11 @@ extension LanesView {
         let clips = r.refs.compactMap { ref in scene.blocks[ref.clip].map { (ref: ref, clip: $0.clip) } }
         let keys = clips.flatMap { c in (c.clip.stored(c.ref)?.keys ?? []).map { (ref: c.ref, t: $0.t, at: c.clip.start + $0.t) } }
         let title = clips.first.map { $0.clip.title($0.ref) } ?? "", n = keys.count, s = pane.sight, view = s.time(0)...s.time(s.width)
-        let p = spoken.part("row \(l) \(i) \(r.key) \(n)") { SpokenPart(.list, "keyframes", in: self, at: place) { _ in .init(name: title, value: n == 1 ? "1 keyframe" : "\(n) keyframes") } }
+        let p = spoken.part("row \(l) \(i) \(r.key) \(n)") { HeardPart(.list, "keyframes", in: self, at: place) { _ in .init(name: title, value: n == 1 ? "1 keyframe" : "\(n) keyframes") } }
         p.inside = (n > 300 ? Array(keys.filter { view.contains($0.at) }.prefix(300)) : keys).map { k in
             let key = KeyRef(k.ref, k.t)
             return spoken.part("key \(key)") {
-                SpokenPart(.layoutItem, "keyframe", in: self, at: { v in let r = place(v); return CGRect(x: CGFloat(v.pane.sight.x((v.clip(of: key)?.start ?? 0) + key.t)) - 6, y: r.minY, width: 12, height: r.height) },
+                HeardPart(.layoutItem, "keyframe", in: self, at: { v in let r = place(v); return CGRect(x: CGFloat(v.pane.sight.x((v.clip(of: key)?.start ?? 0) + key.t)) - 6, y: r.minY, width: 12, height: r.height) },
                            press: { $0.pick(key, []) }, menu: { $0.pick(key, []); return TimelineMenus($0.pane).keys(key.prop) },
                            more: [("Move the Playhead to It", { v in if let c = v.clip(of: key) { v.model.player.seek(c.start + key.t) } })]) { v in
                     guard let c = v.clip(of: key), let q = c.stored(key.prop), let i = q.keyIndex(at: key.t) else { return .init() }
@@ -159,22 +159,22 @@ extension LanesView {
 extension HeadsView {
     override func accessibilityChildren() -> [Any]? {
         spoken.list { groups().map { g in
-            let p = spoken.part("group \(g)") { SpokenPart(.group, in: self, at: { v in g.parts.map { v.place(of: $0) }.reduce(CGRect.null) { $0.union($1) } }) { _ in .init(name: g.name) } }
+            let p = spoken.part("group \(g)") { HeardPart(.group, in: self, at: { v in g.parts.map { v.place(of: $0) }.reduce(CGRect.null) { $0.union($1) } }) { _ in .init(name: g.name) } }
             p.inside = g.parts.map(told)
             return p
         } }
     }
-    override func accessibilityHitTest(_ p: NSPoint) -> Any? { SpokenParts.hit(accessibilityChildren(), p) ?? self }
+    override func accessibilityHitTest(_ p: NSPoint) -> Any? { HeardParts.hit(accessibilityChildren(), p) ?? self }
 
     /// One switch, name or value. What it does is what a click does.
-    private func told(_ q: Part) -> SpokenPart {
+    private func told(_ q: Part) -> HeardPart {
         spoken.part("\(q)") {
             let switches: Bool
             switch q {
             case .eye, .speaker, .lock, .diamond: switches = true
             default: switches = false
             }
-            return SpokenPart(switches ? .checkBox : .button, in: self, at: { $0.place(of: q) }, press: { $0.act(q) }, menu: { $0.menu(for: q) }) { $0.words(q) }
+            return HeardPart(switches ? .checkBox : .button, in: self, at: { $0.place(of: q) }, press: { $0.act(q) }, menu: { $0.menu(for: q) }) { $0.words(q) }
         }
     }
 }
@@ -189,27 +189,27 @@ extension RulerView {
                 + comp.markers.filter { $0.kind != .beat }.sorted { $0.t < $1.t }.map { marker($0.id) }
         }
     }
-    override func accessibilityHitTest(_ p: NSPoint) -> Any? { SpokenParts.hit(accessibilityChildren(), p) ?? self }
+    override func accessibilityHitTest(_ p: NSPoint) -> Any? { HeardParts.hit(accessibilityChildren(), p) ?? self }
 
-    private func playhead() -> SpokenPart {
+    private func playhead() -> HeardPart {
         spoken.part("playhead") {
-            SpokenPart(.slider, in: self, at: { v in CGRect(x: CGFloat(v.pane.sight.x(v.pane.shownTime)) - 6, y: v.bounds.height - 14, width: 12, height: 14) },
+            HeardPart(.slider, in: self, at: { v in CGRect(x: CGFloat(v.pane.sight.x(v.pane.shownTime)) - 6, y: v.bounds.height - 14, width: 12, height: 14) },
                        menu: { TimelineMenus($0.pane).ruler($0.model.player.time) }, step: { $0.model.player.step($1) }) { v in .init(name: "Playhead", value: v.model.comp.clock(v.model.player.time)) }
         }
     }
 
-    private func range() -> SpokenPart {
+    private func range() -> HeardPart {
         func ends(_ v: RulerView) -> (Double, Double) { let c = v.pane.scene.comp; return (c.rangeIn ?? 0, c.rangeOut ?? c.duration) }
         return spoken.part("range") {
-            SpokenPart(.button, "range", in: self, at: { v in let (a, b) = ends(v), s = v.pane.sight; return CGRect(x: s.x(a), y: 0, width: max(1, s.x(b) - s.x(a)), height: 12) },
+            HeardPart(.button, "range", in: self, at: { v in let (a, b) = ends(v), s = v.pane.sight; return CGRect(x: s.x(a), y: 0, width: max(1, s.x(b) - s.x(a)), height: 12) },
                        press: { v in let (a, b) = ends(v); v.model.timeline.fit(a, b) }) { v in let (a, b) = ends(v), c = v.pane.scene.comp; return .init(name: "Marked Range", value: "\(c.clock(a)) to \(c.clock(b))") }
         }
     }
 
-    private func marker(_ id: ID) -> SpokenPart {
+    private func marker(_ id: ID) -> HeardPart {
         func now(_ v: RulerView) -> Marker? { v.pane.scene.comp.markers.first { $0.id == id } }
         return spoken.part("marker \(id)") {
-            SpokenPart(.rulerMarker, "marker", in: self, at: { v in now(v).map { v.flag($0, CGFloat(v.pane.sight.x($0.t))) } ?? .zero },
+            HeardPart(.rulerMarker, "marker", in: self, at: { v in now(v).map { v.flag($0, CGFloat(v.pane.sight.x($0.t))) } ?? .zero },
                        press: { v in if let k = now(v) { v.model.select(marker: id); v.model.player.seek(k.t) } }, menu: { TimelineMenus($0.pane).marker(id) }, more: [("Edit", { $0.pane.showCard(id) })]) { v in
                 guard let k = now(v) else { return .init() }
                 return .init(name: k.name.isEmpty ? "Marker" : k.name, value: "at \(v.pane.scene.comp.clock(k.t))", selected: v.pane.sight.marker == id)

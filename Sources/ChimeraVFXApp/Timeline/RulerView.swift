@@ -7,7 +7,7 @@ final class RulerView: NSView {
     static let height: CGFloat = 28
     let model: AppModel
     unowned let pane: TimelinePane
-    let spoken = SpokenParts()
+    let spoken = HeardParts()
     /// What the pointer is over.
     var hover: Spot?
 

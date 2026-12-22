@@ -180,6 +180,8 @@ public struct EffectDef: Sendable, Identifiable {
     public let poster: Double
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]
+    /// Its shader listens to how loud the sound is. (Mixing it takes a moment, so nobody else asks.)
+    public let hears: Bool
     /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
     /// it: somebody who changes an effect of their own keeps its id.
     public let version = EffectDef.count.next()
@@ -202,12 +204,13 @@ public struct EffectDef: Sendable, Identifiable {
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
                 still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:], shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
+        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase
     }
 
-    public func param(_ id: String) -> ParamSpec? { id == "mix" ? ClipProps.mix : params.first { $0.id == id } }
+    public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
     /// Its settings and, for effects and generators, how much of it shows.
-    public var allParams: [ParamSpec] { kind == .filter || kind == .generator ? params + [ClipProps.mix] : params }
+    public var allParams: [ParamSpec] { hasMix ? params + [ClipProps.mix] : params }
+    private var hasMix: Bool { kind == .filter || kind == .generator }
 
     /// Its default settings, with some replaced.
     public func values(_ over: [String: Value] = [:]) -> ParamValues {

@@ -27,7 +27,7 @@ extension ColorEffects {
     static let blackWhite = EffectDef(
         "blackWhite", "Black & White", .color,
         about: "Turns the picture black and white like a photographer would: you decide how bright each color becomes, how hard the contrast is and whether the grays are toned.",
-        tags: ["monochrome", "grayscale", "noir", "desaturate", "sepia", "silver", "bw"],
+        tags: ["monochrome", "grayscale", "noir", "desaturate", "sepia", "silver", "bw", "white", "classic", "old movie", "film noir"],
         params: [
             .percent("contrast", "Contrast", 30, -100...100, "Hard or soft grays"),
             .percent("reds", "Reds", 0, -100...100, "How bright red parts become (skin, lips)").in("Colors"),
@@ -60,7 +60,7 @@ extension ColorEffects {
     static let splitTone = EffectDef(
         "splitTone", "Split Tone", .color,
         about: "Gives bright parts one tint and dark parts another, such as warm light over blue shadows, for an instant mood.",
-        tags: ["grade", "tint", "cinematic", "warm highlights", "cool shadows", "mood"],
+        tags: ["grade", "tint", "cinematic", "warm highlights", "cool shadows", "mood", "moody", "aesthetic", "cyberpunk", "shadows"],
         params: [
             .percent("amount", "Amount", 60, 0...150, "How strong the tints are"),
             .color("highlights", "Highlights", "#FFB45E", "Tint of the bright parts"),
@@ -86,7 +86,7 @@ extension ColorEffects {
     static let duotone = EffectDef(
         "duotone", "Duotone", .color,
         about: "Redraws the picture in two colors, one for the dark parts and one for the bright parts, like a bold poster or album cover.",
-        tags: ["two color", "poster", "album cover", "tint", "monotone", "brand color"],
+        tags: ["two color", "poster", "album cover", "tint", "monotone", "brand color", "two-tone", "aesthetic", "bold", "cyberpunk"],
         params: [
             .color("dark", "Dark Color", "#111A70", "Replaces black"),
             .color("light", "Light Color", "#FF86A0", "Replaces white"),
@@ -146,7 +146,7 @@ extension ColorEffects {
     static let oldPhoto = EffectDef(
         "oldPhoto", "Old Photo Tone", .color,
         about: "The brown, faded tones of a print from an old album, with yellowed paper that has aged unevenly toward its edges.",
-        tags: ["sepia", "vintage", "antique", "album", "brown", "aged", "memory"],
+        tags: ["sepia", "vintage", "antique", "album", "brown", "aged", "memory", "old", "yellowed", "history", "grandparents"],
         params: [
             .percent("fade", "Fading", 30, 0...100, "Blacks turn brown and lose their depth"),
             .color("ink", "Tone", "#6B4226", "Color of the dark parts"),
@@ -181,7 +181,7 @@ extension ColorEffects {
     static let bleachBypass = EffectDef(
         "bleachBypass", "Bleach Bypass", .color,
         about: "Hard contrast and drained colors with a silvery sheen, as if the bleach was left out when the film was developed; made for war, crime and grit.",
-        tags: ["silver", "gritty", "desaturated", "contrast", "war", "thriller", "metallic"],
+        tags: ["silver", "gritty", "desaturated", "contrast", "war", "thriller", "metallic", "moody", "harsh", "grit", "crime"],
         params: [
             .percent("silver", "Silver", 80, 0...100, "How much black and white is laid over the color"),
             .percent("contrast", "Contrast", 30, -50...100, "Deeper blacks and brighter whites"),
@@ -208,7 +208,7 @@ extension ColorEffects {
     static let crossProcess = EffectDef(
         "crossProcess", "Cross Process", .color,
         about: "Slide film developed in the wrong chemicals: glowing yellow-green highlights, blue shadows, loud colors and hard contrast.",
-        tags: ["xpro", "slide film", "film", "analog", "green", "retro", "fashion"],
+        tags: ["xpro", "slide film", "film", "analog", "green", "retro", "fashion", "90s", "aesthetic", "wrong colors"],
         params: [
             .percent("strength", "Strength", 75, 0...100, "How far the colors slide"),
             .color("highlights", "Highlights", "#F4F29A", "What white turns into"),
@@ -236,7 +236,7 @@ extension ColorEffects {
     static let fadedFilm = EffectDef(
         "fadedFilm", "Faded Film", .color,
         about: "Milky blacks, soft whites and gentle, slightly warm colors, like a print that has hung on the wall for years; calm and nostalgic.",
-        tags: ["matte", "washed out", "vintage", "nostalgic", "soft", "indie", "lifted blacks"],
+        tags: ["matte", "washed out", "vintage", "nostalgic", "soft", "indie", "lifted blacks", "aesthetic", "film look", "retro", "analog", "pastel", "90s", "old film"],
         params: [
             .percent("fade", "Fade", 55, 0...100, "How milky the blacks get"),
             .color("haze", "Fade Color", "#3A4463", "The tint of the lifted blacks"),
@@ -262,7 +262,7 @@ extension ColorEffects {
     static let filmTone = EffectDef(
         "filmTone", "Film Tone", .color,
         about: "The rich look of a cinema print: deep colors, soft shoulders in the light, gently cool shadows and warm highlights; put it last on any clip that looks too digital.",
-        tags: ["cinematic", "movie", "print film", "analog", "grade", "rich", "celluloid"],
+        tags: ["cinematic", "movie", "print film", "analog", "grade", "rich", "celluloid", "film look", "look", "hollywood"],
         params: [
             .percent("density", "Density", 60, 0...100, "Strong colors get deeper and darker instead of brighter"),
             .percent("contrast", "Contrast", 45, -50...100, "How steep the middle of the film's curve is"),
@@ -299,7 +299,7 @@ extension ColorEffects {
     static let tealOrange = EffectDef(
         "tealOrange", "Teal & Orange", .color,
         about: "The blockbuster grade: skin and lamps glow orange while shadows and backgrounds turn teal, so people stand out.",
-        tags: ["cinematic", "blockbuster", "action", "grade", "skin", "complementary"],
+        tags: ["cinematic", "blockbuster", "action", "grade", "skin", "complementary", "teal", "moody", "hollywood", "movie", "film look"],
         params: [
             .percent("amount", "Amount", 65, 0...100, "How far colors are pulled toward the pair"),
             .color("warm", "Warm Color", "#FF9247", "Reds, oranges and yellows gather here; skin should stay believable"),
@@ -332,7 +332,7 @@ extension ColorEffects {
     static let dayForNight = EffectDef(
         "dayForNight", "Day for Night", .color,
         about: "Turns daylight into moonlight: darker, bluer and paler, with a black sky, while warm lamps and windows keep glowing.",
-        tags: ["night", "moonlight", "american night", "blue", "dark", "evening"],
+        tags: ["night", "moonlight", "american night", "blue", "dark", "evening", "moon", "scary", "night scene"],
         params: [
             .percent("darkness", "Darkness", 65, 0...100, "How deep the night is"),
             .color("moon", "Moonlight", "#7FA6E8", "Color of the light"),

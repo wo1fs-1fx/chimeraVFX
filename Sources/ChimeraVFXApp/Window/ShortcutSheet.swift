@@ -61,8 +61,9 @@ private struct ShortcutBoard: NSViewRepresentable {
         private var tall: CGFloat = 0
         private var words: [Words] = []
         private var caps: [CGRect] = []
-        /// Each line for VoiceOver.
+        /// Each line for VoiceOver, and the elements made from them once it asks. (It doesn't hold on to what it is given.)
         private var spoken: [(text: String, rect: CGRect)] = []
+        private var elements: [NSAccessibilityElement] = []
 
         override var isFlipped: Bool { true }
 
@@ -94,7 +95,7 @@ private struct ShortcutBoard: NSViewRepresentable {
                 ends[i] = y
             }
             tall = ends.max() ?? 0
-            setAccessibilityChildren(nil)
+            elements = []
             return tall
         }
 
@@ -137,7 +138,18 @@ private struct ShortcutBoard: NSViewRepresentable {
         }
 
         override func accessibilityChildren() -> [Any]? {
-            spoken.map { s in NSAccessibilityElement.element(withRole: .staticText, frame: NSAccessibility.screenRect(fromView: self, rect: s.rect), label: s.text, parent: self) }
+            if elements.isEmpty {
+                elements = spoken.map { s in
+                    let e = NSAccessibilityElement()
+                    e.setAccessibilityRole(.staticText)
+                    e.setAccessibilityValue(s.text)
+                    e.setAccessibilityParent(self)
+                    // (Counted from the bottom, whatever the view does.)
+                    e.setAccessibilityFrameInParentSpace(CGRect(x: s.rect.minX, y: bounds.height - s.rect.maxY, width: s.rect.width, height: s.rect.height))
+                    return e
+                }
+            }
+            return elements
         }
     }
 }

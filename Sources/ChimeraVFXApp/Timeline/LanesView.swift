@@ -8,7 +8,7 @@ final class LanesView: NSView {
     let model: AppModel
     unowned let pane: TimelinePane
     let strips = Strips()
-    let spoken = SpokenParts()
+    let spoken = HeardParts()
     private(set) var picked = PickedKeys()
     /// What the pointer is over.
     var hover: Spot = .none

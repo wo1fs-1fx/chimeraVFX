@@ -25,7 +25,7 @@ final class HeadsView: NSView {
             }
         }
     }
-    let spoken = SpokenParts()
+    let spoken = HeardParts()
     private var over: Part? { didSet { if over != oldValue { needsDisplay = true; tip() } } }
     private var down: (part: Part, at: CGPoint, value: Value, ref: PropRef?, moved: Bool)?
 
@@ -325,7 +325,7 @@ final class HeadsView: NSView {
         }
     }
 
-    func words(_ q: Part) -> SpokenPart.Words {
+    func words(_ q: Part) -> HeardPart.Words {
         let lane = scene.comp.lane(q.lane), row = q.row.flatMap { r in scene.layout.band(r.lane).flatMap { reading($0, r.index) } }
         switch q {
         case .lane(let l): return .init(name: title(l))

@@ -74,6 +74,12 @@ final class FieldRing {
 private struct RingKey: EnvironmentKey { static let defaultValue: FieldRing? = nil }
 extension EnvironmentValues { var fieldRing: FieldRing? { get { self[RingKey.self] } set { self[RingKey.self] = newValue } } }
 
+private struct NameKey: EnvironmentKey { static let defaultValue = "" }
+extension EnvironmentValues {
+    /// What the label beside a control says. A row tells it, so VoiceOver can say what the control is for.
+    var controlName: String { get { self[NameKey.self] } set { self[NameKey.self] = newValue } }
+}
+
 /// Starts typing in a field when the ring comes to it.
 struct RingPlace: ViewModifier {
     let place: String?
@@ -208,6 +214,7 @@ struct NumberField: View {
     @State private var began: (value: Double, text: String, change: (Double, Bool) -> Void)?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fieldRing) private var ring
+    @Environment(\.controlName) private var name
 
     init(_ value: Double, range: ClosedRange<Double>? = nil, step: Double? = nil, unit: String = "", digits: Int = 1, integer: Bool = false, width: CGFloat? = 58, lit: Bool = false,
          mark: String = "", mixed: Bool = false, words: Words? = nil, place: String? = nil, change: @escaping (Double, Bool) -> Void) {
@@ -266,7 +273,12 @@ struct NumberField: View {
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.55)
-        .accessibilityElement().accessibilityValue(shown + unit)
+        .accessibilityElement().accessibilityLabel(mark.isEmpty ? name : "\(name) \(mark)").accessibilityValue(shown + (unit.first?.isLetter ?? false ? " " : "") + unit)
+        .accessibilityAction { begin() }
+        .accessibilityAdjustableAction { d in
+            let wide = range.map { $0.upperBound - $0.lowerBound } ?? 100, by = words != nil ? step ?? 1 : (wide < 10 && !integer ? wide / 20 : 1)
+            change(fit(value + (d == .increment ? by : -by)), true)
+        }
     }
 
     private func begin() {
@@ -324,6 +336,7 @@ struct SlideBar: View {
     /// The second click of a double-click brought the default back: the rest of it changes nothing.
     @State private var done = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlName) private var name
 
     init(_ value: Double, in range: ClosedRange<Double>, origin: Double? = nil, integer: Bool = false, lit: Bool = true, change: @escaping (Double, Bool) -> Void) {
         self.value = value; self.range = range; self.origin = origin; self.integer = integer; self.lit = lit; self.change = change
@@ -362,7 +375,11 @@ struct SlideBar: View {
             })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.55)
-        .accessibilityElement().accessibilityValue(Calc.text(value))
+        .accessibilityElement().accessibilityLabel(name).accessibilityValue(Calc.text(value))
+        .accessibilityAdjustableAction { d in
+            let by = max(integer ? 1 : 0, (range.upperBound - range.lowerBound) / 20)
+            change((value + (d == .increment ? by : -by)).clamped(range.lowerBound, range.upperBound), true)
+        }
     }
 }
 
@@ -374,6 +391,7 @@ struct PickMenu<Content: View>: View {
     var lit = false
     @ViewBuilder let content: () -> Content
     @State private var over = false
+    @Environment(\.controlName) private var name
 
     init(_ title: String, symbol: String? = nil, width: CGFloat? = nil, lit: Bool = false, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.symbol = symbol; self.width = width; self.lit = lit; self.content = content }
 
@@ -391,6 +409,7 @@ struct PickMenu<Content: View>: View {
             .contentShape(Rectangle())
         }
         .plainMenu().frame(width: width).onHover { over = $0 }
+        .accessibilityLabel(name.isEmpty ? title : name).accessibilityValue(name.isEmpty ? "" : title)
     }
 }
 
@@ -400,6 +419,7 @@ struct Switch: View {
     let on: Bool
     let change: (Bool) -> Void
     init(_ on: Bool, change: @escaping (Bool) -> Void) { self.on = on; self.change = change }
+    @Environment(\.controlName) private var name
     var body: some View {
         Button { change(!on) } label: {
             Capsule().fill((on ? Theme.accentDeep : Theme.well).ui).overlay(Capsule().strokeBorder((on ? Theme.accent.faded(0.6) : Theme.edge).ui))
@@ -408,6 +428,6 @@ struct Switch: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on)
-        .accessibilityAddTraits(.isToggle).accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle).accessibilityLabel(name).accessibilityValue(on ? "On" : "Off")
     }
 }
