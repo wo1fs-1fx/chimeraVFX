@@ -240,14 +240,10 @@ final class StartState {
         looking = urls.count
         let lines = lines, fps = fps, own = size(format), still = Saved.number("pictureLength", 4)
         DispatchQueue.global(qos: .userInitiated).async {
-            let files = MediaProbe.expand(urls)
-            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sound files in there."] : [], others: [URL] = []
-            for u in files {
-                do { found.append(try MediaProbe.inspect(u)) } catch { if MediaProbe.converter != nil, MediaProbe.needsConversion(u) { others.append(u) } else { failed.append(MediaWords.why(error, u)) } }
-            }
-            var made = found.isEmpty ? nil : StartState.project(with: found, lines: lines, fps: fps, own: own, still: still)
-            if urls.count == 1, urls[0].hasDirectoryPath || files.first.map({ $0.path != urls[0].path }) ?? false { made?.name = StartState.title(urls[0].lastPathComponent) }
-            let new = made, problems = failed, foreign = others
+            let looked = Intake(urls.filter { !Intake.isCaptions($0) }, for: nil), foreign = looked.foreign
+            var made = looked.found.isEmpty ? nil : StartState.project(with: looked.found, lines: lines, fps: fps, own: own, still: still)
+            if urls.count == 1, urls[0].hasDirectoryPath || looked.files.first.map({ $0.path != urls[0].path }) ?? false { made?.name = StartState.title(urls[0].lastPathComponent) }
+            let new = made
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, let m = self.model else { return }
                 self.looking = 0
@@ -260,8 +256,9 @@ final class StartState {
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
+                    if let c = urls.first(where: Intake.isCaptions) { m.writeCaptions(from: c) }
                 }
-                if let f = problems.first { m.say(problems.count == 1 ? f : "\(f) (and \(problems.count - 1) more)", bad: true) }
+                m.tell(looked)
                 // What has to be converted joins the others later. Alone, it makes the project when it is ready.
                 if foreign.isEmpty { return }
                 if new == nil { m.offerToConvert(foreign) { [weak self] in self?.start(from: $0, converted: true) } } else { m.place(files: foreign, at: .playhead) }

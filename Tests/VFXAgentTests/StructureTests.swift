@@ -142,7 +142,7 @@ import VFXRender
         b.ok(["op": "add_markers", "at": [1.5, 5]])
         var p = try b.project
         let music = try #require(p.mainComp.clips.first { $0.kind == .audio }).id
-        Edits.cutOut(1, 3, keep: [music], p.main, in: &p)
+        Timeline.cutOut(1, 3, keep: [music], comp: p.main, in: &p)
         #expect(p.mainComp.duration == 10 && Edits.pictureEnd(p.mainComp) == 8)
         #expect(p.mainComp.clip(music)?.duration == 10)
         #expect(Timeline.lane(0, of: p.mainComp).map { ($0.end - $0.start).tidy } == [1, 1, 2, 2, 2])

@@ -3,7 +3,8 @@ import VFXCore
 import VFXRender
 
 /// The motion path of the selected clips: a line through the keyframes of their position, with a dot where they are at each frame.
-/// Dots close together mean slow, far apart fast. Keyframes and their curve handles can be dragged.
+/// Dots close together mean slow, far apart fast. Keyframes and their curve handles can be dragged. What the selected effect or mask
+/// moves over the picture leaves a path too.
 @MainActor
 final class PathHandles: StageHandles {
     private unowned let view: ViewerView
@@ -18,6 +19,8 @@ final class PathHandles: StageHandles {
         /// One speed along a curve. Otherwise x and y run by themselves, and there are no handles.
         let path: Bool
         let locked: Bool
+        /// A place on the picture that an effect or a mask uses. Percents count in tenths, pixels are whole.
+        var spot = false, grain = 1.0
         var runs: [Run] = [], dots: [ViewPoint] = [], keys: [(index: Int, at: ViewPoint)] = []
     }
     /// Worked out once for each scene: the pointer moves far more often than the path changes.
@@ -25,13 +28,27 @@ final class PathHandles: StageHandles {
 
     private func tracks(_ s: StageScene) -> [Track] {
         if let m = made, m.scene === s { return m.tracks }
-        let list = s.rigs.count > 6 ? [] : s.rigs.compactMap { r -> Track? in
+        let list = spots(s) + (s.rigs.count > 6 || view.masks.isActive(s) ? [] : s.rigs).compactMap { r -> Track? in
             let ref = PropRef(r.id, "position")
             guard !r.fixed, let p = r.clip.stored(ref), !p.keys.isEmpty else { return nil }
             return trace(Track(rig: r, ref: ref, prop: p, ground: r.ground, path: r.clip.followsPath(ref), locked: s.isLocked(r.clip)), s)
         }
         made = (s, list)
         return list
+    }
+
+    /// The settings of the selected effect that are places on the picture, and the middle of the selected mask.
+    private func spots(_ s: StageScene) -> [Track] {
+        guard let r = s.lead, model.effect != nil || model.mask != nil else { return [] }
+        return r.clip.animated.compactMap { ref in
+            switch ref.owner {
+            case .effect(let e): guard e == model.effect else { return nil }
+            case .mask(let m): guard m == model.mask, ref.id == "center" else { return nil }
+            default: return nil
+            }
+            guard let d = r.clip.spec(ref), d.kind == .point, !d.isLinked, let p = r.clip.stored(ref), p.keys.count > 1 else { return nil }
+            return trace(Track(rig: r, ref: ref, prop: p, ground: r.picture(in: d, unit: s.comp.unit), path: r.clip.followsPath(ref), locked: s.isLocked(r.clip), spot: true, grain: d.unit == .percent ? 0.1 : 1), s)
+        }
     }
 
     private func trace(_ from: Track, _ s: StageScene) -> Track {
@@ -75,22 +92,23 @@ final class PathHandles: StageHandles {
                 for k in t.keys { ink.handle(k.at, 5, 5, fill: StageInk.deep, edge: StageInk.faint, border: 1) }
                 continue
             }
-            for r in t.runs { ink.path(r.line, StageInk.accent, width: 1, rim: 0.4) }
+            let (line, light, deep) = t.spot ? (StageInk.amber, StageInk.amber, StageInk.amberDeep) : (StageInk.accent, StageInk.bright, StageInk.deep)
+            for r in t.runs { ink.path(r.line, line, width: 1, rim: 0.4) }
             // Where frames lie close together the dots are smaller, so they can still be told apart.
-            for (n, d) in t.dots.enumerated() { ink.dot(d, n > 0 && (d - t.dots[n - 1]).length < 4.5 ? 2 : 3, StageInk.bright, rim: 0.6) }
+            for (n, d) in t.dots.enumerated() { ink.dot(d, n > 0 && (d - t.dots[n - 1]).length < 4.5 ? 2 : 3, light, rim: 0.6) }
             guard !view.isMoving else { continue }
             for h in handles(t, s) {
-                ink.line(h.key, h.at, StageInk.bright, width: 0.5)
-                ink.dot(h.at, 7, view.grip?.id == h.id ? StageInk.white : StageInk.bright, edge: StageInk.deep, border: 1)
+                ink.line(h.key, h.at, light, width: 0.5)
+                ink.dot(h.at, 7, view.grip?.id == h.id ? StageInk.white : light, edge: deep, border: 1)
             }
             for (n, k) in t.keys.enumerated() {
-                let on = isPicked(t, k.index), lit = view.grip?.id == "key \(t.rig.id) \(k.index)"
+                let on = isPicked(t, k.index), lit = view.grip?.id == "key \(t.ref) \(k.index)"
                 // Tracked motion has a keyframe on every frame: smaller squares, so they don't become a band.
                 let room = min(n > 0 ? (k.at - t.keys[n - 1].at).length : 9, n + 1 < t.keys.count ? (k.at - t.keys[n + 1].at).length : 9), size = on || lit ? 8 : (room < 9 ? max(3, (room * 0.7).rounded(.down)) : 7)
-                ink.handle(k.at, size, size, fill: on ? StageInk.white : (lit ? StageInk.bright : StageInk.deep), edge: on ? StageInk.accent : StageInk.bright, border: 1)
+                ink.handle(k.at, size, size, fill: on ? StageInk.white : (lit ? light : deep), edge: on ? line : light, border: 1)
             }
             // Where a click would add a keyframe.
-            if let g = view.grip, g.id == "path \(t.rig.id)", let p = view.pointer, let spot = place(t, p, s) { ink.handle(spot.at, 7, 7, fill: StageInk.none, edge: StageInk.white, border: 1) }
+            if let g = view.grip, g.id == "path \(t.ref)", let p = view.pointer, let spot = place(t, p, s) { ink.handle(spot.at, 7, 7, fill: StageInk.none, edge: StageInk.white, border: 1) }
         }
     }
 
@@ -106,7 +124,7 @@ final class PathHandles: StageHandles {
             return [false, true].compactMap { out in
                 let other = k.index + (out ? 1 : -1)
                 guard picked.contains(k.index) || picked.contains(other), t.prop.keys.indices.contains(other), let h = out ? key.pathOut : key.pathIn, h != .zero, let f = t.ground.seen(key.v.point + h) else { return nil }
-                return Hand(id: "hand \(t.rig.id) \(k.index) \(out)", index: k.index, out: out, key: k.at, at: s.map.view(f))
+                return Hand(id: "hand \(t.ref) \(k.index) \(out)", index: k.index, out: out, key: k.at, at: s.map.view(f))
             }
         }
     }
@@ -119,17 +137,17 @@ final class PathHandles: StageHandles {
             if let k = t.keys.filter({ ($0.at - p).length < 8 }).min(by: { ($0.at - p).length < ($1.at - p).length }) {
                 let i = k.index, bends = flags.contains(.option) && t.path
                 // A selected clip's middle lies on the keyframe the playhead is at: there a drag moves the clip, which moves the keyframe.
-                if !bends, !isPicked(t, i), abs(t.prop.keys[i].t - s.local(t.rig.clip)) < s.comp.frame * 0.5, s.movable.count == 1 { return keyHere(t, i, s) }
-                return StageGrip(id: "key \(t.rig.id) \(i)", cursor: bends ? StageCursor.pen(.bend) : .arrow, drag: { [weak self] in bends ? self?.pull(t, i, $0, s) : self?.move(t, i, $0, s) },
+                if !bends, !t.spot, !isPicked(t, i), abs(t.prop.keys[i].t - s.local(t.rig.clip)) < s.comp.frame * 0.5, s.movable.count == 1 { return keyHere(t, i, s) }
+                return StageGrip(id: "key \(t.ref) \(i)", cursor: bends ? StageCursor.pen(.bend) : .arrow, drag: { [weak self] in bends ? self?.pull(t, i, $0, s) : self?.move(t, i, $0, s) },
                                  click: { [weak self] in if bends { self?.convert(t, [i]) } else { self?.pick(t, i, adding: $0.flags.contains(.shift)) } }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
             }
             if t.path, flags.isDisjoint(with: [.shift, .command]), place(t, p, s) != nil {
                 // Where the path crosses a selected clip, a drag means the clip.
                 let onClip = s.onSelected(p)
-                return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
+                return StageGrip(id: "path \(t.ref)", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
                     guard let self else { return nil }
                     if onClip { return self.view.moveSelected(q) }
-                    return self.insert(t, q.point, s).flatMap { self.moveFresh(t.rig.id, $0, q) }
+                    return self.insert(t, q.point, s).flatMap { self.moveFresh(t.ref, $0, q) }
                 }, click: { [weak self] q in _ = self?.insert(t, q.point, s); self?.model.endGesture() })
             }
         }
@@ -138,7 +156,7 @@ final class PathHandles: StageHandles {
 
     /// The keyframe at the playhead: a click selects it, a drag moves the clip.
     private func keyHere(_ t: Track, _ i: Int, _ s: StageScene) -> StageGrip {
-        StageGrip(id: "key \(t.rig.id) \(i)", cursor: .arrow, drag: { [weak self] in self?.view.box.move($0, s) }, click: { [weak self] in self?.pick(t, i, adding: $0.flags.contains(.shift)) }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
+        StageGrip(id: "key \(t.ref) \(i)", cursor: .arrow, drag: { [weak self] in self?.view.box.move($0, s) }, click: { [weak self] in self?.pick(t, i, adding: $0.flags.contains(.shift)) }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
     }
 
     private func pick(_ t: Track, _ i: Int, adding: Bool) {
@@ -150,7 +168,7 @@ final class PathHandles: StageHandles {
 
     private func move(_ t: Track, _ i: Int, _ press: StagePress, _ s: StageScene) -> StageDrag? {
         if !isPicked(t, i) { pick(t, i, adding: press.flags.contains(.shift)) }
-        let list = t.prop.keys.indices.filter { isPicked(t, $0) }, v = t.prop.keys[i].v.point, g = view.gesture("key"), snap = StageSnap(s, moving: [t.rig.id], stops: t.rig.stops(around: t.prop.keys[i].t, but: Set(list)))
+        let list = t.prop.keys.indices.filter { isPicked(t, $0) }, v = t.prop.keys[i].v.point, g = view.gesture("key"), snap = StageSnap(s, moving: [t.rig.id], stops: t.spot ? [] : t.rig.stops(around: t.prop.keys[i].t, but: Set(list)))
         guard let from = t.ground.seen(v) else { return nil }
         return StageDrag(move: { [weak self] to, flags in
             guard let self else { return }
@@ -159,10 +177,10 @@ final class PathHandles: StageHandles {
             var f = from + d
             if self.view.snaps(flags) { f = f + snap.pull(point: f, axes: axes) } else { snap.clear() }
             guard var n = t.ground.under(f) else { return }
-            if snap.guides.isEmpty { n = Vec2(n.x.rounded(), n.y.rounded()) }
+            if snap.guides.isEmpty || t.spot { n = Vec2((n.x / t.grain).rounded() * t.grain, (n.y / t.grain).rounded() * t.grain) }
             self.change(t.ref, list.count == 1 ? "Move Keyframe" : "Move Keyframes", g) { p in for k in list { p.setValue(k, .point(t.prop.keys[k].v.point + (n - v)), path: t.path) } }
             self.view.guides = snap.guides
-            self.view.note = "\(BoxHandles.round(n.x)), \(BoxHandles.round(n.y))"
+            self.view.note = "\(BoxHandles.round(n.x)), \(BoxHandles.round(n.y))\(t.grain < 1 ? " %" : "")"
         })
     }
 
@@ -237,14 +255,14 @@ final class PathHandles: StageHandles {
     }
 
     /// The keyframe that was just added goes on moving with the pointer, in the same undo step.
-    private func moveFresh(_ clip: ID, _ i: Int, _ press: StagePress) -> StageDrag? {
+    private func moveFresh(_ r: PropRef, _ i: Int, _ press: StagePress) -> StageDrag? {
         let s = view.freshScene, g = model.gesture ?? view.gesture("insert")
-        guard let t = tracks(s).first(where: { $0.rig.id == clip }), t.prop.keys.indices.contains(i) else { return nil }
+        guard let t = tracks(s).first(where: { $0.ref == r }), t.prop.keys.indices.contains(i) else { return nil }
         let id = model.compID
         return StageDrag(move: { [weak self] to, _ in
             guard let self, let q = t.ground.under(to) else { return }
             self.model.edit("Add Keyframe", gesture: g) { p in _ = p.edit(id) { c in
-                if let n = c.index(clip) { var x = t.prop; x.setValue(i, .point(Vec2(q.x.rounded(), q.y.rounded())), path: true); c.clips[n].store(t.ref, x) }
+                if let n = c.index(r.clip) { var x = t.prop; x.setValue(i, .point(Vec2(q.x.rounded(), q.y.rounded())), path: true); c.clips[n].store(t.ref, x) }
             } }
             self.view.note = "\(BoxHandles.round(q.x)), \(BoxHandles.round(q.y))"
         })
