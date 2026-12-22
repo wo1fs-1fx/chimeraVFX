@@ -60,7 +60,6 @@ final class ViewerView: NSView, KeyTaker {
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 
     // MARK: Where the picture lies
 
