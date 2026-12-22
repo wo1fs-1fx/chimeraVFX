@@ -17,7 +17,7 @@ extension LanesView {
         if f.contains(.shift) {
             let on = model.selection.contains(id)
             model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
+        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.edge != nil || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
     }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {

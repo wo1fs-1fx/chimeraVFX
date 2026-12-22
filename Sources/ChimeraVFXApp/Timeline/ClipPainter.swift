@@ -379,10 +379,10 @@ struct ClipPainter {
         return g
     }
 
-    /// Where the handle of a fade sits: at its end, in a sound's upper corners.
+    /// Where the handle of a fade sits: at its end, in a sound's upper corners, but never so far out that it is in the way of the edge.
     static func fadeHandle(_ k: Clip, _ r: CGRect, _ per: Double, atStart: Bool) -> CGPoint {
-        let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per)
-        let x = atStart ? min(r.maxX - 6, max(r.minX + 6, r.minX + w)) : max(r.minX + 6, min(r.maxX - 6, r.maxX - w))
+        let w = CGFloat(k.prop(atStart ? "fadeIn" : "fadeOut").value.number * per), out: CGFloat = 11
+        let x = atStart ? min(r.maxX - out, max(r.minX + out, r.minX + w)) : max(r.minX + out, min(r.maxX - out, r.maxX - w))
         return CGPoint(x: x, y: r.minY + 4.5)
     }
 
