@@ -122,7 +122,7 @@ struct Note: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
             Text(text.typeset).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: 4)
             if !action.isEmpty { Button(action, action: run).ownButton().font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
@@ -162,7 +162,7 @@ struct KindTile: View {
                 Image(systemName: many ? "square.on.square" : Theme.symbol(clip.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(t.ink.ui)
                     .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(t.bar.ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(t.edge.faded(over ? 1 : 0.45).ui))
             }
-            .ownButton().onHover { over = $0 }
+            .ownButton().onHover { over = $0 }.accessibilityLabel("Clip color")
         }
         .frame(width: 26, height: 26).help(about)
     }

@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Observation
 import SwiftUI
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -86,7 +87,7 @@ final class CommandList {
                        "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first",
                        "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
         let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
-        let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]
+        let skip: Set<String> = ["Effects", "Title", "Background", "Overlay", "Transition", "Services", "Bring In", "Send Out"]
         let groups = Set(MotionPreset.Group.allCases.map(\.name))
         func walk(_ m: NSMenu, _ path: [String], but said: Set<String> = []) {
             for i in m.items where !i.isSeparatorItem && !i.isHidden && !i.isAlternate {
@@ -159,13 +160,13 @@ final class CommandList {
             case .transition:
                 let keys = d.id == "crossfade" ? Keycaps.of(MainMenu.item("Insert/Cross Dissolve")) : []
                 add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, in: d.category.name, keys: keys)
-            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags, in: d.category.name)
+            case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", Adding.filling.contains(d.id) ? "Background" : "Overlay", d.category.symbol, d.tags + ["generator"], in: d.category.name)
             }
         }
         for x in r.titles { add(.title(x.id), x.id, x.name, x.group.name, "Title", "textformat", x.tags) }
         // ("Blur In" needn't say that it is one of the ways in.)
         for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags, in: x.group.name) }
-        for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Stack", "square.stack.3d.down.right", x.tags) }
+        for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects at once", "Stack", "square.stack.3d.down.right", x.tags) }
         for x in LookStore.shared.all { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
         return (out.count, out, words)
     }
@@ -232,7 +233,7 @@ final class CommandList {
             // What can't be done now comes after what can, unless that only fits by a word on the side.
             if e.needs != nil { s -= 40 }
             // With something selected, what changes it is likelier than what adds something new. (Not by the name of a look: "After the Rain" isn't rain.)
-            if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Generator"]).contains(e.kind) { s += 4 }
+            if (chosen ? ["Effect", "Stack", "Motion"] : ["Title", "Background", "Overlay"]).contains(e.kind) { s += 4 }
             found.append((s, i))
         }
         return found.sorted { $0.score > $1.score || ($0.score == $1.score && $0.i < $1.i) }
@@ -447,7 +448,7 @@ struct CommandPalette: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 11) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3.ui)
+                Image(systemName: "magnifyingglass").accessibilityHidden(true).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3.ui)
                 TextField("", text: $palette.query, prompt: Text("Search commands, effects, clips and projects").foregroundStyle(Theme.text3.ui))
                     .textFieldStyle(.plain).font(Theme.font(16, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
             }

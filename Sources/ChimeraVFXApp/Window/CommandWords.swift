@@ -98,8 +98,8 @@ enum CommandWords {
         Range Start: in point mark set work area
         Range End: out point mark set work area
         Clear Range: in out points work area
-        Next Edit: jump cut
-        Previous Edit: jump cut
+        Next Cut: jump edit
+        Previous Cut: jump edit
         Go to Start: home beginning
         Go to End: last
         Play: pause preview

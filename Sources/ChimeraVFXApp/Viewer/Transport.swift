@@ -260,8 +260,7 @@ private struct SoundControl: View {
                 }
             }
             .frame(width: 58, height: 24)
-            .accessibilityElement().accessibilityLabel("Volume").accessibilityValue("\(Int((v * 100).rounded())) %")
-            .accessibilityAdjustableAction { player.volume = (v + ($0 == .increment ? 0.1 : -0.1)).clamped(0, 1) }
+            .spokenSlider("Volume", "\(Int((v * 100).rounded())) %") { player.volume = (v + $0 / 10).clamped(0, 1) }
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }

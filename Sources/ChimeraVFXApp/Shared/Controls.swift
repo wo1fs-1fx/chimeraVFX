@@ -183,7 +183,7 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
+            Image(systemName: "magnifyingglass").accessibilityHidden(true).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.text3.ui)
             TextField("", text: $text)
                 .textFieldStyle(.plain).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($focused)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
@@ -246,7 +246,7 @@ struct EmptyNote: View {
     let text: String
     var body: some View {
         VStack(spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
             Text(title).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
             Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineSpacing(2)
         }

@@ -141,11 +141,12 @@ enum Catalog {
         case .media:
             return [shelf("elements", "Elements", "square.on.circle", elements.map { .element($0.id) }, .tiles),
                     mine("My Generators") { $0.kind == .generator ? .generator($0.id, preset: nil) : nil },
-                    shelf("generators", "Generators", EffectCategory.generate.symbol, all.filter { $0.kind == .generator }.map { .generator($0.id, preset: nil) })].compactMap { $0 }
+                    shelf("backgrounds", "Backgrounds", "photo.artframe", pictures(filling: true).map { .generator($0.id, preset: nil) }),
+                    shelf("overlays", "Overlays", "sparkles.rectangle.stack", pictures(filling: false).map { .generator($0.id, preset: nil) })].compactMap { $0 }
         case .effects:
             let list = all.filter { ($0.kind == .filter || $0.kind == .audio) && $0.id != ChimeraFX.effect }
             return [mine("My Effects") { $0.kind == .filter ? .effect($0.id, preset: nil) : nil },
-                    shelf("stacks", "Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
+                    shelf("stacks", "Effect Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
@@ -170,6 +171,11 @@ enum Catalog {
                 return CardShelf(id: id, title: g.name, symbol: mine ? "person.crop.circle" : symbol(look: g.name), cards: looks.map { card($0, on: id) })
             }
         }
+    }
+
+    /// Pictures made from nothing: those that fill the frame, or those that lie over others. (What someone wrote has a shelf of its own.)
+    static func pictures(filling: Bool) -> [EffectDef] {
+        EffectRegistry.shared.all.filter { $0.kind == .generator && !CustomEffects.isMine($0.id) && Adding.filling.contains($0.id) == filling }
     }
 
     // MARK: How things are filed

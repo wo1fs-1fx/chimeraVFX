@@ -69,8 +69,7 @@ struct PartStrip<Ground: View>: View {
 
     /// An end of the part for VoiceOver: a tenth of a second at a time.
     private func spoken(_ name: String, _ t: Double, _ move: @escaping (Double) -> Void) -> some View {
-        Color.clear.accessibilityElement().accessibilityLabel(name).accessibilityValue(TimeText.clock(t))
-            .accessibilityAdjustableAction { d in let to = snap(t + (d == .increment ? 0.1 : -0.1)); move(to); look(to) }
+        Color.clear.spokenSlider(name, TimeText.clock(t)) { let to = snap(t + $0 / 10); move(to); look(to) }
     }
 
     private func moment(_ x: CGFloat, _ w: CGFloat) -> Double { snap(min(max(0, Double(x / max(1, w)) * length), length)) }

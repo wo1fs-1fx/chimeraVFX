@@ -32,7 +32,7 @@ struct TimelineMenus {
         let heard = k.kind == .video && m.project?.item(k.media)?.hasAudio ?? false
         if heard { list.append(bar("Clip/Detach Audio")) }
         list.append(bar("Clip/Nest Clips"))
-        if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Composition") { m.enter(c) }) }
+        if k.kind == .comp, let c = k.comp { list.append(ActionItem("Open Nested Clip", "]") { m.enter(c) }) }
         list += [line, bar("Animate/Show Keyframes"), bar("Clip/Rename…"), bar("Clip/Label Color"), line, bar("Clip/Enabled")]
         if heard || k.kind == .audio || k.kind == .comp { list.append(bar("Clip/Muted")) }
         list += [bar("Clip/Solo"), bar("Clip/Locked")]

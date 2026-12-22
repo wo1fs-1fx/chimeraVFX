@@ -16,7 +16,7 @@ struct DetailStrip: View {
                 Text(name).font(Theme.font(13, 650).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).help(name)
                 if !card.isFile {
                     let on = state.isFavorite(card.item)
-                    IconButton(on ? "star.fill" : "star", on ? "Remove from Favorites" : "Add to Favorites", size: 22, glyph: 11, tint: on ? Theme.warn : Theme.text3) { state.favor(card.item) }
+                    IconButton(on ? "star.fill" : "star", on ? "Remove from favorites" : "Add to favorites", size: 22, glyph: 11, tint: on ? Theme.warn : Theme.text3) { state.favor(card.item) }
                 }
                 Spacer(minLength: 8)
                 if !card.isFile { TextButton(card.item.verb, style: .accent, height: 23) { state.use(card) }.help("\(card.item.verb) (Return, or double-click the card)") }
@@ -122,7 +122,7 @@ struct DetailStrip: View {
             NumberField(p.duration, range: 0.05...30, step: 0.01, unit: "s", digits: 2, width: 60) { v, _ in state.paces[m.id] = .init(duration: v, amount: p.amount) }
             Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
             NumberField(p.amount * 100, range: 0...400, step: 1, unit: "%", digits: 0, width: 60) { v, _ in state.paces[m.id] = .init(duration: p.duration, amount: v / 100) }
-            if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the Defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
+            if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
         }
     }
 }
@@ -137,7 +137,7 @@ private struct Waiting: View {
         let lacks = state.lacks(item)
         if !lacks.isEmpty {
             HStack(spacing: 7) {
-                Image(systemName: lacks.contains(.beats) ? "metronome" : "waveform").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warn.ui)
+                Image(systemName: lacks.contains(.beats) ? "metronome" : "waveform").accessibilityHidden(true).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.warn.ui)
                 Text(EffectNeed.tell(lacks)).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).frame(maxWidth: .infinity, alignment: .leading)
                 if lacks.contains(.beats), let song = state.model.music {
                     if state.model.searching[song] == nil { TextButton("Find Beats", height: 21) { state.takeKeys(); state.model.findBeats(song) }.help("Listens to the music on the timeline and marks its beats") } else { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 40, height: 21) }

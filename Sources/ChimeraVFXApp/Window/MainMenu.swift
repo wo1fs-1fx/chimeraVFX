@@ -253,7 +253,8 @@ enum MainMenu {
             ActionItem("Null", "y", [.command, .option, .shift], if: open) { m.use(.element("null")) },
             line,
             sub("Title", TitlePreset.Group.allCases.map { g in sub(g.name, PresetRegistry.shared.titles.filter { $0.group == g }.map { t in ActionItem(t.name, if: open) { m.use(.title(t.id)) } }) }),
-            sub("Generator", EffectRegistry.shared.all.filter { $0.kind == .generator }.sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: open) { m.use(.generator(d.id, preset: nil)) } }),
+            sub("Background", Catalog.pictures(filling: true).sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: open) { m.use(.generator(d.id, preset: nil)) } }),
+            sub("Overlay", Catalog.pictures(filling: false).sorted { $0.name < $1.name }.map { d in ActionItem(d.name, if: open) { m.use(.generator(d.id, preset: nil)) } }),
             line,
             ActionItem("Cross Dissolve", "t", if: clips) { m.use(.transition("crossfade", preset: nil)) },
             // On the shelves of the library: in one list they'd be longer than the screen is high.
@@ -273,8 +274,8 @@ enum MainMenu {
             ActionItem("Range End", "o", [], if: open) { m.setRange(end: .some(m.player.time)) },
             ActionItem("Clear Range", "x", .option, if: { m.comp.rangeIn != nil || m.comp.rangeOut != nil }) { m.setRange(start: .some(nil), end: .some(nil)) },
             line,
-            ActionItem("Next Edit", key(NSDownArrowFunctionKey), [], if: clips) { m.player.jump(1) },
-            ActionItem("Previous Edit", key(NSUpArrowFunctionKey), [], if: clips) { m.player.jump(-1) },
+            ActionItem("Next Cut", key(NSDownArrowFunctionKey), [], if: clips) { m.player.jump(1) },
+            ActionItem("Previous Cut", key(NSUpArrowFunctionKey), [], if: clips) { m.player.jump(-1) },
             ActionItem("Go to Start", key(NSHomeFunctionKey), [], if: open) { m.player.seek(0); m.timeline.reveal(0) },
             ActionItem("Go to End", key(NSEndFunctionKey), [], if: open) { m.player.seek(m.comp.duration); m.timeline.reveal(m.comp.duration) },
         ])

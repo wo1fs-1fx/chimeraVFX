@@ -35,7 +35,7 @@ extension ViewerView {
             menu.addItem(.separator())
         }
         if let k = lead, k.kind == .text { menu.addItem(ActionItem("Edit Text", if: can) { [weak self] in self?.typing.write(in: k.id, at: nil) }); menu.addItem(.separator()) }
-        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open") { m.enter(c) }); menu.addItem(.separator()) }
+        if let k = lead, k.kind == .comp, let c = k.comp { menu.addItem(ActionItem("Open Nested Clip", "]") { m.enter(c) }); menu.addItem(.separator()) }
         if let k = lead, k.kind == .shape, k.prop("shape").value.text == "path" { menu.addItem(ActionItem(k.isBlankShape ? "Draw with the Pen" : "Edit Points", if: can) { [weak self] in self?.openPoints(k) }); menu.addItem(.separator()) }
         // (The same as in the menu bar, with its shortcuts.)
         func bar(_ name: String, _ title: String? = nil) -> NSMenuItem { MainMenu.item("Clip/Transform/\(name)", title) }

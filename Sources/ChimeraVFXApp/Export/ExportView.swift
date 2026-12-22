@@ -181,7 +181,7 @@ private struct ExportStage: View {
     }
     private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(ink.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 10)).foregroundStyle(ink.ui)
             Text(t).font(Theme.font(11.5, 460).ui).foregroundStyle((ink == Theme.bad ? Theme.bad : Theme.text2).ui).lineSpacing(1.5).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }

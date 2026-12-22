@@ -108,10 +108,10 @@ private struct ZoomControl: View {
     var body: some View {
         let t = model.timeline, z = model.zooms, lo = log2(z.lowerBound), hi = log2(z.upperBound)
         HStack(spacing: 0) {
-            IconButton("minus", "Wider (⌘−)", size: 20, glyph: 9.5) { model.zoom(by: 1 / 1.5) }
+            IconButton("minus", "Zoom out (⌘−)", size: 20, glyph: 9.5) { model.zoom(by: 1 / 1.5) }
             SlideBar(((log2(t.perSecond) - lo) / max(0.01, hi - lo)).clamped(0, 1), in: 0...1) { v, _ in model.zoom(by: exp2(lo + v * (hi - lo)) / t.perSecond) }.frame(width: 104).environment(\.controlName, "Timeline Zoom")
-            IconButton("plus", "Closer (⌘+)", size: 20, glyph: 9.5) { model.zoom(by: 1.5) }
-            IconButton("arrow.up.left.and.arrow.down.right", "Everything (⇧Z)", glyph: 11.5) { t.fit(0, max(1, model.comp.duration)) }.padding(.leading, 2)
+            IconButton("plus", "Zoom in (⌘+)", size: 20, glyph: 9.5) { model.zoom(by: 1.5) }
+            IconButton("arrow.up.left.and.arrow.down.right", "Zoom to fit (⇧Z)", glyph: 11.5) { t.fit(0, max(1, model.comp.duration)) }.padding(.leading, 2)
         }
     }
 }

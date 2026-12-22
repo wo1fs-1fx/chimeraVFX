@@ -92,7 +92,7 @@ private struct WorkNote: View {
                 Spacer(minLength: 4)
                 if let c {
                     Text(c.percent).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text2.ui)
-                    IconButton("xmark", "Stop Converting", size: 20, glyph: 9) { c.stop() }.padding(.trailing, -5)
+                    IconButton("xmark", "Stop converting", size: 20, glyph: 9) { c.stop() }.padding(.trailing, -5)
                 }
             }
             .padding(.horizontal, 12).frame(height: 28).background(Theme.wash.ui)
@@ -107,7 +107,7 @@ private struct DropNote: View {
     @State private var over = false
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 22, weight: .light)).foregroundStyle((over ? Theme.accent : Theme.text2).ui).padding(.bottom, 2)
+            Image(systemName: "square.and.arrow.down.on.square").accessibilityHidden(true).font(.system(size: 22, weight: .light)).foregroundStyle((over ? Theme.accent : Theme.text2).ui).padding(.bottom, 2)
             Text("Start with your files").font(Theme.font(13, 620).ui).foregroundStyle(Theme.text.ui)
             Text("Drop videos, pictures and sound here,\nor a whole folder.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).multilineTextAlignment(.center).lineSpacing(2)
             TextButton("Import Files…", style: .accent) { state.model.chooseFiles() }.padding(.top, 6)
@@ -130,7 +130,7 @@ private struct DropGlow: View {
             Theme.panel.faded(0.82).ui
             RoundedRectangle(cornerRadius: 9).fill(Theme.wash.ui).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.accent.ui, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))).padding(8)
             VStack(spacing: 8) {
-                Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.accentBright.ui)
+                Image(systemName: "square.and.arrow.down.on.square").accessibilityHidden(true).font(.system(size: 24, weight: .light)).foregroundStyle(Theme.accentBright.ui)
                 Text(text).font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui)
             }
         }
