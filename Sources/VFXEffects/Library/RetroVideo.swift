@@ -144,7 +144,8 @@ extension RetroEffects {
           v = blendScreen(saturate(v), saturate(glow * p.glow * (1.15 - 0.85 * saturate(luma(v))))); v = blendScreen(v, saturate(ray * p.stars)); v = min(v, 1.0);
           // Too much light can't be read out at once: what was bright a moment ago is still there, red the longest.
           float3 keep = exp(-1.0 / (fx.fps * max(p.tails * float3(0.52, 0.27, 0.20), 1e-3))); float was = max3(last.r, last.g, last.b);
-          v += max(last.rgb - v, 0.0) * keep * smoothstep(0.30, 0.75, was);
+          // Most of it is gone at once and a faint rest stays, so dark things between bright ones don't fill up.
+          v += max(last.rgb - v, 0.0) * keep * (1.0 - 0.17 * was * was) * smoothstep(0.20, 0.52, was);
           return float4(v, saturate(max(c.a, max3(v.r, v.g, v.b) * step(0.001, 1.0 - c.a))));
         }
         """)
