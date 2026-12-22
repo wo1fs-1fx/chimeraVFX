@@ -10,7 +10,7 @@ enum LightPortrait {
             .angle("angle", "Light From", -145, "Where the lamp stands: 0 right, 90 below, -90 above"),
             .percent("front", "From the Front", 45, 0...100, "From a lamp at the side to one next to the camera"),
             .percent("shade", "Shadow Side", 45, 0...100, "How dark the side away from the lamp gets"),
-            .percent("back", "Darken Background", 35, 0...100, "Takes light away from everything behind the person"),
+            .percent("back", "Dim Background", 35, 0...100, "Takes light away from everything behind the person"),
             .color("color", "Light Color", "#FFE2BF", "The color of the lamp"),
             .color("color2", "Shadow Color", "#5B6FB8", "The light left in the shadow and in the background"),
             .percent("relief", "Relief", 40, 0...100, "How much folds, hair and features catch the light"),

@@ -14,7 +14,7 @@ extension RetroEffects {
             .percent("warmth", "Warmth", 55, -100...100, "Right turns golden and red as old film does, left turns blue"),
             .percent("leaks", "Light Leaks", 50, 0...100, "Orange light that got into the camera, most of all where the reel begins and ends"),
             .percent("shake", "Jumpiness", 50, 0...200, "How much the picture hops in the camera"),
-            .number("rate", "Frames a Second", 18, 4...60, .fps, "Family cameras took 16 to 18", slider: 8...30),
+            .number("rate", "Frame Rate", 18, 4...60, .fps, "Family cameras took 16 to 18", slider: 8...30),
         ],
         presets: [
             EffectPreset("Summer Holiday", ["age": 45, "warmth": 75, "grain": 50, "leaks": 70]),

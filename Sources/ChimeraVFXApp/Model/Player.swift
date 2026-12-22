@@ -205,8 +205,11 @@ final class Player {
         guard change != nil || trial != nil else { return }
         trial = change
         trials += 1
+        if trying != (change != nil) { trying = change != nil }
         refresh()
     }
+    /// True while the viewer shows something that isn't in the project. Handles would stand where things are without it.
+    private(set) var trying = false
     @ObservationIgnored private var trial: ((inout Comp) -> Void)?
     @ObservationIgnored private var trials = 0
 

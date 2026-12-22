@@ -40,15 +40,24 @@ enum Speech {
     }
 
     /// Where a recording pauses. Mostly −38 decibels tell words from silence. But in a noisy room nothing is that quiet, and in a faint recording everything is:
-    /// then the places where somebody is heard talking decide. That takes longer, so it is only done when the level leaves a doubt or `talk` matters.
+    /// then a line between the two decides, and where that leaves a doubt or `talk` matters, the places where somebody is heard talking. That takes longer.
     static func pauses(in m: MediaItem, _ project: ID, minimum: Double, talk needed: Bool = false) throws -> Pauses {
         let usual = try Analysis.silences(m, project: project, minimum: minimum), part = share(usual, of: [0...max(0.01, m.duration)])
-        if !needed, part > 0, part < 0.5 { return Pauses(silent: usual) }
+        if !needed, part > 0.01, part < 0.6 {
+            let (room, voice) = try Analysis.contrast(m, project: project)
+            if room < -43 { return Pauses(silent: usual) }
+            if voice - room > 14 {
+                let line = try Analysis.quietThreshold(m, project: project), mine = try Analysis.silences(m, project: project, threshold: line, minimum: minimum)
+                if (0.01...0.6).contains(share(mine, of: [0...max(0.01, m.duration)])) { return Pauses(silent: mine, note: noisy(line)) }
+            }
+        }
         return try pick(usual, talk: try Analysis.speech(m, project: project), length: m.duration, minimum: minimum) {
             let line = try Analysis.quietThreshold(m, project: project)
             return (line, try Analysis.silences(m, project: project, threshold: line, minimum: minimum))
         }
     }
+
+    private static func noisy(_ line: Double) -> String { "is recorded \(line > -38 ? "in a noisy place" : "very quietly"), so silence is what lies below \(Int(line)) dB there" }
 
     /// `own` finds the pauses with the threshold that suits the recording.
     static func pick(_ usual: [Span], talk: [Span], length: Double, minimum: Double, own: () throws -> (line: Double, silent: [Span])) rethrows -> Pauses {
@@ -64,7 +73,7 @@ enum Speech {
         if fits(usual) { return Pauses(silent: usual, talk: true) }
         let mine = try own()
         // −55 is where that scale ends: words can be as quiet.
-        if mine.line > -55, !mine.silent.isEmpty, fits(mine.silent) { return Pauses(silent: mine.silent, talk: true, note: "is recorded \(mine.line > -38 ? "in a noisy place" : "very quietly"), so silence is what lies below \(Int(mine.line)) dB there") }
+        if mine.line > -55, !mine.silent.isEmpty, fits(mine.silent) { return Pauses(silent: mine.silent, talk: true, note: noisy(mine.line)) }
         if !usual.isEmpty, keepsWords(usual) { return Pauses(silent: usual, talk: true) }
         return Pauses(silent: between, talk: true, note: "isn't silent between the words, or the words are as quiet as the rest, so pauses are where nobody is heard talking")
     }
