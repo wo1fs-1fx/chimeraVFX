@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Metal
 import VFXCore
@@ -27,11 +28,20 @@ final class LookPlan: @unchecked Sendable {
     let strength: Double
     let layers: [Layer]
     let steps: [Step]
+    /// Points along each side of its tables.
+    let size: Int
+    /// What the engine says about the look, and the tables: all it is made of.
+    private let opened: String
+    let tables: [MTLTexture]
 
-    init(_ look: String, size: Int) throws {
-        let j = try JSON.parse(LookScript.text("open", look))
-        let title = j["name"]?.text ?? "Look", count = j["tables"]?.int ?? 0
-        let tables = try LookPlan.textures(LookScript.bake(look, tables: count, size: size), count, size)
+    convenience init(_ look: String, size: Int) throws {
+        let opened = try LookScript.text("open", look), count = try JSON.parse(opened)["tables"]?.int ?? 0
+        try self.init(opened, LookScript.bake(look, tables: count, size: size).withUnsafeBytes { try LookPlan.textures($0, count, size) }, size)
+    }
+
+    private init(_ opened: String, _ tables: [MTLTexture], _ size: Int) throws {
+        let j = try JSON.parse(opened), title = j["name"]?.text ?? "Look"
+        self.opened = opened; self.tables = tables; self.size = size
         func steps(_ list: JSON?) throws -> [Step] {
             try (list?.array ?? []).compactMap { s in
                 if let i = s["table"]?.int, tables.indices.contains(i) { return .color(tables[i]) }
@@ -48,7 +58,7 @@ final class LookPlan: @unchecked Sendable {
         }
     }
 
-    private static func textures(_ colors: [SIMD4<Float16>], _ count: Int, _ n: Int) throws -> [MTLTexture] {
+    private static func textures(_ colors: UnsafeRawBufferPointer, _ count: Int, _ n: Int) throws -> [MTLTexture] {
         let d = MTLTextureDescriptor()
         d.textureType = .type3D
         d.pixelFormat = .rgba16Float
@@ -57,9 +67,48 @@ final class LookPlan: @unchecked Sendable {
         d.storageMode = .shared
         return try (0..<count).map { i in
             guard let t = GPU.shared.device.makeTexture(descriptor: d) else { throw CommandError("There is not enough graphics memory for this look.") }
-            colors.withUnsafeBytes { t.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: $0.baseAddress! + i * n * n * n * 8, bytesPerRow: n * 8, bytesPerImage: n * n * 8) }
+            t.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: colors.baseAddress! + i * n * n * n * 8, bytesPerRow: n * 8, bytesPerImage: n * n * 8)
             return t
         }
+    }
+
+    // MARK: Kept on the disk
+
+    /// Full tables take a second of work, so they are kept: a project that is opened again has its colors at once. (A look takes about 5 MB.)
+    static var folder: URL { Places.caches.appendingPathComponent("Looks", isDirectory: true) }
+    private static let limit = 200 << 20
+
+    /// The file of a look. With another version of the engine it is another one.
+    static func file(_ look: String) -> URL? {
+        guard let mark = LookScript.mark else { return nil }
+        var h = SHA256()
+        h.update(data: mark); h.update(data: Data("\(full) 1 ".utf8)); h.update(data: Data(look.utf8))
+        return folder.appendingPathComponent(h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined() + ".look")
+    }
+
+    /// A plan as it was kept: the length of the words, the words, the tables.
+    static func read(_ look: String) -> LookPlan? {
+        guard let u = file(look), let d = try? Data(contentsOf: u, options: .mappedIfSafe), d.count > 4 else { return nil }
+        let words = Int(d.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }), bytes = full * full * full * 8
+        guard d.count >= 4 + words, (d.count - 4 - words) % bytes == 0, let opened = String(data: d[4..<(4 + words)], encoding: .utf8) else { return nil }
+        guard let p = try? LookPlan(opened, d.withUnsafeBytes { try textures(UnsafeRawBufferPointer(rebasing: $0[(4 + words)...]), (d.count - 4 - words) / bytes, full) }, full) else { return nil }
+        // The ones that weren't needed for longest go first.
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path)
+        return p
+    }
+
+    private func write(_ look: String) {
+        guard let u = LookPlan.file(look) else { return }
+        let words = Data(opened.utf8), n = size
+        var d = withUnsafeBytes(of: UInt32(words.count)) { Data($0) } + words
+        for t in tables {
+            var part = Data(count: n * n * n * 8)
+            part.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: n * 8, bytesPerImage: n * n * 8, from: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0) }
+            d.append(part)
+        }
+        try? FileManager.default.createDirectory(at: LookPlan.folder, withIntermediateDirectories: true)
+        guard (try? d.write(to: u, options: .atomic)) != nil else { return }
+        SoundStore.prune(LookPlan.folder, to: LookPlan.limit) { _ in true }
     }
 
     // MARK: Ready-made plans
@@ -73,6 +122,8 @@ final class LookPlan: @unchecked Sendable {
         /// Held while the plan is made.
         let making = NSLock()
         var plan: Result<LookPlan, Error>?
+        /// It was looked for on the disk; it is there.
+        var sought = false, kept = false
         /// Stands in line to be made in the background.
         var waits = false
         init(_ look: String) { self.look = look }
@@ -94,26 +145,38 @@ final class LookPlan: @unchecked Sendable {
         return s
     }
 
-    private static func fill(_ s: Slot, _ size: Int) throws -> LookPlan {
+    /// `keep`: it is a look that somebody has chosen, not a step on the way to one.
+    private static func fill(_ s: Slot, _ size: Int, keep: Bool) throws -> LookPlan {
         s.making.lock(); defer { s.making.unlock() }
-        if let p = s.plan { return try p.get() }
-        let made = Result { try LookPlan(s.look, size: size) }
+        if size == full { seek(s) }
+        let made = s.plan ?? Result { try LookPlan(s.look, size: size) }
         s.plan = made
-        return try made.get()
+        let p = try made.get()
+        if keep, size == full, !s.kept { s.kept = true; p.write(s.look) }
+        return p
+    }
+
+    /// Takes a full plan from the disk, if it is there. While `making` is held.
+    private static func seek(_ s: Slot) {
+        guard s.plan == nil, !s.sought else { return }
+        s.sought = true
+        if let p = read(s.look) { s.plan = .success(p); s.kept = true }
     }
 
     /// The plan for a look. Its color is baked the first time it is asked for; whoever else needs it meanwhile waits.
-    static func of(_ look: String, size: Int = full) throws -> LookPlan { try fill(slot(look, size), size) }
+    static func of(_ look: String, size: Int = full) throws -> LookPlan { try fill(slot(look, size), size, keep: true) }
 
     /// The plan for a picture that is wanted right away: one with small tables, made in a sixth of the time, until the full one is ready.
-    static func quick(_ look: String) throws -> LookPlan {
+    /// `soon`: that is a still frame, and somebody is looking at it.
+    static func quick(_ look: String, soon: Bool = false) throws -> LookPlan {
         let s = slot(look, full)
         if s.making.try() {
             defer { s.making.unlock() }
+            seek(s)
             if let p = s.plan { return try p.get() }
         }
         let p = try of(look, size: small)
-        later(s)
+        later(s, soon)
         return p
     }
 
@@ -122,7 +185,14 @@ final class LookPlan: @unchecked Sendable {
 
     /// Makes a full plan in the background, one after the other. When several are waiting behind it already, it is left out: then somebody
     /// is moving a slider through looks that nobody sees again. A look that is still there gets in line again with its next picture.
-    private static func later(_ s: Slot) {
+    private static func later(_ s: Slot, _ soon: Bool) {
+        if soon {
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = try? fill(s, full, keep: true)
+                NotificationCenter.default.post(name: ChimeraFX.ready, object: nil)
+            }
+            return
+        }
         lock.lock(); defer { lock.unlock() }
         guard !s.waits else { return }
         s.waits = true
@@ -133,7 +203,7 @@ final class LookPlan: @unchecked Sendable {
             waiting -= 1
             let hurry = waiting > 4
             lock.unlock()
-            if !hurry { _ = try? fill(s, full) }
+            if !hurry { _ = try? fill(s, full, keep: false) }
         }
     }
 }
