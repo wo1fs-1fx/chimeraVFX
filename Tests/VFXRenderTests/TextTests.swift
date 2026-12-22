@@ -258,6 +258,19 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         #expect(near(one.area - round.area, (4 - .pi) * 256, 4))
     }
 
+    /// Straight edges look the same all along. Core Graphics rounds an edge up that is a hair over a whole pixel when it sees nothing but
+    /// straight edges, which showed as steps between the tiles that pictures are drawn in.
+    @Test func edgesHaveNoSteps() throws {
+        let text = "Captions that wrap over a few lines\nand keep their corners\nnicely joined together"
+        for size in [58, 57.75, 58.12, 58.31, 58.4] {
+            let p: [String: Value] = ["size": .number(size), "weight": 650, "leading": 128, "boxColor": .text("#FFFFFF"), "boxPerLine": .bool(true), "boxPadding": 22, "boxRound": 18], s = try shot(text, p, 1100, 320)
+            let t = TextLayout.of(values(text, p)), line = t.lines[0], left = Int(550 - t.size.x / 2 + line.x), right = left + Int(line.width)
+            var steps = 0
+            for y in 0..<Int(160 - t.size.y / 2 + line.baseline - t.cap) { for x in left..<right { steps = max(steps, abs(s.alpha(x, y) - s.alpha(left, y))) } }
+            #expect(steps < 4, "\(size): \(steps)")
+        }
+    }
+
     /// The same picture at half and double size.
     @Test func densityDoesNotMatter() throws {
         let looks: [[String: Value]] = [[:], ["strokeWidth": 4, "strokeColor": .text("#FF0000"), "boxColor": .text("#0000FF80"), "boxPerLine": .bool(true)], ["reveal": 55, "animRotation": 40, "animScale": 60, "animBlur": 12]]
