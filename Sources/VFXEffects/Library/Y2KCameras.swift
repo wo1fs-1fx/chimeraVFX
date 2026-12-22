@@ -192,7 +192,7 @@ extension Y2KEffects {
     static let downloadedVideo = EffectDef(
         "downloadedVideo", "Downloaded Video", .y2k,
         about: "A postage-stamp video file from the early web, blown up to full size: blocks, few frames, parts that stick in place, and a spinner when the connection runs dry.",
-        tags: ["2000s", "web", "internet", "buffering", "low bitrate", "dial-up", "streaming", "pixelated", "nostalgia", "y2k", "early internet", "old web video", "old", "quality loss", "loading", "low quality", "stuck", "lag"],
+        tags: ["2000s", "web", "internet", "buffering", "low bitrate", "dial-up", "streaming", "pixelated", "nostalgia", "y2k", "early internet", "old web video", "youtube", "old", "quality loss", "loading", "low quality", "stuck", "lag"],
         params: [
             .percent("amount", "Compression", 50, 0...100, "How small the file had to be"),
             .number("lines", "Resolution", 144, 40...480, .none, "Lines of picture", slider: 60...240),

@@ -22,6 +22,7 @@ extension TrippyEffects {
             EffectPreset("Stained Glass", ["mirrors": "triangles", "glass": 100, "zoom": 1.1]), EffectPreset("On the Beat", ["segments": 8, "beat": 60, "drift": 2]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { _ in 500 },
+        follows: EffectNeed.whenBeat(),
         shader: kit + far + hexagons + """
         float4 effect(FX fx, P p) {
           float shown = card(fx) * rim(fx, 500.0), t = fx.time * p.drift, zoom = p.zoom * (1.0 + 0.3 * p.beat * hit(fx)), n = float(p.segments), lead = 0.0;
@@ -66,6 +67,7 @@ extension TrippyEffects {
             EffectPreset("Acid Bloom", ["rings": 8, "petals": 6, "hue": 75, "speed": 3, "size": 1.6, "beat": 50]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { min(1200, 500 * $0["size"]) },
+        follows: EffectNeed.whenBeat(),
         shader: kit + far + """
         // A line `half_` reference pixels to each side of 0. Lines thinner than a pixel get fainter instead.
         static float hair(FX fx, float x, float half_) { float w = half_ * fx.px, wide = max(w, 0.5); return edge(abs(x) * fx.px - wide) * w / wide; }
@@ -126,6 +128,7 @@ extension TrippyEffects {
             EffectPreset("Big Shapes", ["folds": 2, "angle": 30, "shrink": 1.1]), EffectPreset("Temple", ["angle": 135, "shrink": 1.3, "spread": 55, "beat": 50]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { _ in 500 },
+        follows: EffectNeed.whenBeat(),
         shader: kit + far + """
         float4 effect(FX fx, P p) {
           float shown = card(fx) * rim(fx, 500.0), t = fx.time * p.speed; float2 q = fx.centered(p.center) / p.zoom; float k = 1.0, back = 0.0, seam = 1.0;
@@ -211,6 +214,7 @@ extension TrippyEffects {
             EffectPreset("Wormhole", ["around": 3, "twist": 120, "bend": 100, "speed": 2.5, "fog": 30]), EffectPreset("Into the Light", ["around": 2, "twist": 15, "bend": 20, "end": "#FFE9C8", "fog": 65, "speed": 0.7]),
         ],
         passes: smaller + [.run("effect")], animated: true, margin: { _ in 500 },
+        follows: { $0["beat"] > 0 ? [.beats] : [] },
         shader: kit + far + """
         // How close to the wall a point of the cross-section is: 0 in the middle, 1 on it.
         static float wall(float2 s, int shape) {

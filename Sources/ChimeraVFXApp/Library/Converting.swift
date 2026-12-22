@@ -26,7 +26,7 @@ final class Conversion {
     var words: String { files.count == 1 ? "Converting “\(files[0].lastPathComponent)”" : "Converting \(index + 1) of \(files.count)" }
     /// How much of everything is done.
     var whole: Double { (Double(index) + share) / Double(max(1, files.count)) }
-    var percent: String { "\(Int(whole * 100))%" }
+    var percent: String { "\(Int(whole * 100)) %" }
 
     func stop() { stopped.withLock { $0 = true } }
     nonisolated var isStopped: Bool { stopped.withLock { $0 } }

@@ -147,6 +147,7 @@ extension TrippyEffects {
             EffectPreset("Beetle Wings", ["on": "dark", "bands": 2.5, "size": 300, "hue": 180, "follow": 80, "gloss": 70, "amount": 100]),
         ],
         passes: [.blur(scale: 0.25) { _ in 30 }, .run("effect")], animated: true,
+        follows: EffectNeed.whenBeat(),
         shader: kit + """
         // How thick the film is: dents and bulges pushed around by their own flow.
         static float film(FX fx, P p, float2 uv) {
@@ -200,6 +201,7 @@ extension TrippyEffects {
             EffectPreset("Just the Glass", ["amount": 25, "lens": 100, "rims": 90, "size": 220]), EffectPreset("Ballroom", ["dyes": "candy", "size": 380, "beat": 100, "speed": 1.8]),
         ],
         passes: [.run("effect")], animated: true,
+        follows: EffectNeed.whenBeat(over: 30),
         shader: kit + """
         static float3 dye(int set, float h) {
           const float3 all[25] = {

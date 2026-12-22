@@ -68,23 +68,28 @@ public struct SearchText: Sendable {
     }
 
     /// How many of the words are in it, and how well it fits: the name counts most, then what people call it, then the description.
-    public func fit(_ q: SearchWords) -> (found: Int, score: Int) {
-        var found = 0, score = 0
+    /// `late` tells apart what fits equally well: the name and the first tags say best what it is.
+    public func fit(_ q: SearchWords) -> (found: Int, score: Int, late: Int) {
+        var found = 0, score = 0, late = 0
         for w in q.parts {
             let s = max(weight(w.word), w.stem.map { weight($0) - 1 } ?? 0)
-            if s > 0 { found += 1; score += s }
+            guard s > 0 else { continue }
+            let like = [w.word] + (w.stem.map { [$0] } ?? [])
+            found += 1; score += s
+            late += like.contains { begins(name, $0) } ? 0 : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 1
         }
         // The more of the words the better, and best when all of them together are the name, a group or a tag.
         score += 3 * max(0, found - 1)
         let whole = wholeName == q.whole ? 16 : (wholeGroups.contains(q.whole) ? 14 : (wholeTags.contains(q.whole) ? 10 : 0))
         if whole > 0, found == 0 || q.areSeveral { found = q.parts.count; score += whole }
-        return (found, score)
+        return (found, score, late)
     }
 
     private func weight(_ w: String) -> Int {
         if name == w || id == w { return 12 }
-        if begins(name, w) { return 8 }
-        if tags.contains(w) { return 7 }
+        if words(name, w) { return 9 }
+        if tags.contains(w) { return 8 }
+        if begins(name, w) { return 7 }
         if name.contains(w) || id.contains(w) { return 6 }
         if tags.contains(where: { $0.hasPrefix(w) }) { return 5 }
         if tags.contains(where: { $0.contains(" " + w) }) { return 4 }
@@ -93,6 +98,8 @@ public struct SearchText: Sendable {
         return begins(more, w) ? 1 : 0
     }
 
+    /// It is one of the words in it.
+    private func words(_ s: String, _ w: String) -> Bool { (" " + s + " ").contains(" " + w + " ") }
     /// One of the words in it begins like this.
     private func begins(_ s: String, _ w: String) -> Bool { s.hasPrefix(w) || s.contains(" " + w) }
 }

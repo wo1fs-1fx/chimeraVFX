@@ -50,7 +50,7 @@ extension PrintEffects {
     static let engraving = EffectDef(
         "engraving", "Engraving", .print,
         about: "Fine lines cut in metal, as on banknotes and in old books: they bend around the shapes, swell in the shadows and cross each other in the darkest parts.",
-        tags: ["banknote", "money", "etching", "hatching", "crosshatch", "lines", "book", "vintage", "illustration", "engraved", "dollar bill", "currency", "etched", "antique"],
+        tags: ["banknote", "money", "etching", "hatching", "crosshatch", "lines", "book", "illustration", "engraved", "dollar bill", "currency", "etched", "antique"],
         params: [
             .px("size", "Line spacing", 8.5, 3...60, "From one line to the next", slider: 4...24),
             .percent("follow", "Follow the shapes", 60, 0...100, "How strongly the lines bend around what is in the picture"),

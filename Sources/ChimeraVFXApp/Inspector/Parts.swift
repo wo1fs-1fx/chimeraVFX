@@ -7,11 +7,14 @@ import VFXRender
 
 /// Text that grows with its lines. It changes what it belongs to while you type; a click elsewhere ends typing.
 /// In `code`, and in text of a single line, Return ends it too (⌥Return starts a new line) and Escape gives up; text of several lines keeps what was typed.
+/// Until someone types in it, it is only drawn: a real text view takes long to make, and most texts are just passed by.
 struct TextBox: NSViewRepresentable {
     let text: String
     var prompt = ""
     var code = false
     var lines = true
+    /// Room around the text that belongs to it: a click there starts typing too.
+    var inset = NSSize.zero
     /// Lets the row put the cursor into it.
     var handle: Handle?
     /// Tab, and ⇧Tab.
@@ -23,14 +26,13 @@ struct TextBox: NSViewRepresentable {
     let change: (String, Bool) -> Void
 
     @MainActor final class Handle {
-        fileprivate(set) weak var view: NSTextView?
+        fileprivate(set) weak var view: Sheet?
         /// Asked for before the field was in the window: it takes the cursor as soon as it is.
         private var waits = false
         func focus() {
-            guard let v = view, let w = v.window else { waits = true; return }
+            guard let v = view, v.window != nil else { waits = true; return }
             waits = false
-            w.makeFirstResponder(v)
-            v.selectAll(nil)
+            v.write()?.selectAll(nil)
         }
         fileprivate func arrived() { if waits { DispatchQueue.main.async { if self.waits { self.focus() } } } }
     }
@@ -39,62 +41,140 @@ struct TextBox: NSViewRepresentable {
 
     func makeCoordinator() -> Keeper { Keeper(self) }
 
-    func makeNSView(context: Context) -> Writer {
-        let v = Writer(frame: .zero)
-        v.isRichText = false; v.drawsBackground = false; v.allowsUndo = true; v.importsGraphics = false
-        v.isAutomaticQuoteSubstitutionEnabled = false; v.isAutomaticDashSubstitutionEnabled = false; v.isAutomaticTextReplacementEnabled = false
-        v.isAutomaticSpellingCorrectionEnabled = false; v.isContinuousSpellCheckingEnabled = false; v.isGrammarCheckingEnabled = false; v.smartInsertDeleteEnabled = false
-        v.font = code ? TextBox.mono : Theme.font(12, 500)
-        v.textColor = Theme.text; v.inOurColors()
-        v.textContainerInset = NSSize(width: 0, height: 0)
-        v.textContainer?.lineFragmentPadding = 0
-        v.textContainer?.widthTracksTextView = true
-        v.isVerticallyResizable = true; v.isHorizontallyResizable = false
-        v.string = text
-        v.prompt = prompt
-        v.delegate = context.coordinator
-        v.leave = { [weak k = context.coordinator] in k?.end() }
-        v.enter = { [weak k = context.coordinator] in k?.begin() }
+    func makeNSView(context: Context) -> Sheet {
+        let v = Sheet(code ? TextBox.mono : Theme.font(12, 500), inset, context.coordinator)
+        v.text = text; v.prompt = prompt
         v.arrive = { [weak handle] in handle?.arrived() }
         handle?.view = v
         return v
     }
 
-    func updateNSView(_ v: Writer, context: Context) {
+    func updateNSView(_ v: Sheet, context: Context) {
         context.coordinator.box = self
         v.prompt = prompt
-        if v.string != text, !context.coordinator.typing { v.string = text; v.needsDisplay = true }
+        v.name = context.environment.controlName
+        if !context.coordinator.typing { v.text = text }
     }
 
-    func sizeThatFits(_ p: ProposedViewSize, nsView v: Writer, context: Context) -> CGSize? {
+    func sizeThatFits(_ p: ProposedViewSize, nsView v: Sheet, context: Context) -> CGSize? {
         let w = max(20, p.width ?? 200)
-        guard let l = v.layoutManager, let c = v.textContainer else { return nil }
-        if abs(c.size.width - w) > 0.5 { c.size = NSSize(width: w, height: 1e7) }
-        l.ensureLayout(for: c)
-        let one = l.defaultLineHeight(for: v.font ?? TextBox.mono)
-        return CGSize(width: w, height: max(one, l.usedRect(for: c).height).rounded(.up))
+        return CGSize(width: w, height: v.height(w))
+    }
+
+    /// AppKit's own way of setting text, once for all boxes: what is drawn looks just like what is typed in.
+    @MainActor private enum Paper {
+        private static let storage = NSTextStorage(), layout = NSLayoutManager(), page: NSTextContainer = {
+            let c = NSTextContainer(size: NSSize(width: 100, height: 1e7))
+            c.lineFragmentPadding = 0
+            layout.addTextContainer(c)
+            storage.addLayoutManager(layout)
+            return c
+        }()
+        private static func lay(_ s: String, _ f: NSFont, _ c: NSColor, _ width: CGFloat) {
+            page.size.width = width
+            storage.setAttributedString(NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c]))
+            layout.ensureLayout(for: page)
+        }
+        static func height(_ s: String, _ f: NSFont, _ width: CGFloat) -> CGFloat {
+            lay(s, f, Theme.text, width)
+            return max(layout.defaultLineHeight(for: f), layout.usedRect(for: page).height).rounded(.up)
+        }
+        static func draw(_ s: String, _ f: NSFont, _ c: NSColor, in r: NSRect) {
+            lay(s, f, c, r.width)
+            layout.drawGlyphs(forGlyphRange: layout.glyphRange(for: page), at: r.origin)
+        }
+    }
+
+    final class Sheet: NSView {
+        private let font: NSFont, inset: NSSize, keeper: Keeper
+        private var writer: Writer?
+        var arrive: () -> Void = {}
+        /// What the text is for.
+        var name = ""
+        var text = "" { didSet { if text != oldValue { writer?.string = text; needsDisplay = true } } }
+        var prompt = "" { didSet { if prompt != oldValue { writer?.prompt = prompt; needsDisplay = true } } }
+
+        init(_ f: NSFont, _ i: NSSize, _ k: Keeper) { font = f; inset = i; keeper = k; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+
+        override var isFlipped: Bool { true }
+        override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); writer?.frame = page; needsDisplay = true }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { arrive() } }
+        private var page: NSRect { bounds.insetBy(dx: inset.width, dy: inset.height) }
+
+        func height(_ width: CGFloat) -> CGFloat { Paper.height(writer?.string ?? text, font, max(1, width - 2 * inset.width)) + 2 * inset.height }
+        override func draw(_ r: NSRect) {
+            if writer == nil { Paper.draw(text.isEmpty ? prompt : text, font, text.isEmpty ? Theme.text3 : Theme.text, in: page) }
+        }
+
+        /// Puts the cursor into it.
+        @discardableResult func write() -> NSTextView? {
+            let v = writer ?? Writer(frame: page)
+            if writer == nil {
+                v.setUp(font, text, prompt, keeper)
+                v.left = { [weak self] in self?.put() }
+                writer = v
+                addSubview(v)
+                needsDisplay = true
+            }
+            window?.makeFirstResponder(v)
+            return v
+        }
+        /// Typing has ended: the text is only drawn again.
+        private func put() {
+            DispatchQueue.main.async { [self] in
+                guard let v = writer, window?.firstResponder !== v else { return }
+                writer = nil
+                v.removeFromSuperview()
+                needsDisplay = true
+            }
+        }
+        override func mouseDown(with e: NSEvent) { write()?.mouseDown(with: e) }
+
+        override func isAccessibilityElement() -> Bool { writer == nil }
+        override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+        override func accessibilityLabel() -> String? { name }
+        override func accessibilityValue() -> Any? { text }
+        override func accessibilityPlaceholderValue() -> String? { prompt }
+        override func accessibilityPerformPress() -> Bool { write() != nil }
     }
 
     final class Writer: NSTextView {
-        var prompt = ""
-        var leave: () -> Void = {}, enter: () -> Void = {}, arrive: () -> Void = {}
+        var prompt = "" { didSet { if prompt != oldValue { needsDisplay = true } } }
+        fileprivate var left: () -> Void = {}
+        private weak var keeper: Keeper?
         private var outside: Any?
+
+        fileprivate func setUp(_ f: NSFont, _ text: String, _ hint: String, _ k: Keeper) {
+            isRichText = false; drawsBackground = false; allowsUndo = true; importsGraphics = false
+            isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false; isAutomaticTextReplacementEnabled = false
+            isAutomaticSpellingCorrectionEnabled = false; isContinuousSpellCheckingEnabled = false; isGrammarCheckingEnabled = false; smartInsertDeleteEnabled = false
+            font = f; textColor = Theme.text; inOurColors()
+            textContainerInset = .zero
+            textContainer?.lineFragmentPadding = 0
+            textContainer?.widthTracksTextView = true
+            isVerticallyResizable = false; isHorizontallyResizable = false
+            string = text; prompt = hint
+            keeper = k; delegate = k
+        }
 
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
         override func becomeFirstResponder() -> Bool {
             let ok = super.becomeFirstResponder()
-            if ok { enter(); listen(true) }
+            if ok { keeper?.begin(); listen(true) }
             return ok
         }
         override func resignFirstResponder() -> Bool {
             listen(false)
-            leave()
-            setSelectedRange(NSRange(location: 0, length: 0))
+            keeper?.end()
+            left()
             return super.resignFirstResponder()
         }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window == nil { listen(false); leave() } else { arrive() }
+            if window == nil { listen(false); keeper?.end() }
         }
 
         /// Ends typing when something else is clicked, before that click does what it does.
@@ -130,7 +210,7 @@ struct TextBox: NSViewRepresentable {
         func textDidChange(_ n: Notification) {
             guard let v = n.object as? NSTextView else { return }
             last = v.string
-            v.invalidateIntrinsicContentSize()
+            v.superview?.invalidateIntrinsicContentSize()
             change(last, false)
         }
         func textView(_ v: NSTextView, doCommandBy s: Selector) -> Bool {

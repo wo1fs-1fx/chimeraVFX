@@ -50,6 +50,7 @@ struct ColorWell: View {
     @Environment(\.colorSource) private var source
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fieldRing) private var ring
+    @Environment(\.controlName) private var name
     @State private var over = false
     @State private var typing = false
     @State private var text = ""
@@ -64,17 +65,18 @@ struct ColorWell: View {
         HStack(spacing: Columns.gap) {
             GeometryReader { g in
                 Button { open(g.frame(in: .global)) } label: { Swatch(color: color, over: over).contentShape(Rectangle()) }
-                    .ownButton().onHover { over = $0 }.help("Choose a color").accessibilityLabel("Color")
+                    .ownButton().onHover { over = $0 }.help("Choose a color").accessibilityLabel(name.isEmpty ? "Color" : name).accessibilityValue(said)
             }
             .frame(width: ColorWell.swatch, height: 19)
             Group {
                 if typing {
                     TypeLine(text: $text, end: finish).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
                 } else {
-                    Text(mixed ? "–" : (color.a <= 0 ? "None" : String(color.hex.dropFirst().prefix(6)))).font(Theme.digits(10.5, .medium).ui)
+                    Text(said).font(Theme.digits(10.5, .medium).ui)
                         .foregroundStyle((lit ? Theme.accentBright : (color.a <= 0 || mixed ? Theme.text2 : Theme.text)).ui)
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 6).frame(height: 21).contentShape(Rectangle())
                         .onTapGesture { begin() }.cursor(.iBeam)
+                        .accessibilityElement().accessibilityLabel(name.isEmpty ? "Color" : name).accessibilityValue(said).accessibilityAction { begin() }
                 }
             }
             .frame(width: Columns.value, height: 21)
@@ -85,6 +87,8 @@ struct ColorWell: View {
         .modifier(RingPlace(place: place) { begin() })
         .onChange(of: color, initial: true) { live.color = color }
     }
+
+    private var said: String { mixed ? "–" : (color.a <= 0 ? "None" : String(color.hex.dropFirst().prefix(6))) }
 
     private func begin() {
         guard enabled, !typing else { return }

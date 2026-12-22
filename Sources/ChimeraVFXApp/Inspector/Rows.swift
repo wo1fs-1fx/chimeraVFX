@@ -88,6 +88,7 @@ extension Row where Mark == EmptyView {
 /// Click it to set or remove a keyframe; ⌥-click it to write an expression.
 struct KeyMark: View {
     let desk: Desk
+    let name: String
     let r: Reading
     /// The pointer is over the row.
     let over: Bool
@@ -102,7 +103,7 @@ struct KeyMark: View {
                 }
                 .ownButton().onHover { hot = $0 }
                 .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
-                .accessibilityLabel(r.mark == .here ? "Remove Keyframe" : "Add Keyframe")
+                .accessibilityLabel("\(r.mark == .here ? "Remove Keyframe" : "Add Keyframe"): \(name)")
                 if over, r.before || r.after {
                     arrow("chevron.compact.left", -1, "Previous keyframe").offset(x: -8).opacity(r.before ? 1 : 0.25).disabled(!r.before)
                     arrow("chevron.compact.right", 1, "Next keyframe").offset(x: 8).opacity(r.after ? 1 : 0.25).disabled(!r.after)
@@ -162,12 +163,12 @@ struct SettingBody: View, Equatable {
 
     var body: some View {
         Pile(width: columns.width) {
-            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, grows: spec.kind == .text, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
+            Row(columns: columns, label: spec.label, help: spec.help, changed: r.changed, small: spec.small, grows: spec.kind == .text, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, name: spec.name, r: r, over: over) } content: {
                 SettingControl(desk: desk, columns: columns, spec: spec, r: r)
             }
             if r.large {
                 ToneField(points: r.value.curve, ink: spec.toneInk(r.changed), tones: spec.tones) { v, done in desk.set(r.ref, .curve(v), done) }
-                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.top, 2).padding(.bottom, 6)
+                    .environment(\.controlName, spec.name).frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.top, 2).padding(.bottom, 6)
             }
             if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
         }
@@ -283,6 +284,8 @@ struct ChoiceField: View {
 }
 
 extension ParamSpec {
+    /// Its name in the panel, where the part's title says already that it is about 3D.
+    var label: String { name.hasSuffix(" (3D)") ? String(name.dropLast(5)) : name }
     /// How wide its control is, when that is less than the column for it.
     var small: CGFloat? {
         switch kind {
