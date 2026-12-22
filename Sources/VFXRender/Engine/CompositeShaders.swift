@@ -128,7 +128,7 @@ enum CompositeShaders {
     // The second sample picture for transition previews: the scene mirrored, in cool colors.
     // For previews: someone in front of a screen that is lit a little unevenly, with its green light on them.
     fragment float4 fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
-      float k = man.sample(smpClamp, in.uv).a, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).a);
+      float k = man.sample(smpClamp, in.uv).r, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).r);
       float3 screen = float3(0.13, 0.66, 0.24) * (1.08 - 0.35 * length((in.uv - float2(0.42, 0.40)) * float2(1.0, 0.8)));
       float3 c = t.sample(smpClamp, in.uv).rgb; c = mix(c, float3(c.r, max(c.g, 0.5 * (c.r + c.b)), c.b), 0.25 * near);
       return float4(mix(screen, c, k), 1.0);

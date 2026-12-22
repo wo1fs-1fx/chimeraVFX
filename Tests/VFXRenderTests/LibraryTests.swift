@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import Testing
 import VFXCore
 import VFXEffects
@@ -50,5 +51,34 @@ import VFXEffects
             }
         }
         #expect(checked > 30)
+    }
+
+    /// Effects that work on a person take the one in a picture of someone's own, and say when there is nobody in it.
+    @Test func ownPicturesHaveSubjects() throws {
+        /// Finds what it is told to: whatever is in the left half, or nobody.
+        final class Finder: SubjectSource, @unchecked Sendable {
+            let someone: Bool
+            init(_ s: Bool) { someone = s }
+            func subject(of f: SourceFrame, device: MTLDevice) -> MTLTexture? {
+                guard someone, let t = device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .r8Unorm, width: 64, height: 36, mipmapped: false)) else { return nil }
+                t.replace(region: MTLRegionMake2D(0, 0, 64, 36), mipmapLevel: 0, withBytes: (0..<64 * 36).map { UInt8($0 % 64 < 32 ? 255 : 0) }, bytesPerRow: 64)
+                return t
+            }
+        }
+        let scene = try EffectPreview().image(EffectLibrary.sample, width: 320, height: 180, at: 1)
+        func own(_ someone: Bool) -> EffectPreview { EffectPreview(engine: RenderEngine(subjects: Finder(someone)), picture: scene) }
+        let with = own(true), without = own(false)
+        for id in ["cutout", "sticker", "dropShadow", "greenScreen"] {
+            guard let d = EffectRegistry.shared[id] else { Issue.record("no \(id)"); continue }
+            #expect(with.suits(d) && !without.suits(d), "\(id)")
+        }
+        guard let cutout = EffectRegistry.shared["cutout"], let blur = EffectRegistry.shared["gaussianBlur"] else { return }
+        #expect(without.suits(blur))
+        let i = try with.image(cutout, width: 320, height: 180, at: 1), bytes = [UInt8](try #require(i.dataProvider?.data) as Data)
+        let before = [UInt8](try #require(scene.dataProvider?.data) as Data)
+        // The left stays, on the right are the squares that stand for nothing.
+        func change(_ x: Range<Int>) -> Int { (60..<120).reduce(0) { n, y in n + x.reduce(0) { let k = (y * 320 + $1) * 4; return $0 + abs(Int(bytes[k]) - Int(before[k])) } } / (60 * x.count) }
+        #expect(change(20..<140) < 4)
+        #expect(change(180..<300) > 20)
     }
 }
