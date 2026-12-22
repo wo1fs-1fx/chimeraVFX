@@ -236,22 +236,29 @@ enum Editing {
                 here += at.map { ($0, i) }
             }
             // From the left to the right through all of them: linked clips that are cut at the same time stay together on both sides.
-            var parts = clips.map { [$0.id] }, along: [ID] = [], cuts = 0
-            for (t, i) in here.sorted(by: { ($0.t, $0.clip) < ($1.t, $1.clip) }) {
-                guard let now = p.comp(c.id), let k = parts[i].last, let n = Timeline.blade(k, at: t, comp: c.id, in: &p) else { continue }
-                along += Timeline.blade(Edits.partners([k], now).subtracting(parts.flatMap { $0 }), at: t, comp: c.id, in: &p)
-                parts[i].append(n)
-                cuts += 1
+            var parts = clips.map { [$0.id] }
+            let old = Set(all.map(\.id))
+            /// A clip can have been cut by the cut of another one, like a matte with its picture: then its next part is there already.
+            func goOn(_ i: Int) {
+                while let c = p.comp(c.id), let k = c.clip(parts[i].last), let n = c.clips.first(where: { n in !old.contains(n.id) && n.lane == k.lane && abs(n.start - k.end) < c.frame * 0.51 && !parts.contains { $0.contains(n.id) } }) { parts[i].append(n.id) }
             }
+            for (t, i) in here.sorted(by: { ($0.t, $0.clip) < ($1.t, $1.clip) }) {
+                goOn(i)
+                guard let now = p.comp(c.id), let k = parts[i].last, let n = Timeline.blade(k, at: t, comp: c.id, in: &p) else { continue }
+                parts[i].append(n)
+                Timeline.blade(Edits.partners([k], now).subtracting(parts.flatMap { $0 }), at: t, comp: c.id, in: &p)
+            }
+            for i in parts.indices { goOn(i) }
+            let cuts = parts.reduce(0) { $0 + $1.count - 1 }
             if cuts == 0 {
                 if scenes { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "is" : "are") one shot from start to end: there is nothing to cut.") }
                 throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "isn't" : "aren't") running at \(times.prefix(6).map(Show.time).joined(separator: ", ")): \(clips.prefix(6).map { "\($0.id) \(Show.span($0))" }.joined(separator: ", ")).")
             }
-            let made = parts.flatMap { $0 }
+            let made = parts.flatMap { $0 }, along = (p.comp(c.id)?.clips ?? []).map(\.id).filter { !old.contains($0) && !made.contains($0) }
             return ((made, along, cuts, c.id, p), cuts == 1 ? "Split “\(clips[0].name)”" : "Split into \(made.count) clips")
         }
         let c = p.comp(comp), list = parts.compactMap { c?.clip($0) }, more = along.compactMap { c?.clip($0) }
-        let linked = more.isEmpty ? "" : " What is linked to it was cut there too: \(Finder.some(more)) \(more.count == 1 ? "is" : "are") new."
+        let linked = more.isEmpty ? "" : " What belongs to it was cut there too: \(Finder.some(more)) \(more.count == 1 ? "is" : "are") new."
         return CommandResult("Cut \(cuts == 1 ? "once" : "\(cuts) times"): \(list.prefix(24).map { "\($0.label) \(Show.span($0))" }.joined(separator: ", "))\(list.count > 24 ? " and \(list.count - 24) more" : "").\(linked)", data: data(parts, ["clip": .str(parts.last)]))
     }
 
@@ -364,6 +371,8 @@ enum Editing {
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && clips.contains { $0.link == k.link } }
             if !left.isEmpty { call.warn("\(Finder.some(left)) \(left.count == 1 ? "was" : "were") linked to what was deleted and \(left.count == 1 ? "is" : "are") still there. Delete \(left.count == 1 ? "it" : "them") too if nothing else needs \(left.count == 1 ? "it" : "them").") }
+            let shapes = c.clips.filter { m in !ids.contains(m.id) && clips.contains { $0.matte?.clip == m.id } && !c.clips.contains { $0.matte?.clip == m.id && !ids.contains($0.id) } }
+            if !shapes.isEmpty { call.warn("\(Finder.some(shapes)) only gave \(shapes.count == 1 ? "its" : "their") shape to what was deleted and can be seen now. Delete \(shapes.count == 1 ? "it" : "them") too if nothing else needs \(shapes.count == 1 ? "it" : "them").") }
             if ripple == false, c.magnetic {
                 for k in clips where k.lane == 0 {
                     let gap = Edits.gap(k.start, k.duration, in: &p)

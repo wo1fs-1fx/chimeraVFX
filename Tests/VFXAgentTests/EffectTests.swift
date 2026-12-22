@@ -248,6 +248,9 @@ import VFXRender
         b.ok(["op": "set_matte", "clip": "c1", "by": "none"])
         #expect(try b.clip("c1").matte == nil)
         #expect(b.ok(["op": "set_matte", "clip": "c5", "by": "c6"]).warnings.contains { $0.contains("where there is no matte") })
+        // Not in a circle, however long.
+        b.ok(["op": "set_matte", "clip": "c6", "by": "c1"])
+        b.no(["op": "set_matte", "clip": "c1", "by": "c5"], "both ways")
     }
 
     // MARK: Movement

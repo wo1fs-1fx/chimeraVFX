@@ -79,7 +79,7 @@ import VFXCore
             #expect(groups.count == (r.message.contains("Took out") ? 2 : 3) && groups.values.allSatisfy { $0.count == 2 && abs($0[0].start - $0[1].start) < 1e-6 }, "\(json): \(groups.mapValues { $0.map(\.id) })")
         }
         let b = try film(), r = b.ok(["op": "split", "at": 6])
-        #expect(r.clips.count == 2 && r.message.contains("linked to it was cut there too"))
+        #expect(r.clips.count == 2 && r.message.contains("belongs to it was cut there too"))
         // The same command gives the same ids.
         let cuts = try (0..<4).map { _ in let b = try film(); b.ok(["op": "delete_range", "from": 5, "to": 6]); return try b.comp.clips.map(\.id) }
         #expect(Set(cuts).count == 1)
@@ -128,6 +128,23 @@ import VFXCore
         b.ok(["op": "set", "clip": "u", "set": ["locked": true]])
         b.ok(["op": "move", "clip": "t", "to": 0])
         #expect(try b.clip("t").start == 0 && b.clip("u").start == 1.5)
+    }
+
+    /// What only gives its shape to a clip is cut with it. Left behind it can be seen, so that is said.
+    @Test func mattesBelongToTheirPicture() throws {
+        let shape: (inout Project) -> Void = { p in
+            p.comps[0].clips[0].matte = Matte(clip: "m")
+            p.comps[0].clips.append(Clip(id: "m", kind: .text, name: "Clip m", lane: 3, start: 0, duration: 7))
+        }
+        var b = try film(shape)
+        let r = b.ok(["op": "split", "clip": "a", "at": 2]), m = try #require(try b.clip(r.clips[1]).matte?.clip)
+        #expect(try m != "m" && b.clip(m).start == 2 && b.clip(m).end == 7 && b.clip("m").end == 2 && r.message.contains(m))
+        // Both named: each cut is made once, also where only one of the two runs.
+        b = try film(shape)
+        let s = b.ok(["op": "split", "clip": "a, m", "at": [1, 3, 6]])
+        #expect(try s.clips.count == 7 && b.row(3) == "m 0-1, \(s.clips[4]) 1-3, \(s.clips[5]) 3-6, \(s.clips[6]) 6-7" && b.comp.clips.count == 12)
+        #expect(b.ok(["op": "delete_clips", "clip": "\(s.clips[4])"]).warnings.contains { $0.contains("showed through") })
+        #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("m “Clip m” only gave its shape") })
     }
 
     /// In the row of the main lane clips go where they are sent, and what lies over them stays on its lane.

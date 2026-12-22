@@ -203,6 +203,14 @@ import Testing
         #expect(q.comp("main", contains: "in") && !q.comp("in", contains: "main"))
     }
 
+    /// Of clips that follow each other none would lead, and of clips that show through each other none could be seen.
+    @Test func circles() throws {
+        let clips = [("a", #""parent":"b""#), ("b", #""parent":"c""#), ("c", #""parent":"a""#), ("d", #""parent":"b""#), ("e", #""parent":"e""#), ("f", #""matte":{"clip":"g"}"#), ("g", #""matte":{"clip":"f"}"#)]
+        let (c, said) = try read(Comp.self, #"{"id":"main","clips":[\#(clips.enumerated().map { #"{"id":"\#($1.0)","kind":"solid","lane":\#($0),"start":0,"duration":2,\#($1.1)}"# }.joined(separator: ","))]}"#)
+        #expect(c.clips.map { $0.parent ?? $0.matte?.clip } == [nil, "c", "a", "b", nil, nil, "f"], "\(c.clips.map { $0.parent ?? $0.matte?.clip })")
+        #expect(said.count == 3 && said.contains { $0.contains("“a” and “b” follow each other") } && said.contains { $0.contains("“e” follows itself") } && said.contains { $0.contains("“f” and “g” show through each other") }, "\(said)")
+    }
+
     @Test func whatTheAppWritesIsReadWithoutRemarks() throws {
         var p = TimelineTests().project()
         p.edit("main") { c in

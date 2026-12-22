@@ -228,6 +228,51 @@ import Testing
         }
     }
 
+    /// A clip that is there to give another one its shape belongs to it: it goes along, is cut along and held along. One that several clips
+    /// show through belongs to none of them.
+    @Test func aMatteStaysWithItsPicture() throws {
+        /// A picture over the second main clip, through a title that begins a bit before that.
+        func layers(_ also: [Clip] = []) -> Project {
+            var p = project(), v = Clip(id: "v", kind: .video, lane: 2, start: 5, duration: 3)
+            v.media = "m1"; v.matte = Matte(clip: "m")
+            p.comps[0].clips += [v, Clip(id: "m", kind: .text, lane: 3, start: 3, duration: 5)] + also
+            return p
+        }
+        /// Where a clip can be seen: the frames in which its matte is there.
+        func seen(_ p: Project, _ id: ID) -> ClosedRange<Double>? {
+            guard let k = p.comps[0].clip(id), let m = p.comps[0].clip(k.matte?.clip), max(k.start, m.start) < min(k.end, m.end) else { return nil }
+            return max(k.start, m.start)...min(k.end, m.end)
+        }
+        var p = layers()
+        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c2"] == 8 && seen(p, "v") == 9...12 && starts(p)["m"] == 7)
+        // Cut in two, each part has a part of the matte, and they go where their main clip goes.
+        p = layers()
+        Timeline.blade("c2", at: 6, comp: "main", in: &p)
+        let half = try #require(Timeline.blade("v", at: 6, comp: "main", in: &p))
+        #expect(seen(p, "v") == 5...6 && seen(p, half) == 6...8)
+        Timeline.move(["c3"], nextTo: "c2", comp: "main", in: &p)
+        #expect(seen(p, "v") == 5...6 && seen(p, half) == 10...12)
+        // Held, both are.
+        p = layers()
+        let still = try #require(Timeline.freeze("v", at: 6, for: 2, comp: "main", in: &p)).still
+        #expect(seen(p, still) == 6...8 && p.comps[0].clip(p.comps[0].clip(still)?.matte?.clip)?.kind == .text && Invariants.faults(p) == [])
+        // The main clip itself can have one, and one that is on the main lane takes its picture along.
+        p = project(); p.comps[0].clips[1].matte = Matte(clip: "t1")
+        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(seen(p, "c2") == 9...11)
+        p = project(); p.comps[0].clips[3].matte = Matte(clip: "c2"); p.comps[0].clips[3].start = 7.5
+        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(seen(p, "t1") == 11.5...12)
+        // Two through one: it stays where it is, and whole.
+        var w = Clip(id: "w", kind: .solid, lane: 1, start: 5, duration: 3)
+        w.matte = Matte(clip: "m")
+        p = layers([w])
+        Timeline.blade("v", at: 6, comp: "main", in: &p)
+        Timeline.move(["c2"], by: 5, lanes: 0, comp: "main", in: &p)
+        #expect(p.comps[0].clip("m").map { [$0.start, $0.end] } == [3, 8])
+    }
+
     /// A held picture goes in between, and on both sides of it picture and sound go on as they were.
     @Test func aStillGoesInBetween() throws {
         for (fps, reversed) in [(30, false), (29.97, false), (29.97, true)] {
