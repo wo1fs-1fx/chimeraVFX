@@ -148,7 +148,7 @@ import VFXRender
     @Test func picturesStayWholeWherePausesGo() throws {
         // Words at 0–1, 2–3, 4–5 and 6–7.
         let b = try Bench.colors(), id = try add(b, Material.voice, at: 0, lane: -1, spoken: true)
-        // Of this one a fifth of a second would be left: a flash.
+        // Of this one a quarter of a second would be left: a flash.
         let flash = b.ok(["op": "add_clip", "media": .string(Material.sunset.path), "at": 1, "lane": 3, "duration": 1]).clip
         let main = try Timeline.lane(0, of: b.comp), r = b.ok(["op": "remove_silence", "padding": 0.1])
         #expect(try b.comp.clip(flash) == nil && r.message.contains("went with it"))

@@ -331,7 +331,7 @@ enum Structure {
             let now = p.comp(c.id) ?? c, seen = Edits.pictureEnd(now), end = seen > 0 ? seen : now.clips.filter { !keep.contains($0.id) }.map(\.end).max() ?? 0
             for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
             // A picture that lay over little more than a pause would only flash now.
-            Timeline.remove(Set(now.clips.filter { k in whole.contains(k.id) && k.lane != 0 && k.duration < min(0.25, (c.clip(k.id)?.duration ?? 0) / 3) }.map(\.id)), comp: c.id, in: &p)
+            Timeline.remove(Set(now.clips.filter { k in whole.contains(k.id) && k.lane != 0 && k.duration < min(0.4, (c.clip(k.id)?.duration ?? 0) * 0.4) }.map(\.id)), comp: c.id, in: &p)
             return ((out.count, out.reduce(0) { $0 + $1.1 - $1.0 }, c.duration, c.id, p), "Cut out \(Read.count(out.count, "pause"))")
         }
         let c = new.comp(comp), less = f.comp.clips.filter { k in c?.clip(k.id).map { $0.duration < k.duration - f.comp.frame / 2 } ?? true }.map(\.id)
