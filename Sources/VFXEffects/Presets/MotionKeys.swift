@@ -338,12 +338,23 @@ struct Bezier {
 // MARK: - One movement on top of another
 
 extension Prop {
+    /// Keyframes hardly apart become one: the last of them, or where it `leaves` from. (On a clip of one frame a movement has them all in no time.)
+    private mutating func gather(_ marks: [Double], leaves: Bool) {
+        var out: [Keyframe] = []
+        for var k in keys {
+            k.t = marks.last { $0 <= k.t } ?? k.t
+            if out.last?.t != k.t { out.append(k) } else if out.count > 1 || !leaves { out[out.count - 1] = k }
+        }
+        keys = out
+    }
+
     /// This property with a movement on top: added to it, or multiplied when the movement's numbers are factors.
-    func with(_ movement: Prop, times: Bool, path follows: Bool) -> Prop {
+    func with(_ movement: Prop, times: Bool, path follows: Bool, leaves: Bool = false) -> Prop {
         var base = self, over = movement, path = follows, marks: [Double] = []
         func align() {
             marks = []
-            for t in (base.keys + over.keys).map(\.t).sorted() where t - (marks.last ?? -.infinity) > 1e-5 { marks.append(t) }
+            for t in (base.keys + over.keys).map(\.t).sorted() where t - (marks.last ?? -.infinity) > .sameTime { marks.append(t) }
+            base.gather(marks, leaves: leaves); over.gather(marks, leaves: leaves)
             for t in marks { base.cut(at: t, path: path); over.cut(at: t, path: path) }
         }
         align()

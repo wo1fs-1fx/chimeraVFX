@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Observation
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -27,6 +28,11 @@ final class LibraryState {
     var tab: Tab { page.tab }
     var searching: Bool { page.searching }
     var shelves: [CardShelf] { page.shelves }
+    /// What the menus have for the words being searched: there is no effect for slow motion, but a command.
+    private(set) var commands: [CommandList.Entry] = []
+    @ObservationIgnored private var menus: CommandList.Menus?
+    /// The library has something by just that name, like "Fade In": that is meant, and no command.
+    @ObservationIgnored private var named = false
     /// How many hits each tab has while searching.
     private(set) var hits: [Tab: Int] = [:]
     /// The shelf at the top of the grid: its chip is lit.
@@ -59,10 +65,12 @@ final class LibraryState {
         page = Page(tab: model.panels.library)
         model.library = self
         watchers = [
-            Watcher { [weak self] in self?.build() },
+            Watcher { [weak self] in if let self, model.onlySounds != ears { ears = model.onlySounds } },
+            // (What is read for the menus isn't watched: that is nearly everything there is.)
+            Watcher({ [weak self] in self?.build() }, then: { [weak self] in self?.mean(); self?.lookInMenus() }),
         ]
         let c = NotificationCenter.default
-        ears = [
+        news = [
             // An agent wrote an effect, or a look was saved in the inspector.
             c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
             // Looks may have been made in the ChimeraFX app meanwhile.
@@ -70,12 +78,14 @@ final class LibraryState {
         ]
         LibraryIndex.prepare()
     }
-    @ObservationIgnored private var ears: [AnyCancellable] = []
+    @ObservationIgnored private var news: [AnyCancellable] = []
 
     // MARK: Shelves
 
     /// Goes up when effects or looks are new, changed or gone: their stores can't be observed.
     private var stores = 0
+    /// Only sounds are selected: of what a search finds, sound effects come first then.
+    private var ears = false
     func storesChanged() { LibraryIndex.forget(); stores += 1 }
 
     private func build() {
@@ -83,6 +93,7 @@ final class LibraryState {
         let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
         let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = wanted
         if made != page { page = made }
+        named = found.values.compactMap(\.first).contains { Catalog.card($0, on: "found")?.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
         guard now != asked else { return }
@@ -93,6 +104,14 @@ final class LibraryState {
         following = w
         DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
     }
+    private func lookInMenus() {
+        menus = searching ? menus ?? model.palette.menus() : nil
+        let found = named ? [] : menus.map { CommandList.called(query, in: $0) } ?? []
+        if found.map(\.id) != commands.map(\.id) { commands = found }
+    }
+    /// As it is now: what it needs may be there meanwhile.
+    func run(_ c: CommandList.Entry) { (model.palette.menus().entries.first { $0.id == c.id } ?? c).run() }
+
     /// The search the grid shows, and the one that was typed.
     @ObservationIgnored private var asked = ""
     private var wanted: String { SearchWords(query).isEmpty ? "" : "\(model.panels.library) \(query)" }
@@ -153,6 +172,7 @@ final class LibraryState {
             return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
         }
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
+        if ears, let l = all[.effects] { all[.effects] = l.filter { $0.item.def?.kind == .audio } + l.filter { $0.item.def?.kind != .audio } }
         let most = all.values.joined().map(\.found).max() ?? 0
         return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 }.map(\.item) }
     }
@@ -204,6 +224,14 @@ final class LibraryState {
     @ObservationIgnored var typing = false
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
+    // Also set by the grid: the strip below it points at a moment of a file (nil when the pointer has gone), and a file plays (nil: none).
+    @ObservationIgnored var look: (ID, Double?) -> Void = { _, _ in }
+    @ObservationIgnored var play: (ID?) -> Void = { _ in }
+    /// True while a file plays.
+    var plays = false
+    /// The moment of a file that is under the pointer or playing.
+    struct Moment: Equatable { let file: ID; let time: Double }
+    var moment: Moment?
 
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 
@@ -216,8 +244,19 @@ final class LibraryState {
 
     /// The preset a card shows, by item: clicking one in the strip below changes the picture too.
     private(set) var presets: [String: String] = [:]
+    /// The same for what a search finds by the name of a preset: "bass boost" brings an equalizer that boosts the bass.
+    private(set) var meant: [String: String] = [:]
+    private func mean() {
+        var m: [String: String] = [:]
+        if searching { for c in shelves.flatMap(\.cards) { if let p = c.item.def?.preset(meant: query) { m[c.item.key] = p.id } } }
+        guard m != meant else { return }
+        for (k, p) in m where meant[k] != p { presets[k] = nil }
+        meant = m
+    }
+    /// (An empty one was clicked, too: the default.)
+    func preset(_ c: Card) -> String? { let p = presets[c.item.key] ?? meant[c.item.key]; return p == "" ? nil : p }
     /// What a card stands for with the preset that was picked for it.
-    func item(_ c: Card) -> LibraryItem { c.item.with(preset: presets[c.item.key]) }
+    func item(_ c: Card) -> LibraryItem { c.item.with(preset: preset(c)) }
     /// A preset under the pointer in the strip below: the card and the clip show it.
     struct Glance: Equatable { let card: String; let preset: String? }
     var glance: Glance?
@@ -227,8 +266,9 @@ final class LibraryState {
     struct Pace: Equatable { var duration: Double; var amount = 1.0 }
     func pace(_ m: MotionPreset) -> Pace { paces[m.id] ?? Pace(duration: m.duration) }
 
-    /// The beats or the sound an effect waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
+    /// The beats or the sound an effect or a movement waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
     func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
+        if case .motion(let id) = item { return PresetRegistry.shared.motion(id).flatMap { m in m.needs.isEmpty ? nil : model.project?.missing(m.needs, in: model.comp) } ?? [] }
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
         return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
@@ -264,7 +304,7 @@ final class LibraryState {
 
     /// Shows a preset on the card and puts it on the clip: on the effect that was just added from here, or on a new one.
     func use(_ c: Card, preset p: EffectPreset?) {
-        presets[c.item.key] = p?.id
+        presets[c.item.key] = p?.id ?? ""
         if let list = fresh(c.item.key) {
             model.edit(p.map { "\($0.name) Preset" } ?? "Reset Effect") { project in
                 _ = project.edit(model.compID) { comp in
@@ -326,6 +366,6 @@ final class LibraryState {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(AgentWords.request(query.trimmingCharacters(in: .whitespaces), transition: tab == .transitions), forType: .string)
-        model.say("Copied. Paste it to your agent: what it writes shows up here")
+        model.say("Copied. Paste it to your agent: what it writes shows up here.")
     }
 }

@@ -21,7 +21,9 @@ struct Intake: Sendable {
     ///   - begin: hears how many files there are.
     ///   - one: runs after each of them, except for the last.
     init(_ urls: [URL], for project: ID?, begin: (Int) -> Void = { _ in }, one: @escaping @Sendable () -> Void = {}) {
-        files = MediaProbe.expand(urls)
+        // (Someone who drags all that lies on a camera's card doesn't mean those.)
+        let all = MediaProbe.expand(urls), meant = all.filter { !MediaProbe.sidecars.contains($0.pathExtension.lowercased()) }
+        files = meant.isEmpty ? all : meant
         begin(files.count)
         if files.isEmpty { problems = ["There are no videos, pictures or sounds in there."] }
         // Four at a time: opening a video takes a moment.
@@ -47,12 +49,32 @@ struct Intake: Sendable {
         }
     }
 
+    /// What to say when another program didn't hand over all it had promised.
+    static func missing(_ lost: Int, of all: Int, _ why: String) -> String { "\(all == 1 ? "The file" : lost == all ? "The files" : "\(max(1, lost)) of the \(all) files") didn’t arrive. \(why)" }
+
     /// Files with subtitles.
     static func isCaptions(_ u: URL) -> Bool { ["srt", "vtt"].contains(u.pathExtension.lowercased()) }
     static let captions = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
+    /// The subtitles among some files. A drone's notes about its flight are none, but someone who brings only them hears that.
+    static func captions(in all: [URL]) -> URL? { all.first { isCaptions($0) && (all.count == 1 || !Captions.isFlightLog($0)) } }
 }
 
 extension AppModel {
+    /// Files on their way from another program: they count as being imported, though it can take a while until they are there (Photos
+    /// fetches what is in iCloud first).
+    func wait(for p: Promised, then: @escaping ([URL]) -> Void) {
+        guard let home = project else { return }
+        let n = p.kinds.count
+        importing += n
+        p.receive { [weak self] files, why in
+            guard let self else { return }
+            defer { self.importing -= n }
+            guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
+            if !files.isEmpty { then(files) }
+            if let why { self.say(Intake.missing(n - files.count, of: n, why), bad: true) }
+        }
+    }
+
     /// Says what didn't work. Of many files, which ones and why comes with a click.
     func tell(_ i: Intake) {
         guard let first = i.problems.first else { return }

@@ -59,7 +59,11 @@ extension LanesView {
             if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
             // In a drag Command only keeps things from sticking: a clip that wasn't selected goes by itself then.
             let ids = !on && p.command && !p.shift ? family(id, p.flags) : model.selection
-            return MoveHold(pane, p, ids, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
+            return MoveHold(pane, p, ids, lead: id) { [weak self] in
+                if on { self?.pick(id, p.flags) }
+                // What is selected should be seen: the playhead comes along, unless it is on the clip already.
+                if let self, !p.adds, !self.model.player.playing, let k = self.model.comp.clip(id), !k.contains(self.model.player.time) { self.model.player.seek(p.time) }
+            }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
             if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift, .command])) }
@@ -97,7 +101,7 @@ extension LanesView {
             if k.kind == .comp, let c = k.comp { model.enter(c); return true }
             if k.kind == .text {
                 // It has to be on the picture to be typed on.
-                if !k.contains(model.player.time) { model.player.seek(k.start + min(k.duration / 2, 1)) }
+                model.visit([k])
                 pick(id, [.option])
                 model.viewer.typing = id
                 return true
@@ -277,7 +281,7 @@ extension LanesView {
     private func badge(_ b: Block, _ r: CGRect, at p: CGPoint) -> String? {
         let bar = ClipPainter.bar(b, r, pane.sight.rows, pane.sight.perSecond)
         guard p.y < bar.maxY else { return nil }
-        return ClipPainter.badges(b, bar, on: scene.comp.lane(b.clip.lane), view: bounds).first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
+        return ClipPainter.badges(b, bar, on: scene.comp.lane(b.clip.lane), view: bounds).signs.first { p.x >= $0.x - 2 && p.x <= $0.x + $0.width + 2 }?.badge.help
     }
 
     // MARK: The pointer's shape

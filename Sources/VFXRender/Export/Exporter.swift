@@ -73,6 +73,9 @@ public final class Exporter: @unchecked Sendable {
         }
     }
 
+    /// Endings that say what a file is. One that doesn't fit is replaced; anything else after a dot belongs to the name (“v1.2”).
+    public static let endings = MediaProbe.convertible.union(["mp4", "m4v", "mov", "avi", "mpg", "mpeg", "mts", "3gp", "gif", "png", "m4a", "mp3", "aac", "wav", "wave", "aif", "aiff", "flac", "ogg", "opus"])
+
     /// The name to suggest for a file: the project's, and the composition's when it isn't the main one.
     public static func fileName(_ project: Project, comp: ID? = nil, _ settings: ExportSettings) -> String {
         var name = project.name

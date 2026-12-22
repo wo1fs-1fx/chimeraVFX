@@ -285,6 +285,7 @@ final class PathHandles: StageHandles {
         if t.path {
             menu.addItem(ActionItem("Smooth Path") { [weak self] in self?.convert(t, list, smooth: true) })
             menu.addItem(ActionItem("Straight Path", if: { bent }) { [weak self] in self?.convert(t, list, smooth: false) })
+            if t.ref.id == "position" { menu.addItem(ActionItem("Turn Along Its Path", if: { m.canTurnAlongPath }, on: { m.turnsAlongPath }) { m.turnAlongPath() }) }
             menu.addItem(.separator())
         }
         menu.addItem(ActionItem("Go to Keyframe") { m.player.seek(t.rig.clip.start + t.prop.keys[i].t) })

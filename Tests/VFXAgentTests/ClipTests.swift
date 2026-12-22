@@ -101,6 +101,9 @@ import VFXCore
         #expect(try b.clip(g.clip).effects.first?.type == "audioBars")
         // An effect needs a picture, so it lies over all of them.
         #expect(try b.clip(b.ok(["op": "add_generator", "generator": "vhs"]).clip).kind == .adjustment)
+        // With a clip it goes on that, however the clip is named.
+        for n in ["clip", "over"] { b.ok(.object(["op": "add_generator", "generator": "vhs", n: "c1"])) }
+        #expect(try b.clip("c1").effects.map(\.type) == ["vhs", "vhs"])
     }
 
     /// What would hide the video follows it; what the video shows through lies over it.

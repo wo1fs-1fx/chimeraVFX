@@ -121,6 +121,17 @@ public extension Value {
 
 // MARK: - Keeping a curve's shape
 
+private extension Value {
+    /// How far it is to another number or place.
+    func way(to o: Value) -> Vec2? {
+        switch (self, o) {
+        case (.number(let a), .number(let b)): return Vec2(b - a, 0)
+        case (.point(let a), .point(let b)): return Vec2(b.x - a.x, b.y - a.y)
+        default: return nil
+        }
+    }
+}
+
 extension CubicEase {
     /// Speed and influence of its handles where a value moves by `mean` units per second.
     func eases(mean: Double) -> (out: Ease, into: Ease) {
@@ -152,9 +163,12 @@ extension Prop {
     mutating func keepShape(_ s: Int, from old: Prop, _ i: Int, path: Bool) {
         let was = old.keys[i + 1].t - old.keys[i].t, now = keys[s + 1].t - keys[s].t
         guard was > 1e-9, now > 1e-9 else { return }
+        // Many keyframes often go the same way together: then nothing changes between them. (Numbers are quick to compare, and thousands of
+        // them can be on the move in every step of a drag.)
+        let same = abs(now - was) < 1e-9
+        if same, let x = keys[s].v.way(to: keys[s + 1].v), let y = old.keys[i].v.way(to: old.keys[i + 1].v), abs(x.x - y.x) < 1e-9, abs(x.y - y.y) < 1e-9 { return }
         let a = old.travel(i, path: path), b = travel(s, path: path)
-        // (Many keyframes often go the same way together: then nothing changes between them.)
-        if abs(now - was) < 1e-9, a.count == b.count, zip(a, b).allSatisfy({ abs($0 - $1) < 1e-9 }) { return }
+        if same, a.count == b.count, zip(a, b).allSatisfy({ abs($0 - $1) < 1e-9 }) { return }
         lazy var shape = old.handles(of: i, path: path)
         func follow(_ e: [Ease], _ side: ((out: Ease, into: Ease)) -> Ease) -> [Ease] {
             e.enumerated().map { d, x in
