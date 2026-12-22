@@ -40,11 +40,12 @@ final class Tools: @unchecked Sendable {
 
     // MARK: Pictures
 
-    /// A frame of a composition, no larger than `side` pixels on its long side.
-    func frame(_ p: Project, _ comp: ID, at t: Double, side: Int, transparent: Bool = false) throws -> (image: CGImage, problems: [ID: String]) {
+    /// A frame of a composition, no larger than `side` pixels on its long side. Problems and notes go by the id of a clip or effect.
+    func frame(_ p: Project, _ comp: ID, at t: Double, side: Int, transparent: Bool = false) throws -> (image: CGImage, problems: [ID: String], notes: [ID: String]) {
         guard let c = p.comp(comp) else { throw CommandError("There is no composition “\(comp)”.") }
-        let scale = min(1, Double(side) / Double(max(c.width, c.height)))
-        return try engine.image(p, comp: comp, at: t, scale: scale, transparent: transparent)
+        let r = try engine.render(p, comp: comp, at: t, scale: min(1, Double(side) / Double(max(c.width, c.height))), transparent: transparent)
+        guard let i = RenderEngine.image(r.texture) else { throw CommandError("The frame could not be read back.") }
+        return (i, r.problems, r.notes)
     }
 
     /// A project that only shows one file, for looking at media with the same code that draws edits.
@@ -63,26 +64,6 @@ final class Tools: @unchecked Sendable {
         let r = try frame(p, p.main, at: t, side: side)
         if let e = r.problems.values.first { throw CommandError(e) }
         return r.image
-    }
-
-    /// Notes about clips with an effect that looks for a person or a main thing, at a moment when there is none.
-    func deserted(_ clips: [Clip], _ p: Project, _ c: Comp, at t: Double) -> [String] {
-        let e = Evaluator(project: p, comp: c)
-        return clips.filter { $0.enabled && $0.contains(t) && [.video, .image].contains($0.kind) }.compactMap { k in
-            let looking = k.effects.compactMap { fx -> EffectDef? in
-                guard fx.enabled, let d = EffectRegistry.shared[fx.type] else { return nil }
-                return d.assets.contains { a in
-                    switch a {
-                    case .subject: return true
-                    case .when(let needed, .subject): return needed(e.values(fx, d, clip: k, at: t - k.start))
-                    default: return false
-                    }
-                } ? d : nil
-            }.first
-            guard let d = looking, let m = p.item(k.media), let f = kit.pool.frame(m, project: p.id, at: e.sourceTime(k, at: t - k.start), viewer: "\(c.id).\(k.id)", longSide: 1280) else { return nil }
-            guard kit.subjects.subject(of: f, device: GPU.shared.device) == nil else { return nil }
-            return "\(k.label): \(d.name) looks for a person or a thing that stands out, and at \(Show.time(t)) there is none, so all of the picture counts as background."
-        }
     }
 
     /// The picture as a file in memory. JPEG gets smaller until it fits `limit` bytes: models have small mouths.

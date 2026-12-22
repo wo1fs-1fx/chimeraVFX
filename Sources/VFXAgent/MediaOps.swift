@@ -17,7 +17,7 @@ extension Op {
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
         ], aliases: ["get_media", "media", "media_pool"], order: ["query"], run: Media.list),
-        Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut", [
+        Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment; of several files (\"all\") a row each. Look before you cut", [
             .media,
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
             Arg("count", .integer, "How many frames of a video side by side; 12 without it", aliases: ["frames", "n"]),
@@ -190,8 +190,43 @@ enum Media {
         return "What it shows:\n\(shots)\(f.shots.count > most ? "\n  … and \(f.shots.count - most) more shots" : "")\(best.isEmpty ? "" : "\nBest moments: \(best).")"
     }
 
+    /// Several files under each other, with a few frames of each.
+    private static func rows(_ all: [MediaItem], _ p: Project, _ call: Call) throws -> CommandResult {
+        let list = all.filter { $0.kind != .audio && Places.file($0, project: p.id) != nil }, most = 10, tools = call.engine.tools
+        guard !list.isEmpty else { throw CommandError("There is no picture in any of these: \(Read.list(all.prefix(12).map(\.label))).") }
+        var rows: [CGImage] = [], said: [String] = []
+        for (i, m) in list.prefix(most).enumerated() {
+            call.progress(Double(i) / Double(min(most, list.count)), "Looking at \(m.name)")
+            let n = m.kind == .image ? 1 : 4, times = (0..<n).map { (Double($0) + 0.5) / Double(n) * m.duration }
+            guard let row = try? Exporter.contactSheet(Tools.stage(m, project: p.id), times: times, columns: 4, width: 960, engine: tools.engine), let middle = try? tools.picture(of: m, project: p.id, at: m.duration / 2) else { call.warn("\(m.label) can't be shown."); continue }
+            rows.append(row)
+            said.append("\(rows.count). \(Summary.line(m, uses: 1, gone: false)), in the middle \(words(Analysis.see(middle)))")
+        }
+        guard let picture = stack(rows) else { throw CommandError("None of these can be shown.") }
+        if list.count > most { call.warn("Only the first \(most) of \(list.count). For the others name them.") }
+        return CommandResult("A row for each file, with 4 frames of a video from its start to its end:\n\(said.joined(separator: "\n"))\nMore of one: look_at_media with only that one.", data: ["media": .list(list.prefix(most).map(\.id))], picture: try Tools.encode(picture))
+    }
+
+    /// Pictures under each other.
+    private static func stack(_ rows: [CGImage]) -> CGImage? {
+        guard let w = rows.map(\.width).max(), let space = rows.first?.colorSpace,
+              let g = CGContext(data: nil, width: w, height: rows.reduce(0) { $0 + $1.height }, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        var y = g.height
+        for r in rows { y -= r.height; g.draw(r, in: CGRect(x: 0, y: y, width: r.width, height: r.height)) }
+        return g.makeImage()
+    }
+
+    /// The media a command names, when there are several.
+    private static func several(_ call: Call, _ p: Project) throws -> [MediaItem]? {
+        guard let j = call["media"] else { return nil }
+        let all = try sources(j, call, try call.finder(p))
+        return all.count > 1 ? all : nil
+    }
+
     static func look(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), m = try one(call, p), tools = call.engine.tools
+        let p = try call.project()
+        if let all = try several(call, p) { return try rows(all, p, call) }
+        let m = try one(call, p), tools = call.engine.tools
         if m.kind == .audio {
             let e = try Energy(m, project: p.id)
             return CommandResult("\(Summary.line(m, uses: 1, gone: false)). It is sound, so there is no picture. How loud it is: \(e.text).", data: ["media": .string(m.id), "sections": e.json])
@@ -227,7 +262,22 @@ enum Media {
     ]
 
     static func analyze(_ call: Call) throws -> CommandResult {
-        let p = try call.project(), m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
+        let p = try call.project()
+        if let all = try several(call, p) {
+            // Beats are those of the music, even when the videos were named with it.
+            let beats = try call.names("find").contains { w in findings[0].words.contains { Easing.key(w).hasPrefix($0) } }, songs = all.filter { $0.kind == .audio }, list = (beats && !songs.isEmpty ? songs : all.filter { $0.kind != .image }).prefix(12)
+            guard !list.isEmpty else { throw CommandError("These are pictures: there is nothing to find in time. Use look_at_media to see them.") }
+            var said: [String] = [], data: [JSON] = []
+            for m in list {
+                do {
+                    let one = try call.but("media", .string(m.id)), r = try analyze(one)
+                    one.warnings.forEach(call.warn)
+                    said.append(r.message); data.append(r.data)
+                } catch let e as CommandError where list.count > 1 { said.append("\(m.label): \(e.message)") }
+            }
+            return CommandResult(said.joined(separator: "\n"), data: ["media": .array(data)])
+        }
+        let m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
         let asked = Set(try call.names("find").map { w -> String in
             let k = Easing.key(w)
             guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }

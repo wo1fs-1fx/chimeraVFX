@@ -429,7 +429,7 @@ enum Editing {
         }
         let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Edits.isGap($0) } } ?? true) }
         let names = Titles.grouped(gone, before).map(\.name)
-        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(length(old, c))\(empty ? " The timeline is empty." : hole ? " The main lane shows nothing there now." : "")", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(length(old, c))\(empty ? " The timeline is empty now; undo brings it all back." : hole ? " The main lane shows nothing there now." : "")", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {

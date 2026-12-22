@@ -236,9 +236,10 @@ import VFXRender
     /// Who can't see the picture has to be told that a cutout has nothing to cut out.
     @Test func nobodyToCutOut() throws {
         let b = try Bench.trip()
-        b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2, "effect": "cutout"])
-        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject looks for a person") && $0.contains("there is none") })
-        #expect(b.ok(["op": "check"]).message.contains("there is none"))
+        b.ok(["op": "add_clip", "media": .string(Material.wall.path), "duration": 2])
+        #expect(b.ok(["op": "add_effect", "clip": "wall", "effect": "cutout"]).warnings.contains { $0.contains("Cut Out Subject at 0:01") && $0.contains("nothing stands out") })
+        #expect(b.ok(["op": "render_frame", "at": 1]).warnings.contains { $0.contains("Cut Out Subject: Nobody and nothing stands out") })
+        #expect(b.ok(["op": "check"]).message.contains("Cut Out Subject at 0:01.00: Nobody"))
         b.ok(["op": "remove_effect", "clip": "all", "effect": "cutout"])
         #expect(b.ok(["op": "render_frame", "at": 1]).warnings.isEmpty)
     }
