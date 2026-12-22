@@ -357,10 +357,12 @@ enum Transitions3D {
           }
           if (near > 1e4) return 0.0;
           float broken = smoothstep(0.0, 0.03, t - 0.05 * length((at - 0.5) * float2(fx.aspect, 1.0) - hit)) * smoothstep(0.0, 0.02, t);
-          float4 c = next ? fx.to(at) : fx.from(at); float rim = exp(-cut / (line * 3.0)) * broken;
+          float4 c = next ? fx.to(at) : fx.from(at); 
+          // The bright edge is 3.6 pixels of a full-size frame wide. In small pictures it keeps one pixel and gets weaker instead.
+          float wide_ = 3.6 * fx.px, rim = exp(-cut * fx.size.y / max(wide_, 1.0)) * min(wide_, 1.0) * broken;
           c.rgb *= mix(1.0, (rear ? 0.45 : 0.62) + 0.52 * light, broken);
           c.rgb += c.a * p.shine * (glint * 0.6 * broken + rim * 0.55);
-          return c * mix(1.0, clamp(cut / line, 0.0, 1.0), broken);
+          return c * mix(1.0, clamp(cut / line, 0.0, 1.0), broken * mix(0.6, 1.0, min(fx.px, 1.0)));
         }
         float4 leaving(FX fx, P p) { return pieces(fx, p, within(fx), false); }
         // Where nothing covered it, the next picture (a title, mostly) comes together from pieces of its own.

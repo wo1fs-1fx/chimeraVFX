@@ -357,7 +357,8 @@ final class TimelinePane: NSView {
 
     /// What is being done with the button down.
     private(set) var press: Hold?
-    private var dragging = false
+    /// Past the threshold; and whether it has changed something by now.
+    private var dragging = false, changing = false
     private var latest: NSPoint = .zero, flags: NSEvent.ModifierFlags = []
     private let roller = Ticker()
 
@@ -367,6 +368,7 @@ final class TimelinePane: NSView {
     func start(_ p: Hold?, _ e: NSEvent) {
         press = p
         dragging = false
+        changing = false
         latest = e.locationInWindow
         flags = e.modifierFlags
         p?.down()
@@ -376,22 +378,36 @@ final class TimelinePane: NSView {
         latest = e.locationInWindow
         flags = e.modifierFlags
         guard let press else { return }
-        let p = pointer()
         if !dragging {
+            let p = pointer()
             guard hypot(p.p.x - press.from.p.x, p.p.y - press.from.p.y) >= press.threshold else { return }
             dragging = true
             overlay.skim(at: nil)
             model.giveUp = { [weak self] in self?.giveUp() }
             press.begin()
         }
-        Meter.measure("drag") { press.move(p) }
+        carry()
         rollAtEdges()
+    }
+
+    /// The next bit of a drag.
+    private func carry() {
+        guard dragging, let press else { return }
+        Meter.measure("drag") { press.move(pointer()) }
+        guard changing, model.gesture == nil else { changing = model.gesture != nil; return }
+        // Something else was changed in between, by an agent for example: what was dragged so far stays, and the rest of it does nothing.
+        roller.stop()
+        dragging = false
+        self.press = nil
+        model.giveUp = nil
+        model.endGesture()
+        finish()
     }
 
     /// A modifier key was pressed or let go while the pointer rests.
     func flagsMoved(_ f: NSEvent.ModifierFlags) {
         flags = f
-        if dragging, let press { press.move(pointer()) }
+        carry()
     }
 
     func released(_ e: NSEvent) {
@@ -449,7 +465,7 @@ final class TimelinePane: NSView {
             guard x != 0 || y != 0 else { return false }
             let before = (self.state.left, self.state.top)
             self.scrollBeyond(Double(x * abs(x)) * 900 * dt, Double(y) * 420 * dt)
-            if before != (self.state.left, self.state.top) { press.move(self.pointer()) }
+            if before != (self.state.left, self.state.top) { self.carry() }
             return true
         }
         let p = lanes.convert(latest, from: nil)

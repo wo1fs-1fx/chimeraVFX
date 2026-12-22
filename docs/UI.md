@@ -70,6 +70,9 @@ The app can be worked from a script while its window stays out of sight. Nothing
 $SP/bin/drive <build folder> script.json        # see Debug/Driver.swift for the steps
 ```
 
+Only debug builds have the driver. To measure a Release build, make it with `swift build -c release -Xswiftc -DDEBUG` in a build folder of its
+own; one without that flag refuses `--drive`, because it would open a window in front of the person.
+
 ```json
 [{"size": [1512, 920]}, {"demo": "edit"}, {"wait": 0.5}, {"click": [300, 700]}, {"drag": [[300, 700], [420, 700]], "snap": "/…/while-dragging.png"},
  {"key": "z", "flags": ["command"]}, {"drop": {"effect": "glow"}, "path": [[80, 200], [300, 700]], "snap": "/…/drop.png"}, {"state": "/…/after.json"}, {"snap": "/…/after.png"}]

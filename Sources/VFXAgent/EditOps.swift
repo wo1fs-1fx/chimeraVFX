@@ -13,7 +13,12 @@ extension Op {
             .clips,
             Arg("set", .object, "What to change, like {\"scale\": 120, \"opacity\": 50, \"blend\": \"screen\"}. \"+=10\" adds. Effect settings: \"glow.amount\"", aliases: ["props", "properties", "values", "changes", "settings", "property_values"]),
             Arg("at", .time, "Sets keyframes at this second of the clip instead of one value for all of it", aliases: ["keyframe_at", "at_time"]), .comp,
-        ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip", "set_text", "update_text", "set_speed", "set_volume", "set_opacity", "set_position", "set_scale"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], run: Editing.set),
+        ], aliases: ["set_property", "set_properties", "update_clip", "edit_clip", "modify_clip", "change_clip", "set_clip", "set_text", "update_text", "set_speed", "set_volume", "set_opacity", "set_position", "set_scale"], order: ["clip"], example: ["clip": "c3", "set": ["scale": 120, "opacity": 80]], reading: { _, rest in
+            // {"property": "scale", "value": 120}
+            func key(_ names: Set<String>) -> String? { rest.keys.first { names.contains(Easing.key($0)) } }
+            guard let k = key(["property", "prop", "attribute", "key", "param"]), let name = rest[k]?.text, let v = key(["value", "newvalue", "to"]), let value = rest[v] else { return }
+            (rest[k], rest[v], rest[name]) = (nil, nil, value)
+        }, run: Editing.set),
         Op("get_clip", .clips, .reads, "Everything about a clip: times, source, all properties with units, keyframes, effects with their settings", [.clips, .comp],
            aliases: ["inspect_clip", "clip_info", "read_clip", "describe_clip", "show_clip"], order: ["clip"], example: ["clip": "c3"], run: Editing.get),
         Op("split", .clips, .changes, "Cuts clips in two at one or more times. The left part keeps its id", [
@@ -28,7 +33,10 @@ extension Op {
         Op("move", .clips, .changes, "Moves clips to another time, place in the row or lane", [
             .clips, Arg("to", .time, "New start on the timeline", aliases: ["at", "start", "time", "position", "start_time"]), Arg("by", .text, "Seconds later; negative is earlier", aliases: ["offset", "delta", "shift"]),
             .after, .before, .lane, .comp,
-        ], aliases: ["move_clip", "reorder_clips", "reorder", "shift_clip"], order: ["clip", "to"], example: ["clip": "c3", "after": "c1"], run: Editing.move),
+        ], aliases: ["move_clip", "reorder_clips", "reorder", "shift_clip"], order: ["clip", "to"], example: ["clip": "c3", "after": "c1"], reading: { given, _ in
+            // "to": "front" is a lane, not a time.
+            if given["lane"] == nil, let w = given["to"]?.text, let l = ["front": "front", "top": "front", "forward": "front", "above": "front", "back": "back", "bottom": "back", "backward": "back", "behind": "back", "below": "back"][Easing.key(w)] { (given["lane"], given["to"]) = (.string(l), nil) }
+        }, run: Editing.move),
         Op("delete_clips", .clips, .changes, "Removes clips. The main lane closes the gap", [
             .clips, Arg("ripple", .flag, "true: later clips on their lanes close up too. false: the main lane keeps a gap", aliases: ["close_gap"]), .comp,
         ], aliases: ["delete_clip", "remove_clip", "remove_clips", "delete", "remove", "clear_clips"], order: ["clip"], example: ["clip": "c2, c5"], run: Editing.delete),
@@ -59,9 +67,14 @@ extension Op {
            aliases: ["reverse_clip", "play_backwards"], order: ["clip"], example: ["clip": "c2"], run: Editing.reverse),
         Op("speed_ramp", .clips, .changes, "Changes the speed of a video while it plays: fast, then slow motion, then fast again", [
             .clip, Arg("style", .choice(["hero", "slow_down", "speed_up", "pulse"]), "hero: fast, slow in the middle, fast", aliases: ["preset", "type"]),
-            Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
+            Arg("points", .list, "Instead of a style: speeds at seconds of the clip, like {\"time\": 0, \"speed\": 2}, or at parts of its footage: {\"time\": \"50%\", \"speed\": 0.4}", aliases: ["keyframes", "ramp", "speeds", "keys"]),
             Arg("smooth", .flag, "true (default): glides from one speed to the next. false: jumps"), .comp,
-        ], aliases: ["ramp", "time_remap", "speed_curve", "velocity"], order: ["clip", "style"], example: ["clip": "c1", "style": "hero"], run: Editing.ramp),
+        ], aliases: ["ramp", "time_remap", "speed_curve", "velocity"], order: ["clip", "style"], example: ["clip": "c1", "style": "hero"], reading: { given, rest in
+            // "start_speed" and "end_speed" are a ramp from one end of the clip to the other.
+            func take(_ names: Set<String>) -> JSON? { rest.keys.first { names.contains(Easing.key($0)) }.flatMap { rest.removeValue(forKey: $0) } }
+            guard given["points"] == nil, let a = take(["startspeed", "fromspeed", "from", "speedstart"]), let b = take(["endspeed", "tospeed", "to", "speedend"]) else { return }
+            given["points"] = [["time": "0%", "speed": a], ["time": "100%", "speed": b]]
+        }, run: Editing.ramp),
         Op("replace_media", .clips, .changes, "Puts another file into a clip; its place, movement and effects stay", [
             .clip, .need("media", .media, "Media id, name or full path", aliases: ["file", "path", "with", "source", "new_media"]), Arg("in", .time, "First second of the file that is used", aliases: ["source_in"]), .comp,
         ], aliases: ["replace_clip", "swap_media", "swap_clip"], order: ["clip", "media"], example: ["clip": "c2", "media": "sunset.jpg"], run: Editing.replace),
@@ -97,13 +110,27 @@ enum Editing {
         if let j = call["set"] {
             if let o = j.object { list += o.map { ($0.key, $0.value) } } else if let s = j.text { list += try pairs(s) } else { throw CommandError("“set” is an object like {\"scale\": 120, \"opacity\": 50}.") }
         }
-        guard !list.isEmpty else { throw CommandError("Say what to change in “set”, like {\"scale\": 120, \"opacity\": 50, \"name\": \"Intro\"}. get_clip lists all properties of a clip.") }
-        let unlock = list.contains { ["locked", "lock"].contains(Easing.key($0.name)) }
+        // [{"id": "c3", "opacity": 50}, {"id": "c4", "opacity": 20}]: every clip with its own values.
+        typealias Settings = [(name: String, value: JSON)]
+        var own: [(who: JSON, what: Settings)] = []
+        for j in call["clip"]?.array ?? [] {
+            let o = j.object ?? [:], what = o.filter { !["id", "clip", "clipid"].contains(Easing.key($0.key)) }
+            if !what.isEmpty, what.count < o.count { own.append((who: j, what: what.map { (name: $0.key, value: $0.value) })) }
+        }
+        let every: Settings = list + own.flatMap { $0.what }
+        guard !list.isEmpty || !own.isEmpty else { throw CommandError("Say what to change in “set”, like {\"scale\": 120, \"opacity\": 50, \"name\": \"Intro\"}. get_clip lists all properties of a clip.") }
+        let unlock = every.contains { ["locked", "lock"].contains(Easing.key($0.name)) }
         let (done, all, comp, old, p): ([(clip: ID, changes: [String])], [ID], ID, Double, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try unlock ? f.clips() : f.editable(), ids = clips.map(\.id), at = call["at"]
-            let done = try at.map { try Motion.key(list, at: $0, clips, f, call, in: &p) } ?? Setter(call: call, comp: f.comp.id).apply(list, to: ids, in: &p)
-            let names = list.map(\.name).prefix(3).joined(separator: ", ")
-            return ((done, ids, f.comp.id, f.comp.duration, p), "Set \(names)\(list.count > 3 ? "…" : "") of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
+            var done: [(clip: ID, changes: [String])] = []
+            func put(_ what: Settings, _ some: [Clip]) throws {
+                if what.isEmpty { return }
+                done += try at.map { try Motion.key(what, at: $0, some, f, call, in: &p) } ?? Setter(call: call, comp: f.comp.id).apply(what, to: some.map(\.id), in: &p)
+            }
+            try put(list, clips)
+            for o in own { try put(o.what, try f.unlocked(try f.clips(o.who))) }
+            let names = Array(Set(every.map(\.name))).sorted()
+            return ((done, ids, f.comp.id, f.comp.duration, p), "Set \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "") of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         let c = p.comp(comp)
         if done.isEmpty { return CommandResult("Nothing to change: \(Finder.some(all.compactMap { c?.clip($0) })) \(all.count == 1 ? "is" : "are") like that already.", data: data(all)) }
@@ -322,10 +349,8 @@ enum Editing {
             let users = c.clips.filter { k in !ids.contains(k.id) && (k.parent.map(ids.contains) ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             if ripple == false, c.magnetic {
-                // A gap on the main lane is a clear clip, so everything after it stays where it is.
                 for k in clips where k.lane == 0 {
-                    var gap = Clip(id: p.newID("c"), kind: .solid, name: "Gap", start: k.start, duration: k.duration)
-                    gap.props["color"] = Prop(.color(.clear))
+                    let gap = Edits.gap(k.start, k.duration, in: &p)
                     p.edit(c.id) { c in if let i = c.index(k.id) { c.clips.insert(gap, at: i) } }
                 }
             }
@@ -334,10 +359,12 @@ enum Editing {
                 c.clips.removeAll { ids.contains($0.id) && ripple == false }
             }
             Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p)
+            if ripple == false { Edits.joinGaps(c.id, in: &p) }
             return ((clips, c.id, c.duration, p), clips.count == 1 ? "Delete “\(clips[0].name)”" : "Delete \(clips.count) clips")
         }
         let c = p.comp(comp)
-        return CommandResult("Deleted \(Finder.some(gone)).\(length(old, c))\(c?.clips.isEmpty ?? false ? " The timeline is empty." : "")", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+        let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Edits.isGap($0) } } ?? true) }
+        return CommandResult("Deleted \(Finder.some(gone)).\(length(old, c))\(empty ? " The timeline is empty." : hole ? " The main lane shows nothing there now." : "")", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {
@@ -488,11 +515,7 @@ enum Editing {
                 // Holes on the main lane are filled, so nothing slides out of place.
                 var t = k.start
                 for x in parts.filter({ $0.lane == 0 }).sorted(by: { $0.start < $1.start }) + [Clip(id: "", kind: .null, start: k.end, duration: 0)] {
-                    if x.start > t + c.frame * 0.51 {
-                        var gap = Clip(id: p.newID("c"), kind: .solid, name: "Gap", start: t, duration: x.start - t)
-                        gap.props["color"] = Prop(.color(.clear))
-                        parts.append(gap)
-                    }
+                    if x.start > t + c.frame * 0.51 { parts.append(Edits.gap(t, x.start - t, in: &p)) }
                     t = max(t, x.end)
                 }
             }
@@ -586,9 +609,28 @@ enum Editing {
             guard to - from > c.frame * 4 else { throw CommandError("\(k.label) is too short for a speed ramp.") }
             // Time in the clip, second of the file, speed there.
             var keys: [(t: Double, s: Double, v: Double)] = []
-            if let list = call["points"]?.array, !list.isEmpty {
+            /// Speeds at parts of the footage: how long each part takes follows from them.
+            func shared(_ marks: [(at: Double, v: Double)]) {
+                var t = 0.0
+                for (i, m) in marks.enumerated() {
+                    if i > 0 { let q = marks[i - 1]; t += (to - from) * (m.at - q.at) / (smooth ? (m.v + q.v) / 2 : q.v) }
+                    keys.append((t, from + (to - from) * m.at, m.v))
+                }
+            }
+            let list = call["points"]?.array ?? []
+            // "0%", "50%", "100%"
+            let shares: [Double] = list.compactMap { j in (j.field("time", "t", "at", "position") ?? j.array?.first).flatMap(Read.number).flatMap { $0.unit == "%" ? ($0.value / 100).clamped(0, 1) : nil } }
+            if !list.isEmpty, shares.count == list.count {
+                var marks = try zip(shares, list).map { s, j -> (at: Double, v: Double) in
+                    guard let v = j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last else { throw CommandError("Every point needs a “speed”: {\"time\": \"50%\", \"speed\": 0.4}.") }
+                    return (s, try Setter.speed(v, note: call.warn))
+                }.sorted { $0.at < $1.at }
+                if let a = marks.first, a.at > 0 { marks.insert((0, a.v), at: 0) }
+                if let z = marks.last, z.at < 1 { marks.append((1, z.v)) }
+                shared(marks)
+            } else if !list.isEmpty {
                 var pts = try list.enumerated().map { i, j -> (t: Double, v: Double) in
-                    guard let tj = j.first("time", "t", "at") ?? j.array?.first, let vj = j.first("speed", "v", "value", "rate") ?? j.array?.last, let t = TimeText.read(tj, rate: c.rate, length: k.duration) else { throw CommandError("Point \(i + 1) of the ramp needs a time and a speed, like {\"time\": 1.5, \"speed\": 0.4}.") }
+                    guard let tj = j.field("time", "t", "at", "start", "position") ?? j.array?.first, let vj = j.field("speed", "v", "value", "rate", "factor") ?? j.array?.last, let t = TimeText.read(tj, rate: c.rate, length: k.duration) else { throw CommandError("Point \(i + 1) of the ramp needs a time and a speed, like {\"time\": 1.5, \"speed\": 0.4}.") }
                     return (max(0, t), try Setter.speed(vj, note: call.warn))
                 }.sorted { $0.t < $1.t }
                 if pts[0].t > 0 { pts.insert((0, pts[0].v), at: 0) }
@@ -598,21 +640,13 @@ enum Editing {
                     keys.append((q.t, s, q.v))
                 }
             } else {
-                // Shares of the footage and the speed there.
-                let marks: [(Double, Double)]
                 switch style ?? "hero" {
-                case "slow_down": marks = [(0, 2.5), (0.45, 2.5), (0.6, 0.45), (1, 0.45)]
-                case "speed_up": marks = [(0, 0.45), (0.3, 0.45), (0.5, 2.5), (1, 2.5)]
-                case "pulse": marks = [(0, 2), (0.18, 2), (0.26, 0.5), (0.36, 0.5), (0.46, 2), (0.58, 2), (0.66, 0.5), (0.76, 0.5), (0.86, 2), (1, 2)]
-                default: marks = [(0, 2.5), (0.38, 2.5), (0.47, 0.4), (0.6, 0.4), (0.69, 2.5), (1, 2.5)]
+                case "slow_down": shared([(0, 2.5), (0.45, 2.5), (0.6, 0.45), (1, 0.45)])
+                case "speed_up": shared([(0, 0.45), (0.3, 0.45), (0.5, 2.5), (1, 2.5)])
+                case "pulse": shared([(0, 2), (0.18, 2), (0.26, 0.5), (0.36, 0.5), (0.46, 2), (0.58, 2), (0.66, 0.5), (0.76, 0.5), (0.86, 2), (1, 2)])
+                default: shared([(0, 2.5), (0.38, 2.5), (0.47, 0.4), (0.6, 0.4), (0.69, 2.5), (1, 2.5)])
                 }
                 if style == nil, !call.has("points") { call.warn("No “style” or “points” were given, so it is a “hero” ramp: fast, slow in the middle, fast.") }
-                var t = 0.0
-                for (i, m) in marks.enumerated() {
-                    let s = from + (to - from) * m.0
-                    if i > 0 { let q = marks[i - 1]; t += (to - from) * (m.0 - q.0) / (smooth ? (m.1 + q.1) / 2 : q.1) }
-                    keys.append((t, s, m.1))
-                }
             }
             guard let last = keys.last else { throw CommandError("The ramp has no points.") }
             // Goes on until the footage it showed before is used up, never past the end of the file.

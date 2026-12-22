@@ -5,7 +5,7 @@ extension GenerateEffects {
     static let fireworks = EffectDef(
         "fireworks", "Fireworks", .generate, kind: .generator,
         about: "Rockets that climb and burst into balls, rings, hearts and golden willows of sparks, as an endless show or one salvo on a drop.",
-        tags: ["new year", "celebration", "party", "rocket", "explosion", "independence day", "festival", "night sky", "sparkler", "pyro", "overlay", "victory"],
+        tags: ["new year", "celebration", "party", "rocket", "explosion", "independence day", "festival", "night sky", "sparkler", "pyro", "overlay", "victory", "year's eve", "birthday", "sparks"],
         params: [
             .percent("amount", "Amount", 55, 0...100, "How many go off at the same time"),
             .choice("kind", "Kind", "mix", [("mix", "Mixed"), ("ball", "Ball"), ("trails", "Ball with Trails"), ("willow", "Willow"), ("palm", "Palm"),

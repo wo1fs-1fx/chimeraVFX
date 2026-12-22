@@ -84,8 +84,9 @@ final class Exports: @unchecked Sendable {
                 tell(.done(r))
                 change(id) { $0.state = .done; $0.progress = 1; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() }
             } catch {
-                tell(isStopped(id) ? .stopped : .failed("\(error)"))
-                change(id) { if self.stopped.contains(id) { $0.state = .cancelled } else { $0.state = .failed; $0.problems = ["\(error)"] } }
+                let why = Show.error(error)
+                tell(isStopped(id) ? .stopped : .failed(why))
+                change(id) { if self.stopped.contains(id) { $0.state = .cancelled } else { $0.state = .failed; $0.problems = [why] } }
             }
             change(id) { $0.ended = Date() }
         }

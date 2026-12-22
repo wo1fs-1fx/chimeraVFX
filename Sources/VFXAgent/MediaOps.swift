@@ -191,7 +191,7 @@ enum Media {
 
     static func analyze(_ call: Call) throws -> CommandResult {
         let p = try call.project(), m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
-        let asked = Set(try (call["find"]?.strings ?? []).map { w -> String in
+        let asked = Set(try call.names("find").map { w -> String in
             let k = Easing.key(w)
             guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }
             return f.name

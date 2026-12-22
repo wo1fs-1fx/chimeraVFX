@@ -233,7 +233,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         for t in [0.5, 2.5, 6.5] { #expect(near(Evaluator(project: q, comp: q.mainComp).sourceTime(l, at: t), 1.5), "at \(t)") }
     }
 
-    /// Backwards, a frame shows the picture that ends where it begins: the last one of its part first, its first one last, and never one
+    /// Backwards, a clip shows the same pictures the other way round: the last one it showed comes first, its first one last, and never one
     /// from beyond.
     @Test func picturesBackwards() throws {
         for fps in [24.0, 29.97, 30, 60] {

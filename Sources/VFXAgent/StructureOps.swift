@@ -61,9 +61,9 @@ enum Structure {
                 out.append(Marker(id: p.newID("m"), t: t.tidy, name: n, kind: k, color: color))
             }
             for m in call["markers"]?.array ?? [] {
-                let bare: JSON? = m.object == nil ? m : nil
-                guard let t = m.first("time", "at", "t", "start") ?? bare else { throw CommandError("Every marker needs a “time”, like {\"time\": 4, \"name\": \"Chorus\"}.") }
-                try add(t, m.first("name", "text", "title", "label")?.text ?? name, m["kind"]?.text.flatMap { Marker.Kind(rawValue: $0.lowercased()) } ?? kind)
+                let bare: JSON? = m.object == nil ? m : .none
+                guard let t = m.field("time", "at", "t", "start", "start_time", "timestamp", "position") ?? bare else { throw CommandError("Every marker needs a “time”, like {\"time\": 4, \"name\": \"Chorus\"}.") }
+                try add(t, m.field("name", "text", "title", "label")?.text ?? name, m["kind"]?.text.flatMap { Marker.Kind(rawValue: $0.lowercased()) } ?? kind)
             }
             if let j = call["at"] {
                 let list = j.array ?? j.text.flatMap { s in s.contains(",") ? s.split(separator: ",").map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } : nil } ?? [j]
@@ -77,7 +77,7 @@ enum Structure {
     }
 
     static func unmark(_ call: Call) throws -> CommandResult {
-        let words = call["markers"]?.strings ?? []
+        let words = try call.names("markers")
         let (n, left): (Int, Int) = try call.edit { p in
             let f = try call.finder(p), all = f.comp.markers
             guard !all.isEmpty else { throw CommandError("There are no markers.") }
@@ -113,15 +113,16 @@ enum Structure {
     private static func read(_ j: JSON, _ f: Finder) throws -> [Captions.Cue] {
         if let a = j.array {
             return try a.enumerated().map { i, c in
-                let t = c.first("text", "caption", "content", "line")?.text ?? c.array?.last?.text ?? ""
-                guard let s = c.first("start", "from", "time", "at", "begin") ?? c.array?.first, !t.isEmpty else { throw CommandError("Caption \(i + 1) needs “start”, “end” and “text”: {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}.") }
-                let start = try f.time(s, "start"), e = c.first("end", "to", "until") ?? (c.array?.count == 3 ? c.array?[1] : nil)
+                let t = (c.field("text", "caption", "content", "line", "sentence", "word")?.text ?? c.array?.last?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines), stamp = c.field("timestamp", "timestamps", "time", "times")?.array
+                func start(_ j: JSON) -> JSON? { j.field("start", "start_time", "from", "begin", "at") ?? j.field("timestamp", "timestamps", "time", "times").flatMap { $0.array?.first ?? $0 } ?? j.array?.first }
+                guard let s = start(c), !t.isEmpty else { throw CommandError("Caption \(i + 1) needs “start”, “end” and “text”: {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}.") }
+                let from = try f.time(s, "start"), e: JSON? = c.field("end", "end_time", "to", "until") ?? (stamp?.count == 2 ? stamp?.last : c.array?.count == 3 ? c.array?[1] : .none)
                 // Without an end it stays until the next one, or as long as it takes to read.
-                let next = i + 1 < a.count ? try a[i + 1].first("start", "from", "time", "at", "begin").map { try f.time($0, "start") } : nil
-                let usual: Double = start + 1 + Double(t.count) / 15, long: Double? = try c["duration"].map { try f.time($0, "duration") }
-                let end: Double = try e.map { try f.time($0, "end") } ?? long.map { start + $0 } ?? min(next ?? usual, usual)
-                guard end > start else { throw CommandError("Caption \(i + 1) (“\(t.prefix(30))”) ends before it starts.") }
-                return Captions.Cue(start: start, end: end, text: t.replacingOccurrences(of: "\\n", with: "\n"))
+                let next: Double? = i + 1 < a.count ? try start(a[i + 1]).map { try f.time($0, "start") } : nil
+                let usual: Double = from + 1 + Double(t.count) / 15, long: Double? = try c.field("duration", "length").map { try f.time($0, "duration") }
+                let end: Double = try e.map { try f.time($0, "end") } ?? long.map { from + $0 } ?? min(next ?? usual, usual)
+                guard end > from else { throw CommandError("Caption \(i + 1) (“\(t.prefix(30))”) ends before it starts.") }
+                return Captions.Cue(start: from, end: end, text: t.replacingOccurrences(of: "\\n", with: "\n"))
             }.sorted { $0.start < $1.start }
         }
         guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
@@ -208,7 +209,7 @@ enum Structure {
                 ids.append(k.id)
             }
             if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
-            return ((ids, c.id, p, gone), "Add \(list.count) captions")
+            return ((ids, c.id, p, gone), "Add \(Read.count(list.count, "caption"))")
         }
         let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0
         if let l = list.last, end > 0, l.start >= end { call.warn("The last captions start after the picture ends (\(Show.time(end))).") }
