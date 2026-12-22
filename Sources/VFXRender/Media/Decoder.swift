@@ -190,7 +190,8 @@ class Decoder: @unchecked Sendable {
 
     private func isUnwanted(_ s: Int, toward picture: Int) -> Bool {
         let p = Int(table.pictures[s])
-        return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 3) : reach) || footage?.isHere(p) != false
+        // A few before it come along, for a step back.
+        return p < 0 || p < picture - (forward ? (stride > 1 ? 0 : 6) : reach) || footage?.isHere(p) != false
     }
 
     func close() {
