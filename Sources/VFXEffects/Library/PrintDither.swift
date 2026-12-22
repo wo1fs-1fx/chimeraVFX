@@ -24,7 +24,7 @@ extension PrintEffects {
             .integer("levels", "Levels", 3, 2...12, "Steps from dark to light in red, green and blue").when("palette", "picture"),
             .percent("brightness", "Brightness", 0, -100...100, "Lighter or darker before the colors are picked"),
             .percent("contrast", "Contrast", 25, -100...100, "Harder or softer before the colors are picked"),
-            .percent("even", "Even light", 25, 0...100, "Lifts dark parts and calms bright ones, so shapes show everywhere"),
+            .percent("even", "Even light", 45, 0...100, "Lifts dark parts and calms bright ones, so shapes show everywhere"),
             .percent("detail", "Detail", 40, 0...200, "Brings out edges first, so small things survive"),
             .percent("gap", "Gaps", 0, 0...50, "Thin lines between the pixels, like on an old display"),
             .number("boil", "Shuffle", 0, 0...30, .fps, "How often a second the pattern changes; 0 keeps it still", slider: 0...15),
