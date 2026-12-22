@@ -20,6 +20,8 @@ public final class AgentServer: @unchecked Sendable {
     private var listener: NWListener?
     private var token = ""
     private var lines: [ObjectIdentifier: Line] = [:]
+    /// The note of another copy of the app that was running already. It gets it back.
+    private var before: Data?
     private let lock = NSLock()
 
     public init(engine: CommandEngine) { self.engine = engine }
@@ -40,7 +42,14 @@ public final class AgentServer: @unchecked Sendable {
         token = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         let note: JSON = ["port": .num(Int(port)), "token": .string(token), "pid": .num(Int(getpid())), "version": .string(About.version)]
         lock.unlock()
+        before = (try? Data(contentsOf: AgentServer.note)).flatMap { AgentServer.isRunning($0) ? $0 : nil }
         do { try Files.write(note.data(pretty: true), to: AgentServer.note, mode: 0o600) } catch { stop(); throw error }
+    }
+
+    /// Whether a note is from another program that is still there.
+    private static func isRunning(_ note: Data) -> Bool {
+        guard let pid = (try? JSON.parse(note))?["pid"]?.int, pid > 0, pid != Int(getpid()), let p = pid_t(exactly: pid) else { return false }
+        return kill(p, 0) == 0
     }
 
     private func listen(on p: UInt16) throws {
@@ -76,12 +85,20 @@ public final class AgentServer: @unchecked Sendable {
         l?.cancel()
         open.forEach { $0.close() }
         // Another copy of the app may have written its own by now.
-        if !mine.isEmpty, let d = try? Data(contentsOf: AgentServer.note), (try? JSON.parse(d))?["token"]?.text == mine { try? FileManager.default.removeItem(at: AgentServer.note) }
+        guard !mine.isEmpty, let d = try? Data(contentsOf: AgentServer.note), (try? JSON.parse(d))?["token"]?.text == mine else { return }
+        if let before, AgentServer.isRunning(before) { try? Files.write(before, to: AgentServer.note, mode: 0o600) } else { try? FileManager.default.removeItem(at: AgentServer.note) }
     }
+
+    private static let most = 200
 
     private func accept(_ c: NWConnection) {
         lock.lock()
-        guard listener != nil, lines.count < 200 else { lock.unlock(); c.cancel(); return }
+        // Somebody who only holds connections open doesn't keep the agents out.
+        if lines.count >= AgentServer.most, let old = lines.values.filter({ !$0.isKnown }).min(by: { $0.since < $1.since }) {
+            lines[ObjectIdentifier(old)] = nil
+            old.close()
+        }
+        guard listener != nil, lines.count < AgentServer.most else { lock.unlock(); c.cancel(); return }
         let l = Line(c, self, queue)
         lines[ObjectIdentifier(l)] = l
         lock.unlock()
@@ -103,7 +120,11 @@ public final class AgentServer: @unchecked Sendable {
         return nil
     }
 
-    private func knows(_ r: HTTP.Request) -> Bool {
+    /// What only those may do who can read our note: everything but asking whether we are here, and sending more than a line.
+    private static let stranger = HTTP.Refusal(status: 401, message: "Send the token from \(AgentServer.note.path): “Authorization: Bearer <token>”.")
+    fileprivate func gate(_ r: HTTP.Request) -> HTTP.Refusal? { refusal(r) ?? (knows(r) ? nil : AgentServer.stranger) }
+
+    fileprivate func knows(_ r: HTTP.Request) -> Bool {
         lock.lock(); let mine = token; lock.unlock()
         let given = r.headers["authorization"] ?? "", t = given.lowercased().hasPrefix("bearer ") ? given.dropFirst(7).trimmingCharacters(in: .whitespaces) : ""
         return !mine.isEmpty && AgentServer.same(t, mine)
@@ -124,7 +145,7 @@ public final class AgentServer: @unchecked Sendable {
         guard let method = paths[path] else { return no(404, "There is nothing at \(r.path). There are GET /v1/health, GET /v1/ops, GET /v1/projects and POST /v1/command.") }
         guard r.method == method else { return no(405, "Use \(method) for \(path).") }
         if path == "/v1/health" { return done(.json(200, ["ok": true, "app": "chimeraVFX", "version": .string(About.version), "pid": .num(Int(getpid()))])) }
-        guard knows(r) else { return no(401, "Send the token from \(AgentServer.note.path): “Authorization: Bearer <token>”.") }
+        guard knows(r) else { return no(AgentServer.stranger.status, AgentServer.stranger.message) }
         work.async { [self] in
             switch path {
             case "/v1/ops": done(.json(200, ["ok": true, "ops": Op.table]))
@@ -167,9 +188,17 @@ public final class AgentServer: @unchecked Sendable {
         private var busy = false
         private var over = false
         private var ended = false
+        /// Nothing more is taken from it.
+        private var refused = false
         private var idle: DispatchWorkItem?
+        let since = DispatchTime.now()
+        /// It has shown the token.
+        private(set) var isKnown = false
 
-        init(_ c: NWConnection, _ s: AgentServer, _ q: DispatchQueue) { self.c = c; server = s; queue = q }
+        init(_ c: NWConnection, _ s: AgentServer, _ q: DispatchQueue) {
+            self.c = c; server = s; queue = q
+            reader.gate = { [weak s] r in s?.gate(r) }
+        }
 
         func open() {
             c.stateUpdateHandler = { [weak self] s in
@@ -204,11 +233,11 @@ public final class AgentServer: @unchecked Sendable {
         private func receive() {
             c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] d, _, end, e in
                 guard let self, !over else { return }
-                if let d { reader.add(d) }
+                if let d, !refused { reader.add(d) }
                 if e != nil { return finish() }
                 ended = end
                 if !busy { step() }
-                if end { if !busy { finish() } } else { receive() }
+                if end { if !busy || refused { finish() } } else { receive() }
             }
         }
 
@@ -220,11 +249,15 @@ public final class AgentServer: @unchecked Sendable {
                 }
                 busy = true
                 idle?.cancel()
+                isKnown = isKnown || server?.knows(r) ?? false
                 server?.answer(r) { [weak self] a in self?.queue.async { self?.reply(a, r) } }
             } catch {
                 let x = error as? HTTP.Refusal ?? HTTP.Refusal(status: 400, message: "\(error)"), body = (["ok": false, "message": .string(x.message)] as JSON).data(pretty: false)
-                busy = true
-                send(HTTP.head(x.status, type: "application/json", length: body.count, keepAlive: false) + body) { [weak self] in self?.finish() }
+                busy = true; refused = true
+                send(HTTP.head(x.status, type: "application/json", length: body.count, keepAlive: false) + body) { [weak self] in
+                    // Hanging up on somebody who is still sending would take the answer from them.
+                    self?.queue.asyncAfter(deadline: .now() + ([401, 403, 413].contains(x.status) ? 0.5 : 0)) { self?.finish() }
+                }
             }
         }
 

@@ -1,7 +1,7 @@
 import AppKit
 import Combine
+import VFXAgent
 import VFXCore
-import VFXEffects
 import VFXRender
 
 @MainActor
@@ -12,9 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var effects: AnyCancellable?
 
     func applicationWillFinishLaunching(_ n: Notification) {
-        Fonts.register(Places.resources)
-        EffectLibrary.install()
-        ChimeraFX.install()
+        _ = CommandEngine.library
         model = AppModel()
         NSApp.mainMenu = MainMenu.build(model, self)
         // Effects that agents write are in its lists too. (Not while a menu is open: the run loop is in another mode then.)

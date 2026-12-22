@@ -17,6 +17,14 @@ enum Speech {
         clips.filter { k in !k.muted && k.enabled && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) && k.props["timeRemap"]?.keys.isEmpty ?? true }
     }
 
+    /// The clips somebody speaks in. What was found out about their files is in the project then.
+    static func speakers(_ all: [Clip], in c: Comp, _ p: inout Project, _ call: Call) -> [Clip] {
+        Loud.listen(all, in: c, &p, call)
+        return all.filter { p.item($0.media)?.spoken ?? false }
+    }
+    /// It needn't be found out again.
+    static func remember(_ known: Project, in p: inout Project) { for i in p.media.indices { p.media[i].spoken = known.item(p.media[i].id)?.spoken ?? p.media[i].spoken } }
+
     /// The words of clips at the moments they are said on the timeline. A word that is cut through belongs to the side with more of it.
     static func words(on clips: [Clip], _ said: [ID: [Captions.Word]]) -> [Captions.Word] {
         clips.filter { !$0.reversed }.flatMap { k -> [Captions.Word] in

@@ -45,6 +45,13 @@ public struct ProjectProblem: Hashable, Sendable, Identifiable {
     public let modified: Date
     /// The last version that was kept: what `repair` brings back.
     public let last: Version?
+
+    /// For agents: what is wrong and what helps.
+    var text: String {
+        if isNewer { return Unreadable(name: name, isNewer: true, why: why).description }
+        return "\(id).json is damaged and can't be opened: \(why). It was left as it is. " +
+            (last.map { "undo brings back how it was \(Show.ago($0.head.at)), versions lists everything that was kept." } ?? "No earlier version of it was kept.")
+    }
 }
 
 /// Projects as files: one JSON file each in `Places.projects`, next to a folder with the files they own and one with earlier versions.
@@ -202,7 +209,7 @@ public final class ProjectStore: @unchecked Sendable {
         if losing { try? FileManager.default.copyItem(at: file(id), to: aside("\(id) before", ".json")) }
         try Files.write(data, to: file(id))
         lock.lock(); seen[id] = Stamp(file(id)); let first = !swept; swept = true; lock.unlock()
-        if first { Files.sweep(folder) }
+        if first { Files.sweep(folder); Files.sweep(Places.home) }
     }
 
     /// A free place in the trash folder: “trip damaged 2026-12-22 08.30.00.json”.

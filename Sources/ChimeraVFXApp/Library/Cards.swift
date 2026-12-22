@@ -27,6 +27,8 @@ struct CardShelf: Identifiable, Hashable {
     let symbol: String
     var shape = Shape.cards
     var cards: [Card]
+    /// Beside the title, when that alone doesn't say what lies here.
+    var note: String { id == "stacks" ? "Several effects at once" : "" }
 }
 
 extension LibraryItem {
@@ -118,7 +120,7 @@ enum Catalog {
         case .effect, .generator, .transition: return item.def.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: $0.category.symbol, stamp: $0.version) }
         case .title(let i): return PresetRegistry.shared.titles.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: "textformat") }
         case .motion(let i): return PresetRegistry.shared.motions.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: symbol($0.group)) }
-        case .stack(let i): return PresetRegistry.shared.stacks.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: "square.stack.3d.up") }
+        case .stack(let i): return PresetRegistry.shared.stacks.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: "square.stack.3d.up", stamp: $0.effects.map { [$0.type: $0.params] }.hashValue) }
         case .look(let i): return LookStore.shared.all.first { $0.id == i }.map { card($0, on: shelf) }
         case .element(let i): return elements.first { $0.id == i }.map { Card(id: id, item: item, name: $0.name, about: $0.about, symbol: $0.symbol) }
         case .media: return nil
@@ -140,13 +142,14 @@ enum Catalog {
         switch tab {
         case .media:
             return [shelf("elements", "Elements", "square.on.circle", elements.map { .element($0.id) }, .tiles),
-                    mine("My Generators") { $0.kind == .generator ? .generator($0.id, preset: nil) : nil },
+                    mine("My Overlays") { $0.kind == .generator ? .generator($0.id, preset: nil) : nil },
                     shelf("backgrounds", "Backgrounds", "photo.artframe", pictures(filling: true).map { .generator($0.id, preset: nil) }),
                     shelf("overlays", "Overlays", "sparkles.rectangle.stack", pictures(filling: false).map { .generator($0.id, preset: nil) })].compactMap { $0 }
         case .effects:
             let list = all.filter { ($0.kind == .filter || $0.kind == .audio) && $0.id != ChimeraFX.effect }
             return [mine("My Effects") { $0.kind == .filter ? .effect($0.id, preset: nil) : nil },
-                    shelf("stacks", "Effect Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.map { .stack($0.id) })].compactMap { $0 }
+                    shelf("mystacks", "My Stacks", "person.crop.circle", CustomStacks.all.map { .stack($0.id) }),
+                    shelf("stacks", "Stacks", "square.stack.3d.up", PresetRegistry.shared.stacks.filter { !CustomStacks.isMine($0.id) }.map { .stack($0.id) })].compactMap { $0 }
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
