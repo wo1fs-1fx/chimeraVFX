@@ -99,9 +99,8 @@ final class MoveHold: Hold {
             hand[id] = scene.place(l, at)
             if let there = scene.blocks[id]?.clip, there.lane != l || abs(there.start - at) * state.perSecond > 1.5 { ghosts.append(.init(lane: there.lane, start: there.start, duration: there.duration)) }
         }
-        scene.held = hand
+        pane.lanes.hold(hand)
         pane.lanes.ghosts = ghosts
-        pane.lanes.needsDisplay = true
         let real = intoMain ? (scene.blocks[copying ? copies[held.id] ?? held.id : held.id]?.clip.start ?? held.start) : held.start + dt
         var parts = [TagLayer.Part(text: base.clock(real)), .init(text: base.change(real - held.start), color: Theme.text2)]
         if copying { parts.insert(.init(text: "Copy", color: Theme.accentBright, small: true), at: 0) }
