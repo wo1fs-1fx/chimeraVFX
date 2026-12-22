@@ -40,14 +40,12 @@ extension Analysis {
     /// Looks at a video or a picture at many moments and tells what is in it. A minute of video takes a few seconds.
     public static func describe(_ item: MediaItem, project: ID) throws -> Footage {
         if item.kind == .image {
-            guard let u = Places.file(item, project: project), let s = CGImageSourceCreateWithURL(u as CFURL, nil), let c = CGImageSourceCreateThumbnailAtIndex(s, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048,
-            ] as CFDictionary) else { throw CommandError("The picture “\(item.name)” can't be read: \(item.path).") }
+            guard let u = Places.file(item, project: project), let f = ImageFile(u), let c = f.thumbnail(0, height: max(1, 2048 * f.height / f.longSide)) else { throw CommandError("The picture “\(item.name)” can't be read: \(item.path).") }
             let seen = see(c)
             return Footage(shots: [Footage.Shot(start: 0, end: 0, seen: seen, moment: 0)], best: [], labels: seen.labels.map(\.name))
         }
         let asset = try MediaReading.open(item, project: project)
-        guard try !MediaReading.tracks(asset, .video).isEmpty else { throw CommandError("“\(item.name)” has no picture to describe. Use beats, energy or sounds for what can be heard.") }
+        guard !MediaReading.tracks(asset, .video).isEmpty else { throw CommandError("“\(item.name)” has no picture to describe. Use beats, energy or sounds for what can be heard.") }
         let length = try MediaReading.length(item, project: project)
         guard length > 0 else { throw CommandError("“\(item.name)” is empty.") }
 

@@ -369,7 +369,7 @@ extension AppModel {
     }
 
     /// What can be chosen for import: what macOS knows, and what can be converted. (It has no name of its own for some of those, like MKV.)
-    static let importable: [UTType] = [.movie, .image, .audio] + MediaProbe.convertible.sorted().compactMap { UTType(filenameExtension: $0) }
+    static let importable: [UTType] = [.movie, .image, .audio, .pdf] + MediaProbe.convertible.sorted().compactMap { UTType(filenameExtension: $0) }
 
     // MARK: Copy and paste
 

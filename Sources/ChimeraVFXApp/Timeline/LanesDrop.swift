@@ -35,7 +35,7 @@ final class Incoming {
             kind = .clips
             // Whole folders too. (macOS has no name for some kinds that can be converted.)
             let usable = urls.filter { u in
-                (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true || MediaProbe.convertible.contains(u.pathExtension.lowercased()) || UTType(filenameExtension: u.pathExtension).map { t in t.conforms(to: .audiovisualContent) || t.conforms(to: .audio) || t.conforms(to: .image) } ?? false
+                (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true || MediaProbe.convertible.contains(u.pathExtension.lowercased()) || UTType(filenameExtension: u.pathExtension).map { t in t.conforms(to: .audiovisualContent) || t.conforms(to: .audio) || t.conforms(to: .image) || t.conforms(to: .pdf) } ?? false
             }
             guard !usable.isEmpty else { return nil }
             set(usable.map { u in m.project?.media.first { $0.path == u.path } ?? Incoming.guess(u) }, m)
@@ -55,7 +55,7 @@ final class Incoming {
     }
 
     private nonisolated static func guess(_ u: URL) -> MediaItem {
-        let t = UTType(filenameExtension: u.pathExtension), kind: MediaKind = t?.conforms(to: .image) ?? false ? .image : (t?.conforms(to: .audio) ?? false ? .audio : .video)
+        let t = UTType(filenameExtension: u.pathExtension), kind: MediaKind = t.map { $0.conforms(to: .image) || $0.conforms(to: .pdf) } ?? false ? .image : (t?.conforms(to: .audio) ?? false ? .audio : .video)
         return MediaItem(id: "drop", name: u.deletingPathExtension().lastPathComponent, kind: kind, path: u.path)
     }
 
