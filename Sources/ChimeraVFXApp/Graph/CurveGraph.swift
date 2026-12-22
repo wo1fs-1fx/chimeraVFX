@@ -400,13 +400,13 @@ final class CurveGraph: NSView {
         g.clip(to: CGRect(x: 0, y: space.top, width: bounds.width, height: space.bottom - space.top))
         drawMarked()
         for l in lines { draw(l, g) }
+        drawNumbers(front)
         if gesture?.hidesBox != true { drawBox(g) }
         for l in lines { drawKeys(l, g) }
         drawKnobs(g)
         drawPointer(g)
         g.restoreGState()
         drawGuides(g)
-        drawNumbers()
         drawRuler(g)
         drawTag()
     }
@@ -434,7 +434,7 @@ final class CurveGraph: NSView {
         let h = bounds.height, w = bounds.width
         // Outside the clip nothing of the curve can be seen in the picture.
         if let f = front {
-            Theme.void.faded(0.6).setFill()
+            Theme.void.faded(CurveGraph.shade).setFill()
             let a = space.x(f.start), b = space.x(f.start + f.duration)
             if a > 0 { NSRect(x: 0, y: space.top, width: min(w, a), height: h).fill() }
             if b < w { NSRect(x: max(0, b), y: space.top, width: w - max(0, b), height: h).fill() }
@@ -464,14 +464,9 @@ final class CurveGraph: NSView {
 
     /// The numbers begin where the ruler's first time does, clear of a playhead at the very start.
     private static let margin = 16.0
-    private static let label: [NSAttributedString.Key: Any] = {
-        // A dark rim keeps them readable where curves pass behind them.
-        let rim = NSShadow()
-        rim.shadowColor = Theme.canvas
-        rim.shadowBlurRadius = 3
-        rim.shadowOffset = .zero
-        return [.font: Theme.digits(9.5), .foregroundColor: Theme.text2.faded(0.9), .shadow: rim]
-    }()
+    private static let label: [NSAttributedString.Key: Any] = [.font: Theme.digits(9.5), .foregroundColor: Theme.text2.faded(0.9)]
+    /// How dark it is outside the clip.
+    private static let shade = 0.6
 
     /// The lines of the scale, with their numbers as long as there is room for them.
     private var numbers: [(value: Double, y: Double, text: NSAttributedString?)] {
@@ -483,8 +478,18 @@ final class CurveGraph: NSView {
         }
     }
 
-    private func drawNumbers() {
-        for n in numbers { if let s = n.text { for _ in 0..<2 { s.draw(at: NSPoint(x: CurveGraph.margin, y: (n.y - s.size().height / 2).rounded())) } } }
+    /// Curves go behind them with a gap: a line right through a number would look crossed out.
+    private func drawNumbers(_ front: Line?) {
+        let at = space.time(CurveGraph.margin + 10), inside = front.map { at >= $0.start && at < $0.start + $0.duration } ?? true
+        let ground = inside ? Theme.canvas : Theme.canvas.blended(withFraction: CurveGraph.shade, of: Theme.void) ?? Theme.canvas
+        for n in numbers {
+            guard let s = n.text else { continue }
+            let size = s.size(), y = (n.y - size.height / 2).rounded()
+            // Drawing text changes the color.
+            ground.setFill()
+            NSBezierPath(roundedRect: NSRect(x: CurveGraph.margin - 3, y: n.y - 5.5, width: size.width + 6, height: 11), xRadius: 3, yRadius: 3).fill()
+            s.draw(at: NSPoint(x: CurveGraph.margin, y: y))
+        }
     }
 
     private func drawRuler(_ g: CGContext) {
