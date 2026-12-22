@@ -159,6 +159,14 @@ public enum Voices {
         if k.effects.contains(where: { $0.type == "voiceBoost" || $0.type == "voiceIsolation" && $0.params["keep"]?.value != .text("rest") }) { return true }
         return [k.name, c.lane(k.lane).name, p.item(k.media)?.name].contains { n in n?.lowercased().split { !$0.isLetter }.contains { words.contains(String($0)) } ?? false }
     }
+
+    /// Who a sound gets quieter for when it makes room for `by`: "voice", a lane, or the name of a clip.
+    public static func over(_ k: Clip, by: String = "voice", _ c: Comp, _ p: Project) -> [Clip] {
+        let plan = SoundPlan(p, c)
+        // (Clips that were only cut in two are one here.)
+        guard let v = plan.voices.first(where: { $0.clip.id == k.id }) ?? plan.voices.first(where: { $0.clip.media == k.media && $0.clip.lane == k.lane }) else { return [] }
+        return DuckingUnit.sources(by, for: v, in: plan).map(\.clip)
+    }
 }
 
 /// How loud a clip is, for others that make room for it. Worked out in pieces and kept.
@@ -233,6 +241,12 @@ final class DuckingUnit: SoundUnit {
 
     /// The clips a clip makes room for.
     static func sources(_ by: String, for voice: Voice, in plan: SoundPlan) -> [Voice] {
+        let one = named(by, for: voice, in: plan)
+        guard one.isEmpty, by.contains(",") else { return one }
+        return by.split(separator: ",").flatMap { named(String($0), for: voice, in: plan) }
+    }
+
+    private static func named(_ by: String, for voice: Voice, in plan: SoundPlan) -> [Voice] {
         let all = plan.voices.filter { $0.clip.id != voice.clip.id }
         let word = by.trimmingCharacters(in: .whitespaces).lowercased()
         func names(_ v: Voice) -> [String] { [v.clip.name, plan.comp.lane(v.clip.lane).name ?? "", plan.project.item(v.clip.media)?.name ?? "", v.clip.id].map { $0.lowercased() } }

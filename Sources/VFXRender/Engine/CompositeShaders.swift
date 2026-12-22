@@ -200,7 +200,7 @@ enum CompositeShaders {
       float4x4 m;       // picture (composition pixels, centered) -> frame (homogeneous, centered)
       float4 size;      // picture width, height, margin in composition pixels; samples for motion blur
       float4 frame;     // composition width, height, render scale, seed
-      float4 look;      // opacity, blend mode, matte (0 none, 1 alpha, 2 alpha inverted, 3 luma, 4 luma inverted), soft edges
+      float4 look;      // opacity, blend mode, matte (0 none, 1 alpha, 2 alpha inverted, 3 luma, 4 luma inverted), whether it lies between the frame's pixels
       float4 pad;       // as in EngineU
     };
     struct LayerV { float4 position [[position]]; float2 p; };
@@ -274,7 +274,9 @@ enum CompositeShaders {
 
     static float4 layerColor(float2 p, float2 fw, constant LayerU& u, texture2d<float> t) {
       float2 uv = p / u.size.xy + 0.5;
-      float4 c = t.sample(smpLayer, u.pad.xy + uv * u.pad.zw, gradient2d(float2(fw.x / u.size.x * u.pad.z, 0.0), float2(0.0, fw.y / u.size.y * u.pad.w)));
+      float2 at = u.pad.xy + uv * u.pad.zw;
+      // Pictures that glide or grow slowly stay as sharp as they are at rest.
+      float4 c = u.look.w > 0.5 ? max(bicubic(t, at), 0.0) : t.sample(smpLayer, at, gradient2d(float2(fw.x / u.size.x * u.pad.z, 0.0), float2(0.0, fw.y / u.size.y * u.pad.w)));
       if (u.size.z > 0.0) { float2 q = (abs(p) - u.size.xy * 0.5 - u.size.z); return c * (q.x < 0.0 && q.y < 0.0 ? 1.0 : 0.0); }
       float2 d = (u.size.xy * 0.5 - abs(p)) / max(fw, 1e-6) + 0.5;
       return c * clamp(d.x, 0.0, 1.0) * clamp(d.y, 0.0, 1.0);

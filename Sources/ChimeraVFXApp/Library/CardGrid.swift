@@ -105,6 +105,8 @@ final class CardSheet: NSView, KeyTaker {
             Watcher { [weak self] in guard let self else { return }; _ = self.state.picked; self.dressAll(); NSAccessibility.post(element: self, notification: .selectedChildrenChanged) },
             Watcher { [weak self] in guard let self else { return }; _ = (self.state.favorites, self.state.model.parts); self.dressAll() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.missing; _ = self.state.model.searching; self.dressAll() },
+            // Files that are other ones now get new pictures.
+            Watcher { [weak self] in guard let self, self.state.model.files.changes > 0 else { return }; self.files.askAgain(); self.wish() },
             Watcher { [weak self] in guard let self else { return }; _ = self.state.own; _ = self.state.presets; self.redraw() },
             Watcher { [weak self] in guard let self, let j = self.state.jump else { return }; self.go(to: j.shelf) },
             Watcher { [weak self] in guard let self else { return }; let on = self.state.model.player.playing; self.state.thumbs.resting = on },

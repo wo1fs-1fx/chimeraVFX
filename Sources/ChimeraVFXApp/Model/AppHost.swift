@@ -9,8 +9,11 @@ final class AppHost: CommandHost, @unchecked Sendable {
     private weak var model: AppModel?
     private let store: ProjectStore
     private let files = NSLock()
+    /// Works for the person at the Mac: what it changes is their own change, called `name`.
+    private let forPerson: Bool
+    @MainActor var name = ""
 
-    @MainActor init(_ model: AppModel) { self.model = model; store = model.store }
+    @MainActor init(_ model: AppModel, forPerson: Bool = false) { self.model = model; store = model.store; self.forPerson = forPerson }
 
     private func onMain<R>(_ f: @MainActor () throws -> R) rethrows -> R {
         if Thread.isMainThread { return try MainActor.assumeIsolated { try f() } }
@@ -43,7 +46,7 @@ final class AppHost: CommandHost, @unchecked Sendable {
         if onMain({ model?.project?.id == id }) {
             waitForHands()
             return try onMain {
-                guard let m = model, m.project?.id == id, let r = try m.meanwhile(who: who, change) else { throw CommandError("The project was closed.") }
+                guard let m = model, m.project?.id == id, let r = try forPerson ? m.meanwhile({ (try change(&$0).0, name) }) : m.meanwhile(who: who, change) else { throw CommandError("The project was closed.") }
                 return r
             }
         }
@@ -52,7 +55,7 @@ final class AppHost: CommandHost, @unchecked Sendable {
         var p = old
         let (r, what) = try change(&p)
         guard !p.same(as: old) else { return r }
-        p.note(who, what)
+        if !forPerson { p.note(who, what) }
         try store.save(p)
         // The person may have opened it in the meantime.
         onMain { model?.received(from: who, what, p) }

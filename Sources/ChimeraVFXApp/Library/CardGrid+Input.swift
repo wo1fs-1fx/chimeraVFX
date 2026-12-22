@@ -221,12 +221,12 @@ extension CardSheet {
         if ids.contains(where: { m.parts[$0] != nil }) { out += [ActionItem("Clear Marked Part", "x", []) { for i in ids { m.parts[i] = nil } }, .separator()] }
         if let one {
             let gone = state.missing.contains(one.id)
-            if gone { out += [ActionItem("Locate…") { m.locate(one.id, state) }, .separator()] } else {
+            if gone { out += [ActionItem("Locate…") { m.locate(one.id) }, .separator()] } else {
                 if one.kind != .image { out.append(ActionItem("Preview", " ", []) { [weak self] in self?.files.toggle(one.id, self?.face(c.id)) }) }
                 out.append(ActionItem("Show in Finder") { if let p = m.project, let u = Places.file(one, project: p.id) { Finder.show([u]) } })
             }
             out.append(ActionItem("Rename") { [weak self] in self?.rename(c) })
-            out.append(ActionItem("Replace File…") { m.replace(one.id, state) })
+            out.append(ActionItem("Replace File…") { m.replace(one.id) })
             if one.kind != .image, !gone {
                 out.append(.separator())
                 if one.hasAudio || one.kind == .audio { out.append(ActionItem("Find Beats", if: { m.searching[one.id] == nil }) { m.findBeats(one.id) }) }

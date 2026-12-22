@@ -28,12 +28,12 @@ final class OpenFiles: @unchecked Sendable {
     static let shared = OpenFiles()
     private let lock = NSLock()
     private var files: [String: OpenFile] = [:]
-    /// What each file looked like when it was read last.
-    private let marks = OSAllocatedUnfairLock(initialState: [String: FileMark]())
+    /// What each file looked like when it was read last; nil when it wasn't there.
+    private let marks = OSAllocatedUnfairLock(initialState: [String: FileMark?]())
 
     /// - Parameter fresh: look at the disk first, in case it was changed just now.
     func open(_ item: MediaItem, project: ID, fresh: Bool = false) -> Opened? {
-        let key = item.path.hasPrefix("asset:") ? "\(project)/\(item.path)" : item.path
+        let key = key(item, project)
         lock.lock()
         let f = files[key] ?? OpenFile(key)
         files[key] = f
@@ -41,6 +41,18 @@ final class OpenFiles: @unchecked Sendable {
         if fresh { f.look(item, project, now: true) }
         return f.open(item, project: project)
     }
+
+    /// Looks at the disk for those of these files that are open, in case somebody changed them.
+    func look(_ items: [MediaItem], project: ID) {
+        for m in items {
+            lock.lock()
+            let f = files[key(m, project)]
+            lock.unlock()
+            f?.look(m, project)
+        }
+    }
+
+    private func key(_ m: MediaItem, _ project: ID) -> String { m.path.hasPrefix("asset:") ? "\(project)/\(m.path)" : m.path }
 
     /// Closes files that nobody asked for in a while.
     func tidy(_ seconds: Double = 60) {
@@ -52,8 +64,10 @@ final class OpenFiles: @unchecked Sendable {
     }
 
     /// Another file than last time under the same name is news for everybody who kept pictures of it.
-    fileprivate func note(_ key: String, _ mark: FileMark) {
-        if let old = marks.withLock({ $0.updateValue(mark, forKey: key) }), old != mark { Outside.changed() }
+    fileprivate func note(_ key: String, _ mark: FileMark?) {
+        guard let old = marks.withLock({ $0.updateValue(mark, forKey: key) }), old != mark else { return }
+        Outside.changed()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: MediaPool.changed, object: nil) }
     }
 }
 
@@ -91,7 +105,13 @@ private final class OpenFile: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         looking = false
         if found == mark, opened != nil || !now { changed = nil; return }
-        if !now, found != nil, found != changed { changed = found; return }
+        if !now, found != nil, found != changed {
+            changed = found
+            // Nobody may ask for a picture meanwhile.
+            looking = true
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.look(item, project) }
+            return
+        }
         changed = nil
         looked = CACurrentMediaTime()
         let old = opened
@@ -102,8 +122,8 @@ private final class OpenFile: @unchecked Sendable {
     private func load(_ url: URL?) {
         opened = nil
         mark = url.flatMap { FileMark($0) }
-        guard let url, let mark else { return }
         OpenFiles.shared.note(key, mark)
+        guard let url, let mark else { return }
         var h = Hasher()
         h.combine(url.path); h.combine(mark)
         let seed = h.finalize()
@@ -120,16 +140,16 @@ private final class OpenFile: @unchecked Sendable {
 }
 
 /// What tells that a file is still the same one.
-struct FileMark: Hashable {
-    let size: Int64
+public struct FileMark: Hashable, Sendable {
+    public let size: Int
     let seconds: Int
     let nanoseconds: Int
     let node: UInt64
 
-    init?(_ url: URL) {
+    public init?(_ url: URL) {
         var s = stat()
         guard stat(url.path, &s) == 0 else { return nil }
-        size = s.st_size; seconds = s.st_mtimespec.tv_sec; nanoseconds = s.st_mtimespec.tv_nsec; node = s.st_ino
+        size = Int(s.st_size); seconds = s.st_mtimespec.tv_sec; nanoseconds = s.st_mtimespec.tv_nsec; node = s.st_ino
     }
 
     /// Waits until the disk is awake or the server answers. While AVFoundation waits for that itself, it lets nobody in this process open

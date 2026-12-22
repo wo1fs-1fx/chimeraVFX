@@ -88,16 +88,16 @@ public struct Op: @unchecked Sendable {
     /// Arguments of a typical call.
     public let example: JSON
     /// Other ways to write the arguments than by another name: run on what was given, before anything is missed.
-    let reading: (@Sendable (_ given: inout [String: JSON], _ rest: inout [String: JSON]) -> Void)?
+    let reading: (@Sendable (_ given: inout [String: JSON], _ rest: inout [String: JSON]) throws -> Void)?
     let run: (Call) throws -> CommandResult
 
     init(_ name: String, _ group: Group, _ use: Use, _ about: String, _ args: [Arg] = [], aliases: [String] = [], order: [String] = [], example: JSON = [:],
-         reading: (@Sendable (inout [String: JSON], inout [String: JSON]) -> Void)? = nil, run: @escaping (Call) throws -> CommandResult) {
+         reading: (@Sendable (inout [String: JSON], inout [String: JSON]) throws -> Void)? = nil, run: @escaping (Call) throws -> CommandResult) {
         self.name = name; self.group = group; self.use = use; self.about = about; self.args = args; self.aliases = aliases; self.order = order; self.example = example; self.reading = reading; self.run = run
     }
 
     /// Every command, by group.
-    public static let all: [Op] = projectOps + mediaOps + clipOps + editOps + motionOps + effectOps + maskOps + transitionOps + structureOps + outputOps
+    public static let all: [Op] = projectOps + mediaOps + clipOps + editOps + motionOps + effectOps + maskOps + transitionOps + structureOps + soundOps + outputOps
 
     private static let index: [String: Op] = {
         var m: [String: Op] = [:]
@@ -147,7 +147,10 @@ public struct Op: @unchecked Sendable {
     static let projectHelp = "Project id or name"
 
     /// The input of the tool with this name.
-    public var schema: JSON {
+    public var schema: JSON { schema(args) }
+
+    /// The same with only some of its arguments.
+    func schema(_ args: [Arg]) -> JSON {
         var props: [String: JSON] = [:], need: [String] = []
         if use != .none {
             props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); without it the open or newest one")]
@@ -185,8 +188,8 @@ public struct Op: @unchecked Sendable {
         return o.filter { $0.key != "project" }.sorted { (rank[$0.key] ?? 999, $0.key) < (rank[$1.key] ?? 999, $1.key) }.map { ($0.key, $0.value) }
     }
 
-    /// All about it, for `help <command>`.
-    public func help(line: Bool = false) -> String {
+    /// All about it, for `help <command>`. `project` stands in the example then; without it other names are listed, too.
+    public func help(line: Bool = false, project: ID? = nil) -> String {
         var out = ["\(name): \(about)"]
         let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; without it the open or newest one"), required: use == .changes)]) + args
         let w = all.map(\.name.count).max() ?? 0
@@ -195,8 +198,8 @@ public struct Op: @unchecked Sendable {
             if case .choice(let c) = a.kind { h += (h.isEmpty ? "" : ". ") + "One of: " + c.joined(separator: ", ") }
             out.append("  \(a.name.padding(toLength: w, withPad: " ", startingAt: 0))  \(h)\(a.required ? " (needed)" : "")")
         }
-        out.append("Example: \(line ? exampleLine : exampleJSON)")
-        if !aliases.isEmpty { out.append("Also called: \(aliases.joined(separator: ", "))") }
+        out.append("Example: \(line ? exampleLine : project.map { exampleJSON.replacingOccurrences(of: "\"trip\"", with: "\"\($0)\"") } ?? exampleJSON)")
+        if !aliases.isEmpty, project == nil { out.append("Also called: \(aliases.joined(separator: ", "))") }
         return out.joined(separator: "\n")
     }
 

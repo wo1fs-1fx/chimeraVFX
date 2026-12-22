@@ -74,7 +74,7 @@ struct DetailStrip: View {
         case .media(let id):
             if let word = state.model.searching[id] {
                 HStack(spacing: 7) { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14); Text(word + "…").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui) }
-            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id, state) } } else { ways }
+            } else if state.missing.contains(id) { TextButton("Locate…", style: .accent, height: 22) { state.takeKeys(); state.model.locate(id) } } else { ways }
         case .motion(let id): if let m = PresetRegistry.shared.motion(id) { pace(m) }
         case .title(let id): if let t = PresetRegistry.shared.title(id) { note("\(t.fields.count == 1 ? "One line" : "\(t.fields.count) lines") to type: \(t.fields.map(\.name).joined(separator: ", ")) · \(Calc.text(t.duration)) s") }
         case .stack(let id): if let s = PresetRegistry.shared.stack(id) { note(s.effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ")) }

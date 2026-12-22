@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import os
 import Testing
 import UniformTypeIdentifiers
 @testable import VFXCore
@@ -661,6 +662,32 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         #expect(numbers(m, [0.5]) == [515])
         try FileManager.default.removeItem(at: moved)
         #expect(try await soon { pool.frame(m, project: "p", at: 0.5, viewer: "v", longSide: 0) == nil })
+    }
+
+    /// Everybody who shows a file hears that it was changed, is gone or is back, also when nobody asks for a picture of it meanwhile.
+    @Test func newsOfFiles() async throws {
+        let m = try await stage.film("n.mp4", times: beat(20)), url = stage.file("n.mp4"), aside = stage.file("aside.mp4"), heard = OSAllocatedUnfairLock(initialState: 0)
+        let ear = NotificationCenter.default.addObserver(forName: MediaPool.changed, object: nil, queue: nil) { _ in heard.withLock { $0 += 1 } }
+        defer { NotificationCenter.default.removeObserver(ear) }
+        func news(_ change: () throws -> Void) async throws {
+            let before = heard.withLock { $0 }
+            try change()
+            MediaPool.lookAgain([m], project: "p")
+            #expect(try await soon { heard.withLock { $0 } > before })
+        }
+        #expect(numbers(m, [0.5]) == [15])
+        try await stage.film("n2.mp4", times: beat(20), first: 500)
+        try await news { _ = try FileManager.default.replaceItemAt(url, withItemAt: stage.file("n2.mp4")) }
+        #expect(numbers(m, [0.5]) == [515])
+        // (Without the bookmark it would be found where it was moved to.)
+        var plain = m
+        plain.bookmark = nil
+        try FileManager.default.moveItem(at: url, to: aside)
+        MediaPool.lookAgain([plain], project: "p")
+        #expect(pool.frame(plain, project: "p", at: 0.5, viewer: "v", longSide: 0) == nil)
+        try FileManager.default.moveItem(at: aside, to: url)
+        try await news {}
+        #expect(numbers(m, [0.5]) == [515])
     }
 
     @Test func damagedVideo() async throws {

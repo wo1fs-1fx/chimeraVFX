@@ -190,7 +190,8 @@ final class ViewerView: NSView, KeyTaker {
 
     /// A drag that moves the selection: its handles would only be in the way.
     private(set) var isMoving = false
-    /// Handles can be hidden, but not what a tool needs. While playing there is only the picture, and while something is tried out.
+    /// Handles can be hidden, but not what a tool needs. While playing there is only the picture, and while something is tried out
+    /// or looked through in the library.
     private var showsHandles: Bool {
         guard model.project != nil, !model.player.playing, model.player.looking == nil, model.viewer.film == nil else { return false }
         if model.viewer.picking || typing.clip != nil { return true }
