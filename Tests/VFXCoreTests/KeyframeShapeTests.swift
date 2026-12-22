@@ -159,6 +159,24 @@ private func gap(_ a: Prop, _ b: Prop, path: Bool = false, from: Double = 0, to:
         #expect(s.keys[0].out == .bezier && abs(at.y - 15) < 1e-6 && at.x < 20)
     }
 
+    /// Between two that are the same nothing moves, but how it would is known: straight where both sides are linear, or the curve that waits.
+    @Test func standingStill() {
+        var p = Prop(100, keys: [Keyframe(0, 100), Keyframe(2, 100)])
+        if let h = p.handles(of: 0, path: false) { #expect(abs(h.y1 - h.x1) < 1e-9 && abs(h.y2 - h.x2) < 1e-9) } else { Issue.record("no handles") }
+        // Pulled apart it is a straight line.
+        #expect(abs(p.moving([1: (t: 2, v: 0)], tolerance: 0.01, path: false).keyed(at: 0.5, path: false).number - 75) < 1e-6)
+        // One side bent, the other still linear.
+        p.setHandle(0, out: false, x: 0.4, y: 1, path: false)
+        if let h = p.handles(of: 0, path: false) { #expect(abs(h.y1 - h.x1) < 1e-6 && abs(h.x2 - 0.4) < 1e-6 && h.y2 == 1) } else { Issue.record("no handles") }
+        for e in ["easyEase", "whip", "overshoot"] {
+            guard let c = Easing.named(e) else { continue }
+            p.setCurve(0, c, path: false)
+            #expect(abs(p.keyed(at: 0.7, path: false).number - 100) < 1e-6)
+            let q = p.moving([1: (t: 2, v: 0)], tolerance: 0.01, path: false)
+            #expect(abs(q.keyed(at: 0.7, path: false).number - 100 * (1 - c(0.35))) < 0.02, "\(e)")
+        }
+    }
+
     /// The curves of a value graph are the values that are rendered, on straight paths too.
     @Test func graphsAgree() {
         var p = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-300, 60))), Keyframe(0.8, .point(Vec2(0, 0))), Keyframe(2.6, .point(Vec2(40, -10))), Keyframe(3.3, .point(Vec2(420, -160)))])

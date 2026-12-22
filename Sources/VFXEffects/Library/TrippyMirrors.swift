@@ -72,7 +72,7 @@ extension TrippyEffects {
         float4 effect(FX fx, P p) {
           float shown = card(fx), size = p.size * broad(fx); float2 q = fx.centered(p.center) / size; float r = length(q), a = atan2(q.y, q.x), t = fx.time * p.speed, unit = fx.px / (fx.size.y * size);
           // How far inside each ring's outline this pixel is.
-          float inside[8], along[8], bead[8];
+          float inside[8], along[8], bead[8], joint[8];
           for (int i = 0; i < 8; i++) {
             float n = float(p.petals * (1 + i / 2)), odd = float(i % 2), at = (float(i) + 1.0) / float(p.rings), w = PI / n;
             float b = a + t * 0.14 * (1.0 - 2.0 * odd) / (1.0 + float(i) * 0.3) + odd * w;
@@ -81,8 +81,8 @@ extension TrippyEffects {
             // Towards a slanting outline it is nearer than straight outwards, but only close to it.
             float d = 0.62 * swell * at - petal * (1.0 - h) - r, slope = petal * mix(0.5, 1.0 - x, odd) / max(h, 0.12) / (w * max(r, 0.01)) * exp(-4.0 * abs(d) / petal);
             inside[i] = d / sqrt(1.0 + slope * slope);
-            along[i] = (1.0 - x) * w;
-            float2 z = r * float2(cos(x * w), sin(x * w)) - float2(0.62 * swell * (at - 0.30 / float(p.rings)), 0.0);  // from the gap between petals
+            along[i] = (1.0 - x) * w; joint[i] = 0.62 * swell * (at - 0.30 / float(p.rings));  // how far out the beads are
+            float2 z = r * float2(cos(x * w), sin(x * w)) - float2(joint[i], 0.0);  // from the gap between petals
             bead[i] = length(z) - 0.055 / float(p.rings);
           }
           int ring = 0;
@@ -98,7 +98,7 @@ extension TrippyEffects {
           // Each ring lies on the next one: a soft shadow below it, a little light along its edge.
           if (ring > 0) c.rgb *= 1.0 - 0.65 * exp(inside[ring - 1] * 24.0);
           if (!last) c.rgb *= 1.0 + 0.3 * exp(-d * 28.0);
-          float line = last && !fx.margin ? 0.0 : max(hair(fx, d / unit, 1.4), 0.7 * hair(fx, d / unit - 13.0, 0.8));
+          float line = last && !fx.margin ? 0.0 : max(hair(fx, d / unit, 1.4), 0.7 * hair(fx, d / unit - 13.0, 0.8) * smoothstep(-0.02, 0.01, (r - joint[ring]) * float(p.rings))); // the inner one ends at the beads
           if (ring > 0) line = max(line, hair(fx, inside[ring - 1] / unit, 1.4));
           if (!last) line = max(line, 0.9 * edge(bead[ring] / unit * fx.px));
           line *= p.lines; c = fx.margin ? mix(c, float4(p.line.rgb, 1.0), line) : float4(mix(c.rgb, p.line.rgb * c.a, line), c.a);

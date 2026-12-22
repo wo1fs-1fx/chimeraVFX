@@ -93,6 +93,8 @@ enum MainMenu {
         }
         var line: NSMenuItem { .separator() }
         let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, clips = { !m.comp.clips.isEmpty }
+        // Pictures and titles have no speed.
+        let timed = { m.clips.contains { $0.kind.hasSourceTime } }
         // While text is being edited, Cut, Copy, Paste and Undo belong to the text (Undo only as long as there is typing to take back).
         let typing = { NSApp.keyWindow?.firstResponder is NSText }, always = { true }
         func text(_ s: Selector) -> Bool { if typing() { NSApp.sendAction(s, to: nil, from: nil); return true }; return false }
@@ -150,10 +152,10 @@ enum MainMenu {
         // (Lists that mix kinds of items are put together step by step: as one expression they take the compiler forever.)
         var speeds: [NSMenuItem] = []
         for s in [25.0, 50, 75, 100, 125, 150, 200, 400] {
-            speeds.append(ActionItem("\(Int(s)) %", if: some, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
+            speeds.append(ActionItem("\(Int(s)) %", if: timed, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
         }
         speeds += [line,
-            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.playsBackwards ?? false }) { m.reverse() },
+            ActionItem("Reverse", "r", [.command, .shift], if: timed, on: { m.clip?.playsBackwards ?? false }) { m.reverse() },
             ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
             ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
         ]

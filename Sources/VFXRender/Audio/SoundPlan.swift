@@ -150,7 +150,8 @@ final class SoundPlan: @unchecked Sendable {
     // MARK: Beginnings and ends
 
     private static func voices(_ clips: [Clip], _ comp: Comp, _ project: Project) -> [Voice] {
-        func sample(_ t: Double) -> Int { Int((t * Mixer.rate).rounded()) }
+        // (A fade in a file can be 1e30 seconds long.)
+        func sample(_ t: Double) -> Int { (t * Mixer.rate).whole }
         // The windows are made from the clips as they are on the timeline: a transition can lead from or to a silent one.
         let windows = Timeline.transitions(comp)
         let tail = Dictionary(windows.compactMap { w in w.from.map { ($0, w) } }, uniquingKeysWith: { a, _ in a })

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import VFXAgent
@@ -24,6 +25,32 @@ struct ShellTests {
         // The letters that light up are counted in letters, whatever they take in bytes.
         #expect(Matcher.marks(Matcher.words("ren"), "Rename…") == [0, 1, 2])
         #expect(Matcher.marks(Matcher.words("lig"), "Café Lights") == [5, 6, 7])
+    }
+
+    @Test func thePaletteFindsWhatIsThere() async throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1) { $0.name = "Lighthouse" }, .plain("b", 1, 2) { $0.name = "Harbor" }] }
+        let p = m.palette, all = EffectRegistry.shared
+        func titles(_ q: String) -> [String] { p.query = q; return p.hits.map(\.entry.title) }
+        defer { all.retire("shellTest") }
+
+        p.open()
+        #expect(titles("lightho").first == "Lighthouse")
+        #expect(titles("gaussian").first == "Gaussian Blur")
+        p.run()
+        #expect(await ModelBench.until { p.query == "gaussian" && m.panels.over == nil })
+        // A clip that is chosen is selected, and the playhead goes there.
+        _ = titles("harbor")
+        p.run()
+        #expect(await ModelBench.until { m.selection == ["b"] && abs(m.player.time - 1) < 0.001 })
+        #expect(titles("0.5 s").first?.hasPrefix("Go to") ?? false)
+
+        // Effects come and get other names while the app runs. (Two steps, because their number stays the same with the second.)
+        for name in ["Zyxomatic", "Quuxerator"] {
+            all.register([EffectDef("shellTest", name, .light, about: "For a test", params: [], shader: "// \(name)")])
+            #expect(await ModelBench.until { p.open(); return titles(name) == [name] }, "\(name) should be found")
+        }
+        #expect(titles("zyxomatic").isEmpty)
     }
 
     @Test func filesMakeAProjectThatFitsThem() {

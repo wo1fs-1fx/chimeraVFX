@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Observation
 import SwiftUI
 import VFXCore
@@ -36,9 +37,15 @@ final class CommandList {
 
     @ObservationIgnored private var entries: [Entry] = []
     @ObservationIgnored private var texts: [Matcher.Text] = []
-    /// The library doesn't change while the app runs, or only by a look or an effect now and then.
+    /// The library changes only now and then: when somebody saves a look, or an agent writes an effect.
     @ObservationIgnored private var library: (count: Int, entries: [Entry], texts: [Matcher.Text]) = (-1, [], [])
+    @ObservationIgnored private var ear: AnyCancellable?
     @ObservationIgnored private var recent = Saved.list("paletteRecent")
+
+    init() {
+        let c = NotificationCenter.default
+        ear = c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.library.count = -1 }
+    }
 
     /// Reads what there is to find. Called when the palette opens.
     func open() {
@@ -107,7 +114,7 @@ final class CommandList {
     }
     private static let symbols = ["chimeraVFX": "gearshape", "File": "doc", "Edit": "pencil", "Clip": "film", "Animate": "diamond", "Insert": "plus", "Mark": "bookmark", "View": "eye", "Window": "macwindow", "Help": "questionmark.circle"]
 
-    /// Everything in the library, read anew when there is more or less of it than before.
+    /// Everything in the library, read anew when something in it has changed. (Looks made in other programs only show in how many there are.)
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
         if library.count != CommandList.count {
             let made = read()

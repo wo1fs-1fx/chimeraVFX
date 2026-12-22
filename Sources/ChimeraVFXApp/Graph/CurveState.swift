@@ -72,16 +72,16 @@ final class CurveState {
 
     /// All that the list follows from.
     private struct Origin: Equatable { let revision: Int, project: ID?, comp: ID, lead: ID?, keys: Set<KeyRef>, chosen: Set<PropRef> }
-    @ObservationIgnored private var known: (from: Origin, shown: [PropRef], picked: Set<PropRef>)?
+    @ObservationIgnored private var kept: (from: Origin, shown: [PropRef], picked: Set<PropRef>)?
 
     /// The properties in the list, and which of all properties have selected keyframes. Everything here asks for it after a change, so it is
     /// only worked out once.
     private var listed: (shown: [PropRef], picked: Set<PropRef>) {
         let o = Origin(revision: model.revision, project: model.project?.id, comp: model.compID, lead: model.lead, keys: model.keys, chosen: model.timeline.curves)
-        if let k = known, k.from == o { return (k.shown, k.picked) }
+        if let k = kept, k.from == o { return (k.shown, k.picked) }
         let c = model.comp, picked = Set(o.keys.map(\.prop)), chosen = o.chosen.filter { c.clip($0.clip)?.spec($0) != nil }
         let list = sorted(chosen.isEmpty ? picked.union(model.clip?.animated ?? []) : chosen, c)
-        known = (o, list, picked)
+        kept = (o, list, picked)
         return (list, picked)
     }
 

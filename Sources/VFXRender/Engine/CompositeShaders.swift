@@ -8,7 +8,7 @@ enum CompositeShaders {
       float4 uvA;       // picture uv -> stored uv: a b c d
       float4 uvB;       // offset x, y, taps, bicubic
       float4 yuv0, yuv1, yuv2;  // rows of the YCbCr -> RGB matrix, w is the offset
-      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
+      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ, 3 sRGB), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
       float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
@@ -31,7 +31,10 @@ enum CompositeShaders {
     }
 
     static float3 toneMapped(float3 rgb, constant SourceU& u) {
-      if (u.color.x > 0.5) {
+      if (u.color.x > 2.5) { // the same light, in the numbers video has for it
+        float3 e = clamp(rgb, 0.0, 1.0), l = select(e / 12.92, pow((e + 0.055) / 1.055, 2.4), e > 0.04045);
+        rgb = min(l * 16.0, pow(l, 1.0 / 1.9609375));
+      } else if (u.color.x > 0.5) {
         float3 nits;
         if (u.color.x < 1.5) { // HLG, shown on a 1000-nit display
           float3 e = clamp(rgb, 0.0, 1.0);

@@ -5,20 +5,24 @@ import VFXCore
 
 extension CurveGraph {
     override func menu(for e: NSEvent) -> NSMenu? {
-        let p = convert(e.locationInWindow, from: nil), h = hit(p), m = model
-        guard p.y >= CurveGraph.ruler else { return nil }
+        let p = convert(e.locationInWindow, from: nil)
+        return p.y < CurveGraph.ruler ? nil : menu(hit(p))
+    }
+
+    func menu(_ h: Hit) -> NSMenu {
+        let m = model
         window?.makeFirstResponder(self)
         // Like a click, it takes what is under it, unless that is selected already.
         var here: (line: Line, t: Double)?
         switch h {
         case .key(let id, let i, _):
-            guard let l = line(id) else { return nil }
-            if !isChosen(l, i) { state.pick([KeyRef(l.ref, l.track.prop.keys[i].t): Set(speed && l.track.path ? Array(0..<l.track.dims) : l.dims)]) }
+            guard let l = line(id) else { break }
+            if !isChosen(l, i) { choose(l, i) }
             state.active = l.ref
         case .curve(let id, let i, let t):
-            guard let l = line(id) else { return nil }
+            guard let l = line(id) else { break }
             here = (l, t)
-            let dims = Set(speed && l.track.path ? Array(0..<l.track.dims) : l.dims), k = l.track.prop.keys
+            let dims = l.own(speed), k = l.track.prop.keys
             if !(isChosen(l, i) && isChosen(l, i + 1)) { state.pick([KeyRef(l.ref, k[i].t): dims, KeyRef(l.ref, k[i + 1].t): dims]) }
             state.active = l.ref
         case .nothing: if box == nil || !m.keys.isEmpty { state.pick([:]) }

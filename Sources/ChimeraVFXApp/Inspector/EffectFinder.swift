@@ -60,7 +60,7 @@ struct EffectFinder: View {
                 Text("Return adds it").font(Theme.font(10.5, 460).ui).foregroundStyle(Theme.text3.ui)
                 Spacer()
                 Button("Browse the Library") { Flyout.shared.close(); desk.model.panels.library = .effects; desk.model.panels.showLibrary = true }
-                    .buttonStyle(.plain).font(Theme.font(11, 580).ui).foregroundStyle(Theme.accentBright.ui)
+                    .ownButton().font(Theme.font(11, 580).ui).foregroundStyle(Theme.accentBright.ui)
             }
             .padding(.horizontal, 14).frame(height: 32)
         }
@@ -83,7 +83,7 @@ struct EffectFinder: View {
             .background(RoundedRectangle(cornerRadius: 6).fill((lit ? Theme.wash : (hot ? Theme.hover.faded(0.55) : .clear)).ui))
             .padding(.horizontal, 5).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).id(e.id).help(e.def.about)
+        .ownButton().id(e.id).help(e.def.about)
         .onHover { h in if h { over = e.id; tryOut(e.def) } else if over == e.id { over = nil; desk.model.player.tryOut(nil) } }
     }
 
