@@ -10,7 +10,8 @@ enum CommandWords {
         return parts.count < 2 ? [] : Set(parts[0].components(separatedBy: ", "))
     }
 
-    /// What people look for and this app doesn't do, with the way around it. Other things are found by the same words, and lead astray.
+    /// What people look for and this app doesn't do, with the way around it; and what it has at a setting and not in a menu, with the way there.
+    /// Other things are found by the same words, and lead astray.
     static func missing(_ query: String) -> String? {
         let q = query.lowercased().replacingOccurrences(of: "-", with: " ")
         func has(_ words: String...) -> Bool { words.contains { q.contains($0) } }
@@ -20,6 +21,14 @@ enum CommandWords {
         if has("stabili", "steady", "anti shake", "remove shak", "shake reduction", "deshake", "gyro") {
             return "A shaky video can’t be made steady here. Played slower it looks calmer."
         }
+        if has("motion track", "track motion", "track camera", "camera track", "tracker", "planar track", "point track") {
+            return "What moves in a video can’t be followed by itself. Set keyframes for Position by hand: at the start, at the end, and where it strays in between."
+        }
+        if has("roving", "rove across") { return "Keyframes can’t rove here. Make the ones in the middle Auto, or delete them: then the movement glides through." }
+        if has("expression") { return "⌥-click the diamond of a setting to write its expression, in the inspector or on the timeline." }
+        if has("track matte", "alpha matte", "luma matte", "clipping mask") { return "Matte, under Blending in the inspector, shows a clip only inside another one: a video in big letters." }
+        if has("trim path") { return "An outline draws itself with Trim and Dash, in the inspector of a shape." }
+        if has("3d layer", "3d camera", "camera layer") { return "Every picture can be turned and moved in depth, under 3D in the inspector. A null that others follow moves them all, as a camera would." }
         return nil
     }
 
@@ -59,7 +68,7 @@ enum CommandWords {
         Select All: everything
         Deselect All: none unselect
         Find in Library: search browser
-        Split at Playhead: cut, split, slice, divide; blade razor
+        Split at Playhead: cut, split, slice, divide; blade razor layer
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
@@ -103,7 +112,7 @@ enum CommandWords {
         Solo: only
         Locked: protect unlock
         Follow a New Null: parent parenting group controller rig camera pick whip
-        Turn Along Its Path: auto orient orientation direction rotate face
+        Turn Along Its Path: auto-orient auto orient orientation direction rotate face
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio
@@ -121,14 +130,14 @@ enum CommandWords {
         Leave Nested Clip: precomp compound composition exit parent
         Rename…: name
         Show Keyframes: reveal animated properties
-        Curve Editor: graph speed value velocity bezier
+        Curve Editor: graph speed value velocity bezier keyframe interpolation
         Add Keyframe: set stopwatch record
-        Easy Ease: smooth bezier
-        Smooth: bezier auto continuous
-        Linear: straight
-        Hold: toggle step
+        Easy Ease: smooth bezier keyframe assistant
+        Smooth: bezier auto continuous keyframe interpolation
+        Linear: straight keyframe interpolation
+        Hold: toggle step keyframe interpolation
         Curve: easing interpolation
-        Reverse Keyframes: time backwards flip
+        Reverse Keyframes: time-reverse time backwards flip
         Next Keyframe: jump
         Previous Keyframe: jump
         Text: title layer caption
