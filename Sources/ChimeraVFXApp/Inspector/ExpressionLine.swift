@@ -276,6 +276,6 @@ extension Desk {
         let b = AppModel.clipboard
         b.clearContents()
         b.setString(t, forType: .string)
-        model.say("Copied. Paste it to an agent and say what to change")
+        model.say("Copied. Paste it to an agent and say what to change.")
     }
 }

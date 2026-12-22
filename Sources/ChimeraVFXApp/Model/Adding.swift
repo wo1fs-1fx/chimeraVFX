@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -104,6 +105,7 @@ extension AppModel {
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        visit(list)
     }
 
     /// Puts a ChimeraFX look on clips, or replaces the one they have.
@@ -122,6 +124,7 @@ extension AppModel {
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        visit(list)
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
@@ -138,6 +141,7 @@ extension AppModel {
         }
         for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        visit(list)
         if let lacks = project?.missing(m.needs, in: comp), !lacks.isEmpty { say(EffectNeed.tell(lacks)) }
     }
 
@@ -147,6 +151,8 @@ extension AppModel {
         var clips = inOnePiece(t.build(texts ?? t.fields.map(\.example), .init(comp: comp, start: start, duration: t.duration)), from: lane)
         if case .picture(let p) = place { clips = clips.map { $0.shifted(p) } }
         insertCopies(clips, name: "Add \(t.name)", linked: clips.count > 1)
+        // It comes on slowly, and at its start there would be nothing to see of it.
+        if !player.playing, let from = clips.map(\.start).min() { player.seek(from + t.duration / 2) }
     }
 
     /// The clips of a title, made for lane 1 and up, on the lowest lanes from `lane` on where they have room together.
@@ -185,9 +191,10 @@ extension AppModel {
         return k
     }
 
-    /// Places new clips one after another. They get ids of their own and are selected afterwards.
+    /// Places new clips one after another. They get ids of their own, are selected afterwards, and the viewer shows them.
     func insert(_ list: [Clip], at place: Place, name: String, gesture: String? = nil) {
         select(Set(edit(name, gesture: gesture) { add(list, at: place, in: &$0) } ?? []))
+        visit(clips.filter { $0.kind.isVisual })
     }
 
     private func add(_ list: [Clip], at place: Place, in p: inout Project) -> [ID] {
@@ -346,7 +353,7 @@ extension AppModel {
             guard let self else { return }
             if made.isEmpty { self.say("The files are in the library now, but not on the timeline: it shows another composition.") }
             // (Someone who is dragging or typing goes on with that.)
-            if !made.isEmpty, self.gesture == nil { self.select(Set(made)) }
+            if !made.isEmpty, self.gesture == nil { self.select(Set(made)); self.visit(self.clips.filter { $0.kind.isVisual }) }
         } also: { [weak self] p, ids in
             guard let self, self.compID == there else { return }
             made = self.add(self.placed(ids.compactMap { p.item($0) }.map { self.clip(for: $0) }, place), at: place, in: &p)
@@ -506,7 +513,7 @@ extension AppModel {
         var ids = Set(unlocked(clips).map(\.id))
         // With everything selected, the one it comes from is among them: it has all that already.
         if copied.project == project?.id, ids.count > 1 { ids.remove(from.id) }
-        edit(motion ? "Paste Attributes" : "Paste Effects") { p in
+        edit(motion ? "Paste Effects and Motion" : "Paste Effects") { p in
             for id in ids {
                 // An effect that works inside a mask brings that one along.
                 var names: [ID: ID] = [:]
@@ -531,16 +538,40 @@ extension AppModel {
 
     // MARK: Composition
 
-    /// Changes the frame's size or rate. Positions and text sizes can grow with it.
+    /// Changes the frame's size or rate. What is in the frame can go along: titles are laid out anew, what stood in a corner still does, and what
+    /// filled the frame still fills it.
     func resize(_ width: Int, _ height: Int, fps: Double? = nil, scaleContents: Bool = false) {
-        editComp("Change Format") { c in
-            let k = Double(min(width, height)) / Double(max(1, min(c.width, c.height)))
-            c.width = min(max(16, width), 8192); c.height = min(max(16, height), 8192)
-            if let fps { c.setRate(fps) }
-            guard scaleContents, abs(k - 1) > 1e-6 else { return }
-            for i in c.clips.indices { c.clips[i].rescale(k) }
+        let w = min(max(16, width), 8192), h = min(max(16, height), 8192), id = compID
+        let r = edit("Change Format") { p in
+            let r = scaleContents ? Reframe.fit(id, w, h, in: &p) : (cut: [], barred: [])
+            _ = p.edit(id) { c in c.width = w; c.height = h; if let fps { c.setRate(fps) } }
+            return r
         }
         player.refresh()
+        guard let r else { return }
+        // What was offered for the shape before is out of place now.
+        if toast?.busy == false { endToast() }
+        let ids = r.cut.isEmpty ? r.barred : r.cut, clips = ids.count == 1 ? "One clip" : "\(ids.count) clips"
+        func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button {
+            .init(title: name) { [weak self] in
+                self?.edit(name) { p in
+                    for k in ids {
+                        let fill = Effect(id: p.newID("e"), type: "fillBars")
+                        p.edit(id) { c in
+                            guard let i = c.clips.firstIndex(where: { $0.id == k }) else { return }
+                            c.clips[i].fit = fit
+                            if blurred, !c.clips[i].effects.contains(where: { $0.type == fill.type }) { c.clips[i].effects.append(fill) }
+                        }
+                    }
+                }
+            }
+        }
+        let blurred = instead("Blurred Bars", .fit, blurred: true)
+        if !r.cut.isEmpty {
+            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [instead("Black Bars", .fit), blurred])
+        } else if !ids.isEmpty {
+            say("\(clips) \(ids.count == 1 ? "has" : "have") bars at the sides now.", [instead("Fill the Frame", .fill), blurred])
+        }
     }
 }
 
@@ -573,26 +604,8 @@ extension Project {
 }
 
 extension Clip {
-    /// Everything measured in composition pixels, `k` times as large.
-    mutating func rescale(_ k: Double) {
-        let lengths = Set(specs.filter { $0.unit == .px }.map(\.id))
-        func big(_ v: Value) -> Value { v.components.map { v.with(components: $0.map { $0 * k }) } ?? v }
-        func faster(_ e: [Ease]) -> [Ease] { e.map { Ease(speed: $0.speed * k, influence: $0.influence) } }
-        for id in lengths {
-            guard var p = props[id] else { continue }
-            p.value = big(p.value)
-            p.keys = p.keys.map { old in
-                var x = old
-                x.v = big(x.v)
-                x.intoEase = faster(x.intoEase)
-                x.outEase = faster(x.outEase)
-                x.pathIn = x.pathIn.map { $0 * k }
-                x.pathOut = x.pathOut.map { $0 * k }
-                return x
-            }
-            props[id] = p
-        }
-    }
+    /// A moment that shows what it is, past a fade or a transition at its start. Titles take their time to come and go.
+    var showing: Double { start + (kind == .text ? duration / 2 : min(duration / 2, 1)) }
 }
 
 private extension Value {
