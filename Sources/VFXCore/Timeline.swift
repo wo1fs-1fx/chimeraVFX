@@ -941,19 +941,29 @@ public enum Timeline {
     }
 
     /// Shows another file in a clip, from some second of it on. Its place, movement and effects stay, and so does its length as far as there
-    /// is enough of the file.
+    /// is enough of the file. Sound that is heard before its picture may begin before the file does (`from` below 0): it starts later then.
     public static func swap(_ id: ID, to m: MediaItem, from: Double = 0, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let k = c.clip(id) else { return }
         var n = k
-        n.kind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
+        // (Sound that was taken off a video stays sound.)
+        n.kind = k.kind == .audio || m.kind == .audio ? .audio : (m.kind == .video ? .video : .image)
         n.media = m.id
         if k.name == p.item(k.media)?.name { n.name = m.name }
         n.props = k.props.filter { n.spec($0.key) != nil && $0.key != "timeRemap" }
         n.reversed = false
-        n.sourceIn = m.kind == .image ? 0 : from
-        if m.kind == .image { n.speed = 1 }
+        n.sourceIn = 0
+        if m.kind == .image { n.speed = 1 } else {
+            // (A frame stays, also where there is nothing of the file.)
+            n.sourceIn = m.duration > 0 ? min(from, max(0, m.duration - c.frame * n.speed)) : from
+            if from < 0, !(c.magnetic && k.lane == 0) {
+                let late = c.rate.time(ofFrame: Int((-from / n.speed / c.frame - 0.01).rounded(.up)))
+                n = trimmed(n, start: c.snapToFrame(min(k.start + late, k.end - c.frame)), end: k.end)
+                n.duration = c.snapToFrame(n.duration)
+            }
+            n.sourceIn = max(0, n.sourceIn)
+        }
         p.edit(comp) { c in if let i = c.index(id) { c.clips[i] = n } }
-        if m.kind != .image, case let room = (m.duration - from) / n.speed, room < k.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
+        if let all = sourceLength(n, in: p), case let room = (all - n.sourceIn) / n.speed, room < n.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
     }
 
     /// A clip whose length has changed. On the magnetic main lane the others make room, and what lies over it goes where its `moment` is now.
