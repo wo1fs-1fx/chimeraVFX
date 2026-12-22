@@ -14,12 +14,12 @@ protocol KeyTaker: AnyObject {
 enum Shortcuts {
     /// For the shortcut sheet.
     static let list: [(group: String, items: [(String, String)])] = [
-        ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut")]),
+        ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut"), ("⇧↑  ⇧↓", "Previous and next marker or beat")]),
         ("A file in the library, pointed at", [("I  O", "Mark the part to use"), ("X", "Clear the marks"), ("Space", "Play it"), ("E", "Append at the end"), ("W", "Insert at the playhead"), ("Q", "Connect over the playhead"), ("D", "Overwrite at the playhead"), ("R", "Replace the selected clip")]),
-        ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
+        ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip, with ⌥ slide"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
         ("On the picture", [("Q", "Draw a rectangle or an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
         ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease")]),
-        ("Clip", [(",  .", "Nudge a frame"), ("⇧,  ⇧.", "Nudge ten frames")]),
+        ("Clip", [(",  .", "Move by a frame, or trim the edge clicked last"), ("⇧,  ⇧.", "The same by ten frames"), ("⌥ drag", "Copy a clip; on an edge, move the cut"), ("⌘ held", "Without snapping")]),
         ("Marking", [("M", "Marker"), ("I  O", "Range start and end"), ("⌥X", "Clear the range")]),
     ]
 
@@ -48,7 +48,7 @@ enum Shortcuts {
         case "h": if shift { return false }; m.timeline.tool = .hand
         case "z": if shift { return false }; m.timeline.tool = .zoom
         case "j": m.player.shuttle(-1)
-        case "k": if m.player.playing { m.player.pause() } else { m.jumpKey(nil, shift ? -1 : 1) }
+        case "k": if m.player.playing { m.player.pause() } else if m.player.stopped.timeIntervalSinceNow < -1 { m.jumpKey(nil, shift ? -1 : 1) }
         case "l": m.player.shuttle(1)
         case ",", "<": m.nudge(shift ? -10 : -1)
         case ".", ">": m.nudge(shift ? 10 : 1)
@@ -74,7 +74,7 @@ enum Shortcuts {
 
     /// Escape gives up what is going on, one thing at a time.
     private static func escape(_ m: AppModel) -> Bool {
-        if let stop = m.giveUp { m.giveUp = nil; stop() } else if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if !m.keys.isEmpty { m.keys = [] } else { m.clearSelection() }
+        if let stop = m.giveUp { m.giveUp = nil; stop() } else if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if !m.keys.isEmpty { m.keys = [] } else if m.edge != nil { m.edge = nil } else { m.clearSelection() }
         return true
     }
 }

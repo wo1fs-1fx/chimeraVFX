@@ -18,6 +18,8 @@ enum Place: Hashable, Sendable {
     case edge(TransitionRef)
     /// At a point of the picture (from the middle, composition pixels), at the playhead.
     case picture(Vec2)
+
+    var clip: ID? { if case .clip(let id) = self { return id }; return nil }
 }
 
 extension AppModel {
@@ -26,6 +28,7 @@ extension AppModel {
     /// Puts a library item where it belongs. This is what dropping, double-clicking and the menus do.
     func use(_ item: LibraryItem, at place: Place = .playhead) {
         switch item {
+        case .media(let id) where project?.item(id) != nil && place.clip != nil: replace(with: id, in: comp.clips.filter { $0.id == place.clip })
         case .media, .generator:
             guard let list = clips(for: item), let k = list.first else { return }
             insert(placed(list, place), at: place, name: "Add \(k.name)")
@@ -218,8 +221,8 @@ extension AppModel {
 
     /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. `from` is the project they were copied in.
     /// With a `gesture`, what follows (moving the copies) is part of the same undo step. `above`: over the originals, which stay where they
-    /// are. (The magnetic main lane would make room for a copy.)
-    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil, above: Bool = false) {
+    /// are. (The magnetic main lane would make room for a copy.) `splits`: right where they are to go, also in the middle of a main clip.
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], from: ID? = nil, name: String, linked: Bool = false, gesture: String? = nil, above: Bool = false, splits: Bool = false) {
         guard let here = project?.id else { return }
         let list = above && list.contains { $0.lane == 0 } ? list.map { var k = $0; if k.lane >= 0 { k.lane += 1 }; return k } : list
         // The ids of another project mean other things here.
@@ -250,6 +253,7 @@ extension AppModel {
             if fit.isEmpty { p = before; return }
             var clips = p.renewed(fit, files: files, comps: inner, beside: other == nil ? p.comp(compID)?.clips ?? [] : [])
             if linked { let l = p.newID("l"); for i in clips.indices { clips[i].link = l } }
+            if splits, comp.magnetic, !comp.lane(0).locked, let t = clips.filter({ $0.lane == 0 }).map(\.start).min() { Timeline.part(0, at: t, comp: compID, in: &p) }
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
         if loops { say("A composition can't play inside itself.") }
@@ -422,8 +426,8 @@ extension AppModel {
         let b = AppModel.clipboard
         if let d = b.data(forType: AppModel.keyType), let k = try? JSONDecoder().decode(KeyClippings.self, from: d) { paste(k); return }
         if let c = clippings, let first = c.clips.map(\.start).min() {
-            let now = comp.snapToFrame(player.time)
-            insertCopies(c.clips.map { var k = $0; k.start += now - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips")
+            let at = comp.snapToFrame(now)
+            insertCopies(c.clips.map { var k = $0; k.start += at - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips", splits: true)
             return
         }
         if let files = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { place(files: files, at: .playhead); return }
