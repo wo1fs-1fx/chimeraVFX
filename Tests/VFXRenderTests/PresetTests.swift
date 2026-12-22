@@ -713,6 +713,16 @@ private let library: Void = EffectLibrary.install()
         let name = try Self.clip("Name", p)
         #expect(name.prop("color").value.color == RGBA(hex: 0xFFEE00) && name.prop("font").value.text == "Futura")
         #expect(try Self.clip("Bar", p).prop("opacity").value.number == 60)
+        // A name that hangs on a helper of somebody's own doesn't change over to the bubble when that comes.
+        for own in [true, false] {
+            let bubble = try #require(PresetRegistry.shared.title("lowerBubble"))
+            var q = try Self.add(bubble, [" ", "Ben"])
+            let k = try Self.clip("Name", q), helper = Clip(id: q.newID("c"), kind: .null, name: "Helper", lane: 9, start: 2, duration: 4)
+            q.comps[0].clips.append(helper)
+            if own { try Self.change(k, &q) { $0.parent = helper.id } }
+            try #require(TitleUse.find(k.id, in: q.comps[0])).rewrite(["Hello", "Ben"], in: &q, comp: "main")
+            #expect(try Self.clip("Name", q).parent == (own ? helper.id : try Self.clip("Bubble", q).id))
+        }
     }
 
     /// Made larger as a whole, texts by their scale and shapes by their size, as the picture's handles do it.
@@ -809,7 +819,7 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
-    /// A line that comes back takes its place among the other parts. What somebody put between them or locked stays where it is, though.
+    /// A line that comes back takes its place among the other parts, around what somebody put between them. If a part is locked, it goes on top.
     @Test(arguments: [false, true]) func bringsLinesBackAroundOtherClips(_ locked: Bool) throws {
         let t = try #require(PresetRegistry.shared.title("splitLine"))
         var p = try Self.add(t, [])
@@ -828,8 +838,19 @@ private let library: Void = EffectLibrary.install()
         let use = try #require(TitleUse.find(try Self.clip("Subtitle", p).id, in: p.comps[0]))
         use.rewrite(t.fields.map(\.example), in: &p, comp: "main")
         let now = lanes(), title = try Self.clip("Title", p), window = try Self.clip("Title Window", p)
-        #expect(now.filter { rest[$0.key] != nil } == rest && now.count == first.count)
-        #expect(title.matte?.clip == window.id && min(title.lane, window.lane) > rest.values.max() ?? 0)
+        #expect(title.matte?.clip == window.id && now.filter { rest[$0.key] != nil } == rest && now.count == first.count)
+        #expect(locked ? min(title.lane, window.lane) > rest.values.max() ?? 0 : now == first, "\(now) instead of \(first)")
+        guard !locked else { return }
+        // Now something else is where the line would go, and the next lane is hidden.
+        Timeline.remove([title.id, window.id], comp: "main", in: &p)
+        let taken = window.lane
+        p.comps[0].clips.append(Clip(id: p.newID("c"), kind: .solid, name: "Other", lane: taken, start: 3, duration: 2))
+        p.comps[0].lanes[taken + 1] = Lane(hidden: true)
+        let again = try #require(TitleUse.find(try Self.clip("Subtitle", p).id, in: p.comps[0]))
+        again.rewrite(t.fields.map(\.example), in: &p, comp: "main")
+        let end = lanes(), order = ["Line", "Title Window", "Title", "Subtitle Window", "Subtitle"].compactMap { end[$0] }
+        #expect(order.count == 5 && order == Array(Set(order)).sorted() && end["Other"] == taken && end["Own"] == middle, "\(end)")
+        for k in Self.title(p) { #expect(!p.comps[0].lane(k.lane).hidden && Timeline.isFree(k.lane, k.start, k.end, in: p.comps[0], except: [k.id]), "\(k.name) is on lane \(k.lane)") }
     }
     @Test func leavesOtherThingsAlone() throws {
         // Texts of one's own, with names that titles have too.
