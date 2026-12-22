@@ -109,7 +109,7 @@ struct AgentNode: View {
             // (Larger than its place, so the glow has room.)
             Canvas { g, size in
                 g.translateBy(x: (size.width - pitch * 3) / 2, y: (size.height - pitch * 3) / 2)
-                let color = state == .on ? Theme.hex(0xC9A6FF) : (state == .off ? Theme.text3 : Theme.warn), d = pitch * 0.78
+                let color = state == .on ? Theme.hex(0xC9A6FF) : (state == .off ? Theme.faint : Theme.warn), d = pitch * 0.78
                 if state != .off { g.addFilter(.shadow(color: color.ui.opacity(0.75), radius: pitch * 0.6)) }
                 let step = Int(t.date.timeIntervalSinceReferenceDate * 14)
                 for i in 0..<4 {
