@@ -7,17 +7,15 @@ struct Setter {
     let call: Call
     let comp: ID
 
-    /// Clips that lack something are skipped when others have it.
-    private struct Skipped { var list: [String: [ID]] = [:] }
-
     /// Applies settings to clips. Gives one line for each clip that changed.
-    func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], in p: inout Project) throws -> [(clip: ID, changes: [String])] {
+    /// For new clips it is `lenient`: a property that doesn't exist is no reason to make nothing at all.
+    @discardableResult func apply(_ settings: [(name: String, value: JSON)], to ids: [ID], lenient: Bool = false, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
         var out: [(ID, [String])] = [], failures: [(clip: ID, error: Error)] = []
         let list = Setter.ordered(settings)
         for id in ids {
             var changes: [String] = []
             for s in list {
-                do { if let t = try set(id, s.name, s.value, in: &p) { changes.append(t) } } catch {
+                do { if let t = try set(id, s.name, s.value, in: &p) { changes.append(t) } } catch let e as UnknownProperty where lenient { call.warn(e.short) } catch {
                     if ids.count == 1 { throw error }
                     failures.append((id, error))
                 }
@@ -25,9 +23,7 @@ struct Setter {
             if !changes.isEmpty { out.append((id, changes)) }
         }
         if out.isEmpty, let f = failures.first { throw f.error }
-        for (m, group) in Dictionary(grouping: failures, by: { "\($0.error)".replacingOccurrences(of: $0.clip, with: "") }).sorted(by: { $0.key < $1.key }) {
-            call.warn(group.count == 1 ? "\(group[0].clip): \(group[0].error)" : "\(group.map(\.clip).joined(separator: ", ")): \(m)")
-        }
+        for f in failures { let m = "\(f.error)"; call.warn(m.contains(f.clip) ? m : "\(f.clip): \(m)") }
         return out.map { (clip: $0.0, changes: $0.1) }
     }
 
@@ -37,6 +33,11 @@ struct Setter {
         for s in settings {
             let v = Call.unpacked(s.value)
             if ["props", "properties", "style", "transform", "settings", "set", "values"].contains(Easing.key(s.name)), let o = v.object { flat += ordered(o.map { ($0.key, $0.value) }) } else { flat.append((s.name, v)) }
+        }
+        // A new place is both at once: on the way there another clip could be in the way.
+        if let l = flat.lastIndex(where: { ["lane", "track", "layer"].contains(Easing.key($0.name)) }), let s = flat.lastIndex(where: { ["start", "at", "starttime"].contains(Easing.key($0.name)) }) {
+            flat[s].value = ["time": flat[s].value, "lane": flat[l].value]
+            flat.remove(at: l)
         }
         func rank(_ n: String) -> Int {
             let k = Easing.key(n)
@@ -98,6 +99,10 @@ struct Setter {
             let all = T.allCases.map(\.rawValue)
             throw CommandError("“\(name)” can be \(Read.list(all, "or")), not \(Read.quoted(v)).\(Slug.nearest(s, in: all).map { " Did you mean “\($0)”?" } ?? "")")
         }
+        func lane(_ j: JSON) throws -> Int {
+            guard let n = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            return n
+        }
         switch key {
         case "name",
              "title" where k.kind != .text:
@@ -157,10 +162,10 @@ struct Setter {
             if key == "out" || key == "sourceout" || key == "outpoint" { t = k.start + (t - k.sourceIn) / k.speed }
             return try Setter.trim(k, atStart: false, to: t, call, comp, in: &p) ?? ""
         case "start", "at", "starttime":
-            let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v, name)
-            return Setter.move(k, to: t, lane: nil, call, comp, in: &p) ?? ""
+            let t = try Finder(project: p, comp: c, open: call.open, call: call).time(v["time"] ?? v, name)
+            return Setter.move(k, to: t, lane: try v["lane"].map(lane), call, comp, in: &p) ?? ""
         case "lane", "track", "layer":
-            guard let n = Setter.lane(v, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+            let n = try lane(v)
             return Setter.move(k, to: k.start, lane: n, call, comp, in: &p) ?? ""
         default: return nil
         }
@@ -202,12 +207,48 @@ struct Setter {
                 c.props["opacity"] = o
             }
             return "\(key == "fadein" ? "fades in" : "fades out") over \(Show.seconds(long)) (opacity keyframes)"
+        case "pan", "balance":
+            guard k.spec("pan") != nil, let side = ["left": -100.0, "l": -100, "right": 100, "r": 100, "center": 0, "centre": 0, "middle": 0, "c": 0][Easing.key(v.text ?? "")] else { return nil }
+            return try set(k.id, "pan", .number(side), in: &p) ?? ""
+        case "transparency", "transparent":
+            guard k.spec("opacity") != nil, let n = Read.number(v), n.value >= 0, n.value <= 100 else { return nil }
+            let part = n.unit.isEmpty && n.value > 0 && n.value < 1 ? n.value * 100 : n.value
+            return try set(k.id, "opacity", .string("\(100 - part)%"), in: &p) ?? ""
         case "center", "centered", "centre":
             guard k.spec("position") != nil, v.bool != false else { return nil }
             return try set(k.id, "position", "center", in: &p) ?? ""
         case "bold" where k.kind == .text: return try set(k.id, "weight", v, in: &p) ?? ""
+        case _ where Setter.effects[key] != nil && k.kind.isVisual && k.spec(key) == nil: return try effect(k, key, v, f, in: &p)
         default: return nil
         }
+    }
+
+    /// What people ask for like a property though an effect does it, and the setting that a bare number is for.
+    private static let effects: [String: (id: String, amount: String)] = [
+        "shadow": ("dropShadow", "opacity"), "dropshadow": ("dropShadow", "opacity"), "textshadow": ("dropShadow", "opacity"), "boxshadow": ("dropShadow", "opacity"), "glow": ("glow", "amount"), "blur": ("gaussianBlur", "radius"),
+        "vignette": ("vignette", "amount"), "grain": ("filmGrain", "amount"), "sharpen": ("sharpen", "amount"), "exposure": ("colorAdjust", "exposure"), "brightness": ("colorAdjust", "exposure"), "contrast": ("colorAdjust", "contrast"),
+        "saturation": ("colorAdjust", "saturation"), "temperature": ("colorAdjust", "temperature"), "highlights": ("colorAdjust", "highlights"), "shadows": ("colorAdjust", "shadows"), "vibrance": ("colorAdjust", "vibrance"),
+    ]
+
+    /// "shadow": true, "blur": 20, "saturation": -30: puts the effect on, or changes the one that is there.
+    private func effect(_ k: Clip, _ key: String, _ v: JSON, _ f: Finder, in p: inout Project) throws -> String? {
+        guard let e = Setter.effects[key], let d = EffectRegistry.shared[e.id] else { return nil }
+        let old = k.effects.last { $0.type == d.id }, number = Read.number(v)
+        if v == .bool(false) || ["none", "off", "no"].contains(v.text?.lowercased() ?? "") {
+            guard let old else { return "" }
+            Edits.change(k.id, comp, in: &p) { x in x.effects.removeAll { $0.id == old.id } }
+            return "without \(d.name)"
+        }
+        var settings = v.object ?? [:]
+        // "shadow": 1 only says that there should be one.
+        let plain = v == .bool(true) || v.text == "true" || (number?.value == 1 && number?.unit == "" && e.id != "colorAdjust")
+        if v.object == nil, !plain {
+            // Brightness is in stops there, but nobody means 20 stops.
+            if key == "brightness" || key == "exposure", let n = number, abs(n.value) > 3 { settings[e.amount] = .number(n.value / 50); call.warn("“\(key)” is in stops: \(n.value.short) was read as \((n.value / 50).short), where 1 is twice as bright.") }
+            else if number != nil { settings[e.amount] = v } else if Read.color(v) != nil, let c = d.params.first(where: { $0.kind == .color }) { settings[c.id] = v }
+        }
+        if let old { return try settings.sorted { $0.key < $1.key }.compactMap { try set(k.id, "\(old.id).\($0.key)", $0.value, in: &p) }.joined(separator: ", ") }
+        return "with the effect " + (try Effects.add(d.id, settings, preset: nil, to: k.id, comp, call, in: &p).text)
     }
 
     // MARK: Shared with other commands

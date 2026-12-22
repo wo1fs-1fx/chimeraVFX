@@ -20,8 +20,8 @@ extension Op {
         Op("add_clip", .clips, .changes, "Puts media on the timeline: at the end of the main lane, or where you say. Several files follow each other. Sound goes below, from the start. Properties like scale or opacity can be given too", [
             .need("media", .media, "Media id, name or full path of a file; several with commas", aliases: ["file", "path", "source", "src", "item", "media_id", "files", "clip", "filename"]),
             .at, .after, .before, .lane, .how,
-            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start"]),
-            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end"]),
+            Arg("in", .time, "First second of the file that is used", aliases: ["source_in", "from", "source_start", "in_point", "trim_start", "clip_start", "start_from", "media_start", "file_start", "start_offset", "trim_in"]),
+            Arg("out", .time, "Last second of the file that is used", aliases: ["source_out", "source_end", "out_point", "trim_end", "clip_end", "media_end", "file_end", "trim_out"]),
             .duration, .end,
             Arg("speed", .number, "2 is twice as fast, 0.5 half speed"),
             Arg("volume", .number, "Sound in percent: 100 as recorded, 0 silent"),
@@ -50,7 +50,7 @@ extension Op {
             Arg("position", .value, "Where: \"center\", \"top right\"… or \"x, y\" in pixels from the middle", aliases: ["pos", "location", "xy"]),
             Arg("size", .value, "Width and height in pixels, like \"400, 200\"", aliases: ["shape_size", "dimensions"]),
             Arg("fill", .value, "Color inside; \"clear\" for none", aliases: ["color", "fill_color"]),
-            Arg("stroke", .value, "Outline color", aliases: ["stroke_color", "outline_color", "border_color"]), Arg("strokeWidth", .number, "Outline thickness in pixels", aliases: ["outline", "stroke_width", "border", "line_width", "thickness"]),
+            Arg("stroke", .value, "Outline color", aliases: ["stroke_color", "outline_color", "border_color"]), Arg("strokeWidth", .number, "Outline thickness in pixels", aliases: ["outline", "border", "line_width", "thickness"]),
             .motion, .lane, .comp,
         ], aliases: ["shape", "add_rectangle", "add_circle", "draw_shape", "add_line", "add_box"], order: ["shape", "at"], example: ["shape": "ellipse", "size": "300, 300", "fill": "gold", "position": "top right"], run: Adding.shape),
         Op("add_solid", .clips, .changes, "Puts a full frame of one color on the timeline, for backgrounds and pauses", [
@@ -138,7 +138,7 @@ enum Adding {
 
     /// Settings beyond the arguments go to the new clip, then movement and effects.
     static func finish(_ ids: [ID], _ more: [(name: String, value: JSON)], _ call: Call, _ comp: ID, in p: inout Project) throws {
-        if !more.isEmpty { _ = try Setter(call: call, comp: comp).apply(more, to: ids, in: &p) }
+        if !more.isEmpty { try Setter(call: call, comp: comp).apply(more, to: ids, lenient: true, in: &p) }
         if call.op.arg("effect") != nil, let s = call["effect"]?.strings { for n in s { for id in ids { _ = try Effects.add(n, [:], preset: nil, to: id, comp, call, in: &p) } } }
         if call.op.arg("motion") != nil, let s = call["motion"]?.strings { for n in s { for id in ids { _ = try Motion.apply(n, to: id, comp, call, in: &p) } } }
     }
@@ -184,6 +184,11 @@ enum Adding {
                 last = placed.id
                 ids.append(placed.id)
                 bars(placed, m, f.comp, call)
+                // What is laid on top hides what is below; people mean that less often than it happens.
+                if placed.lane > 0, m.kind != .audio, !more.contains(where: { ["scale", "size", "position", "pos", "opacity", "blend", "x", "y", "width", "height"].contains(Easing.key($0.name)) }),
+                   Timeline.lane(0, of: f.comp).contains(where: { $0.start < placed.end - 1e-6 && $0.end > placed.start + 1e-6 }) {
+                    call.warn("\(placed.label) lies on top and hides the main lane from \(Show.time(placed.start)) to \(Show.time(placed.end)). For a small picture in the picture set “scale” and “position”; to put it between the other clips use \"how\": \"insert\".")
+                }
                 f = try call.finder(p)
                 placed = p.comp(comp)?.clip(placed.id) ?? placed
             }
@@ -229,10 +234,17 @@ enum Adding {
 
     /// Tells about bars at the sides, which few people want.
     private static func bars(_ k: Clip, _ m: MediaItem, _ c: Comp, _ call: Call) {
-        guard m.width > 0, k.fit == .fit, !call.has("fit"), k.lane == 0 else { return }
+        guard !call.has("fit"), let s = barsNote(k, m, c) else { return }
+        // In a batch a later step often takes care of it.
+        if let d = call.draft { d.bars.append((c.id, k.id)) } else { call.warn(s) }
+    }
+
+    /// What there is to say about a clip that leaves bars in the frame.
+    static func barsNote(_ k: Clip, _ m: MediaItem, _ c: Comp) -> String? {
+        guard m.width > 0, k.fit == .fit, k.lane == 0 else { return nil }
         let a = Double(m.width) / Double(m.height), b = c.size.x / c.size.y
-        guard abs(a / b - 1) > 0.03 else { return }
-        call.warn("\(k.label) has another shape than the frame (\(m.width)×\(m.height) in \(c.width)×\(c.height)), so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind it with fit_media.")
+        guard abs(a / b - 1) > 0.03 else { return nil }
+        return "\(k.label) (\(m.width)×\(m.height)) has another shape than the frame, so there are bars \(a > b ? "above and below" : "at the sides"). Fill the frame with set (\"fit\": \"fill\"), or put a blurred copy behind with fit_media."
     }
 
     // MARK: Text, shapes, colors
@@ -249,7 +261,7 @@ enum Adding {
             if f.comp.unit != 1 { k.props["size"] = Prop(.number((96 * f.comp.unit).rounded())) }
             k = try Spot.place(k, .above, call, f, in: &p)
             let last = more.filter { Easing.key($0.name) == "position" }
-            _ = try Setter(call: call, comp: f.comp.id).apply(more.filter { Easing.key($0.name) != "position" }, to: [k.id], in: &p)
+            try Setter(call: call, comp: f.comp.id).apply(more.filter { Easing.key($0.name) != "position" }, to: [k.id], lenient: true, in: &p)
             fitText(k.id, f.comp.id, sized: call.has("size"), call, in: &p)
             try finish([k.id], last, call, f.comp.id, in: &p)
             return ((k.id, f.comp.id, p), "Add text “\(Setter.title(words))”")
@@ -329,7 +341,7 @@ enum Adding {
             let names = call["effect"]?.strings ?? []
             for (i, n) in names.enumerated() { _ = try Effects.add(n, i == 0 ? Dictionary(rest.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a }) : [:], preset: nil, to: k.id, c.id, call, in: &p) }
             if names.isEmpty { call.warn("An adjustment clip does nothing until it has an effect: add_effect or apply_look on \(k.id).") }
-            if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { _ = try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], in: &p) }
+            if !own.isEmpty || (names.isEmpty && !rest.isEmpty) { try Setter(call: call, comp: c.id).apply(names.isEmpty ? more : own, to: [k.id], lenient: true, in: &p) }
             if !names.isEmpty { Edits.change(k.id, c.id, in: &p) { x in if x.name == "Adjustment", let e = x.effects.first { x.name = EffectRegistry.shared[e.type]?.name ?? x.name } } }
             return ((k.id, c.id, p), "Add an adjustment clip")
         }
@@ -347,7 +359,7 @@ enum Adding {
             var k = Clip(id: p.newID("c"), kind: .solid, name: def.name, duration: try length(call, f, usual: long, start: try f.moment("at") ?? 0, clip: false))
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, empty || call.has("after") || call.has("before") ? .main : .above, call, f, in: &p)
-            _ = try Effects.add(def.id, settings, preset: preset, to: k.id, c.id, call, in: &p)
+            _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
             return ((k.id, c.id, p), "Add \(def.name)")
         }
@@ -359,6 +371,8 @@ enum Adding {
     static func title(_ call: Call) throws -> CommandResult {
         let name = try call.text("title") ?? "", all = PresetRegistry.shared.titles
         guard let t = PresetRegistry.shared.title(name) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(name) } }) ?? all.first(where: { Easing.key($0.group.name).hasPrefix(Easing.key(name)) }) else {
+            let other = Words.elsewhere(name, except: "add_title")
+            if !other.isEmpty { throw CommandError("There is no title “\(name)”.\(other)") }
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Slug.nearest(name, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in

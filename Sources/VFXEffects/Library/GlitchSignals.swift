@@ -16,7 +16,7 @@ extension GlitchEffects {
             .seed(),
         ],
         presets: [
-            EffectPreset("Light Rain", ["amount": 35, "often": 75, "block": 24, "fill": "frozen", "drops": 0]),
+            EffectPreset("Light Rain", ["amount": 35, "often": 75, "block": 24, "fill": "frozen", "drops": 0, "seed": 2]),
             EffectPreset("Storm", ["amount": 90, "often": 100, "drops": 25, "fill": "green"]),
             EffectPreset("Blue Screen", ["amount": 70, "often": 80, "drops": 100, "drop": "blue"]),
             EffectPreset("Off Air", ["drops": 100, "often": 100, "drop": "bars", "amount": 100]),
@@ -136,7 +136,7 @@ extension GlitchEffects {
             EffectPreset("Clean Display", ["flicker": 0, "line": 4, "own": 35, "base": 0, "seeThrough": 30]),
         ],
         passes: [.run("shape", scale: 0.5), .blur(scale: 0.5, input: 0) { _ in 7 }, .blur(scale: 0.25, input: 0) { _ in 44 }, .run("light")],
-        animated: true, margin: { $0["base"] > 0 ? 90 : 60 }, stage: .cutout,
+        animated: true, margin: { $0["base"] > 0 ? 90 : 60 }, stage: .dark,
         shader: tools + """
         float4 shape(FX fx, P p) { float4 c = fx.src(); return float4(luma(c.rgb) * float3(1.0), c.a); }
         float4 light(FX fx, P p) {

@@ -17,7 +17,7 @@ public enum Lab {
         --width 1920  --height 1080  --time 1  --progress 0.5  --preset name  --set id=value (as often as needed)  --image p.jpg
         --crop x,y,w,h  only this part, in percent, enlarged
         --small         on a clip smaller than the frame: does light around it end softly?
-        --on picture    what it is shown on: picture, cutout or greenScreen, whatever the effect asks for
+        --on picture    what it is shown on: picture, cutout, dark (a cutout in the dark), title or greenScreen, whatever the effect asks for
     fxlab strip <effect> --out a.png      one effect at several moments (a transition: from 0 to 1)
         --steps 8  --from 0  --to 2
     fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160 (--preset, --set, --small and --on work here too)
@@ -64,8 +64,8 @@ public enum Lab {
         Fonts.register(Places.resources)
         preview.small = o["small"] != nil
         if let s = o["on"] {
-            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "greenScreen": .greenScreen]
-            guard let on = stages[s] else { throw CommandError("--on is picture, cutout or greenScreen") }
+            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "dark": .dark, "title": .title, "greenScreen": .greenScreen]
+            guard let on = stages[s] else { throw CommandError("--on is picture, cutout, dark, title or greenScreen") }
             preview.stage = on
         }
         switch verb {
@@ -140,7 +140,7 @@ public enum Lab {
             v = q.values
         }
         for s in o.flags["set"] ?? [] {
-            let kv = s.split(separator: "=", maxSplits: 1).map(String.init)
+            let kv = s.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard kv.count == 2, let spec = d.param(kv[0]) else { throw CommandError("no setting “\(kv.first ?? s)”: \(d.params.map(\.id).joined(separator: ", "))") }
             guard let x = spec.coerce(.text(kv[1])) else { throw CommandError("\(kv[0]) can't be “\(kv[1])”") }
             v[kv[0]] = x

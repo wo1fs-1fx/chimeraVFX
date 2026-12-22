@@ -26,27 +26,28 @@ struct TextMotion {
     let offset: Vec2, scale: Double, rotation: Double, opacity: Double, blur: Double, tracking: Double
     let order: String
     private let ease: EaseCurve, highest: [Double]
+    /// The smallest scale on the way, with curves that swing back or go too far.
+    private let smallest: Double
     private let reveal: Double, conceal: Double, overlap: Double
 
     init(_ v: ParamValues) {
-        func number(_ id: String, _ lo: Double, _ hi: Double, _ other: Double) -> Double {
-            let x = v.number(id, other)
-            return x.isFinite ? x.clamped(lo, hi) : other
-        }
-        offset = v.values["animOffset"]?.point ?? .zero
-        scale = number("animScale", 0, 10_000, 100) / 100
-        rotation = number("animRotation", -36_000, 36_000, 0) * .pi / 180
-        opacity = number("animOpacity", 0, 100, 0) / 100
-        blur = number("animBlur", 0, 1000, 0) * 0.5
-        tracking = number("animTracking", -100, 1000, 0) / 100 * number("size", 1, 4000, 96)
+        let by = v.point("animOffset")
+        offset = by.x.isFinite && by.y.isFinite ? by : .zero
+        scale = v.within("animScale", 0, 10_000, 100) / 100
+        rotation = v.within("animRotation", -36_000, 36_000, 0) * .pi / 180
+        opacity = v.within("animOpacity", 0, 100, 0) / 100
+        blur = v.within("animBlur", 0, 1000, 0) * 0.5
+        tracking = v.within("animTracking", -100, 1000, 0) / 100 * v.within("size", 1, 4000, 96)
         order = v.text("revealOrder")
-        reveal = number("reveal", 0, 100, 100) / 100
-        conceal = number("conceal", 0, 100, 0) / 100
-        overlap = number("revealSoft", 0, 100, 40) / 100
+        reveal = v.within("reveal", 0, 100, 100) / 100
+        conceal = v.within("conceal", 0, 100, 0) / 100
+        overlap = v.within("revealSoft", 0, 100, 40) / 100
         let curve = Easing.named(v.text("revealEase")) ?? Easing.all[0]
         ease = curve
+        let values = (0...128).map { curve(Double($0) / 128) }, from = scale
         var top = 0.0
-        highest = (0...128).map { top = max(top, curve(Double($0) / 128).clamped(0, 1)); return top }
+        highest = values.map { top = max(top, $0.clamped(0, 1)); return top }
+        smallest = values.map { TextMotion.size(from, $0) }.min() ?? from
     }
 
     /// Everything has arrived and nothing has left.
@@ -133,9 +134,13 @@ struct TextMotion {
 
     // MARK: Moving
 
+    /// A piece's scale on its way from `from` to 1. Coming from large it shrinks by the same factor in every moment: that looks even,
+    /// and curves that go too far don't make it tiny.
+    private static func size(_ from: Double, _ place: Double) -> Double { from > 1 ? pow(from, 1 - place) : max(0, from + (1 - from) * place) }
+
     /// Where a piece is in this state. `slide` is what extra letter spacing adds.
     func motion(_ s: State, pivot: Vec2, slide: Double = 0, density: Vec2) -> InkSheet.Motion {
-        let away = 1 - s.place, size = max(0, scale + (1 - scale) * s.place), angle = rotation * away
+        let away = 1 - s.place, size = TextMotion.size(scale, s.place), angle = rotation * away
         let c = cos(angle) * size, n = sin(angle) * size
         let at = Vec2(pivot.x * density.x, pivot.y * density.y)
         let x = at.x + (offset.x * away + slide) * density.x - (c * at.x - n * at.y)
@@ -146,12 +151,13 @@ struct TextMotion {
     func fade(_ s: State) -> Double { opacity + (1 - opacity) * s.show }
 
     /// How far any part of a piece is from where it will rest, at most. `half` is half the piece's width.
-    func distance(_ s: State, _ half: Double) -> Double { abs(1 - s.place) * (offset.length + (abs(1 - scale) + abs(rotation)) * half) }
+    func distance(_ s: State, _ half: Double) -> Double {
+        abs(1 - s.place) * (offset.length + abs(rotation) * half) + abs(1 - TextMotion.size(scale, s.place)) * half
+    }
 
     /// The strongest blur a sprite can get on its way, in its own pixels.
-    func softness(detail: Double, density: Vec2) -> Double {
-        let small = min(1, scale)
-        return blur > 0 || small < 0.8 ? InkSheet.softness(blur * density.x, scale: max(small, 0.02), detail: detail) : 0
+    func softness(_ density: Vec2) -> Double {
+        blur > 0 || smallest < 0.8 ? InkSheet.softness(blur * density.x, scale: max(smallest, 0.02)) : 0
     }
 
     /// How far each cluster is pushed aside by extra letter spacing that closes up as its piece arrives. The aligned edge of a line stays where it is.

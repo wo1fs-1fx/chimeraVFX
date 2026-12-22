@@ -12,7 +12,7 @@ final class LivePreview {
     private(set) var card: Card?
     private weak var face: CardFace?
     private var item: LibraryItem?
-    private var manner = Manner.compares
+    private var manner = CardManner.compares
     /// The pointer, 0…1 across the picture.
     private var x: CGFloat = 0
     /// Goes up with every card, so late pictures of the last one are thrown away.
@@ -41,10 +41,11 @@ final class LivePreview {
         start(c, state.item(c), f, x)
     }
 
-    private func start(_ c: Card, _ i: LibraryItem, _ f: CardFace, _ x: CGFloat) {
+    private func start(_ c: Card, _ i: LibraryItem, _ f: CardFace, _ x: CGFloat, still: Bool = false) {
         turn += 1
         card = c; item = i; face = f; self.x = x
-        manner = Manner.of(i)
+        manner = CardManner.of(i)
+        if still { if case .plays = manner {} else { manner = .stands } }
         switch manner {
         case .plays:
             began = CACurrentMediaTime()
@@ -52,8 +53,7 @@ final class LivePreview {
             RunLoop.main.add(t, forMode: .common)
             clock = t
         case .compares: before()
-        case .sweeps: draw()
-        case .stands: break
+        case .sweeps, .stands: draw()
         }
         guard state.trying else { return }
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tryOut() } }
@@ -90,11 +90,7 @@ final class LivePreview {
     /// Shows a card with one of its presets, while the pointer is on the preset's chip.
     func show(_ c: Card, _ i: LibraryItem, _ f: CardFace) {
         leave()
-        start(c, i, f, 0)
-        if case .plays = manner { return }
-        manner = .stands
-        f.compare(nil, 0)
-        draw()
+        start(c, i, f, 0, still: true)
     }
 
     // MARK: On the card
@@ -126,7 +122,7 @@ final class LivePreview {
                 self.drawing = false
                 guard self.turn == turn else { if self.again { self.draw() }; return }
                 if let i { self.face?.move(i); self.face?.note(note) }
-                if self.again, case .sweeps = self.manner { self.draw() }
+                if self.again, self.clock == nil { self.draw() }
             } }
         }
     }
@@ -152,8 +148,9 @@ final class LivePreview {
         guard let item, card != nil else { return }
         let m = state.model
         switch item {
+        case .effect where item.def?.kind == .audio: break
         case .effect, .stack, .look:
-            let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null }.map(\.id)), made = Trial.effects(item)
+            let ids = Set(m.aimed.filter { $0.kind.isVisual && $0.kind != .null }.map(\.id)), made = CardTrial.effects(item)
             guard !ids.isEmpty, !made.isEmpty else { return }
             trying = true
             // Presets of an effect that was just added are tried on that one, not on top of it.
@@ -175,7 +172,7 @@ final class LivePreview {
 
     /// Things that take time run in the viewer, where they would be: over the start of the clip, across the cut.
     private func play(_ item: LibraryItem) {
-        guard let run = Trial.Run(item, state) else { return }
+        guard let run = CardTrial.Run(item, state) else { return }
         trying = true
         let start = CACurrentMediaTime()
         run.show(player, 0)
@@ -199,7 +196,7 @@ final class LivePreview {
 
 /// What using something would do to the composition, without doing it.
 @MainActor
-enum Trial {
+enum CardTrial {
     /// The effects an item puts on a clip.
     static func effects(_ item: LibraryItem) -> [Effect] {
         func made(_ type: String, _ v: [String: Value], _ n: Int = 0) -> Effect { Effect(id: "try\(n)", type: type, params: v.mapValues { Prop($0) }) }

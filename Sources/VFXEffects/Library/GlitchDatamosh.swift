@@ -19,7 +19,7 @@ extension GlitchEffects {
         presets: [
             EffectPreset("Slow Melt", ["push": 90, "bloom": 20, "refresh": 4, "stray": 0, "detail": 20]),
             EffectPreset("Full Bloom", ["bloom": 100, "push": 420, "drag": 100, "refresh": 3, "block": 40]),
-            EffectPreset("Broken Stream", ["stray": 80, "refresh": 1, "push": 260, "block": 48, "drag": 80]),
+            EffectPreset("Broken Stream", ["stray": 80, "refresh": 0.6, "push": 260, "block": 48, "drag": 80]),
             EffectPreset("Only Real Motion", ["push": 0, "bloom": 60, "drag": 97, "detail": 60]),
         ],
         passes: [.run("shrink", scale: 0.25), .run("motion", scale: 0.25), .run("plan", scale: 0.25), .run("mosh")],

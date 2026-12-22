@@ -88,9 +88,8 @@ extension Op {
             Arg("command", .text, "A command, or a group like effects", aliases: ["name", "about", "topic", "cmd"]),
         ], aliases: ["ops", "commands", "list_commands", "list_ops"], order: ["command"], example: ["command": "add_text"]) { call in
             guard let s = try call.text("command") else { return CommandResult("Commands (help with \"command\" tells all about one):\n" + Op.overview()) }
-            if let o = Op.find(s) { return CommandResult(o.help(), data: ["input": o.schema]) }
-            if let g = Group.allCases.first(where: { $0.rawValue == Easing.key(s) || Easing.key($0.name) == Easing.key(s) }) { return CommandResult(Op.overview(g)) }
-            throw CommandError(CommandEngine.unknown(s))
+            guard let t = Reference.help(s, line: false) else { throw CommandError(CommandEngine.unknown(s)) }
+            return CommandResult(t)
         },
         Op("list_projects", .projects, .none, "All projects, the newest first", [Arg("query", .text, "Only those with this in the name", aliases: ["search", "name", "filter"])], aliases: ["projects", "ls", "list"], order: ["query"]) { call in
             let q = try call.text("query").map(Easing.key), all = try call.engine.host.projects(), open = call.engine.host.open?.project
@@ -105,7 +104,7 @@ extension Op {
         Op("create_project", .projects, .none, "Makes a project: a video with an empty timeline", [
             .need("name", .text, "What it is called", aliases: ["title", "project"]),
             format, width, height,
-            Arg("fps", .number, "Frames per second: 24, 25, 30 (default), 50 or 60", aliases: ["framerate", "frame_rate", "rate"]),
+            Arg("fps", .number, "Frames per second: 24, 25, 30 (default), 50 or 60", aliases: ["frame_rate", "rate"]),
             Arg("background", .value, "Color behind everything; black without it", aliases: ["background_color", "bg", "color"]),
         ], aliases: ["new_project", "create", "new"], order: ["name"], example: ["name": "Trip to Rome", "format": "vertical"]) { call in
             let name = try (call.text("name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -148,7 +147,7 @@ extension Op {
         },
         Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,
-            Arg("fps", .number, "Frames per second", aliases: ["framerate", "frame_rate"]),
+            Arg("fps", .number, "Frames per second", aliases: ["frame_rate"]),
             Arg("background", .value, "Color behind everything", aliases: ["background_color", "bg"]),
             Arg("range", .text, "Part to export, like \"2-10\"; \"all\" for everything", aliases: ["export_range", "in_out"]),
             Arg("notes", .text, "What the video is about, for you and others who work on it", aliases: ["description", "brief"]),
@@ -252,6 +251,6 @@ extension Op {
         for _ in 0..<n { guard let what = try call.engine.host.undo(id, redo: redo, who: call.who) else { break }; said.append(what) }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
         let c = try call.project().mainComp
-        return CommandResult("\(redo ? "Brought back" : "Undid") \(said.map { "“\($0)”" }.joined(separator: ", ")).\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
     }
 }

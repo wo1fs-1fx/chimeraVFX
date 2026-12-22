@@ -19,11 +19,11 @@ final class LibraryState {
     var query = ""
 
     /// What the grid shows. The tab and its shelves change together, so nothing flashes in between.
-    struct Page: Equatable { var tab: Tab; var searching = false; var shelves: [Shelf] = [] }
+    struct Page: Equatable { var tab: Tab; var searching = false; var shelves: [CardShelf] = [] }
     private(set) var page: Page
     var tab: Tab { page.tab }
     var searching: Bool { page.searching }
-    var shelves: [Shelf] { page.shelves }
+    var shelves: [CardShelf] { page.shelves }
     /// How many hits each tab has while searching.
     private(set) var hits: [Tab: Int] = [:]
     /// The shelf at the top of the grid: its chip is lit.
@@ -88,26 +88,26 @@ final class LibraryState {
     }
 
     /// The tab's shelves, with favorites and recently used things first.
-    private func filed(_ tab: Tab) -> [Shelf] {
+    private func filed(_ tab: Tab) -> [CardShelf] {
         var out = Catalog.shelves(tab)
         let here = Set(out.flatMap(\.cards).map(\.item.key))
-        func shelf(_ id: String, _ title: String, _ symbol: String, _ keys: [String]) -> Shelf? {
+        func shelf(_ id: String, _ title: String, _ symbol: String, _ keys: [String]) -> CardShelf? {
             let cards = keys.filter(here.contains).compactMap { LibraryItem(key: $0) }.compactMap { Catalog.card($0, on: id) }
-            return cards.isEmpty ? nil : Shelf(id: id, title: title, symbol: symbol, cards: cards)
+            return cards.isEmpty ? nil : CardShelf(id: id, title: title, symbol: symbol, cards: cards)
         }
         if tab != .media, let s = shelf("recent", "Recent", "clock", recents) { out.insert(s, at: 0) }
         if let s = shelf("favorites", "Favorites", "star.fill", favorites) { out.insert(s, at: 0) }
         if tab == .media {
             let files = files
-            if !files.isEmpty { out.insert(Shelf(id: "files", title: "", symbol: "folder", shape: asList ? .rows : .cards, cards: files), at: 0) }
+            if !files.isEmpty { out.insert(CardShelf(id: "files", title: "", symbol: "folder", shape: asList ? .rows : .cards, cards: files), at: 0) }
         }
         return out
     }
 
-    private func found(_ tab: Tab, _ words: [String]) -> [Shelf] {
+    private func found(_ tab: Tab, _ words: [String]) -> [CardShelf] {
         var cards = Catalog.search(query, tab).compactMap { Catalog.card($0, on: "found") }
         if tab == .media { cards = matching(words).map { fileCard($0, on: "found") } + cards }
-        return cards.isEmpty ? [] : [Shelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
+        return cards.isEmpty ? [] : [CardShelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
     }
 
     private func count(_ t: Tab) -> Int { Catalog.search(query, t).count + (t == .media ? matching(WordSearch.words(query)).count : 0) }
@@ -132,7 +132,10 @@ final class LibraryState {
     }
 
     private func matching(_ words: [String]) -> [MediaItem] {
-        WordSearch.rank(model.project?.media ?? [], words) { ($0.name, $0.labels ?? [], $0.notes ?? "", $0.kind == .image ? "pictures photo image" : ($0.kind == .audio ? "sound audio music" : "video movie")) }
+        WordSearch.rank(model.project?.media ?? [], words) { m in
+            let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
+            return (name: m.name, tags: m.labels ?? [], about: m.notes ?? "", group: kind)
+        }
     }
 
     private func fileCard(_ m: MediaItem, on shelf: String) -> Card {

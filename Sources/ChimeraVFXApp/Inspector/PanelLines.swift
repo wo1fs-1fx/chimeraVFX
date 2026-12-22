@@ -3,8 +3,6 @@ import VFXRender
 
 /// One line of the panel. The whole panel is a single lazy list of them, so a clip with twelve effects costs no more than what shows of it.
 enum PanelLine: Hashable {
-    /// The selected keyframes.
-    case keys
     case title(Part)
     /// Air at the end of a part, and the line under it.
     case end(Part)
@@ -13,7 +11,7 @@ enum PanelLine: Hashable {
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
-    case mask(ID), maskEnd(ID)
+    case mask(ID), maskEnd(ID), noMasks
 
     enum Extra: Hashable { case fit, parent, blend, matte, matteKind, speed, stretch, reverse, pitch, remap, shutter }
 }
@@ -27,7 +25,7 @@ extension Desk {
         switch p {
         case .effects: return !k.effects.isEmpty
         case .masks: return !k.masks.isEmpty
-        case .transform: return k.parent != nil
+        case .transform: return k.parent != nil || k.fit != .fit
         case .blending: return k.blend != .normal || k.matte != nil
         case .time: return k.speed != 1 || k.reversed || !k.keepPitch || k.props["timeRemap"] != nil
         case .blur: return k.motionBlur
@@ -60,13 +58,15 @@ extension Desk {
                 for s in ClipProps.mask where !(s.id == "path" && m.shape != .path) && !(m.shape == .path && ["center", "size", "rotation"].contains(s.id)) && !(s.id == "round" && m.shape != .rectangle) { out.append(.setting(.mask(m.id), s.id)) }
                 out.append(.maskEnd(m.id))
             }
+            if k.masks.isEmpty { out.append(.noMasks) }
         case .time:
             if k.props["timeRemap"]?.keys.isEmpty ?? true {
                 out += [.extra(.speed), .extra(.stretch), .extra(.reverse)]
                 if k.kind != .comp || hasSound(k) { out.append(.extra(.pitch)) }
             }
             out.append(.extra(.remap))
-        case .blur: if k.motionBlur { out.append(.extra(.shutter)) }
+            if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { out.append(.setting(.clip, "timeRemap")) }
+        case .blur: out.append(.extra(.shutter))
         case .blending:
             out.append(.extra(.blend))
             out.append(.setting(.clip, "opacity"))
@@ -88,7 +88,7 @@ extension Desk {
         guard !folded.contains(e.id) else { return }
         guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
         let owner = PropRef.Owner.effect(e.id)
-        if d.id == ChimeraFX.effect || model.problems[e.id] != nil { out.append(.effectNote(e.id)) }
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || explained.contains(e.id) { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
             // The mix belongs to the effect as a whole, so it leaves the last group.
@@ -118,6 +118,27 @@ extension Desk {
         case "path": return !isOne("path")
         case "gap": return zero("dash")
         default: return false
+        }
+    }
+
+    /// The line a field is on.
+    func line(of place: String, in lines: [PanelLine]) -> PanelLine? {
+        guard let k = clip else { return nil }
+        return lines.first { places([$0], k).contains(place) }
+    }
+
+    /// Puts a part back to how it comes. What the clip is (its text, its shape) stays.
+    func reset(_ p: Part, _ k: Clip) {
+        let ids = p.settings(k.kind).map(\.id).filter { !Desk.content.contains($0) }
+        if p == .time { model.resetTime(); return }
+        model.editClips("Reset \(p.title)") { k in
+            for i in ids { k.props[i] = nil }
+            switch p {
+            case .transform: k.parent = nil; k.fit = .fit
+            case .blending: k.blend = .normal; k.matte = nil
+            case .blur: k.motionBlur = false
+            default: break
+            }
         }
     }
 

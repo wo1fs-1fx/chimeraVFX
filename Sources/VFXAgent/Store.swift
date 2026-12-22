@@ -146,7 +146,7 @@ public final class ProjectStore: @unchecked Sendable {
 
     /// Runs `work` while no other thread or program can change the project. Waits for its turn, at most `limit` seconds.
     /// The lock goes away by itself when a program dies.
-    func locked<R>(_ id: ID, limit: Double = 20, _ work: () throws -> R) throws -> R {
+    @discardableResult func locked<R>(_ id: ID, limit: Double = 20, _ work: () throws -> R) throws -> R {
         let dir = folder.appendingPathComponent(".locks", isDirectory: true)
         do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch {
             throw CommandError("Can't write in \(folder.path): \(error.localizedDescription)")

@@ -87,13 +87,13 @@ private struct MainButton: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill((over ? Theme.accentBright : Theme.accent).ui))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(Press()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
+        .buttonStyle(PressStyle()).onHover { over = $0 }.opacity(enabled ? 1 : 0.5)
         .help("Makes a project that fits the first video, with the files on its timeline")
     }
 }
 
 /// Gives way a little while it is pressed.
-struct Press: ButtonStyle {
+struct PressStyle: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.975 : 1).brightness(c.isPressed ? -0.06 : 0).animation(.easeOut(duration: 0.08), value: c.isPressed) }
 }
 
@@ -192,7 +192,7 @@ private struct FormatCard: View {
             }
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }
-        .buttonStyle(Press()).onHover { over = $0 }
+        .buttonStyle(PressStyle()).onHover { over = $0 }
         .accessibilityLabel("New project, \(name), \(size.width) by \(size.height)")
     }
 

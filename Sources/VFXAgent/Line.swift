@@ -19,7 +19,8 @@ public enum Line {
 
     /// A command from its words. Words without a name fill the project and then the arguments that usually matter.
     /// `project` is used when none is named.
-    public static func command(_ words: [String], project: String? = nil, isProject: (String) -> Bool = { _ in true }) throws -> [String: JSON] {
+    public static func command(_ words: [String], project: String? = nil, isProject known: ((String) -> Bool)? = nil) throws -> [String: JSON] {
+        let isProject = known ?? { Read.number(.string($0)) == nil }
         guard let name = words.first else { throw CommandError("Say what to do: chimeravfx <command> …") }
         guard let op = Op.find(name) else { throw CommandError(CommandEngine.unknown(name)) }
         var o: [String: JSON] = [:], free: [String] = [], i = 1
@@ -44,17 +45,31 @@ public enum Line {
             } else { free.append(w) }
         }
         if op.use != .none, o["project"] == nil {
-            if let project, free.isEmpty || !isProject(free[0]) { o["project"] = .string(project) } else if !free.isEmpty, op.use == .changes || isProject(free[0]) { o["project"] = .string(free.removeFirst()) }
+            let open = op.order.filter { o[$0] == nil }, many = open.last.flatMap(op.arg).map { $0.kind == .files || $0.kind == .clips } ?? false
+            // A word too many can only be the project, even one that isn't there: then the answer says which are. Where a project has to be
+            // named it comes first, unless the only word is something the command can't do without.
+            let extra = project == nil && op.use == .changes ? free.count > 1 || !(open.first.flatMap(op.arg)?.required ?? false) : !many && free.count > open.count
+            if !free.isEmpty, isProject(free[0]) || extra { o["project"] = .string(free.removeFirst()) } else if let project { o["project"] = .string(project) }
         }
         for a in op.order where o[a] == nil && !free.isEmpty {
-            // The last one takes everything that is left when it is a list.
-            if a == op.order.last, let k = op.arg(a)?.kind, k == .files || k == .clips { o[a] = .list(free); free = [] } else { o[a] = value(free.removeFirst()) }
+            // The last one takes everything that is left when it is a list or words.
+            let last = a == op.order.last, kind = op.arg(a)?.kind
+            if last, kind == .files || kind == .clips { o[a] = .list(together(free)); free = [] }
+            else if last, kind == .text, free.count > 1 { o[a] = .string(free.joined(separator: " ")); free = [] }
+            else { o[a] = value(free.removeFirst()) }
         }
         if !free.isEmpty {
             throw CommandError("“\(free[0])” has no name. Write arguments as name=value: \(op.args.map(\.name).joined(separator: ", ")).\nExample: \(op.exampleLine)")
         }
-        o["op"] = .string(op.name)
+        o["op"] = .string(op.name == "list_effects" ? name : op.name)
         return o
+    }
+
+    /// "lane 2" without quotes is still one thing.
+    private static func together(_ words: [String]) -> [String] {
+        var out: [String] = []
+        for w in words where words.count < 3 || w.lowercased() != "and" { if let l = out.last, ["lane", "track", "layer"].contains(l.lowercased()), Int(w) != nil { out[out.count - 1] = "\(l) \(w)" } else { out.append(w) } }
+        return out
     }
 
     /// Lists and objects are read as JSON; everything else stays text, which every argument understands.

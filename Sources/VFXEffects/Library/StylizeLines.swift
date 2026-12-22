@@ -140,13 +140,13 @@ extension StylizeEffects {
             EffectPreset("Bold Shapes", ["smooth_": 48, "tones": 3, "weight": 6.5, "lines_": 60]),
             EffectPreset("No Lines", ["lines_": 0, "tones": 5, "smooth_": 24]),
         ],
-        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: 0) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("draw")],
+        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("draw")],
         shader: PaintKit.flow + PaintKit.calm + PaintKit.lines + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
         float4 flat_(FX fx, P p) { float4 c = calmColor(fx, fx.prevT, fx.pass(3, fx.uv), max(p.smooth_ * 0.6, 1.5 * fx.px), 200.0); return premul(c.rgb, step(0.0001, c.a)); }
         float4 draw(FX fx, P p) {
-          float3 rgb = stepped(plain(fx.pass(4, fx.uv)), float(p.tones), 0.02, p.color);
+          float3 rgb = stepped(areas(fx, fx.uv), float(p.tones), 0.02, p.color);
           rgb = mix(rgb, p.ink.rgb, p.ink.a * outline(fx.pass(6, fx.uv), p.lines_));
           return premul(rgb, fx.src().a);
         }
@@ -154,6 +154,11 @@ extension StylizeEffects {
 
     /// Flat colors and outlines, for `cartoon` and `comicBook`. Needs `flow` and `lines`.
     static let flat = """
+    // The flat areas (pass 4), a touch softened, so that the steps between two tones don't run along single pixels.
+    static float3 areas(FX fx, float2 uv) {
+      float2 e = max(2.0, 3.0 * fx.px) / fx.size, f = float2(e.x, -e.y);
+      return plain(fx.pass(4, uv) * 2.0 + fx.pass(4, uv + e) + fx.pass(4, uv - e) + fx.pass(4, uv + f) + fx.pass(4, uv - f));
+    }
     // A few even steps from dark to light, with clean edges between them.
     static float3 stepped(float3 c, float n, float soft, float color) {
       float3 lab = rgb2oklab(c); float level = pow(clamp(lab.x, 0.0, 1.0), 0.9) * n, k = clamp(max(fwidth(level) * 0.8, 0.02) + 0.5 * soft, 0.02, 0.5);
@@ -189,7 +194,7 @@ extension StylizeEffects {
             EffectPreset("Black and White", ["color": -100, "off": 0, "paper": 25, "shadows": 65]),
             EffectPreset("Big Dots", ["dots": 20, "color": 85, "off": 4, "weight": 6, "paper": 15]),
         ],
-        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: 0) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("print")],
+        passes: [.run("tensor", scale: 0.5), .blur(scale: 0.5) { $0["weight"] * 1.4 + 5 }, .blur(scale: 0.25, input: -1) { _ in 170 }, .run("field", scale: 0.5), .run("flat_", scale: 0.5, input: -1), .run("edges"), .run("trace"), .run("print")],
         shader: PaintKit.flow + PaintKit.calm + PaintKit.lines + PaintKit.paper + flat + """
         float4 field(FX fx, P p) { return drawnField(fx, float2(1, 0), 1.0, false); }
         float4 edges(FX fx, P p) { return across(fx, fx.passT[4], p.weight, false); }
@@ -202,19 +207,20 @@ extension StylizeEffects {
         float4 print(FX fx, P p) {
           float2 q = fx.pos / fx.px; float size = max(p.dots, 2.0), fibers = tooth(q, fx.px), blots = fbm(q / 210.0, 3) - 0.5;
           float3 rgb = 0.0, sheet = mix(float3(0.99, 0.985, 0.97), float3(0.94, 0.875, 0.74), p.paper) * (1.0 + p.paper * (0.10 * (fibers - 0.5) + 0.16 * blots));
-          // One plate for each ink: cyan, magenta and yellow, each a little off in its own direction. Every ink comes in five strengths.
+          // One plate for each ink: cyan, magenta and yellow, each a little off in its own direction. Every ink comes in five strengths,
+          // and dark pictures are printed brighter than they are.
           // What all three have in common would only be mud: black takes most of it.
           float gray = 0.0;
           for (int i = 0; i < 3; i++) {
             float2 d = i == 0 ? float2(-0.9, 0.35) : i == 1 ? float2(0.75, 0.55) : float2(0.1, -0.8);
-            float3 c = 1.0 - stepped(pow(plain(fx.pass(4, fx.uv + d * p.off / fx.size)), 0.9), 6.0, 0.02, max(p.color, -1.0)); float low = min3(c.r, c.g, c.b); gray = i == 2 ? low : gray;
+            float3 c = 1.0 - stepped(pow(areas(fx, fx.uv + d * p.off / fx.size), 0.7), 6.0, 0.02, p.color); float low = min3(c.r, c.g, c.b); gray = i == 2 ? low : gray;
             float v = p.color < -0.98 ? 0.0 : clamp((c[i] - 0.75 * low - 0.05) * 1.08, 0.0, 1.0), five = (floor(v * 4.0) + smoothstep(0.42, 0.58, fract(v * 4.0))) / 4.0;
             rgb[i] = 1.0 - screen(fx.pos + d * p.off, i == 0 ? 0.262 : i == 1 ? 1.309 : 0.0, size, five) * (1.0 - p.paper * (0.10 + 0.25 * (fibers - 0.35)));
           }
           // Real inks are not quite pure: cyan swallows some green, magenta some blue.
           float3 ink = 1.0 - rgb; rgb = (1.0 - ink.x * float3(0.96, 0.32, 0.10)) * (1.0 - ink.y * float3(0.07, 0.90, 0.38)) * (1.0 - ink.z * float3(0.0, 0.07, 0.88));
           // The black plate: outlines, solid shadows, and dots where it is only half dark.
-          float4 t = fx.pass(6, fx.uv); float dark = mix(t.x, fx.pass(3, fx.uv).w, 0.4) + 0.35 * (fx.pass(2, fx.uv).w - 0.45), edge_ = mix(1.25, 0.62, p.shadows), soft = max(fwidth(dark) * 0.7, 0.015);
+          float4 t = fx.pass(6, fx.uv); float dark = mix(t.x, fx.pass(3, fx.uv).w, 0.4) + 0.35 * (around(fx) - 0.45), edge_ = mix(1.25, 0.62, p.shadows), soft = max(fwidth(dark) * 0.7, 0.015);
           float black = p.shadows > 0.0 ? smoothstep(edge_ - soft, edge_ + soft, dark) : 0.0, half_ = max(p.shadows > 0.0 ? clamp((dark - edge_ + 0.34) / 0.34, 0.0, 1.0) * 0.62 : 0.0, 1.02 * pow(clamp((gray - 0.12) / 0.66, 0.0, 1.0), 1.15));
           black = max(max(black, screen(fx.pos, 0.785, size, half_)), outline(t, p.lines_));
           black *= 1.0 - p.paper * 0.22 * smoothstep(0.55, 0.95, fibers + 0.4 * blots);
@@ -243,7 +249,7 @@ extension StylizeEffects {
             EffectPreset("Fine", ["count": 40, "weight": 1, "smooth_": 14]),
         ],
         passes: [.blur(scale: 0.5) { $0["smooth_"] }, .blur(scale: 0.5) { _ in 5 }, .run("effect")],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 },
         shader: """
         static float high(FX fx, float2 at) { float4 c = fx.pass(1, at / fx.size); return luma(c.rgb) + 1.0 - c.a; }
         // A line of even width where v is a whole number: slope is how much v changes per pixel.

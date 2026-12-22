@@ -12,6 +12,8 @@ struct Columns: Equatable {
     static let gap: CGFloat = 8
     static let value: CGFloat = 62
     static let row: CGFloat = 24
+    /// From the panel's edges to the cards of effects and masks.
+    static let card: CGFloat = 4
 
     let width: CGFloat
     var label: CGFloat { min(124, max(78, (width * 0.29).rounded())) }
@@ -30,28 +32,41 @@ final class Desk {
     @ObservationIgnored let model: AppModel
     @ObservationIgnored let ring = FieldRing()
     @ObservationIgnored let colors = ColorSource()
-    /// Where the panel is in the window, from its top left.
-    @ObservationIgnored var frame = CGRect.zero
+    @ObservationIgnored let window = WindowBox()
+    @ObservationIgnored weak var box: NSView?
 
     init(_ m: AppModel) {
         model = m
         colors.model = m
         colors.side = { [weak self] in self?.frame ?? .zero }
+        ring.order = { [weak self] in
+            guard let self, let k = self.clip else { return [] }
+            return self.places(self.transition.map { t in self.settings(t, k).map { .setting(t.owner, $0.id) } } ?? self.lines(k), k)
+        }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
+    }
+
+    /// Where the panel is in the window, from its top left.
+    var frame: CGRect {
+        guard let b = box, let v = b.window?.contentView else { return .zero }
+        let r = b.convert(b.bounds, to: v)
+        return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
     }
 
     // MARK: The clip that shows
 
     /// Worked out once for each change, because every line asks for it.
-    @ObservationIgnored private var cached: (revision: Int, comp: ID?, lead: ID?, selection: Set<ID>, clip: Clip?, others: [Clip])?
+    @ObservationIgnored private var cached: (revision: Int, comp: ID?, lead: ID?, selection: Set<ID>, transition: TransitionRef?, clip: Clip?, others: [Clip])?
 
     private func look() -> (clip: Clip?, others: [Clip]) {
-        let r = model.revision, c = model.trail.last, l = model.lead, s = model.selection
-        if let k = cached, k.revision == r, k.comp == c, k.lead == l, k.selection == s { return (k.clip, k.others) }
-        let clip = model.clip, others = s.count > 1 ? model.clips.filter { $0.id != l } : []
-        cached = (r, c, l, s, clip, others)
+        let r = model.revision, c = model.trail.last, l = model.lead, s = model.selection, t = model.transition
+        if let k = cached, k.revision == r, k.comp == c, k.lead == l, k.selection == s, k.transition == t { return (k.clip, k.others) }
+        let clip = model.clip ?? model.comp.clip(t?.clip), others = s.count > 1 ? model.clips.filter { $0.id != clip?.id } : []
+        cached = (r, c, l, s, t, clip, others)
         return (clip, others)
     }
+    /// The transition whose settings show: no clip is selected then.
+    var transition: TransitionRef? { model.selection.isEmpty ? model.transition : nil }
     var clip: Clip? { look().clip }
     /// The other selected clips: changes go to them too.
     var others: [Clip] { look().others }
@@ -72,24 +87,81 @@ final class Desk {
     var pictures = 0
     /// Widths and heights that are changed separately, or together when that isn't usual for them.
     var unusual: Set<PropRef> = []
+    /// Effects that tell what they do.
+    var explained: Set<ID> = []
+    /// The clip whose picture is being made for ChimeraFX Studio.
+    var grading: ID?
+    /// Draws clips by themselves, away from the main thread.
+    @ObservationIgnored var painter: RenderEngine?
+    @ObservationIgnored let drawing = DispatchQueue(label: "vfx.inspector", qos: .userInitiated)
+    /// What looks are called, once it was read.
+    @ObservationIgnored var names: [String: String] = [:]
+
+    // MARK: Moving effects
+
+    /// Where something that is being dragged over the panel would go.
+    enum Landing: Equatable {
+        /// On the clip as a whole.
+        case clip
+        /// Before the effect with this number.
+        case effect(Int)
+    }
+    var landing: Landing?
+    /// The effect that is being moved, and how far down its head is held.
+    var lifted: ID?
+    /// Where the heads of the effects and the ends of their cards are, in the panel.
+    @ObservationIgnored var heads: [ID: CGRect] = [:]
+    /// True while the panel itself chooses an effect or a mask: it is in sight already.
+    @ObservationIgnored private(set) var quiet = false
+
+    /// Makes an effect the one that is worked on: the viewer shows its points.
+    func pick(effect e: ID?) { quietly { if model.effect != e { model.effect = e } } }
+    func pick(mask m: ID?) { quietly { if model.mask != m { model.mask = m } } }
+    /// A line was clicked: the viewer shows the handles for what is worked on. Placing the clip takes them back from effects and masks.
+    func touched(_ l: PanelLine) {
+        switch l {
+        case .setting(.effect(let e), _), .heading(.effect(let e), _), .effect(let e), .effectNote(let e): pick(effect: e)
+        case .title(let p) where p.places: pick(effect: nil); pick(mask: nil)
+        case .setting(.clip, let id):
+            guard let kind = clip?.kind, Part.allCases.contains(where: { $0.places && $0.settings(kind).contains { $0.id == id } }) else { return }
+            pick(effect: nil); pick(mask: nil)
+        default: break
+        }
+    }
+    func quietly(_ f: () -> Void) {
+        quiet = true
+        f()
+        // The panel hears of the change in the next turn.
+        DispatchQueue.main.async { DispatchQueue.main.async { self.quiet = false } }
+    }
 
     // MARK: Changing
 
-    /// The drag that is going on.
-    @ObservationIgnored private var running: String?
+    /// The drag that is going on, the press of the mouse it began with, and how many were given up by then.
+    @ObservationIgnored private var running: (name: String, press: Int, givenUp: Int)?
+    private var press: Int {
+        if let e = NSApp.currentEvent, [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(e.type) { return e.eventNumber }
+        return NSEvent.pressedMouseButtons & 1 == 1 ? running?.press ?? -1 : -1
+    }
 
     /// Runs one small change of a drag. All of them are one undo step; after Escape the rest of the drag does nothing.
     func move(_ name: String, _ done: Bool, _ change: (String) -> Void) {
-        if running == name, model.gesture != name {
+        let p = press
+        if let r = running, r.name == name, r.press == p, r.givenUp != model.givenUp {
             if done { running = nil }
             return
         }
         change(name)
-        running = done || model.gesture != name ? nil : name
+        running = done ? nil : (name, p, model.givenUp)
         if done { model.endGesture() }
     }
+    /// Everything as it was before typing or a drag began.
+    func giveUp() { model.cancelGesture(); running = nil }
 
-    func set(_ r: PropRef, _ v: Value, _ done: Bool = true) { move("\(r)", done) { model.set(r, v, gesture: $0) } }
+    func set(_ r: PropRef, _ v: Value, _ done: Bool = true) {
+        if case .effect(let e) = r.owner { pick(effect: e) }
+        move("\(r)", done) { model.set(r, v, gesture: $0) }
+    }
 }
 
 /// The parts of the panel, each with a title that folds it.
@@ -107,7 +179,10 @@ enum Part: String, CaseIterable {
         }
     }
     /// Folded until something in it is used: most clips never need it.
-    var rare: Bool { [.animator, .trim, .depth, .crop, .time].contains(self) }
+    var rare: Bool { [.animator, .trim, .depth, .crop, .masks, .time, .blur].contains(self) }
+
+    /// Says where the clip is and which part of it shows.
+    var places: Bool { self == .transform || self == .depth || self == .crop }
 
     /// What a kind of clip shows, what it is made of first.
     static func of(_ k: ClipKind) -> [Part] {
@@ -162,6 +237,20 @@ struct Reading: Equatable {
 }
 
 extension Desk {
+    func isLocked(_ k: Clip) -> Bool { k.locked || model.comp.lane(k.lane).locked }
+    func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
+
+    /// Shows a value in the viewer without setting it; nil takes it away.
+    func tryOut(_ r: PropRef, _ v: Value?) {
+        guard let v else { model.player.tryOut(nil); return }
+        model.player.tryOut { c in if let i = c.index(r.clip) { c.clips[i].store(r, Prop(v)) } }
+    }
+    /// The same for what isn't a setting: a blend mode, for example.
+    func tryOut(_ f: ((inout Clip) -> Void)?) {
+        guard let f, let id = clip?.id else { model.player.tryOut(nil); return }
+        model.player.tryOut { c in if let i = c.index(id) { f(&c.clips[i]) } }
+    }
+
     /// Reads a setting at the playhead.
     func read(_ owner: PropRef.Owner, _ s: ParamSpec) -> Reading? {
         let (clip, others) = look()

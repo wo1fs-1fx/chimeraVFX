@@ -46,7 +46,7 @@ struct Slot {
     /// The value, or only this slot's part of it.
     func reading(_ v: Value) -> Value { part.map { .number($0 == 0 ? v.point.x : v.point.y) } ?? v }
 
-    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? spec.describe(v) }
+    func show(_ v: Value) -> String { part.map { reading.describe(.number($0 == 0 ? v.point.x : v.point.y)) } ?? Show.value(v, spec) }
 }
 
 /// Finds what a command talks about in a project: clips by id, name, lane or kind, media, moments, properties.
@@ -114,10 +114,18 @@ final class Finder {
         case .object: return j.first("id", "clip", "name").flatMap(\.text).map { [$0] } ?? []
         default:
             let s = (j.text ?? "").trimmingCharacters(in: .whitespaces)
+            // "c1 c2", "c1, c2 and c3", "c1-c4": ids can't be anything else.
+            let parts = s.split(whereSeparator: { " ,&+;".contains($0) }).map(String.init).filter { $0.lowercased() != "and" }
+            func isID(_ w: String) -> Bool { w.range(of: #"^[cC]\d+$"#, options: .regularExpression) != nil }
+            if parts.count > 1, parts.allSatisfy(isID) { return parts }
+            if let r = s.range(of: #"^[cC]\d+\s*(-|–|to|\.\.+)\s*[cC]\d+$"#, options: .regularExpression), !r.isEmpty {
+                let ends = s.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { $0.components(separatedBy: "to") }.filter(isID)
+                if ends.count == 2, let a = try byID(ends[0]), let b = try byID(ends[1]), a.lane == b.lane { return Timeline.lane(a.lane, of: comp).filter { $0.start >= min(a.start, b.start) && $0.start <= max(a.start, b.start) }.map(\.id) }
+            }
             // A name can have a comma in it.
             if !s.contains(",") { return s.isEmpty ? [] : [s] }
             if let r = try? find(s), !r.clips.isEmpty { return [s] }
-            return s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return try s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.flatMap { try words(.string($0)) }
         }
     }
 
@@ -175,12 +183,15 @@ final class Finder {
         func bare(_ s: String) -> String { Easing.key((s as NSString).deletingPathExtension) }
         let exact = list.filter { Easing.key($0.name) == k || bare($0.name) == k || $0.media == k }
         if !exact.isEmpty { return exact }
-        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k }.map(\.id))
+        let items = Set(project.media.filter { Easing.key($0.id) == k || Easing.key($0.name) == k || bare($0.name) == k || Finder.file($0) == k }.map(\.id))
         let used = list.filter { $0.media.map(items.contains) ?? false }
         if !used.isEmpty { return used }
         let part = list.filter { k.count > 1 && (Easing.key($0.name).contains(k) || Easing.key($0.props["text"]?.value.text ?? "").contains(k)) }
         return part
     }
+
+    /// The name of an item's file with its ending. Items are called without it, but it is what people see in a folder.
+    private static func file(_ m: MediaItem) -> String { Easing.key((m.path as NSString).lastPathComponent) }
 
     private func byID(_ s: String) throws -> Clip? {
         if let c = comp.clip(s) ?? comp.clip(s.lowercased()) { return c }
@@ -246,7 +257,7 @@ final class Finder {
         default: break
         }
         if w.contains("/") { let p = URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path; return all.filter { $0.path == p } }
-        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
+        for test in [{ $0.id.lowercased() == w.lowercased() }, { Easing.key($0.name) == k }, { bare($0.name) == k }, { Finder.file($0) == k }, { bare($0.name) == bare(w) }, { "m\(k)" == $0.id }, { k.count > 1 && Easing.key($0.name).contains(k) }] as [(MediaItem) -> Bool] {
             let m = all.filter(test)
             if !m.isEmpty { return m }
         }
@@ -334,7 +345,7 @@ final class Finder {
         if name.contains("."), c.effects.isEmpty, near == nil || !name.lowercased().hasPrefix("mask") {
             throw CommandError("\(c.label) has no effects, so there is no “\(name)”. Add one first with add_effect. Its own properties: \(c.specs.map(\.id).joined(separator: ", ")).")
         }
-        throw CommandError("\(c.label) is \(c.kind.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(words.joined(separator: ", ")).")
+        throw UnknownProperty(clip: c, name: name, near: near, all: words)
     }
 
     static func slot(_ name: String, _ c: Clip, value: JSON? = nil, note: (String) -> Void) -> Slot? {
@@ -401,6 +412,8 @@ final class Finder {
             if head.isEmpty, w.count == 1 { return slot("position", i) }
             if ["scale", "position", "pos", "anchor", "offset"].contains(head), let s = slot(["pos": "position", "offset": "position"][head] ?? head, i) { return s }
         }
+        // xPosition, y_scale
+        if let i = ["x": 0, "y": 1][k.prefix(1)], let id = ["position": "position", "pos": "position", "offset": "position", "scale": "scale", "anchor": "anchor"][k.dropFirst()] { return slot(id, i) }
         if k == "left" || k == "top" { return slot("position", k == "left" ? 0 : 1) }
         return nil
     }
@@ -414,7 +427,7 @@ final class Finder {
         // The one added last is the one people talk about.
         if let e = c.effects.last(where: { Easing.key($0.type) == k || Easing.key(EffectRegistry.shared[$0.type]?.name ?? "") == k }) { return e }
         if ["last", "effect", "it"].contains(k) { return c.effects.last }
-        if let d = EffectRegistry.shared.find(s), let e = c.effects.last(where: { $0.type == d.id }) { return e }
+        if let d = Words.find(s, kinds: [.filter, .audio]), let e = c.effects.last(where: { $0.type == d.id }) { return e }
         return k.count > 2 ? c.effects.last { Easing.key(EffectRegistry.shared[$0.type]?.name ?? $0.type).contains(k) } : nil
     }
 
@@ -479,4 +492,11 @@ enum Sizing {
         let x = q.map(\.x), y = q.map(\.y)
         return (Vec2(x.min() ?? 0, y.min() ?? 0), Vec2(x.max() ?? 0, y.max() ?? 0))
     }
+}
+
+/// A clip has nothing by this name. Commands that make clips go on without it.
+struct UnknownProperty: Error, CustomStringConvertible {
+    let clip: Clip, name: String, near: String?, all: [String]
+    var description: String { "\(clip.label) is \(clip.kind.article) clip and has no “\(name)”.\(near.map { " Did you mean “\($0)”?" } ?? "") It has: \(all.joined(separator: ", "))." }
+    var short: String { "“\(name)” isn't a property of \(clip.kind.article) clip, so it was ignored.\(near.map { " Did you mean “\($0)”?" } ?? "") get_clip shows them all." }
 }

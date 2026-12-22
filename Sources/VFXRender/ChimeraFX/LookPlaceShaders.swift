@@ -11,7 +11,7 @@ extension LookShaders {
     }
 
     // Vignette and spot exposure. p: spot x, y, radius, softness, roundness, stops, inside instead, color.
-    fragment float4 look_ring(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_ring(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float m = ring(across(in.position, at), float2(p[0], p[1]), p[2], p[3], p[4], at);
       float k = exp2(p[5] * (p[6] > 0.5 ? 1.0 - m : m));
@@ -20,7 +20,7 @@ extension LookShaders {
     }
 
     // Graduated filter. p: direction x, y, start, end, mode (0 color, 1 neutral density, 2 screen), amount or stops, color.
-    fragment float4 look_gradient(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_gradient(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float t = dot((across(in.position, at) - 0.5) * at.size / at.unit, float2(p[0], p[1]));
       float m = smoothstep(p[2], p[3], t);
@@ -35,7 +35,7 @@ extension LookShaders {
     }
 
     // p: where the light comes in x, y, radius, intensity, inner color, outer color.
-    fragment float4 look_leak(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_leak(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float2 d = (cell(in.position, at) - float2(p[0], p[1])) / p[2];
       float far = dot(d, d);
@@ -48,7 +48,7 @@ extension LookShaders {
     static float overlap(float a0, float a1, float b0, float b1) { return max(0.0, min(a1, b1) - max(a0, b0)); }
 
     // Cinema bars. p: where they end and start again, along y (0) or x (1), opacity, color (display values).
-    fragment float4 look_bars(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_bars(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float2 q = floor(cell(in.position, at)), size = at.size;
       if (any(q < 0.0) || any(q >= size)) return c;
@@ -75,7 +75,7 @@ extension LookShaders {
     }
 
     // Each color of the picture at its own size. p: centre x, y (pixels), amount, falloff, shift of red, green, blue.
-    fragment float4 look_fringe(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_fringe(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]]) {
       float4 c = work.read(uint2(in.position.xy));
       float2 centre = float2(p[0], p[1]), d = cell(in.position, at) - centre;
       float r = length(d) / at.unit;
@@ -91,7 +91,7 @@ extension LookShaders {
     }
 
     // Half the size, colors times alpha.
-    fragment float4 look_half(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) {
+    fragment Rounded look_half(VOut in [[stage_in]], texture2d<float> work [[texture(0)]]) {
       uint2 a = uint2(in.position.xy) * 2, last = uint2(work.get_width(), work.get_height()) - 1, b = min(a + 1, last);
       a = min(a, last);
       float4 s = float4(0.0);
@@ -100,7 +100,7 @@ extension LookShaders {
     }
 
     // Barrel and pincushion. p: k, inwards, scale, blends in the half size, fades outside.
-    fragment float4 look_bend(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> half_ [[texture(1)]]) {
+    fragment Rounded look_bend(VOut in [[stage_in]], constant At &at [[buffer(0)]], constant float *p [[buffer(1)]], texture2d<float> work [[texture(0)]], texture2d<float> half_ [[texture(1)]]) {
       float2 centre = 0.5 * at.size, d = cell(in.position, at) - centre;
       float r = length(d) / at.unit, k = p[0], bend, along;
       if (p[1] < 0.5) { bend = 1.0 + k * r * r; along = 1.0 + 3.0 * k * r * r; }

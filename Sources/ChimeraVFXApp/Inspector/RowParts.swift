@@ -77,7 +77,7 @@ struct WordsRow: View {
     var place: String { "\(r.ref.owner) \(spec.id)" }
 
     var body: some View {
-        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }) { s, done in
+        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }, giveUp: { desk.giveUp() }) { s, done in
             if !r.mixed || !s.isEmpty { desk.set(r.ref, .text(s), done) }
         }
         .padding(.horizontal, 7).padding(.vertical, 3.5)

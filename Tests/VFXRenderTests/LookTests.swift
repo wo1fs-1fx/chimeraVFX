@@ -1,3 +1,5 @@
+import Accelerate
+import CCFX
 import CoreGraphics
 import Foundation
 import Metal
@@ -7,103 +9,145 @@ import Testing
 @testable import VFXEffects
 @testable import VFXRender
 
-/// Pictures as numbers: premultiplied, gamma-encoded, straight from and to the GPU.
-struct Pixels {
-    var w: Int, h: Int
-    var data: [SIMD4<Float>]
+/// Pictures as numbers: red, green, blue, alpha, premultiplied and gamma-encoded, straight from and to the GPU.
+private struct Pixels {
+    let w: Int, h: Int
+    var data: [Float]
 
-    init(_ w: Int, _ h: Int, _ f: (Double, Double, Int, Int) -> SIMD4<Float>) {
+    init(_ w: Int, _ h: Int, _ f: (Double, Double, Int, Int) -> SIMD4<Double>) {
         self.w = w; self.h = h
         data = []
-        data.reserveCapacity(w * h)
-        for y in 0..<h { for x in 0..<w { data.append(f((Double(x) + 0.5) / Double(w), (Double(y) + 0.5) / Double(h), x, y)) } }
+        data.reserveCapacity(w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                let c = f((Double(x) + 0.5) / Double(w), (Double(y) + 0.5) / Double(h), x, y)
+                for i in 0..<4 { data.append(Float(c[i])) }
+            }
+        }
     }
 
     init(_ t: Tex) {
         w = t.width; h = t.height
-        var half = [SIMD4<Float16>](repeating: .zero, count: w * h)
+        var half = [Float16](repeating: 0, count: w * h * 4)
         half.withUnsafeMutableBytes { t.mtl.getBytes($0.baseAddress!, bytesPerRow: t.width * 8, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0) }
-        data = half.map { SIMD4<Float>($0) }
+        data = [Float](repeating: 0, count: w * h * 4)
+        Pixels.convert(&half, 2, &data, 4, w * 4, h, vImageConvert_Planar16FtoPlanarF)
     }
 
     func texture(_ ctx: FrameContext) -> Tex {
         let t = ctx.pool.take(w, h)
-        let half = data.map { SIMD4<Float16>($0) }
+        var from = data, half = [Float16](repeating: 0, count: data.count)
+        Pixels.convert(&from, 4, &half, 2, w * 4, h, vImageConvert_PlanarFtoPlanar16F)
         half.withUnsafeBytes { t.mtl.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: w * 8) }
         return t
     }
 
-    /// What looks react to: dark to bright, strong and soft colors, skin, small lights brighter than white, fine texture and, if asked for, see-through parts.
-    static func scene(_ w: Int, _ h: Int, alpha: Bool = false, lights: Float = 1) -> Pixels {
+    private static func convert(_ a: UnsafeMutableRawPointer, _ sizeA: Int, _ b: UnsafeMutableRawPointer, _ sizeB: Int, _ w: Int, _ h: Int, _ f: (UnsafePointer<vImage_Buffer>, UnsafePointer<vImage_Buffer>, vImage_Flags) -> vImage_Error) {
+        var from = vImage_Buffer(data: a, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * sizeA), to = vImage_Buffer(data: b, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * sizeB)
+        _ = f(&from, &to, vImage_Flags(kvImageNoFlags))
+    }
+
+    func at(_ x: Int, _ y: Int) -> SIMD4<Float> { let i = (y * w + x) * 4; return SIMD4(data[i], data[i + 1], data[i + 2], data[i + 3]) }
+    var alpha: [Float] { stride(from: 3, to: data.count, by: 4).map { data[$0] } }
+    var peak: Float { vDSP.maximum(data) }
+
+    /// The largest and the average difference in display values. The average is no number when either picture has something that isn't one.
+    func off(_ o: Pixels) -> (max: Float, mean: Float) {
+        let d = vDSP.subtract(data, o.data)
+        return (vDSP.maximumMagnitude(d), vDSP.meanMagnitude(d))
+    }
+
+    /// What looks react to: dark to bright, strong and soft colors, skin, small lights, fine texture and, if asked for, see-through parts.
+    static func scene(_ w: Int, _ h: Int, alpha: Bool = false, lights: Double = 1) -> Pixels {
         Pixels(w, h) { u, v, x, y in
             var c = SIMD3<Double>(u, 0.55 * u + 0.2 * v, 1 - 0.8 * u) * (0.25 + 0.75 * v)
             if v > 0.75 { c = SIMD3(repeating: u) }
-            if u > 0.1, u < 0.3, v > 0.2, v < 0.5 { c = SIMD3(0.85, 0.64, 0.52) * (0.8 + 0.2 * u * v * 10) }
+            if u > 0.1, u < 0.3, v > 0.2, v < 0.5 { c = SIMD3(0.85, 0.64, 0.52) * (0.8 + 2 * u * v) }
             if u > 0.62, u < 0.8, v > 0.15, v < 0.4 { c = SIMD3(0.97, 0.97, 0.95) }
             let texture = 0.04 * sin(Double(x) * 1.9) * sin(Double(y) * 2.3) + 0.03 * sin(Double(x * 7 + y * 13))
-            c += SIMD3(repeating: texture) * (u > 0.4 ? 1 : 0.2)
+            c += SIMD3(repeating: texture * (u > 0.4 ? 1 : 0.2))
             for (lx, ly, r) in [(0.42, 0.3, 0.012), (0.9, 0.6, 0.02), (0.05, 0.08, 0.008), (0.55, 0.62, 0.004)] {
-                let d = hypot((u - lx) * Double(w) / Double(h), v - ly)
-                if d < r { c = SIMD3(1, 0.95, 0.85) * Double(lights) }
+                let dx = (u - lx) * Double(w) / Double(h), dy = v - ly
+                if dx * dx + dy * dy < r * r { c = SIMD3(1, 0.95, 0.85) * lights }
             }
-            c = simd_max(c, SIMD3(repeating: 0))
-            let a = alpha ? min(1, max(0, 1.6 - 2.2 * hypot(u - 0.5, v - 0.5))) : 1
-            return SIMD4<Float>(SIMD4(c * a, a))
+            c = simd_max(c, .zero)
+            let far = ((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5)).squareRoot()
+            let a = alpha ? (1.6 - 2.4 * far).clamped(0, 1) : 1
+            return SIMD4(c * a, a)
         }
     }
+    static let opaque = scene(480, 270, lights: 2), seeThrough = scene(480, 270, alpha: true, lights: 2)
+}
 
-    /// The largest and the average difference between two pictures, in display values.
-    func difference(_ o: Pixels) -> (max: Double, mean: Double, x: Int, y: Int) {
-        var top: Float = 0, sum = 0.0, at = 0
-        for i in data.indices {
-            let d = simd_abs(data[i] - o.data[i]).max()
-            if !(d <= top) { top = d; at = i }
-            sum += Double(d)
-        }
-        return (Double(top), sum / Double(data.count), at % w, at / w)
+/// ChimeraFX's own renderer, which runs on the CPU: what our shaders are held against.
+private enum Reference {
+    nonisolated(unsafe) static let engine: OpaquePointer? = {
+        let folder = Places.resources.appendingPathComponent("chimerafx")
+        return ccfx_engine_load(folder.appendingPathComponent("chimerafx-engine.js").path, folder.appendingPathComponent("bridge.js").path, nil, 0)
+    }()
+
+    static func draw(_ look: String, on p: Pixels, strength: Double = 1, scale: Double = 1) throws -> Pixels {
+        var why = [CChar](repeating: 0, count: 1024), out = p
+        let w = Int32(p.w), h = Int32(p.h), full = (Int32((Double(p.w) / scale).rounded()), Int32((Double(p.h) / scale).rounded()))
+        guard let plan = ccfx_plan_make(engine, look, w, h, full.0, full.1, false, Int32(LookPlan.small), &why, 1024) else { throw CommandError(String(cString: why)) }
+        defer { ccfx_plan_free(plan) }
+        let ok = out.data.withUnsafeMutableBytes { ccfx_render(plan, $0.baseAddress, $0.baseAddress, w, h, p.w * 16, 32, true, false, strength, &why, 1024) }
+        guard ok else { throw CommandError(String(cString: why)) }
+        return out
     }
 }
 
+private func start() {
+    EffectLibrary.install()
+    EffectRegistry.shared.register(LookEffects.all)
+    ChimeraFX.install()
+}
+
+/// A look from lists of tools: (type, settings). One list for each pass.
+private func layered(_ passes: [(tools: [(String, JSON)], more: [String: JSON])], top: [(String, JSON)] = [], strength: Double = 1) -> String {
+    func list(_ l: [(String, JSON)], _ p: String) -> JSON { .array(l.enumerated().map { ["id": .string("\(p)\($0.offset)"), "type": .string($0.element.0), "params": $0.element.1] }) }
+    let made = passes.enumerated().map { i, p in JSON.object(p.more.merging(["id": .string("p\(i)"), "tools": list(p.tools, "a\(i)")]) { $1 }) }
+    return (["format": "chimerafx.look", "version": 2, "name": "Test", "strength": .number(strength), "passes": .array(made), "top": ["tools": list(top, "b")]] as JSON).string()
+}
+private func look(_ tools: [(String, JSON)], top: [(String, JSON)] = [], strength: Double = 1) -> String { layered([(tools, [:])], top: top, strength: strength) }
+
+/// A folder that is gone after the test.
+private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("looks-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: u) }
+    return try await body(u)
+}
+
+// MARK: - Drawing
+
 @Suite(.serialized) struct LookTests {
     let engine: RenderEngine
-    init() { EffectLibrary.install(); EffectRegistry.shared.register(LookEffects.all); ChimeraFX.install(); engine = RenderEngine() }
+    /// Only the looks that come with the app, whatever this Mac's user has made.
+    let looks = LookStore(folder: URL(fileURLWithPath: "/nowhere"), hosts: URL(fileURLWithPath: "/nowhere")).all
+    init() { start(); engine = RenderEngine() }
 
-    /// A look from a list of tools: (type, settings).
-    static func look(_ tools: [(String, JSON)], top: [(String, JSON)] = [], strength: Double = 1) -> String {
-        func list(_ l: [(String, JSON)], _ p: String) -> JSON { .array(l.enumerated().map { ["id": .string("\(p)\($0.offset)"), "type": .string($0.element.0), "params": $0.element.1] }) }
-        let j: JSON = ["format": "chimerafx.look", "version": 2, "name": "Test", "strength": .number(strength), "passes": [["id": "p", "tools": list(tools, "a")]], "top": ["tools": list(top, "b")]]
-        return j.string()
-    }
-
-    func gpu(_ look: String, _ p: Pixels, amount: Double = 1, frame: Int = 0, size: Int = 33, scale: Double = 1) throws -> Pixels {
+    private func draw(_ look: String, on p: Pixels, amount: Double = 1, frame: Int = 0, scale: Double = 1, margin: Int = 0, size: Int = LookPlan.small) throws -> Pixels {
         let plan = try LookPlan.of(look, size: size)
-        return try engine.draw(Project(id: "x", name: "x", width: 64, height: 64, fps: 30)) { ctx in
-            let pic = Picture(tex: p.texture(ctx), width: p.w, height: p.h, scale: scale)
-            let out = try LookPainter(ctx, pic, frame: frame).paint(plan, amount: amount, mask: nil)
+        return engine.draw(Project(id: "x", name: "x", width: 64, height: 64, fps: 30)) { ctx in
+            var pic = Picture(tex: p.texture(ctx), width: p.w - 2 * margin, height: p.h - 2 * margin, scale: scale)
+            pic.margin = margin
+            let painter = LookPainter(ctx, pic, frame: frame), out = painter.paint(plan, amount: amount, mask: nil)
+            #expect(painter.missing.isEmpty)
             ctx.flush(wait: true)
             return Pixels(out.tex)
         }
     }
 
-    func cpu(_ look: String, _ p: Pixels, strength: Double = 1, size: Int = 33, scale: Double = 1) throws -> Pixels {
-        var q = p
-        let full = (width: Int((Double(p.w) / scale).rounded()), height: Int((Double(p.h) / scale).rounded()))
-        try LookReference.shared.get().render(look, &q.data, width: p.w, height: p.h, full: full, premultiplied: true, linear: false, strength: strength, table: size)
-        return q
-    }
-
-    @Test func colorMatches() throws {
-        let look = Self.look([("exposure", ["stops": 0.4]), ("contrast", ["amount": 0.3]), ("tealOrange", ["amount": 0.6]), ("fade", ["lift": 0.1]), ("filmPrint", [:])])
-        for alpha in [false, true] {
-            let p = Pixels.scene(320, 180, alpha: alpha, lights: 3)
-            let a = try gpu(look, p), b = try cpu(look, p)
-            let d = a.difference(b)
-            print("color alpha \(alpha): max \(d.max) mean \(d.mean) at \(d.x),\(d.y)")
-            #expect(d.max < 0.004)
+    @Test func colorsMatchChimeraFX() throws {
+        let look = look([("exposure", ["stops": 0.4]), ("contrast", ["amount": 0.3]), ("tealOrange", ["amount": 0.6]), ("fade", ["lift": 0.1]), ("filmPrint", [:])])
+        for p in [Pixels.opaque, .seeThrough] {
+            let d = try draw(look, on: p).off(Reference.draw(look, on: p))
+            #expect(d.max < 0.0015 && d.mean < 0.0002, "\(d)")
         }
     }
 
-    /// Every tool that has a shader, with the settings that take different paths through it, against ChimeraFX's own renderer.
+    /// Every tool that isn't only color, with the settings that take different paths through its shaders.
     static let spatial: [(String, JSON)] = [
         ("vignette", ["amount": -1.5]), ("vignette", ["amount": 1.2, "color": "#ff8030", "roundness": 1, "center": ["x": 0.3, "y": 0.6]]), ("vignette", ["amount": -2, "color": "#203060"]),
         ("spotExposure", ["stops": 1]), ("spotExposure", ["stops": -1.5, "outside": true, "roundness": 0.3]),
@@ -125,17 +169,530 @@ struct Pixels {
         ("sharpen", ["amount": 1]), ("sharpen", ["amount": 2, "radius": 3, "threshold": 0]),
     ]
 
-    @Test func toolsMatch() throws {
-        let only = ProcessInfo.processInfo.environment["TOOL"]
-        for (type, params) in Self.spatial where only == nil || only == type {
-            guard LookTools.all[type] != nil else { continue }
-            var line = "\(type) \(params.string())"
-            for (alpha, scale) in [(false, 1.0), (true, 1.0), (false, 0.5)] {
-                let p = Pixels.scene(480, 270, alpha: alpha, lights: 2), look = Self.look([(type, params)])
-                let right = try cpu(look, p, scale: scale), d = try gpu(look, p, scale: scale).difference(right), c = right.difference(p)
-                line += String(format: " | %.4f %.5f at %d,%d of %.2f %.4f", d.max, d.mean, d.x, d.y, c.max, c.mean)
+    @Test(arguments: ["whole", "see-through", "half size"]) func toolsMatchChimeraFX(_ kind: String) throws {
+        let large = kind == "see-through" ? Pixels.seeThrough : .opaque, small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
+        for (type, params) in Self.spatial {
+            // The original takes a second for stars and streaks on a larger picture.
+            let p = ["starFilter", "shutterStreak"].contains(type) ? small : large
+            let look = look([(type, params)]), right = try Reference.draw(look, on: p, scale: scale)
+            let d = try draw(look, on: p, scale: scale).off(right), change = right.off(p)
+            // Half floats, and one percent of what the tool does. Light can add up to several times white.
+            #expect(d.max < 0.013 * max(1, right.peak) && d.mean < 0.00015 + 0.01 * change.mean, "\(type) \(params.string()): \(d), peak \(right.peak), change \(change)")
+            #expect(change.max > 0.015, "\(type) \(params.string()) should show")
+        }
+    }
+
+    @Test func everyToolCanBeDrawn() throws {
+        let tools = try ChimeraFX.tools().array ?? [], spatial = Set(tools.filter { $0["kind"]?.text != "color" }.compactMap { $0["type"]?.text })
+        #expect(tools.count >= 40)
+        #expect(spatial == Set(LookTools.all.keys) && spatial == Set(Self.spatial.map(\.0)))
+    }
+
+    /// Passes on top of each other, the Top tools and the strength of a look, which is mixed in before those.
+    @Test func layersMatchChimeraFX() throws {
+        let warm: [(String, JSON)] = [("exposure", ["stops": 0.5]), ("warmCool", ["temperature": 40])], soft: [(String, JSON)] = [("diffusion", ["strength": 0.7]), ("saturation", ["saturation": 0.4])]
+        for (i, blend) in LookPlan.blends.enumerated() {
+            let one = layered([(warm, [:]), (soft, ["blend": .string(blend), "opacity": 0.7, "source": i % 2 == 0 ? "previous" : "original"])], strength: i % 3 == 0 ? 0.6 : 1)
+            for p in [Pixels.opaque, .seeThrough] {
+                let d = try draw(one, on: p).off(Reference.draw(one, on: p))
+                #expect(d.max < 0.008 && d.mean < 0.0002, "\(blend): \(d)")
             }
-            print(line)
+        }
+        let three = layered([(warm, ["opacity": 0.5]), ([("grain", ["amount": 0.5])], ["enabled": false]), (soft, ["blend": "screen", "opacity": 0.3])], top: [("vignette", ["amount": -1]), ("letterbox", [:])], strength: 0.5)
+        let topped = look(warm, top: [("contrast", ["amount": 0.4]), ("grain", ["amount": 0.5])], strength: 0.4)
+        for l in [three, topped] {
+            let d = try draw(l, on: .opaque).off(Reference.draw(l, on: .opaque))
+            #expect(d.max < 0.004 && d.mean < 0.0002, "\(d)")
+        }
+    }
+
+    @Test func builtInLooksMatchChimeraFX() throws {
+        let p = Pixels.scene(240, 135)
+        for l in looks {
+            let d = try draw(l.json, on: p).off(Reference.draw(l.json, on: p))
+            #expect(d.max < 0.012 && d.mean < 0.0003, "\(l.name): \(d)")
+        }
+    }
+
+    @Test func strengthMixesWithTheOriginal() throws {
+        let l = look([("exposure", ["stops": -1]), ("glow", [:]), ("fade", ["lift": 0.2])]), p = Pixels.seeThrough
+        let all = try draw(l, on: p), half = try draw(l, on: p, amount: 0.5)
+        #expect(try draw(l, on: p, amount: 0).off(p).max < 0.0005)
+        let middle = Pixels(p.w, p.h) { _, _, x, y in SIMD4<Double>((all.at(x, y) + p.at(x, y)) / 2) }
+        #expect(half.off(middle).max < 0.001)
+        #expect(try half.off(Reference.draw(l, on: p, strength: 0.5)).max < 0.004)
+    }
+
+    @Test func alphaStays() throws {
+        let p = Pixels.seeThrough
+        for l in looks {
+            let out = try draw(l.json, on: p)
+            #expect(vDSP.maximumMagnitude(vDSP.subtract(out.alpha, p.alpha)) < 0.0005, "\(l.name)")
+            // Where nothing is, nothing appears: light on empty pixels would show as soon as something is laid under them.
+            #expect(simd_reduce_max(simd_abs(out.at(0, 0))) == 0, "\(l.name)")
+        }
+    }
+
+    /// Effects before this one can have given the picture room around it. The look must not see that as part of the picture.
+    @Test func roomAroundThePictureIsNotGraded() throws {
+        let l = look([("contrast", ["amount": 0.4]), ("vignette", ["amount": -2]), ("lightLeak", [:])]), m = 40, p = Pixels.opaque
+        let wide = Pixels(p.w + 2 * m, p.h + 2 * m) { _, _, x, y in x >= m && y >= m && x < p.w + m && y < p.h + m ? SIMD4<Double>(p.at(x - m, y - m)) : .zero }
+        let out = try draw(l, on: wide, margin: m), alone = try draw(l, on: p)
+        let inside = Pixels(p.w, p.h) { _, _, x, y in SIMD4<Double>(out.at(x + m, y + m)) }
+        #expect(inside.off(alone).max < 0.002)
+        #expect(out.at(3, 3) == .zero && out.at(m + 100, 5) == .zero)
+    }
+
+    @Test func grainMovesAndIsTheSameEveryTime() throws {
+        let l = look([("grain", ["amount": 0.6])]), p = Pixels.opaque
+        let a = try draw(l, on: p, frame: 7), b = try draw(l, on: p, frame: 8)
+        #expect(try draw(l, on: p, frame: 7).data == a.data)
+        // Different grain, and not the same grain moved a little: as unlike as two pictures of it can be.
+        let grainA = vDSP.subtract(a.data, p.data), grainB = vDSP.subtract(b.data, p.data)
+        let alike = vDSP.dot(grainA, grainB) / (vDSP.sumOfSquares(grainA) * vDSP.sumOfSquares(grainB)).squareRoot()
+        #expect(abs(alike) < 0.03, "\(alike)")
+        #expect(vDSP.rootMeanSquare(grainA) > 0.01)
+    }
+
+    @Test func builtInLooksPlayInRealTime() throws {
+        for (width, height, most) in [(1920, 1080, 12.0), (3840, 2160, 30.0)] {
+            try engine.draw(Project(id: "x", name: "x", width: width, height: height, fps: 30)) { ctx in
+                let pic = try SampleScene.picture(ctx, width: width, height: height, at: 1)
+                ctx.flush(wait: true)
+                for l in looks {
+                    let plan = try LookPlan.of(l.json, size: LookPlan.small)
+                    var best = Double.infinity
+                    // Other tests draw at the same time: what counts is how fast it can be.
+                    for i in 0..<12 where i < 3 || best > most {
+                        _ = LookPainter(ctx, pic, frame: i).paint(plan, amount: 1, mask: nil)
+                        let c = ctx.flush(wait: true)
+                        best = min(best, (c.gpuEndTime - c.gpuStartTime) * 1000)
+                    }
+                    #expect(best < most, "\(l.name) at \(width)×\(height): \(best) ms")
+                }
+            }
+        }
+    }
+
+    // MARK: On clips
+
+    private func shot(_ p: Project, _ t: Double = 0) throws -> (shot: Shot, problems: [ID: String]) {
+        let o = try engine.render(p, at: t)
+        return (Shot(o.texture), o.problems)
+    }
+    private func project(_ clips: [Clip]) -> Project {
+        var p = Project(id: "t", name: "T", width: 200, height: 100, fps: 30)
+        p.edit("main") { $0.clips = clips }
+        return p
+    }
+    private func effect(_ look: String, _ params: [String: Prop] = [:], mask: ID? = nil) -> Effect { Effect(id: "fx", type: ChimeraFX.effect, params: params.merging(["look": Prop(.text(look))]) { $1 }, mask: mask) }
+    private func solid(_ effects: [Effect]) -> Clip {
+        var c = Clip(id: "a", kind: .solid, duration: 4)
+        c.props["color"] = "#408080"
+        c.effects = effects
+        return c
+    }
+
+    @Test func effectOnAClip() throws {
+        // One stop up doubles the light: 0x40 becomes 0x5D, 0x80 becomes 0xB0 (sRGB).
+        let brighter = look([("exposure", ["stops": 1])]), on = [92, 176, 176, 255], off = [64, 128, 128, 255], half = [78, 152, 152, 255]
+        #expect(try shot(project([solid([effect(brighter)])])).shot.near(100, 50, on, 2))
+        #expect(try shot(project([solid([effect(brighter, ["strength": 0])])])).shot.near(100, 50, off, 1))
+        #expect(try shot(project([solid([effect(brighter, ["strength": 50])])])).shot.near(100, 50, half, 2))
+        #expect(try shot(project([solid([effect(brighter, ["mix": 50])])])).shot.near(100, 50, half, 2))
+        #expect(try shot(project([solid([effect("")])])).shot.near(100, 50, off, 1))
+        // Strength can be keyframed.
+        let moving = project([solid([effect(brighter, ["strength": Prop(0, keys: [Keyframe(0, 0), Keyframe(1, 100)])])])])
+        #expect(try shot(moving, 0).shot.near(100, 50, off, 1) && shot(moving, 2).shot.near(100, 50, on, 2))
+        // Only inside a mask.
+        var masked = solid([effect(brighter, mask: "m")])
+        masked.masks = [Mask(id: "m", shape: .rectangle, props: ["center": Prop(.point(Vec2(25, 50))), "size": Prop(.point(Vec2(50, 100)))])]
+        let m = try shot(project([masked])).shot
+        #expect(m.near(20, 50, on, 2) && m.near(180, 50, off, 1))
+    }
+
+    @Test func effectByNameAndOnAdjustmentClips() throws {
+        let named = try shot(project([solid([effect("Honey Hour")])]))
+        #expect(named.problems.isEmpty && !named.shot.near(100, 50, [64, 128, 128, 255], 8))
+        let wrong = try shot(project([solid([effect("No Such Look At All")])]))
+        #expect(wrong.shot.near(100, 50, [64, 128, 128, 255], 1) && wrong.problems["fx"]?.contains("Honey Hour") == true, "\(wrong.problems)")
+        var adjust = Clip(id: "x", kind: .adjustment, lane: 1, duration: 4)
+        adjust.effects = [effect(look([("exposure", ["stops": 1])]))]
+        #expect(try shot(project([solid([]), adjust])).shot.near(100, 50, [92, 176, 176, 255], 2))
+    }
+
+    @Test func looksFromManyThreads() throws {
+        let failed = NSLock(), looks = looks
+        nonisolated(unsafe) var errors: [String] = []
+        DispatchQueue.concurrentPerform(iterations: 24) { i in
+            do {
+                let l = looks[i % 6]
+                if i % 4 == 0 { _ = try ChimeraFX.thumbnail(l, width: 64) } else { _ = try LookPlan.of(l.json, size: LookPlan.small) }
+            } catch { failed.lock(); errors.append("\(error)"); failed.unlock() }
+        }
+        #expect(errors.isEmpty, "\(errors)")
+    }
+
+    /// White is the most common color of all, and the tables have a bend there: one of their points has to be exactly on it.
+    @Test func whiteIsExact() throws {
+        let white = Pixels(1, 1) { _, _, _, _ in SIMD4(1, 1, 1, 1) }
+        for tool in [("fade", ["lift": 0.2]), ("splitTone", ["highlightHue": 40, "highlightAmount": 0.6]), ("filmPrint", ["print": "warm"]), ("bleachBypass", ["amount": 0.6])] as [(String, JSON)] {
+            let l = look([tool])
+            // Of six points a side, one is on white too: what ChimeraFX itself makes of it.
+            let exact = try LookScript.bake(l, tables: 1, size: 6)[4 * 36 + 4 * 6 + 4]
+            for size in [LookPlan.small, LookPlan.full] {
+                let drawn = try draw(l, on: white, size: size).at(0, 0)
+                for c in 0..<3 { #expect(abs(Double(drawn[c]) - gamma(Double(exact[c]))) < 0.001, "\(tool.0) \(size): \(drawn)") }
+            }
+        }
+    }
+    private func gamma(_ x: Double) -> Double { x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055 }
+
+    /// A preview starts with small tables and goes on with the full ones as soon as they are there.
+    @Test func previewsGetBetter() async throws {
+        let l = look([("exposure", ["stops": 0.123]), ("contrast", ["amount": 0.234])]), first = try LookPlan.quick(l)
+        #expect(try first === LookPlan.of(l, size: LookPlan.small) && first !== LookPlan.of(l))
+        #expect(try LookPlan.quick(l) === LookPlan.of(l))
+        #expect(throws: CommandError.self) { try LookPlan.quick("{}") }
+        // A project's looks can be made ready ahead of time: then even the first picture has the full tables. (Asking starts the work too, so each try has a look of its own.)
+        var ready = false
+        for i in 1...8 where !ready {
+            let next = look([("exposure", ["stops": .number(0.3 + Double(i) / 100)])])
+            ChimeraFX.prepare(project([solid([effect(next), effect(" "), effect("No Such Look")])]))
+            try await Task.sleep(for: .seconds(0.2 * Double(i)))
+            ready = try LookPlan.quick(next) !== LookPlan.of(next, size: LookPlan.small)
+        }
+        #expect(ready)
+    }
+}
+
+// MARK: - Choosing, keeping and making
+
+@Suite struct LookStoreTests {
+    init() { start() }
+
+    private func store(_ root: URL) -> LookStore {
+        let s = LookStore(folder: root.appendingPathComponent("Looks"), hosts: root.appendingPathComponent("ChimeraFX"))
+        s.trash = false
+        s.rest = 0
+        return s
+    }
+    private func write(_ text: String, _ path: String, in root: URL) throws {
+        let u = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: u, atomically: true, encoding: .utf8)
+    }
+    private let dark = look([("exposure", ["stops": -1])]), bright = look([("exposure", ["stops": 1])])
+
+    @Test func builtInLooks() async throws {
+        try await temporary { root in
+            let s = store(root), looks = s.all
+            #expect((24...30).contains(looks.count))
+            #expect(Set(looks.map(\.id)).count == looks.count && Set(looks.map(\.name)).count == looks.count)
+            #expect(s.categories.map(\.name) == ["Clean", "Warm", "Cool", "Film", "Night", "Vintage", "Black & White", "Bold", "Dreamy", "2000s"])
+            for l in looks {
+                let c = try ChimeraFX.check(l.json)
+                #expect(c.warnings.isEmpty && c.about != "no change" && c.name == l.name && l.origin == .builtIn, "\(l.name): \(c)")
+            }
+            let effect = try #require(EffectRegistry.shared.find(ChimeraFX.effect))
+            #expect(Lab.problems(effect).isEmpty, "\(Lab.problems(effect))")
+            #expect(effect.presets.count >= 6)
+            for p in effect.presets { #expect(looks.contains { $0.name == p.values["look"]?.text }, "\(p.name)") }
+        }
+    }
+
+    @Test func findIsLenient() async throws {
+        try await temporary { root in
+            let s = store(root)
+            for q in ["Honey Hour", "honey-hour", " HONEYHOUR ", "hony hour", "honey"] { #expect(s.find(q)?.name == "Honey Hour", "\(q)") }
+            #expect(s.find("black and white")?.category == "Black & White" && s.find("film")?.category == "Film")
+            for q in ["", "  ", "?", "zzzzzz"] { #expect(s.find(q) == nil, "\(q)") }
+            #expect { try s.get("zzzzzz") } throws: { "\($0)".contains("zzzzzz") && "\($0)".contains("Honey Hour") }
+            // The user's own look goes before a built-in one of the same name.
+            let mine = try s.save(dark, name: "Honey Hour")
+            #expect(s.find("honey hour")?.id == mine.id && mine.id != "honey-hour" && s.find("honey-hour")?.origin == .builtIn)
+        }
+    }
+
+    @Test func saveReplaceDelete() async throws {
+        try await temporary { root in
+            let s = store(root), builtIn = s.all.count
+            let a = try s.save(dark, name: " Evening Walk ")
+            #expect(a.name == "Evening Walk" && a.origin == .mine && a.category == LookStore.own && ChimeraFX.describe(a).contains("-1"), "\(ChimeraFX.describe(a))")
+            let b = try s.save(bright, name: "Evening Walk")
+            #expect(b.id == a.id && s.all.count == builtIn + 1 && s.find(a.id)?.json == b.json && b.json != a.json)
+            // Names that would be the same file are different looks all the same.
+            let others = try ["Evening Walk!", "夜", "☾", "../../x"].map { try s.save(dark, name: $0) }
+            #expect(Set(others.map(\.id) + [a.id]).count == 5 && s.all.count == builtIn + 5 && others.map(\.name) == ["Evening Walk!", "夜", "☾", "../../x"])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["Looks"])
+            // Another copy of the app, or the next start, finds them.
+            #expect(Set(store(root).all.map(\.name)) == Set(s.all.map(\.name)))
+            try s.delete(a.id)
+            #expect(!s.all.contains { $0.id == a.id } && s.all.count == builtIn + 4)
+            #expect { try s.delete("silver") } throws: { "\($0)".contains("can't be deleted") }
+            #expect { try s.delete("nothing") } throws: { "\($0)".contains("nothing") }
+            #expect { try s.save("{\"passes\": 3}", name: "x") } throws: { "\($0)".contains("not a ChimeraFX look") }
+        }
+    }
+
+    @Test func droppedFiles() async throws {
+        try await temporary { root in
+            let s = store(root), builtIn = s.all.count
+            #expect(s.problems.isEmpty)
+            try write(dark, "Looks/One.json", in: root)
+            try write(bright, "Looks/From a Friend/Two.cfxlook", in: root)
+            try write("{\"format\": \"chimerafx.lookpack\", \"looks\": [\(dark), \(bright)]}", "Looks/Pack.cfxlooks", in: root)
+            try write("LUT_3D_SIZE 2\n" + (0..<8).map { "\(1 - $0 & 1) \(1 - $0 >> 1 & 1) \(1 - $0 >> 2)" }.joined(separator: "\n"), "Looks/Negative.cube", in: root)
+            try write("hello", "Looks/broken.json", in: root)
+            try write("hello", "Looks/notes.txt", in: root)
+            let mine = s.all.filter { $0.origin == .mine }
+            #expect(mine.count == 5 && s.all.count == builtIn + 5 && Set(mine.map(\.id)).count == 5, "\(mine.map(\.id))")
+            #expect(s.find("Negative")?.json.contains("\"lut\"") == true)
+            #expect(s.problems.count == 1 && s.problems[0].contains("broken.json"), "\(s.problems)")
+            #expect { try s.delete(mine.first { $0.id.contains("pack") }?.id ?? "") } throws: { "\($0)".contains("Pack.cfxlooks") }
+            // Changed, added and removed files are noticed.
+            try write(look([("exposure", ["stops": 2])], strength: 0.5), "Looks/One.json", in: root)
+            try FileManager.default.removeItem(at: root.appendingPathComponent("Looks/broken.json"))
+            #expect(s.all.contains { ChimeraFX.describe($0).contains("50%") } && s.problems.isEmpty)
+            // Copied in from somewhere else.
+            try write(dark, "Elsewhere.cfxlook", in: root)
+            #expect(try s.add(root.appendingPathComponent("Elsewhere.cfxlook")).count == 1 && s.all.count == builtIn + 6)
+            #expect { try s.add(root.appendingPathComponent("gone.json")) } throws: { "\($0)".contains("gone.json") }
+        }
+    }
+
+    /// Looks made in the Studio, here and in other programs.
+    @Test func looksOfOtherPrograms() async throws {
+        func entry(_ id: String, _ name: String) -> String { "{\"userLookId\": \"\(id)\", \"name\": \"\(name)\", \(dark.dropFirst().replacingOccurrences(of: "\"name\":\"Test\",", with: ""))" }
+        try await temporary { root in
+            let s = store(root), builtIn = s.all.count
+            try write("[\(entry("u1", "Harbor")), \(entry("u2", "Meadow"))]", "ChimeraFX/chimeraVFX/gfxr.userLooks.json", in: root)
+            try write("{\"look\": \(dark)}", "ChimeraFX/chimeraVFX/gfxr.session.json", in: root)
+            try write("[\(entry("u1", "Render"))]", "ChimeraFX/Blender/gfxr.userLooks.json", in: root)
+            try write("{\"look\": \(bright)}", "ChimeraFX/Craft/gfxr.session.json", in: root)
+            try write("not a look, and none of our business", "ChimeraFX/Craft/other.token", in: root)
+            let mine = s.all.filter { $0.origin == .mine }
+            #expect(mine.map(\.name) == ["Harbor", "Meadow", "Render", "Test"], "\(mine.map(\.name))")
+            #expect(mine.map(\.category) == [LookStore.own, LookStore.own, "ChimeraFX · Blender", "ChimeraFX · Craft"] && s.problems.isEmpty)
+            #expect { try s.delete(mine[2].id) } throws: { "\($0)".contains("Blender") }
+            try s.delete(mine[0].id)
+            #expect(s.all.count == builtIn + 3 && s.find("Harbor") == nil && s.find("Meadow")?.id == mine[1].id)
+        }
+    }
+
+    @Test func cubeFiles() async throws {
+        try await temporary { root in
+            try write("TITLE \"Negative\"\nLUT_3D_SIZE 2\n" + (0..<8).map { "\(1 - $0 & 1) \(1 - $0 >> 1 & 1) \(1 - $0 >> 2)" }.joined(separator: "\n"), "a.cube", in: root)
+            let negative = try ChimeraFX.importCube(root.appendingPathComponent("a.cube"))
+            var c = Clip(id: "a", kind: .solid, duration: 1)
+            c.props["color"] = "#204080"
+            c.effects = [Effect(id: "fx", type: ChimeraFX.effect, params: ["look": Prop(.text(negative))])]
+            var p = Project(id: "t", name: "T", width: 32, height: 32, fps: 30)
+            p.edit("main") { $0.clips = [c] }
+            #expect(try Shot(RenderEngine().render(p, at: 0).texture).near(16, 16, [223, 191, 127, 255], 2))
+            try write("LUT_3D_SIZE 3\n0 0 0\n", "b.cube", in: root)
+            #expect { try ChimeraFX.importCube(root.appendingPathComponent("b.cube")) } throws: { "\($0)".contains("b.cube") }
+        }
+    }
+
+    @Test func looksFromWords() throws {
+        let j = try ChimeraFX.build(from: ["name": "Evening", "exposure": -10, "temperature": 25, "contrast": "20%", "shadowColor": "teal", "shadowAmount": 30, "highlights": ["color": "#FFC080", "level": 15], "Grain": 20, "vignette": 30, "letterbox": "2.35:1"])
+        let c = try ChimeraFX.check(j), types = try JSON.parse(j)["passes"]?.array?.first?["tools"]?.array?.compactMap { $0["type"]?.text } ?? []
+        #expect(c.name == "Evening" && c.warnings.isEmpty)
+        #expect(Set(types) == ["exposure", "warmCool", "contrast", "threeWay", "curves", "grain", "vignette", "letterbox"], "\(types)")
+
+        for i in ChimeraFX.ingredients {
+            guard let r = i.range, !i.key.hasSuffix("Amount"), i.key != "strength" else { continue }
+            #expect(try ChimeraFX.describe(ChimeraFX.build(from: .object([i.key: 0]))) == "no change" || i.key == "grainSize", "\(i.key)")
+            let end = try ChimeraFX.build(from: .object([i.key: .number(r.upperBound)])), more = try ChimeraFX.build(from: .object([i.key: .number(r.upperBound * 5)]))
+            #expect(ChimeraFX.describe(end) != "no change" && end == more, "\(i.key)")
+        }
+        // Mistakes say what to write instead.
+        for (wrong, says) in [(["exposre": 5], "exposure"), (["grain": "lots"], "number"), (["shadowColor": "blurple"], "#1D4A5A"), (["shadowAmount": 5], "shadowColor"), (["film": "Kodak"], "portrait400"), (["letterbox": "wide"], "16:9"), (["base": "no such"], "Honey Hour"), ("warm", "object")] as [(JSON, String)] {
+            #expect { try ChimeraFX.build(from: wrong) } throws: { "\($0)".contains(says) }
+        }
+        let on = try ChimeraFX.build(from: ["base": "Silver", "grain": 0, "strength": 50])
+        #expect(try JSON.parse(on)["strength"]?.double == 0.5 && !ChimeraFX.describe(on).contains("Grain") && ChimeraFX.check(on).category == "Black & White")
+    }
+
+    @Test func descriptionsAndChecks() throws {
+        #expect(ChimeraFX.describe(look([("exposure", ["stops": 0.3]), ("grain", ["amount": 0.25])])) == "Exposure (+0.30 stops), Film Grain (25%, 1.5 px)")
+        #expect(ChimeraFX.describe(look([])) == "no change")
+        #expect(ChimeraFX.describe("nonsense").contains("not a ChimeraFX look"))
+        let c = try ChimeraFX.check(look([("exposure", ["stops": 1, "stopz": 2]), ("nothing", [:])]))
+        #expect(c.warnings.count == 2, "\(c.warnings)")
+        // Written the same way every time, so a look that did not change is not drawn anew.
+        #expect(try ChimeraFX.validate(c.json) == c.json)
+    }
+
+    @Test func thumbnails() throws {
+        let l = look([("blackWhite", [:])])
+        let a = try ChimeraFX.thumbnail(l, width: 160)
+        #expect(a.width == 160 && a.height == 90)
+        let c = try #require(Drawing.canvas(300, 200))
+        c.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: 150, height: 200))
+        let b = try ChimeraFX.thumbnail(l, picture: #require(c.makeImage()), width: 60), p = try #require(b.dataProvider?.data as Data?)
+        #expect(b.width == 60 && b.height == 40)
+        let left = p[20 * b.bytesPerRow + 10 * 4..<20 * b.bytesPerRow + 10 * 4 + 4], right = p[20 * b.bytesPerRow + 50 * 4..<20 * b.bytesPerRow + 50 * 4 + 4]
+        // Red became gray, and what was empty still is.
+        #expect(left.max()! == 255 && Set(left).count == 2 && Set(right) == [0], "\(Array(left)) \(Array(right))")
+    }
+}
+
+// MARK: - ChimeraFX Studio
+
+@Suite struct StudioTests {
+    init() { start() }
+
+    private struct Answer {
+        let status: Int, headers: [String: String], body: Data
+        var json: JSON { (try? JSON.parse(String(decoding: body, as: UTF8.self))) ?? .null }
+    }
+
+    /// A request sent byte by byte, so what a browser would never send can be tried too.
+    private func ask(_ s: StudioSession, _ what: String, token: String? = nil, host: String? = nil, body: String = "") throws -> Answer {
+        let url = s.url, port = url.port ?? 0
+        var headers = ["Host": host ?? "127.0.0.1:\(port)", "Content-Length": "\(body.utf8.count)"]
+        headers["X-ChimeraFX-Session"] = token ?? self.token(s)
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var yes: Int32 = 1, patience = timeval(tv_sec: 10, tv_usec: 0), to = sockaddr_in()
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, 4)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+        to.sin_family = sa_family_t(AF_INET); to.sin_port = in_port_t(port).bigEndian; to.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let open = withUnsafePointer(to: &to) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        guard open == 0 else { throw CommandError("Nobody answers on port \(port).") }
+        let out = Data("\(what) HTTP/1.1\r\n\(headers.map { "\($0.key): \($0.value)\r\n" }.joined())\r\n\(body)".utf8)
+        _ = out.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }
+        var got = Data(), part = [UInt8](repeating: 0, count: 1 << 16)
+        while case let n = recv(fd, &part, part.count, 0), n > 0 { got.append(contentsOf: part[..<n]) }
+        guard let end = got.range(of: Data("\r\n\r\n".utf8)) else { throw CommandError("No answer to \(what).") }
+        let lines = String(decoding: got[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+        let named = lines.dropFirst().map { $0.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) } }.filter { $0.count == 2 }
+        return Answer(status: Int(lines[0].split(separator: " ").dropFirst().first ?? "") ?? 0, headers: Dictionary(named.map { ($0[0].lowercased(), $0[1]) }) { $1 }, body: Data(got[end.upperBound...]))
+    }
+    private func token(_ s: StudioSession) -> String { URLComponents(url: s.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "session" }?.value ?? "" }
+
+    /// What the session told us, on the main thread.
+    @MainActor private final class Heard { var looks: [String] = [], closed = 0; nonisolated init() {} }
+
+    private func picture(_ w: Int, _ h: Int) throws -> CGImage {
+        let c = try #require(Drawing.canvas(w, h))
+        c.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        return try #require(c.makeImage())
+    }
+    private func session(_ root: URL, look: String? = nil, _ heard: Heard = Heard()) throws -> StudioSession {
+        try StudioSession(picture: picture(3200, 1800), look: look, name: "Café “1”", storage: root.appendingPathComponent("Studio"), apply: { heard.looks.append($0) }, closed: { heard.closed += 1 })
+    }
+
+    @Test func strangersAreRefused() async throws {
+        try await temporary { root in
+            let s = try session(root), right = token(s), port = s.url.port ?? 0
+            defer { s.stop() }
+            #expect(right.count == 48 && s.url.host == "127.0.0.1" && s.url.query?.hasPrefix("host=craft&app=chimeravfx&session=") == true)
+            for path in ["init", "ping", "image", "storage?key=a"] {
+                for wrong in ["", "x", String(right.dropLast()), right + "0", String(right.reversed())] { #expect(try ask(s, "GET /api/\(path)", token: wrong).status == 403, "\(path) \(wrong)") }
+                for host in ["evil.example", "evil.example:\(port)", "127.0.0.1", "127.0.0.1:1", ""] { #expect(try ask(s, "GET /api/\(path)", host: host).status == 403, "\(path) \(host)") }
+            }
+            #expect(try ask(s, "PUT /api/storage?key=a", token: "x", body: "{\"value\": 1}").status == 403)
+            #expect(try ask(s, "POST /api/apply", token: "x", body: "{\"look\": {}}").status == 403)
+            #expect(try ask(s, "GET /studio/index.html", host: "evil.example").status == 403)
+            for path in ["/api/init", "/studio/index.html"] {
+                let o = try ask(s, "OPTIONS \(path)")
+                #expect(o.status == 403 && !o.headers.keys.contains { $0.hasPrefix("access-control") })
+            }
+            let ok = try ask(s, "GET /api/ping")
+            #expect(ok.status == 204 && !ok.headers.keys.contains { $0.hasPrefix("access-control") })
+            #expect(try ask(s, "GET /api/ping", host: "localhost:\(port)").status == 204)
+            #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Studio").path))
+        }
+    }
+
+    @Test func pages() async throws {
+        try await temporary { root in
+            let s = try session(root)
+            defer { s.stop() }
+            for (path, type, starts) in [("index.html", "text/html", "<!"), ("chimerafx-ui.js", "text/javascript", ""), ("chimerafx-engine.js", "text/javascript", ""), ("styles.css", "text/css", "")] {
+                let a = try ask(s, "GET /studio/\(path)", token: "")
+                #expect(a.status == 200 && a.headers["content-type"]?.hasPrefix(type) == true && a.body.count > 1000 && String(decoding: a.body.prefix(2), as: UTF8.self).lowercased().hasPrefix(starts), "\(path)")
+                #expect(a.headers["content-length"] == "\(a.body.count)" && a.headers["cache-control"] == "no-store" && a.headers["x-content-type-options"] == "nosniff")
+            }
+            #expect(try ask(s, "GET /", token: "").headers["location"] == "/studio/index.html")
+            #expect(try ask(s, "HEAD /studio/index.html", token: "").body.isEmpty)
+            for path in ["/studio/../vfx.js", "/studio/%2e%2e/vfx.js", "/studio/..%2fvfx.js", "/studio/fonts", "/studio/nothing.js", "/studio//etc/hosts", "/etc/hosts", "/api/nothing"] { #expect(try ask(s, "GET \(path)").status == 404, "\(path)") }
+            #expect(try ask(s, "nonsense").status == 400)
+        }
+    }
+
+    @Test func startAndPicture() async throws {
+        try await temporary { root in
+            let mine = look([("exposure", ["stops": 1])]), s = try session(root, look: mine)
+            defer { s.stop() }
+            #expect(try ask(s, "GET /api/image").status == 404)
+            let a = try ask(s, "GET /api/init").json
+            #expect(a["info"]?["appName"]?.text == "chimeraVFX" && a["info"]?["docName"]?.text == "Café “1”" && a["info"]?["width"]?.int == 3200)
+            #expect(try a["look"] == JSON.parse(mine) && a["settings"]?.object?.isEmpty == true)
+            #expect(a["image"]?["width"]?.int == 1600 && a["image"]?["height"]?.int == 900)
+            let p = try ask(s, "GET \(a["image"]?["url"]?.text ?? "")")
+            #expect(p.body.count == 1600 * 900 * 4 && Array(p.body.suffix(4)) == [51, 102, 153, 255], "\(Array(p.body.suffix(4)))")
+            // Reload asks for the frame the playhead is at now.
+            let next = try picture(400, 300)
+            s.onReload { next }
+            let b = try ask(s, "POST /api/render").json
+            #expect(b["image"]?["width"]?.int == 400 && b["image"]?["url"] != a["image"]?["url"])
+        }
+    }
+
+    @Test func storage() async throws {
+        try await temporary { root in
+            let s = try session(root), file = root.appendingPathComponent("Studio/gfxr.userLooks.json")
+            defer { s.stop() }
+            #expect(try ask(s, "GET /api/storage?key=gfxr.userLooks").json == ["value": .null])
+            let value: JSON = [["name": "Größe “ü” 夜", "n": 1.5, "on": true, "none": .null, "list": [1, [2]]]]
+            #expect(try ask(s, "PUT /api/storage?key=gfxr.userLooks", body: (["value": value] as JSON).string()).status == 200)
+            #expect(try ask(s, "GET /api/storage?key=gfxr.userLooks").json["value"] == value && JSON.parse(String(contentsOf: file, encoding: .utf8)) == value)
+            for key in ["", "../x", "a/b", "a%2Fb", "ü", String(repeating: "a", count: 81)] {
+                #expect(try ask(s, "PUT /api/storage?key=\(key)", body: "{\"value\": 1}").status == 400, "\(key)")
+                #expect(try ask(s, "GET /api/storage?key=\(key)").status == 400, "\(key)")
+            }
+            #expect(try ask(s, "PUT /api/storage?key=a", body: "hello").status == 400)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path) == ["gfxr.userLooks.json"])
+            // A clip without a look goes on with what was made last.
+            let last: JSON = ["look": ["format": "chimerafx.look", "name": "Last"]]
+            #expect(try ask(s, "PUT /api/storage?key=gfxr.session", body: (["value": last] as JSON).string()).status == 200)
+            let t = try session(root)
+            defer { t.stop() }
+            #expect(try ask(t, "GET /api/init").json["look"]?["name"]?.text == "Last")
+        }
+    }
+
+    @Test func applyAndGoodbye() async throws {
+        try await temporary { root in
+            let heard = Heard(), s = try session(root, heard)
+            defer { s.stop() }
+            let mine = look([("exposure", ["stops": 1])])
+            let a = try ask(s, "POST /api/apply", body: "{\"look\": \(mine)}")
+            #expect(a.status == 200 && a.json["ok"]?.bool == true && a.json["message"]?.text?.contains("Test") == true)
+            #expect(try await heard.looks == [ChimeraFX.validate(mine)])
+            for bad in ["", "{}", "hello", "{\"look\": 3}", "{\"look\": {\"passes\": 1}}"] {
+                let r = try ask(s, "POST /api/apply", body: bad)
+                #expect(r.status == 400 && r.json["error"]?.text?.isEmpty == false, "\(bad)")
+            }
+            #expect(await heard.looks.count == 1)
+            // A page that loads again says goodbye too, but is back at once.
+            #expect(try ask(s, "POST /api/bye?session=wrong", token: "").status == 204)
+            #expect(try ask(s, "POST /api/bye?session=\(token(s))", token: "").status == 204)
+            #expect(try ask(s, "GET /api/init").status == 200)
+            try await Task.sleep(for: .seconds(1.3))
+            #expect(await heard.closed == 0)
+            #expect(try ask(s, "POST /api/bye?session=\(token(s))", token: "").status == 204)
+            for _ in 0..<60 where await heard.closed == 0 { try await Task.sleep(for: .seconds(0.05)) }
+            #expect(await heard.closed == 1)
+            s.stop()
+            for _ in 0..<40 where (try? ask(s, "GET /api/ping")) != nil { try await Task.sleep(for: .seconds(0.05)) }
+            #expect(throws: CommandError.self) { try ask(s, "GET /api/ping") }
         }
     }
 }

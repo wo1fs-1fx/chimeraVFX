@@ -140,8 +140,8 @@ extension TrippyEffects {
             .percent("beat", "Beat", 0, 0...100, "Bands jump outwards with beat markers and loud sound"),
         ],
         presets: [
-            EffectPreset("Cut Paper", ["bands": 0, "ink": 0, "palette": "sunset", "round": 26]), EffectPreset("Acid Test", ["palette": "acid", "bands": 100, "width": 24, "speed": 2, "beat": 40]),
-            EffectPreset("Garden Party", ["palette": "garden", "levels": 4, "width": 50]), EffectPreset("Night Swim", ["palette": "ocean", "levels": 6, "round": 10, "bands": 60]),
+            EffectPreset("Cut Paper", ["bands": 0, "ink": 0, "palette": "sunset", "round": 26]), EffectPreset("Acid Lime", ["palette": "acid", "bands": 100, "width": 24, "speed": 2, "beat": 40]),
+            EffectPreset("Garden Party", ["palette": "garden", "levels": 4, "width": 50]), EffectPreset("Moonlit Water", ["palette": "ocean", "levels": 6, "round": 10, "bands": 60]),
         ],
         passes: [.blur(scale: 0.5) { $0["round"] }, .blur(scale: 0.25) { 60 + $0["round"] * 3 }, .run("even", scale: 0.02), .run("effect")], animated: true,
         shader: kit + """

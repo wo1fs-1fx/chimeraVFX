@@ -410,6 +410,7 @@ struct Layer: Sendable {
     /// Movements of a group whose keyframes on the clip still are as a preset made them. Values may have been changed since;
     /// times and curves may not.
     static func find(_ group: Move.Group, in clip: Clip, _ ctx: MotionPreset.Context) -> [Layer] {
+        guard clip.props.values.contains(where: { $0.keys.count > 1 }) || clip.effects.contains(where: { $0.params.values.contains { $0.keys.count > 1 } }) else { return [] }
         var found: [(layer: Layer, score: Int)] = []
         for m in Motion.moves where m.group == group && m.kinds.contains(clip.kind) && m.code == nil {
             guard let lead = m.tracks(Stage(clip, ctx, duration: m.duration, restsAt: 0)).first, let p = Motion.prop(lead.target, clip), p.keys.count > 1 else { continue }

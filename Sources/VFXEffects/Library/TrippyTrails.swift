@@ -94,7 +94,7 @@ extension TrippyEffects {
         // white that makes the deep blues glow.
         constant float WHITE = 0.09;
         static float2 wheel(float3 c) { float2 d = float2(dot(c, float3(1.0, -0.5, -0.5)), dot(c, float3(0.0, 0.8660254, -0.8660254))); return d / max(length(d), 1e-4) * (1.0 - min3(c.r, c.g, c.b)); }
-        static float3 rainbow(float2 d) {
+        static float3 wheelColor(float2 d) {
           float3 c = d.x * float3(1.0, -0.5, -0.5) + d.y * float3(0.0, 0.8660254, -0.8660254); float low = min3(c.r, c.g, c.b);
           return mix(float3(1.0), (c - low) / max(max3(c.r, c.g, c.b) - low, 1e-4), min(length(d), 1.0));
         }
@@ -126,7 +126,7 @@ extension TrippyEffects {
           if (p.source == 1) { float3 gone = fx.before(fx.uv).rgb - now.rgb; fresh = smoothstep(p.threshold * 0.5, p.threshold * 0.5 + 0.12, max3(gone.r, gone.g, gone.b)); since = 0.0; }
           // The stronger trail wins; where two are about as strong, they melt into each other.
           color = mix(color, turn(float2(1.0, 0.0), TAU * (p.cycle * fx.time + age * since)), smoothstep(-0.15, 0.15, fresh - x) * smoothstep(0.0, 0.15, fresh)); x = max(x, fresh);
-          float3 r = WHITE + (1.0 - WHITE) * rainbow(color);
+          float3 r = WHITE + (1.0 - WHITE) * wheelColor(color);
           float l = x > 0.0 ? shine(x) * (1.0 - hiding) : 0.0;
           return float4(shown(fx, p, now, hiding) + r * l, max(now.a, min(l * 1.6, 1.0)));
         }

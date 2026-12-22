@@ -830,7 +830,7 @@ enum DistortEffects {
             EffectPreset("Bricks", ["mirror": false, "phase": 50, "size": 30]), EffectPreset("Wallpaper", ["size": 14, "turn": 30]),
             EffectPreset("Moving Rows", ["size": 34, "speed": 25, "phase": 50]), EffectPreset("Zoomed Out", ["size": 72]),
         ],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 },
         shader: bends + """
         float4 effect(FX fx, P p) {
           if (outside(fx.uv)) return 0.0;

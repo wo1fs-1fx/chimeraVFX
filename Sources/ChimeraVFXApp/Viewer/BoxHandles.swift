@@ -10,13 +10,13 @@ final class BoxHandles: StageHandles {
     init(_ view: ViewerView) { self.view = view }
 
     /// Where the signs of the corners and sides lie: -1 is left or top, 1 right or bottom, 0 the middle.
-    private static let corners = [Vec2(-1, -1), Vec2(1, -1), Vec2(1, 1), Vec2(-1, 1)]
-    private static let sides = [Vec2(0, -1), Vec2(1, 0), Vec2(0, 1), Vec2(-1, 0)]
+    static let corners = [Vec2(-1, -1), Vec2(1, -1), Vec2(1, 1), Vec2(-1, 1)]
+    static let sides = [Vec2(0, -1), Vec2(1, 0), Vec2(0, 1), Vec2(-1, 0)]
 
     // MARK: Drawing
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
-        let movable = s.movable, quiet = view.isMoving
+        let movable = s.movable, quiet = isQuiet
         // Several clips: thin outlines, and one box around all of them.
         let group = movable.count > 1
         for r in s.rigs {
@@ -27,38 +27,41 @@ final class BoxHandles: StageHandles {
         if group, let b = StageBox(movable.compactMap(\.corners).flatMap { $0 }) {
             let c = b.corners.map(s.map.view)
             ink.path(c, closed: true, StageInk.accent, ends: .square)
-            if !quiet { knobs(&ink, c, sides: false) }
+            if !quiet { BoxHandles.knobs(&ink, c, sides: false, lit: view.grip?.id) }
         } else if let r = movable.first, !quiet {
-            if let c = r.corners?.map(s.map.view) { knobs(&ink, c, sides: true) }
-            if let a = r.picture.seen(r.anchor) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor") }
+            if let c = r.corners?.map(s.map.view) { BoxHandles.knobs(&ink, c, sides: true, lit: view.grip?.id) }
+            if let a = r.picture.seen(r.anchor), let c = r.corners?.map(s.map.view) { anchor(&ink, s.map.view(a), lit: view.grip?.id == "anchor", small: min((c[1] - c[0]).length, (c[3] - c[0]).length) < 44) }
         }
     }
 
-    private func knobs(_ ink: inout StageInk, _ c: [ViewPoint], sides: Bool) {
+    /// While the clip moves, or something else on it is dragged, its outline is enough.
+    private var isQuiet: Bool { view.isMoving || (view.isDragging && !["corner", "side", "turn", "anchor"].contains { view.grip?.id.hasPrefix($0) ?? false }) }
+
+    /// Handles on the corners and sides of a frame. The mask's have other colors and names of their own.
+    static func knobs(_ ink: inout StageInk, _ c: [ViewPoint], sides: Bool, lit: String?, prefix: String = "", edge: StageInk.Color = StageInk.deep, bright: StageInk.Color = StageInk.bright) {
+        guard c.count == 4 else { return }
         let short = min((c[1] - c[0]).length, (c[3] - c[0]).length)
         if sides {
             for i in 0..<4 {
                 let a = c[i], b = c[(i + 1) % 4]
                 guard (b - a).length > 44, short > 14 else { continue }
-                let lit = view.grip?.id == "side \(i)"
-                ink.handle((a + b) * 0.5, 14, 5, round: 2.5, angle: straight((b - a).angle), fill: lit ? StageInk.bright : StageInk.white, edge: StageInk.deep, border: 1)
+                ink.handle((a + b) * 0.5, 14, 5, round: 2.5, angle: straight((b - a).angle), fill: lit == "\(prefix)side \(i)" ? bright : StageInk.white, edge: edge, border: 1)
             }
         }
         guard short > 6 else { return }
-        for (i, p) in c.enumerated() {
-            let lit = view.grip?.id == "corner \(i)"
-            ink.handle(p, 8, 8, round: 2, angle: straight((c[1] - c[0]).angle), fill: lit ? StageInk.bright : StageInk.white, edge: StageInk.deep, border: 1)
-        }
+        for (i, p) in c.enumerated() { ink.handle(p, 8, 8, round: 2, angle: straight((c[1] - c[0]).angle), fill: lit == "\(prefix)corner \(i)" ? bright : StageInk.white, edge: edge, border: 1) }
     }
 
     /// Exactly 0 when it is as good as level, so handles stay on whole pixels.
-    private func straight(_ a: Double) -> Double {
+    private static func straight(_ a: Double) -> Double {
         let q = a.remainder(dividingBy: .pi / 2)
         return abs(q) < 1e-4 ? (abs(a.remainder(dividingBy: .pi)) < 1e-3 ? 0 : .pi / 2) : a
     }
 
-    private func anchor(_ ink: inout StageInk, _ p: ViewPoint, lit: Bool) {
+    private func anchor(_ ink: inout StageInk, _ p: ViewPoint, lit: Bool, small: Bool) {
         let c = lit ? StageInk.bright : StageInk.white
+        // On a small clip the target would cover the picture.
+        if small, !lit { ink.dot(p, 4, c); return }
         for d in [ViewPoint(1, 0), ViewPoint(-1, 0), ViewPoint(0, 1), ViewPoint(0, -1)] { ink.line(p + d * 4.5, p + d * 8, c) }
         ink.dot(p, 9, StageInk.none, edge: c, border: 1)
         ink.dot(p, 2.5, c)
@@ -107,14 +110,14 @@ final class BoxHandles: StageHandles {
 
     // MARK: Moving
 
-    /// Moves the selected clips. `ids` are what is moved when they aren't selected yet.
-    func move(_ press: StagePress, _ s: StageScene) -> StageDrag? {
+    /// Moves the selected clips. `making` is the step that has just made them, for copies: moving belongs to it.
+    func move(_ press: StagePress, _ s: StageScene, making: String? = nil) -> StageDrag? {
         let list = s.movable
         guard !list.isEmpty else {
             if !s.rigs.isEmpty, s.rigs.contains(where: { !$0.fixed }) { model.say("This clip is locked.") }
             return nil
         }
-        let g = view.gesture("move"), snap = StageSnap(s, moving: Set(s.rigs.map(\.id)))
+        let g = making ?? view.gesture("move"), snap = StageSnap(s, moving: Set(s.rigs.map(\.id)))
         let starts = list.compactMap { r in r.picture.seen(r.anchor).map { (rig: r, at: $0) } }
         let around = StageBox(list.compactMap(\.corners).flatMap { $0 }), one = starts.count == 1 ? starts[0] : nil
         return StageDrag(move: { [weak self] to, flags in
@@ -125,12 +128,27 @@ final class BoxHandles: StageHandles {
             let grain = s.map.zoom > 4 ? 0.1 : 1.0
             d = Vec2((d.x / grain).rounded() * grain, (d.y / grain).rounded() * grain)
             if self.view.snaps(flags), let around { d = d + snap.pull(around.moved(d), anchor: one.map { $0.at + d }, axes: axes) } else { snap.clear() }
-            let moved = starts.compactMap { x in x.rig.moved(x.rig.anchor, to: x.at + d).map { (from: x.rig, to: $0) } }
-            self.model.place(moved, list.count == 1 ? "Move" : "Move Clips", g, time: s.time)
+            let free = snap.guides.isEmpty
+            let moved = starts.compactMap { x in x.rig.moved(x.rig.anchor, to: x.at + d).map { (from: x.rig, to: free ? $0.rounded(by: grain, from: x.rig) : $0) } }
+            if making == nil { self.model.place(moved, list.count == 1 ? "Move" : "Move Clips", g, time: s.time) } else { self.model.place(moved, again: "Duplicate", g, time: s.time) }
             self.view.guides = snap.guides
             if let m = moved.first(where: { $0.from.id == self.model.lead }) ?? moved.first { self.view.note = "\(BoxHandles.round(m.to.position.x)), \(BoxHandles.round(m.to.position.y))" }
         })
     }
+
+    /// Moves by whole pixels, from the keyboard. Presses that follow each other are one step.
+    func nudge(_ by: Vec2, _ s: StageScene) {
+        let list = s.movable
+        guard !list.isEmpty else { return }
+        if model.gesture != stroke { stroke = view.gesture("nudge") }
+        rest?.cancel()
+        let end = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let self, self.model.gesture == self.stroke { self.model.endGesture() } } }
+        rest = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: end)
+        let moved = list.compactMap { r in r.picture.seen(r.anchor).flatMap { r.moved(r.anchor, to: $0 + by) }.map { (from: r, to: $0) } }
+        model.place(moved, again: "Nudge", stroke, time: s.time)
+    }
+    private var stroke = "", rest: DispatchWorkItem?
 
     static func round(_ v: Double) -> String {
         let r = (v * 10).rounded() / 10

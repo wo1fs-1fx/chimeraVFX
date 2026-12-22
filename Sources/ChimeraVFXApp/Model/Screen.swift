@@ -68,6 +68,7 @@ final class Screen: @unchecked Sendable {
     private var refresh = 1.0 / 60
     private var frame = CGRect.zero
     private var pixelated = false
+    private var seeThrough = false
     private var visible = true
     private let queue: MTLCommandQueue
     private let quad: MTLRenderPipelineState
@@ -84,9 +85,12 @@ final class Screen: @unchecked Sendable {
             float2 c = float2(i & 1, i >> 1);
             return { float4(r.x + c.x * r.z, r.y - c.y * r.w, 0, 1), c };
         }
-        fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], constant bool &blocky [[buffer(0)]]) {
+        fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], constant bool &blocky [[buffer(0)]], constant float &squares [[buffer(1)]]) {
             constexpr sampler smooth(filter::linear, address::clamp_to_edge), blocks(filter::nearest, address::clamp_to_edge);
-            return float4(blocky ? t.sample(blocks, in.uv).rgb : t.sample(smooth, in.uv).rgb, 1);
+            float4 c = blocky ? t.sample(blocks, in.uv) : t.sample(smooth, in.uv);
+            if (squares <= 0) return float4(c.rgb, 1);
+            int2 q = int2(floor(in.p.xy / squares));
+            return float4(c.rgb + (1 - c.a) * ((q.x + q.y) % 2 == 0 ? 0.42 : 0.52), 1);
         }
         """
         let lib = try! d.makeLibrary(source: source, options: nil)
@@ -115,6 +119,9 @@ final class Screen: @unchecked Sendable {
         lock.unlock()
         if changed { present(s) }
     }
+
+    /// Whether squares show where the picture is transparent. The next frame that is drawn has it.
+    var checker: Bool { get { lock.lock(); defer { lock.unlock() }; return seeThrough } set { lock.lock(); seeThrough = newValue; lock.unlock() } }
 
     /// A hidden window has no drawables to give: nothing is presented while it is.
     func setVisible(_ v: Bool) {
@@ -169,14 +176,14 @@ final class Screen: @unchecked Sendable {
             slot.texture = engine.gpu.device.makeTexture(descriptor: d)
         }
         slot.time = s.time
-        do { return try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture).problems } catch { return [s.comp: "\(error)"] }
+        do { return try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture, transparent: checker).problems } catch { return [s.comp: "\(error)"] }
     }
 
     private func present(_ slot: Slot?) {
         glass.lock(); defer { glass.unlock() }
         lock.lock()
         let r = frame, size = layer.drawableSize, on = visible, tex = slot?.texture
-        var blocky = pixelated
+        var blocky = pixelated, squares: Float = seeThrough ? Float(8 * layer.contentsScale) : 0
         lock.unlock()
         guard on, let tex, r.width > 0, size.width >= 1, let d = layer.nextDrawable(), let b = queue.makeCommandBuffer() else { return }
         let p = MTLRenderPassDescriptor()
@@ -189,6 +196,7 @@ final class Screen: @unchecked Sendable {
         e.setRenderPipelineState(quad)
         e.setVertexBytes(&q, length: 16, index: 0)
         e.setFragmentBytes(&blocky, length: 1, index: 0)
+        e.setFragmentBytes(&squares, length: 4, index: 1)
         e.setFragmentTexture(tex, index: 0)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         e.endEncoding()
