@@ -1,3 +1,4 @@
+import Foundation
 import VFXCore
 import VFXRender
 
@@ -22,6 +23,29 @@ enum PanelLine: Hashable {
         switch self {
         case .effect(let e), .effectNote(let e), .effectEnd(let e), .setting(.effect(let e), _), .heading(.effect(let e), _): return e
         default: return nil
+        }
+    }
+}
+
+extension PanelLine {
+    /// How high it is, for most of them: what keeps their place until they come.
+    var height: CGFloat {
+        switch self {
+        case .title: return 28
+        case .heading(_, let t): return t.isEmpty ? 11 : 26
+        case .effect, .mask: return 30
+        case .addEffect: return 26
+        case .setting, .words, .extra: return Columns.row
+        // (Words, whose height nobody knows, and ends, which don't wait.)
+        case .effectNote, .noMasks, .end, .effectEnd, .maskEnd: return 0
+        }
+    }
+    /// How much work it is, compared with the row of a setting.
+    var rows: Int {
+        switch self {
+        case .end, .effectEnd, .maskEnd: return 0
+        case .effect, .mask, .addEffect, .effectNote: return 2
+        default: return 1
         }
     }
 }
