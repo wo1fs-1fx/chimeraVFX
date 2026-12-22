@@ -176,6 +176,7 @@ final class AppModel {
 
     /// Lets go of the open project, saved or not, and of what was going on in it: in the next one the same ids are other things.
     private func forget() {
+        keepVersion()
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
@@ -226,13 +227,19 @@ final class AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
 
+    /// Writes a version of the project, with what led to it.
+    private func writer(_ p: Project) -> @Sendable () -> Result<Void, Error> {
+        let store = store, what = done.last?.name ?? "", who = done.last?.who ?? ""
+        return { Result { try store.save(p, what: what, who: who) } }
+    }
+
     /// Writes the project in the background. Another program can hold the file for a while: no second one waits for it then.
     private func save() {
         guard unsaved, !writing, let p = project else { return }
         writing = true
-        let version = revision, store = store
+        let version = revision, write = writer(p)
         disk.async {
-            let r = Result { try store.save(p) }
+            let r = write()
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.writing = false
@@ -267,11 +274,19 @@ final class AppModel {
     func saveNow() -> Bool {
         endTyping()
         guard unsaved, let p = project else { return true }
-        let store = store
         // (A version that is being written at this moment comes first.)
-        saved(revision, disk.sync { Result { try store.save(p) } })
+        saved(revision, disk.sync(execute: writer(p)))
         return !unsaved
     }
+
+    /// What is in the file when the project is closed can be gone back to, whatever happens to the file later.
+    private func keepVersion() {
+        guard let id = project?.id else { return }
+        disk.async { [store] in store.keep(id) }
+    }
+
+    /// Before the app quits: waits for what is still being written.
+    func finish() { keepVersion(); disk.sync {} }
 
     /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
     func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }
@@ -311,6 +326,8 @@ final class AppModel {
         Step(name: name, who: who, before: before, selection: selection, lead: lead, keys: keys, transition: transition, marker: marker, effect: effect, mask: mask, trail: trail, playhead: player.time)
     }
     private func record(_ s: Step) {
+        // Several steps were taken back, and Redo won't bring them back after this: how it was with them stays as a version.
+        if undone.count > 2, let top = undone.first { disk.async { [store] in store.keep(top.before, what: top.name, who: top.who ?? "") } }
         done.append(s)
         if done.count > 300 { done.removeFirst(done.count - 300) }
         undone = []

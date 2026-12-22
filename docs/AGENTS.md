@@ -301,10 +301,11 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `read_project` | `comp?`, `detail?`, `from?`, `to?` | The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems |
 | `update_project` | `name?`, `format?`, `width?`, `height?`, `fps?`, `background?`, `range?`, `notes?`, `magnetic?`, `shutter?` | Changes the name, frame size, frame rate, background, export range or notes of a project |
 | `duplicate_project` | `name?` | Copies a project, to try something without touching the original |
-| `delete_project` |  | Moves a project to the trash folder of chimeraVFX. Media files stay where they are |
+| `delete_project` |  | Moves a project to the Trash. Media files stay where they are |
 | `save` |  | Not needed: every change is saved at once and can be undone |
 | `undo` | `steps?` | Takes back the last change (or several) |
 | `redo` | `steps?` | Brings back what was undone |
+| `versions` | `restore?` | How the project was earlier, further back than undo reaches, and going back there |
 | `show` | `time?`, `clip?`, `comp?` | Brings a project, a moment or clips to the screen in the app, for the person watching |
 | `batch` | `ops`, `project?`, `atomic?`, `label?` | Runs several commands as one undo step. A later step can use what an earlier one made: "$1.clip", or "$name.clip" for a step with "as": "name" |
 
