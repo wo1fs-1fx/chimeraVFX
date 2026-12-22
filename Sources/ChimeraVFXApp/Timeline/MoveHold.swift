@@ -92,7 +92,7 @@ final class MoveHold: Hold {
         var hand: [ID: LaneScene.Place] = [:], ghosts: [LanesView.Ghost] = []
         for k in moving {
             let id = copying ? copies[k.id] ?? k.id : k.id, l = lane(k, dl), at = k.start + dt
-            hand[id] = LaneScene.Place(start: at, top: scene.layout.top(l))
+            hand[id] = scene.place(l, at)
             if let there = scene.blocks[id]?.clip, there.lane != l || abs(there.start - at) * state.perSecond > 1.5 { ghosts.append(.init(lane: there.lane, start: there.start, duration: there.duration)) }
         }
         scene.held = hand

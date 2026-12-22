@@ -435,7 +435,7 @@ struct Switch: View {
                 .overlay(Circle().fill((on ? Theme.accentBright : Theme.text2).ui).frame(width: 10, height: 10).offset(x: on ? 6 : -6))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on)
+        .ownButton().animation(.easeOut(duration: 0.12), value: on)
         .accessibilityAddTraits(.isToggle).accessibilityLabel(name).accessibilityValue(on ? "On" : "Off")
     }
 }

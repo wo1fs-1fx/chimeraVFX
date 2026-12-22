@@ -47,6 +47,7 @@ struct ToneButton: View {
     let open: Bool
     let action: () -> Void
     @State private var over = false
+    @Environment(\.controlName) private var name
 
     var body: some View {
         let edge = over ? Theme.edgeHover : (open ? Theme.edge : Theme.edgeSoft)
@@ -60,8 +61,8 @@ struct ToneButton: View {
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(edge.ui, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }
-        .help(open ? "Fold the curve" : "Open the curve").accessibilityLabel(open ? "Fold Curve" : "Open Curve")
+        .ownButton().onHover { over = $0 }
+        .help(open ? "Fold the curve" : "Open the curve").accessibilityLabel("\(open ? "Fold" : "Open") \(name)")
     }
 }
 
@@ -78,6 +79,7 @@ struct ToneField: View {
     /// This press has done what it had to do.
     @State private var spent = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlName) private var name
 
     /// Around the square, for the points on its edges.
     private static let rim: CGFloat = 7
@@ -107,6 +109,7 @@ struct ToneField: View {
         }
         .opacity(enabled ? 1 : 0.55)
         .help("Click to add a point. Drag it out of the square, or ⌥-click it, to remove it")
+        .accessibilityElement().accessibilityLabel(name).accessibilityValue("A curve with \(points.count) points")
     }
 
     private func drag(_ d: DragGesture.Value, _ s: CGSize) {

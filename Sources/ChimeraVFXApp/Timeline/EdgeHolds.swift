@@ -47,7 +47,7 @@ final class TrimHold: Hold {
         let along = Set(ripples ? base.clips.filter { $0.start >= k.end - e }.map(\.id) : [])
         snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: along.union(others).union([id])))
         if ripples, atStart {
-            for x in base.clips where x.start >= k.start - e && x.id != id && !others.contains(x.id) { waiting[x.id] = LaneScene.Place(start: x.start, top: scene.layout.top(x.lane)) }
+            for x in base.clips where x.start >= k.start - e && x.id != id && !others.contains(x.id) { waiting[x.id] = scene.place(x.lane, x.start) }
         }
         scene.frozen = true
     }
@@ -75,7 +75,7 @@ final class TrimHold: Hold {
         let edge = atStart ? clip.start : clip.end, d = to - edge
         if ripples, atStart {
             scene.held = waiting
-            for i in all { if let x = base.clip(i) { scene.held[i] = LaneScene.Place(start: x.start + d, top: scene.layout.top(x.lane)) } }
+            for i in all { if let x = base.clip(i) { scene.held[i] = scene.place(x.lane, x.start + d) } }
         }
         pane.sync()
         pane.lanes.needsDisplay = true

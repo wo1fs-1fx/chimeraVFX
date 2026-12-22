@@ -133,6 +133,8 @@ extension StylizeEffects {
           float seam = p.seams * (1.0 - smoothstep(0.6, 1.8, min(side.x, side.y)));
           float3 c = face + toLinear(on.rgb) + (toLinear(near.rgb) * 0.55 + toLinear(far.rgb) * 0.45) * p.glow * (1.0 - 0.35 * fine * smoothstep(0.9, 1.1, d));
           c = c * (1.0 - 0.75 * seam) + 0.012 * seam;
+          // Lamps that run into each other would look brighter than lamps with dark gaps between them.
+          c *= mix(0.88, 1.0, fine);
           // Very bright lamps burn out to white.
           c = c / (1.0 + max(max3(c.r, c.g, c.b) - 0.8, 0.0) * 0.6) + max(max3(c.r, c.g, c.b) - 1.0, 0.0) * 0.12;
           return premul(clamp(toGamma(c), 0.0, 1.0), a);
@@ -186,7 +188,9 @@ extension StylizeEffects {
             rgb *= 1.0 - 0.5 * p.relief * smoothstep(0.10, 0.0, near);
             rgb = mix(rgb, own * low.y * (1.0 - 0.45 * p.relief * smoothstep(width + 0.13, width, abs(low.z))), low.x);
             rgb = mix(rgb, own * high.y * 1.06, high.x);
-            rgb = mix(mix(cloth, own, min(1.0, p.thickness * 1.25)) * mix(1.0, 0.9, p.relief), rgb, fine);
+            // Stitches too small to be seen: the average of a whole one, thread and cloth with their shadows.
+            float open = 1.0 - p.thickness * (0.835 - 0.3 * max(0.0, p.thickness - 0.68)); open *= open;
+            rgb = mix(own * 0.95 * (1.0 - open) * (1.0 - 0.105 * p.relief) + cloth * open * (1.0 - p.relief * (0.09 + 0.33 * p.thickness)), rgb, fine);
           }
           return premul(rgb, smoothstep(0.35, 0.65, t.a));  // a stitch is there or it isn't
         }
@@ -304,21 +308,22 @@ extension StylizeEffects {
           float3 rgb = c.rgb * (0.97 + 0.06 * rnd.x) + 0.02;
           // The flat top, a little brighter towards the light, with rounded edges and a dark line around it.
           rgb *= 1.0 + 0.07 * dot(o / n, l);
-          float side = -sdBox(o, n * 0.5, 0.03), pixel = 1.0 / size; float2 e = float2(sdBox(o + float2(0.01, 0), n * 0.5, 0.03), sdBox(o + float2(0, 0.01), n * 0.5, 0.03)) + side;
-          float facing = dot(e / 0.01, l), rim = 1.0 - smoothstep(0.05, 0.05 + max(0.03, pixel), side);
+          // Lines and rims can't get finer than a pixel, only fainter: left is how much of theirs that leaves.
+          float side = -sdBox(o, n * 0.5, 0.03), pixel = max(1.0 / size, 0.031), left = 0.031 / pixel; float2 e = float2(sdBox(o + float2(0.01, 0), n * 0.5, 0.03), sdBox(o + float2(0, 0.01), n * 0.5, 0.03)) + side;
+          float facing = dot(e / 0.01, l), rim = 1.0 - smoothstep(0.065 - 0.5 * pixel, 0.065 + 0.5 * pixel, side);
           rgb = facing > 0.0 ? mix(rgb, float3(1.0), rim * facing * 0.38) : rgb * (1.0 + rim * facing * 0.42);
-          rgb *= 1.0 - 0.75 * (1.0 - smoothstep(0.0, max(0.022, pixel), side - 0.004));
+          rgb *= 1.0 - 0.75 * left * (1.0 - smoothstep(0.0, pixel, side - 0.004));
           // The stud: its shadow, its side, its top.
-          float r = 0.30, d = length(f), wide = max(pixel, 0.02); float2 away = f / max(d, 1e-4);
+          float r = 0.30, d = length(f), wide = pixel; float2 away = f / max(d, 1e-4);
           float2 s = f + l * 0.13 * p.studs; float shadow = smoothstep(r + 0.07, r - 0.05, length(s)) * smoothstep(r - wide, r + wide, d);
           rgb *= 1.0 - 0.52 * p.studs * shadow;
-          float in = smoothstep(r + wide * 0.5, r - wide * 0.5, d), lip = smoothstep(0.045 + wide, 0.0, abs(d - r + 0.03)), turned = dot(away, l);
+          float in = smoothstep(r + wide * 0.5, r - wide * 0.5, d), lip = smoothstep(0.045 + wide, 0.0, abs(d - r + 0.03)) * 0.076 / (0.045 + wide), turned = dot(away, l);
           rgb = mix(rgb, c.rgb * (1.02 + 0.10 * dot(f, l) / r) + 0.03, in * min(1.0, p.studs * 3.0));
           rgb = turned > 0.0 ? mix(rgb, float3(1.0), in * lip * turned * (0.25 + 0.45 * p.gloss) * p.studs) : rgb * (1.0 + in * lip * turned * 0.45 * p.studs);
           // A window reflected in the plastic.
           float shine = exp(-dot(o - l * n * 0.30, o - l * n * 0.30) * 5.0) * 0.16 + in * exp(-dot(f - l * 0.15, f - l * 0.15) * 70.0) * 0.45;
           rgb += (0.35 + 0.65 * c.rgb) * shine * p.gloss;
-          return premul(mix(c.rgb * 0.97 + 0.045, clamp(rgb, 0.0, 1.0), 0.35 + 0.65 * fine), c.a);
+          return premul(mix(c.rgb * 0.955 + 0.03, clamp(rgb, 0.0, 1.0), 0.35 + 0.65 * fine), c.a);
         }
         """)
 }

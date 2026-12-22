@@ -146,6 +146,7 @@ extension GenerateEffects {
         ],
         passes: [.run("spots"), .blur(scale: 0.5) { _ in 9 }, .blur(scale: 0.25, input: 0) { _ in 60 }, .run("show")],
         animated: true,
+        follows: { $0["pulse"] > 0 ? [.beats] : [] },
         shader: kit + """
         // Lamps that shine on the ball: straight at it, from the left and from the right.
         static float3 lamp(int i) { return normalize(i == 0 ? float3(0.10, -0.25, 1.0) : (i == 1 ? float3(-0.95, 0.10, 0.75) : float3(0.90, -0.05, 0.80))); }
@@ -229,6 +230,7 @@ extension GenerateEffects {
         ],
         passes: [.run("tubes"), .blur(scale: 0.5) { _ in 12 }, .blur(scale: 0.25, input: 0) { _ in 70 }, .run("show")],
         animated: true,
+        follows: { $0["pulse"] > 0 ? [.beats] : [] },
         shader: kit + """
         static float2 way(float z) { return float2(sin(z * 0.31) + 0.45 * sin(z * 0.67 + 1.0), 0.7 * cos(z * 0.27) + 0.35 * sin(z * 0.53)); }
         // Distance to the frame, about 1 from its middle to its sides.

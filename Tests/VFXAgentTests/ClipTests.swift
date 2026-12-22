@@ -274,6 +274,17 @@ import VFXCore
         #expect(inner.clips.map { inner.lane($0.lane).hidden } == [false, true])
     }
 
+    /// A number over 16 is meant as a percentage. A time-lapse is asked for in so many words, and goes as far as the model lets it.
+    @Test func howSpeedsAreWritten() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        for (said, meant, note) in [("2x", 2, nil), ("50%", 0.5, nil), (0.25, 0.25, nil), (200, 2, "write \"200x\""), ("60x", 60, nil), ("half", 0.5, nil), ("500x", 100, "0.01 to 100"), ("0.1%", 0.01, "0.01 to 100")] as [(JSON, Double, String?)] {
+            let r = b.ok(["op": "set", "clip": "c2", "speed": said])
+            #expect(try b.clip("c2").speed == meant && (note.map { n in r.warnings.contains { $0.contains(n) } } ?? r.warnings.isEmpty), "\(said): \(r)")
+        }
+        for said in [0, -2, "quick"] as [JSON] { b.no(["op": "set", "clip": "c2", "speed": said], "speed") }
+    }
+
     @Test func speedAndFreeze() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path)])

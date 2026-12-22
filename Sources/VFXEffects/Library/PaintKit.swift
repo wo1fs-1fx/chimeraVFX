@@ -14,7 +14,9 @@ enum PaintKit {
       float4 x = (c + 2.0 * f + i - a - 2.0 * d - g) * 0.25, y = (g + 2.0 * h + i - a - 2.0 * b - c) * 0.25;
       float3 t = float3(dot(x, x), dot(y, y), dot(x, y));
       float4 all = (a + b + c + d + f + g + h + i) * 0.125;
-      return float4(t / sqrt(t.x + t.y + 0.0016), 1.0 - toneOf(all));
+      // A small picture has to look further, and where colors change slowly they do so more over a longer way. That mustn't count for more there than in a large one.
+      float near = min(1.0, reach * fx.unit().x / e.x), calm = 0.04 / (near * near);
+      return float4(t / sqrt(t.x + t.y + calm * calm), 1.0 - toneOf(all));
     }
     // A direction (cos, sin) from its doubled angle, which can be blended and filtered without caring about signs.
     static float2 halfAngle(float2 v) {
