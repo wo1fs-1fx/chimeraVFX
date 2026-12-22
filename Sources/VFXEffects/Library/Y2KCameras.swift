@@ -12,7 +12,7 @@ extension Y2KEffects {
             .percent("sharp", "Sharpening", 60, 0...150, "Bright and dark lines around edges"),
             .percent("noise", "Color Noise", 50, 0...100, "Colored speckles, mostly in the shadows"),
             .choice("cast", "Color Cast", "green", [("none", "None"), ("green", "Cool Green"), ("magenta", "Magenta"), ("blue", "Blue"), ("yellow", "Lamp Yellow")], "The white balance it got wrong"),
-            .percent("tint", "Cast Strength", 50, 0...100, "How wrong the white balance is"),
+            .percent("tint", "Cast Strength", 50, 0...100, "How wrong the white balance is").when("cast", "green", "magenta", "blue", "yellow"),
             .percent("smear", "Light Smear", 40, 0...100, "Thin upright streaks through bright lights"),
             .text("date", "Date", "'03 08 14", "Printed in orange at the bottom right; empty for none"),
         ],

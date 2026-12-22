@@ -28,7 +28,7 @@ extension Y2KEffects {
             .choice("flavor", "Flavor", "pink", [("pink", "Pink"), ("lilac", "Lilac"), ("peach", "Peach"), ("ice", "Baby Blue")], "The main color"),
             .percent("glow", "Soft Glow", 65, 0...150, "Light spreads like through a dreamy filter"),
             .percent("bokeh", "Floating Shapes", 55, 0...100, "Large soft shapes of light that drift by"),
-            .choice("shape", "Shape", "star", [("circle", "Circles"), ("heart", "Hearts"), ("star", "Stars"), ("butterfly", "Butterflies"), ("flower", "Flowers")], "What floats"),
+            .choice("shape", "Shape", "star", [("circle", "Circles"), ("heart", "Hearts"), ("star", "Stars"), ("butterfly", "Butterflies"), ("flower", "Flowers")], "What floats").when("bokeh", over: 0),
             .percent("sparkle", "Sparkles", 60, 0...100, "Tiny stars that twinkle everywhere"),
             .number("speed", "Speed", 1, 0...6, .times, "Drifting and twinkling; 0 stands still", slider: 0...3),
         ],
@@ -88,7 +88,7 @@ extension Y2KEffects {
             .percent("tint", "Tint", 45, 0...100, "How much of the color is mixed into the lights"),
             .color("color", "Color", "#FF6FAE", "Color of the shapes"),
             .percent("floating", "Floating Shapes", 45, 0...100, "Extra soft ones that drift by"),
-            .number("speed", "Speed", 1, 0...6, .times, "Speed of the floating shapes", slider: 0...3),
+            .number("speed", "Speed", 1, 0...6, .times, "Speed of the floating shapes", slider: 0...3).when("floating", over: 0),
         ],
         presets: [
             EffectPreset("Starry City", ["shape": "star", "color": "#FFD36B", "size": 70, "floating": 20]),

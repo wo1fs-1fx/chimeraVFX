@@ -10,10 +10,10 @@ extension RetroEffects {
             .percent("strength", "Video Look", 70, 0...100, "Low detail, bleeding color and lifted blacks of a small video camera"),
             .percent("sharpen", "Hard Edges", 60, 0...200, "The dark and bright rims of electronic sharpening"),
             .percent("bloom", "Highlight Glow", 50, 0...200, "Bright spots bloom and leave a faint column of light"),
-            .percent("noise", "Noise", 30, 0...100),
+            .percent("noise", "Noise", 30, 0...100, "Crawling grain, strongest in the dark"),
             .percent("white", "White Balance", -30, -100...100, "Left is cool and bluish, right is warm like lamp light"),
             .percent("combing", "Interlacing", 70, 0...100, "Fine teeth on everything that moves"),
-            .choice("display", "Display", "all", [("all", "Everything"), ("stamp", "Date and Time"), ("finder", "Viewfinder"), ("off", "Off")]),
+            .choice("display", "Display", "all", [("all", "Everything"), ("stamp", "Date and Time"), ("finder", "Viewfinder"), ("off", "Off")], "What is written over the picture. The viewfinder shows REC, a counter and the battery"),
             .text("date", "Date", "JUL 14 1996", "Shown as you type it").when("display", "all", "stamp"),
             .text("time", "Time", "PM 4:28:07", "Runs on from here").when("display", "all", "stamp"),
         ],
@@ -95,12 +95,12 @@ extension RetroEffects {
         tags: ["tv", "music video", "studio", "tube", "comet tail", "glow", "soft", "star filter", "lag", "80s", "disco", "stage"],
         params: [
             .percent("strength", "Tube Look", 65, 0...100, "Soft, slightly smeared picture in pastel colors"),
-            .percent("glow", "Highlight Glow", 60, 0...200),
+            .percent("glow", "Highlight Glow", 60, 0...200, "Soft light around everything bright"),
             .percent("tails", "Comet Tails", 65, 0...100, "How long bright things drag a tail when they move"),
             .percent("stars", "Star Filter", 60, 0...200, "Rays on lamps and glints"),
-            .integer("rays", "Star Points", 4, 2...8, "Four is a cross, six looks like a stage show"),
+            .integer("rays", "Star Points", 4, 2...8, "Four is a cross, six looks like a stage show").when("stars", over: 0),
             .percent("fringes", "Color Fringes", 40, 0...200, "The three tubes, one for each color, never lie exactly on top of each other"),
-            .percent("warmth", "Warmth", 20, -100...100),
+            .percent("warmth", "Warmth", 20, -100...100, "Left is cool, right is warm like stage light"),
         ],
         presets: [
             EffectPreset("Music Show", ["stars": 130, "rays": 6, "glow": 90, "tails": 85, "warmth": -15]),
@@ -150,7 +150,7 @@ extension RetroEffects {
         tags: ["tv", "static", "signal", "antenna", "aerial", "interference", "ghosting", "snow", "analog", "vertical hold", "lost signal"],
         params: [
             .percent("amount", "Bad Signal", 50, 0...100, "How weak the signal is. At 100 there is hardly more than snow"),
-            .percent("snow", "Snow", 60, 0...100),
+            .percent("snow", "Snow", 60, 0...100, "White and black specks from an empty channel"),
             .percent("ghosts", "Ghosts", 50, 0...100, "Faint copies beside the picture, thrown back by hills and houses"),
             .percent("tearing", "Tearing", 45, 0...100, "Lines that lose their place and slide sideways"),
             .percent("roll", "Rolling", 25, 0...100, "How often the picture slips and rolls over, with the black bar between two pictures"),
@@ -226,10 +226,10 @@ extension RetroEffects {
         tags: ["surveillance", "cctv", "night vision", "found footage", "timecode", "monochrome", "crime", "hidden camera", "low quality"],
         params: [
             .percent("amount", "Low Quality", 55, 0...100, "How crudely the recorder compresses the picture, down to visible blocks"),
-            .choice("color", "Picture", "mono", [("mono", "Black & White"), ("night", "Night Green"), ("blue", "Cold Blue"), ("faded", "Faded Color")]),
+            .choice("color", "Picture", "mono", [("mono", "Black & White"), ("night", "Night Green"), ("blue", "Cold Blue"), ("faded", "Faded Color")], "Most of these cameras saw no color, least of all at night"),
             .percent("lens", "Wide Lens", 45, 0...100, "Bends the picture outward and darkens the corners"),
             .number("rate", "Frames a Second", 6, 1...60, .fps, "Recorders saved space with few frames", slider: 1...30),
-            .percent("noise", "Noise", 40, 0...100),
+            .percent("noise", "Noise", 40, 0...100, "Grain from a sensor that gets too little light"),
             .percent("light", "Lamp", 45, 0...100, "The camera's own light: bright in the middle, dark around"),
             .text("name", "Camera Name", "CAM 03  LOADING DOCK", "Top left. Leave it empty for none"),
             .text("stamp", "Date and Time", "2004-11-19  02:47:31", "Bottom left; the time runs on. Leave it empty for none"),
@@ -316,7 +316,7 @@ extension RetroEffects {
             EffectPreset("Long Teeth", ["height": 5, "apart": 7, "dark": 10]),
         ],
         memory: .frames { p, fps, _ in [-p["apart"] / fps] },
-        animated: true,
+        animated: true, showcase: ["height": 9, "apart": 2, "dark": 35],
         shader: """
         float4 effect(FX fx, P p) {
           float h = max(p.height, 1.0), row = fx.pos.y / h, line = floor(row); bool odd = fmod(line + (p.first == 1 ? 1.0 : (p.first == 2 ? floor(fx.time * 30.0 + 0.01) : 0.0)), 2.0) > 0.5;
