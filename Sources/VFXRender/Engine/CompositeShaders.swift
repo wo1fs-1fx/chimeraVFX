@@ -1,0 +1,272 @@
+/// The engine's own shaders: reading sources, cropping and masking, placing layers with blend modes, and output.
+enum CompositeShaders {
+    static let source = """
+
+    // ---- sources
+
+    struct SourceU {
+      float4 uvA;       // picture uv -> stored uv: a b c d
+      float4 uvB;       // offset x, y, taps, bicubic
+      float4 yuv0, yuv1, yuv2;  // rows of the YCbCr -> RGB matrix, w is the offset
+      float4 color;     // transfer (0 SDR, 1 HLG, 2 PQ), primaries (0 709, 1 P3, 2 2020), luma scale, chroma scale
+      float4 crop;      // left, top, right, bottom as 0..1 of the picture
+      float4 cropMore;  // corner radius, feather (pixels), has a mask, is opaque
+      float4 size;      // picture width, height, stored width, height
+      float4 pad;       // as in EngineU
+    };
+
+    static float cropCoverage(float2 uv, constant SourceU& u) {
+      float2 a = u.crop.xy * u.size.xy, b = u.crop.zw * u.size.xy, p = uv * u.size.xy;
+      float2 half_ = max((b - a) * 0.5, 0.0);
+      if (half_.x < 0.01 || half_.y < 0.01) return 0.0;
+      float d = sdBox(p - (a + b) * 0.5, half_, min(u.cropMore.x, min(half_.x, half_.y)));
+      float f = u.cropMore.y;
+      bool whole = u.crop.x <= 0.0 && u.crop.y <= 0.0 && u.crop.z >= 1.0 && u.crop.w >= 1.0 && u.cropMore.x <= 0.0 && f <= 0.0;
+      if (whole) return 1.0;
+      return f > 0.5 ? smoothstep(0.0, 1.0, clamp(-d / f, 0.0, 1.0)) : edge(d);
+    }
+
+    static float3 toneMapped(float3 rgb, constant SourceU& u) {
+      if (u.color.x > 0.5) {
+        float3 nits;
+        if (u.color.x < 1.5) { // HLG, shown on a 1000-nit display
+          float3 e = clamp(rgb, 0.0, 1.0);
+          float3 s = select((exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0, e * e / 3.0, e <= 0.5);
+          float y = dot(s, float3(0.2627, 0.6780, 0.0593));
+          nits = s * pow(max(y, 1e-6), 0.2) * 1000.0;
+        } else { // PQ
+          float3 e = pow(clamp(rgb, 0.0, 1.0), 1.0 / 78.84375);
+          nits = pow(max(e - 0.8359375, 0.0) / (18.8515625 - 18.6875 * e), 1.0 / 0.1593017578125) * 10000.0;
+        }
+        // 203 nits is paper white. Everything up to 75 % of it stays; brighter light rolls off instead of clipping.
+        float3 x = nits / 203.0;
+        if (u.color.y > 1.5) x = float3(dot(x, float3(1.6605, -0.5876, -0.0728)), dot(x, float3(-0.1246, 1.1329, -0.0083)), dot(x, float3(-0.0182, -0.1006, 1.1187)));
+        float m = max(max3(x.r, x.g, x.b), 1e-6), k = 0.75, top = 1000.0 / 203.0;
+        float n = m <= k ? m : k + (1.0 - k) * (1.0 - exp(-(m - k) / (1.0 - k) * 0.62)) / (1.0 - exp(-(top - k) / (1.0 - k) * 0.62));
+        x = max(x * (min(n, 1.0) / m), 0.0);
+        return pow(x, 1.0 / 2.2);
+      }
+      if (u.color.y > 0.5) {
+        float3 c = toLinear(clamp(rgb, 0.0, 1.0));
+        if (u.color.y > 1.5) c = float3(dot(c, float3(1.6605, -0.5876, -0.0728)), dot(c, float3(-0.1246, 1.1329, -0.0083)), dot(c, float3(-0.0182, -0.1006, 1.1187)));
+        else c = float3(dot(c, float3(1.2249, -0.2247, 0.0)), dot(c, float3(-0.0420, 1.0419, 0.0)), dot(c, float3(-0.0197, -0.0786, 1.0979)));
+        return toGamma(max(c, 0.0));
+      }
+      return rgb;
+    }
+
+    // Catmull-Rom, for pictures shown larger than they are.
+    static float4 bicubic(texture2d<float> t, float2 uv) {
+      float2 size = float2(t.get_width(), t.get_height()), p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;
+      float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+      float2 a = (c - 1.0) / size, b = (c + w2 / w12) / size, d = (c + 2.0) / size;
+      float4 s = t.sample(smpClamp, float2(b.x, a.y)) * w12.x * w0.y + t.sample(smpClamp, float2(a.x, b.y)) * w0.x * w12.y + t.sample(smpClamp, b) * w12.x * w12.y
+        + t.sample(smpClamp, float2(d.x, b.y)) * w3.x * w12.y + t.sample(smpClamp, float2(b.x, d.y)) * w12.x * w3.y;
+      float n = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+      return s / n;
+    }
+
+    static float2 stored(float2 uv, constant SourceU& u) { return float2(dot(u.uvA.xy, uv), dot(u.uvA.zw, uv)) + u.uvB.xy; }
+
+    static float4 finishSource(float4 c, float2 uv, float2 tuv, constant SourceU& u, texture2d<float> mask) {
+      float k = cropCoverage(uv, u) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+      if (u.cropMore.z > 0.5) k *= mask.sample(smpClamp, uv).r;
+      return c * k;
+    }
+
+    fragment float4 fs_sourceYUV(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> yT [[texture(0)]], texture2d<float> cT [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
+      float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
+      int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
+      if (u.uvB.w > 0.5) {
+        float2 s = stored(uv, u);
+        sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s).rg);
+      } else {
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+          float2 s = stored(uv + ((float2(x, y) + 0.5) / float(n) - 0.5) / u.size.xy, u);
+          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s).rg);
+        }
+        sum /= float(n * n);
+      }
+      float3 v = float3(sum.x * u.color.z, sum.yz * u.color.w);
+      float3 rgb = float3(dot(u.yuv0.xyz, v) + u.yuv0.w, dot(u.yuv1.xyz, v) + u.yuv1.w, dot(u.yuv2.xyz, v) + u.yuv2.w);
+      return finishSource(float4(clamp(toneMapped(rgb, u), 0.0, 1.0), 1.0), uv, in.uv, u, mask);
+    }
+
+    fragment float4 fs_sourceRGB(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> unused [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
+      float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
+      int n = max(1, int(u.uvB.z)); float4 sum = 0.0;
+      if (u.uvB.w > 0.5) sum = max(bicubic(t, stored(uv, u)), 0.0);
+      else {
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) sum += t.sample(smpClamp, stored(uv + ((float2(x, y) + 0.5) / float(n) - 0.5) / u.size.xy, u));
+        sum /= float(n * n);
+      }
+      if (u.color.x > 0.5 || u.color.y > 0.5) { float4 c = unpremul(sum); sum = premul(float4(clamp(toneMapped(c.rgb, u), 0.0, 1.0), c.a)); }
+      return finishSource(sum, uv, in.uv, u, mask);
+    }
+
+    fragment float4 fs_fill(VOut in [[stage_in]], constant float4& c [[buffer(0)]]) { return premul(c); }
+
+    // Copies a picture into a texture with other margins.
+    struct CopyU { float4 from, to; };
+    fragment float4 fs_copy(VOut in [[stage_in]], constant CopyU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+      float2 uv = (in.uv - u.to.xy) / u.to.zw;
+      return t.sample(smpZero, u.from.xy + uv * u.from.zw);
+    }
+
+    fragment float4 fs_times(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) { return t.sample(smpNearest, in.uv) * mask.sample(smpClamp, in.uv).r; }
+
+    // Stands in for media that can't be read: violet stripes nobody takes for a picture.
+    fragment float4 fs_missing(VOut in [[stage_in]], constant float4& u [[buffer(0)]]) {
+      float x = (in.position.x + in.position.y) / max(u.x, 0.01) / 48.0;
+      float d = abs(fract(x) - 0.5) - 0.25, k = clamp(d * 48.0 * max(u.x, 0.01) * 0.7 + 0.5, 0.0, 1.0);
+      return float4(mix(float3(0.13, 0.11, 0.17), float3(0.20, 0.16, 0.28), k), 1.0);
+    }
+
+    // The second sample picture for transition previews: the scene mirrored, in cool colors.
+    fragment float4 fs_otherSample(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
+      float3 c = t.sample(smpClamp, float2(1.0 - in.uv.x, in.uv.y)).rgb;
+      return float4(clamp(hueShift(c, -1.75) * float3(0.95, 1.03, 1.05), 0.0, 1.0), 1.0);
+    }
+
+    // One mask on top of the ones before it. mode: 0 add, 1 subtract, 2 intersect, 3 difference
+    struct MaskU { float4 v; };
+    fragment float4 fs_mask(VOut in [[stage_in]], float4 below [[color(0)]], constant MaskU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+      float m = t.sample(smpClamp, in.uv).r; if (u.v.y > 0.5) m = 1.0 - m; m *= u.v.z;
+      float b = below.r;
+      int mode = int(u.v.x);
+      float r = mode == 0 ? b + m - b * m : (mode == 1 ? b * (1.0 - m) : (mode == 2 ? b * m : abs(b - m)));
+      return float4(r, r, r, 1.0);
+    }
+
+    // ---- layers
+
+    struct LayerU {
+      float4x4 m;       // picture (composition pixels, centered) -> frame (homogeneous, centered)
+      float4 size;      // picture width, height, margin in composition pixels; samples for motion blur
+      float4 frame;     // composition width, height, render scale, seed
+      float4 look;      // opacity, blend mode, matte (0 none, 1 alpha, 2 alpha inverted, 3 luma, 4 luma inverted), soft edges
+      float4 pad;       // as in EngineU
+    };
+    struct LayerV { float4 position [[position]]; float2 p; };
+
+    vertex LayerV vs_layer(uint id [[vertex_id]], constant LayerU& u [[buffer(0)]]) {
+      LayerV o;
+      if (u.size.w > 1.5) { // motion blur looks its samples up itself
+        float2 q = float2((id << 1) & 2, id & 2); o.position = id < 3 ? float4(q.x * 2.0 - 1.0, 1.0 - q.y * 2.0, 0.0, 1.0) : float4(-1.0, 1.0, 0.0, 1.0); o.p = 0.0; return o;
+      }
+      float grow = u.size.z > 0.0 ? 0.0 : 1.5 / max(u.frame.z * 0.05, length(float2(u.m[0][0], u.m[0][1])) * u.frame.z);
+      float2 c = float2(id & 1, id >> 1) * 2.0 - 1.0, p = c * (u.size.xy * 0.5 + u.size.z + grow);
+      float4 h = u.m * float4(p, 0.0, 1.0);
+      o.position = float4(h.x / (u.frame.x * 0.5), -h.y / (u.frame.y * 0.5), 0.5 * h.w, h.w);
+      o.p = p;
+      return o;
+    }
+
+    constexpr sampler smpLayer(filter::linear, mip_filter::linear, max_anisotropy(4), address::clamp_to_edge);
+
+    static float lum(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+    static float3 clipColor(float3 c) { float l = lum(c), n = min3(c.r, c.g, c.b), x = max3(c.r, c.g, c.b); if (n < 0.0) c = l + (c - l) * l / max(l - n, 1e-6); if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 1e-6); return c; }
+    static float3 setLum(float3 c, float l) { return clipColor(c + (l - lum(c))); }
+    static float satOf(float3 c) { return max3(c.r, c.g, c.b) - min3(c.r, c.g, c.b); }
+    static float3 setSat(float3 c, float s) { float n = min3(c.r, c.g, c.b), x = max3(c.r, c.g, c.b); return x > n ? (c - n) * s / (x - n) : float3(0.0); }
+
+    // The order is BlendMode.allCases.
+    static float3 blendRGB(int mode, float3 b, float3 s) {
+      switch (mode) {
+        case 2: return min(b, s);
+        case 3: return b * s;
+        case 4: return blendBurn(b, s);
+        case 5: return max(b + s - 1.0, 0.0);
+        case 6: return max(b, s);
+        case 7: return blendScreen(b, s);
+        case 8: return blendDodge(b, s);
+        case 9: return min(b + s, 1.0);
+        case 10: return blendOverlay(b, s);
+        case 11: return blendSoftLight(b, s);
+        case 12: return blendHardLight(b, s);
+        case 13: return select(blendDodge(b, 2.0 * s - 1.0), blendBurn(b, 2.0 * s), s < 0.5);
+        case 14: return clamp(b + 2.0 * s - 1.0, 0.0, 1.0);
+        case 15: return select(max(b, 2.0 * s - 1.0), min(b, 2.0 * s), s < 0.5);
+        case 16: return step(1.0, b + s);
+        case 17: return abs(b - s);
+        case 18: return b + s - 2.0 * b * s;
+        case 19: return max(b - s, 0.0);
+        case 20: return min(b / max(s, 1e-4), 1.0);
+        case 21: return setLum(setSat(s, satOf(b)), lum(b));
+        case 22: return setLum(setSat(b, satOf(s)), lum(b));
+        case 23: return setLum(s, lum(b));
+        case 24: return setLum(b, lum(s));
+        default: return s;
+      }
+    }
+
+    static float4 blendLayer(int mode, float4 d, float4 s, float2 pixel, float seed) {
+      if (mode == 25) return d * s.a;
+      if (mode == 26) return d * (1.0 - s.a);
+      if (mode == 1) { float k = step(hash13(float3(pixel, seed)), s.a); return over(premul(plain(s), k), d); }
+      if (mode == 0) return over(s, d);
+      float3 cs = clamp(plain(s), 0.0, 1.0), cb = clamp(plain(d), 0.0, 1.0);
+      return float4(s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + s.a * d.a * blendRGB(mode, cb, cs), s.a + d.a - s.a * d.a);
+    }
+
+    static float4 layerColor(float2 p, float2 fw, constant LayerU& u, texture2d<float> t) {
+      float2 uv = p / u.size.xy + 0.5;
+      float4 c = t.sample(smpLayer, u.pad.xy + uv * u.pad.zw, gradient2d(float2(fw.x / u.size.x * u.pad.z, 0.0), float2(0.0, fw.y / u.size.y * u.pad.w)));
+      if (u.size.z > 0.0) { float2 q = (abs(p) - u.size.xy * 0.5 - u.size.z); return c * (q.x < 0.0 && q.y < 0.0 ? 1.0 : 0.0); }
+      float2 d = (u.size.xy * 0.5 - abs(p)) / max(fw, 1e-6) + 0.5;
+      return c * clamp(d.x, 0.0, 1.0) * clamp(d.y, 0.0, 1.0);
+    }
+
+    fragment float4 fs_layer(LayerV in [[stage_in]], float4 below [[color(0)]], constant LayerU& u [[buffer(0)]], constant float3x3* inverse_ [[buffer(1)]],
+        texture2d<float> t [[texture(0)]], texture2d<float> matte [[texture(1)]]) {
+      float4 c = 0.0;
+      if (u.size.w > 1.5) {
+        int n = int(u.size.w);
+        float2 f = in.position.xy / u.frame.z - u.frame.xy * 0.5;
+        float jitter = hash12(in.position.xy) - 0.5;
+        for (int i = 0; i < n; i++) {
+          int a = i, b = min(i + 1, n - 1); float k = fract(jitter + 1.0);
+          float3x3 m = inverse_[a] * (1.0 - k) + inverse_[b] * k;
+          float3 q = m * float3(f, 1.0), qx = m * float3(f + float2(1.0 / u.frame.z, 0.0), 1.0), qy = m * float3(f + float2(0.0, 1.0 / u.frame.z), 1.0);
+          if (q.z <= 0.0) continue;
+          float2 p = q.xy / q.z; float2 fw = abs(qx.xy / qx.z - p) + abs(qy.xy / qy.z - p);
+          c += layerColor(p, fw, u, t);
+        }
+        c /= float(n);
+      } else {
+        c = layerColor(in.p, fwidth(in.p), u, t);
+      }
+      c *= u.look.x;
+      int m = int(u.look.z);
+      if (m > 0) {
+        float4 k = matte.sample(smpClamp, in.position.xy / (u.frame.xy * u.frame.z));
+        float v = m <= 2 ? k.a : luma(k.rgb); if (m == 2 || m == 4) v = 1.0 - v;
+        c *= clamp(v, 0.0, 1.0);
+      }
+      return blendLayer(int(u.look.y), below, c, in.position.xy, u.frame.w);
+    }
+
+    // An adjustment clip: the changed picture over what it was made from.
+    struct AdjustU { float4 v; };
+    fragment float4 fs_adjust(VOut in [[stage_in]], float4 below [[color(0)]], constant AdjustU& u [[buffer(0)]], texture2d<float> t [[texture(0)]], texture2d<float> mask [[texture(1)]]) {
+      float4 c = t.sample(smpClamp, in.uv); int mode = int(u.v.y);
+      if (mode > 1 && mode < 25) c = blendLayer(mode, below, c, in.position.xy, 0.0);
+      float k = u.v.x; if (u.v.z > 0.5) k *= mask.sample(smpClamp, in.uv).r;
+      return mix(below, c, k);
+    }
+
+    // Sharp or soft-scaled output over the background, with a little noise so gradients don't band.
+    struct OutputU { float4 background; float4 v; };
+    fragment float4 fs_output(VOut in [[stage_in]], constant OutputU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+      float4 c = t.sample(smpClamp, in.uv);
+      c = over(c, premul(u.background));
+      float3 n = (hash32(in.position.xy + u.v.y) + hash32(in.position.xy + 71.3 + u.v.y) - 1.0) * u.v.x;
+      return float4(clamp(c.rgb + n * step(0.002, c.a), 0.0, 1.0), clamp(c.a, 0.0, 1.0));
+    }
+
+    // Blurs happen in linear light when asked for.
+    fragment float4 fs_toLinear(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toLinear(t.sample(smpNearest, in.uv)); }
+    fragment float4 fs_toGamma(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return toGamma(t.sample(smpNearest, in.uv)); }
+    fragment float4 fs_scale(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) { return t.sample(smpClamp, in.uv); }
+    """
+}

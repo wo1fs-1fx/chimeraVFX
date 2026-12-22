@@ -1,1 +1,225 @@
+import Foundation
+import Metal
 import Testing
+@testable import VFXCore
+@testable import VFXEffects
+@testable import VFXRender
+
+/// Reads pixels of rendered frames.
+struct Shot {
+    let w: Int, h: Int, data: [UInt8]
+    init(_ t: MTLTexture) {
+        w = t.width; h = t.height
+        var d = [UInt8](repeating: 0, count: w * h * 4)
+        d.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0) }
+        data = d
+    }
+    /// Red, green, blue, alpha (0…255) at a pixel.
+    func at(_ x: Int, _ y: Int) -> [Int] { let i = (y * w + x) * 4; return [Int(data[i + 2]), Int(data[i + 1]), Int(data[i]), Int(data[i + 3])] }
+    func near(_ x: Int, _ y: Int, _ c: [Int], _ tolerance: Int = 3) -> Bool { zip(at(x, y), c).allSatisfy { abs($0 - $1) <= tolerance } }
+}
+
+@Suite(.serialized) struct RenderTests {
+    let engine: RenderEngine
+    init() { EffectLibrary.install(); engine = RenderEngine() }
+
+    /// A 200×100 project with clips built by the test.
+    func project(_ clips: [Clip], background: RGBA = .black) -> Project {
+        var p = Project(id: "t", name: "T", width: 200, height: 100, fps: 30)
+        p.edit("main") { $0.clips = clips; $0.background = background }
+        return p
+    }
+    func solid(_ id: ID, _ color: String, lane: Int = 0, start: Double = 0, duration: Double = 4, _ props: [String: Prop] = [:]) -> Clip {
+        var c = Clip(id: id, kind: .solid, name: id, lane: lane, start: start, duration: duration)
+        c.props = props
+        c.props["color"] = Prop(Value(stringLiteral: color))
+        return c
+    }
+    func shot(_ p: Project, _ t: Double = 0, scale: Double = 1, transparent: Bool = false) throws -> Shot {
+        let o = try engine.render(p, at: t, scale: scale, transparent: transparent)
+        #expect(o.problems.isEmpty, "\(o.problems)")
+        return Shot(o.texture)
+    }
+
+    @Test func solidsOpacityAndBackground() throws {
+        let a = try shot(project([solid("a", "#204080")]))
+        #expect(a.near(0, 0, [32, 64, 128, 255]) && a.near(199, 99, [32, 64, 128, 255]))
+        let b = try shot(project([solid("a", "#FF0000", ["opacity": 50])], background: RGBA(0, 0, 1)))
+        #expect(b.near(100, 50, [128, 0, 128, 255]))
+        let c = try shot(project([]), 0, transparent: true)
+        #expect(c.at(10, 10) == [0, 0, 0, 0])
+    }
+
+    @Test func placement() throws {
+        // Half size, moved 50 right and 25 down: covers x 100…200, y 50…100.
+        let s = try shot(project([solid("a", "#00FF00", ["scale": Prop(.point(Vec2(50, 50))), "position": Prop(.point(Vec2(50, 25)))])]))
+        #expect(s.near(101, 51, [0, 255, 0, 255]) && s.near(198, 98, [0, 255, 0, 255]))
+        #expect(s.near(98, 51, [0, 0, 0, 255]) && s.near(101, 48, [0, 0, 0, 255]))
+        // A quarter turn: 100 wide and 200 high, so it leaves the sides empty.
+        let r = try shot(project([solid("a", "#00FF00", ["rotation": 90])]))
+        #expect(r.near(45, 50, [0, 0, 0, 255]) && r.near(55, 2, [0, 255, 0, 255]) && r.near(145, 97, [0, 255, 0, 255]) && r.near(155, 50, [0, 0, 0, 255]))
+        // Clockwise: the right side of the clip ends up at the bottom.
+        let e = Evaluator(project: project([]), comp: project([]).mainComp)
+        var c = solid("a", "#fff", ["rotation": 90])
+        let q = Geometry.placement(c, size: Vec2(200, 100), e, time: 0).project(Vec2(100, 0))!
+        #expect(abs(q.x) < 1e-6 && abs(q.y - 100) < 1e-6)
+        // Anchored at its left edge, it scales away from there.
+        c = solid("a", "#fff", ["scale": 50, "anchor": Prop(.point(Vec2(-100, 0))), "position": Prop(.point(Vec2(-100, 0)))])
+        let k = Geometry.placement(c, size: Vec2(200, 100), e, time: 0)
+        #expect(k.project(Vec2(-100, 0))! == Vec2(-100, 0) && abs(k.project(Vec2(100, 0))!.x) < 1e-6)
+    }
+
+    @Test func lanesStackAndParentsCarry() throws {
+        var top = solid("b", "#0000FF", lane: 1, ["scale": 20])
+        var null = Clip(id: "n", kind: .null, name: "n", lane: 2, duration: 4)
+        null.props["position"] = Prop(.point(Vec2(-60, 0)))
+        top.parent = "n"
+        let s = try shot(project([solid("a", "#FF0000"), top, null]))
+        #expect(s.near(40, 50, [0, 0, 255, 255]) && s.near(100, 50, [255, 0, 0, 255]))
+    }
+
+    @Test func blendModes() throws {
+        // Below (200, 100, 50), above (100, 150, 250).
+        func f(_ m: BlendMode) throws -> [Int] {
+            var b = solid("b", "#6496FA", lane: 1)
+            b.blend = m
+            return try shot(project([solid("a", "#C86432"), b])).at(100, 50)
+        }
+        func near(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) <= 2 } }
+        #expect(near(try f(.normal), [100, 150, 250, 255]))
+        #expect(near(try f(.multiply), [78, 59, 49, 255]))
+        #expect(near(try f(.screen), [222, 191, 251, 255]))
+        #expect(near(try f(.add), [255, 250, 255, 255]))
+        #expect(near(try f(.difference), [100, 50, 200, 255]))
+        #expect(near(try f(.darken), [100, 100, 50, 255]))
+        #expect(near(try f(.lighten), [200, 150, 250, 255]))
+        #expect(near(try f(.overlay), [188, 118, 98, 255]))
+        #expect(near(try f(.subtract), [100, 0, 0, 255]))
+        // Every mode gives real colors.
+        for m in BlendMode.allCases { let c = try f(m); #expect(c.count == 4, "\(m)") }
+    }
+
+    @Test func cropAndMasks() throws {
+        let c = try shot(project([solid("a", "#FFFFFF", ["cropLeft": 25, "cropTop": 50])]))
+        #expect(c.near(48, 75, [0, 0, 0, 255]) && c.near(52, 75, [255, 255, 255, 255]) && c.near(100, 48, [0, 0, 0, 255]))
+        var m = solid("a", "#FFFFFF")
+        m.masks = [Mask(id: "k1", shape: .ellipse, props: ["center": Prop(.point(Vec2(50, 50))), "size": Prop(.point(Vec2(50, 100)))])]
+        let s = try shot(project([m]))
+        #expect(s.near(100, 50, [255, 255, 255, 255]) && s.near(52, 5, [0, 0, 0, 255]) && s.near(20, 50, [0, 0, 0, 255]))
+        m.masks[0].inverted = true
+        let i = try shot(project([m]))
+        #expect(i.near(100, 50, [0, 0, 0, 255]) && i.near(20, 50, [255, 255, 255, 255]))
+    }
+
+    @Test func mattes() throws {
+        var a = solid("a", "#FFFFFF")
+        a.matte = Matte(clip: "m")
+        let s = try shot(project([a, solid("m", "#808080", lane: 1, ["cropRight": 50])]))
+        // The matte itself doesn't show; the clip shows only where it is.
+        #expect(s.near(50, 50, [255, 255, 255, 255]) && s.near(150, 50, [0, 0, 0, 255]))
+        a.matte = Matte(clip: "m", kind: .luma, inverted: true)
+        let l = try shot(project([a, solid("m", "#404040", lane: 1)]))
+        #expect(l.near(50, 50, [191, 191, 191, 255]))
+    }
+
+    @Test func transitionsMix() throws {
+        var b = solid("b", "#0000FF", start: 2, duration: 2)
+        b.transitionIn = Transition(type: "crossfade", duration: 1, align: .center, ease: "linear")
+        let p = project([solid("a", "#FF0000", duration: 2), b])
+        #expect(try shot(p, 1.4).near(100, 50, [255, 0, 0, 255]))
+        #expect(try shot(p, 2.0).near(100, 50, [128, 0, 128, 255], 5))
+        #expect(try shot(p, 1.75).near(100, 50, [191, 0, 64, 255], 5))
+        #expect(try shot(p, 2.6).near(100, 50, [0, 0, 255, 255]))
+        // At a free edge it brings the clip in from nothing.
+        var c = solid("c", "#00FF00", lane: 1)
+        c.transitionIn = Transition(type: "crossfade", duration: 1, ease: "linear")
+        #expect(try shot(project([solid("a", "#FF0000"), c]), 0.5).near(100, 50, [128, 128, 0, 255], 5))
+    }
+
+    @Test func nestedCompositionsMatch() throws {
+        var p = project([solid("a", "#336699", ["scale": 50, "position": Prop(.point(Vec2(30, 10)))])])
+        let direct = try shot(p)
+        var outer = Comp(id: "outer", name: "Outer", width: 200, height: 100, fps: 30)
+        var k = Clip(id: "n", kind: .comp, duration: 4)
+        k.comp = "main"
+        outer.clips = [k]
+        p.comps.append(outer)
+        p.main = "outer"
+        let nested = try shot(p)
+        #expect(direct.data.elementsEqual(nested.data) || zip(direct.data, nested.data).allSatisfy { abs(Int($0) - Int($1)) <= 2 })
+    }
+
+    @Test func adjustmentClipsChangeWhatIsBelow() throws {
+        var adj = Clip(id: "x", kind: .adjustment, lane: 1, duration: 4)
+        adj.effects = [Effect(id: "e1", type: "gaussianBlur", params: ["radius": 200])]
+        let p = project([solid("a", "#FFFFFF", ["cropRight": 50]), adj])
+        let s = try shot(p)
+        #expect(s.at(95, 50)[0] < 250 && s.at(105, 50)[0] > 5)
+        // Clips above it are left alone.
+        let q = try shot(project([solid("a", "#000000"), adj, solid("c", "#FFFFFF", lane: 2, ["cropRight": 50])]))
+        #expect(q.near(90, 50, [255, 255, 255, 255]) && q.near(110, 50, [0, 0, 0, 255]))
+    }
+
+    @Test func feedbackLooksTheSameHoweverItIsReached() throws {
+        var c = solid("a", "#FFFFFF", ["scale": 20])
+        c.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-80, 0))), Keyframe(1, .point(Vec2(80, 0)))])
+        var adj = Clip(id: "x", kind: .adjustment, lane: 1, duration: 4)
+        adj.effects = [Effect(id: "e1", type: "trails", params: ["length": 80])]
+        let p = project([c, adj])
+        let jump = Shot(try RenderEngine().render(p, at: 20.0 / 30).texture)
+        var last: Shot?
+        for i in 0...20 { last = Shot(try engine.render(p, at: Double(i) / 30).texture) }
+        let far = zip(jump.data, last!.data).map { abs(Int($0) - Int($1)) }.max()!
+        #expect(far <= 3)
+        // There is a trail behind it, brighter near the clip.
+        #expect(jump.at(80, 50)[0] > 30 && jump.at(100, 50)[0] > jump.at(80, 50)[0])
+    }
+
+    @Test func motionBlurSpreadsWhatMoves() throws {
+        var c = solid("a", "#FFFFFF", ["scale": 10])
+        c.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-90, 0))), Keyframe(0.2, .point(Vec2(90, 0)))])
+        let sharp = try shot(project([c]), 0.1)
+        c.motionBlur = true
+        let soft = try shot(project([c]), 0.1)
+        #expect(sharp.near(100, 50, [255, 255, 255, 255]) && sharp.near(86, 50, [0, 0, 0, 255]))
+        let m = soft.at(100, 50)[0], side = soft.at(88, 50)[0]
+        #expect(m > 200 && side > 20 && side < 235, "\(m) \(side)")
+        // The light is spread, not lost.
+        let sum = (0..<200).reduce(0) { $0 + soft.at($1, 50)[0] }
+        #expect(abs(sum - 20 * 255) < 700, "\(sum)")
+    }
+
+    @Test func effectsKeepTheirLookAtAnySize() throws {
+        var c = solid("a", "#FFFFFF", ["cropRight": 50])
+        c.effects = [Effect(id: "e1", type: "gaussianBlur", params: ["radius": 150])]
+        let p = project([c])
+        let full = try shot(p), half = try shot(p, scale: 0.5)
+        for x in stride(from: 20, to: 180, by: 20) { #expect(abs(full.at(x, 50)[0] - half.at(x / 2, 25)[0]) < 10, "\(x)") }
+    }
+
+    @Test func missingThingsAreReported() throws {
+        var v = Clip(id: "v", kind: .video, duration: 2)
+        v.media = "gone"
+        var s = solid("s", "#FFFFFF", lane: 1)
+        s.effects = [Effect(id: "e9", type: "nope")]
+        s.props["rotation"] = Prop(0, expression: "this is not code")
+        let o = try engine.render(project([v, s]), at: 0)
+        #expect(o.problems["v"] != nil && o.problems["e9"] != nil && o.problems["s.rotation"] != nil)
+    }
+
+    /// Finds mistakes in every effect that ships.
+    @Test func theLibraryIsInOrder() {
+        for d in EffectLibrary.all { #expect(Lab.problems(d).isEmpty, "\(d.id): \(Lab.problems(d))") }
+        #expect(Set(EffectLibrary.all.map(\.id)).count == EffectLibrary.all.count)
+        #expect(Set(EffectLibrary.all.map(\.name)).count == EffectLibrary.all.count)
+    }
+
+    @Test func cubeFiles() throws {
+        let text = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n"
+        let c = try CubeFile(text)
+        #expect(c.size == 2 && c.title == "Swap" && c.colors[1] == SIMD3(0, 0, 1))
+        let one = try CubeFile("LUT_1D_SIZE 3\n0 0 0\n0.25 0.5 0.5\n1 1 1\n")
+        #expect(one.size == 33 && abs(one.colors[16].x - 0.25) < 0.01 && abs(one.colors[16].y) < 1e-6)
+        #expect(throws: CommandError.self) { try CubeFile("LUT_3D_SIZE 4\n0 0 0\n") }
+    }
+}

@@ -1,0 +1,344 @@
+import CoreGraphics
+import CoreVideo
+import Foundation
+import ImageIO
+import Metal
+import simd
+import UniformTypeIdentifiers
+import VFXCore
+
+/// Draws frames of a project. Each user of it (the viewer, an export, thumbnails, an agent's preview) makes its own,
+/// so they don't wait for each other; compiled shaders are shared.
+public final class RenderEngine: @unchecked Sendable {
+    public let gpu = GPU.shared
+    let queue: MTLCommandQueue
+    let pool: TexturePool
+    /// Where pictures, sound levels and cutouts come from.
+    public var media: MediaSource?
+    public var sound: SoundSource?
+    public var subjects: SubjectSource?
+
+    let memory = FeedbackMemory()
+    let pictures = PictureCache()
+    let luts = LUTStore()
+    var curveCache: [Int: Tex] = [:]
+    var maskCache: [Int: Tex] = [:]
+    var lineCache: [Int: Tex] = [:]
+    private var glyphCache: [String: MTLTexture] = [:]
+    /// One clear pixel, and a LUT that changes nothing: what empty slots are filled with.
+    let clear: MTLTexture
+    let noLUT: MTLTexture
+    private let turn = NSRecursiveLock()
+
+    public init(media: MediaSource? = nil, sound: SoundSource? = nil, subjects: SubjectSource? = nil) {
+        self.media = media
+        self.sound = sound
+        self.subjects = subjects
+        let d = GPU.shared.device
+        queue = d.makeCommandQueue()!
+        pool = TexturePool(d)
+        let one = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
+        one.usage = .shaderRead
+        one.storageMode = .shared
+        clear = d.makeTexture(descriptor: one)!
+        clear.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 4), bytesPerRow: 4)
+        noLUT = LUTStore.texture(size: 2, [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(1, 1, 0), SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(0, 1, 1), SIMD3(1, 1, 1)])!
+    }
+
+    // MARK: Drawing frames
+
+    public struct Output {
+        public let texture: MTLTexture
+        /// What went wrong, by clip or effect id: missing files, broken expressions.
+        public let problems: [ID: String]
+        public let commands: MTLCommandBuffer
+    }
+
+    /// Draws a composition at a time.
+    /// - Parameters:
+    ///   - scale: pixels per composition pixel; 0.5 is a half-size preview.
+    ///   - target: the texture to draw into; when nil an 8-bit BGRA one is made.
+    ///   - transparent: leaves out the background color.
+    ///   - wait: returns once the picture is finished. Without it, wait for `commands` before reading the texture on the CPU.
+    @discardableResult
+    public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
+        turn.lock(); defer { turn.unlock() }
+        guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
+        return try autoreleasepool {
+            let ctx = FrameContext(self, project: project, scale: scale, draft: draft)
+            pictures.tick()
+            let pic = try ctx.compose(c, at: t, scale: scale)
+            let out = target ?? RenderEngine.target(gpu.device, pic.width, pic.height)
+            ctx.output(pic.tex, into: out, background: transparent ? .clear : c.background, frame: c.rate.frame(at: t))
+            var problems = ctx.problems
+            for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
+            let b = ctx.flush(wait: wait)
+            if let e = b.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
+            return Output(texture: out, problems: problems, commands: b)
+        }
+    }
+
+    /// Runs drawing code of your own with this engine: thumbnails of effects, analysis.
+    public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
+        turn.lock(); defer { turn.unlock() }
+        let ctx = FrameContext(self, project: project, scale: scale, draft: draft)
+        pictures.tick()
+        let r = try work(ctx)
+        ctx.flush(wait: true)
+        return r
+    }
+
+    static func target(_ d: MTLDevice, _ w: Int, _ h: Int, _ format: MTLPixelFormat = .bgra8Unorm) -> MTLTexture {
+        let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: max(1, w), height: max(1, h), mipmapped: false)
+        t.usage = [.renderTarget, .shaderRead]
+        t.storageMode = .shared
+        return d.makeTexture(descriptor: t)!
+    }
+
+    /// A frame as an image.
+    public func image(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, transparent: Bool = false) throws -> (image: CGImage, problems: [ID: String]) {
+        let o = try render(project, comp: comp, at: t, scale: scale, transparent: transparent)
+        guard let i = RenderEngine.image(o.texture) else { throw CommandError("The frame could not be read back.") }
+        return (i, o.problems)
+    }
+
+    /// The pixels of a finished 8-bit BGRA texture.
+    public static func image(_ t: MTLTexture) -> CGImage? {
+        let row = t.width * 4
+        var data = Data(count: row * t.height)
+        data.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: row, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0) }
+        guard let p = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: t.width, height: t.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: colorSpace,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// What the numbers in our pictures mean: HD video.
+    public static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
+
+    /// Writes an image file: PNG, or JPEG when the name says so.
+    public static func write(_ image: CGImage, to url: URL, quality: Double = 0.9) throws {
+        let jpeg = ["jpg", "jpeg"].contains(url.pathExtension.lowercased())
+        guard let d = CGImageDestinationCreateWithURL(url as CFURL, (jpeg ? UTType.jpeg : UTType.png).identifier as CFString, 1, nil) else { throw CommandError("Can't write \(url.path).") }
+        CGImageDestinationAddImage(d, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(d) else { throw CommandError("Can't write \(url.path).") }
+    }
+
+    /// Lets go of everything that can be made again.
+    public func forget() {
+        turn.lock(); defer { turn.unlock() }
+        memory.clear(); pictures.clear(); curveCache = [:]; maskCache = [:]; lineCache = [:]
+        pool.drain()
+    }
+
+    // MARK: Effects drawn by Swift code
+
+    nonisolated(unsafe) private static var customs: [String: CustomEffect] = [:]
+    private static let customLock = NSLock()
+
+    /// Adds the drawing of an effect whose definition says `custom: true`.
+    public static func register(_ id: String, _ run: @escaping CustomEffect) { customLock.lock(); customs[id] = run; customLock.unlock() }
+    static func custom(_ id: String) -> CustomEffect? { customLock.lock(); defer { customLock.unlock() }; return customs[id] }
+
+    // MARK: Things effects draw with
+
+    private(set) lazy var blueNoise: MTLTexture = {
+        let n = 128
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: n, height: n, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        let t = gpu.device.makeTexture(descriptor: d)!
+        BlueNoise.tile.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: n * 4) }
+        return t
+    }()
+
+    /// Letters in a row of square cells, white on clear.
+    func glyphs(_ letters: String, font: String) -> MTLTexture? {
+        let key = font + "\u{1}" + letters
+        if let t = glyphCache[key] { return t }
+        let t = Drawing.glyphs(letters, font: font).flatMap { Drawing.texture($0, gpu.device) }
+        if glyphCache.count > 64 { glyphCache = [:] }
+        glyphCache[key] = t
+        return t
+    }
+}
+
+/// The last result of each feedback effect (trails, video feedback).
+final class FeedbackMemory: @unchecked Sendable {
+    private var list: [Int: (frame: Int, picture: Picture, used: Int)] = [:]
+    private var clock = 0
+
+    func get(_ key: Int, frame: Int) -> Picture? {
+        guard let e = list[key], e.frame == frame else { return nil }
+        return e.picture
+    }
+
+    func put(_ key: Int, frame: Int, _ p: Picture) {
+        clock += 1
+        list[key] = (frame, p, clock)
+        if list.count > 24, let old = list.min(by: { $0.value.used < $1.value.used })?.key { list[old] = nil }
+    }
+
+    func clear() { list = [:] }
+}
+
+/// The last finished picture of each clip, so what doesn't change isn't drawn again.
+final class PictureCache: @unchecked Sendable {
+    struct Entry { let key: Int; let picture: Picture; let source: SourceFrame?; var used: Int }
+    private var list: [String: Entry] = [:]
+    private var clock = 0
+    private let limit = max(256, min(1536, Int(ProcessInfo.processInfo.physicalMemory / 1_048_576 / 24))) * 1_048_576
+
+    func tick() {
+        clock += 1
+        guard clock % 30 == 0 else { return }
+        list = list.filter { clock - $0.value.used < 600 }
+        var total = list.values.reduce(0) { $0 + $1.picture.tex.bytes }
+        for (k, e) in list.sorted(by: { $0.value.used < $1.value.used }) where total > limit { total -= e.picture.tex.bytes; list[k] = nil }
+    }
+
+    func get(_ slot: String, _ key: Int) -> Entry? {
+        guard var e = list[slot], e.key == key else { return nil }
+        e.used = clock
+        list[slot] = e
+        return e
+    }
+
+    func put(_ slot: String, _ key: Int, _ p: Picture, _ s: SourceFrame?) { list[slot] = Entry(key: key, picture: p, source: s, used: clock) }
+    func clear() { list = [:] }
+}
+
+/// .cube files as 3D textures.
+final class LUTStore: @unchecked Sendable {
+    private var list: [String: (date: Date?, texture: MTLTexture?)] = [:]
+
+    func texture(_ path: String, problems: inout [ID: String], id: ID) -> MTLTexture? {
+        guard !path.isEmpty else { return nil }
+        let p = (path as NSString).expandingTildeInPath
+        let date = (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date
+        if let e = list[p], e.date == date {
+            if e.texture == nil { problems[id] = "The LUT \((p as NSString).lastPathComponent) could not be read." }
+            return e.texture
+        }
+        var t: MTLTexture?
+        do {
+            let c = try CubeFile(contentsOf: URL(fileURLWithPath: p))
+            t = LUTStore.texture(size: c.size, c.colors)
+        } catch { problems[id] = "\(error)" }
+        list[p] = (date, t)
+        return t
+    }
+
+    static func texture(size n: Int, _ colors: [SIMD3<Float>]) -> MTLTexture? {
+        guard n >= 2, colors.count == n * n * n else { return nil }
+        let d = MTLTextureDescriptor()
+        d.textureType = .type3D
+        d.pixelFormat = .rgba16Float
+        d.width = n; d.height = n; d.depth = n
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let t = GPU.shared.device.makeTexture(descriptor: d) else { return nil }
+        let half = colors.map { SIMD4<Float16>(Float16($0.x), Float16($0.y), Float16($0.z), 1) }
+        half.withUnsafeBytes { t.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: $0.baseAddress!, bytesPerRow: n * 8, bytesPerImage: n * n * 8) }
+        return t
+    }
+}
+
+/// A color table in the .cube format (red changes fastest).
+public struct CubeFile: Sendable {
+    public let size: Int
+    public let colors: [SIMD3<Float>]
+    public let title: String?
+
+    public init(contentsOf url: URL) throws {
+        let name = url.lastPathComponent
+        guard let text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { throw CommandError("Can't read the LUT \(name).") }
+        try self.init(text, name: name)
+    }
+
+    public init(_ text: String, name: String = "LUT") throws {
+        var n3 = 0, n1 = 0, rows: [SIMD3<Float>] = [], title: String?
+        var lo = SIMD3<Float>(repeating: 0), hi = SIMD3<Float>(repeating: 1)
+        for line in text.split(whereSeparator: \.isNewline) {
+            let l = line.trimmingCharacters(in: .whitespaces)
+            if l.isEmpty || l.hasPrefix("#") { continue }
+            let w = l.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+            switch w[0].uppercased() {
+            case "TITLE": title = l.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+            case "LUT_3D_SIZE": n3 = w.count > 1 ? Int(w[1]) ?? 0 : 0
+            case "LUT_1D_SIZE": n1 = w.count > 1 ? Int(w[1]) ?? 0 : 0
+            case "DOMAIN_MIN": let v = w.dropFirst().compactMap { Float($0) }; if v.count == 3 { lo = SIMD3(v[0], v[1], v[2]) }
+            case "DOMAIN_MAX": let v = w.dropFirst().compactMap { Float($0) }; if v.count == 3 { hi = SIMD3(v[0], v[1], v[2]) }
+            default:
+                let v = w.compactMap { Float($0) }
+                if v.count >= 3, v.count == w.count { rows.append(SIMD3(v[0], v[1], v[2])) }
+            }
+        }
+        self.title = title
+        if n3 >= 2, n3 <= 129, rows.count == n3 * n3 * n3 {
+            size = n3
+            // Tables made for another input range are read back to 0…1.
+            if lo == SIMD3(repeating: 0) && hi == SIMD3(repeating: 1) { colors = rows; return }
+            let r = rows, n = n3, a = lo, b = hi
+            colors = CubeFile.build(n) { c in
+                let x = CubeFile.place(c, a, b, n)
+                let i = SIMD3<Int>(Int(x.x), Int(x.y), Int(x.z)), f = x - SIMD3(Float(i.x), Float(i.y), Float(i.z))
+                func at(_ x: Int, _ y: Int, _ z: Int) -> SIMD3<Float> { r[min(x, n - 1) + min(y, n - 1) * n + min(z, n - 1) * n * n] }
+                func row(_ y: Int, _ z: Int) -> SIMD3<Float> { at(i.x, y, z) * (1 - f.x) + at(i.x + 1, y, z) * f.x }
+                let p = row(i.y, i.z) * (1 - f.y) + row(i.y + 1, i.z) * f.y
+                let q = row(i.y, i.z + 1) * (1 - f.y) + row(i.y + 1, i.z + 1) * f.y
+                return p * (1 - f.z) + q * f.z
+            }
+            return
+        }
+        if n1 >= 2, rows.count == n1 {
+            size = 33
+            let r = rows, a = lo, b = hi
+            colors = CubeFile.build(33) { c in
+                let x = CubeFile.place(c, a, b, n1)
+                func ch(_ v: Float, _ k: Int) -> Float { let i = min(Int(v), n1 - 1), j = min(i + 1, n1 - 1); return r[i][k] + (r[j][k] - r[i][k]) * (v - Float(i)) }
+                return SIMD3(ch(x.x, 0), ch(x.y, 1), ch(x.z, 2))
+            }
+            return
+        }
+        throw CommandError("\(name) is not a complete .cube LUT: it announces \(n3 > 0 ? "\(n3)×\(n3)×\(n3)" : "\(n1)") colors and has \(rows.count).")
+    }
+
+    /// Where a color falls in a table of `n` steps that covers `a` to `b`.
+    private static func place(_ c: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ n: Int) -> SIMD3<Float> {
+        let x: SIMD3<Float> = (c - a) / (b - a)
+        return x.clamped(lowerBound: SIMD3(repeating: 0), upperBound: SIMD3(repeating: 1)) * Float(n - 1)
+    }
+
+    private static func build(_ n: Int, _ f: (SIMD3<Float>) -> SIMD3<Float>) -> [SIMD3<Float>] {
+        var out: [SIMD3<Float>] = []
+        out.reserveCapacity(n * n * n)
+        let k = Float(n - 1)
+        for b in 0..<n { for g in 0..<n { for r in 0..<n { out.append(f(SIMD3(Float(r) / k, Float(g) / k, Float(b) / k))) } } }
+        return out
+    }
+}
+
+/// An even-looking random tile: white noise, pushed apart again and again until neighbors differ.
+enum BlueNoise {
+    static let tile: [Float] = {
+        let n = 128, count = n * n
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func next() -> Float { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return Float(seed >> 40) / Float(1 << 24) }
+        var x = (0..<count).map { _ in next() }
+        let r = 4
+        let w: [Float] = (-r...r).map { exp(-Float($0 * $0) / (2 * 1.9 * 1.9)) }
+        let sum = w.reduce(0, +)
+        for _ in 0..<14 {
+            var a = [Float](repeating: 0, count: count), b = a
+            x.withUnsafeBufferPointer { s in a.withUnsafeMutableBufferPointer { d in
+                for j in 0..<n { for i in 0..<n { var v: Float = 0; for k in -r...r { v += s[j * n + ((i + k + n) & (n - 1))] * w[k + r] }; d[j * n + i] = v / sum } }
+            } }
+            a.withUnsafeBufferPointer { s in b.withUnsafeMutableBufferPointer { d in
+                for j in 0..<n { for i in 0..<n { var v: Float = 0; for k in -r...r { v += s[((j + k + n) & (n - 1)) * n + i] * w[k + r] }; d[j * n + i] = v / sum } }
+            } }
+            let high = (0..<count).map { x[$0] - b[$0] }
+            for (rank, i) in (0..<count).sorted(by: { high[$0] < high[$1] }).enumerated() { x[i] = (Float(rank) + 0.5) / Float(count) }
+        }
+        return x
+    }()
+}

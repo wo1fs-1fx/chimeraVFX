@@ -1,0 +1,65 @@
+import CoreVideo
+import Foundation
+import Metal
+import VFXCore
+
+/// One picture of a media file, as the decoder gives it: still YCbCr and unrotated for most videos.
+public struct SourceFrame: @unchecked Sendable {
+    public enum Planes {
+        /// Premultiplied, gamma-encoded RGBA.
+        case rgba(MTLTexture)
+        /// 8- or 10-bit YCbCr in two planes.
+        case yuv(luma: MTLTexture, chroma: MTLTexture)
+    }
+    public enum Transfer: Int, Sendable { case sdr, hlg, pq }
+    public enum Primaries: Int, Sendable { case bt709, p3, bt2020 }
+    public enum Matrix: Sendable { case bt601, bt709, bt2020 }
+
+    public var planes: Planes
+    /// Stored size, before rotation.
+    public var width: Int
+    public var height: Int
+    /// Quarter turns clockwise that show it upright.
+    public var turns = 0
+    public var mirrored = false
+    /// Parts of it are see-through (PNG, ProRes 4444).
+    public var hasAlpha = false
+    public var matrix = Matrix.bt709
+    public var fullRange = false
+    public var tenBit = false
+    public var transfer = Transfer.sdr
+    public var primaries = Primaries.bt709
+    /// The same for the same picture: media and frame number. Lets the engine reuse work.
+    public var identity: Int
+    /// Keeps the decoder's memory alive while the picture is used.
+    public var owner: AnyObject?
+    /// For analysis that reads the picture on the CPU (subject cutout).
+    public var pixels: CVPixelBuffer?
+
+    public init(planes: Planes, width: Int, height: Int, identity: Int) { self.planes = planes; self.width = width; self.height = height; self.identity = identity }
+
+    public var uprightWidth: Int { turns % 2 == 0 ? width : height }
+    public var uprightHeight: Int { turns % 2 == 0 ? height : width }
+}
+
+/// Where the renderer gets pictures of media files. `MediaPool` is the real one.
+public protocol MediaSource: AnyObject, Sendable {
+    /// The picture showing `time` seconds into a video, or an image (any time). `viewer` tells decoders apart: clips that play
+    /// the same file at different times each keep their own place in it. `longSide` is how large it needs to be (images only).
+    /// nil when the file is missing or unreadable.
+    func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame?
+}
+
+/// What the renderer asks about the sound (for sound-reactive effects and expressions).
+public protocol SoundSource: AnyObject, Sendable {
+    /// How loud a composition is around a time, 0…1.
+    func loudness(_ project: Project, comp: ID, at t: Double) -> Double
+    /// 64 bands from low to high (0…1), and 64 waveform samples (-1…1).
+    func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float])
+}
+
+/// Finds the person or main subject of a picture.
+public protocol SubjectSource: AnyObject, Sendable {
+    /// White where the subject is, or nil when nothing was found.
+    func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture?
+}

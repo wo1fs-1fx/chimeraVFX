@@ -110,7 +110,7 @@ public enum Easing {
         return m
     }()
 
-    static func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+    public static func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
 
     /// A curve by id, name or common alias ("ease-in-out", "easeOutBack"), or "cubic-bezier(.2,.9,.1,1)" / ".2,.9,.1,1".
     public static func named(_ s: String) -> EaseCurve? {

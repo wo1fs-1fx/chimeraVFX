@@ -1,0 +1,285 @@
+import Foundation
+import Metal
+import simd
+import VFXCore
+
+/// What an effect is applied to, and when.
+struct EffectMoment {
+    let clip: Clip
+    let comp: Comp
+    /// Seconds into the clip.
+    let t: Double
+    /// 0…1 through the clip or transition.
+    let progress: Double
+    let duration: Double
+    /// Where `t` counts from, in the composition: the clip's start, or the transition's.
+    let zero: Double
+    /// Seconds in the composition.
+    var time: Double { zero + t }
+}
+
+/// An effect drawn by Swift code: ChimeraFX looks, cutouts.
+public struct CustomCall {
+    public let ctx: FrameContext
+    public let def: EffectDef
+    public let effect: Effect
+    public let values: ParamValues
+    public let input: Picture
+    public let clip: Clip
+    public let comp: Comp
+    /// Seconds into the clip.
+    public let t: Double
+    /// The decoded picture the clip started from, when it is a video or an image.
+    public let frame: SourceFrame?
+}
+public typealias CustomEffect = @Sendable (CustomCall) throws -> Picture
+
+struct EngineUniforms {
+    var size = SIMD4<Float>.zero, pad = SIMD4<Float>.zero, clock = SIMD4<Float>.zero, state = SIMD4<Float>.zero
+    var end = SIMD4<Float>.zero, extra = SIMD4<Float>.zero, frame = SIMD4<Float>.zero, beat = SIMD4<Float>.zero
+}
+
+extension FrameContext {
+    /// Runs an effect on a picture. `earlier` draws the effect's input at another time (seconds relative to now).
+    func apply(_ effect: Effect, _ def: EffectDef, _ values: ParamValues, to input: Picture, second: Picture? = nil, moment: EffectMoment, covers: Bool, source: SourceFrame?,
+               earlier: ((Double) throws -> Picture?)?) throws -> Picture {
+        let mix = def.kind == .filter ? (values["mix"] / 100).clamped(0, 1) : 1
+        if mix <= 0 { return input }
+        // Reference pixels are for a 1080-line frame.
+        let px = input.scale * moment.comp.unit
+        var pic = input
+        if let m = def.margin, !covers {
+            let need = min(2048, Int((m(values) * px).rounded(.up)))
+            if need > 0 { pic = withMargin(pic, pic.margin + need) }
+        }
+        if def.custom {
+            guard let run = RenderEngine.custom(def.id) else { throw CommandError("\(def.name) is not available in this build.") }
+            return try run(CustomCall(ctx: self, def: def, effect: effect, values: values, input: pic, clip: moment.clip, comp: moment.comp, t: moment.t, frame: source))
+        }
+        let program = try engine.gpu.program(def)
+
+        // Pictures from other moments.
+        let frame = 1 / moment.comp.rate.value
+        var before: Picture?, last: Picture?, echoes: [Picture] = []
+        switch def.memory {
+        case .none: break
+        case .previousFrame:
+            before = try earlier?(-frame).map { resized($0, like: pic) } ?? pic
+        case .frames(let f):
+            for dt in f(values, moment.comp.rate.value).prefix(8) { echoes.append(try earlier?(dt).map { resized($0, like: pic) } ?? pic) }
+        case .feedback(let warmup):
+            if let earlier {
+                return try feedback(effect, def, program, values, pic, moment, covers: covers, mix: mix, warmup: max(1, min(120, warmup(values))), earlier: earlier)
+            }
+            last = pic
+            before = pic
+        }
+        return try run(effect, def, program, values, pic, second: second, moment, mix: mix, before: before, last: last, echoes: echoes, source: source)
+    }
+
+    /// Feedback effects build on their own last frame. When that one isn't at hand (after a jump), the frames before it are drawn first.
+    private func feedback(_ effect: Effect, _ def: EffectDef, _ program: EffectProgram, _ values: ParamValues, _ pic: Picture, _ moment: EffectMoment, covers: Bool, mix: Double, warmup: Int,
+                          earlier: (Double) throws -> Picture?) throws -> Picture {
+        let rate = moment.comp.rate, now = rate.frame(at: moment.t)
+        var h = Hasher()
+        h.combine(moment.clip.id); h.combine(fingerprint); h.combine(effect.id); h.combine(pic.width); h.combine(pic.height); h.combine(pic.margin); h.combine(depth)
+        let key = h.finalize()
+        var state = engine.memory.get(key, frame: now - 1)
+        var n = state == nil ? max(0, now - warmup) : now
+        let e = evaluator(moment.comp)
+        while n < now {
+            let dt = Double(n - now) / rate.value
+            let at = EffectMoment(clip: moment.clip, comp: moment.comp, t: moment.t + dt, progress: moment.progress, duration: moment.duration, zero: moment.zero)
+            let input = try earlier(dt).map { resized($0, like: pic) } ?? pic
+            let prior = try earlier(dt - 1 / rate.value).map { resized($0, like: pic) } ?? input
+            let v = e.values(effect, def, clip: moment.clip, at: at.t)
+            state = try run(effect, def, program, v, input, moment: at, before: prior, last: state)
+            engine.memory.put(key, frame: n, state!)
+            n += 1
+            // Keeps the command buffer from growing without end on long warm-ups.
+            if (now - n) % 8 == 0 { flush(wait: false) }
+        }
+        let prior = try earlier(-1 / rate.value).map { resized($0, like: pic) } ?? pic
+        // The state is kept without the mix, so trails don't fade with it.
+        let full = try run(effect, def, program, values, pic, moment: moment, before: prior, last: state)
+        engine.memory.put(key, frame: now, full)
+        guard mix < 1 || effect.mask != nil else { return full }
+        return try blend(full, over: pic, mix: mix, mask: coverage(of: effect, moment, pic))
+    }
+
+    private func run(_ effect: Effect, _ def: EffectDef, _ program: EffectProgram, _ values: ParamValues, _ pic: Picture, moment: EffectMoment, before: Picture?, last: Picture?) throws -> Picture {
+        try run(effect, def, program, values, pic, second: nil, moment, mix: 1, before: before, last: last ?? pic, echoes: [], source: nil, masked: false)
+    }
+
+    private func run(_ effect: Effect, _ def: EffectDef, _ program: EffectProgram, _ values: ParamValues, _ pic: Picture, second: Picture?, _ moment: EffectMoment, mix: Double,
+                     before: Picture?, last: Picture?, echoes: [Picture], source: SourceFrame?, masked: Bool = true) throws -> Picture {
+        let px = pic.scale * moment.comp.unit
+        let mask = masked ? coverage(of: effect, moment, pic) : nil
+        let time = moment.time, rate = moment.comp.rate
+        let empty = engine.clear
+        var u = EngineUniforms()
+        u.size = SIMD4(Float(pic.width), Float(pic.height), Float(px), Float(pic.width) / Float(max(1, pic.height)))
+        u.pad = pic.pad
+        u.clock = SIMD4(Float(moment.t), Float(rate.frame(at: max(0, moment.t))), Float(rate.value), Float(moment.duration))
+        let number = Double(effect.id.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 9973 }) + values["seed"] * 17.13
+        let beats = moment.comp.markers.lazy.filter { $0.kind == .beat && $0.t <= time + 1e-6 }.map { time - $0.t }.min() ?? 1000
+        let loud = evaluator(moment.comp).loudness?(time) ?? 0
+        let curves = try curveTexture(values, def)
+        let lut = def.params.first { $0.kind == .lut }.flatMap { engine.luts.texture(values.text($0.id), problems: &problems, id: effect.id) }
+        u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
+        u.beat = SIMD4(Float(beats), Float(pic.tex.width), Float(pic.tex.height), 0)
+        var raw = EffectProgram.pack(values, def.allParams, px: px)
+        let aux = try def.assets.map { try asset($0, values, pic, moment, source, px: px) ?? empty }
+
+        var outputs: [Tex?] = Array(repeating: nil, count: def.passes.count)
+        var previous = pic.tex
+        for (i, p) in def.passes.enumerated() {
+            let w = max(1, Int((Double(pic.tex.width) * p.scale).rounded())), h = max(1, Int((Double(pic.tex.height) * p.scale).rounded()))
+            var input = previous
+            if let n = p.input { input = n < 0 ? pic.tex : (n < i ? outputs[n] ?? pic.tex : previous) }
+            switch p.work {
+            case .blur(let radius, let linear):
+                previous = blur(input, radius: radius(values) * px * Double(input.width) / Double(pic.tex.width), linear: linear, clampEdges: pic.margin == 0, scale: Double(w) / Double(input.width))
+            case .shader:
+                guard let step = program.steps[i] else { continue }
+                let times = max(1, min(256, p.times(values)))
+                for n in 0..<times {
+                    let final = i == def.passes.count - 1 && n == times - 1
+                    let out = pool.take(w, h)
+                    u.state = SIMD4(Float(moment.progress), Float(number.truncatingRemainder(dividingBy: 9973)), Float(n), Float(times))
+                    u.end = SIMD4(final ? 1 : 0, Float(mix), pic.margin > 0 ? 1 : 0, mask != nil ? 1 : 0)
+                    draw(step, into: out.mtl, label: "\(def.id) \(i)") { e in
+                        e.setFragmentBytes(&u, length: MemoryLayout<EngineUniforms>.stride, index: 0)
+                        e.setFragmentBytes(&raw, length: raw.count * 16, index: 1)
+                        typealias S = Prelude.Slot
+                        e.setFragmentTexture(pic.tex.mtl, index: S.src)
+                        e.setFragmentTexture(input.mtl, index: S.prev)
+                        e.setFragmentTexture(last?.tex.mtl ?? empty, index: S.last)
+                        e.setFragmentTexture(before?.tex.mtl ?? empty, index: S.before)
+                        e.setFragmentTexture(second?.tex.mtl ?? empty, index: S.to)
+                        e.setFragmentTexture(curves?.mtl ?? empty, index: S.curves)
+                        e.setFragmentTexture(lut ?? engine.noLUT, index: S.lut)
+                        e.setFragmentTexture(mask?.mtl ?? empty, index: S.mask)
+                        for k in 0..<8 {
+                            e.setFragmentTexture(k < i ? outputs[k]?.mtl ?? empty : empty, index: S.pass + k)
+                            e.setFragmentTexture(k < aux.count ? aux[k] : empty, index: S.aux + k)
+                            e.setFragmentTexture(k < echoes.count ? echoes[k].tex.mtl : empty, index: S.echo + k)
+                        }
+                    }
+                    input = out
+                }
+                previous = input
+            }
+            outputs[i] = previous
+        }
+        var result = pic
+        result.tex = previous
+        // A last step drawn small, or done by the engine, still ends up at the picture's size with the mix applied.
+        let endsInShader: Bool
+        if case .shader = def.passes.last?.work { endsInShader = true } else { endsInShader = false }
+        if !endsInShader && (mix < 1 || mask != nil) { return try blend(result, over: pic, mix: mix, mask: mask) }
+        if previous.width != pic.tex.width || previous.height != pic.tex.height {
+            let full = pool.take(pic.tex.width, pic.tex.height)
+            draw(engine.gpu.pipeline("fs_scale"), into: full.mtl, label: "full size") { $0.setFragmentTexture(previous.mtl, index: 0) }
+            result.tex = full
+        }
+        return result
+    }
+
+    /// Shows `top` over `below` by an amount and inside a mask.
+    func blend(_ top: Picture, over below: Picture, mix: Double, mask: Tex?) throws -> Picture {
+        var r = below
+        r.tex = pool.take(below.tex.width, below.tex.height)
+        var id = (below.pad, below.pad)
+        draw(engine.gpu.pipeline("fs_copy"), into: r.tex.mtl, label: "copy") { e in
+            e.setFragmentBytes(&id, length: MemoryLayout.size(ofValue: id), index: 0)
+            e.setFragmentTexture(below.tex.mtl, index: 0)
+        }
+        var u = SIMD4<Float>(Float(mix), 0, mask == nil ? 0 : 1, 0)
+        draw(engine.gpu.pipeline("fs_adjust"), into: r.tex.mtl, load: .load, label: "mix") { e in
+            e.setFragmentBytes(&u, length: 16, index: 0)
+            e.setFragmentTexture(top.tex.mtl, index: 0)
+            e.setFragmentTexture(mask?.mtl ?? engine.clear, index: 1)
+        }
+        return r
+    }
+
+    /// Where an effect limited to a mask shows, laid out like the picture (margin included).
+    private func coverage(of effect: Effect, _ moment: EffectMoment, _ pic: Picture) -> Tex? {
+        guard let id = effect.mask, let m = moment.clip.masks.first(where: { $0.id == id }), m.enabled else { return nil }
+        let v = evaluator(moment.comp).values(m, clip: moment.clip, at: moment.t)
+        guard let c = maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale) else { return nil }
+        if pic.margin == 0 { return c }
+        let full = Picture(tex: c, width: pic.width, height: pic.height, margin: 0, scale: pic.scale)
+        return withMargin(full, pic.margin).tex
+    }
+
+    private func curveTexture(_ v: ParamValues, _ def: EffectDef) throws -> Tex? {
+        let rows = def.params.filter { $0.kind == .curve }.map { v.curve($0.id) }
+        guard !rows.isEmpty else { return nil }
+        var h = Hasher()
+        h.combine(rows)
+        let key = h.finalize()
+        if let t = engine.curveCache[key] { return t }
+        var data = [Float](repeating: 0, count: 256 * rows.count)
+        for (r, c) in rows.enumerated() { for x in 0..<256 { data[r * 256 + x] = Float(ToneCurve.value(c, Double(x) / 255)) } }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 256, height: rows.count, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let t = engine.gpu.device.makeTexture(descriptor: d) else { return nil }
+        t.replace(region: MTLRegionMake2D(0, 0, 256, rows.count), mipmapLevel: 0, withBytes: data, bytesPerRow: 1024)
+        let tex = Tex(t)
+        engine.curveCache[key] = tex
+        return tex
+    }
+
+    private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, _ source: SourceFrame?, px: Double) throws -> MTLTexture? {
+        switch a {
+        case .blueNoise: return engine.blueNoise
+        case .lines(let f): return linesPicture(f(v, moment.t), width: pic.width, height: pic.height, px: px)?.mtl
+        case .glyphs(let f): let g = f(v); return engine.glyphs(g.letters, font: g.font)
+        case .media(let id):
+            guard let item = project.item(v.text(id)), let f = engine.media?.frame(item, project: project.id, at: moment.t, viewer: "\(moment.clip.id).\(id)", longSide: max(pic.width, pic.height)) else { return nil }
+            return try sourcePicture(f, width: pic.width, height: pic.height, scale: pic.scale, crop: nil, mask: nil).tex.mtl
+        case .subject:
+            guard let source else { return nil }
+            return engine.subjects?.subject(of: source, device: engine.gpu.device)
+        case .sound:
+            guard let s = spectrum(moment.comp.id, at: moment.time) else { return nil }
+            var data = [Float](repeating: 0, count: 128)
+            for i in 0..<64 {
+                if i < s.bands.count { data[i] = s.bands[i] }
+                data[64 + i] = i < s.wave.count ? s.wave[i] * 0.5 + 0.5 : 0.5
+            }
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 64, height: 2, mipmapped: false)
+            d.usage = .shaderRead
+            d.storageMode = .shared
+            let t = engine.gpu.device.makeTexture(descriptor: d)
+            t?.replace(region: MTLRegionMake2D(0, 0, 64, 2), mipmapLevel: 0, withBytes: data, bytesPerRow: 256)
+            return t
+        }
+    }
+}
+
+/// Tone curves: a smooth line through the points that never overshoots between them.
+public enum ToneCurve {
+    public static func value(_ p: [Vec2], _ x: Double) -> Double {
+        guard let a = p.first, let b = p.last else { return x }
+        if p.count == 1 { return a.y }
+        if x <= a.x { return a.y }
+        if x >= b.x { return b.y }
+        var i = 0
+        while i < p.count - 2, x > p[i + 1].x { i += 1 }
+        func slope(_ i: Int) -> Double { (p[i + 1].y - p[i].y) / max(1e-6, p[i + 1].x - p[i].x) }
+        func tangent(_ k: Int) -> Double {
+            if k == 0 { return slope(0) }
+            if k == p.count - 1 { return slope(p.count - 2) }
+            let l = slope(k - 1), r = slope(k)
+            return l * r <= 0 ? 0 : 2 * l * r / (l + r)
+        }
+        let h = max(1e-6, p[i + 1].x - p[i].x), t = (x - p[i].x) / h, m0 = tangent(i) * h, m1 = tangent(i + 1) * h
+        let t2 = t * t, t3 = t2 * t
+        let y = (2 * t3 - 3 * t2 + 1) * p[i].y + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * p[i + 1].y + (t3 - t2) * m1
+        return y.clamped(0, 1)
+    }
+}

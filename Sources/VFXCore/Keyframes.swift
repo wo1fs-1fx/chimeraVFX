@@ -147,6 +147,13 @@ extension Prop: Codable {
     }
 }
 
+extension Prop: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral, ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
+    public init(floatLiteral v: Double) { self.init(.number(v)) }
+    public init(integerLiteral v: Int) { self.init(.number(Double(v))) }
+    public init(stringLiteral s: String) { self.init(Value(stringLiteral: s)) }
+    public init(booleanLiteral b: Bool) { self.init(.bool(b)) }
+}
+
 // MARK: - Working out the value
 
 /// A motion path between two position keyframes.

@@ -9,6 +9,7 @@
 //   CCFX             ChimeraFX's native look renderer (C++), for grades made in ChimeraFX
 //   ChimeraVFXApp    the native macOS app (AppKit + SwiftUI), with the local agent server
 //   VFXCLI           `chimeravfx`: the command line and MCP server agents use
+//   FXLab            `fxlab`: draws and measures effects while they are being written
 //
 // Build the app with scripts/build-app.sh; it lands in dist/chimeraVFX.app.
 import PackageDescription
@@ -22,6 +23,7 @@ let package = Package(
     products: [
         .executable(name: "ChimeraVFXApp", targets: ["ChimeraVFXApp"]),
         .executable(name: "chimeravfx", targets: ["VFXCLI"]),
+        .executable(name: "fxlab", targets: ["FXLab"]),
         .library(name: "VFXCore", targets: ["VFXCore"]),
     ],
     targets: [
@@ -33,6 +35,8 @@ let package = Package(
         .target(name: "VFXRender", dependencies: ["VFXCore", "VFXEffects", "CCFX"], swiftSettings: checks),
         .executableTarget(name: "ChimeraVFXApp", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
         .executableTarget(name: "VFXCLI", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
+        // A tool for writing effects: checks their shaders, draws them side by side, measures them.
+        .executableTarget(name: "FXLab", dependencies: ["VFXCore", "VFXEffects", "VFXRender"], swiftSettings: checks),
         .testTarget(name: "VFXCoreTests", dependencies: ["VFXCore", "VFXEffects"]),
         .testTarget(name: "VFXRenderTests", dependencies: ["VFXCore", "VFXEffects", "VFXRender"]),
     ],

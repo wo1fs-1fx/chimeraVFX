@@ -351,6 +351,9 @@ public enum Timeline {
             guard let first = moving.map(\.start).min() else { return }
             let shift = c.snapToFrame(max(-first, d))
             let magnetic = c.magnetic
+            // Where a clip lands is judged by the arrangement on screen, before the others close up.
+            let shown = lane(0, of: c).filter { !ids.contains($0.id) }
+            var landed = 0
             var rest = c
             rest.clips.removeAll { ids.contains($0.id) }
             if magnetic && moving.contains(where: { $0.lane == 0 }) { pack(&rest) }
@@ -361,7 +364,9 @@ public enum Timeline {
                 if magnetic && n.lane == 0 {
                     // Takes the place among the main clips where its middle was dropped.
                     let mid = n.start + n.duration / 2, main = lane(0, of: rest)
-                    n.start = main.first { mid < $0.start + $0.duration / 2 }?.start ?? (main.last?.end ?? 0)
+                    let place = shown.filter { $0.start + $0.duration / 2 <= mid }.count + landed
+                    n.start = place < main.count ? main[place].start : (main.last?.end ?? 0)
+                    landed += 1
                     Timeline.shift(after: n.start, lane: 0, by: n.duration, in: &rest)
                 } else {
                     n.lane = freeLane(from: n.lane, n.start, n.end, in: rest, down: n.lane < 0)

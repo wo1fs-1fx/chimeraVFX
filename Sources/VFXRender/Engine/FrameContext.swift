@@ -1,0 +1,178 @@
+import Foundation
+import Metal
+import MetalPerformanceShaders
+import simd
+import VFXCore
+
+/// The work of drawing one frame: a command buffer and what the steps share.
+public final class FrameContext {
+    public let engine: RenderEngine
+    public let project: Project
+    /// Pixels drawn per composition pixel: 1 is full size, 0.5 a half-size preview.
+    public let scale: Double
+    /// Fewer samples where it hardly shows, for playback.
+    public let draft: Bool
+    public private(set) var commands: MTLCommandBuffer
+    /// What went wrong, by clip or effect id, in words.
+    public var problems: [ID: String] = [:]
+    var depth = 0
+    /// Alpha pictures of matte clips, drawn once per frame.
+    var mattes: [String: Picture] = [:]
+    var fingerprintCache: Int?
+    /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
+    private var held: [Any] = []
+    private var evaluators: [ID: Evaluator] = [:]
+    private var sound: [String: (bands: [Float], wave: [Float])] = [:]
+    var pool: TexturePool { engine.pool }
+
+    init(_ engine: RenderEngine, project: Project, scale: Double, draft: Bool) {
+        self.engine = engine
+        self.project = project
+        self.scale = scale
+        self.draft = draft
+        commands = engine.queue.makeCommandBuffer()!
+    }
+
+    /// Sends what was recorded to the GPU. With `wait` it is done when this returns, so the CPU can read the results.
+    @discardableResult
+    public func flush(wait: Bool) -> MTLCommandBuffer {
+        let c = commands
+        if !held.isEmpty {
+            let keep = Keep(held)
+            c.addCompletedHandler { _ in withExtendedLifetime(keep) {} }
+            held = []
+        }
+        c.commit()
+        if wait { c.waitUntilCompleted() }
+        commands = engine.queue.makeCommandBuffer()!
+        return c
+    }
+
+    private final class Keep: @unchecked Sendable { let list: [Any]; init(_ l: [Any]) { list = l } }
+    func hold(_ x: Any) { held.append(x) }
+
+    func evaluator(_ comp: Comp) -> Evaluator {
+        if let e = evaluators[comp.id] { return e }
+        let e: Evaluator
+        if let s = engine.sound {
+            let p = project, id = comp.id
+            e = Evaluator(project: p, comp: comp) { t in s.loudness(p, comp: id, at: t) }
+        } else {
+            e = Evaluator(project: project, comp: comp)
+        }
+        evaluators[comp.id] = e
+        return e
+    }
+
+    var expressionErrors: [String: String] { evaluators.values.reduce(into: [:]) { $0.merge($1.errors) { a, _ in a } } }
+
+    func spectrum(_ comp: ID, at t: Double) -> (bands: [Float], wave: [Float])? {
+        guard let s = engine.sound else { return nil }
+        let k = "\(comp)|\(t)"
+        if let v = sound[k] { return v }
+        let v = s.spectrum(project, comp: comp, at: t)
+        sound[k] = v
+        return v
+    }
+
+    // MARK: Drawing
+
+    /// Runs a full-picture shader into a texture.
+    func draw(_ pipeline: MTLRenderPipelineState, into target: MTLTexture, load: MTLLoadAction = .dontCare, clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0),
+              label: String = "", _ set: (MTLRenderCommandEncoder) -> Void) {
+        let d = MTLRenderPassDescriptor()
+        d.colorAttachments[0].texture = target
+        d.colorAttachments[0].loadAction = load
+        d.colorAttachments[0].clearColor = clear
+        d.colorAttachments[0].storeAction = .store
+        guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return }
+        e.label = label
+        e.setRenderPipelineState(pipeline)
+        set(e)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.endEncoding()
+    }
+
+    func clear(_ target: MTLTexture, _ c: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)) {
+        let d = MTLRenderPassDescriptor()
+        d.colorAttachments[0].texture = target
+        d.colorAttachments[0].loadAction = .clear
+        d.colorAttachments[0].clearColor = c
+        d.colorAttachments[0].storeAction = .store
+        commands.makeRenderCommandEncoder(descriptor: d)?.endEncoding()
+    }
+
+    /// The same picture with another margin (and, if given, the same texture size as `like`).
+    func withMargin(_ p: Picture, _ margin: Int) -> Picture {
+        if p.margin == margin { return p }
+        var q = p
+        q.margin = margin
+        q.tex = pool.take(p.width + 2 * margin, p.height + 2 * margin)
+        var u = (p.pad, q.pad)
+        draw(engine.gpu.pipeline("fs_copy"), into: q.tex.mtl, label: "margin") { e in
+            e.setFragmentBytes(&u, length: MemoryLayout.size(ofValue: u), index: 0)
+            e.setFragmentTexture(p.tex.mtl, index: 0)
+        }
+        return q
+    }
+
+    /// Resizes a texture (for pictures from another moment that must match).
+    func resized(_ p: Picture, like q: Picture) -> Picture {
+        if p.width == q.width, p.height == q.height { return withMargin(p, q.margin) }
+        var r = q
+        r.tex = pool.take(q.tex.width, q.tex.height)
+        var u = (p.pad, q.pad)
+        draw(engine.gpu.pipeline("fs_copy"), into: r.tex.mtl, label: "fit") { e in
+            e.setFragmentBytes(&u, length: MemoryLayout.size(ofValue: u), index: 0)
+            e.setFragmentTexture(p.tex.mtl, index: 0)
+        }
+        return r
+    }
+
+    /// A Gaussian blur. `radius` is in pixels of `source`; about two thirds of the light stays within half of it.
+    func blur(_ source: Tex, radius: Double, linear: Bool = false, clampEdges: Bool, scale: Double = 1) -> Tex {
+        let w = max(1, Int((Double(source.width) * scale).rounded())), h = max(1, Int((Double(source.height) * scale).rounded()))
+        var input = source
+        if linear {
+            input = pool.take(source.width, source.height)
+            draw(engine.gpu.pipeline("fs_toLinear"), into: input.mtl, label: "linear") { $0.setFragmentTexture(source.mtl, index: 0) }
+        }
+        // Wide blurs run on a smaller picture: same look, a fraction of the work.
+        var sigma = max(0, radius) * 0.5
+        while sigma > 24, min(input.width, input.height) > 96 {
+            let small = pool.take(max(1, (input.width + 1) / 2), max(1, (input.height + 1) / 2))
+            sigma *= Double(small.width) / Double(input.width)
+            draw(engine.gpu.pipeline("fs_scale"), into: small.mtl, label: "shrink") { $0.setFragmentTexture(input.mtl, index: 0) }
+            input = small
+        }
+        var out = input
+        if sigma > 0.25 {
+            out = pool.take(input.width, input.height)
+            let g = MPSImageGaussianBlur(device: engine.gpu.device, sigma: Float(sigma))
+            g.edgeMode = clampEdges ? .clamp : .zero
+            g.encode(commandBuffer: commands, sourceTexture: input.mtl, destinationTexture: out.mtl)
+        }
+        if linear {
+            let gamma = pool.take(out.width, out.height)
+            draw(engine.gpu.pipeline("fs_toGamma"), into: gamma.mtl, label: "gamma") { $0.setFragmentTexture(out.mtl, index: 0) }
+            out = gamma
+        }
+        if out.width != w || out.height != h {
+            let big = pool.take(w, h)
+            draw(engine.gpu.pipeline("fs_scale"), into: big.mtl, label: "grow") { $0.setFragmentTexture(out.mtl, index: 0) }
+            out = big
+        }
+        return out
+    }
+
+    /// Makes a texture from bytes the CPU drew (BGRA or RGBA, premultiplied).
+    func upload(_ bytes: UnsafeRawPointer, width: Int, height: Int, rowBytes: Int, format: MTLPixelFormat, mips: Bool = false) -> Tex? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: mips)
+        d.usage = [.shaderRead, .renderTarget]
+        d.storageMode = .shared
+        guard let t = engine.gpu.device.makeTexture(descriptor: d) else { return nil }
+        t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: rowBytes)
+        if mips, let b = commands.makeBlitCommandEncoder() { b.generateMipmaps(for: t); b.endEncoding() }
+        return Tex(t)
+    }
+}

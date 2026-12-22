@@ -157,12 +157,21 @@ public struct EffectDef: Sendable, Identifiable {
     public let margin: (@Sendable (ParamValues) -> Double)?
     /// Drawn by Swift code in VFXRender (registered under the same id) instead of the shader.
     public let custom: Bool
+    /// What its preview in the library is shown on.
+    public let stage: Stage
+
+    public enum Stage: Sendable {
+        /// The whole sample picture.
+        case picture
+        /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
+        case cutout
+    }
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
-                margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, shader: String = "") {
+                margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.margin = margin; self.custom = custom
+        self.passes = passes; self.shader = shader; self.assets = assets; self.memory = memory; self.animated = animated; self.margin = margin; self.custom = custom; self.stage = stage
     }
 
     public func param(_ id: String) -> ParamSpec? { id == "mix" ? ClipProps.mix : params.first { $0.id == id } }
