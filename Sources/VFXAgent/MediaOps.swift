@@ -15,7 +15,7 @@ extension Op {
         ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["/Users/me/Movies/Rome", "/Users/me/Music/song.mp3"]], run: Media.importFiles),
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
-        ], aliases: ["get_media", "media", "library"], order: ["query"], run: Media.list),
+        ], aliases: ["get_media", "media", "media_pool"], order: ["query"], run: Media.list),
         Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut", [
             .media,
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
@@ -96,6 +96,7 @@ enum Media {
         // A path can have a comma in it.
         let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
         let found = try Tools.files(whole)
+        found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Set(try call.project().media.map(\.path))
@@ -117,7 +118,7 @@ enum Media {
         let p = try call.project(), q = try call.text("query") ?? "", k = Easing.key(q)
         let kinds: [String: MediaKind] = ["video": .video, "videos": .video, "image": .image, "images": .image, "photo": .image, "photos": .image, "picture": .image, "pictures": .image, "audio": .audio, "music": .audio, "sound": .audio, "sounds": .audio]
         let list = p.media.filter { m in kinds[k].map { m.kind == $0 } ?? (k.isEmpty || Easing.key(m.name).contains(k) || (m.labels ?? []).contains { Easing.key($0).contains(k) }) }
-        guard !list.isEmpty else { return CommandResult(p.media.isEmpty ? "“\(p.name)” has no media yet. Bring some in with import_media." : "No media fits “\(q)”; there are \(p.media.count) items.", data: ["media": []]) }
+        guard !list.isEmpty else { return CommandResult(p.media.isEmpty ? "“\(p.name)” has no media yet. Bring some in with import_media." : "No media of “\(p.name)” fits “\(q)”. It has \(Read.count(p.media.count, "item")): \(p.media.prefix(20).map(\.label).joined(separator: ", "))\(p.media.count > 20 ? "…" : "").", data: ["media": []]) }
         let used = Dictionary(p.comps.flatMap(\.clips).compactMap(\.media).map { ($0, 1) }, uniquingKeysWith: +)
         return CommandResult("\(Read.count(list.count, "item")):\n" + list.prefix(150).map { Summary.line($0, uses: used[$0.id] ?? 0, gone: Places.file($0, project: p.id) == nil, full: true) }.joined(separator: "\n") + (list.count > 150 ? "\n… and \(list.count - 150) more; use “query”" : ""), data: ["media": .list(list.map(\.id))])
     }

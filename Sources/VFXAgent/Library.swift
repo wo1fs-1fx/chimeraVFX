@@ -42,8 +42,12 @@ enum Library {
         if hits.isEmpty, let d = EffectRegistry.shared.find(query, kinds: of) ?? Slug.nearest(query, in: all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
         if hits.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
         // Sound and transitions are asked for by name in the wrong list now and then.
-        return CommandResult("\(Read.count(hits.count, what))\(hits.count > limit ? ", the best \(limit)" : ""):\n" + hits.prefix(limit).map { "\($0.id): \($0.name) — \($0.about)" }.joined(separator: "\n"), data: ["results": .list(hits.prefix(limit).map(\.id))])
+        let long = hits.count <= 8
+        return CommandResult("\(Read.count(hits.count, what))\(hits.count > limit ? ", the best \(limit)" : ""):\n" + hits.prefix(limit).map { "\($0.id): \($0.name) — \(long ? $0.about : first($0.about))" }.joined(separator: "\n"), data: ["results": .list(hits.prefix(limit).map(\.id))])
     }
+
+    /// The first sentence, which says what it does.
+    private static func first(_ s: String) -> String { s.range(of: ". ").map { String(s[..<$0.lowerBound]) + "." } ?? s }
 
     private static func category(_ s: String) -> EffectCategory? {
         let k = Easing.key(s)
@@ -78,7 +82,12 @@ enum Library {
 
     static func example(_ d: EffectDef) -> String {
         let s = d.params.first { [.number, .angle].contains($0.kind) }
-        let some = s.map { p -> String in let r = p.range ?? 0...100, v = (p.def.number + min(r.upperBound, p.def.number * 2 + 10)) / 2; return "{\"\(p.id)\": \(p.integer || abs(v) > 10 ? v.rounded().short : v.short)}" } ?? "{}"
+        // A bit more than usual, within what the slider covers.
+        let some = s.map { p -> String in
+            let top = (p.slider ?? p.range)?.upperBound ?? 100, room = top - p.def.number
+            let v = room > 0 ? p.def.number + room * 0.3 : p.def.number * 0.7
+            return "{\"\(p.id)\": \(p.integer || abs(v) > 10 ? v.rounded().short : ((v * 10).rounded() / 10).short)}"
+        } ?? "{}"
         switch d.kind {
         case .generator: return "{\"op\": \"add_generator\", \"project\": \"trip\", \"generator\": \"\(d.id)\", \"settings\": \(some), \"duration\": 5}"
         case .transition: return "{\"op\": \"add_transition\", \"project\": \"trip\", \"transition\": \"\(d.id)\", \"clip\": \"c2\", \"duration\": 0.5}"
@@ -88,18 +97,24 @@ enum Library {
 
     // MARK: Ready-made things
 
-    /// Items whose words fit a query, or all of them. A group's name shows the group.
+    /// Items whose words fit a query. A group's name shows the group. Without a query there are only names, by group, when there are many.
     private static func pick<T>(_ call: Call, _ all: [T], _ what: String, group: (T) -> [String], words: (T) -> String, line: (T) -> String) throws -> CommandResult {
         if all.isEmpty { return CommandResult("There are no \(what)s in this version.", data: ["results": []]) }
+        func name(_ x: T) -> String { words(x).components(separatedBy: "\n")[0] }
         let q = try call.text("query") ?? "", k = Easing.key(q)
+        if k.isEmpty, all.count > 12, group(all[0]).last != nil {
+            var order: [String] = [], names: [String: [String]] = [:]
+            for x in all { let g = group(x).last ?? "Other"; if names[g] == nil { order.append(g) }; names[g, default: []].append(name(x)) }
+            return CommandResult("\(all.count) \(what)s. Ask with “query” (a group or a word) to read what they do.\n" + order.map { "\($0): \((names[$0] ?? []).joined(separator: ", "))" }.joined(separator: "\n"), data: ["results": .list(all.map(name))])
+        }
         var hits = k.isEmpty ? all : all.filter { group($0).contains { Easing.key($0) == k || Easing.key($0) + "s" == k } }
         if hits.isEmpty {
             let w = q.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
             hits = all.filter { x in let t = words(x).lowercased(); return w.allSatisfy { t.contains($0) } }
             if hits.isEmpty { hits = all.filter { x in let t = words(x).lowercased(); return w.contains { t.contains($0) } } }
         }
-        if hits.isEmpty { return CommandResult("No \(what) fits “\(q)”. These are all: \(all.map { words($0).components(separatedBy: "\n")[0] }.joined(separator: ", ")).", data: ["results": []]) }
-        return CommandResult("\(Read.count(hits.count, what)):\n" + hits.map(line).joined(separator: "\n"), data: ["results": .list(hits.map { words($0).components(separatedBy: "\n")[0] })])
+        if hits.isEmpty { return CommandResult("No \(what) fits “\(q)”. These are all: \(all.map(name).joined(separator: ", ")).", data: ["results": []]) }
+        return CommandResult("\(Read.count(hits.count, what)):\n" + hits.map(line).joined(separator: "\n"), data: ["results": .list(hits.map(name))])
     }
 
     static func motions(_ call: Call) throws -> CommandResult {
@@ -118,8 +133,8 @@ enum Library {
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { [$0.category] + ($0.origin == .mine ? ["mine", "saved"] : []) }, words: { "\($0.name)\n\($0.id) \($0.category)" },
-                 line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : ""))" })
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, words: { "\($0.name)\n\($0.id) \($0.category)" },
+                 line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \(ChimeraFX.describe($0))" })
     }
 
     static func easings() -> CommandResult {

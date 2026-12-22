@@ -45,13 +45,13 @@ extension Op {
         Op("list_looks", .effects, .none, "The color grades (ChimeraFX looks): ours and the ones the user saved", [Arg("query", .text, "Words or a category", aliases: ["search", "category", "filter"])],
            aliases: ["looks", "luts", "list_luts", "grades"], order: ["query"]) { try Library.looks($0) },
         Op("apply_look", .effects, .changes, "Grades clips with a ChimeraFX look: by name, as JSON, or made from simple values", [
-            .clips, Arg("look", .value, "Name of a look (list_looks), or a look as JSON", aliases: ["name", "preset", "grade", "lut", "json"]),
+            .clips, Arg("look", .value, "Name of a look (list_looks), path of a .cube file, or a look as JSON", aliases: ["name", "preset", "lut", "json"]),
             Arg("strength", .number, "How much of it shows, 0 to 100 %", aliases: ["amount", "intensity", "mix", "opacity"]),
-            Arg("exposure", .number, "Without a name: brighter or darker in stops, -5 to 5", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "100 as it is, 0 gray, 200 double"),
+            Arg("exposure", .number, "Without a look, or to change it: -100 darker to 100 brighter; 50 is one stop", aliases: ["brightness"]), Arg("contrast", .number, "-100 to 100"), Arg("saturation", .number, "-100 gray to 100"),
             Arg("temperature", .number, "-100 cold to 100 warm", aliases: ["warmth", "temp"]), Arg("teal_orange", .number, "0 to 100: skin warm, shadows teal", aliases: ["teal"]), Arg("fade", .number, "0 to 100: lifted, washed-out blacks", aliases: ["matte"]),
-            Arg("grain", .number, "0 to 100: film grain"), Arg("vignette", .number, "0 to 100: darker corners"), Arg("glow", .number, "0 to 100: soft light around bright parts", aliases: ["bloom", "diffusion"]),
+            Arg("grain", .number, "0 to 100: film grain"), Arg("vignette", .number, "0 to 100: darker corners"), Arg("glow", .number, "0 to 100: soft light around bright parts", aliases: ["bloom"]),
             Arg("black_white", .flag, "Black and white", aliases: ["bw", "grayscale", "monochrome", "black_and_white"]), .comp,
-        ], aliases: ["add_look", "color_grade", "grade", "apply_grade", "set_look", "apply_lut", "color_correct"], order: ["clip", "look"], example: ["clip": "all", "exposure": 0.3, "contrast": 15, "temperature": 20], run: Effects.look),
+        ], aliases: ["add_look", "color_grade", "grade", "apply_grade", "set_look", "apply_lut", "color_correct"], order: ["clip", "look"], example: ["clip": "all", "exposure": 15, "contrast": 15, "temperature": 20], run: Effects.look),
     ]
 
     static let maskOps: [Op] = [
@@ -310,56 +310,58 @@ enum Effects {
 
     // MARK: Looks
 
-    /// A look from plain values, in ChimeraFX's own format.
-    static func look(from v: [String: Double], bw: Bool) -> JSON {
-        var tools: [JSON] = []
-        func add(_ type: String, _ p: [String: JSON]) { tools.append(["type": .string(type), "params": .object(p)]) }
-        func share(_ k: String, _ lo: Double = 0) -> Double? { v[k].map { ($0 / 100).clamped(lo, 1) } }
-        if let x = v["exposure"] { add("exposure", ["stops": .number(x.clamped(-5, 5))]) }
-        if let x = v["temperature"] { add("warmCool", ["temperature": .number(x.clamped(-100, 100))]) }
-        if let x = share("contrast", -1) { add("contrast", ["amount": .number(x)]) }
-        if let x = v["saturation"] { add("saturation", ["saturation": .number((x / 100).clamped(0, 2))]) }
-        if let x = share("teal_orange") { add("tealOrange", ["amount": .number(x)]) }
-        if bw { add("blackWhite", ["amount": 1]) }
-        if let x = share("fade") { add("fade", ["lift": .number(x * 0.25)]) }
-        if let x = share("glow") { add("diffusion", ["strength": .number(x)]) }
-        if let x = share("vignette") { add("vignette", ["amount": .number(-x * 2)]) }
-        if let x = share("grain") { add("grain", ["amount": .number(x)]) }
-        return ["format": "chimerafx.look", "version": 2, "name": "Grade", "strength": 1, "passes": [["name": "Base", "tools": .array(tools)]]]
+    /// The simple values that are declared; the rest of what ChimeraFX understands (film, print, halation, shadowColor…) works too.
+    private static let amounts = ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow", "black_white"]
+
+    /// Values as the look builder wants them: it counts from -100 to 100. Stops and fractions, which many people write, are read as such.
+    private static func described(_ given: [String: JSON], _ call: Call) -> [String: JSON] {
+        var out: [String: JSON] = [:]
+        for (k, v) in given {
+            let key = Easing.key(k), known = ChimeraFX.ingredients.first { Easing.key($0.key) == key }?.range != nil || amounts.contains { Easing.key($0) == key }
+            guard known, let n = Read.number(v)?.value, n != 0, v.text?.contains("%") != true, v != .bool(true) else { out[k] = v; continue }
+            if ["exposure", "brightness"].contains(key), abs(n) <= 3 { out[k] = .number(n * 50); call.warn("“\(k)” \(n.short) was read as stops: \((n * 50).short), where 50 is one stop.") }
+            else if abs(n) < 1 { out[k] = .number(n * 100); call.warn("“\(k)” goes to 100, so \(n.short) was read as \((n * 100).short).") } else { out[k] = v }
+        }
+        return out
     }
 
-    /// A look by its name, or as JSON (whole, or only its tools), checked and as ChimeraFX writes it.
-    static func look(named j: JSON) throws -> (json: String, name: String) {
-        guard EffectRegistry.shared[ChimeraFX.effect] != nil else { throw CommandError("ChimeraFX looks aren't in this version. Use color effects instead: list_effects with category “color”.") }
-        let u = Call.unpacked(j)
+    /// A look by its name, as JSON (whole, or only its tools), or in a file, checked and as ChimeraFX writes it.
+    static func look(named j: JSON, _ call: Call) throws -> (json: String, name: String) {
+        var u = Call.unpacked(j)
+        if let s = u.text, s.contains("/") || s.lowercased().hasSuffix(".cube") {
+            let url = URL(fileURLWithPath: (s as NSString).expandingTildeInPath)
+            if s.lowercased().hasSuffix(".cube") { return (try Files.patiently(s) { try ChimeraFX.importCube(url) }, url.deletingPathExtension().lastPathComponent) }
+            guard let d = try? Data(contentsOf: url), let x = try? JSON.parse(d) else { throw CommandError("There is no look in \(url.path). It can be a .cube file, or a look saved as JSON.") }
+            u = x
+        }
         if u.object != nil || u.array != nil {
             let whole: JSON = u.array.map { ["format": "chimerafx.look", "version": 2, "name": "Look", "passes": [["name": "Base", "tools": .array($0)]]] } ?? u
-            return (try ChimeraFX.validate(whole.string()), whole["name"]?.text ?? "Look")
+            // {"exposure": 10, "grain": 20} in “look” is a description, not a look.
+            if whole["passes"] == nil, whole["tools"] == nil { return (try ChimeraFX.build(from: .object(described(whole.object ?? [:], call))), whole["name"]?.text ?? "Grade") }
+            let c = try ChimeraFX.check(whole.string())
+            c.warnings.forEach(call.warn)
+            return (c.json, c.name)
         }
-        let q = u.text ?? "", all = LookStore.shared.all
-        guard let l = LookStore.shared.find(q) else {
-            throw CommandError("There is no look “\(q)”.\(Slug.nearest(q, in: all.map(\.name)).map { " Did you mean “\($0)”?" } ?? "") \(all.isEmpty ? "None are here; make one from values like \"exposure\", \"contrast\" and \"temperature\"." : "Looks: \(all.prefix(60).map(\.name).joined(separator: ", ")).")")
-        }
+        let l = try LookStore.shared.get(u.text ?? "")
         return (l.json, l.name)
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        guard let d = EffectRegistry.shared[ChimeraFX.effect] else { throw CommandError("ChimeraFX looks aren't in this version. Use color effects instead: list_effects with category “color”.") }
-        var values: [String: Double] = [:]
-        for n in ["exposure", "contrast", "saturation", "temperature", "teal_orange", "fade", "grain", "vignette", "glow"] { if let x = try call.number(n) { values[n] = x } }
-        // Fractions, as the Studio and most code count.
-        for n in ["contrast", "teal_orange", "fade", "grain", "vignette", "glow"] { if let x = values[n], abs(x) <= 1, x != 0 { values[n] = x * 100; call.warn("“\(n)” goes to 100, so \(x.short) was read as \((x * 100).short).") } }
-        if let x = values["saturation"], x > 0, x <= 2 { values["saturation"] = x * 100; call.warn("“saturation” is in percent, so \(x.short) was read as \((x * 100).short).") }
-        let bw = try call.flag("black_white") ?? false, strength = try call.percent("strength").map { $0 > 0 && $0 <= 1 ? $0 * 100 : $0 }
-        let simple = !values.isEmpty || bw
+        let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength").map { $0 > 0 && $0 <= 1 ? $0 * 100 : $0 }
+        var values: [String: JSON] = [:]
+        for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }
+        for r in call.takeRest() { values[r.name] = r.value }
+        values = described(values, call)
         var json: String?, name = "a grade from your values"
         if let j = call["look"] {
-            let l = try look(named: j)
+            let l = try look(named: j, call)
             json = l.json
             name = "the look “\(l.name)”"
-            if simple { call.warn("“look” was used, so the single values were ignored. To grade on top of it add an adjustment clip.") }
-        } else if simple { json = try ChimeraFX.validate(look(from: values, bw: bw).string()) }
-        guard json != nil || strength != nil else { throw CommandError("Say which “look” (list_looks), or values like \"exposure\": 0.3, \"contrast\": 15, \"temperature\": 20.") }
+            // Values together with a look change that look.
+            if !values.isEmpty { values["base"] = try JSON.parse(l.json); json = try ChimeraFX.build(from: .object(values)); name += " with your changes" }
+        } else if !values.isEmpty { values["name"] = values["name"] ?? "Grade"; json = try ChimeraFX.build(from: .object(values)) }
+        guard json != nil || strength != nil else { throw CommandError("Say which “look” (list_looks), or values like \"exposure\": 15, \"contrast\": 15, \"temperature\": 20.") }
+        let does = json.map(ChimeraFX.describe)
         let (text, ids, fx): (String, [ID], [ID]) = try call.edit { p in
             let f = try call.finder(p), all = try f.editable(), clips = all.filter(\.kind.isVisual)
             guard !clips.isEmpty else { throw CommandError("A look changes pictures, and \(Finder.some(all)) \(all.count == 1 ? "is" : "are") sound.") }
@@ -374,8 +376,8 @@ enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.effects.append(e) } }
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
-            let done = clips.filter { k in !none.contains { $0.id == k.id } }
-            return ((json == nil ? "The look on \(Finder.some(done)) shows at \((strength ?? 100).short)% now." : "\(Finder.some(done)) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "").", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
+            let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)
+            return ((json == nil ? "The look on \(who) shows at \((strength ?? 100).short)% now." : "\(who) \(done.count == 1 ? "has" : "have") \(name)\(strength.map { " at \($0.short)%" } ?? "")\(does.map { ": \($0)" } ?? "").", done.map(\.id), fx), "Grade \(done.count == 1 ? "“\(done[0].name)”" : "\(done.count) clips")")
         }
         return CommandResult(text, data: Editing.data(ids, ["effect": .str(fx.first), "effects": .list(fx)]))
     }

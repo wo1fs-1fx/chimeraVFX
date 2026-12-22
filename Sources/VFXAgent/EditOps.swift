@@ -181,7 +181,13 @@ enum Editing {
             case "markers", "marker", "everymarker":
                 times = c.markers.filter { $0.kind != .beat }.map(\.t)
                 if times.isEmpty { throw CommandError("There are no markers on the timeline. Add some with add_markers.") }
-            default: times = try (j.array ?? several(j)).map { try f.time($0, "at") }
+            default:
+                // With one clip a share is a share of that clip.
+                let one = call.has("clip") ? try? f.clip() : nil
+                times = try (j.array ?? several(j)).map { x in
+                    if let one, x.text?.hasSuffix("%") == true { return one.start + (try f.time(x, "at", in: one)) }
+                    return try f.time(x, "at")
+                }
             }
             var clips: [Clip]
             if call.has("clip") { clips = try f.editable() } else if scenes { clips = try f.unlocked(all.filter { $0.kind == .video }) } else {
@@ -244,7 +250,15 @@ enum Editing {
     private static func edges(_ k: Clip, _ f: Finder, _ call: Call) throws -> (Double, Double) {
         var a = k.start, b = k.end
         func source(_ t: Double) -> Double { k.start + (t - k.sourceIn) / k.speed }
-        let first = try call["start"].map { try f.time($0, "start") }, last = try call["end"].map { try f.time($0, "end") }
+        /// "+0.5" and "-1" move an edge from where it is.
+        func shifted(_ name: String, _ now: Double) -> Double? {
+            guard let s = call[name].flatMap({ $0.text ?? $0.string() })?.trimmingCharacters(in: .whitespaces), let sign = s.first, "+-−".contains(sign),
+                  let d = TimeText.read(.string(String(s.dropFirst())), rate: f.comp.rate, length: k.duration) else { return nil }
+            return sign == "+" ? now + d : now - d
+        }
+        let moved = (start: shifted("start", k.start), end: shifted("end", k.end))
+        if moved.start != nil || moved.end != nil { a = moved.start ?? a; b = moved.end ?? b }
+        let first = moved.start == nil ? try call["start"].map { try f.time($0, "start") } : nil, last = moved.end == nil ? try call["end"].map { try f.time($0, "end") } : nil
         let odd = (first.map { $0 < k.start - 1e-6 && $0 >= 0 || $0 >= k.end } ?? false) || (last.map { $0 >= 0 && $0 <= k.start } ?? false)
         // Not a time in this clip: then the seconds of its file are meant, or those from its start.
         let full = Timeline.sourceLength(k, in: f.project) ?? k.duration
@@ -255,7 +269,7 @@ enum Editing {
             b = last.map { own ? source($0) : k.start + $0 } ?? b
         } else {
             if let first { guard first >= 0 else { throw CommandError("“start” is before the start of the timeline.") }; a = first }
-            if let last { b = last < 0 ? k.end + last : last }
+            if let last { b = last }
         }
         if k.kind.hasSourceTime {
             let i = try call["in"].map { try f.time($0, "in") }, o = try call["out"].map { try f.time($0, "out") }
