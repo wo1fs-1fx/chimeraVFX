@@ -471,9 +471,7 @@ enum Words {
         }
         // "dark and moody", "warm vintage": the first word that says something.
         let parts = Op.words(word)
-        guard parts.count > 1, parts.count < 5 else { return nil }
-        if let n = parts.lazy.compactMap({ looksByWord[$0] }).first, let l = all.first(where: { $0.name == n }) { return l }
-        return parts.lazy.filter { !["look", "color", "colors", "grade", "tone", "tones", "style", "and", "with", "the"].contains($0) }.compactMap { LookStore.shared.find($0) }.first
+        return parts.count > 1 && parts.count < 5 ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)
