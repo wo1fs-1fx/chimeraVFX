@@ -177,6 +177,20 @@ struct Rig {
         return sign * max(1e-3, s * sign)
     }
 
+    /// The clip turned and stretched so that the picture's point `q` shows at `f` while `still`, on the same level, stays at `h`. nil when
+    /// they would lie on each other, or when it is tilted. Without `exact` it gets round numbers.
+    func spanned(_ q: Vec2, to f: Vec2, still: Vec2, at h: Vec2, exact: Bool) -> Rig? {
+        let g = ground, was = (q.x - still.x) * scale.x
+        guard canSpan, abs(was) > 1e-6, let a = g.under(h), let b = g.under(f), (b - a).length > 1 else { return nil }
+        let long = (b - a).length, turn = atan2(b.y - a.y, b.x - a.x) * 180 / .pi + (was < 0 ? 180 : 0)
+        var r = self
+        r.scale.x *= (exact ? long : long.rounded()) / abs(was)
+        r.rotation += (turn - rotation).remainder(dividingBy: 360)
+        if !exact { r.rotation = (r.rotation * 10).rounded() / 10 }
+        return r.moved(still, to: h)
+    }
+    var canSpan: Bool { tilt == .zero && skew == 0 }
+
     /// The direction from the anchor to a point of the frame, in degrees, as `rotation` counts them.
     func angle(to f: Vec2) -> Double? {
         guard let p = ground.under(f) else { return nil }

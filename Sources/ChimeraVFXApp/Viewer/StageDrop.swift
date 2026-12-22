@@ -45,7 +45,7 @@ final class StageGoods {
         self.load = load
         snap = StageSnap(s, moving: [])
         guard case .items(let list) = load else {
-            if case .files(let u) = load { name = u.count == 1 ? u[0].lastPathComponent : "\(u.count) Files" } else { name = "" }
+            if case .files(let u) = load { name = u.count == 1 ? u[0].lastPathComponent : "\(u.count) Files" } else if case .promised(let p) = load { name = p.name } else { name = "" }
             isNew = true; box = nil; fills = false
             return
         }
@@ -109,6 +109,7 @@ extension ViewerView {
         model.player.pause()
         switch load {
         case .files(let urls): model.place(files: urls, at: .picture(d.at ?? .zero))
+        case .promised(let p): model.wait(for: p) { [model] in model.place(files: $0, at: .picture(d.at ?? .zero)) }
         case .items(let list):
             for x in list { model.use(x, at: d.clip.map { .clip($0.id) } ?? .picture(d.at ?? .zero)) }
             if let id = d.clip?.id, !model.selection.contains(id) { model.select(id) }

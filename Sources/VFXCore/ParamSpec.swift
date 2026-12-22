@@ -151,7 +151,7 @@ public struct ParamSpec: Identifiable, Sendable {
 
     /// A number inside the range, and a whole one where the setting wants that.
     private func lim(_ d: Double) -> Double {
-        var x = d.isFinite ? d : 0
+        var x = d.sane
         if let r = range { x = x.clamped(r.lowerBound, r.upperBound) }
         return integer ? x.rounded() : x
     }

@@ -16,6 +16,7 @@ public enum TextDrawing {
 
     /// What is wrong with a text's settings, in words; nil when all is well.
     public static func problem(_ v: ParamValues) -> String? {
+        if v.text("text").utf8.count > TextStyle.most, v.text("text").count > TextStyle.most { return "Only its first \(TextStyle.most.formatted()) letters are shown." }
         guard TextLayout.of(v).missingFont else { return nil }
         return "The font “\(v.text("font"))” is not on this Mac, so \(TextFonts.bundled) stands in. Install it or choose another font."
     }

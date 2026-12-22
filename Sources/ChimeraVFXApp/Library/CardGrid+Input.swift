@@ -60,8 +60,8 @@ extension CardSheet {
         case 119: go(to: slots.count - 1, shift)
         case 36, 76: if let c = state.lead { use(c) } else { return false }
         case 49:
-            guard let c = state.lead, case .media(let id) = c.item, let f = face(c.id) else { return false }
-            if files.playing { files.stop() } else { files.toggle(id, f) }
+            guard let c = state.lead, case .media(let id) = c.item else { return false }
+            if files.playing { files.stop() } else { files.toggle(id, face(c.id)) }
         case 53:
             // One thing at a time: what plays here, what is selected here, and only then what is selected on the timeline.
             if files.playing { files.stop() } else if !state.picked.isEmpty { rest(); state.pick([]) } else { window?.makeFirstResponder(nil); return false }
@@ -92,7 +92,7 @@ extension CardSheet {
         guard e.modifierFlags.isDisjoint(with: [.shift, .option, .command, .control]) else { return false }
         guard !m.player.playing, let now = files.now, let c = slots.first(where: { $0.card.item == .media(now.id) })?.card else { return m.panels.showLibrary && key != "r" && put(key) }
         switch key {
-        case " ": if let f = face(c.id) { files.toggle(now.id, f) }
+        case " ": files.toggle(now.id, face(c.id))
         case "i", "o": m.mark(now.id, start: key == "i", at: now.time)
         case "x": if m.parts[now.id] == nil { return false }; m.parts[now.id] = nil
         case "e", "q", "w", "d", "r":
@@ -196,8 +196,8 @@ extension CardSheet {
         }
         if !c.item.presets.isEmpty {
             let i = NSMenuItem(title: "Preset", action: nil, keyEquivalent: ""), sub = NSMenu(title: "Preset")
-            sub.addItem(ActionItem("Default", on: { state.presets[c.item.key] == nil }) { state.use(c, preset: nil) })
-            for p in c.item.presets { sub.addItem(ActionItem(p.name, on: { state.presets[c.item.key] == p.id }) { state.use(c, preset: p) }) }
+            sub.addItem(ActionItem("Default", on: { state.preset(c) == nil }) { state.use(c, preset: nil) })
+            for p in c.item.presets { sub.addItem(ActionItem(p.name, on: { state.preset(c) == p.id }) { state.use(c, preset: p) }) }
             i.submenu = sub
             out.append(i)
         }
@@ -222,7 +222,7 @@ extension CardSheet {
         if let one {
             let gone = state.missing.contains(one.id)
             if gone { out += [ActionItem("Locate…") { m.locate(one.id) }, .separator()] } else {
-                if one.kind != .image { out.append(ActionItem("Preview", " ", []) { [weak self] in if let f = self?.face(c.id) { self?.files.toggle(one.id, f) } }) }
+                if one.kind != .image { out.append(ActionItem("Preview", " ", []) { [weak self] in self?.files.toggle(one.id, self?.face(c.id)) }) }
                 out.append(ActionItem("Show in Finder") { if let p = m.project, let u = Places.file(one, project: p.id) { Finder.show([u]) } })
             }
             out.append(ActionItem("Rename") { [weak self] in self?.rename(c) })

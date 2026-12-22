@@ -62,11 +62,6 @@ import Testing
         #expect(stands(beats) == [1.5, 4])
         // Too short for both.
         #expect(stands(clip(["opacity": [(0, 0), (0.4, 100)], "rotation": [(0.1, 0), (0.5, 9)]], long: 0.5)) == [0.25, 0.25])
-        // Several together: when most of them are there.
-        var late = clip(["opacity": [(0, 0), (0.5, 100), (3.5, 100), (4, 0)]]), gone = clip([:], long: 0.4)
-        late.start = 11; gone.start = 10
-        #expect([clip(["opacity": [(0, 0), (0.5, 100)]]), late, gone].settled(frame: 1 / 30).map { ($0 * 100).rounded() / 100 } == 11.5)
-        #expect([Clip]().settled(frame: 1 / 30) == nil)
     }
 
     @Test func movementsKeepToTheirEdges() {

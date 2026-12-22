@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import VFXCore
+import VFXEffects
 import VFXRender
 
 /// The columns every line of the panel keeps to, so thirty rows read as one table.
@@ -45,7 +46,8 @@ final class Desk {
             guard let self, let k = self.clip else { return [] }
             if let t = self.transition { return self.places(self.settings(t, k).map { .setting(t.owner, $0.id) }, k) }
             // On the magnetic lane the start can't be typed.
-            return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + self.places(self.lines(k), k)
+            let keys = m.keys.isEmpty || self.folds["keys"] == false ? [] : KeySummary(m).places
+            return (k.lane == 0 && m.comp.magnetic ? [] : ["start"]) + ["length"] + keys + self.places(self.lines(k), k)
         }
         m.leaving = { [weak self] in self?.endTyping() }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
@@ -108,6 +110,8 @@ final class Desk {
         if let b = box, let t = b.window?.firstResponder as? NSTextView, t.isDescendant(of: b) { b.window?.makeFirstResponder(nil) }
     }
 
+    /// The title the selected clips are the parts of, and what they were like when it was found.
+    @ObservationIgnored var found: (parts: [String], title: TitleUse?) = ([], nil)
     /// The lines as they are in the list, whose they are, and how many rows were made so far.
     @ObservationIgnored var placed: (clip: ID?, lines: [PlacedLine], made: Int) = (nil, [], 0)
     @ObservationIgnored var sheet: (kind: ClipKind?, number: Int) = (nil, 0)

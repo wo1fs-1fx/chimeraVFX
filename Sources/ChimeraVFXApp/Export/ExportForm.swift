@@ -241,9 +241,11 @@ final class ExportForm {
 
     // MARK: Where it goes
 
+    /// Without the ending somebody typed as well: the format decides it.
+    private static func bare(_ name: String) -> String { let n = name as NSString; return Exporter.endings.contains(n.pathExtension.lowercased()) ? n.deletingPathExtension : name }
+
     private var clean: String {
-        var n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !ending.isEmpty, n.lowercased().hasSuffix(ending) { n = String(n.dropLast(ending.count)) }
+        var n = ExportForm.bare(name.trimmingCharacters(in: .whitespacesAndNewlines))
         for bad in ["/", ":", "\\"] { n = n.replacingOccurrences(of: bad, with: "-") }
         // What begins with a dot is hidden in the Finder, and more than 255 bytes don't fit into a name (accents are counted by themselves).
         n = String(n.drop { $0 == "." }.prefix(240))
@@ -281,10 +283,10 @@ final class ExportForm {
         p.message = kind == .frames ? "The frames go into a folder of this name." : ""
         let done = { (r: NSApplication.ModalResponse) in
             guard r == .OK, let u = p.url else { return }
-            self.replace = u
             self.folder = u.deletingLastPathComponent()
-            self.name = self.ending.isEmpty ? u.lastPathComponent : ((u.lastPathComponent as NSString).pathExtension.lowercased() == self.ending.dropFirst() ? (u.lastPathComponent as NSString).deletingPathExtension : u.lastPathComponent)
-            self.replace = self.file
+            self.name = ExportForm.bare(u.lastPathComponent)
+            // The panel has asked about this one, and no other.
+            self.replace = self.file.path == u.path ? self.file : nil
             self.check()
             Saved.set("exportFolder", self.folder.path)
         }

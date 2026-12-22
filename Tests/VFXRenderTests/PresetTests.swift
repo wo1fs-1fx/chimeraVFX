@@ -134,7 +134,7 @@ private let library: Void = EffectLibrary.install()
     @Test func shortClips() {
         for m in PresetRegistry.shared.motions {
             for kind in Self.kinds where m.kinds.contains(kind) {
-                for (d, fps) in [(1.0 / 30, 30.0), (0.1, 30), (0.35, 24), (0.5, 60), (1.001 / 24 * 7, 23.976)] {
+                for (d, fps) in [(1.0 / 240, 240.0), (1.0 / 30, 30), (0.1, 30), (0.35, 24), (0.5, 60), (1.001 / 24 * 7, 23.976)] {
                     let c = Self.clip(kind, duration: d), k = Self.comp(c, fps: fps), x = Self.apply(m, c, k, at: 0.05)
                     #expect(Self.problems(x).isEmpty, "\(m.id) for \(d) s: \(Self.problems(x))")
                     if m.group == .enter { #expect(Self.far(Self.look(x, k, at: d), Self.look(c, k, at: d)) < 1e-6, "\(m.id) for \(d) s") }
