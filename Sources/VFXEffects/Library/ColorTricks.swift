@@ -30,17 +30,8 @@ extension ColorEffects {
             EffectPreset("Crimson Hills", ["leaves": "#E0243F", "rest": 75, "sky": 65, "glow": 20]),
             EffectPreset("Golden Woods", ["leaves": "#FFC94F", "rest": 80, "sky": 75, "glow": 40]), EffectPreset("Violet Meadow", ["leaves": "#B06BFF", "rest": 55, "glow": 80]),
         ],
-        passes: [.run("hues", scale: 0.5) { _ in 2 }, .run("see"), .run("leaves", scale: 0.25), .blur(scale: 0.25, linear: true) { _ in 46 }, .run("effect")],
-        shader: tools + """
-        // Video stores color in coarse blocks. Averaged over what looks alike around it, a leaf is one color and keeps its outline.
-        float4 hues(FX fx, P p) {
-          bool first = fx.iter == 0; float3 v = first ? plain(fx.src()) : fx.prev().rgb; float4 sum = float4(v, 1.0) * 0.5;
-          for (int i = 0; i < 16; i++) {
-            float a = float(i) * 2.39996, k = sqrt((float(i) + 0.5) / 16.0) * (first ? 8.0 : 24.0); float2 uv = fx.uv + float2(cos(a), sin(a)) * k * fx.unit();
-            float4 s = first ? fx.src(uv) : fx.prev(uv); float3 o = first ? plain(s) : s.rgb, d = o - v; sum += float4(o, 1.0) * s.a * exp(-dot(d, d) * 60.0);
-          }
-          return float4(sum.rgb / sum.a, 1.0);
-        }
+        passes: [evenHues, .run("see"), .run("leaves", scale: 0.25), .blur(scale: 0.25, linear: true) { _ in 46 }, .run("effect")],
+        shader: tools + hues + """
         // Leaves reflect infrared strongly; they are found by being greener than blue, and not much redder than green, as dry grass is
         // but orange flowers aren't. In the dark that is hard to tell.
         static float leafAt(FX fx, P p) {
