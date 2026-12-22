@@ -403,7 +403,7 @@ extension Desk {
             out += [.act("Reset", enabled: !e.params.isEmpty) { m.apply(preset: nil, to: e.id) }, .act("Save as Preset…", enabled: !e.params.isEmpty) { self.askName(e, d) }]
             if m.stackable != nil { out.append(.act("Save All as Stack…") { m.saveStack() }) }
             out += [.line,
-                    .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.panels.library = .effects; m.panels.showLibrary = true; m.panels.find() }]
+                    .act("What It Does") { self.folded.remove(e.id); self.explained.insert(e.id) }, .act("Show in Library") { m.browse(to: .effect(e.type, preset: nil), in: .effects) }]
         }
         return out + [.act("Copy for Agents") { self.copyForAgents(e, d, k) }, .line, .act("Remove") { m.removeEffects(e.id) }]
     }

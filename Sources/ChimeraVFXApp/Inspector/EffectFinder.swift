@@ -69,7 +69,7 @@ struct EffectFinder: View {
                 Spacer()
                 Button("Browse the Library") {
                     Flyout.shared.close()
-                    desk.model.panels.library = .effects; desk.model.panels.showLibrary = true
+                    desk.model.browse(.effects)
                     if kinds == [.audio] { desk.model.library?.go(to: EffectCategory.audio.rawValue) }
                 }
                     .ownButton().font(Theme.font(11, 580).ui).foregroundStyle(Theme.accentBright.ui)
