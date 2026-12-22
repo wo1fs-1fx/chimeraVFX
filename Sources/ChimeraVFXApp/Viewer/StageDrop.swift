@@ -98,5 +98,5 @@ extension ViewerView {
         }
     }
 
-    private func short(_ s: String) -> String { s.count > 34 ? s.prefix(33) + "…" : s }
+    func short(_ s: String) -> String { s.count > 34 ? s.prefix(33) + "…" : s }
 }
