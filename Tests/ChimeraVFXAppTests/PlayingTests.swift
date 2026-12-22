@@ -83,9 +83,10 @@ struct PlayingTests {
         let m = try ModelBench.open(fps: 60) { $0.mainComp.clips = [.plain("a", 0, 30) { $0.effects = [Effect(id: "e1", type: "slowTest")] }] }
         m.player.play()
         try await Task.sleep(for: .seconds(4))
-        let s = m.player.screen.stats
+        let s = m.player.screen.stats, fewer = m.player.screen.fewer
         m.player.pause()
         #expect(s.shown > 40 && s.pace > 1 && m.player.screen.ease == 1, "\(s)")
+        #expect((fewer ?? 60) < 60 && m.player.screen.fewer == nil)
     }
 
     /// While it plays the display doesn't go to sleep, and when the Mac does, it stops.
