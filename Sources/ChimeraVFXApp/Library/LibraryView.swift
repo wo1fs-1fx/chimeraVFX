@@ -69,15 +69,14 @@ struct LibraryRoot: View {
                 Line()
                 if model.importing + model.conversions.count > 0 { WorkNote(state: state) }
                 if bare { DropNote(state: state).fixedSize(horizontal: false, vertical: true) }
-                let note = state.searching ? CommandWords.missing(state.query) : nil
-                if let note { SearchNote(text: note).padding(.horizontal, 13); Line() }
+                if let note = state.note { SearchNote(text: note).padding(.horizontal, 13); Line() }
                 if !state.commands.isEmpty {
-                    VStack(spacing: 0) { ForEach(state.commands) { CommandRow(state: state, command: $0) } }.padding(5)
+                    VStack(spacing: 0) { ForEach(state.commands) { CommandRow(state: state, command: $0, meant: state.lead == nil && $0.id == state.commands[0].id) } }.padding(5)
                     Line()
                 }
                 ZStack {
                     CardGridHost(state: state)
-                    if state.shelves.isEmpty, note == nil { NothingHere(state: state) }
+                    if state.shelves.isEmpty, state.note == nil { NothingHere(state: state) }
                 }
                 .frame(maxHeight: .infinity)
                 if let c = state.lead, c.id != state.passing { Line(); DetailStrip(state: state, card: c) }
@@ -93,6 +92,8 @@ struct LibraryRoot: View {
 private struct CommandRow: View {
     let state: LibraryState
     let command: CommandList.Entry
+    /// Return does it.
+    let meant: Bool
     @State private var over = false
 
     var body: some View {
@@ -105,7 +106,7 @@ private struct CommandRow: View {
                 Text(command.keys.joined()).font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).fixedSize()
             }
             .padding(.horizontal, 7).frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.hover : .clear).ui))
+            .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.hover : (meant ? Theme.accentDeep.faded(0.34) : .clear)).ui))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { over = $0 }.help("This is a command, not something in the library. A click does it")
@@ -205,10 +206,9 @@ private struct NothingHere: View {
     let state: LibraryState
     var body: some View {
         if state.searching {
-            let others = PanelState.Library.allCases.filter { state.hits[$0] ?? 0 > 0 }.map(\.name), some = others.dropLast().joined(separator: ", ")
             VStack(spacing: 0) {
-                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)” in \(state.tab.name)",
-                          text: others.isEmpty ? (state.commands.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "But the menus have something: see above.") : "There is something in \(some.isEmpty ? "" : some + " and ")\(others.last ?? "").")
+                EmptyNote(symbol: "magnifyingglass", title: "Nothing like “\(state.query)”",
+                          text: state.commands.isEmpty ? "Try another word: search looks at names, descriptions and what things are good for." : "But the menus have something: see above.")
                     .fixedSize(horizontal: false, vertical: true)
                 if state.commands.isEmpty, state.tab == .effects || state.tab == .transitions {
                     TextButton("Ask an Agent to Make It", symbol: "sparkles") { state.askForIt() }

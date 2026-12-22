@@ -262,8 +262,6 @@ private struct EaseTile: View {
     let action: () -> Void
     @State private var over = false
     @State private var began = Date()
-    @State private var text = ""
-    @FocusState private var focused: Bool
 
     static let short = ["backInOut": "Pull and Over", "easyEase": "Easy Ease"]
 
@@ -291,9 +289,7 @@ private struct EaseTile: View {
             }
             .frame(height: 34)
             if let renaming {
-                TextField("", text: $text).textFieldStyle(.plain).font(Theme.font(10, 520).ui).multilineTextAlignment(.center).focused($focused).padding(.horizontal, 4).frame(height: 13)
-                    .onAppear { text = name; focused = true }
-                    .onSubmit { renaming(text) }.onExitCommand { renaming(nil) }.onChange(of: focused) { if !focused { renaming(text) } }
+                NameLine(name, Theme.font(10, 520), align: .center, done: renaming).padding(.horizontal, 4).frame(height: 13)
             } else { Text(name).font(Theme.font(10, on ? 620 : 500).ui).foregroundStyle((on ? Theme.accentBright : (over ? Theme.text : Theme.text2)).ui).lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 3).frame(height: 13) }
         }
         .padding(.bottom, 5)

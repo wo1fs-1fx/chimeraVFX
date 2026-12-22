@@ -28,6 +28,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private var hopelessUntil = 0.0
     /// How long to leave it alone the next time nothing works.
     private var pause = 10.0
+    /// Since when a decoder has been saying that it can't be decoded.
+    private var doubted: Double?
     private var hasEnded = false
     /// Seconds without any answer after which a decoder counts as stuck. The ones that replace it get twice as long each time.
     var silence = 4.0
@@ -246,9 +248,10 @@ final class Footage: FrameOwner, @unchecked Sendable {
     // MARK: From decoders (with the lock held)
 
     /// A picture was decoded, or can't be.
-    func took(_ sample: Int, _ frame: DecodedFrame?) {
+    func took(_ sample: Int, _ frame: DecodedFrame?, _ d: Decoder) {
         if let frame {
             broken.remove(sample)
+            doubted = nil
             if hopelessUntil < .infinity { hopelessUntil = 0; pause = 10 }
             if found == nil {
                 let tags = CVBufferCopyAttachments(frame.pixels, .shouldPropagate) as? [String: Any] ?? [:]
@@ -258,7 +261,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         } else {
             broken.insert(sample)
             // When the first few all fail, the rest will too.
-            if found == nil, broken.count >= min(4, table.count) { giveUp() }
+            if found == nil, broken.count >= min(4, table.count) { giveUp(d) }
         }
         if let o = owed, Int(table.samples[o.picture]) == sample {
             owed = nil
@@ -266,8 +269,19 @@ final class Footage: FrameOwner, @unchecked Sendable {
         }
     }
 
-    /// macOS can't decode it.
-    func giveUp() { hopelessUntil = .infinity }
+    /// A decoder says that macOS can't decode this. It is only believed when another one says so too, a moment later: on a Mac that is short of
+    /// memory, or whose video hardware has just broken down, they fail at good pictures as well.
+    private func giveUp(_ d: Decoder) {
+        let now = CACurrentMediaTime(), since = doubted ?? now
+        guard let i = decoders.firstIndex(where: { $0 === d }) else { return }
+        if now - since > 0.4 { hopelessUntil = .infinity; return }
+        doubted = since
+        broken = []
+        d.close()
+        decoders[i] = make(self, d.viewer, !d.isSafe)
+        decoders[i].rest(0.5)
+        decoders[i].look(at: max(0, d.front), now)
+    }
     var isHopeless: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hopelessUntil == .infinity }
     var isClosed: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hasEnded }
 
@@ -279,7 +293,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
             if let other = decoders.first(where: { $0.rival === d }) { endTrial(other, now) }
             return
         }
-        if hopeless { return giveUp() }
+        if hopeless { return giveUp(d) }
         d.close()
         decoders.remove(at: i)
         let tries = d.arrivals > 0 ? 1 : d.tries + 1

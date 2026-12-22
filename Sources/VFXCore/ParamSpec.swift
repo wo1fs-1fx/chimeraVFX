@@ -180,6 +180,8 @@ public struct ParamSpec: Identifiable, Sendable {
             case .point(let p): return .point(Vec2(lim(p.x), lim(p.y)))
             case .number(let d): return .point(Vec2(lim(d), isPosition ? lim(def.point.y) : lim(d)))
             case .text(let s):
+                // (Percent of a frame whose size nobody knows here.)
+                if isPosition, s.contains("%") { return nil }
                 if let named = ParamSpec.namedSpot(s), !isPosition, unit == .percent, !isLinked { return .point(named) }
                 let n = s.split(whereSeparator: { ", x×()[]".contains($0) }).compactMap { ParamSpec.readNumber(String($0)) }
                 if n.count >= 2 { return .point(Vec2(lim(n[0]), lim(n[1]))) }

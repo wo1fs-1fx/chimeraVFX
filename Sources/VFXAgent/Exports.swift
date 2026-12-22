@@ -34,12 +34,13 @@ final class Exports: @unchecked Sendable {
         /// What could not be drawn as it should and where the file differs from what was asked for, or why it failed.
         var problems: [String] = []
         var isOver: Bool { state != .waiting && state != .running }
+        /// Seconds it will still take, once that can be told.
+        var left: Double? { state == .running && progress > 0.02 ? began.map { Date().timeIntervalSince($0) * (1 - progress) / progress } : nil }
 
         var text: String {
             switch state {
             case .waiting: return "Export \(id) (\(title)) \(isBehind ? "waits for the one before it" : "is starting"). It will be \(url.path)"
             case .running:
-                let left = began.flatMap { b in progress > 0.02 ? Date().timeIntervalSince(b) * (1 - progress) / progress : nil }
                 return "Export \(id) (\(title)) is at \(Int(progress * 100)) %\(left.map { ", about \(Int($0.rounded(.up))) s left" } ?? ""). It will be \(url.path)"
             case .done: return "Exported \(title) to \(url.path) (\(Show.seconds(seconds)), \(Show.size(bytes))\(began.flatMap { b in ended.map { ", in \(Show.seconds($0.timeIntervalSince(b)))" } } ?? ""))."
             case .failed: return "Export \(id) (\(title)) failed: \(problems.first ?? "unknown reason")"

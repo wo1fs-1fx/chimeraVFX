@@ -20,7 +20,8 @@ final class FileWatch {
     @ObservationIgnored private(set) var marks: [ID: FileMark] = [:]
     /// Those that were found in the Trash. It is said once.
     @ObservationIgnored private var thrown: Set<ID> = []
-    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.files", qos: .utility)
+    /// (Somebody waits for what is found. With less priority a busy Mac let them wait for as long as it was busy.)
+    @ObservationIgnored private let disk = DispatchQueue(label: "vfx.files", qos: .userInitiated)
 
     func follow(_ m: AppModel) {
         model = m

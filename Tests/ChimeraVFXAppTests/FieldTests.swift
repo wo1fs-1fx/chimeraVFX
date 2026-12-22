@@ -153,6 +153,24 @@ struct FieldTests {
         await d.leave()
     }
 
+    /// A page of credits leaves the settings below it within reach: a dozen lines show, the others move in the field. It once grew with all of them, and a very long text stopped the app.
+    @Test func textOfManyLines() async {
+        func lines(_ n: Int) -> String { (1...n).map { "Line \($0)" }.joined(separator: "\n") }
+        func tall(_ s: String) -> CGFloat { NSHostingView(rootView: TextBox(text: s) { _, _ in }.frame(width: 160)).fittingSize.height }
+        #expect(tall(lines(3)) < tall(lines(TextBox.most)) && tall(lines(TextBox.most)) == tall(lines(3000)))
+        let h = TextBox.Handle(), d = Desk<String> { TextBox(text: lines(300), handle: h, change: $0) }
+        h.focus()
+        await ModelBench.until(8) { d.editor != nil }
+        let v = d.editor
+        v?.moveToEndOfDocument(nil)
+        v?.insertText("!", replacementRange: v?.selectedRange() ?? NSRange())
+        // The end is in sight, where something is typed.
+        let shown = v?.enclosingScrollView?.documentVisibleRect ?? .zero, all = v?.bounds ?? .zero
+        #expect(shown.maxY >= all.maxY - 1 && shown.height < all.height / 4, "\(shown) of \(all)")
+        await d.leave()
+        #expect(d.changes.last == lines(300) + "!")
+    }
+
     @Test func readingAColorDoesntChangeIt() async {
         let d = Desk<RGBA> { ColorWell(color: RGBA(0.1234, 0.5, 0.777), id: "a", place: "a", change: $0) }
         #expect(await d.begin() != nil)

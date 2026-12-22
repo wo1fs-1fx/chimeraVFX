@@ -121,10 +121,11 @@ extension Op {
             return CommandResult(t)
         },
         Op("list_projects", .projects, .none, "All projects, the newest first", [Arg("query", .text, "Only those with this in the name", aliases: ["search", "name", "filter"])], aliases: ["projects", "ls", "list"], order: ["query"]) { call in
-            let q = try call.text("query").map(Easing.key), all = try call.engine.host.projects(), open = call.engine.host.open?.project
-            let list = all.filter { q == nil || Easing.key($0.name).contains(q ?? "") || Easing.key($0.id).contains(q ?? "") }
+            let q = try call.text("query")?.trimmingCharacters(in: .whitespaces) ?? "", k = Easing.key(q), all = try call.engine.host.projects(), open = call.engine.host.open?.project
+            // (A name can be nothing but signs.)
+            let list = q.isEmpty ? all : all.filter { p in [p.name, p.id].contains { k.isEmpty ? $0.contains(q) : Easing.key($0).contains(k) } }
             let bad = call.engine.host.store.problems().map(\.text)
-            guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q ?? "")” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
+            guard !list.isEmpty else { return CommandResult(all.isEmpty ? try call.engine.listing() : "No project has “\(q)” in its name. \(try call.engine.listing())", data: ["projects": []], warnings: bad) }
             let lines = list.prefix(40).map { p in "\(p.id)\(Easing.key(p.id) == Easing.key(p.name) ? "" : " “\(p.name)”") \(p.width)×\(p.height) \(Show.time(p.duration)), \(Read.count(p.clips, "clip")), changed \(Show.ago(p.modified))\(p.id == open ? ", open in the app" : "")" }
             return CommandResult("\(Read.count(list.count, "project")):\n" + lines.joined(separator: "\n") + (list.count > 40 ? "\n… and \(list.count - 40) more; narrow it down with “query”" : ""),
                                  data: ["projects": .array(list.prefix(40).map { ["id": .string($0.id), "name": .string($0.name)] })], warnings: bad)
@@ -155,7 +156,7 @@ extension Op {
                 if let d = call.draft { d.add(p); break }
                 do { try call.engine.host.create(p, who: call.who); break } catch is ProjectExists { continue }
             }
-            return CommandResult("Made “\(p.name)”: project \(p.id), \(Show.frame(p.mainComp)).\(call.draft == nil ? " \(Show.next(p) ?? "")" : "")", project: p.id, data: frame(p.id, p.mainComp))
+            return CommandResult(call.draft == nil ? made(p, p.mainComp) : "Created “\(p.name)” (project \(p.id)): \(Show.frame(p.mainComp)).", project: p.id, data: frame(p.id, p.mainComp))
         },
         Op("read_project", .projects, .reads, "The timeline as text: lanes from top to bottom with their clips, effects, animation, markers, media and problems", [
             Arg("comp", .text, "Only this composition", aliases: ["composition"]),
@@ -268,7 +269,7 @@ extension Op {
         guard a.clips.isEmpty else {
             let size = call.has("format") || call.has("width") || call.has("height")
             if size, a.size != b.size { call.warn("It is \(a.width)×\(a.height), not \(b.width)×\(b.height). To change that: \(Show.call("update_project", ["project": .string(old.id), "format": .string("\(b.width)x\(b.height)")])).") }
-            return CommandResult("You made “\(old.name)” \(Show.ago(old.created)), so nothing new was made. Go on with it: project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long, with \(Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8)). To start over in it: \(Show.call("delete_clips", ["project": .string(old.id), "clip": "all"])). For another one use another name.", project: old.id, data: data)
+            return CommandResult("The project “\(old.name)” is there: you made it \(Show.ago(old.created)), so nothing new was made. Go on with it: project \(old.id), \(Show.frame(a)), \(Show.time(a.duration)) long, with \(Finder.some(a.clips.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, 8)). For another one use another name.", project: old.id, data: data)
         }
         if (a.width, a.height, a.fps, a.background) != (b.width, b.height, b.fps, b.background) {
             // (Its id is the only thing it needs to be found.)
@@ -279,7 +280,12 @@ extension Op {
                 return ((), "Project settings")
             }
         }
-        return CommandResult("“\(old.name)” (project \(old.id)) was there already, with an empty timeline\(old.media.isEmpty ? "" : " and \(Read.count(old.media.count, "file"))"), so it is used: \(Show.frame(b)). \(Show.next(old) ?? "")", project: old.id, data: data)
+        return CommandResult(made(old, b), project: old.id, data: data)
+    }
+
+    /// Asked twice, it says the same: who reads that a project was there already wants a fresh one, and asks for ever.
+    private static func made(_ p: Project, _ c: Comp) -> String {
+        "Done. The project “\(p.name)” is created: \(Show.frame(c)), \(p.media.isEmpty ? "empty" : "with \(Read.count(p.media.count, "file")) and nothing on the timeline yet"). Its id is \(p.id), for “project” in every call from now on. \(Show.next(p) ?? "")"
     }
 
     private static func frame(_ id: ID, _ c: Comp) -> JSON { ["project": .string(id), "width": .num(c.width), "height": .num(c.height), "fps": .number(c.fps)] }

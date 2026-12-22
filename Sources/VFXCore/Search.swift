@@ -5,15 +5,18 @@ public struct SearchWords: Sendable {
     /// All of them together, to find what is called by several words.
     let whole: String
     let areSeveral: Bool
+    /// "Zoom in" is no Zoom Blur.
+    let goesIn: Bool
     let parts: [(word: String, stem: String?)]
 
     public init(_ query: String) {
         // (Nobody types more than that into a search. A page that was pasted would keep it busy.)
-        let words = SearchWords.telling(SearchWords.plain(String(query.prefix(200)))), long = words.filter { $0.count > 1 || $0.first!.isNumber }
+        let plain = SearchWords.plain(String(query.prefix(200))), words = SearchWords.telling(plain), long = words.filter { $0.count > 1 || $0.first!.isNumber }
         // (The x of "x-ray" is in many words.)
         parts = (long.isEmpty ? words : long).map { ($0, SearchWords.other($0)) }
         whole = SearchWords.whole(words.map(SearchWords.american))
         areSeveral = words.count > 1
+        goesIn = plain.hasSuffix(" in")
     }
 
     public var isEmpty: Bool { parts.isEmpty }
@@ -71,6 +74,9 @@ public struct SearchWords: Sendable {
 public struct SearchFit: Comparable, Sendable {
     /// How many of the words are in it, and how much it is what they say.
     public let found: Int, score: Int
+    /// 3: they are its name. 2: they are in its name, or are that of its group. 1: it is called that, too, or its name has a word that begins like
+    /// that. 0: not all of them, or only in what is told about it.
+    public let sure: Int
     /// Tells apart what fits equally well: what is typical for the word comes before what only has it in its name, and the first tags say
     /// best what something is.
     let late: Int
@@ -115,20 +121,24 @@ public struct SearchText: Sendable {
 
     /// The name counts most, then what people call it, then the description.
     public func fit(_ q: SearchWords) -> SearchFit {
-        var found = 0, score = 0, late = 0
+        var found = 0, score = 0, late = 0, grouped = 0, sure = q.goesIn && !words(name, "in") ? 1 : 2
         for w in q.parts {
-            let s = max(weight(w.word), w.stem.map { weight($0) - 1 } ?? 0)
+            let typed = weight(w.word), other = w.stem.map(weight) ?? 0, s = max(typed, other - 1), best = max(typed, other)
+            sure = min(sure, best > 8 ? 2 : (best > 6 ? 1 : 0))
             guard s > 0 else { continue }
             let like = [w.word] + (w.stem.map { [$0] } ?? [])
             found += 1; score += s
-            if like.contains(where: wholeGroups.contains) { continue }
-            late += like.contains { begins(name, $0) } ? (like.contains { begins(group, $0) } ? 0 : 1) : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 2
+            if like.contains(where: wholeGroups.contains) { grouped += 1; continue }
+            let named = like.contains { begins(name, $0) }
+            late += named ? (like.contains { begins(group, $0) } ? 0 : 1) : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 2
         }
         // The more of the words the better, and best when all of them together are the name, a group or a tag.
         score += 3 * max(0, found - 1)
+        // (That something is a motion isn't enough for "slow motion".)
+        if grouped == found, found < q.count { score = min(score, 7) }
         let whole = wholeName == q.whole ? 16 : (wholeGroups.contains(q.whole) ? 14 : (wholeTags.contains(q.whole) ? 10 : 0))
         if whole > 0, found == 0 || q.areSeveral { found = q.parts.count; score += whole }
-        return SearchFit(found: found, score: score, late: late)
+        return SearchFit(found: found, score: score, sure: whole == 16 ? 3 : max(sure, whole > 10 ? 2 : (whole > 0 ? 1 : 0)), late: late)
     }
 
     private static let endings: Set<String> = ["s", "es", "e", "y", "ed", "er", "ing", "ate", "ize"]

@@ -38,7 +38,7 @@ extension Op {
             Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
             Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2; without a song a beat is half a second", aliases: ["beats", "beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),
-            Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "Between the shots; plain cuts on the beat without it", aliases: ["transitions"]),
+            Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "Between the shots, like \"glitch\" or \"glitch at every second cut\"; plain cuts on the beat without it", aliases: ["transitions"]),
             Arg("motion", .text, "Movement of every shot (list_motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
             Arg("fit", .choice(["crop", "blur"]), "Shots of another shape than the frame: crop fills it, blur shows all of the shot over a blurred copy. Without it they are cropped when little is lost", aliases: ["fill"]),
             Arg("speed", .value, "How fast the videos play, like 0.5 for slow motion", aliases: ["rate"]),
@@ -79,7 +79,7 @@ enum Structure {
                 guard t >= 0 else { throw CommandError("A marker can't be before the start.") }
                 out.append(Marker(id: p.newID("m"), t: t.tidy, name: n, kind: k, color: color))
             }
-            for m in call["markers"]?.array ?? [] {
+            for m in call["markers"].map(Read.several) ?? [] {
                 let bare: JSON? = m.object == nil ? m : .none
                 guard let t = m.field("time", "at", "t", "start", "start_time", "timestamp", "position") ?? bare else { throw CommandError("Every marker needs a “time”, like {\"time\": 4, \"name\": \"Chorus\"}.") }
                 try add(t, m.field("name", "text", "title", "label")?.text ?? name, m["kind"]?.text.flatMap { Marker.Kind(rawValue: $0.lowercased()) } ?? kind)
@@ -88,6 +88,7 @@ enum Structure {
                 let list = Read.several(j)
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
+            guard !out.isEmpty else { throw CommandError("There is no time in \(Read.quoted(call["markers"] ?? call["at"] ?? .null)), so nothing was marked. Example: \(call.op.exampleJSON)") }
             if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
             p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
             return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")
@@ -313,7 +314,7 @@ enum Structure {
         var still = Speech.voices(usual, before).filter { k in !talk.isEmpty && !talk.contains { $0.id == k.id } }
         if !named, found.values.contains(where: { $0.talk == true }) { still += list.filter(silent); list.removeAll(where: silent) }
         // Music beds go on under the cuts instead of jumping with them.
-        let kept = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? []), voices = list
+        let kept = try f.kept(), voices = list
         let beds = f.comp.clips.filter { k in
             kept.contains(k.id) || k.kind == .audio && !voices.contains { $0.lane == k.lane } && (k.link == nil || !voices.contains { $0.link == k.link }) && k.duration > min(10, f.comp.duration * 0.5)
         }
@@ -430,6 +431,8 @@ enum Structure {
             }
             idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
             var made: [ID] = [], fresh: [ID] = []
+            // Nobody sees what was put behind them any more.
+            if style == "crop" { Timeline.remove(Set(backdrops(of: Set(list.map(\.id)), c).map(\.id)), comp: c.id, in: &p) }
             for k in list {
                 if style == "crop" {
                     let q = p

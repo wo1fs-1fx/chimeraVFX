@@ -29,7 +29,7 @@ struct TimelineMenus {
         if m.clips.contains(where: { $0.kind.hasSourceTime }) { list.append(bar("Clip/Speed")) }
         let heard = m.hasSound(k)
         if heard { list.append(bar("Clip/Sound")) }
-        if heard, k.kind != .comp { list.append(bar("Mark/Find Beats")) }
+        if heard { list.append(bar("Mark/Find Beats")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
         if k.kind == .audio, [true, false].contains(where: { Timeline.neighbor(k, after: $0, in: m.comp) != nil }) { list.append(bar("Insert/Cross Dissolve", "Crossfade")) }
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
@@ -67,7 +67,7 @@ struct TimelineMenus {
             bar("File/Import Media…"),
             line,
         ]
-        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil }) { m.closeGap(lane, at: t) }] : empty
+        list += empty.isEmpty ? [ActionItem("Close Gap", if: { gap != nil && !m.comp.lane(lane).locked }) { m.closeGap(lane, at: t) }] : empty
         list += [ActionItem("Select Everything After This", if: { !m.clips(after: t).isEmpty }) { m.select(after: t) }, line,
                  ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() }, bar("View/Zoom to Fit")]
         return menu(list)
@@ -158,13 +158,16 @@ struct TimelineMenus {
     /// Away from markers, at a time.
     func ruler(_ t: Double) -> NSMenu {
         let m = m
-        return menu([
+        var list: [NSMenuItem] = [
             ActionItem("Add Marker Here") { m.player.seek(t); m.addMarker() },
             ActionItem("Add Beat Here") { m.player.seek(t); m.addMarker(.beat) },
             line,
             ActionItem("Range Start Here") { m.setRange(start: .some(t)) },
             ActionItem("Range End Here") { m.setRange(end: .some(t)) },
-        ] + (m.selection.isEmpty ? [] : [bar("Mark/Range Around Clips")]) + [bar("Mark/Clear Range"), line] + clearing + [bar("View/Zoom to Fit")])
+        ]
+        if !m.selection.isEmpty { list.append(bar("Mark/Range Around Clips")) }
+        list += [bar("Mark/Clear Range"), line]
+        return menu(list + clearing + [bar("View/Zoom to Fit")])
     }
 
     private var clearing: [NSMenuItem] {

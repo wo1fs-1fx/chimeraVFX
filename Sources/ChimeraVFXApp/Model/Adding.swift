@@ -570,7 +570,11 @@ extension AppModel {
             say("\(clips) \(ids.count == 1 ? "has" : "have") bars at the sides now.", [seating(ids, "Fill the Frame", .fill), seating(ids, "Blurred Bars", .fit, blurred: true)])
         }
     }
-    private func seating(_ ids: [ID], _ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button { .init(title: name) { [weak self] in self?.seat(ids, fit, blurred: blurred, name) } }
+    /// Offered as long as one of them is there and sits otherwise.
+    private func seating(_ ids: [ID], _ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button {
+        let fits = { [weak self] in self?.comp.clips.contains { ids.contains($0.id) && ($0.fit != fit || $0.blursBars != blurred) } ?? false }
+        return .init(title: name, fits: fits) { [weak self] in self?.seat(ids, fit, blurred: blurred, name) }
+    }
 
     /// New clips of another shape than the frame: what there is to do about it. (Those that come after them follow their example.)
     /// What went wrong is more important and stays.

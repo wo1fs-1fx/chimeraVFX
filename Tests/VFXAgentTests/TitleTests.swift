@@ -97,6 +97,7 @@ import VFXEffects
         for id in ["c1", "c2", "c3"] {
             let r = b.ok(["op": "delete_clips", "clip": .string(id)])
             #expect(b.c.clips.map(\.id) == ["c5"] && r.message.hasPrefix("Deleted the title c1–c4 “Ada Lovelace”."), "\(id): \(r)")
+            #expect(r.warnings.contains { $0.contains("If only \(id) was meant: undo") } == (id != "c3"), "\(id): \(r)")
             b.ok(["op": "undo"])
         }
         #expect(b.ok(["op": "delete_clips", "clip": "c1-c4"]).warnings.isEmpty && b.c.clips.map(\.id) == ["c5"])
@@ -146,7 +147,7 @@ import VFXEffects
             return (ids, try box(ids, b), r)
         }
         let usual = try made([:]), top = try made(["position": "top"]), free = try made(["x": 0, "y": -300]), big = try made(["scale": 150])
-        #expect(near(top.box.min.y, -960 + 192, 3) && near(top.box.min.x, -top.box.max.x, 3) && top.r.warnings.allSatisfy { $0.contains("said the same") }, "\(top)")
+        #expect(near(top.box.min.y, -960 + 192, 3) && near(top.box.min.x, -top.box.max.x, 3) && top.r.warnings.allSatisfy { $0.contains("says the same") }, "\(top)")
         #expect(near((free.box.min.y + free.box.max.y) / 2, -300, 3) && near(free.box.min.x, -free.box.max.x, 3))
         #expect(near(big.box.min.x, usual.box.min.x) && near(big.box.max.x - big.box.min.x, (usual.box.max.x - usual.box.min.x) * 1.5, 3))
         // It is spoken of by what it says.

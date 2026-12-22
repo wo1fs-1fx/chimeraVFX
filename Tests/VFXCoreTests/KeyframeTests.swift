@@ -140,6 +140,8 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         #expect(ClipProps.opacity.coerce(400) == .number(100))
         #expect(ClipProps.scale.coerce(150) == .point(Vec2(150, 150)))
         #expect(ClipProps.position.coerce("120, -40") == .point(Vec2(120, -40)))
+        // Percent of which frame? Nobody knows here. An effect's spot is in percent anyway.
+        #expect(ClipProps.position.coerce("50%, 25%") == nil && ParamSpec.spot("c", "Center").coerce("50%, 25%") == .point(Vec2(50, 25)))
         let mode = ParamSpec.choice("m", "Mode", "soft", [("soft", "Soft Light"), ("hard", "Hard Light")])
         #expect(mode.coerce("hard light") == .text("hard"))
         #expect(mode.coerce("purple") == nil)

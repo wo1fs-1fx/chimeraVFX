@@ -43,7 +43,7 @@ final class Call {
             let key = Easing.key(k)
             if ["op", "command", "tool", "as", "who", "agent"].contains(key), op.arg(k) == nil { continue }
             if v == .null || v == .string("null") { continue }
-            if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = v.text?.trimmingCharacters(in: .whitespaces); continue }
+            if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = (v.text ?? v.field("id", "name")?.text ?? v.strings?.first)?.trimmingCharacters(in: .whitespaces); continue }
             guard let a = op.arg(k) else {
                 if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
@@ -81,8 +81,7 @@ final class Call {
     func listen() {
         func asks(_ j: JSON) -> Bool { j.text.map { Easing.key($0).range(of: #"^(every)?(beat|bar)s?(\d.*)?$"#, options: .regularExpression) != nil } ?? j.array?.contains(where: asks) ?? j.object?.values.contains(where: asks) ?? false }
         guard op.use == .changes, given.values.contains(where: asks) || rest.values.contains(where: asks), var p = try? project(), !p.comps.contains(where: { $0.markers.contains { $0.kind == .beat } }) else { return }
-        let files = p.heardFiles(p.mainComp.clips, in: p.mainComp).compactMap { p.item($0) }.sorted { ($0.kind == .audio ? 0 : 1, -$0.duration, $0.id) < ($1.kind == .audio ? 0 : 1, -$1.duration, $1.id) }
-        guard let (m, b) = try? Analysis.music(files, project: p.id) else { return }
+        guard let (m, b) = try? Analysis.music(p.music(for: p.mainComp), project: p.id) else { return }
         Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
         for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat } }
     }
@@ -184,6 +183,20 @@ final class Call {
         return j.strings ?? []
     }
 
+    /// Settings by their names. (An empty list is what some languages make of an empty object.)
+    func settings(_ name: String = "settings", like example: String = "{\"amount\": 40}") throws -> [String: JSON] {
+        guard let j = self[name], j != .array([]) else { return [:] }
+        guard let o = j.object else { throw CommandError("“\(name)” is an object like \(example), not \(Read.quoted(j)).") }
+        return o
+    }
+
+    /// The lane that is meant, if one was named.
+    func lane(_ c: Comp) throws -> Int? {
+        guard let j = self["lane"] else { return nil }
+        guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
+        return l
+    }
+
     /// Goes on as if an argument hadn't been given.
     func forget(_ name: String) { given[name] = nil }
 
@@ -231,6 +244,8 @@ final class Call {
         args[arg] = nil
         args.merge(more) { _, b in b }
         args["project"] = ref.map { .string($0) }
+        // ("settings": {"duration": 1} for a command without settings: they are its arguments.)
+        if other.arg("settings") == nil, let s = args["settings"]?.object { args["settings"] = nil; args.merge(s) { a, _ in a } }
         // ("over": "c2" is its clip.)
         if let c = other.arg("clip"), !args.keys.contains(where: { c.answers(to: Easing.key($0)) }), let k = args.keys.first(where: Finder.isClip) { args["clip"] = args.removeValue(forKey: k) }
         guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }
@@ -266,6 +281,7 @@ final class Call {
             let old = p, r = try change(&p)
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
+            Timeline.beatsFollow(from: old, to: &p)
             edited = p
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil { Effects.waiting(p, since: old).forEach { warn($0.item(p).line) } }

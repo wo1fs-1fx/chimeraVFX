@@ -143,16 +143,32 @@ final class Tools: @unchecked Sendable {
         if p.count > 2, p[1] == "Users", !files.fileExists(atPath: "/Users/\(p[2])") { return " There is no “\(p[2])” on this Mac: files of its user are in \(NSHomeDirectory())." + made(url) }
         var folder = url.deletingLastPathComponent(), name = url.lastPathComponent
         while folder.path != "/", !files.fileExists(atPath: folder.path) { name = folder.lastPathComponent; folder.deleteLastPathComponent() }
+        let isFile = folder.path == url.deletingLastPathComponent().path && !url.pathExtension.isEmpty
         let all = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []).filter { MediaProbe.extensions.contains($0.pathExtension.lowercased()) || (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
         let names = all.map(\.lastPathComponent).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        if let n = Words.near(name, names) { return " Did you mean “\(folder.appendingPathComponent(n).path)”?" }
-        return (names.isEmpty || folder.path == "/" ? "" : " In \(folder.path) there \(names.count == 1 ? "is" : "are") \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? " and \(names.count - 12) more" : "").") + made(url)
+        if let n = Words.near(name, names) {
+            // In a folder with another name the file may well be there.
+            let u = folder.appendingPathComponent(n), whole = p.dropFirst(folder.pathComponents.count + 1).reduce(u) { $0.appendingPathComponent($1) }
+            return " Did you mean “\((files.fileExists(atPath: whole.path) ? whole : u).path)”?"
+        }
+        guard folder.path != "/" else { return made(url) }
+        // Instead of a file there are other files, instead of a folder other folders. What else lies there is of no use to anybody.
+        let some = names.filter { MediaProbe.extensions.contains(($0 as NSString).pathExtension.lowercased()) == isFile }
+        if some.isEmpty { return (isFile ? " There is no video, picture or sound in \(folder.path)." : "") + made(url) }
+        return " In \(folder.path) there \(some.count == 1 ? "is" : "are") \(some.prefix(12).joined(separator: ", "))\(some.count > 12 ? " and \(some.count - 12) more" : "")." + made(url)
     }
 
-    /// Models make up files like "synthwave_background.mp4". Some of that needs no file.
+    /// Models make up files like "synthwave_background.mp4", "chrome_title.png" or "film_grain_overlay.mov". Some of that needs no file.
     private static func made(_ url: URL) -> String {
-        guard let d = Op.words(url.deletingPathExtension().lastPathComponent).lazy.compactMap({ Words.known($0, [.generator]) }).first else { return "" }
-        return " A picture like that needs no file: \(Show.call("add_generator", ["generator": .string(d.id), "duration": 5]))."
+        let w = Op.words(url.deletingPathExtension().lastPathComponent)
+        func without(_ x: Set<String>) -> [String]? { w.contains(where: x.contains) ? w.filter { !x.contains($0) } : nil }
+        if let rest = without(["title", "titles", "text", "headline", "caption", "credits", "logo"]) {
+            return " Words need no file: \(Show.call("add_title", ["texts": "Hello", "title": .str(rest.lazy.compactMap(Words.title).first?.name)]))."
+        }
+        if let rest = without(["overlay", "overlays", "effect", "effects", "fx", "texture"]), let d = Words.known(rest.joined(separator: " "), [.filter]) {
+            return " That is an effect here: \(Show.call("add_effect", ["clip": "all", "effect": .string(d.id)]))."
+        }
+        return w.lazy.compactMap { Words.known($0, [.generator]) }.first.map { " A picture like that needs no file: \(Show.call("add_generator", ["generator": .string($0.id), "duration": 5]))." } ?? ""
     }
 
     /// Files in what was named: folders are opened with those in them, in the order Finder shows them, other files taken as they are.

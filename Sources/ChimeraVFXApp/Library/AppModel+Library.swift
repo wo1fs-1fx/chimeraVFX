@@ -177,18 +177,14 @@ extension AppModel {
     /// The beats or the sound an effect waits for that the timeline doesn't have yet.
     func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
-    /// The files beats may be in, the likeliest first: music before voices and the sound of videos, long ones before short ones.
-    private func songs(_ clips: [Clip]) -> [ID] {
-        guard let p = project else { return [] }
-        func place(_ id: ID) -> Double { p.item(id).map { ($0.kind == .audio && !($0.spoken ?? false) ? 1e6 : 0) + $0.duration } ?? 0 }
-        return p.heardFiles(clips, in: comp).sorted { (place($0), $1) > (place($1), $0) }
-    }
-    var music: ID? { songs(comp.clips).first }
+    /// Where beats are looked for first.
+    var music: ID? { project?.music(for: comp).first?.id }
 
     /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first.
     /// `then` happens once they are marked.
     func findBeats(selected: Bool = true, then: (@MainActor () -> Void)? = nil) {
-        let mine = selected ? songs(clips) : [], list = (mine + songs(comp.clips).filter { !mine.contains($0) }).prefix(6).compactMap { project?.item($0) }
+        guard let p = project else { return }
+        let mine = selected ? p.music(in: clips, of: comp) : [], list = Array((mine + p.music(for: comp).filter { !mine.contains($0) }).prefix(6))
         guard let first = list.first, searching[first.id] == nil else { return }
         // (The file may not be in sight.)
         say("Listening to \(list.count == 1 ? "“\(first.name)”" : "the music")…", busy: true)
@@ -201,9 +197,9 @@ extension AppModel {
         guard let first = list.first else { return }
         let comp = compID
         find(first.id, "Finding beats", { try Analysis.music(list, project: $1, near: bpm) }) { [weak self] p, r in
-            if r == nil, list.count == 1, let i = p.media.firstIndex(where: { $0.id == first.id }) { p.media[i].beats = []; p.media[i].bpm = nil }
+            if r == nil, list.count == 1, let i = p.media.firstIndex(where: { $0.id == first.id }) { p.media[i].beats = []; p.media[i].bars = nil; p.media[i].bpm = nil }
             guard let (m, b) = r else { return (list.count == 1 ? "“\(first.name)” has no clear beat." : "Nothing on the timeline has a clear beat.", []) }
-            if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.bpm }
+            if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].keep(b) }
             let n = Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
             if n > 0, let then { DispatchQueue.main.async { MainActor.assumeIsolated(then) } }
             // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
@@ -283,15 +279,25 @@ extension LibraryState {
 
     static func isLook(_ u: URL) -> Bool { ["json", "cfxlook", "cfxlooks", "gfxrlook", "cube"].contains(u.pathExtension.lowercased()) }
 
-    /// Look files and LUTs that were dropped or chosen.
+    /// Look files and LUTs that were dropped or chosen. They are read aside: a large LUT takes seconds.
     func addLooks(_ urls: [URL]) {
-        var added: [Look] = [], problems: [String] = []
-        for u in urls {
-            do { added += try LookStore.shared.add(u) } catch {
-                let why = "\(error)".replacingOccurrences(of: u.path + ": ", with: "").replacingOccurrences(of: u.path, with: u.lastPathComponent)
-                problems.append("“\(u.lastPathComponent)” could not be added: \(why)")
-            }
+        model.say(urls.count == 1 ? "Reading “\(urls[0].lastPathComponent)”…" : "Reading \(urls.count) looks…", busy: true)
+        Task {
+            let r = await Task.detached(priority: .userInitiated) { () -> ([Look], [String]) in
+                var added: [Look] = [], problems: [String] = []
+                for u in urls {
+                    do { added += try LookStore.shared.add(u) } catch {
+                        let why = "\(error)".replacingOccurrences(of: u.path + ": ", with: "").replacingOccurrences(of: u.path, with: u.lastPathComponent)
+                        problems.append("“\(u.lastPathComponent)” could not be added: \(why)")
+                    }
+                }
+                return (added, problems)
+            }.value
+            show(added: r.0, problems: r.1)
         }
+    }
+
+    private func show(added: [Look], problems: [String]) {
         let news = added.isEmpty ? nil : (added.count == 1 ? "Added “\(added[0].name)” to your looks" : "Added \(added.count) looks")
         let trouble = problems.count > 1 ? "\(problems.count) files could not be added" : problems.first
         model.say([news, trouble].compactMap { $0 }.joined(separator: ". "), bad: added.isEmpty)

@@ -86,8 +86,8 @@ private struct QueryInput: NSViewRepresentable {
     final class Boss: NSObject, NSTextFieldDelegate {
         let state: LibraryState
         var focused: (Bool) -> Void = { _ in }
-        var finds: Int, tab: PanelState.Library
-        init(_ s: LibraryState) { state = s; finds = s.model.panels.finds; tab = s.tab }
+        var finds: Int
+        init(_ s: LibraryState) { state = s; finds = s.model.panels.finds }
 
         func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { state.query = f.stringValue } }
         func controlTextDidEndEditing(_ n: Notification) { focused(false) }
@@ -97,7 +97,7 @@ private struct QueryInput: NSViewRepresentable {
             switch s {
             case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): state.focusGrid()
             case #selector(NSResponder.insertNewline(_:)):
-                if let l = state.lead { state.use(l) } else if let best = state.hits.max(by: { $0.value < $1.value }), best.value > 0 { state.model.panels.library = best.key } else if let c = state.commands.first { state.run(c) }
+                if let l = state.lead { state.use(l) } else if let c = state.commands.first { state.run(c) }
             case #selector(NSResponder.cancelOperation(_:)): if state.query.isEmpty { c.window?.makeFirstResponder(nil) } else { state.query = "" }
             default: return false
             }
@@ -116,6 +116,8 @@ private struct QueryInput: NSViewRepresentable {
         f.textColor = Theme.text
         f.cell?.isScrollable = true
         f.cell?.usesSingleLineMode = true
+        f.placeholderAttributedString = NSAttributedString(string: "Search everything", attributes: [.font: Theme.font(12, 480), .foregroundColor: Theme.text3])
+        f.toolTip = "Search files, effects, titles and more (⌘F)"
         f.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         f.delegate = context.coordinator
         let focused = $focused, state = state
@@ -127,17 +129,9 @@ private struct QueryInput: NSViewRepresentable {
 
     func updateNSView(_ f: Field, context: Context) {
         if f.stringValue != state.query { f.stringValue = state.query }
-        f.placeholderAttributedString = NSAttributedString(string: "Search \(state.tab.name)", attributes: [.font: Theme.font(12, 480), .foregroundColor: Theme.text3])
-        f.toolTip = "Search (⌘F)"
         let boss = context.coordinator, finds = state.model.panels.finds
-        if finds != boss.finds {
-            DispatchQueue.main.async { f.window?.makeFirstResponder(f); f.currentEditor()?.selectAll(nil) }
-        } else if boss.tab != state.tab, let at = f.currentEditor()?.selectedRange {
-            // While someone types, the field keeps showing the name of the tab it began in: it has to begin again.
-            DispatchQueue.main.async { f.window?.makeFirstResponder(f); f.currentEditor()?.selectedRange = at }
-        }
+        if finds != boss.finds { DispatchQueue.main.async { f.window?.makeFirstResponder(f); f.currentEditor()?.selectAll(nil) } }
         boss.finds = finds
-        boss.tab = state.tab
     }
 }
 
@@ -169,7 +163,7 @@ struct LibraryTools: View {
 
 // MARK: - Chips
 
-/// The shelves as chips: a click goes there, and the one on screen is lit. While searching, what the other tabs have.
+/// The shelves as chips: a click goes there, and the one on screen is lit. While searching those are the tabs that have something.
 struct LibraryChips: View {
     let state: LibraryState
     /// How high they may get when all of them are shown. In a narrow library they'd leave no room for the cards.
@@ -179,12 +173,12 @@ struct LibraryChips: View {
     @State private var tall: CGFloat = 0
 
     var body: some View {
-        if state.searching { hits } else if state.allChips, !state.foldedChips, !low, folds { all } else { row }
+        if state.allChips, !state.foldedChips, !low, folds { all } else { row }
     }
 
     private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
     /// Whether there are more of them than one row holds.
-    private var folds: Bool { state.tab == .media ? !filters.isEmpty : titled.count > 3 }
+    private var folds: Bool { !state.searching && (state.tab == .media ? !filters.isEmpty : titled.count > 3) }
     /// The kinds of files there are, when that is more than one.
     private var filters: [MediaKind] {
         let found = Set(state.model.gist.media.map(\.kind))
@@ -195,7 +189,7 @@ struct LibraryChips: View {
     @ViewBuilder private var shelves: some View {
         ForEach(titled) { s in
             let own = ["recent", "favorites"].contains(s.id)
-            Chip(own ? "" : s.title, on: state.current == s.id, symbol: own || !state.allChips ? s.symbol : nil) { state.go(to: s.id) }.help(own ? s.title : "").accessibilityLabel(s.title).id(s.id)
+            Chip(own ? "" : s.title, on: state.current == s.id, symbol: own || state.searching || !state.allChips ? s.symbol : nil) { state.go(to: s.id) }.help(own ? s.title : "").accessibilityLabel(s.title).id(s.id)
         }
     }
 
@@ -210,7 +204,7 @@ struct LibraryChips: View {
                         }
                         shelves
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 10).frame(height: 21)
                 }
                 .mask(HStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 10)
@@ -265,17 +259,6 @@ struct LibraryChips: View {
         }
     }
 
-    private var hits: some View {
-        let here = state.hits[state.tab] ?? 0, others = PanelState.Library.allCases.filter { $0 != state.tab && state.hits[$0] ?? 0 > 0 }
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                if here > 0 { Text("\(here) found").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text2.ui).padding(.trailing, 3) }
-                ForEach(others, id: \.self) { t in Chip("\(state.hits[t] ?? 0)\(here > 0 ? " more" : "") in \(t.name)", symbol: t.symbol) { state.model.browse(t) } }
-            }
-            .frame(height: 21).padding(.horizontal, 10)
-        }
-        .padding(.bottom, 8)
-    }
 }
 
 /// Puts views next to each other, and goes on in the next row where the width ends.

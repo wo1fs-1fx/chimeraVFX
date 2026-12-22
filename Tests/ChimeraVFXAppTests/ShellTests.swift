@@ -93,7 +93,7 @@ struct ShellTests {
         m.clearSelection()
         p.open()
         for name in ["Add Keyframe", "Detach Audio", "Flip Horizontally"] { #expect(found(name).first == name && p.hits.first?.entry.needs != nil, "\(name)") }
-        #expect(found("stagger").first == "2 Frames")
+        #expect(found("stagger").first == "Stagger 2 Frames")
         m.select("a")
         p.open()
         // It does nothing without a look, and those are there by their own names.
@@ -101,10 +101,15 @@ struct ShellTests {
 
         // The library offers a command where that is meant, and only there.
         let menus = p.menus()
-        for (typed, place) in ["slow motion": "Clip ▸ Speed", "reverse": "Clip ▸ Speed", "freeze": "Clip ▸ Speed", "subtitles": "Clip ▸ Sound", "9:16": "File", "crop": "On the Picture", "mirror": "Clip ▸ Transform"] {
-            #expect(CommandList.called(typed, in: menus).first?.detail == place, "\(typed)")
+        for (typed, title) in ["slow motion": "Speed 50 %", "slow mot": "Speed 50 %", "fast": "Speed 200 %", "reverse": "Reverse", "freeze": "Freeze Frame", "subtitles": "Captions from Speech…", "9:16": "Project Format", "crop": "Crop Tool", "mirror": "Flip Horizontally",
+                               "picture in picture": "Picture in Picture", "music": "Import Media…", "photos": "Import Media…", "export": "Export…"] {
+            #expect(CommandList.called(typed, in: menus).entries.first?.title == title, "\(typed)")
         }
-        for typed in ["glow", "vhs", "title", "overlay", "photo", "arrow"] { #expect(CommandList.called(typed, in: menus).isEmpty, "\(typed)") }
+        for typed in ["glow", "vhs", "title", "overlay", "arrow", "stars", "news"] { #expect(CommandList.called(typed, in: menus).entries.isEmpty, "\(typed)") }
+        // Where a card has the word in its name, a command has to be called just that: "blur" isn't Motion Blur, but "slow" is half the speed.
+        #expect(CommandList.called("blur", in: menus, sure: 2).entries.isEmpty && CommandList.called("slow", in: menus, sure: 2).meant)
+        let mirror = CommandList.called("mirror", in: menus, sure: 3)
+        #expect(mirror.entries.map(\.title) == ["Flip Horizontally"] && !mirror.meant)
 
         // What isn't here gets an honest answer, and nothing else does.
         for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }

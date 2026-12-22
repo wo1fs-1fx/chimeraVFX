@@ -23,7 +23,7 @@ extension Op {
             Arg("quick", .flag, "Only what can be told without drawing the video"), .comp,
         ], aliases: ["validate", "lint", "review", "check_project"], example: ["project": "trip"], run: Output.check),
         Op("export_video", .output, .reads, "Writes the video to a file, in ~/Movies/chimeraVFX without a path. A long one goes on in the background: see export_status", [
-            Arg("file", .file, "Where to, like /Users/me/Desktop/trip.mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
+            Arg("file", .file, "Where to: a full path ending in .mp4, or just a name", aliases: ["path", "output", "out", "name", "filename", "to_file"]),
             Arg("format", .choice(["mp4", "hevc", "prores", "prores4444", "gif", "png", "m4a", "wav", "srt", "vtt"]), "mp4 plays everywhere; png is a folder of frames; m4a and wav are sound only, srt and vtt the captions", aliases: ["codec", "type", "container"]),
             quality, Arg("size", .text, "4k, 1080p, 720p, 50% or 1280x720; the project's without it", aliases: ["resolution", "scale", "dimensions"]), Arg("fps", .number, "Frames per second; the project's without it", aliases: ["frame_rate"]),
             Arg("max_mb", .number, "The most megabytes an mp4 or hevc may have: it gets as good as fits, and smaller when that looks better", aliases: ["max_size", "limit", "megabytes", "mb", "max_megabytes"]),
@@ -31,6 +31,8 @@ extension Op {
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
             Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
         ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], reading: { given, rest in
+            // "to": "/Users/me/trip.mp4" is where the file goes.
+            if let s = given["to"]?.text, s.contains("/") || Exporter.endings.contains((s as NSString).pathExtension.lowercased()) { given["to"] = nil; given["file"] = given["file"] ?? .string(s) }
             // "output": {"path": "a.mp4", "width": 640, "height": 360}
             if let o = given["file"].map(Call.unpacked)?.object, let op = Op.find("export_video") {
                 given["file"] = nil
@@ -283,7 +285,7 @@ enum Output {
 
     private static func report(_ j: Exports.Job, _ call: Call, _ project: ID?) -> CommandResult {
         if j.state == .done { j.problems.prefix(6).forEach(call.warn) }
-        return CommandResult(ok: j.state != .failed, j.isOver ? j.text : j.text + ". Ask again with export_status (\"export\": \"\(j.id)\", \"wait\": 20)", project: project ?? j.project, data: j.json)
+        return CommandResult(ok: j.state != .failed, j.isOver ? j.text : j.text + ". Ask again: \(Show.call("export_status", ["export": .string(j.id), "wait": .number(((j.left ?? 20) / 5).rounded().clamped(4, 9) * 5)]))", project: project ?? j.project, data: j.json)
     }
 
     /// "4k", "1080p", "50%", "1280x720"
