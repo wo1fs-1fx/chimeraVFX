@@ -385,6 +385,32 @@ import VFXCore
         #expect(long.warnings.contains { $0.contains("“speed”: 0.66") }, "\(long.warnings)")
     }
 
+    /// Everything on a clip looks like a property of it to somebody who only knows “set”. (Heard from a small local model.)
+    @Test func setLeadsToTheOtherCommands() throws {
+        let b = try Bench.trip()
+        for u in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(u.path)]) }
+        let ids = try b.comp.clips.map(\.id), one = ids[0], two = ids[1]
+        let tape = b.ok(["op": "set", "clip": .string(two), "set": ["effect": "VHS", "preset": "Tracking Trouble", "settings": ["wear": 80]]])
+        #expect(try b.clip(two).effects.map(\.type) == ["vhs"] && tape.warnings.contains { $0.contains("isn't a property") }, "\(tape.message) \(tape.warnings)")
+        #expect(try b.clip(two).effects.first?.params["wear"]?.value.number == 80)
+        // What is one stays one.
+        b.ok(["op": "set", "clip": .string(one), "scale": 120, "effect": "glow", "strength": 70, "transition": "crossfade", "duration": 0.5])
+        let k = try b.clip(one), to = try b.clip(two)
+        #expect(k.prop("scale").value.point.x == 120 && k.effects.first?.type == "glow" && k.effects.first?.params["amount"]?.value.number == 70, "\(k.effects)")
+        #expect((k.transitionOut ?? to.transitionIn)?.duration == 0.5 && k.duration == 6, "\(k.duration)")
+        b.ok(["op": "set", "clip": .string(two), "effect": "none"])
+        #expect(try b.clip(two).effects.isEmpty)
+        b.ok(["op": "set", "clip": .string(one), "set": ["look": "Noir", "motion": "fade in"]])
+        #expect(try b.clip(one).effects.contains { $0.type == "chimeraFX" } && b.clip(one).prop("opacity").isAnimated)
+        // The effect's own name instead of a preset.
+        let own = b.ok(["op": "add_effect", "clip": .string(two), "effect": "vhs", "preset": "VHS"])
+        #expect(own.warnings.contains { $0.contains("Home Recording") })
+        // The same clip once more, as if nothing were there yet.
+        let again = b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        #expect(again.warnings.contains { $0.contains(one) && $0.contains("delete_clips") }, "\(again.warnings)")
+        #expect(b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "out": 2]).warnings.isEmpty)
+    }
+
     @Test func oneSpeedIsNoRamp() throws {
         let b = try Bench.trip()
         let k = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
