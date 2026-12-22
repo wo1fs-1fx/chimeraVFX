@@ -177,8 +177,8 @@ private struct FormatCard: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).fill(LinearGradient(colors: [(over ? Theme.accentDeep.faded(0.55) : Theme.raised).ui, (over ? Theme.accentDeep.faded(0.3) : Theme.panel).ui], startPoint: .top, endPoint: .bottom))
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((over ? Theme.accent : Theme.edge).ui, style: StrokeStyle(lineWidth: over ? 1.5 : 1, dash: ratio == nil && !over ? [4, 3] : []))
-                    if let ratio { Text(ratio).font(Theme.font(12, 640, width: 104).ui).foregroundStyle((over ? Theme.text : Theme.text3).ui) } else {
-                        Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).foregroundStyle((over ? Theme.text : Theme.text3).ui)
+                    if let ratio { Text(ratio).font(Theme.font(12, 640, width: 104).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui) } else {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).foregroundStyle((over ? Theme.text : Theme.text2).ui)
                     }
                 }
                 .frame(width: f.width, height: f.height)
