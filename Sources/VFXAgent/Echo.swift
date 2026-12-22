@@ -67,7 +67,7 @@ struct Echo {
         var out = r
         if r.ok, old.undone { out.warnings.insert("You did exactly this before and took it back.\(same ? " It came out the same this time." : "")", at: 0); return out }
         // Deleting twice: that it is gone was the wish.
-        if !r.ok, old.answer.ok, op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_"), r.message.hasPrefix("There is no ") {
+        if !r.ok, old.answer.ok, op.name.hasPrefix("delete_") || op.name.hasPrefix("remove_"), r.message.contains(" no ") {
             return CommandResult("That is done: the same call took it away before. \((r.project ?? project).map { read($0).message } ?? "")", project: r.project)
         }
         if !r.ok {
@@ -76,7 +76,8 @@ struct Echo {
             let home = op.use == .none ? nil : r.project ?? project
             out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(project: home ?? "trip"))"
             if let h = home { out.message += "\n\(read(h).message)" }
-        } else if still, Echo.adding.contains(op.name), old.answer.ok {
+        } else if still, Echo.adding.contains(op.name), old.answer.ok, !same || !op.name.hasPrefix("add_") {
+            // (What is new has a new id. The same answer to an “add” means that a movement or a fade took its own place.)
             out.warnings.insert("You sent exactly this just before, so it was done twice. If once was meant, take this one back with undo.", at: 0)
         } else if reads || same {
             guard still else { return r }

@@ -430,6 +430,8 @@ enum Structure {
             }
             idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
             var made: [ID] = [], fresh: [ID] = []
+            // Nobody sees what was put behind them any more.
+            if style == "crop" { Timeline.remove(Set(backdrops(of: Set(list.map(\.id)), c).map(\.id)), comp: c.id, in: &p) }
             for k in list {
                 if style == "crop" {
                     let q = p

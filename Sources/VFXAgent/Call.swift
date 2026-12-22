@@ -231,6 +231,8 @@ final class Call {
         args[arg] = nil
         args.merge(more) { _, b in b }
         args["project"] = ref.map { .string($0) }
+        // ("settings": {"duration": 1} for a command without settings: they are its arguments.)
+        if other.arg("settings") == nil, let s = args["settings"]?.object { args["settings"] = nil; args.merge(s) { a, _ in a } }
         // ("over": "c2" is its clip.)
         if let c = other.arg("clip"), !args.keys.contains(where: { c.answers(to: Easing.key($0)) }), let k = args.keys.first(where: Finder.isClip) { args["clip"] = args.removeValue(forKey: k) }
         guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }

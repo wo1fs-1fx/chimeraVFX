@@ -533,8 +533,8 @@ enum Effects {
 
     static func remove(_ call: Call) throws -> CommandResult {
         let names = try call.names("effect"), all = names.contains { ["all", "everything", "*"].contains($0.lowercased()) }
-        let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+        let (done, there, comp, p): ([(clip: ID, changes: [String])], String, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable(), there = "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have")"
             var done: [(clip: ID, changes: [String])] = []
             for k in clips where !k.effects.isEmpty {
                 if names.isEmpty, k.effects.count > 1 { throw CommandError("\(k.label) has \(k.effects.count) effects: \(k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)" }.joined(separator: ", ")). Say which, or \"all\".") }
@@ -543,10 +543,10 @@ enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects.removeAll { e in gone.contains { $0.id == e.id } } }
                 done.append((k.id, ["\(gone.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: ", ")) removed"]))
             }
-            if done.isEmpty { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no \(names.isEmpty || all ? "effects" : "effect “\(names.joined(separator: ", "))”") to remove.") }
-            return ((done, f.comp.id, p), "Remove effects")
+            if done.isEmpty, !names.isEmpty, !all { throw CommandError("\(there) no effect “\(names.joined(separator: ", "))” to remove.") }
+            return ((done, there, f.comp.id, p), "Remove effects")
         }
-        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
+        return CommandResult(done.isEmpty ? "Nothing to remove: \(there) no effects." : Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }
 
     static func reorder(_ call: Call) throws -> CommandResult {

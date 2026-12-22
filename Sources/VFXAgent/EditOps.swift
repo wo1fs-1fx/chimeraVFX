@@ -467,7 +467,12 @@ enum Editing {
         let gone = before.clips.filter { !left.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }
         for t in Titles.all(before) where named.contains(where: { k in t.contains { $0.id == k.id } }) {
             let rest = t.filter { left.contains($0.id) }
-            if rest.isEmpty { continue }
+            if rest.isEmpty {
+                // Who names a shape of it may have meant only that.
+                let own = named.filter { k in t.contains { $0.id == k.id } }
+                if let k = own.first, own.count == 1, t.count > 1, k.id != Titles.main(t)?.id { call.warn("\(k.label) was a part of that title, so all of it is gone. If only \(k.id) was meant: undo, then \(Show.call("set", ["clip": .string(k.id), "enabled": false])).") }
+                continue
+            }
             let still = t.contains { Carrier.isOne($0) && !left.contains($0.id) }
             call.warn(still ? "The title \(Titles.ids(rest)) is still there and no longer moves as a whole." : "The rest of that title stays: \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.")
         }
