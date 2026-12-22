@@ -90,7 +90,7 @@ extension Op {
         Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
             .effect, .at, .duration, .end, .lane, .comp,
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
-        Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects with kind generator)", [
+        Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator)", [
             .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
@@ -409,7 +409,7 @@ public enum Adding {
         for a in ["position", "size", "color", "font"] { if let v = call[a] { more.append((a, v)) } }
         let (id, comp, new): (ID, ID, Project) = try call.edit { p in
             let f = try call.finder(p), start = try f.moment("at") ?? 0
-            var k = Clip(id: p.newID("c"), kind: .text, name: Setter.title(words), duration: try length(call, f, usual: 4, start: start))
+            var k = Clip(id: p.newID("c"), kind: .text, name: Clip.title(saying: words), duration: try length(call, f, usual: 4, start: start))
             k.props["text"] = Prop(.text(words))
             if f.comp.unit != 1 { k.props["size"] = Prop(.number((96 * f.comp.unit).rounded())) }
             k = try Spot.place(k, .above, call, f, in: &p)
@@ -419,7 +419,7 @@ public enum Adding {
             let placed = !last.isEmpty || p.comp(f.comp.id)?.clip(k.id)?.props["position"] != nil
             try finish([k.id], last, call, f.comp.id, in: &p)
             if !placed { Titles.dodge([k.id], f.comp.id, call, in: &p) }
-            return ((k.id, f.comp.id, p), "Add text “\(Setter.title(words))”")
+            return ((k.id, f.comp.id, p), "Add text “\(Clip.title(saying: words))”")
         }
         if let c = new.comp(comp), let k = c.clip(id) { Check.overlaps(k, new, c).forEach(call.warn) }
         return report([id], call, comp, new)

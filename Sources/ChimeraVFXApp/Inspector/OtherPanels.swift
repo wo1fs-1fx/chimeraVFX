@@ -49,15 +49,15 @@ struct TransitionPanel: View {
         let m = desk.model
         let c = desk.comp
         if let k = c.clip(ref.clip), let t = ref.atStart ? k.transitionIn : k.transitionOut {
-            let d = EffectRegistry.shared[t.type], before = ref.atStart ? Timeline.neighbor(k, after: false, in: c) : nil
+            let d = EffectRegistry.shared[t.type], before = ref.atStart ? Timeline.neighbor(k, after: false, in: c) : nil, sound = m.isCrossfade(ref)
             VStack(spacing: 0) {
-                Top(symbol: "rectangle.righthalf.inset.filled.arrow.right", tint: Theme.accent, below: before.map { "\($0.title) → \(k.title)" } ?? (ref.atStart ? "Start of \(k.title)" : "End of \(k.title)")) { Words(text: d?.name ?? t.type) }
+                Top(symbol: "rectangle.righthalf.inset.filled.arrow.right", tint: Theme.accent, below: before.map { "\($0.title) → \(k.title)" } ?? (ref.atStart ? "Start of \(k.title)" : "End of \(k.title)")) { Words(text: sound ? "Crossfade" : d?.name ?? t.type) }
                 LockNote(desk: desk, clip: k).padding(.horizontal, 9).padding(.top, 2)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this transition. It plays as a cut, and stays in the project.", tint: Theme.warn).padding(.horizontal, 10).padding(.bottom, 4) }
-                        rows(k, t, d, cut: before != nil)
-                        if let d, !d.params.isEmpty { settings(k, t, d) }
+                        rows(k, t, d, cut: before != nil, sound: sound)
+                        if let d, !d.params.isEmpty, !sound { settings(k, t, d) }
                         HStack(spacing: 6) {
                             if !m.cutsBeside(ref).isEmpty { TextButton("Use on All Cuts", height: 24) { m.useOnAllCuts(ref) }.help("The other cuts of this lane get the same transition, with these settings") }
                             TextButton("Remove", symbol: "trash", height: 24) { m.removeTransition(ref) }.help("Remove the transition (⌫)")
@@ -72,12 +72,14 @@ struct TransitionPanel: View {
 
     private func edit(_ name: String, _ g: String? = nil, _ f: (inout VFXCore.Transition) -> Void) { desk.model.editTransition(ref, name, gesture: g, f) }
 
-    @ViewBuilder private func rows(_ k: Clip, _ t: VFXCore.Transition, _ d: EffectDef?, cut: Bool) -> some View {
+    @ViewBuilder private func rows(_ k: Clip, _ t: VFXCore.Transition, _ d: EffectDef?, cut: Bool, sound: Bool) -> some View {
         let m = desk.model
-        Row("Type", columns, help: d?.about ?? "") {
-            HStack(spacing: 4) {
-                MenuField(d?.name ?? t.type, left: { m.player.tryOut(nil) }) { types(t) }
-                if let d, !d.presets.isEmpty { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, left: { m.player.tryOut(nil) }) { presets(t, d) } }
+        if !sound {
+            Row("Type", columns, help: d?.about ?? "") {
+                HStack(spacing: 4) {
+                    MenuField(d?.name ?? t.type, left: { m.player.tryOut(nil) }) { types(t) }
+                    if let d, !d.presets.isEmpty { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, left: { m.player.tryOut(nil) }) { presets(t, d) } }
+                }
             }
         }
         Row("Length", columns, help: "How long it takes, in seconds", changed: abs(t.duration - 0.5) > 1e-6, reset: { edit("Transition Length") { $0.duration = min(0.5, k.duration) } }) {
@@ -92,12 +94,15 @@ struct TransitionPanel: View {
                 Segments(Binding<VFXCore.Transition.Align> { t.align } set: { v in edit("Transition Place") { $0.align = v } }, [(.end, "Before"), (.center, "Middle"), (.start, "After")], height: 22)
             }
         }
-        Row("Ease", columns, help: "How it speeds up and slows down", changed: t.ease != "easyEase", reset: { edit("Transition Ease") { $0.ease = "easyEase" } }) {
-            MenuField(Easing.named(t.ease)?.name ?? t.ease, left: { m.player.tryOut(nil) }) {
-                Easing.all.filter { $0.id != "hold" }.map { c in
-                    var i = Menus.Item.act(c.name, on: Easing.named(t.ease)?.id == c.id) { edit("\(c.name) Transition") { $0.ease = c.id } }
-                    i.over = { tryOut { $0.ease = c.id } }
-                    return i
+        // (Sounds take turns so that together they stay equally loud.)
+        if !sound {
+            Row("Ease", columns, help: "How it speeds up and slows down", changed: t.ease != "easyEase", reset: { edit("Transition Ease") { $0.ease = "easyEase" } }) {
+                MenuField(Easing.named(t.ease)?.name ?? t.ease, left: { m.player.tryOut(nil) }) {
+                    Easing.all.filter { $0.id != "hold" }.map { c in
+                        var i = Menus.Item.act(c.name, on: Easing.named(t.ease)?.id == c.id) { edit("\(c.name) Transition") { $0.ease = c.id } }
+                        i.over = { tryOut { $0.ease = c.id } }
+                        return i
+                    }
                 }
             }
         }

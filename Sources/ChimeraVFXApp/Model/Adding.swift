@@ -113,7 +113,9 @@ extension AppModel {
 
     /// Puts a ChimeraFX look on clips, or replaces the one they have.
     func apply(look: Look, to ids: [ID]? = nil) {
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip to grade first.")
+        let some = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, filmed = some.filter { $0.kind != .text && $0.kind != .shape }
+        // A look is for pictures: words and shapes that are selected along with them keep their colors.
+        let list = changeable(filmed.isEmpty ? some : filmed, hint: "Select a clip to grade first.")
         guard !list.isEmpty else { return }
         let v = Prop(.text(look.json))
         edit("Look: \(look.name)") { p in

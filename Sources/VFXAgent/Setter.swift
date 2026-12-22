@@ -121,8 +121,7 @@ struct Setter {
         if prop == was { return nil }
         Edits.change(id, comp, in: &p) { x in
             slot.set(prop, in: &x)
-            // A text clip is named after what it says until someone gives it a name.
-            if slot.spec.id == "text", slot.owner == .clip, x.name.isEmpty || x.name == Setter.title(old.text) { x.name = Setter.title(new.text) }
+            if slot.spec.id == "text", slot.owner == .clip { x.says(new.text, before: old.text) }
         }
         return slot.spec.kind == .text ? "\(slot.name) is now “\(new.text.replacingOccurrences(of: "\n", with: " / "))”" : "\(slot.name) \(slot.show(old)) → \(slot.show(new))"
     }
@@ -142,9 +141,6 @@ struct Setter {
 
     /// Whether a name is that of a place with two numbers, not of only its x or y.
     static func isPoint(_ name: String) -> Bool { ["position", "pos", "xy", "location", "translate"].contains(Easing.key(name)) }
-
-    /// The name of a clip that says this.
-    static func title(_ s: String) -> String { String(s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(40)) }
 
     // MARK: Flags and places in time
 
