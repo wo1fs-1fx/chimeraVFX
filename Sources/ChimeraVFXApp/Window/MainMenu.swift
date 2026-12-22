@@ -130,6 +130,7 @@ enum MainMenu {
             ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
             ActionItem("Project Format", "j", if: open) { m.showFormat() },
             ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
+            ActionItem("Earlier Versions…", if: open) { m.panels.toVersions = true; m.panels.over = .history },
             ActionItem("Show Project in Finder", if: open) { m.revealProject() },
             ActionItem("Close Project", "w", [.command, .shift], if: open) { m.close() },
             system("Close Window", #selector(NSWindow.performClose(_:)), "w"),
@@ -137,7 +138,7 @@ enum MainMenu {
         menu("Edit", [
             ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name.gist.typeset)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
             ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name.gist.typeset)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
-            ActionItem("History", if: { !m.done.isEmpty || !m.undone.isEmpty }) { m.panels.over = .history },
+            ActionItem("History", if: open) { m.panels.over = .history },
             line,
             ActionItem("Cut", "x", awake: typing) { if !text(#selector(NSText.cut(_:))) { m.cut() } },
             ActionItem("Copy", "c", awake: typing) { if !text(#selector(NSText.copy(_:))) { m.copy() } },
@@ -190,6 +191,12 @@ enum MainMenu {
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
         var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
         for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
+        let several = { m.canStagger }
+        var turns: [NSMenuItem] = []
+        for (name, t) in [("2 Frames", nil), ("0.1 Seconds", 0.1), ("0.25 Seconds", 0.25), ("0.5 Seconds", 0.5), ("1 Second", 1)] as [(String, Double?)] {
+            turns.append(ActionItem(name, if: several) { m.stagger(by: t ?? 2 * m.comp.frame) })
+        }
+        turns += [line, ActionItem("On the Beats", if: several) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
@@ -201,6 +208,7 @@ enum MainMenu {
             sub("Blend Mode", blends),
             sub("Label Color", colors),
             ActionItem("Motion Blur", if: some, on: { m.clip?.motionBlur ?? false }) { m.toggle(\.motionBlur, "Motion Blur") },
+            sub("Stagger", turns),
             line,
             ActionItem("Enabled", "e", [.command, .shift], if: some, on: { m.clip?.enabled ?? false }) { m.toggle(\.enabled, "Enable") },
             ActionItem("Muted", "m", [.command, .shift], if: some, on: { m.clip?.muted ?? false }) { m.toggle(\.muted, "Mute") },
@@ -223,6 +231,7 @@ enum MainMenu {
             ActionItem("Show Keyframes", "u", [], if: some, on: { m.lead.map { m.timeline.opened.contains($0) } ?? false }) { toggleRows(m) },
             ActionItem("Curve Editor", "g", [], on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
+            ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
             ActionItem("Easy Ease", f(9), [], if: keyed) { m.easyEase() },
             ActionItem("Easy Ease In", f(9), .shift, if: keyed) { m.easyEase(out: false) },
             ActionItem("Easy Ease Out", f(9), [.command, .shift], if: keyed) { m.easyEase(into: false) },
@@ -233,8 +242,8 @@ enum MainMenu {
             sub("Curve", Easing.all.map { c in ActionItem(c.name, if: keyed) { m.setCurve(c) } }),
             ActionItem("Reverse Keyframes", if: keyed) { m.reverseKeys() },
             line,
-            ActionItem("Next Keyframe", "k", [], if: some) { m.jumpKey(nil, 1) },
-            ActionItem("Previous Keyframe", "k", .shift, if: some) { m.jumpKey(nil, -1) },
+            ActionItem("Next Keyframe", "k", [], if: clips) { m.jumpKey(nil, 1) },
+            ActionItem("Previous Keyframe", "k", .shift, if: clips) { m.jumpKey(nil, -1) },
             line,
         ] + MotionPreset.Group.allCases.map { g in
             sub(g == .enter ? "Bring In" : (g == .leave ? "Send Out" : g.name), PresetRegistry.shared.motions.filter { $0.group == g }.map { p in ActionItem(p.name, if: clips) { m.use(.motion(p.id)) } })

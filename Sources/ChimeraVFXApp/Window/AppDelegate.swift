@@ -36,8 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.agents.start(model)
         window.show()
         NSApp.activate(ignoringOtherApps: true)
-        let last = Saved.text("lastProject", "")
-        if !last.isEmpty, let p = try? model.store.load(last) { model.open(p) }
+        let last = Saved.text("lastProject", ""), store = model.store
+        if !last.isEmpty, store.exists(last) {
+            do { model.open(try store.load(last)) } catch { if let p = store.problems().first(where: { $0.id == last }) { model.start.explain(p) } }
+        }
+        DispatchQueue.global(qos: .background).async { store.emptyTrash() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
@@ -53,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start.settle()
         if saved, leaves || model.exports.running.isEmpty {
             model.agents.stop()
+            model.finish()
             return .terminateNow
         }
         window?.window.makeKeyAndOrderFront(nil)

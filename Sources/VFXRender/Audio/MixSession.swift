@@ -66,6 +66,9 @@ final class SourcePool: @unchecked Sendable {
         return plan
     }
 
+    /// Files were changed: everything is read again.
+    func forget() { lock.lock(); (plans, made, order) = ([], [:], []); lock.unlock() }
+
     func analysis(_ plan: SoundPlan) -> SoundAnalysis { shared("\(plan.key)|analysis") { SoundAnalysis(plan, self) } }
 
     /// For expressions that move the sound itself: how loud it would be without them.

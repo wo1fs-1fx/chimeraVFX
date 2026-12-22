@@ -575,6 +575,25 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         for k in ["polygon", "star", "burst"] { let i = try shot(k).ink; #expect(near(i.minY, 40, 3) && i.minX >= 49.9 && i.maxX <= 250.1 && i.maxY <= 160.1 && near(i.midX, 150, 0.3), "\(k) \(i)") }
     }
 
+    /// Where a clip rests, no edge lies between two pixels, at every size of the preview, also when it got larger than that on its way.
+    /// And it glides to that place instead of jumping there at the end.
+    @Test func edgesAtRestAreSharp() throws {
+        let odd: [String: Value] = ["shapeSize": .point(Vec2(101, 61)), "position": .point(Vec2(0.3, 0.6)), "scale": .point(Vec2(100, 100))]
+        func k(_ t: Double, _ x: Double, _ y: Double) -> Keyframe { Keyframe(t, .point(Vec2(x, y))) }
+        for (what, keys) in ["still": [:], "moved": ["position": [k(0, -80, 0), k(1, 0.3, 0.6)]], "grown": ["scale": [k(0, 10, 10), k(0.6, 115, 115), k(1, 100, 100)]], "large": ["scale": [k(0, 400, 400), k(1, 100, 100)]]] as [String: [String: [Keyframe]]] {
+            for scale in [1.0, 0.75, 0.6, 0.5] {
+                let s = Shot(try stage.engine.render(stage.project(.shape, props("rectangle", odd), 300, 200, keys: keys), at: 5, scale: scale, transparent: true).texture)
+                var between = 0
+                s.each { if $2 > 6 && $2 < 249 { between += 1 } }
+                // (Drawn four times as large it can end between two pixels, on two sides.)
+                #expect(between <= (what == "large" ? Int(162 * scale) + 2 : 0) && abs(s.area - 101 * 61 * scale * scale) < 180 * scale, "\(what) at \(scale): \(between) of \(s.area)")
+            }
+        }
+        let way = stage.project(.shape, props("rectangle", odd), 300, 200, keys: ["position": [k(0, -80, 0), k(1, 0.3, 0.6)]])
+        let x = try [0.97, 0.98, 0.99, 0.999, 1, 1.5].map { Shot(try stage.engine.render(way, at: $0, scale: 1, transparent: true).texture).ink.midX }
+        #expect(zip(x, x.dropFirst()).allSatisfy { $1 - $0 > -0.02 } && x[4] - x[3] < 0.12 && abs(x[5] - x[4]) < 0.02, "\(x)")
+    }
+
     @Test func gradients() throws {
         func ends(_ angle: Double) throws -> (top: [Int], bottom: [Int], left: [Int], right: [Int]) {
             let s = try shot("rectangle", ["fill": .text("#FF0000"), "fill2": .text("#0000FF"), "fillAngle": .number(angle)])

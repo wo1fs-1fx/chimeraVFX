@@ -113,8 +113,8 @@ private struct AgentStrip: View {
             HStack(spacing: 10) {
                 AgentNode(state: a.lamp, pitch: 5, last: a.last)
                 VStack(alignment: .leading, spacing: 1.5) {
-                    Text(a.port != nil ? "Agents can connect" : (a.failure != nil ? "Agents can’t connect" : "Agents are switched off")).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
-                    Text(a.port != nil ? "Claude Code, scripts and local models" : (a.failure != nil ? "Something is in the way" : "Nothing can reach this app")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
+                    Text(a.port != nil ? "AI agents can join in" : (a.failure != nil ? "AI agents can’t connect" : "AI agents are off")).font(Theme.font(12, 580).ui).foregroundStyle(Theme.text.ui)
+                    Text(a.port != nil ? "Claude Code, scripts and local models" : (a.failure != nil ? "Something is in the way" : "No program can edit with you")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
                 }
                 Spacer(minLength: 4)
                 Text("Set Up").font(Theme.font(11.5, 600).ui).foregroundStyle((over ? Theme.accentBright : Theme.accent).ui)
@@ -143,6 +143,7 @@ private struct NewProject: View {
                 Spacer(minLength: 8)
                 Segments($state.lines, [(1080, "1080p"), (2160, "4K")]).help("How large the frame is").environment(\.controlName, "Resolution")
                 Segments($state.fps, state.rates).help("Frames a second").environment(\.controlName, "Frame rate")
+                Text("fps").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).padding(.leading, -3).accessibilityHidden(true)
             }
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(FrameFormat.all) { f in
@@ -150,10 +151,12 @@ private struct NewProject: View {
                     FormatCard(name: f.name, ratio: f.ratio, size: s, last: state.format == f.id, large: large) { state.create(f.id) }.help(f.use)
                     Spacer(minLength: 6)
                 }
-                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), last: state.format == "custom", large: large, open: state.model?.panels.over == .custom) { state.model?.panels.toggle(.custom) }
+                FormatCard(name: "Custom", ratio: nil, size: (state.customWidth, state.customHeight), fresh: state.customWidth == 1920 && state.customHeight == 1080, last: state.format == "custom", large: large, open: state.model?.panels.over == .custom) { state.model?.panels.toggle(.custom) }
                     .background(Anchor("custom")).help("Any width, height and frame rate")
             }
         }
+        // On a large display the frames stay together.
+        .frame(maxWidth: large ? 1240 : .infinity, alignment: .leading)
         .padding(.horizontal, 36)
     }
 }
@@ -170,6 +173,8 @@ private struct FormatCard: View {
     /// nil for the custom format, which has a sign for its settings instead.
     let ratio: String?
     let size: (width: Int, height: Int)
+    /// Nobody has set a size of their own yet.
+    var fresh = false
     /// ⌘N makes this one.
     let last: Bool
     let large: Bool
@@ -196,12 +201,12 @@ private struct FormatCard: View {
                     if last { Text("⌘N").font(Theme.font(9.5, 560).ui).foregroundStyle(Theme.text3.ui) }
                 }
                 .padding(.top, 11)
-                Text(verbatim: "\(size.width) × \(size.height)").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).padding(.top, 3)
+                Text(verbatim: fresh ? "Any size" : "\(size.width) × \(size.height)").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui).padding(.top, 3)
             }
             .lineLimit(1).fixedSize().contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).onHover { hovered = $0 }
-        .accessibilityLabel(Text(verbatim: "New project, \(name), \(size.width) by \(size.height)"))
+        .accessibilityLabel(Text(verbatim: "New project, \(name), " + (fresh ? "any size" : "\(size.width) by \(size.height)")))
     }
 
     private var tallest: CGFloat { large ? 144 : 116 }
