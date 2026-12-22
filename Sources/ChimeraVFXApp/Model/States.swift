@@ -92,6 +92,11 @@ final class ViewerState {
     var grid = Saved.bool("grid", false) { didSet { Saved.set("grid", grid) } }
     /// Moved things stick to the frame's edges and middle, and to other clips.
     var snapping = Saved.bool("viewerSnapping", true) { didSet { Saved.set("viewerSnapping", snapping) } }
+    /// Squares show through where the picture is transparent, instead of the composition's background.
+    var checker = Saved.bool("checker", false) { didSet { Saved.set("checker", checker) } }
+    /// How the transport writes times.
+    enum Clock: String, CaseIterable { case timecode, seconds, frames }
+    var clock = Clock(rawValue: Saved.text("clock", "timecode")) ?? .timecode { didSet { Saved.set("clock", clock.rawValue) } }
     /// Only the picture, over everything.
     var fullScreen = false
     /// Shows the picture without this effect, or without any effect of this clip, to compare: set while a button is held.
