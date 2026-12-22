@@ -109,6 +109,7 @@ public struct SearchText: Sendable {
             guard s > 0 else { continue }
             let like = [w.word] + (w.stem.map { [$0] } ?? [])
             found += 1; score += s
+            if like.contains(where: wholeGroups.contains) { continue }
             late += like.contains { begins(name, $0) } ? (like.contains { begins(group, $0) } ? 0 : 1) : (tags.firstIndex { t in like.contains { begins(t, $0) } } ?? tags.count) + 2
         }
         // The more of the words the better, and best when all of them together are the name, a group or a tag.
@@ -118,9 +119,15 @@ public struct SearchText: Sendable {
         return SearchFit(found: found, score: score, late: late)
     }
 
+    private static let endings: Set<String> = ["s", "es", "e", "y", "ed", "er", "ing", "ate", "ize"]
+
     private func weight(_ w: String) -> Int {
         if name == w || id == w { return 12 }
+        // The same word in another form: "Pixelate" for "pixel", "Trails" for "trail".
+        if name.hasPrefix(w), SearchText.endings.contains(String(name.dropFirst(w.count))) { return 10 }
         if words(name, w) { return 9 }
+        // The name of a group means all that is in it.
+        if wholeGroups.contains(w) { return 9 }
         if tags.contains(w) { return 8 }
         if begins(name, w) { return 7 }
         if name.contains(w) || id.contains(w) { return 6 }
