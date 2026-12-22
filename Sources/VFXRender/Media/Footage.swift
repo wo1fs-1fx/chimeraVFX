@@ -10,6 +10,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     let turns: Int
     let mirrored: Bool
     let hasAlpha: Bool
+    /// nil for animated images.
+    let file: VideoFile?
     /// Tells its pictures apart from those of other files, and from its own before the file was changed.
     private let seed: Int
     private let make: (Footage, ID) -> Decoder
@@ -30,12 +32,17 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// The right picture, when another was given instead while scrubbing, and who wants to know when it is there.
     private var owed: (picture: Int, tell: @Sendable () -> Void)?
 
-    init(table: FrameTable, colors: ColorInfo? = nil, turns: Int = 0, mirrored: Bool = false, hasAlpha: Bool = false, seed: Int, _ make: @escaping (Footage, ID) -> Decoder) {
+    convenience init(_ file: VideoFile, seed: Int) {
+        self.init(table: file.table, colors: file.colors, turns: file.turns, mirrored: file.mirrored, hasAlpha: file.hasAlpha, file: file, seed: seed) { VideoDecoder($0, viewer: $1, file: file) }
+    }
+
+    init(table: FrameTable, colors: ColorInfo?, turns: Int = 0, mirrored: Bool = false, hasAlpha: Bool, file: VideoFile? = nil, seed: Int, _ make: @escaping (Footage, ID) -> Decoder) {
         self.table = table
         self.colors = colors
         self.turns = turns
         self.mirrored = mirrored
         self.hasAlpha = hasAlpha
+        self.file = file
         self.seed = seed
         self.make = make
         store.lock.lock()
