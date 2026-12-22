@@ -502,7 +502,8 @@ enum Driver {
             guard let e = event(t, c, code, f) else { continue }
             // As in the real app: the single keys come first, then the views of the window, then the menus.
             if t == .keyDown, !f.isEmpty || code == 101, front === window && Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: pressed(name, e) ?? e) ?? false { return }
-            NSApp.postEvent(e, atStart: false)
+            // (With ⌘ it ends here: a window asks the menus again, and to them this made-up ⇧⌘Z is ⌘Z.)
+            if !f.contains(.command) { NSApp.postEvent(e, atStart: false) }
         }
     }
 
