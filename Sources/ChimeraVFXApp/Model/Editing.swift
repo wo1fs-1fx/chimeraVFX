@@ -741,7 +741,7 @@ extension AppModel {
         let t = comp.snapToFrame(now)
         if let m = comp.markers.first(where: { abs($0.t - t) < tolerance && $0.kind == kind }) { marker = m.id; return }
         var id: ID?
-        edit("Add Marker") { p in
+        edit(kind == .beat ? "Add Beat" : "Add Marker") { p in
             let m = Marker(id: p.newID("m"), t: t, name: name, kind: kind)
             id = m.id
             _ = p.edit(compID) { $0.markers.append(m); $0.markers.sort { $0.t < $1.t } }
