@@ -17,7 +17,7 @@ struct FontList: View {
     @State private var over: String?
 
     static func open(_ now: String, desk: Desk, ref: PropRef, spec: ParamSpec, at r: CGRect, of w: NSWindow?) {
-        Flyout.shared.show("font \(ref)", beside: desk.colors.side(), at: r, of: w, size: size, typing: true, closed: { desk.model.player.tryOut(nil) }) { FontList(desk: desk, ref: ref, spec: spec, now: now) }
+        Flyout.shared.show("font \(ref)", beside: desk.colors.side(), at: r, of: w, size: size, typing: true, closed: { desk.tryOut(ref, nil) }) { FontList(desk: desk, ref: ref, spec: spec, now: now) }
     }
 
     private var recent: [String] { query.isEmpty ? Recent.fonts.list.filter { all.contains($0) } : [] }
@@ -67,7 +67,7 @@ struct FontList: View {
             .contentShape(Rectangle())
         }
         .ownButton().id(id)
-        .onHover { h in if h { over = id; tryOut(n) } else if over == id { over = nil; desk.model.player.tryOut(nil) } }
+        .onHover { h in if h { over = id; tryOut(n) } else if over == id { over = nil; desk.tryOut(ref, nil) } }
         .accessibilityLabel(n)
     }
 
@@ -77,13 +77,10 @@ struct FontList: View {
         at = found[min(max(0, i + by), found.count - 1)]
         if let at { tryOut(at) }
     }
-    private func tryOut(_ n: String) {
-        let r = ref
-        desk.model.player.tryOut { c in if let i = c.index(r.clip) { c.clips[i].store(r, Prop(.text(n))) } }
-    }
+    private func tryOut(_ n: String) { desk.tryOut(ref, .text(n)) }
     private func choose(_ n: String) {
         Recent.fonts.add(n)
-        desk.model.player.tryOut(nil)
+        desk.tryOut(ref, nil)
         desk.set(ref, .text(n))
         Flyout.shared.close()
     }

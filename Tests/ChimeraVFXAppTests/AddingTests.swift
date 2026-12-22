@@ -287,6 +287,17 @@ struct AddingTests {
         #expect(try lines().first == .title(.shape))
     }
 
+    /// A preset reaches the same effect of all selected clips, as a single setting does.
+    @Test func presetsReachAllSelected() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = ["glow", "glow", "invert", "glow"].enumerated().map { i, t in .plain("c\(i)", 0, 4, lane: i) { $0.effects = [Effect(id: "e\(i)", type: t)] } } }
+        func plain() -> [Bool] { m.comp.clips.map { $0.effects[0].params.isEmpty } }
+        m.select(["c0", "c1", "c2"], lead: "c0")
+        m.apply(preset: EffectPreset("Soft", ["amount": 30]), to: "e0")
+        #expect(plain() == [false, false, true, true] && m.done.count == 1)
+        m.apply(preset: nil, to: "e0")
+        #expect(plain() == [true, true, true, true])
+    }
+
     /// A length typed for a title is the length of all of it.
     @Test func titlesHaveOneLength() throws {
         let m = try ModelBench.open()
