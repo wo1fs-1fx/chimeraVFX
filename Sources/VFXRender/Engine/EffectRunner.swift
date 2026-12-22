@@ -66,7 +66,7 @@ extension FrameContext {
         case .previousFrame:
             before = try earlier?(-frame).map { resized($0, like: pic) } ?? pic
         case .frames(let f):
-            for dt in f(values, moment.comp.rate.value).prefix(8) { echoes.append(try earlier?(dt).map { resized($0, like: pic) } ?? pic) }
+            for dt in f(values, moment.comp.rate.value, moment.t).prefix(8) { echoes.append(try earlier?(dt).map { resized($0, like: pic) } ?? pic) }
         case .feedback(let warmup):
             if let earlier {
                 return try feedback(effect, def, program, values, pic, moment, covers: covers, mix: mix, warmup: max(1, min(120, warmup(values))), earlier: earlier)
@@ -239,9 +239,11 @@ extension FrameContext {
         case .lines(let f): return linesPicture(f(v, moment.t), width: pic.width, height: pic.height, px: px)?.mtl
         case .glyphs(let f): let g = f(v); return engine.glyphs(g.letters, font: g.font)
         case .media(let id):
+            if let s = samples?.media { return s }
             guard let item = project.item(v.text(id)), let f = engine.media?.frame(item, project: project.id, at: moment.t, viewer: "\(moment.clip.id).\(id)", longSide: max(pic.width, pic.height)) else { return nil }
             return try sourcePicture(f, width: pic.width, height: pic.height, scale: pic.scale, crop: nil, mask: nil).tex.mtl
         case .subject:
+            if let s = samples?.subject { return s }
             guard let source else { return nil }
             return engine.subjects?.subject(of: source, device: engine.gpu.device)
         case .sound:

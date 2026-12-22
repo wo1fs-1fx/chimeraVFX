@@ -17,6 +17,7 @@ public final class EffectPreview: @unchecked Sendable {
     public init(engine: RenderEngine = RenderEngine(), picture: CGImage? = nil) {
         self.engine = engine
         self.picture = picture
+        if engine.sound == nil { engine.sound = SampleSound() }
     }
 
     /// An effect with some of its settings, at a time in seconds. Transitions run from 0 to 1 with `progress` (or by themselves over `t`).
@@ -39,6 +40,11 @@ public final class EffectPreview: @unchecked Sendable {
             let clip = Clip(id: "preview", kind: .video, duration: 10)
             var result: Picture
             if let def {
+                ctx.samples = (nil, nil)
+                for a in def.assets {
+                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, part: "person").tex.mtl }
+                    if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex.mtl }
+                }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id)
                 if def.kind == .transition {
                     let p = progress ?? ((t / 1.6).truncatingRemainder(dividingBy: 1) * 1.3 - 0.15).clamped(0, 1)
@@ -117,5 +123,27 @@ public final class EffectPreview: @unchecked Sendable {
         out.tex = ctx.pool.take(w, h)
         ctx.draw(engine.gpu.pipeline("fs_otherSample"), into: out.tex.mtl) { $0.setFragmentTexture(a.tex.mtl, index: 0) }
         return out
+    }
+}
+
+/// Something to listen to in previews: a beat every half second over a moving chord.
+final class SampleSound: SoundSource, @unchecked Sendable {
+    func loudness(_ project: Project, comp: ID, at t: Double) -> Double {
+        let b = (t * 2).truncatingRemainder(dividingBy: 1)
+        return (0.25 + 0.7 * exp(-b * 5)).clamped(0, 1)
+    }
+
+    func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) {
+        let hit = exp(-(t * 2).truncatingRemainder(dividingBy: 1) * 6), hat = exp(-(t * 4 + 0.5).truncatingRemainder(dividingBy: 1) * 9)
+        let bands = (0..<64).map { i -> Float in
+            let x = Double(i) / 63
+            let low = hit * exp(-x * 9), mid = 0.55 * exp(-pow((x - 0.3 - 0.06 * sin(t * 1.3)) * 7, 2)) * (0.7 + 0.3 * sin(Double(i) * 1.7 + t * 5)), high = 0.4 * hat * exp(-pow((x - 0.78) * 6, 2))
+            return Float((low + mid + high + 0.04 * sin(Double(i) * 5.1 + t * 9) + 0.05).clamped(0, 1))
+        }
+        let wave = (0..<64).map { i -> Float in
+            let x = Double(i) / 63
+            return Float(((hit * 0.7 * sin(x * 19 + t * 40)) + 0.25 * sin(x * 47 + t * 70) + 0.12 * sin(x * 101 + t * 31)).clamped(-1, 1))
+        }
+        return (bands, wave)
     }
 }

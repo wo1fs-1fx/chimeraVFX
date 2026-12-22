@@ -117,7 +117,8 @@ public enum EffectMemory: Sendable {
     /// `fx.before(uv)`: its input one frame ago.
     case previousFrame
     /// `fx.echo(i, uv)`, i from 0 to count-1: its input at other times, in seconds relative to now (negative is the past). At most 8.
-    case frames(@Sendable (ParamValues, _ fps: Double) -> [Double])
+    /// `time` is where the clip is now, for effects that hold frames.
+    case frames(@Sendable (ParamValues, _ fps: Double, _ time: Double) -> [Double])
     /// `fx.last(uv)`: its own result one frame ago (and `fx.before`), for trails and feedback. After a jump in time the engine
     /// first runs the given number of earlier frames, so a frame always looks the same however it is reached.
     case feedback(warmup: @Sendable (ParamValues) -> Int)

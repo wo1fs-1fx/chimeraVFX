@@ -76,6 +76,9 @@ enum Prelude {
       // Transitions: from is the outgoing picture, to the incoming one. Clear outside the frame.
       float4 from(float2 p) const { return srcT.sample(smpZero, map(p)); }
       float4 to(float2 p) const { return toT.sample(smpZero, map(p)); }
+      // The same with edge rules (1 stretch, 2 mirror, 3 tile), so moving pictures don't leave holes.
+      float4 from(float2 p, int edges) const { return srcT.sample(smpClamp, map(wrap(p, edges))) * (edges == 0 ? inside(p) : 1.0); }
+      float4 to(float2 p, int edges) const { return toT.sample(smpClamp, map(wrap(p, edges))) * (edges == 0 ? inside(p) : 1.0); }
       // 0 clear, 1 stretch, 2 mirror, 3 tile
       float2 wrap(float2 p, int edges) const {
         if (edges == 1) return clamp(p, 0.5 / size, 1.0 - 0.5 / size);

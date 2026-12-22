@@ -115,7 +115,7 @@ coordinates stay the same. Steps can carry any numbers in their four channels, n
 ## Memory
 
 - `.previousFrame`: `fx.before(uv)`, the picture one frame ago.
-- `.frames { p, fps in [-0.1, -0.2] }`: `fx.echo(i, uv)`, the picture at up to 8 other moments, in seconds from now.
+- `.frames { p, fps, time in [-0.1, -0.2] }`: `fx.echo(i, uv)`, the picture at up to 8 other moments, in seconds from now (`time` is now, to hold frames).
 - `.feedback(warmup: { p in 30 })`: `fx.last(uv)`, the effect's own last result (and `before`), for trails. After a jump the engine runs that many frames first,
   so give enough for older ones to have faded.
 
@@ -127,6 +127,8 @@ coordinates stay the same. Steps can carry any numbers in their four channels, n
 - `.media("id")`: the image or video chosen in a `media` setting. `.subject`: the main person or thing, white on black.
 - `.sound`: 64 frequency bands in the top row (y 0.25), the waveform in the bottom row (y 0.75, 0.5 is silence).
 
+Previews have stand-ins for these: a person as the subject, a second picture as media, a beat every half second as sound and as beat markers.
+
 ## Room around the picture
 
 Shadows, outlines and glows need space on clips that don't fill the frame (titles, cutouts): `margin: { $0["radius"] * 2 }`, in reference pixels.
@@ -137,7 +139,8 @@ going dark. `stage: .cutout` shows the effect's thumbnail on a person cut out of
 
 `kind: .transition`, category `.transition`. `fx.from(uv)` is the outgoing picture, `fx.to(uv)` the incoming one, `fx.progress` goes 0 → 1 with the easing
 already applied. At 0 the result must be exactly `from`, at 1 exactly `to`, at every setting. Either can be clear: the same transition brings in a single title.
-Keep moving parts inside the frame filled (mirror or stretch) unless showing the background is the point.
+`fx.from(uv)` is clear outside the frame; `fx.from(uv, 2)` mirrors there (1 stretch, 3 tile), so moving pictures don't leave holes unless showing
+what is behind is the point.
 
 ## Generators
 

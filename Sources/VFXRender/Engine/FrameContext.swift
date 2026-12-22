@@ -19,6 +19,8 @@ public final class FrameContext {
     /// Alpha pictures of matte clips, drawn once per frame.
     var mattes: [String: Picture] = [:]
     var fingerprintCache: Int?
+    /// Stand-ins for previews, where there is no project to take media and subjects from.
+    var samples: (media: MTLTexture?, subject: MTLTexture?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
     private var held: [Any] = []
     private var evaluators: [ID: Evaluator] = [:]
