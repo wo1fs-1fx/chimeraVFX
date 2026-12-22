@@ -110,19 +110,21 @@ final class LivePreview {
     /// Draws the next picture for the card, one at a time.
     private func draw() {
         guard let item, !drawing else { again = true; return }
-        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began
-        var over: [String: Value] = [:], words: String?
-        if case .sweeps(let p) = manner, let def = item.def {
-            let start = (try? painter.settings(item).1[p.id]) ?? p.def
-            let v = Value.number(def.swept(p, Double(x), from: start.number))
-            over[p.id] = v
-            words = "\(p.name) \(p.describe(v))"
-        }
+        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began, x = Double(x)
+        var sweep: ParamSpec?
+        if case .sweeps(let p) = manner { sweep = p }
         drawing = true
         again = false
-        let values = over, note = words
+        let setting = sweep
+        // (The painter is only touched here, on its queue.)
         queue.async {
-            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: values) }
+            var over: [String: Value] = [:], words: String?
+            if let p = setting, let (def, values) = try? painter.settings(item) {
+                let v = Value.number(def.swept(p, x, from: (values[p.id] ?? p.def).number))
+                over[p.id] = v
+                words = "\(p.name) \(p.describe(v))"
+            }
+            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: over) }, note = words
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.drawing = false

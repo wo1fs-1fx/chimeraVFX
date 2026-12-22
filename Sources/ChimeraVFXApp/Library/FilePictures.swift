@@ -195,7 +195,7 @@ enum MediaWords {
         if m.kind == .video, m.fps > 0 { parts.append("\(FrameRate(m.fps).name) fps") }
         if let c = m.codec, !c.isEmpty { parts.append(c) }
         if m.hdr { parts.append("HDR") }
-        if m.kind == .video, !m.hasAudio { parts.append("No Sound") }
+        if m.kind == .video, !m.hasAudio { parts.append("no sound") }
         if let b = m.bpm { parts.append("\(Int(b.rounded())) BPM") }
         if let b = m.bytes, b > 0 { parts.append(ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file)) }
         let text = parts.joined(separator: " · ")
