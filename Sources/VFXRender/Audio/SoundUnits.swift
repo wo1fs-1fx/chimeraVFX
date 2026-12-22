@@ -169,40 +169,38 @@ struct Biquad: Equatable {
     static let qs = [1: [0.7071], 2: [0.5412, 1.3066], 4: [0.5098, 0.6013, 0.9, 2.5629]]
 }
 
-/// Filters in a row, for several channels at once. New settings glide in over a few milliseconds, so sweeps don't crackle.
+/// Filters in a row, for several channels at once. New settings glide in over a block, so that sweeps don't crackle.
 /// In double precision: with 24 bits, filters for low frequencies would hiss at -80 dB.
 final class Filters {
-    private let setup: vDSP_biquadm_SetupD?
+    /// Settings change this many samples at a time while they glide.
+    private static let piece = 16
+    private static let row = SoundUnit.size + 2
+
     private let sections: Int, channels: Int
-    private var now: [Double] = []
-    private let wide: UnsafeMutablePointer<Double>
-    private var input: [UnsafePointer<Double>] = [], output: [UnsafeMutablePointer<Double>] = []
+    /// Five numbers for each filter of each channel: where the next block begins and where it ends.
+    private var now: [Double] = [], next: [Double] = []
+    /// For each channel a row with what goes in and one with what comes out of every filter, each after the last two samples of the
+    /// block before. Filters that only remember what really went in and out stay quiet when their settings change.
+    private let lines: UnsafeMutablePointer<Double>
 
     init(_ sections: Int, channels: Int = 2) {
         self.sections = sections; self.channels = channels
-        let flat = [[Double]](repeating: [1, 0, 0, 0, 0], count: sections * channels).flatMap { $0 }
-        setup = vDSP_biquadm_CreateSetupD(flat, vDSP_Length(sections), vDSP_Length(channels))
-        wide = .allocate(capacity: channels * SoundUnit.size)
-        for i in 0..<channels { output.append(wide + i * SoundUnit.size); input.append(UnsafePointer(wide + i * SoundUnit.size)) }
+        lines = .allocate(capacity: channels * (sections + 1) * Filters.row)
+        lines.initialize(repeating: 0, count: channels * (sections + 1) * Filters.row)
     }
-    deinit {
-        if let setup { vDSP_biquadm_DestroySetupD(setup) }
-        wide.deallocate()
-    }
+    deinit { lines.deallocate() }
 
     /// The same filters for every channel.
     func set(_ row: [Biquad]) { set(row.map { [Biquad](repeating: $0, count: channels) }) }
 
     /// Filter by filter, one for each channel.
     func set(_ rows: [[Biquad]]) {
-        guard let setup else { return }
         var flat: [Double] = []
         flat.reserveCapacity(sections * channels * 5)
         for row in rows { for b in row { flat.append(b.b0); flat.append(b.b1); flat.append(b.b2); flat.append(b.a1); flat.append(b.a2) } }
-        guard flat != now, flat.count == sections * channels * 5 else { return }
-        if now.isEmpty { vDSP_biquadm_SetCoefficientsDoubleD(setup, flat, 0, 0, vDSP_Length(sections), vDSP_Length(channels)) }
-        else { vDSP_biquadm_SetTargetsDoubleD(setup, flat, 0.99, 1e-7, 0, 0, vDSP_Length(sections), vDSP_Length(channels)) }
-        now = flat
+        guard flat.count == sections * channels * 5 else { return }
+        if now.isEmpty { now = flat }
+        next = flat
     }
 
     /// Follows the settings of an effect.
@@ -218,10 +216,29 @@ final class Filters {
     func run(_ l: Samples, _ r: Samples) { run([l, r], SoundUnit.size) }
     /// At most 256 samples.
     func run(_ rows: [Samples], _ n: Int) {
-        guard let setup else { return }
-        for (i, x) in rows.enumerated() { vDSP_vspdp(x, 1, output[i], 1, vDSP_Length(n)) }
-        vDSP_biquadmD(setup, &input, 1, &output, 1, vDSP_Length(n))
-        for (i, x) in rows.enumerated() { vDSP_vdpsp(output[i], 1, x, 1, vDSP_Length(n)) }
+        guard !now.isEmpty else { return }
+        for (i, x) in rows.enumerated() { vDSP_vspdp(x, 1, line(i, 0) + 2, 1, vDSP_Length(n)) }
+        if now == next { filter(now, 0, n) } else {
+            var between = now
+            for at in stride(from: 0, to: n, by: Filters.piece) {
+                let m = min(Filters.piece, n - at)
+                var k = Double(at + m) / Double(n)
+                vDSP_vintbD(now, 1, next, 1, &k, &between, 1, vDSP_Length(now.count))
+                filter(between, at, m)
+            }
+            now = next
+        }
+        for (i, x) in rows.enumerated() { vDSP_vdpsp(line(i, sections) + 2, 1, x, 1, vDSP_Length(n)) }
+        for i in 0..<(channels * (sections + 1)) { let x = lines + i * Filters.row; x[0] = x[n]; x[1] = x[n + 1] }
+    }
+
+    private func line(_ channel: Int, _ i: Int) -> UnsafeMutablePointer<Double> { lines + (channel * (sections + 1) + i) * Filters.row }
+
+    private func filter(_ settings: [Double], _ at: Int, _ n: Int) {
+        settings.withUnsafeBufferPointer { s in
+            guard let s = s.baseAddress else { return }
+            for i in 0..<sections { for c in 0..<channels { vDSP_deq22D(line(c, i) + at, 1, s + (i * channels + c) * 5, line(c, i + 1) + at, 1, vDSP_Length(n)) } }
+        }
     }
 }
 
