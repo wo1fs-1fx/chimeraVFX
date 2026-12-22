@@ -100,7 +100,7 @@ extension Y2KEffects {
             EffectPreset("Disco Rainbow", ["color": "rainbow", "size": 20, "flash": 90]),
             EffectPreset("Glitter in the Light", ["place": "bright", "color": "own", "size": 7, "amount": 100, "stars": 90]),
         ],
-        animated: true, stage: .dark,
+        animated: true, stage: .title,
         shader: """
         // One layer of flakes: its color, and how much of the pixel is covered.
         static float4 flakes(FX fx, P p, float size, float salt, float cover, thread float &glint) {

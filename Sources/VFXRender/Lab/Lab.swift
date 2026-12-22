@@ -17,7 +17,7 @@ public enum Lab {
         --width 1920  --height 1080  --time 1  --progress 0.5  --preset name  --set id=value (as often as needed)  --image p.jpg
         --crop x,y,w,h  only this part, in percent, enlarged
         --small         on a clip smaller than the frame: does light around it end softly?
-        --on picture    what it is shown on: picture, cutout, dark (a cutout in the dark) or greenScreen, whatever the effect asks for
+        --on picture    what it is shown on: picture, cutout, dark (a cutout in the dark), title or greenScreen, whatever the effect asks for
     fxlab strip <effect> --out a.png      one effect at several moments (a transition: from 0 to 1)
         --steps 8  --from 0  --to 2
     fxlab time [effects]                  milliseconds on the GPU at 1920×1080 and 3840×2160 (--preset, --set, --small and --on work here too)
@@ -64,8 +64,8 @@ public enum Lab {
         Fonts.register(Places.resources)
         preview.small = o["small"] != nil
         if let s = o["on"] {
-            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "dark": .dark, "greenScreen": .greenScreen]
-            guard let on = stages[s] else { throw CommandError("--on is picture, cutout, dark or greenScreen") }
+            let stages: [String: EffectDef.Stage] = ["picture": .picture, "cutout": .cutout, "dark": .dark, "title": .title, "greenScreen": .greenScreen]
+            guard let on = stages[s] else { throw CommandError("--on is picture, cutout, dark, title or greenScreen") }
             preview.stage = on
         }
         switch verb {

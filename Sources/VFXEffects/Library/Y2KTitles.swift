@@ -55,7 +55,7 @@ extension Y2KEffects {
             EffectPreset("Black Chrome", ["metal": "black", "contrast": 90, "ripples": 30]),
         ],
         passes: inflatePasses(smooth: 3) + [.blur(scale: 0.5, input: -1) { _ in 8 }, .blur(scale: 0.25, input: -1) { _ in 26 }, .run("chrome")],
-        animated: true, stage: .cutout,
+        animated: true, stage: .title,
         shader: inflate + """
         // The slopes of light and dark inside the picture. The outline of a letter is no slope: the cushion takes care of that.
         static float light(FX fx, int i, float2 uv) { return luma(plain(fx.pass(i, uv))); }
@@ -122,7 +122,7 @@ extension Y2KEffects {
             EffectPreset("Clear Water", ["color": "#9FE4FF", "clear": 80, "edge": 40, "shine": 100, "shadow": 30]),
         ],
         passes: inflatePasses(smooth: 1) + [.blur(scale: 0.25, input: -1) { _ in 15 }, .run("gel")],
-        margin: { $0["shadow"] > 0 ? 70 : 10 }, stage: .cutout,
+        margin: { $0["shadow"] > 0 ? 70 : 10 }, stage: .title,
         shader: inflate + """
         // A picture that fills the frame: a plate of glass with round corners, bright along its upper half.
         static float4 plate(FX fx, P p) {
@@ -177,7 +177,7 @@ extension Y2KEffects {
             EffectPreset("Pillars", ["pattern": "lines", "size": 26, "angle": 0, "bands": 420, "print": 60]),
         ],
         passes: [.blur(scale: 0.5) { _ in 2.5 }, .run("foil")],
-        animated: true, stage: .cutout,
+        animated: true, stage: .title,
         shader: """
         // Every facet leans its own way. xy: the lean, z: a number of its own, w: how near its edge, in pixels.
         static float4 facet(FX fx, P p, float2 q) {

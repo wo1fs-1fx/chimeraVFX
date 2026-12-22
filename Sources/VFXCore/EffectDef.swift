@@ -188,6 +188,8 @@ public struct EffectDef: Sendable, Identifiable {
         case cutout
         /// The same in the dark, for effects made of light (those in the light category stand in the dark anyway).
         case dark
+        /// A word, for effects that are made for titles.
+        case title
         /// Someone in front of a green screen.
         case greenScreen
     }

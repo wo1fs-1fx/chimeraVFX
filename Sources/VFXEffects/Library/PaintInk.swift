@@ -202,6 +202,7 @@ extension PaintEffects {
             EffectPreset("Old Banner", ["size": 8, "depth": 60, "worn": 60, "rough": 60]),
         ],
         passes: [.run("cloth"), .run("light")],
+        showcase: ["depth": 130, "size": 14],
         shader: PaintKit.relief + """
         // The height of the threads in w.
         float4 cloth(FX fx, P p) {
