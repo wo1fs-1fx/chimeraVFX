@@ -238,8 +238,14 @@ final class LibraryState {
     /// The card a key used while it was only pointed at. The strip below doesn't open for it, so the cards stay where they are under the pointer.
     private(set) var passing: String?
 
-    func pick(_ ids: [String], passing: Bool = false) {
+    /// The selected files came in together; nobody has chosen them yet.
+    @ObservationIgnored private var fresh = false
+    /// How many files the keys mean that are pressed with the pointer on one of them: it alone, or all that were chosen with it.
+    func together(_ id: ID) -> Int { let all = fresh ? [] : pickedFiles; return all.count > 1 && all.contains(id) ? all.count : 1 }
+
+    func pick(_ ids: [String], passing: Bool = false, fresh: Bool = false) {
         guess = nil
+        self.fresh = fresh
         let open = lead.map { $0.id != self.passing } ?? false
         self.passing = passing && !open ? ids.last : nil
         guard ids != picked else { return }
