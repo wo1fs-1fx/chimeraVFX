@@ -74,7 +74,7 @@ enum Edits {
                 change(k.id, comp, in: &p) { $0 = n }
                 gone = nil
             }
-            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone } } }
+            if let gone { p.edit(comp) { c in c.clips.removeAll { $0.id == gone }; Timeline.forget([gone], in: &c) } }
         }
     }
 

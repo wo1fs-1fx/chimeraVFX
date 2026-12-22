@@ -244,6 +244,19 @@ import VFXCore
         #expect(b.store.remarks(b.id) == [])
     }
 
+    /// Nothing follows, or shows through, a clip that was written over or taken apart.
+    @Test func nothingFollowsWhatIsGone() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "parent": "c2"])
+        b.ok(["op": "add_solid", "color": "black", "at": 2, "duration": 2, "how": "overwrite"])
+        #expect(try b.comp.clip("c2") == nil && b.clip("c6").parent == nil)
+        let g = try #require(b.ok(["op": "group", "clip": "c3"]).clips.first)
+        b.ok(["op": "set", "clip": "c6", "parent": .string(g)])
+        b.ok(["op": "ungroup", "clip": .string(g)])
+        #expect(try b.clip("c6").parent == nil)
+        #expect(b.store.remarks(b.id) == [])
+    }
+
     /// What is hidden with its lane still is inside the group, and the rest still shows.
     @Test func groupsKeepHiddenLanes() throws {
         let b = try Bench.colors()
