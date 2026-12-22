@@ -1,7 +1,7 @@
 import AppKit
 import VFXCore
 
-/// Moves the selected keyframes. With Option the first or last one stretches the whole group.
+/// Moves the selected keyframes. With Option the group stretches: the end that is further away stays where it is.
 @MainActor
 final class KeyHold: Hold {
     private let key: KeyRef
@@ -38,10 +38,10 @@ final class KeyHold: Hold {
     }
 
     override func move(_ p: Pointer) {
-        let f = base.frame, ends = last - first > f * 0.51 && (abs(held - first) < f * 0.51 || abs(held - last) < f * 0.51)
+        let f = base.frame
         var t = held + p.time - from.time, hit: SnapTarget?
-        if p.option, ends {
-            let anchor = abs(held - first) < f * 0.51 ? last : first
+        if p.option, last - first > f * 0.51 {
+            let anchor = held - first < last - held ? last : first
             if sticks(p), let s = snapper.snap([t], reach) { t += s.shift; hit = s.target }
             let k = max(f / (last - first), (t - anchor) / (held - anchor))
             model.stretchKeys(from: start, around: anchor, by: k, gesture: "keys")

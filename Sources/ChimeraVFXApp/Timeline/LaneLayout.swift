@@ -40,8 +40,9 @@ struct LaneLayout: Equatable {
 
     init() {}
 
-    /// `rows` are the keyframe rows of each lane; `room` is the height to fill.
-    init(lanes: [Int], rows: [Int: [Row]], hints: Set<Int>, size: TimelineState.Rows, room: CGFloat) {
+    /// `rows` are the keyframe rows of each lane; `room` is the height to fill. `keep` is a lane that should lie at a certain height
+    /// when there is room to choose; without it everything is in the middle.
+    init(lanes: [Int], rows: [Int: [Row]], hints: Set<Int>, size: TimelineState.Rows, room: CGFloat, keep: (lane: Int, y: CGFloat)? = nil) {
         step = size.lane + LaneLayout.gap
         var y: CGFloat = 0
         for l in lanes {
@@ -52,11 +53,13 @@ struct LaneLayout: Equatable {
             bands.append(b)
             y = b.bottom + LaneLayout.gap
         }
-        let used = y - LaneLayout.gap
+        let used = y - LaneLayout.gap, middle = (room - used) / 2
         // Room for one more lane at both ends: a whole one when there is space, at least enough to aim at.
-        let pad = ((room - used) / 2).clamped(20, step + 8).rounded()
+        let pad = middle.clamped(20, step + 8).rounded()
         height = max(room, used + 2 * pad)
-        let top = max(pad, ((room - used) / 2).rounded())
+        var top = middle
+        if let keep, let b = bands.first(where: { $0.lane == keep.lane }) { top = keep.y - b.y }
+        top = top.clamped(pad, max(pad, height - used - pad)).rounded()
         for i in bands.indices { bands[i].y += top }
     }
 
