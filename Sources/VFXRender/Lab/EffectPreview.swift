@@ -134,15 +134,21 @@ final class SampleSound: SoundSource, @unchecked Sendable {
     }
 
     func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) {
-        let hit = exp(-(t * 2).truncatingRemainder(dividingBy: 1) * 6), hat = exp(-(t * 4 + 0.5).truncatingRemainder(dividingBy: 1) * 9)
-        let bands = (0..<64).map { i -> Float in
-            let x = Double(i) / 63
-            let low = hit * exp(-x * 9), mid = 0.55 * exp(-pow((x - 0.3 - 0.06 * sin(t * 1.3)) * 7, 2)) * (0.7 + 0.3 * sin(Double(i) * 1.7 + t * 5)), high = 0.4 * hat * exp(-pow((x - 0.78) * 6, 2))
-            return Float((low + mid + high + 0.04 * sin(Double(i) * 5.1 + t * 9) + 0.05).clamped(0, 1))
-        }
-        let wave = (0..<64).map { i -> Float in
-            let x = Double(i) / 63
-            return Float(((hit * 0.7 * sin(x * 19 + t * 40)) + 0.25 * sin(x * 47 + t * 70) + 0.12 * sin(x * 101 + t * 31)).clamped(-1, 1))
+        let hit: Double = exp(-(t * 2).truncatingRemainder(dividingBy: 1) * 6)
+        let hat: Double = exp(-(t * 4 + 0.5).truncatingRemainder(dividingBy: 1) * 9)
+        func hump(_ x: Double, _ center: Double, _ width: Double) -> Double { let d = (x - center) * width; return exp(-d * d) }
+        var bands: [Float] = [], wave: [Float] = []
+        for i in 0..<64 {
+            let n = Double(i), x = n / 63
+            let low: Double = hit * exp(-x * 9)
+            let sway: Double = 0.7 + 0.3 * sin(n * 1.7 + t * 5)
+            let mid: Double = 0.55 * hump(x, 0.3 + 0.06 * sin(t * 1.3), 7) * sway
+            let high: Double = 0.4 * hat * hump(x, 0.78, 6)
+            let floor: Double = 0.05 + 0.04 * sin(n * 5.1 + t * 9)
+            bands.append(Float((low + mid + high + floor).clamped(0, 1)))
+            let bass: Double = hit * 0.7 * sin(x * 19 + t * 40)
+            let chord: Double = 0.25 * sin(x * 47 + t * 70), air: Double = 0.12 * sin(x * 101 + t * 31)
+            wave.append(Float((bass + chord + air).clamped(-1, 1)))
         }
         return (bands, wave)
     }
