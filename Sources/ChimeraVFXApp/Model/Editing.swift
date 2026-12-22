@@ -614,18 +614,20 @@ extension AppModel {
     func unnest() {
         let list = changeable(unnestable, hint: "Select a nested clip first."), id = compID
         guard !list.isEmpty else { return }
-        var made: [ID] = [], alone: [Clip] = [], own = false
+        var made: [ID] = [], alone: [Clip] = [], unseen: [Clip] = [], own = false
         edit(list.count == 1 ? "Unnest “\(list[0].name)”" : "Unnest Clips") { p in
             for k in list {
                 guard let a = Timeline.unnest(k.id, in: id, &p) else { continue }
-                made += a.clips; alone += a.loose
+                made += a.clips; alone += a.loose; unseen += a.unseen
                 own = own || !k.effects.isEmpty || !k.masks.isEmpty || k.blend != .normal || k.specs.contains { s in k.props[s.id].map { $0.isAnimated || $0.value != s.def } ?? false }
             }
         }
         select(Set(made).intersection(comp.clips.map(\.id)))
         alone.removeAll { k in list.contains { $0.id == k.id } }
         let ties = alone.isEmpty ? "" : " \(alone.count == 1 ? "“\(alone[0].name)” doesn't" : "\(alone.count) clips don't") follow or show through \(list.count == 1 ? "it" : "them") any more."
-        if own || !ties.isEmpty { say((own ? "Effects and settings of the nested clip itself are gone." : "") + ties) }
+        let cut = unseen.isEmpty ? "" : " \(unseen.count == 1 ? "“\(unseen[0].name)” lay outside of the part that was shown, and is" : "\(unseen.count) clips lay outside of the part that was shown, and are") gone."
+        let words = ((own ? "Effects and settings of the nested clip itself are gone." : "") + ties + cut).trimmingCharacters(in: .whitespaces)
+        if !words.isEmpty { say(words) }
     }
 
     // MARK: Transitions
