@@ -63,3 +63,9 @@ public protocol SubjectSource: AnyObject, Sendable {
     /// White where the subject is, or nil when nothing was found.
     func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture?
 }
+
+/// Mixed sound for exports.
+public protocol SoundMixing: AnyObject, Sendable {
+    /// `count` pairs of left and right samples (48,000 a second) of a composition, from `start` seconds on.
+    func mix(_ project: Project, comp: ID, from start: Double, count: Int) -> [Float]
+}

@@ -9,5 +9,8 @@ public enum EffectLibrary {
         + SoundEffects.all + TransitionEffects.all
 
     /// Makes them known to the renderer and the commands. Call once at startup.
-    public static func install() { EffectRegistry.shared.register(all) }
+    public static func install() {
+        EffectRegistry.shared.register(all)
+        PresetRegistry.shared.register(motions: MotionPresets.all, titles: TitlePresets.all, stacks: EffectStacks.all)
+    }
 }
