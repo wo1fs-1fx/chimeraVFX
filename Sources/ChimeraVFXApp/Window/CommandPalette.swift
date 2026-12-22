@@ -72,10 +72,16 @@ final class CommandList {
         return out + tools()
     }
 
+    /// The tools of the timeline and of the viewer have keys and buttons, but no menu.
     private func tools() -> [Entry] {
         guard let m = model, m.project != nil else { return [] }
-        let all: [(TimelineState.Tool, String, String)] = [(.select, "Select", "V"), (.blade, "Blade", "B"), (.slip, "Slip", "Y"), (.hand, "Pan", "H"), (.zoom, "Zoom", "Z")]
-        return all.map { t, name, key in Entry(id: "tool:\(name)", title: "\(name) Tool", detail: "Timeline", kind: "", symbol: t.symbol, keys: [key], on: m.timeline.tool == t) { [weak m] in m?.timeline.tool = t } }
+        func tool(_ name: String, _ place: String, _ key: String, _ symbol: String, _ on: Bool, _ run: @escaping (AppModel) -> Void) -> Entry {
+            Entry(id: "tool:\(name)", title: "\(name) Tool", detail: place, kind: "", symbol: symbol, keys: key.isEmpty ? [] : [key], on: on) { [weak m] in if let m { run(m) } }
+        }
+        let line: [(TimelineState.Tool, String, String)] = [(.select, "Select", "V"), (.blade, "Blade", "B"), (.slip, "Slip", "Y"), (.hand, "Pan", "H"), (.zoom, "Zoom", "Z")]
+        let picture: [(ViewerState.Tool, String, String, String)] = [(.rectangle, "Rectangle", "Q", "rectangle"), (.ellipse, "Ellipse", "", "circle"), (.pen, "Pen", "W", "scribble.variable"), (.text, "Text", "", "character.cursor.ibeam"), (.crop, "Crop", "C", "crop")]
+        return line.map { t, name, key in tool(name, "Timeline", key, t.symbol, m.timeline.tool == t && (t != .select || m.viewer.tool == .select)) { $0.timeline.tool = t; if t == .select { $0.viewer.tool = .select } } }
+            + picture.map { t, name, key, symbol in tool(name, "On the Picture", key, symbol, m.viewer.tool == t) { $0.viewer.tool = t; $0.timeline.tool = .select } }
     }
     private static let symbols = ["chimeraVFX": "gearshape", "File": "doc", "Edit": "pencil", "Clip": "film", "Animate": "diamond", "Insert": "plus", "Mark": "bookmark", "View": "eye", "Window": "macwindow", "Help": "questionmark.circle"]
 

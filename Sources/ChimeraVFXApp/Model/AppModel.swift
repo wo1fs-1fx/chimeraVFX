@@ -111,7 +111,7 @@ final class AppModel {
     func open(_ id: ID) { attempt { open(try store.load(id)) } }
 
     func open(_ p: Project) {
-        saveNow()
+        guard saveNow() else { return }
         player.pause()
         project = p
         revision += 1
@@ -128,7 +128,7 @@ final class AppModel {
 
     /// Back to the start screen.
     func close() {
-        saveNow()
+        guard saveNow() else { return }
         player.pause()
         project = nil
         trail = []
@@ -148,33 +148,59 @@ final class AppModel {
     @ObservationIgnored private let disk = DispatchQueue(label: "vfx.save", qos: .utility)
     private(set) var unsaved = false
 
-    private func saveSoon() {
+    private func saveSoon(after s: Double = 0.8) {
         unsaved = true
         saving?.cancel()
-        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.save(wait: false) } }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.save() } }
         saving = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
     }
 
-    func saveNow() { save(wait: true) }
+    /// Writes projects, on the disk's queue only.
+    private final class Writer: @unchecked Sendable {
+        /// Set until a project was written again.
+        private(set) var failed = false
+        func write(_ p: Project, _ store: ProjectStore) -> Error? { do { try store.save(p); failed = false; return nil } catch { failed = true; return error } }
+    }
+    @ObservationIgnored private let writer = Writer()
+    /// The message that says the project isn't saved.
+    @ObservationIgnored private var complaint: Toast?
 
-    private func save(wait: Bool) {
+    /// Writes what has changed. False when that failed: then it says why, and the work is only here still.
+    @discardableResult func saveNow() -> Bool {
         saving?.cancel(); saving = nil
+        // (One that was being written until now may have failed, too.)
+        if disk.sync(execute: { [writer] in writer.failed }) { unsaved = true }
+        guard unsaved, let p = project else { return true }
+        unsaved = false
+        return settle(disk.sync { [writer, store] in writer.write(p, store) }, p.id)
+    }
+
+    private func save() {
+        saving = nil
         guard unsaved, let p = project else { return }
         unsaved = false
-        let store = store
-        let job = DispatchWorkItem {
-            do { try store.save(p) } catch {
-                // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
-                let theirs = error is ProjectChanged ? try? store.load(p.id) : nil, m = error.localizedDescription
-                DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                    self?.unsaved = true
-                    if let theirs { self?.takeOver(theirs) } else { self?.say("Not saved: \(m)", bad: true) }
-                } }
-            }
+        disk.async { [weak self, writer, store] in
+            let e = writer.write(p, store)
+            DispatchQueue.main.async { MainActor.assumeIsolated { _ = self?.settle(e, p.id) } }
         }
-        disk.async(execute: job)
-        if wait { job.wait() }
+    }
+
+    private func settle(_ e: Error?, _ id: ID) -> Bool {
+        guard let e else {
+            if let c = complaint { complaint = nil; if toast == c { endToast() } }
+            return true
+        }
+        guard let p = project, p.id == id else { return false }
+        unsaved = true
+        // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
+        if e is ProjectChanged, let theirs = try? store.load(id) { takeOver(theirs); return false }
+        let m = e.localizedDescription, why = m.contains("No space left") ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+        say("“\(p.name)” is not saved. \(why)", bad: true)
+        complaint = toast
+        // A disk gets room again, or comes back.
+        if saving == nil { saveSoon(after: 15) }
+        return false
     }
 
     // MARK: Changing things
