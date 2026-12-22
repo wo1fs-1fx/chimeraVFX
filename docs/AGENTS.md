@@ -95,11 +95,11 @@ Times are seconds. "0:03.5", "50%", "end", "end-2", "beat 8" and "end of c2" wor
 
 ### Way of working
 1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
-2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters.
+2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters: it shows the file, and says what is in every shot and where it is best.
 3. CUT: cut_to_beat makes a whole montage from music and media. Or tell it shot by shot: add_clip ("in" and "duration" pick the good part), then trim, split, move, delete_clips.
 4. ADD what it needs: titles (add_title, add_text), movement (apply_motion, animate), one look (apply_look), effects (list_effects finds them: "old tape", "glow"), transitions, music, captions.
 5. CHECK: contact_sheet shows the whole video, render_frame one moment. Look at every title and every effect you made. check finds black gaps, unreadable text and distorted sound. Repair, then look again.
-6. EXPORT: export_video.
+6. EXPORT: export_video. "format": "srt" writes the captions as a file.
 
 ### Many steps at once
 batch runs commands as one step: all of them, or none when one fails. "as" gives a step a name for the ones after it: "$shot.clip". This makes a whole video:
@@ -180,7 +180,7 @@ Photos, videos or whole folders, cut to a song: short where it is loud, long whe
 ```
 
 ### Vertical short with captions
-Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first.
+Captions come from an SRT file or from a list; their times are those of the video before the pauses are cut out, so add them first. Without "captions" the words are written down from the voice (for that chimeraVFX has to be open, and allowed once to listen).
 ```json
 {"op": "batch", "ops": [
   {"op": "create_project", "name": "Bread", "format": "vertical"},
@@ -310,7 +310,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `import_media` | `files`, `describe?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut |
-| `analyze_media` | `media`, `find?`, `markers?` | Finds the beats of music, the shots of a video, silence and loud parts. Kept with the media, so other commands can use it |
+| `analyze_media` | `media`, `find?`, `language?`, `markers?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
 | `remove_media` | `media`, `clips?` | Takes media out of the project. The files themselves stay on the disk |
 | `relink_media` | `media`, `file` | Connects media to its file again after the file was moved, or swaps it for another file |
 
@@ -389,7 +389,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 |---|---|---|
 | `add_markers` | `at?`, `name?`, `kind?`, `color?`, `markers?`, `comp?` | Marks moments on the timeline, to find them again ("at": "Chorus") or as chapters |
 | `remove_markers` | `markers`, `comp?` | Takes markers off the timeline |
-| `add_captions` | `captions`, `style?`, `words?`, `offset?`, `replace?`, `comp?` | Puts subtitles on the video, from an SRT or VTT file, its text, or a list. Text properties like size, color or position can be given |
+| `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?`, `comp?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?`, `comp?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?`, `comp?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
