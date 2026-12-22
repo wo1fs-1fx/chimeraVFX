@@ -44,7 +44,7 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: speed slow fast up down slower faster retime motion timelapse
+        Speed: slow fast up down slower faster retime motion timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
         Center in Frame: align middle position
@@ -68,6 +68,12 @@ enum CommandWords {
         Locked: protect unlock
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
+        Sound: audio
+        Duck Under Voice: ducking lower music quieter background sidechain voiceover
+        Match Loudness: normalize volume level equal gain balance louder
+        End with the Picture: music fade out trim song
+        Cut Out Pauses: silence remove jump cut gaps tighten dead air
+        Captions from Speech…: subtitles transcribe transcription text srt auto
         Detach Audio: separate extract unlink sound expand
         Link Clips: group sync
         Unlink Clips: ungroup separate
@@ -87,7 +93,7 @@ enum CommandWords {
         Next Keyframe: jump
         Previous Keyframe: jump
         Text: title layer caption
-        Shape: shape vector layer
+        Shape: vector layer
         Ellipse: circle oval
         Rectangle: square box
         Solid: layer
@@ -115,6 +121,7 @@ enum CommandWords {
         Go to End: last
         Play: pause preview
         Loop: repeat cycle
+        Sound While Scrubbing: audio hear
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
         Zoom to Fit: whole timeline back

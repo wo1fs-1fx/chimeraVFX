@@ -45,6 +45,8 @@ run() {     # suite, log
 	# A suite's name is the end of a word: RenderTests is not VFXRenderTests.
 	local want="\\.$1(\$|/)"
 	case "$1" in */*) want="\\.${1%%/*}/${1#*/}" ;; VFX*Tests|ChimeraVFXAppTests) want="^$1\\." ;; esac
+	# (No test touches what belongs to the person who runs it.)
+	export CHIMERAVFX_HOME="$LOGS/home-$(basename "$2")"
 	if [ -x "$HELPER" ]; then "$HELPER" --test-bundle-path "$BUNDLE" --testing-library swift-testing --no-parallel --filter "$want" > "$2" 2>&1 &
 	else swift test ${FLAGS[@]+"${FLAGS[@]}"} --skip-build --no-parallel --filter "$want" > "$2" 2>&1 & fi
 	pid=$!

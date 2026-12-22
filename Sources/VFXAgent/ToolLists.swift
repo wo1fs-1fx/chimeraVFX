@@ -78,6 +78,8 @@ enum ToolLists {
     add_transition: align ease preset
     add_captions: language offset
     remove_silence: minimum padding
+    match_loudness:
+    duck_music: amount
     render_frame: transparent width
     contact_sheet: from to
     check: quick

@@ -12,10 +12,12 @@ protocol KeyTaker: AnyObject {
 /// (Shortcuts with ⌘ and the ones shown in menus are the menus' own.)
 @MainActor
 enum Shortcuts {
+    /// Over a file in the library the keys do something else than what the menus say.
+    static let overFiles = "A file in the library, pointed at or chosen"
     /// For the shortcut sheet.
     static let list: [(group: String, items: [(String, String)])] = [
         ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut"), ("⇧↑  ⇧↓", "Previous and next marker or beat")]),
-        ("A file in the library, pointed at or chosen", [("I  O", "Mark the part to use"), ("X", "Clear the marks"), ("Space", "Play it"), ("E", "Append at the end"), ("W", "Insert at the playhead"), ("Q", "Connect over the playhead"), ("D", "Overwrite at the playhead"), ("R", "Replace the selected clip")]),
+        (overFiles, [("I  O", "Mark the part to use"), ("X", "Clear the marks"), ("Space", "Play it"), ("E", "Append at the end"), ("W", "Insert at the playhead"), ("Q", "Connect over the playhead"), ("D", "Overwrite at the playhead"), ("R", "Replace the selected clip")]),
         ("Tools", [("V  or  A", "Select"), ("B", "Blade"), ("Y", "Slip, with ⌥ slide"), ("H", "Pan"), ("Z", "Zoom"), ("N", "Snapping on or off")]),
         ("On the picture", [("Q", "Draw a rectangle or an ellipse"), ("W", "Pen"), ("C", "Crop"), ("⌘ arrows", "Move by a pixel, with ⇧ by ten"), ("⌥ drag", "Move a copy"), ("⌘ held", "Without snapping"), ("⇧⌘F", "Only the picture")]),
         ("Properties", [("P", "Position"), ("S", "Scale"), ("R", "Rotation"), ("T", "Opacity"), ("U", "Everything animated"), ("G", "Curve editor"), ("F9", "Easy ease")]),
