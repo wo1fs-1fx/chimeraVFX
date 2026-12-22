@@ -11,7 +11,7 @@ extension GlitchEffects {
             .percent("drag", "Drag", 90, 0...100, "How firmly the old picture sticks; lower lets the real one seep in"),
             .percent("bloom", "Bloom", 40, 0...100, "Movement repeats and grows, so things stretch far beyond where they went"),
             .number("push", "Own Motion", 140, 0...1500, .none, "Pixels per second blocks drift by themselves, so still pictures melt too", slider: 0...600),
-            .px("block", "Block Size", 28, 6...160, "", slider: 8...80),
+            .px("block", "Block Size", 28, 6...160, "Size of the pieces that get dragged along", slider: 8...80),
             .percent("detail", "New Edges", 45, 0...100, "How much of the new picture's edges is painted over the old blocks"),
             .number("refresh", "Key Frame Every", 2, 0.2...4, .seconds, "How long until the picture is whole again"),
             .percent("stray", "Stray Blocks", 20, 0...100, "Blocks that show the new picture or the wrong place"),

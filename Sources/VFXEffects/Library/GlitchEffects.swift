@@ -1,7 +1,9 @@
 import VFXCore
 
 enum GlitchEffects {
-    static let all: [EffectDef] = [rgbSplit, digitalGlitch, sliceShift, pixelSort, datamosh, scanJitter]
+    static let all: [EffectDef] = [
+        rgbSplit, digitalGlitch, sliceShift, pixelSort, datamosh, badCompression, signalLoss, scanJitter, hologram, bitCrush, corruptFile, interference, terminalFeed,
+    ]
 
     /// What most of these effects share.
     static let tools = """
@@ -26,9 +28,9 @@ enum GlitchEffects {
         params: [
             .px("amount", "Amount", 16, 0...400, "How far the colors are pulled apart", slider: 0...100),
             .choice("mode", "Direction", "straight", [("straight", "Straight"), ("center", "From the Center")], "All one way, or growing outward like a cheap lens"),
-            .angle("angle", "Angle", 0).when("mode", "straight"),
+            .angle("angle", "Angle", 0, "0 pulls sideways, 90 up and down").when("mode", "straight"),
             .spot("center", "Center", 50, 50, "Stays sharp; the colors spread away from it").when("mode", "center"),
-            .choice("colors", "Colors", "redBlue", [("redBlue", "Red & Blue"), ("redCyan", "Red & Cyan"), ("greenMagenta", "Green & Magenta")]),
+            .choice("colors", "Colors", "redBlue", [("redBlue", "Red & Blue"), ("redCyan", "Red & Cyan"), ("greenMagenta", "Green & Magenta")], "Which colors part"),
             .percent("smear", "Smear", 0, 0...100, "Turns the hard copies into soft color streaks"),
             .percent("clean", "Clean Middle", 0, 0...100, "Keeps the middle sharp and splits only toward the edges"),
             .percent("jumps", "Jumps", 40, 0...100, "How often the split leaps to another strength and angle; 0 stands still"),
@@ -135,7 +137,7 @@ enum GlitchEffects {
             .choice("pattern", "Pattern", "random", [("random", "Random"), ("alternate", "Left & Right"), ("wave", "Wave"), ("stairs", "Stairs")], "How the strips are pushed"),
             .percent("vary", "Uneven", 70, 0...100, "Strips of different thickness"),
             .percent("share", "Strips Moved", 60, 0...100, "The others stay where they are"),
-            .choice("motion", "Motion", "glide", [("still", "Still"), ("glide", "Glide"), ("jump", "Jump")]),
+            .choice("motion", "Motion", "glide", [("still", "Still"), ("glide", "Glide"), ("jump", "Jump")], "Strips stand still, slide, or leap to new places"),
             .number("speed", "Speed", 0.4, 0.05...30, .times, "Moves per second", slider: 0.1...10).when("motion", "glide", "jump"),
             .percent("shade", "Edge Shadow", 30, 0...100, "A soft shadow between strips, like cut paper"),
         ],
@@ -176,7 +178,7 @@ enum GlitchEffects {
         tags: ["tearing", "sync", "shake", "scanline", "horizontal", "unstable", "crt"],
         params: [
             .px("amount", "Amount", 18, 0...600, "How far single lines are thrown", slider: 0...120),
-            .px("line", "Line Height", 3, 1...60, "", slider: 1...16),
+            .px("line", "Line Height", 3, 1...60, "Thickness of one thrown line", slider: 1...16),
             .px("sway", "Sway", 14, 0...600, "Slow waves that bend the whole picture", slider: 0...120),
             .percent("tear", "Tearing", 45, 0...100, "Now and then a wide band breaks away"),
             .percent("roll", "Rolling", 0, 0...100, "The picture slips up or down and catches itself again"),

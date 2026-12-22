@@ -12,7 +12,7 @@ extension GlitchEffects {
             .angle("angle", "Angle", 90, "Streaks run this way from dark to bright: 90 is down, 0 is right"),
             .percent("low", "From Brightness", 26, 0...100, "Darker pixels stay in place"),
             .percent("high", "To Brightness", 100, 0...100, "Brighter pixels stay in place"),
-            .choice("by", "Sort By", "brightness", [("brightness", "Brightness"), ("hue", "Hue"), ("saturation", "Saturation")]),
+            .choice("by", "Sort By", "brightness", [("brightness", "Brightness"), ("hue", "Hue"), ("saturation", "Saturation")], "What the pixels of a streak are put in order by"),
             .px("line", "Line Width", 3, 1...60, "Thickness of the streaks", slider: 1...20),
             .percent("uneven", "Uneven", 65, 0...100, "Streaks of different lengths, with some lines left alone"),
         ],
