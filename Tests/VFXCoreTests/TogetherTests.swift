@@ -495,4 +495,64 @@ import Testing
         for t in [4, 8, 20, -1] { #expect(Timeline.blade("c2", at: Double(t), comp: "main", in: &p) == nil) }
         #expect(p == before)
     }
+
+    // MARK: In front and behind
+
+    private func layers(_ list: [(ID, Int, Double, Double)], _ more: (inout Comp) -> Void = { _ in }) -> Project {
+        var p = project()
+        p.comps[0].clips.removeAll { $0.lane != 0 }
+        p.comps[0].clips += list.map { Clip(id: $0.0, kind: .text, lane: $0.1, start: $0.2, duration: $0.3 - $0.2) }
+        more(&p.comps[0])
+        return p
+    }
+    private func trade(_ ids: Set<ID>, _ by: Int, _ p: Project, at: Double = 0) -> [String: Int] {
+        var q = p
+        Timeline.move(ids, by: at, lanes: by, trading: true, comp: "main", in: &q)
+        return lanes(q).filter { !$0.key.hasPrefix("c") }
+    }
+
+    /// A layer that goes behind another one, or in front of it, changes places with it. Everything else keeps its order.
+    @Test func layersChangePlaces() {
+        let two = layers([("a", 1, 0, 4), ("b", 2, 0, 4)])
+        #expect(trade(["b"], -1, two) == ["a": 2, "b": 1])
+        #expect(trade(["a"], 1, two) == ["a": 2, "b": 1])
+        // What is in the way of that one goes up too. Without room behind, the clip goes in front by itself.
+        let three = layers([("a", 1, 0, 10), ("b", 2, 0, 4), ("c2nd", 2, 5, 10)].map { ($0.0 == "c2nd" ? "x" : $0.0, $0.1, $0.2, $0.3) })
+        #expect(trade(["b"], -1, three) == ["b": 1, "a": 2, "x": 3])
+        #expect(trade(["b"], 1, three) == ["a": 1, "b": 3, "x": 2])
+        // Several together: the one in the way passes all of them.
+        let group = layers([("a", 1, 0, 4), ("b", 2, 0, 4), ("d", 3, 1, 3)])
+        #expect(trade(["b", "d"], -1, group) == ["b": 1, "d": 2, "a": 3])
+        #expect(trade(["a", "b"], 1, group) == ["d": 1, "a": 2, "b": 3])
+        // Moved in time as well; and where nothing is in the way, nothing else moves.
+        #expect(trade(["b"], -1, layers([("a", 1, 4, 8), ("b", 2, 0, 4)]), at: 4) == ["a": 2, "b": 1])
+        #expect(trade(["b"], -1, layers([("a", 1, 4, 8), ("b", 2, 0, 4)])) == ["a": 1, "b": 1])
+        // Locked ones stay where they are.
+        #expect(trade(["b"], -1, layers([("a", 1, 0, 4), ("b", 2, 0, 4)]) { $0.clips[$0.index("a")!].locked = true }) == ["a": 1, "b": 2])
+        #expect(trade(["b"], -1, layers([("a", 1, 0, 4), ("b", 2, 0, 4)]) { $0.lanes[1] = Lane(locked: true) }) == ["a": 1, "b": 2])
+        // A transition stays between its two clips.
+        #expect(trade(["b"], -1, layers([("a", 1, 0, 4), ("x", 1, 4, 8), ("b", 2, 0, 3)]) { $0.clips[$0.index("a")!].transitionOut = Transition(type: "crossfade") }) == ["a": 2, "x": 2, "b": 1])
+    }
+
+    /// Whatever is moved: nothing covers anything on its lane, and two others that show at the same time keep their order.
+    @Test func otherLayersKeepTheirOrder() {
+        var seed: UInt64 = 7
+        func dice(_ n: Int) -> Int { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return Int(seed % UInt64(n)) }
+        for _ in 0..<300 {
+            var p = layers([])
+            for i in 0..<9 {
+                let l = 1 + dice(4), t = Double(dice(9)), d = Double(1 + dice(4))
+                if Timeline.isFree(l, t, t + d, in: p.comps[0]) { p.comps[0].clips.append(Clip(id: "k\(i)", kind: .text, lane: l, start: t, duration: d)) }
+            }
+            let old = p.comps[0], all = old.clips.filter { $0.lane > 0 }, ids = Set((0..<(1 + dice(2))).map { _ in all[dice(all.count)].id }), by = dice(2) == 0 ? 1 : -1
+            guard !all.contains(where: { ids.contains($0.id) && $0.lane + by < 1 }) else { continue }
+            Timeline.move(ids, by: 0, lanes: by, trading: true, comp: "main", in: &p)
+            let new = p.comps[0]
+            for a in new.clips { for b in new.clips where a.id < b.id && a.start < b.end && a.end > b.start {
+                #expect(a.lane != b.lane)
+                if !ids.contains(a.id), !ids.contains(b.id) { #expect((a.lane < b.lane) == (old.clip(a.id)!.lane < old.clip(b.id)!.lane)) }
+            } }
+            if by < 0 { for k in all where ids.contains(k.id) { #expect(new.clip(k.id)!.lane == k.lane - 1) } }
+        }
+    }
 }
