@@ -69,7 +69,7 @@ extension StylizeEffects {
           rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.30 * min(lit, 1.0)) : rgb * (1.0 + 0.75 * max(lit, -1.0));
           rgb = facing > 0.0 ? mix(rgb, float3(1.0), bevel * facing * 0.45) : rgb * (1.0 + bevel * facing * 0.45);
           rgb += p.edges_ * smoothstep(2.2 * fx.px, 0.3 * fx.px, side - p.gap * 0.5) * (0.25 + 0.75 * hash12(s.id + floor(s.out * 5.0))) * (0.35 + 0.65 * abs(facing));
-          float4 glass = premul(clamp(rgb, 0.0, 1.0), c.a);
+          float4 glass = premul(clamp(rgb, 0.0, 1.0), c.a) * fx.inside(fx.uv);
           // Where glass is missing, the wall behind lies in the shadow of the pieces around it.
           bool gone = fract(rnd.z * 17.3 + rnd.x) < p.missing; float a = fx.src().a;
           float4 behind = premul(p.back.rgb * (1.0 - 0.7 * smoothstep(26.0 * fx.px, 0.0, side) * (0.4 + 0.6 * max(0.0, facing))), p.back.a) * a;
@@ -174,8 +174,7 @@ extension StylizeEffects {
               sum += v * k_ * (1.0 - sum.a);
             }
           }
-          // The room around the picture ends somewhere: pieces that get there fade first.
-          float2 rest = (0.5 - abs(fx.map(fx.uv) - 0.5)) * fx.size / fx.padS; return fx.margin ? sum * smoothstep(0.0, 60.0 * fx.px, min(rest.x, rest.y)) : sum;
+          return sum;
         }
         """)
 }

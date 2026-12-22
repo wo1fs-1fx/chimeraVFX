@@ -187,7 +187,7 @@ extension PaintEffects {
           // What the finger spread: even, over the edges, with a trace of its movement.
           float2 way = flowAt(fx, 3, at.pos), swept = at.pos + float2(-way.y, way.x) * (vnoise(q / 9.0) - 0.5) * 14.0 * fx.px;
           float4 t = fx.pass(5, (at.pos + hand(q, 2.0) * 4.0 * fx.px) / fx.size); float dark = fx.pass(3, swept / fx.size).w, cloud = vnoise(q / 60.0) * 0.5 + vnoise(q / 17.0) * 0.5;
-          float mass = shadow(dark) * p.darkness, rubbed = p.smudge * (0.9 * mass + 0.22 * p.darkness * fx.pass(2, fx.uv).w) * (0.55 + 0.9 * cloud);
+          float mass = shadow(dark) * p.darkness, rubbed = p.smudge * (0.9 * mass + 0.22 * p.darkness * around(fx)) * (0.55 + 0.9 * cloud);
           float line = smoothstep(mix(0.05, 0.006, p.lines), mix(0.16, 0.05, p.lines), t.y) * smoothstep(0.0, 0.2, p.lines) * (0.4 + 1.2 * vnoise(q / 55.0 + 9.0));
           float high = tooth(q, fx.px), density = grip(s.sum + 2.4 * line, high, p.grain) + rubbed * (0.8 + 0.4 * high);
           // Under the strokes, the shadows laid in with the flat of the stick.
