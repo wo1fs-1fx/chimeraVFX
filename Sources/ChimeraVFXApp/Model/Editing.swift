@@ -102,11 +102,16 @@ extension AppModel {
 
     /// The selected keyframes, sorted into their properties: which clip, which property, and which keyframes of it.
     var keyGroups: [(prop: PropRef, indexes: [Int])] {
-        Dictionary(grouping: keys, by: \.prop).compactMap { r, list in
-            guard let p = comp.clip(r.clip)?.stored(r) else { return nil }
+        // Several views ask after every change, and with thousands of keyframes it takes a moment.
+        let now = revision, id = compID, keys = keys
+        if let g = grouped, g.revision == now, g.comp == id, g.keys == keys { return g.list }
+        let c = comp, list = Dictionary(grouping: keys, by: \.prop).compactMap { r, list -> (prop: PropRef, indexes: [Int])? in
+            guard let p = c.clip(r.clip)?.stored(r) else { return nil }
             let i = list.compactMap { p.keyIndex(at: $0.t) }.sorted()
             return i.isEmpty ? nil : (r, i)
         }
+        grouped = (now, id, keys, list)
+        return list
     }
 
     /// Changes the selected keyframes, property by property.
