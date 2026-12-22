@@ -319,7 +319,7 @@ final class VolumeHold: Hold {
     override func move(_ p: Pointer) {
         guard rect.height > 0, let k = base.clip(id) else { return }
         // Fine steps with Option; full volume holds on lightly.
-        let dy = (p.p.y - from.p.y) * (p.option ? 0.2 : 1), at = ClipPainter.height(ofVolume: start, in: rect) + dy
+        let dy = (p.p.y - from.p.y) * (p.option ? 0.2 : 1), at = ClipPainter.height(ofVolume: start, in: rect, most: 400) + dy
         var v = ClipPainter.volume(atHeight: at, in: rect).rounded()
         if !p.command, abs(ClipPainter.height(ofVolume: 100, in: rect) - at) < 2 { v = 100 }
         let gain = v - start, here = from.time - k.start

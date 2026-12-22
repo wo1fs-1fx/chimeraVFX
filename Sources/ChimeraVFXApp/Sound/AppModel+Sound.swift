@@ -18,39 +18,38 @@ extension AppModel {
     private func named(_ op: String, _ more: [String: JSON] = [:]) -> JSON {
         .object(["op": .string(op)].merging(heard.map { ["clip": .array($0.map { .string($0.id) })] } ?? [:]) { a, _ in a }.merging(more) { $1 })
     }
+    /// The clips an answer names.
+    private func clips(_ r: CommandResult, _ key: String) -> [Clip] { let c = comp; return r.data[key]?.array?.compactMap { c.clip(($0["clip"] ?? $0).text) } ?? [] }
     private var undoing: Toast.Button { .init(title: "Undo") { [weak self] in self?.undo() } }
     private func words(_ k: [Clip], _ one: String, _ many: String) -> String { k.count == 1 ? "“\(k[0].name)” \(one)" : "\(k.count) clips \(many)" }
 
     // MARK: Music under a voice
 
-    /// What makes room for voices: the selected sounds, or the music. Voices don't.
-    private var beds: [Clip] {
-        guard let p = project else { return [] }
-        let c = comp, all = c.clips.filter { p.isHeard($0, in: c) && !Voices.isVoice($0, c, p) }, mine = all.filter { selection.contains($0.id) }
-        return mine.isEmpty ? all.filter { $0.kind == .audio } : mine
+    /// The selected sounds that could make room for a voice. nil: whatever is music.
+    private var beds: [Clip]? {
+        guard let p = project, let l = heard?.filter({ !Voices.isVoice($0, comp, p) }), !l.isEmpty else { return nil }
+        return l
     }
-    private func isDucking(_ e: Effect) -> Bool { e.type == "ducking" && e.enabled }
-    var ducks: Bool { let l = beds.filter { $0.effects.contains(where: isDucking) }; return !l.isEmpty && (selection.isDisjoint(with: beds.map(\.id)) || l.count == beds.count) }
+    /// Those that do so already.
+    private var ducking: [Clip] { let c = comp; return (beds ?? c.clips).filter { k in k.effects.contains { $0.type == "ducking" && $0.enabled } && project?.isHeard(k, in: c) ?? false } }
+    var ducks: Bool { !ducking.isEmpty }
 
     /// Music goes down while somebody speaks, as far as the two recordings need it, and up again after it. A second time it stays up.
     func duckUnderVoice() {
-        let list = beds
-        guard !list.isEmpty else { say("There is no music on the timeline yet. Put it on a lane under the voice."); return }
-        let free = unlocked(list)
-        guard !free.isEmpty else { return }
-        if ducks {
-            editComp("Stop Ducking") { c in for k in free { if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == "ducking" } } } }
-            say(words(free, "stays as loud as it is.", "stay as loud as they are."))
+        guard ducking.isEmpty else {
+            let list = unlocked(ducking)
+            guard !list.isEmpty else { return }
+            editComp("Stop Ducking") { c in for k in list { if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == "ducking" } } } }
+            say(words(list, "stays up while somebody speaks.", "stay up while somebody speaks."))
             return
         }
-        let mine = !selection.isDisjoint(with: free.map(\.id))
-        helper.run("Duck Under Voice", "Listening to the voice and the music…", .object(["op": "duck_music"].merging(mine ? ["clip": .array(free.map { .string($0.id) })] : [:]) { a, _ in a })) { [weak self] r in
+        guard beds != nil || comp.clips.contains(where: { $0.kind == .audio }) else { say("There is no music on the timeline yet. Put it on a lane under the voice."); return }
+        helper.run("Duck Under Voice", "Listening to voice and music…", .object(["op": "duck_music"].merging(beds.map { ["clip": .array($0.map { .string($0.id) })] } ?? [:]) { a, _ in a })) { [weak self] r in
             guard let self else { return }
-            guard r.ok else { say(r.message, bad: true); return }
-            let c = comp, done = r.data["clips"]?.array?.compactMap { c.clip($0["clip"]?.text) } ?? [], over = r.data["over"]?.strings?.compactMap { c.clip($0) } ?? []
-            let speaks = over.isEmpty || project.map { p in over.contains { Voices.isVoice($0, c, p) } } ?? false
-            let who = speaks ? "somebody speaks" : (over.count == 1 ? "“\(over[0].name)” can be heard" : "other clips can be heard")
-            say(over.isEmpty ? "\(words(done, "gets", "get")) quieter as soon as there is a voice." : "\(words(done, "gets", "get")) quieter while \(who).", [undoing])
+            guard r.ok else { say(r.message.hasPrefix("There is no music") ? "There is no music on the timeline, only voices. Select the clip that should get quieter." : r.message, bad: true); return }
+            let done = clips(r, "clips")
+            guard clips(r, "over").isEmpty else { say("\(words(done, "gets", "get")) quieter while somebody speaks.", [undoing]); return }
+            say("Nobody speaks yet: \(words(done, "gets", "get")) quieter as soon as somebody does. (Is there a voice? Call its clip “Voice”.)", [undoing])
         }
     }
 
@@ -61,15 +60,15 @@ extension AppModel {
         helper.run("Match Loudness", "Listening…", named("match_loudness")) { [weak self] r in
             guard let self else { return }
             guard r.ok else { say(r.message.contains("silent") ? "There is nothing but silence in there." : r.message, bad: true); return }
-            let c = comp, list = { (k: String) in r.data[k]?.strings?.compactMap { c.clip($0) } ?? [] }, done = r.data["clips"]?.array?.compactMap { c.clip($0["clip"]?.text) } ?? []
-            let short = list("short"), left = list("left")
-            var text = done.count == 1 ? "\(words(done, "", "")) is as loud as videos on the web now.".replacingOccurrences(of: "  ", with: " ") : "\(done.count) clips are equally loud now, like videos on the web."
-            if !short.isEmpty {
-                say("\(words(short, "is", "are")) too faint for that, even at 400 %. Voice Boost lifts a voice further.", [.init(title: "Add Voice Boost") { [weak self] in _ = self?.addEffect("voiceBoost", to: short.map(\.id)) }, undoing])
-                return
-            }
-            if !left.isEmpty { text += " \(words(left, "plays", "play")) under them and stayed as \(left.count == 1 ? "it was" : "they were")." }
-            say(text, left.isEmpty ? [undoing] : [.init(title: "Duck Under Voice") { [weak self] in self?.duckUnderVoice() }, undoing])
+            let done = clips(r, "clips"), lifted = clips(r, "lifted"), left = clips(r, "left"), faint = clips(r, "faint"), short = clips(r, "short"), c = comp
+            var text = words(done, "is as loud as videos on the web now.", "are equally loud now, like videos on the web.")
+            if short.count == done.count { text = words(done, "is as loud as it gets: 400 %.", "are as loud as they get: 400 %.") }
+            else if !lifted.isEmpty { text += " \(words(lifted, "was very faint: Voice Boost lifts it.", "were very faint: Voice Boost lifts them."))" }
+            else if !left.isEmpty { text += " \(words(left, "plays behind and stayed as it was.", "play behind and stayed as they were."))" }
+            else if !faint.isEmpty { text += " \(words(faint, "is too faint and stayed as it was.", "are too faint and stayed as they were."))" }
+            // The usual next step.
+            let music = left.contains { $0.kind == .audio }, voice = project.map { p in done.contains { Voices.isVoice($0, c, p) } } ?? false
+            say(text, music && voice && !ducks ? [.init(title: "Duck Under Voice") { [weak self] in self?.duckUnderVoice() }, undoing] : [undoing])
         }
     }
 
@@ -100,14 +99,6 @@ extension AppModel {
         }
     }
 
-    // MARK: Beats
-
-    /// Finds the beats of the selected sound, or of the music.
-    func findBeats() {
-        guard let id = heard?.first(where: { $0.media != nil })?.media ?? music else { say("There is no music on the timeline yet."); return }
-        findBeats(id)
-    }
-
     // MARK: Captions
 
     func askForCaptions() {
@@ -124,13 +115,11 @@ extension AppModel {
         switch f.state {
         case .ready: write(["language": .string(f.language)])
         case .notAsked:
-            Analysis.askToTranscribe { [weak self] yes in
-                DispatchQueue.main.async { MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if yes { self.writeCaptions() } else { self.say("Captions need speech recognition, and macOS doesn’t allow it for chimeraVFX.", bad: true, [.init(title: "Open System Settings") { CaptionsForm.openSettings(.refused) }]) }
-                } }
+            CaptionsForm.ask { [weak self] yes in
+                if yes { write(["language": .string(f.language)]) } else { self?.say("Captions need speech recognition, and macOS doesn’t allow it for chimeraVFX.", bad: true, [.init(title: "Open System Settings") { CaptionsForm.openSettings(.refused) }]) }
             }
         case .refused, .languageMissing: CaptionsForm.openSettings(f.state)
+        case .languageUnknown: panels.over = .captions
         }
 
         func write(_ what: [String: JSON]) {

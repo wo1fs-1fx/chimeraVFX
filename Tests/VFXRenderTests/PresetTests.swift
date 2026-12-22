@@ -274,6 +274,25 @@ private let library: Void = EffectLibrary.install()
         }
     }
 
+    /// Once footage has arrived it hides the frame for good, however it springs, and on the way out until it sets off. (Bounces and glitches show what is behind.)
+    @Test func fullFramesStayFullOnTheWayInAndOut() {
+        for (w, h) in [(1920, 1080), (1080, 1920)] {
+            let size = Vec2(Double(w), Double(h)), c = Self.clip(.video, plain: true), k = Self.comp(c, w, h)
+            for m in Self.moves(.enter, .video) + Self.moves(.leave, .video) where !["bounceDrop", "glitchIn", "glitchOut"].contains(m.id) {
+                for strength in [1, 2.0] {
+                    let x = Self.apply(m, c, k, amount: strength, size: size)
+                    var full = k
+                    full.clips = [x]
+                    let e = Evaluator(project: Project(id: "p", name: "P"), comp: full), last = Int(m.duration * 30)
+                    let covered = (0...last).map { i in Geometry.placement(x, size: size, e, time: m.group == .enter ? 1 + Double(i) / 30 : 5 - Double(i) / 30).covers(k.size) }
+                    let first = covered.firstIndex(of: true) ?? last
+                    #expect(covered[first...].allSatisfy { $0 }, "\(m.id) × \(strength) in \(w)×\(h) uncovers the frame again")
+                    #expect(Pose(x, at: 2.5).scale == Vec2(100, 100))
+                }
+            }
+        }
+    }
+
     /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
     @Test func keepsWhatIsThere() throws {
         var c = Self.clip(.image)

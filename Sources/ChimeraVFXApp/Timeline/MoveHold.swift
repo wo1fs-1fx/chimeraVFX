@@ -28,6 +28,7 @@ final class MoveHold: Hold {
 
     override func begin() {
         super.begin()
+        if model.selection != ids { model.select(ids, lead: lead) }
         moving = base.clips.filter { ids.contains($0.id) && !$0.locked && !base.lane($0.lane).locked }
         scene.frozen = true
         NSCursor.closedHand.set()

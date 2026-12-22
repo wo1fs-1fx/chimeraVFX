@@ -342,7 +342,7 @@ struct Dice {
         for k in a.clips where k.lane != 0 && !e.ids.contains(k.id) && row.head(k).id == k.id {
             guard let m = row.owner(k), let n = b.clip(m.id), n.lane == 0, let x = b.clip(k.id), !(e.changes && e.ids.contains(m.id)) else { continue }
             // (What was between the two is gone.)
-            if row.groups.line(k).contains(where: { b.clip($0.id) == nil }) { continue }
+            if (row.groups.line(k) + row.groups.line(m)).contains(where: { b.clip($0.id) == nil }) { continue }
             if !row.hangs(k, on: m), row.head(k).start < a.frame / 2 || e.ids.contains(m.id) && e.what.hasPrefix("move") { if x.start != k.start, !(e.takes && x.duration < k.duration) { out.append("\(k.id) belongs to nothing but went from \(k.start) to \(x.start)") }; continue }
             // (Cut off: it waits at the start. Or something was laid over its own start.)
             if abs(x.start - n.start) < 1e-6 || x.start == 0 || e.takes && x.duration < k.duration { continue }
@@ -373,7 +373,7 @@ struct Dice {
 
     /// The same where titles show through the main clip under them.
     @Test func mattesOnTheMainLane() throws {
-        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515]) { c in
+        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515, 53337]) { c in
             for i in c.clips.indices where c.clips[i].kind == .text && c.clips[i].matte == nil {
                 let used = Set(c.clips.compactMap { $0.matte?.clip }), t = c.clips[i].start
                 c.clips[i].matte = c.clips.first { $0.lane == 0 && $0.kind != .audio && $0.matte == nil && !used.contains($0.id) && $0.contains(t) }.map { Matte(clip: $0.id) }
