@@ -85,6 +85,8 @@ final class Desk {
     var folded: Set<ID> = []
     /// Expressions that show under their settings.
     var expressions: Set<PropRef> = []
+    /// Tone curves somebody opened (true) or folded (false).
+    var curves: [PropRef: Bool] = [:]
     /// Goes up when a preset of one's own is saved or deleted.
     var presets = 0
     /// Goes up when a small picture that was asked for is ready.
@@ -236,6 +238,8 @@ struct Reading: Equatable {
     var problem: String?
     /// The expression shows below.
     var open = false
+    /// The curve shows below.
+    var large = false
 
     var lit: Bool { mark == .here || mark == .elsewhere || code != nil }
 }
@@ -276,6 +280,7 @@ extension Desk {
                 }
             } else { r.value = p.value }
         }
+        if s.kind == .curve { r.large = isLarge(ref, k, bent: r.changed) }
         if !others.isEmpty { r.mixed = differs(ref, k.stored(ref), k, others) }
         return r
     }
