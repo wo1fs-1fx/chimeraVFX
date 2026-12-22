@@ -214,6 +214,9 @@ extension AppModel {
         // The first picture of a project starts the main lane; later ones lie over it at the playhead.
         let empty = !c.clips.contains { $0.lane == 0 }
         if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
+        // Several stay side by side, on the first lane with room for all of them: one for what is seen, one for what is heard.
+        let start = t, end = t + list.reduce(0) { $0 + c.snapToFrame($1.duration) }
+        var side: [Bool: Int] = [:]
         return list.map { k in
             var n = k
             if [.shape, .solid, .null, .adjustment].contains(n.kind) { n.name = c.freeName(n.name) }
@@ -222,6 +225,11 @@ extension AppModel {
             // Sound lies below the main lane, wherever it is dropped.
             let sound = n.lane >= 0 && n.kind == .audio
             if sound { n.lane = -1 }
+            if how == .free || sound, n.lane != 0 || !c.magnetic {
+                let below = n.lane < 0
+                n.lane = side[below] ?? Timeline.freeLane(from: n.lane, start, end, in: c, down: below)
+                side[below] = n.lane
+            }
             let put = Timeline.place(n, sound ? .free : how, in: &c)
             t = put.end
             return put

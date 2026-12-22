@@ -258,7 +258,10 @@ struct ClipPainter {
         case .video, .image:
             guard size != .small else { return }
             footage(b, CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - (sound?.height ?? 0)), grid: grid)
-            if let sound { wave(b, sound); mix(b, sound, look) }
+            if let sound { wave(b, sound); mix(b, sound, look) } else if b.hasSound, !k.muted, r.height >= 36, r.width >= ClipPainter.slit {
+                // With less room over the foot of the pictures: enough to see where somebody speaks.
+                wave(b, CGRect(x: r.minX, y: r.maxY - 17, width: r.width, height: 17), over: true)
+            }
         case .audio:
             wave(b, r)
             if size != .small { mix(b, r, look) }
@@ -458,11 +461,11 @@ struct ClipPainter {
     /// How high a level is drawn: about as loud as it sounds, so that quiet voices show too.
     private static func loudness(_ v: Double) -> CGFloat { CGFloat(pow(min(1, v), 0.6)) }
 
-    private func wave(_ b: Block, _ r: CGRect) {
+    private func wave(_ b: Block, _ r: CGRect, over pictures: Bool = false) {
         let k = b.clip
         let from = max(r.minX, dirty.minX - 2).rounded(.down), to = min(r.maxX, dirty.maxX + 2)
         guard to > from else { return }
-        if k.kind == .video, size != .small {
+        if k.kind == .video, !pictures {
             c.setFillColor(b.tint.body.cgColor)
             c.fill(r)
         }
@@ -506,7 +509,7 @@ struct ClipPainter {
             peaks.addLine(to: CGPoint(x: to, y: base))
             body.addLine(to: CGPoint(x: to, y: base))
         } }
-        c.setFillColor(b.tint.edge.withAlphaComponent(size == .small ? 0.35 : 0.5).cgColor)
+        c.setFillColor((pictures ? b.tint.body.withAlphaComponent(0.8) : b.tint.edge.withAlphaComponent(size == .small ? 0.35 : 0.5)).cgColor)
         c.addPath(peaks)
         c.fillPath()
         c.setFillColor(b.tint.edge.withAlphaComponent(size == .small ? 0.35 : 0.95).cgColor)
