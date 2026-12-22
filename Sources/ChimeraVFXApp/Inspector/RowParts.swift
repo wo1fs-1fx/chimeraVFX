@@ -111,7 +111,7 @@ struct FontField: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((over ? Theme.edgeHover : Theme.edgeSoft).ui, lineWidth: 1))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .ownButton()
         }
         .frame(height: 21).onHover { over = $0 }
     }
