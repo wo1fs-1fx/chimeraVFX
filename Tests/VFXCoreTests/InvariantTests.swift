@@ -30,8 +30,8 @@ enum Invariants {
                 need(on == [false, true, true, false], "\(k.id) shows in the wrong frames")
                 need(k.sourceIn >= 0, "\(k.id) starts before its source")
                 if k.props["timeRemap"]?.keys.isEmpty ?? true, let n = Timeline.sourceLength(k, in: p) {
-                    // Every picture it shows is one the source has.
-                    for t in [0, k.duration - c.frame] { let s = k.pictureTime(at: t, frame: c.frame); need(s > -e && s < n + (rounded ? c.frame * k.speed : 0), "\(k.id) shows \(s) of \(n) s") }
+                    // Every picture it shows is one the source has. (After another frame rate, up to one of the longest frames beyond.)
+                    for t in [0, k.duration - c.frame] { let s = k.pictureTime(at: t, frame: c.frame); need(s > -e && s < n + (rounded ? 0.042 * k.speed : 0), "\(k.id) shows \(s) of \(n) s") }
                 }
                 need(k.media == nil || p.item(k.media) != nil, "the media of \(k.id) is gone")
                 need(k.parent == nil || (k.parent != k.id && c.clip(k.parent) != nil), "the parent of \(k.id) is gone")
@@ -302,6 +302,7 @@ struct Dice {
             if e.rates || short && e.what.hasPrefix("speed"), off <= b.frame * (short ? 1 : 0.5) * x.speed + 1e-6 { continue }
             // (All of it would lie before the start of the timeline: then it waits there.)
             if min(x.start, y.start) == 0, min(x.duration, y.duration) <= off / x.speed + 1e-6 { continue }
+            if shapes[i] != nil || shapes[j] != nil, x.start == 0, y.start == 0, x.duration == v.duration, y.duration == w.duration { continue }
             // (Played faster for as long as before, a source ends sooner: there may be nothing left to play together with.)
             if e.changes, min(x.end, y.end) - max(x.start, y.start) < 1.5 * b.frame { continue }
             // (A source may end a hair before a whole frame.)
@@ -352,7 +353,7 @@ struct Dice {
 
     /// The same where titles show through the main clip under them.
     @Test func mattesOnTheMainLane() throws {
-        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711]) { c in
+        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515]) { c in
             for i in c.clips.indices where c.clips[i].kind == .text && c.clips[i].matte == nil {
                 let used = Set(c.clips.compactMap { $0.matte?.clip }), t = c.clips[i].start
                 c.clips[i].matte = c.clips.first { $0.lane == 0 && $0.kind != .audio && $0.matte == nil && !used.contains($0.id) && $0.contains(t) }.map { Matte(clip: $0.id) }

@@ -435,10 +435,10 @@ public enum Timeline {
             guard k.lane != 0 else { return nil }
             // (A matte goes with its picture, whatever else that is linked to.)
             if let p = groups.pictures[k.id] { return p.lane == 0 ? p : owner(p) }
-            // (Of several one that gives it its shape, or has the same source.)
-            func rank(_ m: Clip) -> (Int, Double) { (groups.isTied(m, to: k) ? 1 : 0, min(k.end, m.end) - max(k.start, m.start)) }
+            let h = head(k), t = h.start
+            // (Of several first the one it plays together with, or that gives it its shape.)
+            func rank(_ m: Clip) -> (Int, Double) { (inStep(m, h) || groups.pictures[m.id]?.id == h.id ? 2 : (groups.isTied(m, to: h) ? 1 : 0), min(h.end, m.end) - max(h.start, m.start)) }
             if let l = groups[k], let m = mains[l]?.max(by: { rank($0) < rank($1) }) { return m }
-            let t = head(k).start
             var lo = 0, hi = clips.count
             while lo < hi { let m = (lo + hi) / 2; if clips[m].start <= t + 1e-6 { lo = m + 1 } else { hi = m } }
             return lo > 0 && t < clips[lo - 1].end - 1e-6 ? clips[lo - 1] : nil
@@ -500,7 +500,7 @@ public enum Timeline {
                 let at = c.snapToFrame(start + moment(m, h, h.start - m.start))
                 c.clips[i] = moved(k, to: (row.groups.keepsStep(h, with: m) ? at : max(0, at)) + k.start - h.start, cut: row.groups.keepsStep(k, with: m), c)
             } else if h.start > end - e, let stop = new.map(\.end).max() {
-                c.clips[i] = moved(k, to: k.start + stop - last.end, cut: false, c)
+                c.clips[i] = moved(k, to: k.start + stop - last.end, cut: row.groups.pictures[k.id] != nil, c)
             }
         }
     }
