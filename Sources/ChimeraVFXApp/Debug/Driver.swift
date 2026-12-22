@@ -37,8 +37,6 @@ final class DriverApplication: NSApplication {
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
-///   {"context": [x, y], "choose": "Speed/200 %"}   the menu under the right mouse button at a point: prints it, or runs one of its items (it never
-///                                              shows: a real menu would wait for the person at the Mac)
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "draws": what `Meter` measured since then)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
@@ -173,7 +171,6 @@ enum Driver {
             for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8)); await pause(0.016) }
             await pause(0.15)
         }
-        if s["context"] != nil { context(point(s["context"]), s["choose"]?.text, flags(s)); await pause(0.25) }
         if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
         if let t = s["type"]?.text {
             if let v = front.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
@@ -193,22 +190,6 @@ enum Driver {
             model.received(from: who, text, p)
         }
         model.agents.add(who, op, CommandResult(ok: s["ok"]?.bool ?? true, text, project: model.project?.id))
-    }
-
-    private static func context(_ p: NSPoint, _ choice: String?, _ f: NSEvent.ModifierFlags) {
-        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
-        var v = hit(p), m: NSMenu?
-        while m == nil, let x = v { m = x.menu(for: e); v = x.superview }
-        guard let m else { print("driver: no menu here"); return }
-        if let choice { choose(choice, in: m); return }
-        func show(_ m: NSMenu, _ indent: String) {
-            m.update()
-            for i in m.items {
-                print("driver: \(indent)\(i.isSeparatorItem ? "---" : i.title)\(i.state == .on ? " (on)" : "")\(i.isSeparatorItem || i.isEnabled || i.submenu != nil ? "" : " (off)")")
-                if let s = i.submenu, s.items.count < 14 { show(s, indent + "    ") }
-            }
-        }
-        show(m, "")
     }
 
     private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
@@ -372,6 +353,10 @@ enum Driver {
         o["undo"] = .array(model.done.map { .string($0.name) })
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)
+        o["top"] = .number(model.timeline.top)
+        o["opened"] = .array(model.timeline.opened.sorted().map { .string($0) })
+        o["transition"] = model.transition.map { .string($0.clip + ($0.atStart ? " in" : " out")) } ?? .null
+        o["marker"] = model.marker.map { .string($0) } ?? .null
         o["left"] = .number(model.timeline.left)
         o["lead"] = model.lead.map { .string($0) } ?? .null
         let v = model.viewer
