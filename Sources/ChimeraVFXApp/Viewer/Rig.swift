@@ -48,9 +48,9 @@ struct Rig {
 
     var id: ID { clip.id }
 
-    /// nil when the clip has no picture at that moment.
+    /// nil when the clip has no picture at that moment. (Nulls have a small square to hold them by.)
     init?(_ clip: Clip, _ e: Evaluator, time: Double) {
-        guard clip.kind.isVisual else { return nil }
+        guard clip.kind != .audio else { return nil }
         let t = time - clip.start
         self.clip = clip
         fixed = clip.kind == .adjustment

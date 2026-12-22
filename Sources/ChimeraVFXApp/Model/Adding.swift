@@ -182,8 +182,10 @@ extension AppModel {
                 for i in n.effects.indices { n.effects[i].id = p.newID("e") }
                 n.start = t
                 if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
-                if n.lane >= 0 && n.kind == .audio && lane == nil { n.lane = -1 }
-                let put = p.edit(compID) { Timeline.place(n, how, in: &$0) } ?? n
+                // Sound lies below the main lane, wherever it is dropped.
+                let sound = n.lane >= 0 && n.kind == .audio
+                if sound { n.lane = -1 }
+                let put = p.edit(compID) { Timeline.place(n, sound ? .free : how, in: &$0) } ?? n
                 made.append(put.id)
                 t = put.end
             }
@@ -191,10 +193,11 @@ extension AppModel {
         select(Set(made))
     }
 
-    /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept.
-    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], name: String, linked: Bool = false) {
+    /// Adds clips as they are, with new ids; links between them (parents, mattes) are kept. With a `gesture`, what follows (moving the
+    /// copies) is part of the same undo step.
+    func insertCopies(_ list: [Clip], comps: [Comp] = [], media: [MediaItem] = [], name: String, linked: Bool = false, gesture: String? = nil) {
         var made: [ID] = []
-        edit(name) { p in
+        edit(name, gesture: gesture) { p in
             var ids: [ID: ID] = [:], inner: [ID: ID] = [:], files: [ID: ID] = [:]
             for m in media where p.item(m.id)?.path != m.path {
                 var n = m

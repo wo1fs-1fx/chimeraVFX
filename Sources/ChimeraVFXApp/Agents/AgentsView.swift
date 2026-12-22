@@ -64,7 +64,7 @@ struct AgentHeader: View {
 
     private var title: String {
         let a = model.agents
-        return a.port != nil ? "Agents can edit with you" : (a.failure != nil ? "Agents can't connect" : "Agents are switched off")
+        return a.port != nil ? "Agents can edit with you" : (a.failure != nil ? "Agents can’t connect" : "Agents are switched off")
     }
     private var line: String {
         let a = model.agents
@@ -88,10 +88,10 @@ struct AgentLog: View {
             .frame(height: min(height, CGFloat(lines.count) * 39 + 12))
             HStack(spacing: 4) {
                 if let s = model.done.last, let who = s.who {
-                    LinkButton("Undo Last Change", symbol: "arrow.uturn.backward", size: 11.5) { model.undo() }.help("Undo \(s.name) by \(who)")
+                    LinkButton("Undo Last Agent Change", symbol: "arrow.uturn.backward", size: 11.5) { model.undo() }.help("Undo \(s.name) by \(who)")
                 }
                 Spacer()
-                LinkButton("Clear", size: 11.5) { model.agents.clear() }
+                LinkButton("Clear", size: 11.5, quiet: true) { model.agents.clear() }
             }
             .padding(.horizontal, 9).padding(.bottom, 8)
         }

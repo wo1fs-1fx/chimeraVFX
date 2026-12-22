@@ -37,8 +37,10 @@ final class DriverApplication: NSApplication {
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
+///   {"context": [x, y], "choose": "Speed/200 %"}   the menu under the right mouse button at a point: prints it, or runs one of its items (it never
+///                                              shows: a real menu would wait for the person at the Mac)
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, and "stallMs": the
-///                                              longest the interface was stuck since the last "state")
+///                                              longest the interface was stuck since the last "state", and "draws": what `Meter` measured since then)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port
@@ -141,7 +143,7 @@ enum Driver {
         if s["click"] != nil {
             let p = point(s["click"]), f = flags(s)
             let n = s["count"]?.int ?? 1, right = s["right"]?.bool ?? false
-            if s["who"]?.bool ?? false { var v = hit(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
+            if s["who"]?.bool ?? false { var v = front.contentView?.superview?.hitTest(p); while let x = v { print("driver: under the pointer: \(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview } }
             for i in 1...max(1, n) { mouse(right ? .rightMouseDown : .leftMouseDown, p, f, count: i); mouse(right ? .rightMouseUp : .leftMouseUp, p, f, count: i) }
             await pause(0.25)
         }
@@ -161,12 +163,17 @@ enum Driver {
             return
         }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
-        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 { let p = point(s["pinch"]); hit(p)?.magnify(with: Pinch(p, a[2])); await pause(0.15) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {
             c.flags = CGEventFlags(rawValue: UInt64(flags(s).rawValue))
             if let e = NSEvent(cgEvent: c) { hit(NSPoint(x: a[0], y: front.frame.height - a[1]))?.scrollWheel(with: e) }
             await pause(0.15)
         }
+        if let a = s["pinch"]?.array?.compactMap(\.double), a.count == 3 {
+            let p = point(s["pinch"])
+            for _ in 0..<8 { hit(p)?.magnify(with: Pinch(p, a[2] / 8)); await pause(0.016) }
+            await pause(0.15)
+        }
+        if s["context"] != nil { context(point(s["context"]), s["choose"]?.text, flags(s)); await pause(0.25) }
         if let k = s["key"]?.text { key(k, flags(s)); await pause(0.15) }
         if let t = s["type"]?.text {
             if let v = front.firstResponder as? NSTextView { v.insertText(t, replacementRange: v.selectedRange()) } else { for ch in t { key(String(ch), []) } }
@@ -174,7 +181,8 @@ enum Driver {
         }
         if let w = s["wait"]?.double { await pause(w) }
         if let p = s["snap"]?.text { snap(p) }
-        if let p = s["state"]?.text { state(p) }
+        // Writing it takes a while with a large project: that isn't the interface's fault.
+        if let p = s["state"]?.text { state(p); await pause(0.05); _ = pulse.take() }
     }
 
     private static func agent(_ who: String, _ s: JSON) {
@@ -185,6 +193,22 @@ enum Driver {
             model.received(from: who, text, p)
         }
         model.agents.add(who, op, CommandResult(ok: s["ok"]?.bool ?? true, text, project: model.project?.id))
+    }
+
+    private static func context(_ p: NSPoint, _ choice: String?, _ f: NSEvent.ModifierFlags) {
+        guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        var v = hit(p), m: NSMenu?
+        while m == nil, let x = v { m = x.menu(for: e); v = x.superview }
+        guard let m else { print("driver: no menu here"); return }
+        if let choice { choose(choice, in: m); return }
+        func show(_ m: NSMenu, _ indent: String) {
+            m.update()
+            for i in m.items {
+                print("driver: \(indent)\(i.isSeparatorItem ? "---" : i.title)\(i.state == .on ? " (on)" : "")\(i.isSeparatorItem || i.isEnabled || i.submenu != nil ? "" : " (off)")")
+                if let s = i.submenu, s.items.count < 14 { show(s, indent + "    ") }
+            }
+        }
+        show(m, "")
     }
 
     private static func library(_ kind: String, _ id: String, _ preset: String?) -> LibraryItem {
@@ -363,6 +387,7 @@ enum Driver {
         o["found"] = .array(model.panels.over == .palette ? model.palette.hits.prefix(12).enumerated().map { i, h in .string("\(i == model.palette.picked ? "> " : "")\(h.entry.title) | \(h.entry.detail) | \(h.entry.kind)") } : [])
         o["problems"] = .object(model.problems.mapValues { .string($0) })
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
+        o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }
         var play: [String: JSON] = ["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn))]

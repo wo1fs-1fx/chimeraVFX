@@ -181,15 +181,39 @@ struct SettingControl: View {
         }
     }
 
-    @ViewBuilder private var choice: some View {
-        let now = r.mixed ? "" : r.value.text, pick = Binding<String> { now } set: { set(.text($0)) }
-        if let symbols = spec.symbols {
-            Segments(symbols: pick, zip(spec.options, symbols).map { ($0.id, $1, $0.name) }, height: 22)
-        } else if spec.isShort(columns.wide) {
-            Segments(pick, spec.options.map { ($0.id, $0.name) }, height: 22)
+    private var choice: some View {
+        ChoiceField(options: spec.options, value: r.mixed ? "" : r.value.text, room: columns.wide, symbols: spec.symbols, lit: r.lit, tryOut: { desk.tryOut(r.ref, $0.map { .text($0) }) }) { set(.text($0)) }
+    }
+}
+
+/// A choice: words side by side while they fit, else a menu. What the pointer is on in the menu shows in the viewer already.
+struct ChoiceField: View {
+    let options: [ParamSpec.Option]
+    /// Empty when several things are selected and differ.
+    let value: String
+    let room: CGFloat
+    var symbols: [String]?
+    var lit = false
+    var tryOut: (String?) -> Void = { _ in }
+    let choose: (String) -> Void
+
+    var body: some View {
+        let pick = Binding<String> { value } set: { if $0 != value { choose($0) } }
+        if let symbols { Segments(symbols: pick, zip(options, symbols).map { ($0.id, $1, $0.name) }, height: 22) } else if fits {
+            Segments(pick, options.map { ($0.id, $0.name) }, height: 22)
         } else {
-            MenuField(r.mixed ? "–" : (spec.options.first { $0.id == now }?.name ?? now), lit: r.lit) { spec.options.map { o in .act(o.name, on: o.id == now) { set(.text(o.id)) } } }
+            MenuField(value.isEmpty ? "–" : (options.first { $0.id == value }?.name ?? value), lit: lit, left: { tryOut(nil) }) {
+                options.map { o in var i = Menus.Item.act(o.name, on: o.id == value) { choose(o.id) }; i.over = { tryOut(o.id) }; return i }
+            }
         }
+    }
+
+    /// Up to four words that fit side by side.
+    private var fits: Bool {
+        guard options.count <= 4 else { return false }
+        let font = Theme.font(11, 650)
+        let words = options.reduce(CGFloat(4)) { $0 + ($1.name as NSString).size(withAttributes: [.font: font]).width + 20 }
+        return words <= room
     }
 }
 
@@ -217,12 +241,5 @@ extension ParamSpec {
     var symbols: [String]? {
         guard id == "align", options.count == 4 else { return nil }
         return ["text.alignleft", "text.aligncenter", "text.alignright", "text.justify"]
-    }
-    /// Up to four words that fit side by side.
-    @MainActor func isShort(_ room: CGFloat) -> Bool {
-        guard options.count <= 4 else { return false }
-        let font = Theme.font(11, 650)
-        let words = options.reduce(CGFloat(4)) { $0 + ($1.name as NSString).size(withAttributes: [.font: font]).width + 20 }
-        return words <= room
     }
 }
