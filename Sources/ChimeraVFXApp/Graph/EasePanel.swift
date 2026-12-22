@@ -107,7 +107,7 @@ private struct EaseSides: View {
             }
             HStack(spacing: 3) {
                 button(.linear, "Linear: the same speed all the way") { state.side(.linear) }
-                button(.hold, "Hold: stays, then jumps (⌥⌘H)") { state.side(.hold) }
+                button(.hold, "Hold: stays, then jumps (⌥H)") { state.side(.hold) }
                 button(.smooth, "Smooth: passes the keyframe without slowing down") { state.side(.auto) }
             }
         }

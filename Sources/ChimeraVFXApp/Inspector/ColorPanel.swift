@@ -53,6 +53,8 @@ struct ColorWell: View {
     @State private var over = false
     @State private var typing = false
     @State private var text = ""
+    /// The text when typing began. A color can have finer steps than its six digits: they stay when nothing was typed.
+    @State private var first = ""
     @State private var live = Live()
 
     /// Hands the panel the newest color and what to do with a change, however often the row is drawn again.
@@ -87,13 +89,14 @@ struct ColorWell: View {
     private func begin() {
         guard enabled, !typing else { return }
         text = mixed ? "" : String(color.hex.dropFirst())
+        first = text
         live.change = change
         typing = true
     }
 
     private func finish(_ how: TypeLine.End) {
         typing = false
-        if how != .escape, let c = RGBA(text), c != color || mixed { live.change(c, true) }
+        if how != .escape, text != first, let c = RGBA(text), c != color || mixed { live.change(c, true) }
         if let place, how == .tab || how == .backtab { ring?.go(from: place, back: how == .backtab) }
     }
 
@@ -274,7 +277,7 @@ struct ColorPanel: View {
     private var hex: some View {
         Group {
             if typing {
-                TypeLine(text: $text, align: .left) { how in typing = false; if how != .escape, let c = RGBA(text) { take(c) } }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 5)
+                TypeLine(text: $text, align: .left) { how in typing = false; if how != .escape, text != hsb.rgba(alpha).hex, let c = RGBA(text) { take(c) } }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 5)
             } else {
                 Text(hsb.rgba().hex).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text.ui).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).frame(height: 21).contentShape(Rectangle())
                     .onTapGesture { text = hsb.rgba(alpha).hex; typing = true }.cursor(.iBeam)
