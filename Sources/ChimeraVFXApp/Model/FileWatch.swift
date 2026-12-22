@@ -17,7 +17,7 @@ final class FileWatch {
     @ObservationIgnored private var ears: [AnyCancellable] = []
     /// What was looked at last, and what those files looked like.
     @ObservationIgnored private var looked: (project: ID?, media: [MediaItem]) = (nil, [])
-    @ObservationIgnored private var marks: [ID: FileMark] = [:]
+    @ObservationIgnored private(set) var marks: [ID: FileMark] = [:]
     /// Those that were found in the Trash. It is said once.
     @ObservationIgnored private var thrown: Set<ID> = []
     @ObservationIgnored private let disk = DispatchQueue(label: "vfx.files", qos: .utility)
