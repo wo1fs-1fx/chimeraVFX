@@ -17,8 +17,8 @@ enum GlassEffects {
       if (fx.margin) c /= mix(1.0, max(c.a, 0.01), firm(fx, at) * smoothstep(200.0, 100.0, min(d.x, d.y)));
       return c;
     }
-    // The pane is as large as a photo; a shadow around it stays as it is. Titles may be bent out into the room around them.
-    static float4 cut(FX fx, float4 c) { return framed(fx) ? fx.src() : c; }
+    // The pane is as large as a photo: beside it stays what was there, a shadow perhaps. Titles may be bent out into the room around them.
+    static bool beside(FX fx, bool free_) { return fx.margin && !free_ && outside(fx.uv); }
     """
 
     static let ribbedGlass = EffectDef(
@@ -46,7 +46,7 @@ enum GlassEffects {
         passes: [.blur(scale: 0.5, input: -1) { $0["soft"] }, .blur(scale: 0.125, input: -1) { _ in 150 }, .run("effect")],
         assets: [.blueNoise],
         animated: true,
-        margin: { $0["amount"] / 100 * $0["width"] * 3 + $0["soft"] },
+        margin: { $0["amount"] / 100 * $0["width"] * ($0.text("shape") == "round" ? 3 : 1.5) + $0["soft"] }, // round ribs bend most
         shader: glass + DistortEffects.stagger + """
         // The slope of a rib's surface at s (-1…1 across it).
         static float tilt(float s, int shape) {
@@ -60,7 +60,8 @@ enum GlassEffects {
           float y = dot(q, along) / p.width, x = (dot(q, across) - p.speed * fx.time) / p.width;
           x += p.uneven * 0.55 * swell(float3(x * 0.13, y * 0.11, 3.0));
           // Samples across one pixel, so grooves stay clean; at the same time they fan out in the glass, which parts the colors.
-          float px = max(fwidth(x), 1e-5), shift = stagger(fx), a = 0.0; float3 sum = 0.0, weight = 0.0; const int n = 12;
+          float px = max(fwidth(x), 1e-5), shift = stagger(fx), a = 0.0; if (beside(fx, free_)) return fx.src();
+          float3 sum = 0.0, weight = 0.0; const int n = 12;
           for (int j = 0; j < n; j++) {
             float t = (float(j) + shift) / float(n) * 2.0 - 1.0, xj = x + t * px * 0.6, i = floor(xj), s = (xj - i) * 2.0 - 1.0, k = tilt(s, p.shape);
             float deep = p.amount * p.width * (1.0 + p.uneven * (hash11(i + 7.0) - 0.5));
@@ -76,7 +77,7 @@ enum GlassEffects {
             float3 w = prism(t, p.fringe * abs(k) * 1.4);
             sum += c.rgb * w; weight += w; a += c.a;
           }
-          return cut(fx, float4(sum / weight, a / float(n)));
+          return float4(sum / weight, a / float(n));
         }
         """)
 
@@ -112,14 +113,14 @@ enum GlassEffects {
           return h;
         }
         // Ice takes long to work out, so its height is made once and the slope is read from it.
-        float4 ice(FX fx, P p) { return p.surface == 2 ? needles(fx.pos / p.size) : 0.0; }
+        float4 ice(FX fx, P p) { return float4(p.surface == 2 ? needles(fx.pos / p.size) : 0.0, 0.0, 0.0, 1.0); }
         // The slope of the surface: x and y, and how high it is.
         static float3 slopes(FX fx, P p) {
           float2 q = fx.pos / p.size;
           if (p.surface == 0) return float3(swell(float3(q, 1.0)), swell(float3(q, 5.0)), 0.5) * 1.5;
           if (p.surface == 2) {
-            float e = 0.06, h = fx.prev().x; float2 s = e * p.size / fx.size;
-            return float3((float2(fx.prev(fx.uv + float2(s.x, 0.0), 1).x, fx.prev(fx.uv + float2(0.0, s.y), 1).x) - h) / e * 0.45, h);
+            float e = 0.06, h = fx.prev().x; float2 s = e * p.size / fx.size, a = fx.prev(fx.uv + float2(s.x, 0.0)).xw, b = fx.prev(fx.uv + float2(0.0, s.y)).xw;
+            return float3((float2(a.y > 0.01 ? a.x / a.y : h, b.y > 0.01 ? b.x / b.y : h) - h) / e * 0.45, h); // flat where the room ends
           }
           // Pebbles are little domes that press against each other.
           float2 i = floor(q), f = q - i, at = 0.0; float near = 9.0;
@@ -130,9 +131,11 @@ enum GlassEffects {
           return float3(-at * 1.6, 1.0 - sqrt(near));
         }
         float4 effect(FX fx, P p) {
-          float3 n = slopes(fx, p); bool ice = p.surface == 2, free_ = loose(fx);
+          bool ice = p.surface == 2, free_ = loose(fx); if (beside(fx, free_)) return fx.src();
+          float3 n = slopes(fx, p);
           // The frost creeps in from the edges, needles first.
-          float2 m = abs(fx.uv - 0.5) * 2.0; float in_ = length(pow(m, 2.6)) + 0.22 * swells(float3(fx.centered() * 3.4, 4.0), 4) + (ice ? 0.5 * n.z : 0.0);
+          float2 m = abs(fx.uv - 0.5) * 2.0; if (free_) m.x *= 0.7; // on titles less from the sides, or the first and last letters are lost
+          float in_ = length(pow(m, 2.6)) + 0.22 * swells(float3(fx.centered() * 3.4, 4.0), 4) + (ice ? 0.5 * n.z : 0.0);
           float cover = p.open <= 0.0 ? 1.0 : smoothstep(p.open * 1.05, p.open * 1.05 + 0.4, in_);
           float reach = p.surface == 0 ? 6.0 * fx.px + p.blur * 0.55 : p.size * (ice ? 0.35 : 0.9) + p.blur * 0.25;
           float2 uv = fx.uv + n.xy * p.grain * reach * cover / fx.size;
@@ -142,7 +145,7 @@ enum GlassEffects {
           float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0);
           c.rgb = mix(c.rgb, p.color.rgb * c.a, clamp(milk, 0.0, 1.0));
           c.rgb += (c.a - c.rgb) * clamp(pow(max(lit, 0.0), 2.0) * (p.surface == 0 ? 0.1 : (ice ? 0.14 : 0.4)), 0.0, 0.8);
-          return cut(fx, c);
+          return c;
         }
         """)
 
@@ -202,7 +205,7 @@ enum GlassEffects {
           return behind > r * 1.3 && small > 0.01 ? wetter(w, drop(b, small, px * 1.5 + 0.02)) : w;
         }
         float4 effect(FX fx, P p) {
-          float unit = fx.px * p.size, t = fx.time * p.speed + 40.0; float2 q = fx.pos / unit; bool free_ = loose(fx);
+          float unit = fx.px * p.size, t = fx.time * p.speed + 40.0; float2 q = fx.pos / unit; bool free_ = loose(fx); if (beside(fx, free_)) return fx.src();
           float4 w = 0.0; float many = p.rain;
           w = wetter(w, runners(q / 150.0, t, fx.size.y / unit / 150.0, p.run * min(many * 1.6, 1.0), 1.0 / unit / 150.0, 1.0));
           w = wetter(w, runners(q / 84.0 + 0.37, t * 1.3, fx.size.y / unit / 84.0, p.run * min(many * 1.3, 0.9), 1.0 / unit / 84.0, 9.0));
@@ -214,7 +217,7 @@ enum GlassEffects {
           float wiped = max(w.w, 0.0);
           float4 far = mix(soft(fx, 0, fx.uv, free_), soft(fx, 1, fx.uv, free_), wiped * 0.8);
           far.rgb = mix(far.rgb, (0.72 + 0.2 * luma(far.rgb)) * float3(0.93, 0.97, 1.0) * far.a, p.mist * (1.0 - wiped));
-          if (w.z <= 0.0) return cut(fx, far);
+          if (w.z <= 0.0) return far;
           // A drop is a strong little lens: the whole surroundings upside down, squeezed most at its rim.
           float l = min(length(w.xy), 1.0), dome = sqrt(max(1.0 - l * l, 0.0));
           float2 look = fx.uv - w.xy * (0.16 + 0.22 * l * l) * float2(1.0 / fx.aspect, 1.0);
@@ -222,7 +225,7 @@ enum GlassEffects {
           c.rgb *= mix(1.0, (0.5 + 0.62 * smoothstep(0.0, 0.75, dome)) * (1.0 + 0.3 * w.y), p.shine);
           float glint = smoothstep(0.3, 0.1, length(w.xy - float2(-0.36, -0.42))) + 0.45 * smoothstep(0.42, 0.0, length(w.xy - float2(0.25, 0.55)));
           c.rgb += (c.a - c.rgb) * clamp(glint * 0.75 * p.shine, 0.0, 1.0);
-          return cut(fx, mix(far, c, w.z));
+          return mix(far, c, w.z);
         }
         """)
 
@@ -252,6 +255,7 @@ enum GlassEffects {
         margin: { abs($0["amount"]) / 100 * $0["size"] + $0["blur"] },
         shader: glass + """
         float4 effect(FX fx, P p) {
+          bool sharp = p.blur < 0.75, free_ = loose(fx); if (beside(fx, free_)) return fx.src();
           // Whole blocks, centered, so that the wall ends evenly on all sides.
           float2 q = (fx.pos - fx.size * 0.5) / p.size + 0.5, i = floor(q), s = (q - i) * 2.0 - 1.0; float px = 2.0 / p.size;
           float2 mid = i * p.size / fx.size + 0.5;
@@ -264,7 +268,7 @@ enum GlassEffects {
           float2 push = s * 0.55 + out_ * steep * 0.8 + wave * 0.55; float power = p.amount * (p.amount < 0.0 ? 4.0 : 1.6);
           float2 uv = mid + (s + push * power) * 0.5 * p.size / fx.size;
           float2 fringe = out_ * steep * 0.05 * p.size / fx.size * abs(p.amount);
-          bool sharp = p.blur < 0.75, free_ = loose(fx); float4 c = sharp ? pane(fx, uv, free_) : soft(fx, 0, uv, free_);
+          float4 c = sharp ? pane(fx, uv, free_) : soft(fx, 0, uv, free_);
           float3 lo = (sharp ? pane(fx, uv - fringe, free_) : soft(fx, 0, uv - fringe, free_)).rgb, hi = (sharp ? pane(fx, uv + fringe, free_) : soft(fx, 0, uv + fringe, free_)).rgb;
           c.rgb = float3(lo.r, c.g, hi.b);
           float3 glow = soft(fx, 1, uv, free_).rgb;
@@ -279,7 +283,7 @@ enum GlassEffects {
           if (free_) c *= smoothstep(0.02, 0.22, fx.pass(1, fx.uv).a); // blocks far from a title would only catch stray bits of it
           float block = smoothstep(px, -px, d);
           float3 joint = p.color.rgb * (0.75 + 0.35 * saturate(d / max(gap, 0.01)));
-          return cut(fx, p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * c.a, c, block) : c);
+          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * c.a, c, block) : c;
         }
         """)
 
