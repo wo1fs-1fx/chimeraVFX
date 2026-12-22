@@ -204,11 +204,9 @@ public extension Prop {
         guard let i = segment(at: t) else { return extend(to: t) }
         if isFunction(i) { bakeCurve(i, path: path); return insertKey(t, path: path, tolerance: tolerance) }
         let a = keys[i], b = keys[i + 1]
+        fixSides(around: i, path: path)
         if a.out == .hold { keys.insert(Keyframe(t, a.v, out: .hold), at: i + 1); return i + 1 }
 
-        // Sides that follow their neighbors would turn when a new one comes between them.
-        if a.into == .auto, i > 0 { setEase(i, into: true, dims: [], path: path) }
-        if b.out == .auto, i + 2 < keys.count { setEase(i + 1, into: false, dims: [], path: path) }
         var k = Keyframe(t, keyed(at: t, path: path))
         let cuts = travel(i, path: path).indices.map { Cut(curve(i, $0, path: path), at: t) }
         // In what the two halves count: units as before, distance from their own start (turned around past the ends of a path), or their
@@ -222,7 +220,9 @@ public extension Prop {
                 keys[i].pathOut = l.out; k.pathIn = l.into; k.pathOut = r.out; keys[i + 1].pathIn = r.into
             }
         } else if a.v.components == nil {
-            left = 1 / max(1e-6, cuts[0].v); right = 1 / max(1e-6, 1 - cuts[0].v)
+            // A curve that goes past its ends can be before the start here, or behind the end: then that half runs the other way.
+            let s = cuts[0].v
+            left = abs(s) > 1e-4 ? 1 / s : 0; right = abs(1 - s) > 1e-4 ? 1 / (1 - s) : 0
         }
         if a.out != .linear || b.into != .linear {
             func scaled(_ e: Ease, _ k: Double) -> Ease { Ease(speed: e.speed * k, influence: e.influence) }
@@ -234,6 +234,12 @@ public extension Prop {
         keys[i].curve = nil
         keys.insert(k, at: i + 1)
         return i + 1
+    }
+
+    /// Outside a segment, sides that follow their neighbors would turn when a new keyframe comes into it: they get the speed they have.
+    private mutating func fixSides(around i: Int, path: Bool) {
+        if keys[i].into == .auto, i > 0 { setEase(i, into: true, dims: [], path: path) }
+        if keys[i + 1].out == .auto, i + 2 < keys.count { setEase(i + 1, into: false, dims: [], path: path) }
     }
 
     /// A keyframe before the first or after the last one: with the same value, so nothing moves in between.
@@ -256,6 +262,7 @@ public extension Prop {
     mutating func bakeCurve(_ i: Int, path: Bool) {
         guard i >= 0, i + 1 < keys.count, isFunction(i), let c = keys[i].curve.flatMap({ Easing.named($0) }) else { return }
         let old = self, a = keys[i], b = keys[i + 1], dt = b.t - a.t, motion = MotionPath(a, b)
+        fixSides(around: i, path: path)
         keys[i].curve = nil
         for (n, q) in c.parts.enumerated() {
             let at = i + n
