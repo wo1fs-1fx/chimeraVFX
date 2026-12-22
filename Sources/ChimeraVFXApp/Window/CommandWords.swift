@@ -121,6 +121,7 @@ enum CommandWords {
         Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
+        Sound While Scrubbing: audio skimming hear
         Magnetic Main Lane: storyline ripple position
         Library: browser effects panel sidebar
         Inspector: properties effect controls panel sidebar

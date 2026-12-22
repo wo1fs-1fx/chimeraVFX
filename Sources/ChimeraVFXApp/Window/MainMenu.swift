@@ -153,7 +153,7 @@ enum MainMenu {
             line,
             ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
-            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { !m.clips(after: m.now).isEmpty }) { m.select(after: m.now) },
+            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { let t = m.now; return m.comp.clips.contains { $0.start >= t - 1e-6 } }) { m.select(after: m.now) },
             line,
             ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
@@ -302,6 +302,7 @@ enum MainMenu {
             ActionItem("Zoom to Selection", "z", .option, if: clips) { m.zoomToSelection() },
             ActionItem("Snapping", "n", [], on: { m.timeline.snapping }) { m.timeline.snapping.toggle() },
             ActionItem("Skimming", "s", .control, on: { m.timeline.skimming }) { m.timeline.skimming.toggle() },
+            ActionItem("Sound While Scrubbing", on: { m.player.hearsScrubbing }) { m.player.hearsScrubbing.toggle() },
             ActionItem("Magnetic Main Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
             ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },
