@@ -301,7 +301,7 @@ import VFXRender
             for k in row.dropFirst() { let t = (k.start + from) * 2; #expect(abs(t - t.rounded()) < 0.12, "cut at \(k.start) in the video, \(k.start + from) in the song") }
             #expect(!c.markers.isEmpty)
         }
-        #expect(try b.engine.run(["op": "check", "project": "trip"], who: "x").message.contains("black") == false)
+        #expect(b.engine.run(["op": "check", "project": "trip"], who: "x").message.contains("black") == false)
         b.no(["op": "cut_to_beat", "every": "sometimes"], "“every” is")
         b.no(["op": "cut_to_beat", "music": "sunset.jpg"], "no sound")
         // Once more in its place, not after it.

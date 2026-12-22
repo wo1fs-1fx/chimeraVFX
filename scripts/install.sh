@@ -16,9 +16,12 @@ if pgrep -xq chimeraVFX; then
 	if pgrep -xq chimeraVFX; then echo "chimeraVFX is still open, with an export or a question. Quit it, then run this again: nothing has changed." >&2; exit 1; fi
 fi
 
+# Copied next to the older one first: when that fails, with a full disk, the older one is still there.
+NEW=/Applications/.chimeraVFX.new
+rm -rf "$NEW"
+ditto dist/chimeraVFX.app "$NEW" && codesign --verify --strict "$NEW" || { rm -rf "$NEW"; echo "The app couldn't be copied to /Applications. Nothing has changed." >&2; exit 1; }
 rm -rf /Applications/chimeraVFX.app
-ditto dist/chimeraVFX.app /Applications/chimeraVFX.app
-codesign --verify --strict /Applications/chimeraVFX.app
+mv "$NEW" /Applications/chimeraVFX.app
 
 mkdir -p "$HOME/.local/bin"
 ln -sf /Applications/chimeraVFX.app/Contents/Helpers/chimeravfx "$HOME/.local/bin/chimeravfx"
