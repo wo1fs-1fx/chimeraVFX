@@ -2,9 +2,9 @@ import VFXCore
 
 enum LightEffects {
     static let all: [EffectDef] = [
-        glow, bloom, halation, neonEdges, lightRays, LightFlare.lensFlare, streaks, starGlints,
-        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightPortrait.portraitLight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
-        LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash, LightScene.haze,
+        glow, LightScene.lightLeak, LightFlare.lensFlare, lightRays, neonEdges, LightScene.goldenHour, LightShadows.waterLight, LightShadows.windowShadows,
+        bloom, halation, streaks, starGlints, LightScene.spotlight, LightScene.haze, LightEdge.lightSweep, LightPortrait.portraitLight,
+        LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash,
     ]
 
     /// The bright parts of the picture as light, for steps drawn at half size.

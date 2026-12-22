@@ -50,7 +50,8 @@ final class DriverApplication: NSApplication {
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
 ///   {"front": true}                            as if the person came back from another program
-///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
+///   {"studio": "document.title", "page": "file.png"}   runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back;
+///                                              "page": then a picture of the page, which "snap" can't take of a window out of sight
 ///   {"spoken": "/path/file.txt"}               writes what VoiceOver finds in the front window, a line for each thing: kind, name, value, what else
 ///                                              can be done with it, and where it is. What has no name shows as "?"
 ///                                              "press": "Ferry" then does what it does for someone who can't see it, with the first thing of that name
@@ -213,6 +214,11 @@ enum Driver {
             if let w = StudioWindow.windows.values.first {
                 let r = await withCheckedContinuation { c in w.web.evaluateJavaScript(js) { v, _ in c.resume(returning: v.map { "\($0)" } ?? "nothing") } }
                 print("driver: studio: \(r)")
+                if let path = s["page"]?.text {
+                    await pause(0.6)
+                    let i = await withCheckedContinuation { c in w.web.takeSnapshot(with: nil) { i, _ in c.resume(returning: i?.cgImage(forProposedRect: nil, context: nil, hints: nil)) } }
+                    if let i { do { try RenderEngine.write(i, to: URL(fileURLWithPath: path)); print("driver: \(path) \(i.width)×\(i.height)") } catch { print("driver: \(error)") } } else { print("driver: no picture of the page") }
+                }
             } else { print("driver: the studio isn't open") }
             await pause(0.3)
         }
@@ -414,8 +420,8 @@ enum Driver {
         let (c, code) = special[name] ?? (name, 0xFFF)
         // What lies over the window and the start screen take their keys before text and menus do, as in the real app.
         if front === window, code != 0xFFF || f.contains(.command), let e = event(.keyDown, c, code, f), f.isEmpty && OverlayHost.handle(e, model) || model.start.handle(e) { return }
-        // Escape stands for the Cancel button of a sheet, whatever has the focus in it.
-        if front !== window, code == 53, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
+        // Escape stands for the Cancel button of a sheet and Return for its main one, whatever has the focus in it.
+        if front !== window, code == 53 || code == 36, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
         if let v = front.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
             let editing: [String: Selector] = [
@@ -521,6 +527,9 @@ enum Driver {
 
     private static func state(_ path: String) {
         var o: [String: JSON] = ["playhead": .number(model.player.time), "playing": .bool(model.player.playing), "selection": .array(model.selection.sorted().map { .string($0) }), "keys": .number(Double(model.keys.count))]
+        // What the viewer shows when it isn't the project at the playhead.
+        o["trying"] = .bool(model.player.trying)
+        o["peeking"] = model.player.peeking.map { .number($0) } ?? .null
         o["undo"] = .array(model.done.map { .string($0.name) })
         o["tool"] = .string(model.timeline.tool.rawValue)
         o["zoom"] = .number(model.timeline.perSecond)

@@ -57,10 +57,10 @@ enum Output {
             let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
             let with = "\(inside.isEmpty ? "" : ", shown\(inside)")\(fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))")"
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
-            guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.kind.rawValue), not visible)" }
+            guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.what), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2
             let place = covers ? "fills the frame" : "\(Int(w.rounded()))×\(Int(h.rounded())) px, \(spot(Vec2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2), c.size))"
-            return "\(k.label) (\(k.kind.rawValue)) \(place)\(see)\(with)"
+            return "\(k.label) (\(k.what)) \(place)\(see)\(with)"
         }
         let sounds = on.filter { k in !k.muted && !c.lane(k.lane).muted && (k.kind == .audio || k.kind == .video && p.item(k.media)?.hasAudio ?? false) }
         let list = pictures.isEmpty ? "nothing is on screen" : pictures.joined(separator: "; ")
@@ -80,9 +80,9 @@ enum Output {
     static func frame(_ call: Call) throws -> CommandResult {
         let p = try call.project(), f = try call.finder(p), c = f.comp
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to see yet. Add something with add_clip or add_text.") }
-        let j = call["at"], parts = j?.array ?? j?.text.flatMap { s in s.contains(",") && TimeText.read(.string(s), rate: c.rate, length: c.duration) == nil ? s.split(separator: ",").map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } : nil }
-        if let parts, parts.count > 1 { return try sheet(p, c, try parts.prefix(36).map { try f.time($0, "at") }, call) }
-        var t = try (parts?.first ?? j).map { try f.time($0, "at") } ?? f.open?.playhead ?? c.duration / 2
+        let times = call["at"].map(Read.several) ?? []
+        if times.count > 1 { return try sheet(p, c, try times.prefix(36).map { try f.time($0, "at") }, call) }
+        var t = try times.first.map { try f.time($0, "at") } ?? f.open?.playhead ?? c.duration / 2
         guard t > -1e-6 else { throw CommandError("“at” is before the start. For a moment before the end write \"end-\((-t).short)\".") }
         if t > c.duration { call.warn("The video is only \(Show.time(c.duration)) long; this is its last frame.") }
         t = t.clamped(0, max(0, c.duration - c.frame))
@@ -190,8 +190,9 @@ enum Output {
         }
         let end = Exporter.ending(s.format)
         var url = try file(path ?? (p.name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")), s.format == .png ? "" : end, overwrite: true, call)
-        if s.format != .png, url.pathExtension.lowercased() != end { url = (formats[url.pathExtension.lowercased()] ?? words[url.pathExtension.lowercased()].flatMap { formats[$0] }) == nil ? url.appendingPathExtension(end) : url.deletingPathExtension().appendingPathExtension(end) }
-        if s.format == .png, !url.pathExtension.isEmpty { url = url.deletingPathExtension() }
+        // What comes after a dot belongs to the name when it is no ending we know (“Trip v1.5”).
+        let own = url.pathExtension.lowercased(), isEnding = formats[own] != nil || words[own] != nil
+        if s.format == .png { if isEnding { url.deletePathExtension() } } else if own != end { url = (isEnding ? url.deletingPathExtension() : url).appendingPathExtension(end) }
         url = try free(url, named: path != nil, call)
         let bad = Check.structure(p).filter { $0.level == .problem }
         bad.prefix(4).forEach { call.warn($0.text) }
@@ -210,7 +211,7 @@ enum Output {
     /// The place itself, when nothing is there yet or it may be replaced; else the same with a number.
     private static func free(_ url: URL, named: Bool, _ call: Call) throws -> URL {
         if try call.flag("overwrite") ?? false, FileManager.default.fileExists(atPath: url.path) { return url }
-        let free = call.engine.exports.free(url)
+        let free = Exporter.freeName(url)
         if free != url, named { call.warn("There already is a “\(url.lastPathComponent)”, so this one is “\(free.lastPathComponent)”. Send \"overwrite\": true to replace it.") }
         return free
     }

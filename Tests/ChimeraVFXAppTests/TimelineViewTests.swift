@@ -162,6 +162,33 @@ import VFXRender
         }
     }
 
+    /// A moment comes into view: a near one by scrolling just enough, a far one in the middle, and nothing empty shows that needn't.
+    @Test func momentsComeIntoView() {
+        let t = TimelineState()
+        t.width = 1000; t.perSecond = 10; t.length = 600; t.left = 100
+        for (time, left) in [(150.0, 100.0), (202, 106), (104, 100), (400, 350), (600, 504), (900, 804), (5, t.leftmost)] {
+            t.reveal(time)
+            #expect(abs(t.left - left) < 1e-9, "\(time) should show from \(left), not \(t.left)")
+        }
+        // Everything fits.
+        t.length = 60; t.left = 500
+        t.reveal(40)
+        #expect(t.left == t.leftmost)
+    }
+
+    /// A text that is added at the playhead is written at once: its letters would be shortcuts otherwise.
+    @Test func newTextsAreWritten() throws {
+        let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 9), .plain("t", 0, 9, .text, lane: 1)] }
+        m.select("t")
+        m.use(.element("solid"))
+        #expect(m.viewer.typing == nil)
+        m.use(.element("text"))
+        #expect(m.viewer.typing == m.clip?.id && m.clip?.kind == .text && m.clip?.id != "t")
+        m.viewer.typing = nil
+        m.use(.element("text"), at: .lane(1, 20, .free))
+        #expect(m.viewer.typing == nil && m.clip?.start == 20)
+    }
+
     /// A clip lights up for exactly those things that change it when they are dropped there.
     @Test func whatGoesOnWhichClip() throws {
         let p = PresetRegistry.shared

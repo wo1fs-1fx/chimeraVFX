@@ -54,9 +54,9 @@ final class RulerView: NSView {
                 Ink.draw(Ink.line(s.text(n), RulerView.labelFont, n % s.base == 0 ? Theme.text2 : Theme.text3), at: CGPoint(x: x + 4, y: 11), in: c)
             } else if n % s.long == 0 { long.addRect(CGRect(x: x, y: h - 7, width: px, height: 7)) } else { short.addRect(CGRect(x: x, y: h - 4, width: px, height: 4)) }
         }
-        c.setFillColor(Theme.text3.withAlphaComponent(0.55).cgColor)
+        c.setFillColor(Theme.faint.withAlphaComponent(0.55).cgColor)
         c.addPath(short); c.fillPath()
-        c.setFillColor(Theme.text3.cgColor)
+        c.setFillColor(Theme.faint.cgColor)
         c.addPath(long); c.fillPath()
 
         drawMarkers(c, comp)

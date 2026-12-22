@@ -141,6 +141,13 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         }
     }
 
+    /// Sent on the main thread when a file is another than the last time it was read, is gone, or is back.
+    public static let changed = Notification.Name("vfx.media.changed")
+
+    /// Looks whether somebody changed these files. Those that are open are read again then, as soon as nobody writes to them any more.
+    /// It can take long when a disk has to wake up, so not on the main thread.
+    public static func lookAgain(_ items: [MediaItem], project: ID) { OpenFiles.shared.look(items, project: project) }
+
     /// Closes files that haven't been used for a while.
     public func tidy() {
         OpenFiles.shared.tidy()

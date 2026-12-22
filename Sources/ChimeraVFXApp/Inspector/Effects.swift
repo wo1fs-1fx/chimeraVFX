@@ -139,7 +139,7 @@ struct HeadBody: View, Equatable {
         HStack(spacing: 0) {
             Button {
                 let all = Held.keys.contains(.option), ids = all ? Set((desk.clip?.effects ?? []).map(\.id)) : [id]
-                withAnimation(.easeOut(duration: 0.14)) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
+                withAnimation(Desk.glide) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 17, height: 24).contentShape(Rectangle())
@@ -219,6 +219,9 @@ struct EffectNote: View {
                 if d == nil { Note(symbol: "questionmark.circle.fill", text: "This version doesn’t know this effect. It is skipped, and stays in the project.", tint: Theme.warn, action: "Remove") { desk.model.removeEffects(id) } }
                 // (The renderer says the same of an effect it doesn't know.)
                 if d != nil, let p = desk.model.problems[id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
+                if let n = desk.model.notes[id] { Note(symbol: "person.fill.questionmark", text: n) }
+                let lacks = desk.model.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
+                if !lacks.isEmpty { Note(symbol: lacks.contains(.beats) ? "metronome" : "waveform", text: EffectNeed.tell(lacks), action: song == nil ? "" : listens ? "Listening…" : "Find Beats") { if let song { desk.model.findBeats(song) } } }
                 if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about, action: "OK") { desk.explained.remove(id) } }
                 if e.type == ChimeraFX.effect { LookCard(desk: desk, columns: columns, clip: k, effect: e) }
             }

@@ -506,8 +506,8 @@ public enum Timeline {
     }
 
     /// Moves what comes after some times on some lanes. A linked clip goes along with the one it played together with (`old` is how it was),
-    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. What belongs together
-    /// with a clip of the magnetic main lane stays with that.
+    /// by the most any of the two has to, but not to before the start of the timeline; and a matte with its picture. The clips of the magnetic
+    /// main lane stay, and so does what is of a group with one of them.
     private static func push(_ old: Comp, _ rows: [(lane: Int, after: Double, by: Double)], except: Set<ID> = [], in c: inout Comp) {
         let e = c.frame * 0.51, row = Row(old.clips, magnetic: old.magnetic)
         func own(_ k: Clip) -> Double { except.contains(k.id) ? 0 : rows.reduce(0) { $0 + ($1.lane == k.lane && k.start >= $1.after - e ? $1.by : 0) } }
@@ -938,6 +938,22 @@ public enum Timeline {
         var n = k
         n.duration = max(c.frame, c.snapToFrame(d))
         p.edit(comp) { replace(k, by: n, in: &$0) { $1 } }
+    }
+
+    /// Shows another file in a clip, from some second of it on. Its place, movement and effects stay, and so does its length as far as there
+    /// is enough of the file.
+    public static func swap(_ id: ID, to m: MediaItem, from: Double = 0, comp: ID, in p: inout Project) {
+        guard let c = p.comp(comp), let k = c.clip(id) else { return }
+        var n = k
+        n.kind = m.kind == .video ? .video : (m.kind == .image ? .image : .audio)
+        n.media = m.id
+        if k.name == p.item(k.media)?.name { n.name = m.name }
+        n.props = k.props.filter { n.spec($0.key) != nil && $0.key != "timeRemap" }
+        n.reversed = false
+        n.sourceIn = m.kind == .image ? 0 : from
+        if m.kind == .image { n.speed = 1 }
+        p.edit(comp) { c in if let i = c.index(id) { c.clips[i] = n } }
+        if m.kind != .image, case let room = (m.duration - from) / n.speed, room < k.duration - c.frame { setLength(id, c.rate.time(ofFrame: c.rate.frame(at: room)), comp: comp, in: &p) }
     }
 
     /// A clip whose length has changed. On the magnetic main lane the others make room, and what lies over it goes where its `moment` is now.

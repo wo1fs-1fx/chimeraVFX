@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VFXAgent
 import VFXCore
 
 /// Left of the title: back to the projects, the library, undo and redo, import.
@@ -9,7 +10,7 @@ struct TopLeft: View {
         HStack(spacing: 4) {
             // (The toolbar complains about items without a size.)
             Color.clear.frame(width: 1, height: 24)
-            if model.project != nil {
+            if model.gist.id != nil {
                 IconButton("square.grid.2x2", "All projects (⌘O)") { model.close() }
                 IconButton("sidebar.left", "Library (⌥⌘1)", on: model.panels.showLibrary) { model.panels.showLibrary.toggle() }
                 Line(vertical: true).frame(height: 14).padding(.horizontal, 4)
@@ -95,19 +96,20 @@ struct TopTitle: View {
     let model: AppModel
 
     var body: some View {
-        if let p = model.project {
+        let g = model.gist
+        if g.id != nil {
             HStack(spacing: 0) {
                 if let why = model.saveProblem {
                     LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
                     Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityHidden(!model.unsaved)
                 }
-                ProjectName(model: model, name: p.name)
-                ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
+                ProjectName(model: model, name: g.name)
+                ForEach(Array(g.path.enumerated()), id: \.offset) { i, name in
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4)
-                    Crumb(name: p.comp(id)?.name ?? id, here: i == model.trail.count - 1) { model.leave(to: i + 1) }
+                    Crumb(name: name, here: i == g.path.count - 1) { model.leave(to: i + 1) }
                 }
-                FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
+                FormatNote(text: "\(g.width) × \(g.height)  ·  \(g.rate.name) fps") { model.showFormat() }.padding(.leading, 9)
             }
             .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
         } else { Color.clear.frame(width: 1, height: 24) }
@@ -121,7 +123,7 @@ private struct ProjectName: View {
     @State private var over = false
 
     var body: some View {
-        let inside = !model.trail.isEmpty
+        let inside = !model.gist.path.isEmpty
         if model.panels.renaming {
             NameLine(name, Theme.font(13, 640)) { new in if let new { model.renameProject(new) } else { model.panels.renaming = false } }
                 .frame(width: 230).padding(.horizontal, 5).frame(height: 24).well(true, radius: 6)
@@ -178,14 +180,14 @@ private struct Crumb: View {
 }
 
 private struct FormatNote: View {
-    let comp: Comp
+    let text: String
     let action: () -> Void
     @State private var over = false
     var body: some View {
         Button(action: action) {
-            Text(verbatim: "\(comp.width) × \(comp.height)  ·  \(comp.rate.name) fps").font(Theme.digits(11).ui).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).fixedSize().frame(height: 24).contentShape(Rectangle())
+            Text(verbatim: text).font(Theme.digits(11).ui).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).fixedSize().frame(height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background")
+        .buttonStyle(.plain).onHover { over = $0 }.help("Size, frame rate and background (⌘J)")
     }
 }
 
@@ -197,7 +199,7 @@ struct TopRight: View {
         let panels = model.panels, dim = panels.dimmed
         HStack(spacing: 8) {
             Color.clear.frame(width: 1, height: 24)
-            if model.project != nil {
+            if model.gist.id != nil {
                 // (The tour points at it.)
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
                 IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
@@ -247,8 +249,8 @@ private struct ExportButton: View {
                 }
                 .buttonStyle(.plain).onHover { over = $0 }.help("Exporting “\(j.name)”").accessibilityLabel("Exporting “\(j.name)”, \(Int(j.progress * 100)) percent")
             } else {
-                TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.comp.clips.isEmpty)
-                    .help(model.comp.clips.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
+                TextButton("Export", symbol: "square.and.arrow.up", style: .accent, height: 24) { model.panels.showExport = true }.disabled(model.gist.isEmpty)
+                    .help(model.gist.isEmpty ? "There is nothing on the timeline yet" : "Make a video of it (⌘E)")
             }
         }
         .frame(width: 84, height: 24).background(Anchor("exports"))
@@ -271,12 +273,14 @@ struct Ring: View {
 
 // MARK: The history
 
-/// The last steps with who made them, newest on top; what was undone lies above, dimmed. A click goes to the project as it was right after that step.
+/// The last steps with who made them, newest on top; what was undone lies above, dimmed. A click goes to the project as it was right after that
+/// step. Below them, how the project was before it was opened, and at times since then.
 struct HistoryView: View {
     let model: AppModel
+    @State private var versions: [Version] = []
 
     var body: some View {
-        let back = Array(model.done.suffix(40)), ahead = model.undone, first = model.done.count - back.count
+        let back = Array(model.done.suffix(40)), ahead = model.undone, first = model.done.count - back.count, steps = ahead.count + back.count + (first == 0 ? 1 : 0)
         VStack(alignment: .leading, spacing: 0) {
             Label10("History").padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 7)
             ScrollViewReader { scroll in
@@ -285,13 +289,48 @@ struct HistoryView: View {
                         ForEach(ahead.indices, id: \.self) { i in HistoryRow(name: ahead[i].name, who: ahead[i].who, state: .ahead) { model.travel(-(ahead.count - i)) } }
                         ForEach(back.indices.reversed(), id: \.self) { i in HistoryRow(name: back[i].name, who: back[i].who, state: i == back.count - 1 ? .here : .back) { model.travel(back.count - 1 - i) }.id(i == back.count - 1 ? "here" : "\(i)") }
                         if first == 0 { HistoryRow(name: "Opened", who: nil, state: back.isEmpty ? .here : .back) { model.travel(back.count) } }
+                        if !versions.isEmpty {
+                            Label10("Earlier Versions").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 5).id("versions")
+                            ForEach(versions) { v in VersionRow(version: v) { model.goBack(to: v) } }
+                        }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 6)
                 }
-                .frame(height: min(364, CGFloat(ahead.count + back.count + (first == 0 ? 1 : 0)) * 26 + 6))
+                .frame(height: min(364, CGFloat(steps + versions.count) * 26 + (versions.isEmpty ? 6 : 36)))
                 .onAppear { if ahead.count > 6 { scroll.scrollTo("here", anchor: .center) } }
+                .onChange(of: versions) { was, _ in if was.isEmpty, model.panels.toVersions { scroll.scrollTo("versions", anchor: .top) } }
             }
         }
+        // (Again after every step: going back keeps what was there as a version, too.)
+        .task(id: model.done.count) {
+            guard let id = model.project?.id else { return }
+            versions = await Task.detached { [store = model.store] in AppModel.versions(id, store) }.value
+        }
+        .onDisappear { model.panels.toVersions = false }
+    }
+}
+
+private struct VersionRow: View {
+    let version: Version
+    let action: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        let h = version.head, by = h.who.isEmpty ? "" : " by \(h.who)"
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock").font(.system(size: 9.5, weight: .medium)).foregroundStyle((over ? Theme.accent : Theme.text3).ui).frame(width: 10)
+                Text(Ago.moment(h.at)).font(Theme.font(12, 500).ui).foregroundStyle((over ? Theme.text : Theme.text2).ui)
+                Spacer(minLength: 6)
+                if !h.who.isEmpty { Text(h.who).font(Theme.font(10.5, 540).ui).foregroundStyle(Theme.accent.ui) }
+                Text(verbatim: "\(clipsText(h.clips))  ·  \(lengthText(h.duration))").font(Theme.font(10.5, 480).ui).monospacedDigit().foregroundStyle(Theme.text3.ui)
+            }
+            .lineLimit(1).padding(.horizontal, 7).frame(height: 25)
+            .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.7) : .clear).ui))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { over = $0 }
+        .help("Goes back to how it was then\(h.what.isEmpty ? "" : ", after “\(h.what.gist.typeset)”\(by)"). Undo brings back what is there now.")
     }
 }
 

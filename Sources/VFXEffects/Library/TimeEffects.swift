@@ -10,7 +10,7 @@ enum TimeEffects {
         tags: ["echo", "ghost", "motion", "afterimage", "light trails", "comet", "smear", "smoke", "persistence", "light painting", "lights", "tracers", "long", "dance", "painting"],
         params: [
             .number("length", "Length", 1, 0.05...3, .seconds, "How long the trail takes to fade", slider: 0.1...2),
-            .choice("blend", "What Leaves Trails", "normal", [("normal", "Everything"), ("lighten", "Bright Things"), ("darken", "Dark Things")], "Bright Things is for lights at night, Dark Things for someone in front of a bright wall"),
+            .choice("blend", "Leaves Trails", "normal", [("normal", "Everything"), ("lighten", "Bright Things"), ("darken", "Dark Things")], "Bright Things is for lights at night, Dark Things for someone in front of a bright wall"),
             .px("soft", "Softness", 16, 0...200, "How blurred the trail is at its end", slider: 0...80),
             .px("drift", "Drift", 0, 0...3000, "How far the trail floats away in a second", slider: 0...500),
             .angle("angle", "Drift Direction", -90, "-90 is up, 0 is to the right").when("drift", over: 0),

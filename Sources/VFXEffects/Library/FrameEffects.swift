@@ -1,8 +1,8 @@
 import VFXCore
 
 enum FrameEffects {
-    static let all: [EffectDef] = [dropShadow, longShadow, outline, roundCorners, border, neonFrame, vignette, cinemaBars, gridRepeat, splitMirror,
-                                    PaperEffects.instantPhoto, filmStrip, PaperEffects.tornPaper, PaperEffects.tapedPhoto, viewfinder, floorReflection, PaperEffects.page] + FrameObjects.all
+    static let all: [EffectDef] = [vignette, cinemaBars, dropShadow, outline, roundCorners, border, PaperEffects.instantPhoto, filmStrip, neonFrame, splitMirror,
+                                    PaperEffects.tapedPhoto, PaperEffects.tornPaper, gridRepeat, viewfinder, PaperEffects.page] + FrameObjects.all + [floorReflection, longShadow]
 
     /// Metal that the frames share: distances to cards and what they cover. Everything is in render pixels.
     static let frames = """
@@ -276,7 +276,7 @@ enum FrameEffects {
             .number("speed", "Speed", 0.35, -10...10, .times, "Rounds per second", slider: -2...2),
             .integer("lights", "Lights", 2, 1...12, "How many race after each other"),
             .percent("tail", "Tail", 80, 1...100, "How long each light trails; at 100 the ring is closed"),
-            .px("width", "Line Width", 7, 1...200, "How thick the glowing line is", slider: 1...40),
+            .px("width", "Line Width", 9, 1...200, "How thick the glowing line is", slider: 1...40),
             .px("inset", "Inset", 54, -1000...2000, "How far inside the picture's edge it runs; below 0 around titles and smaller clips", slider: -60...200),
             .px("radius", "Rounding", 46, 0...2000, "How round its corners are", slider: 0...300),
         ],
@@ -289,7 +289,7 @@ enum FrameEffects {
         // The lit line, then its glow near and far. A real blur, so the light also spreads past its own ends.
         passes: [.run("tube", scale: 0.5), .blur(scale: 0.25) { 14 + $0["width"] * 1.5 + $0["glow"] * 0.2 }, .blur(scale: 0.125, input: 0) { 90 + $0["glow"] * 1.6 }, .run("effect")],
         animated: true,
-        margin: { max(-$0["inset"], 0) + 100 + $0["glow"] * 1.6 },
+        margin: { max(-$0["inset"], 0) + 100 + $0["glow"] * 1.6 }, poster: 0.6,
         shader: frames + """
         // Color and strength of the light at a place on the line, and how far (in reference pixels) the line's middle is.
         static float4 light(FX fx, P p, thread float& d) {
@@ -358,7 +358,7 @@ enum FrameEffects {
         params: [
             .choice("ratio", "Shape", "239", [("239", "2.39 : 1, Wide Cinema"), ("200", "2 : 1, Series"), ("185", "1.85 : 1, Cinema"), ("169", "16 : 9"),
                                               ("43", "4 : 3, Old Television"), ("11", "1 : 1, Square"), ("916", "9 : 16, Phone"), ("custom", "Custom")],
-                    "The shape that stays open between the bars"),
+                    "The shape that stays open between the bars. In an upright video the cinema shapes take away as much as in a wide one"),
             .number("custom", "Custom Shape", 2.76, 0.1...10, .none, "Width divided by height", slider: 0.4...4).when("ratio", "custom"),
             .percent("amount", "Slide In", 100, 0...200, "0 is open, 100 the chosen shape, 200 completely closed"),
             .color("color", "Color", "#000000", "What the bars are made of; clear colors let the picture shine through"),
@@ -372,6 +372,7 @@ enum FrameEffects {
         shader: frames + """
         float4 effect(FX fx, P p) {
           float ratios[8] = { 2.39, 2.0, 1.85, 16.0 / 9.0, 4.0 / 3.0, 1.0, 9.0 / 16.0, p.custom }, want = ratios[clamp(p.ratio, 0, 7)];
+          if (p.ratio < 3 && fx.aspect < 1.0) want *= fx.aspect * 9.0 / 16.0; // a real 2.39 would leave a narrow strip of an upright video
           bool flat = want >= fx.aspect; // bars above and below, or left and right
           float whole = flat ? fx.size.y : fx.size.x, open = 0.5 * (flat ? fx.size.x / want : fx.size.y * want);
           float half_ = p.amount <= 1.0 ? mix(whole * 0.5 + p.soft, open, p.amount) : open * (2.0 - p.amount) - p.soft * (p.amount - 1.0);

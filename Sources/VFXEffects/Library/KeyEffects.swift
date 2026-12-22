@@ -2,7 +2,7 @@ import VFXCore
 
 /// Making parts of a picture clear: by color, by brightness, by cleaning up an edge. What finds people and things by itself is in SubjectEffects.swift.
 enum KeyEffects {
-    static let all: [EffectDef] = [greenScreen, colorKey, lumaKey, removeBlack, matteCleanup, cutout, backgroundBlur, sticker, keepSubjectColor]
+    static let all: [EffectDef] = [cutout, greenScreen, backgroundBlur, sticker, keepSubjectColor, colorKey, lumaKey, removeBlack, matteCleanup]
 
     /// How many rounds `moved` takes: short steps keep corners and thin parts clean.
     @Sendable static func rounds(_ v: ParamValues) -> Int { max(1, Int((abs(v["shrink"]) / 7).rounded(.up))) }
@@ -165,7 +165,7 @@ enum KeyEffects {
     static let lumaKey = EffectDef(
         "lumaKey", "Luma Key", .key,
         about: "Makes the bright or the dark parts of the picture clear, for ink on paper, silhouettes, smoke and titles filmed off a wall.",
-        tags: ["brightness", "transparent", "matte", "white background", "black background", "silhouette"],
+        tags: ["transparent", "matte", "white background", "black background", "silhouette", "brightness"],
         params: [
             .choice("remove", "Remove", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")], "Which parts become clear"),
             .percent("level", "Level", 40, 0...100, "The brightness where parts start to disappear"),

@@ -153,8 +153,7 @@ enum RetroKit {
 
     /// The moment a film frame was taken, in seconds from now: holds the picture at `rate` frames a second.
     static func hold(_ rate: Double, _ time: Double) -> Double {
-        let r = max(0.5, rate)
-        return (time * r + 0.01).rounded(.down) / r - time
+        EffectMemory.hold(max(0.5, rate), time)
     }
 
     /// A line of on-screen text. A letter is 12 blocks wide and 20 high; a block is `block` reference pixels.

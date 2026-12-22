@@ -5,7 +5,7 @@ import VFXCore
 extension AppModel {
     /// The widest and the closest zoom that make sense: everything in half the view, a frame wide enough to aim at.
     var zooms: ClosedRange<Double> {
-        let near = max(400, comp.rate.value * 60), far = (timeline.width * 0.5 / max(10, comp.duration)).clamped(TimelineState.zooms.lowerBound, 60)
+        let near = max(400, gist.rate.value * 60), far = (timeline.width * 0.5 / max(10, gist.duration)).clamped(TimelineState.zooms.lowerBound, 60)
         return far...near
     }
 
@@ -18,6 +18,14 @@ extension AppModel {
     /// Opens or closes the keyframe rows of clips.
     func showRows(_ ids: Set<ID>, _ on: Bool) {
         if on { timeline.shown = nil; timeline.opened.formUnion(ids) } else { timeline.opened.subtract(ids) }
+    }
+
+    /// Selected keyframes bring their clips along: what the inspector, the curve editor and pasting go by.
+    func selectOwners() {
+        let mine = keys, owners = Set(mine.map(\.prop.clip))
+        guard !owners.isEmpty, !owners.isSubset(of: selection) || !owners.contains(lead ?? "") else { return }
+        select(owners.isSubset(of: selection) ? selection : owners, lead: lead.flatMap { owners.contains($0) ? $0 : nil } ?? comp.clips.first { owners.contains($0.id) }?.id)
+        keys = mine
     }
 
     /// Stretches or squeezes a group of keyframes around a moment of the timeline. They land on frames; others in their way are replaced.

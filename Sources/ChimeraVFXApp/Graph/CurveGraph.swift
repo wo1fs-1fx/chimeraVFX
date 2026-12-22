@@ -298,11 +298,11 @@ final class CurveGraph: NSView {
             for i in chosen.isEmpty ? Array(k.indices.prefix(1)) + Array(k.indices.suffix(1)) : Array(sel) where k.indices.contains(i) { a = min(a, l.start + k[i].t); b = max(b, l.start + k[i].t) }
         }
         guard a <= b else { return }
-        // One keyframe alone gets a second around it.
-        let len = max(b - a, 1), mid = (a + b) / 2, room = max(60, bounds.width - 120)
+        // One keyframe alone gets a second around it. The first one stands clear of the scale's numbers.
+        let len = max(b - a, 1), mid = (a + b) / 2, left = 84.0, room = max(60, bounds.width - left - 48)
         let z = model.zooms, p = (room / len).clamped(z.lowerBound, z.upperBound)
         model.timeline.perSecond = p
-        model.timeline.left = max(model.timeline.leftmost, mid - bounds.width / 2 / p)
+        model.timeline.left = max(model.timeline.leftmost, mid - (left + room / 2) / p)
         state.fitting = true
     }
 
@@ -426,7 +426,7 @@ final class CurveGraph: NSView {
     private func placePlayhead() {
         guard model.panels.showCurves else { return }
         let x = Double(Ink.snap(model.timeline.x(model.player.time))), h = Double(bounds.height)
-        let off = x < -5 || x > bounds.width + 5 || model.comp.id == AppModel.nothing.id
+        let off = x < -5 || x > bounds.width + 5 || model.gist.id == nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         playhead.position = CGPoint(x: x, y: 0)

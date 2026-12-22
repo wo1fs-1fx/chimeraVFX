@@ -85,7 +85,7 @@ extension Y2KEffects {
             .percent("washed", "Washed Out", 65, 0...100, "Pale blacks, weak color and a sickly tint"),
             .percent("blocks", "Compression", 45, 0...100, "Blocks and crawling edges from a tiny file"),
             .percent("noise", "Noise", 40, 0...100, "Speckles from a poor sensor"),
-            .number("fps", "Frames per Second", 10, 1...30, .none, "Fewer frames hang longer"),
+            .number("fps", "Frame Rate", 10, 1...30, .none, "Fewer frames hang longer"),
             .percent("lag", "Ghosting", 45, 0...100, "Movement leaves a copy of the frame before"),
             .toggle("smooth", "Smooth Pixels", true, "Joins the pixels softly; off shows them as squares"),
             .toggle("display", "Camera Display", false, "Battery, signal and a recording clock, as on the phone's own screen"),
@@ -141,7 +141,7 @@ extension Y2KEffects {
             .percent("hunt", "Exposure Hunting", 45, 0...100, "Brightness swells and falls as the camera tries to adjust"),
             .percent("noise", "Noise", 55, 0...100, "Grain, stripes and stuck pixels"),
             .percent("blocks", "Compression", 30, 0...100, "Blocks from a slow connection"),
-            .number("fps", "Frames per Second", 12, 1...30, .none, "Fewer frames hang longer"),
+            .number("fps", "Frame Rate", 12, 1...30, .none, "Fewer frames hang longer"),
         ],
         presets: [
             EffectPreset("Late Night Chat", ["screen": 100, "noise": 85, "drift": 40, "hunt": 30]),
@@ -196,7 +196,7 @@ extension Y2KEffects {
         params: [
             .percent("amount", "Compression", 50, 0...100, "How small the file had to be"),
             .number("lines", "Resolution", 144, 40...480, .none, "Lines of picture", slider: 60...240),
-            .number("fps", "Frames per Second", 10, 1...30, .none, "Fewer frames hang longer"),
+            .number("fps", "Frame Rate", 10, 1...30, .none, "Fewer frames hang longer"),
             .percent("sticky", "Sticky Blocks", 45, 0...100, "Blocks that skip a frame and lag behind"),
             .choice("buffer", "Buffering", "sometimes", [("never", "Never"), ("sometimes", "Now and Then"), ("always", "Always")], "Stops the picture and shows a spinner"),
             .text("message", "Message", "Buffering", "Written under the spinner").when("buffer", "sometimes", "always"),

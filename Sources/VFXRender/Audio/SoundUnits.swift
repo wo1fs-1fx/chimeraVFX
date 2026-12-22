@@ -15,6 +15,7 @@ import VFXCore
 //   stereoWidth   WidthUnit        middle and sides, the sides' lows cut, an all-pass chain for mono
 //   compressor    CompressorUnit   gain from the level around each moment
 //   voiceBoost    VoiceUnit        equalizer, leveler, compressor, de-esser
+//   voiceIsolation IsolationUnit   the voice isolation of macOS, see Isolation.swift
 //   noiseGate     GateUnit
 //   ducking       DuckingUnit      gain from the level of other clips
 //   reverb        ReverbUnit       feedback delay network of 16 lines
@@ -100,6 +101,7 @@ enum SoundUnits {
         case "stereoWidth": return WidthUnit()
         case "compressor": return CompressorUnit()
         case "voiceBoost": return VoiceUnit()
+        case "voiceIsolation": return IsolationUnit()
         case "noiseGate": return GateUnit()
         case "ducking": return DuckingUnit()
         case "reverb": return ReverbUnit()

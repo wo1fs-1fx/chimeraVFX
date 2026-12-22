@@ -63,7 +63,7 @@ import VFXCore
         func load(_ id: ID) throws -> Project { if id == "slow" { waiting.signal(); door.wait() }; return try inner.load(id) }
         func edit<R>(_ id: ID, who: String, _ change: (inout Project) throws -> (R, String)) throws -> R { try inner.edit(id, who: who, change) }
         func create(_ p: Project, who: String) throws { try inner.create(p, who: who) }
-        func remove(_ id: ID) throws { try inner.remove(id) }
+        func remove(_ id: ID, who: String) throws -> ProjectStore.Removed { try inner.remove(id, who: who) }
         func undo(_ id: ID, redo: Bool, who: String) throws -> String? { try inner.undo(id, redo: redo, who: who) }
         var open: OpenState? { nil }
         func show(project: ID?, comp: ID?, time: Double?, select: [ID]?) throws {}

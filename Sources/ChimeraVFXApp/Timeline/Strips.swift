@@ -15,6 +15,9 @@ final class Strips {
     private var sized: [ObjectIdentifier: (source: CGImage, height: Int, picture: CGImage)] = [:]
     private var waves: [ID: Double] = [:]
 
+    /// Files were changed: what was asked for before is out of date.
+    func askAgain() { asked = [:]; waves = [:]; changed() }
+
     /// The picture for a moment of a file. `spacing` is how much of the source lies between two pictures: moments are taken from a grid
     /// about that fine, so zooming and slipping use the same ones again.
     func picture(_ m: MediaItem, _ project: ID, at t: Double, spacing: Double, height: CGFloat) -> CGImage? {

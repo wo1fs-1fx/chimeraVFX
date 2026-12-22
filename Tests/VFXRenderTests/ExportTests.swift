@@ -363,6 +363,43 @@ import Testing
         #expect(try export(p, ".", settings(.h264)).url.lastPathComponent == "Trip.mp4")
         #expect(try export(p, "cut.mov", settings(.gif)).url.lastPathComponent == "cut.gif")
         #expect(try export(p, "cut v1.2", settings(.wav)).url.lastPathComponent == "cut v1.2.wav")
+        // The longest there can be.
+        let long = String(repeating: "ü", count: 120)
+        #expect(try export(p, long, settings(.wav)).url.lastPathComponent == long + ".wav")
+    }
+
+    @Test func namesOfExportsToComeAreTaken() throws {
+        let p = project([solid("a", "#B48EF7", duration: 0.5)], 64, 36), trip = folder.appendingPathComponent("Trip.mp4")
+        Exporter.promise(trip); Exporter.promise(trip)
+        #expect(Exporter.freeName(folder.appendingPathComponent("trip.mp4")).lastPathComponent == "trip 2.mp4")
+        Exporter.release(trip)
+        #expect(Exporter.freeName(trip).lastPathComponent == "Trip 2.mp4")
+        Exporter.release(trip)
+        #expect(Exporter.freeName(trip) == trip)
+        var meanwhile: Set<String> = []
+        try export(p, "Trip.mp4", settings(.h264)) { if $0 > 0, $0 < 1 { meanwhile.insert(Exporter.freeName(trip).lastPathComponent) }; return true }
+        #expect(meanwhile == ["Trip 2.mp4"])
+    }
+
+    /// What a program left behind that was killed in the middle goes away. One that is still at work isn't disturbed.
+    @Test func leftoversAreClearedAway() throws {
+        let gone = Process()
+        gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try gone.run()
+        gone.waitUntilExit()
+        for n in ["Old.mp4.\(gone.processIdentifier)-a3f0.unfinished", "Now.mp4.\(getppid())-a3f0.unfinished", "mine.unfinished"] { try FileManager.default.createDirectory(at: folder.appendingPathComponent(n), withIntermediateDirectories: false) }
+        #expect(Exporter.freeName(folder.appendingPathComponent("Old.mp4")).lastPathComponent == "Old.mp4" && Exporter.freeName(folder.appendingPathComponent("Now.mp4")).lastPathComponent == "Now 2.mp4")
+        try export(project([solid("a", "#B48EF7", duration: 0.1)], 64, 36), "New.mp4", settings(.h264))
+        #expect(Set(files) == ["New.mp4", "Now.mp4.\(getppid())-a3f0.unfinished", "mine.unfinished"])
+    }
+
+    @Test func endsThatShowNothing() throws {
+        var p = project([solid("a", "#B48EF7", duration: 4), solid("gap", "#00000000", start: 4), solid("off", "#B48EF7", start: 5)])
+        p.mainComp.clips[2].enabled = false
+        p.mainComp.clips.append(Clip(id: "s", kind: .audio, name: "Song", lane: -1, duration: 9))
+        func empty(_ more: (inout ExportSettings) -> Void = { _ in }) throws -> Double { try ExportPlan(p, settings(.h264, more)).empty }
+        #expect(try empty() == 5 && empty { $0.to = 4 } == 0 && empty { $0.from = 6 } == 3)
+        #expect(try ExportPlan(p, settings(.m4a)).empty == 0)
     }
 
     @Test func estimates() throws {
