@@ -79,12 +79,7 @@ public enum ChimeraFX {
             // (In the middle of a drag the next call is there already.)
             guard call == calls.withLock({ $0 }) else { return }
             GPU.shared.prepare(project)
-            var clips: [(effects: [Effect], far: Double)] = []
-            for c in project.comps { for k in c.clips where !k.effects.isEmpty { clips.append((k.effects, c.id == project.main ? max(0, k.start - t, (t - k.end) * 4) : 1e9)) } }
-            var looks: [String] = []
-            for e in clips.sorted(by: { $0.far < $1.far }).flatMap(\.effects) where e.type == effect && e.enabled {
-                if let l = e.params["look"]?.value.text, !looks.contains(l), !l.allSatisfy(\.isWhitespace) { looks.append(l) }
-            }
+            let looks = looks(of: project, project.main) { max(0, $0.start - t, (t - $0.end) * 4) }
             // The first time after an installation, the shaders have to be compiled.
             if !looks.isEmpty { _ = LookShaders.pipeline("look_step") }
             for l in looks.prefix(LookPlan.most * 3 / 4) {
@@ -95,6 +90,26 @@ public enum ChimeraFX {
             // Large LUTs in the look folders take a moment to read.
             _ = LookStore.shared.all
         }
+    }
+
+    /// Every look of a project once, those of a composition's nearest clips first.
+    private static func looks(of project: Project, _ comp: ID, _ far: (Clip) -> Double) -> [String] {
+        var clips: [(effects: [Effect], far: Double)] = [], looks: [String] = []
+        for c in project.comps { for k in c.clips where !k.effects.isEmpty { clips.append((k.effects, c.id == comp ? far(k) : 1e9)) } }
+        for e in clips.sorted(by: { $0.far < $1.far }).flatMap(\.effects) where e.type == effect && e.enabled {
+            if let l = e.params["look"]?.value.text, !looks.contains(l), !l.allSatisfy(\.isWhitespace) { looks.append(l) }
+        }
+        return looks
+    }
+
+    /// For an export: gets the looks and shaders of what comes ready while the frames before are drawn. Call what it returns when the export is over.
+    static func workAhead(_ project: Project, _ comp: ID, from t: Double) -> () -> Void {
+        let goes = OSAllocatedUnfairLock(initialState: true), looks = looks(of: project, comp) { $0.end > t ? max(0, $0.start - t) : 1e9 }
+        GPU.shared.prepare(project)
+        DispatchQueue.global(qos: .userInitiated).async {
+            for l in looks.prefix(LookPlan.most * 3 / 4) where goes.withLock({ $0 }) { _ = try? LookPlan.of(text(l)) }
+        }
+        return { goes.withLock { $0 = false } }
     }
 
     /// A clip's picture with its look on it.

@@ -177,7 +177,7 @@ enum Driver {
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let c = s["run"] {
             let e = engine ?? CommandEngine(host: AppHost(model))
-            engine = e
+            if engine == nil { engine = e; model.exports.follow(e) }
             let r = await Task.detached { e.run(c, who: "Test") }.value
             print("driver: \(r.ok ? "" : "failed: ")\(r.message)")
             await pause(0.2)
@@ -428,13 +428,13 @@ enum Driver {
         return NSEvent.keyEvent(with: t, location: .zero, modifierFlags: fn ? f.union(.function) : f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, characters: f.contains(.shift) ? c.uppercased() : c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)
     }
 
-    /// A letter as the keyboard sends it. Menus tell only those apart for sure: a made-up ⌃S is ⌃⇧S to them.
-    private static func pressed(_ c: String, _ f: NSEvent.ModifierFlags) -> NSEvent? {
-        guard let code = letters[c], let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true) else { return nil }
-        e.flags = CGEventFlags(rawValue: UInt64(f.rawValue))
-        return NSEvent(cgEvent: e)
+    /// A key as the keyboard sends it. Menus tell only those apart for sure: a made-up ⌃S is ⌃⇧S to them, and a made-up ⌘⌫ nothing.
+    private static func pressed(_ c: String, _ e: NSEvent) -> NSEvent? {
+        guard let code = letters[c] ?? (e.keyCode < 0xFFF ? e.keyCode : nil), let k = CGEvent(keyboardEventSource: CGEventSource(stateID: .privateState), virtualKey: code, keyDown: true) else { return nil }
+        k.flags = CGEventFlags(rawValue: UInt64(e.modifierFlags.rawValue))
+        return NSEvent(cgEvent: k)
     }
-    /// Where they are on it.
+    /// Where the letters are on it.
     private static let letters: [String: UInt16] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46]
 
     private static func key(_ name: String, _ f: NSEvent.ModifierFlags) {
@@ -458,11 +458,16 @@ enum Driver {
             if let cmd = editing[name] { if !(v.delegate?.textView?(v, doCommandBy: cmd) ?? false) { v.doCommand(by: cmd) }; return }
             if name.count == 1 { v.insertText(f.contains(.shift) ? name.uppercased() : name, replacementRange: v.selectedRange()); return }
         }
+        // A letter by itself isn't given to AppKit: it asks the menus first, and to them a made-up F is the globe key and F, full screen, before the eyes of the person at the Mac.
+        // The same are asked as in the app, in the same order, and the menus with what a keyboard sends.
+        if f.isEmpty, letters[c] != nil, front === window, let e = event(.keyDown, c, code, f) {
+            if !(OverlayHost.handle(e, model) || model.start.handle(e) || Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e)) { _ = NSApp.mainMenu?.performKeyEquivalent(with: pressed(c, e) ?? e) }
+            return
+        }
         for t in [NSEvent.EventType.keyDown, .keyUp] {
-            // With the place of the letter on the keyboard: without it the system's own menu items take a plain F for the globe key and F, full screen.
-            guard let e = event(t, c, letters[c] ?? code, f) else { continue }
-            // As in the real app: the views of the window are asked first, then the menus.
-            if t == .keyDown, !f.intersection([.command, .control]).isEmpty || code == 101, front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: pressed(name, f) ?? e) ?? false { return }
+            guard let e = event(t, c, code, f) else { continue }
+            // As in the real app: the single keys come first, then the views of the window, then the menus.
+            if t == .keyDown, !f.isEmpty || code == 101, front === window && Shortcuts.handle(e, model) || front.performKeyEquivalent(with: e) || NSApp.mainMenu?.performKeyEquivalent(with: pressed(name, e) ?? e) ?? false { return }
             NSApp.postEvent(e, atStart: false)
         }
     }
