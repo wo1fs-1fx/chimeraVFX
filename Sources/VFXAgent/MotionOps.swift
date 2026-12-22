@@ -105,6 +105,7 @@ enum Motion {
                 }
                 done.append((k.id, [said.joined(separator: "; ")]))
             }
+            if names.contains(where: { ["position", "x", "y", "scale", "rotation", "opacity", "zoom", "pos", "move", "slide", "fade"].contains(Easing.key($0)) }) { Titles.alone(clips, f.comp, call) }
             return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), names.count == 1 ? keys.first?.object ?? [:] : ["properties": .array(keys)]))
@@ -346,6 +347,8 @@ enum Motion {
                 }
                 if !said.isEmpty { done.append((k.id, said)) }
             }
+            // (Letters that come one by one are the text's own business.)
+            if try names.contains(where: { try preset($0).kinds != [.text] }) { Titles.alone(clips, f.comp, call) }
             if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't move like that and stayed as \(odd.count == 1 ? "it was" : "they were").") }
             if done.isEmpty { throw CommandError("None of these clips can move like that. \(try preset(names[0]).name) is for \(Read.list(try preset(names[0]).kinds.map(\.rawValue).sorted(), "or")) clips.") }
             return ((done, f.comp.id, p), "\(names.joined(separator: ", ").prefix(1).uppercased() + names.joined(separator: ", ").dropFirst()) on \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
