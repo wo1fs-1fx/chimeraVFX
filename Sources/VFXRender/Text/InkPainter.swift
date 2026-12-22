@@ -454,12 +454,13 @@ final class InkPainter: @unchecked Sendable {
         }
     }
 
-    /// A margin with room for `reach`. It grows in steps, so moving letters don't need a new size of texture for every frame.
+    /// A margin with room for `reach`. It grows in steps, so moving letters don't need a new size of texture for every frame. A multiple of 4:
+    /// drawn half or a quarter as large, whole pixels stay whole.
     static func margin(_ reach: Double, _ w: Int, _ h: Int) -> Int {
         var m = 8.0
         while m < reach { m = (m * 1.4 / 8).rounded(.up) * 8 }
         let most = (16384 - max(w, h)) / 2
-        return max(1, min(Int(min(reach < 5 ? reach.rounded(.up) : m, 16384)), most))
+        return max(1, min(Int(min(reach < 5 ? 4 : m, 16384)), most))
     }
 
     // MARK: Shaders
