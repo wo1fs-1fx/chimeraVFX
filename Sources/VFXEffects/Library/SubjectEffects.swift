@@ -104,7 +104,7 @@ extension KeyEffects {
         // Light at half size, without the subject. Lamps get back what the camera clipped: one in the dark a lot, a whole bright street less.
         static float4 light(FX fx, P p) {
           float4 c = 0.0, rest = fx.pass(3, fx.uv); float near = toGamma(glare(toLinear(plain(rest)))), few = max(1.0 - near, 0.0);
-          float gain = p.style == 0 ? 170.0 * p.lights * p.lights * few * few / (1.0 + 80.0 * p.lights * near * near) : 0.0; int n = clamp(int(0.5 / fx.px + 0.5), 1, 2);
+          float gain = p.style == 0 ? 160.0 * p.lights * p.lights * few * few / (1.0 + 110.0 * p.lights * near * near) : 0.0; int n = clamp(int(0.5 / fx.px + 0.5), 1, 2);
           for (int i = 0; i < n * n; i++) {
             float2 uv = inCell(i, n, fx, 2.0); float4 s = fx.src(uv); float w = s.a * clamp(1.0 - 2.5 * fx.pass(4, uv).a, 0.0, 1.0);
             c += float4(toLinear(plain(s)) * (1.0 + gain * lamp(toGamma(glare(cell(fx, uv))), near)), 1.0) * w;
