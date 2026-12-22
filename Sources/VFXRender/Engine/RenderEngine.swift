@@ -217,22 +217,24 @@ final class PictureCache: @unchecked Sendable {
 
 /// .cube files as 3D textures.
 final class LUTStore: @unchecked Sendable {
-    private var list: [String: (date: Date?, texture: MTLTexture?)] = [:]
+    private var list: [String: (date: Date?, texture: MTLTexture?, problem: String?)] = [:]
 
     func texture(_ path: String, problems: inout [ID: String], id: ID) -> MTLTexture? {
         guard !path.isEmpty else { return nil }
         let p = (path as NSString).expandingTildeInPath
         let date = (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date
         if let e = list[p], e.date == date {
-            if e.texture == nil { problems[id] = "The LUT \((p as NSString).lastPathComponent) could not be read." }
+            if let w = e.problem { problems[id] = w }
             return e.texture
         }
-        var t: MTLTexture?
+        var t: MTLTexture?, problem: String?
         do {
             let c = try CubeFile(contentsOf: URL(fileURLWithPath: p))
             t = LUTStore.texture(size: c.size, c.colors)
-        } catch { problems[id] = "\(error)" }
-        list[p] = (date, t)
+            if t == nil { problem = "The LUT \((p as NSString).lastPathComponent) could not be read." }
+        } catch { problem = "\(error)" }
+        if let problem { problems[id] = problem }
+        list[p] = (date, t, problem)
         return t
     }
 
