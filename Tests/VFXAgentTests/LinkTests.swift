@@ -167,6 +167,44 @@ import VFXCore
         try check(b, pairs: 2, "both")
     }
 
+    /// A transition from a clip in a group to one outside is the group's, and goes back to the clip at that end when it is taken apart.
+    @Test func groupsKeepTheirCuts() throws {
+        let b = try film { p in
+            p.comps[0].clips[1].transitionIn = Transition(type: "crossfade", duration: 0.6)
+            p.comps[0].clips[1].transitionOut = Transition(type: "slide", duration: 0.5)
+        }
+        let before = try b.clip("b"), g = b.ok(["op": "group", "clip": "b, s, t, u"]).clip, k = try b.clip(g), inside = try #require(b.project.comps.last?.clip("b"))
+        #expect(k.transitionIn == before.transitionIn && k.transitionOut == before.transitionOut && inside.transitionIn == nil && inside.transitionOut == nil)
+        let r = b.ok(["op": "ungroup", "clip": .string(g)])
+        #expect(try b.clip("b") == before && r.warnings.isEmpty, "\(r.warnings)")
+        // At an end of the timeline a fade is the clip's own.
+        let all = b.ok(["op": "group", "clip": "all"]).clip
+        #expect(try b.clip(all).transitionIn == nil && b.project.comps.last?.clip("b") == before)
+    }
+
+    /// What is off, silent, follows another clip or shows through one as a group still does as single clips. What can't be kept is said.
+    @Test func nothingIsLostWithoutAWord() throws {
+        func grouped() throws -> (Bench, JSON) {
+            let b = try film { p in
+                p.comps[0].clips[4].props["fadeOut"] = Prop(.number(0.5))
+                p.comps[0].clips.append(Clip(id: "m", kind: .shape, name: "Clip m", lane: 4, start: 4, duration: 4))
+            }
+            return (b, .string(b.ok(["op": "group", "clip": "b, s, t, u"]).clip))
+        }
+        var (b, g) = try grouped()
+        b.ok(["op": "set", "clip": g, "set": ["enabled": false, "muted": true, "parent": "a", "blend": "screen"]])
+        b.ok(["op": "set_matte", "clip": g, "matte": "m"])
+        b.ok(["op": "set", "clip": "c", "parent": g])
+        var r = b.ok(["op": "ungroup", "clip": g])
+        for i in ["b", "s", "t", "u"] { #expect(try !b.clip(i).enabled && b.clip(i).parent == (i == "s" ? nil : "a") && b.clip(i).matte?.clip == (i == "s" ? nil : "m"), "\(i)") }
+        #expect(try b.clip("s").muted && r.warnings.contains { $0.contains("screen") && !$0.contains("off") } && r.warnings.contains { $0.contains("c “Clip c”") && $0.contains("alone") }, "\(r.warnings)")
+        // Trimmed, a group shows less of what is in it.
+        (b, g) = try grouped()
+        b.ok(["op": "trim", "clip": g, "end": 5.3])
+        r = b.ok(["op": "ungroup", "clip": g])
+        #expect(try abs(b.clip("t").end - 5.3) < 1e-4 && b.clip("t").props["fadeOut"] == nil && b.comp.clip("u") == nil && r.warnings.contains { $0.contains("u “Clip u”") }, "\(r.warnings)")
+    }
+
     /// A file that is in use only goes with its clips, wherever they play, and nothing hangs on to those that are gone.
     @Test func filesInUse() throws {
         let b = try film { p in p.comps[0].clips[4].parent = "a"; p.comps[0].clips[5].matte = Matte(clip: "c") }
