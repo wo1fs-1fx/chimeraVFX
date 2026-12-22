@@ -119,6 +119,17 @@ import Testing
         #expect(k.effects[0].params["amount"]?.value == 40 && k.effects[0].params["tint"]?.value == .color(RGBA("red")!) && k.effects[0].params["soft"]?.value == false)
     }
 
+    /// What means nothing for a setting is left out, and said. (The curve from a color to a number ended the app.)
+    @Test func valuesThatMeanNothingThere() throws {
+        let (k, said) = try read(Clip.self, ##"{"id":"c1","kind":"text","start":0,"duration":5,"props":{"opacity":{"keys":[{"t":0,"v":"#FFFFFF"},{"t":1,"v":50},{"t":2,"v":"80%"}]},"position":{"value":[7,7],"keys":[{"t":0,"v":[1,2]},{"t":1,"v":"over there"}]},"rotation":{"keys":[{"t":0,"v":"left"}]},"color":"reddish"}}"##)
+        #expect(k.prop("opacity").keys.map(\.v) == [50, 80] && k.prop("opacity").value == 50)
+        #expect(k.prop("position").keys.map(\.v) == [.point(Vec2(1, 2))] && k.prop("position").value == .point(Vec2(7, 7)))
+        #expect(k.prop("rotation") == 0 && k.prop("color").value == k.spec("color")?.def)
+        for part in ["props › opacity: “#FFFFFF” means nothing here, so the keyframe at 0 s was left out", "position: “over there” means nothing here, so the keyframe at 1 s", "rotation: “left”", "color: “reddish” means nothing here, so it is #FFFFFF"] {
+            #expect(said.contains { $0.contains(part) }, "\(part): \(said)")
+        }
+    }
+
     /// A frame of no size or of a million pixels can't be drawn, and nothing plays at 0 pictures a second.
     @Test func framesThatCantBe() throws {
         for (size, now) in [(#""width":0,"height":-5"#, [16, 16]), (#""width":1000000,"height":1080"#, [8192, 1080]), (#""width":640.5,"height":"tall""#, [1920, 1080])] {
