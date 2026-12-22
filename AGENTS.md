@@ -277,7 +277,7 @@ The same clip twice with the text between them; from the copy in front everythin
 
 ## Commands
 
-Names are read leniently: add_clip, addClip and "add clip" are the same, and so are many other words for a thing. Effects, motions and transitions work as commands too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told, never dropped.
+Names are read leniently: add_clip, addClip and "add clip" are the same, like many other words for a thing. Effects, motions and transitions work as commands, too: {"op": "vhs", "project": "trip", "clip": "c1"}. What isn't understood is told.
 
 - Times: 3.5, "3.5", "0:03.5", "12f" (frames), "50%", "end", "end-2", "beat 8", "start of c3", "end of c3", the name of a marker.
 - Clips: an id (c3), a name, several with commas, a title (c2–c5, or one of its clips), or "all", "main lane", "lane 1", "videos", "images", "texts", "music", "captions", "first", "last", "selected" (in the app).
@@ -291,8 +291,8 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".
 - Colors: names (gold, hot pink) or "#RRGGBB", with two more digits for how opaque.
 - Places: "center", "top left", "bottom", "x, y" in pixels from the middle (y goes down), or "50%, 80%" from the top left corner.
-- Groups: most commands take "comp" as well, the id of a group to work inside of, instead of the main timeline.
-- Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%", "stroke": "gold", "at": 2, "duration": 3}.
+- Groups: most commands take "comp", the id of a group to work inside of.
+- Pointing at something: {"op": "add_shape", "project": "trip", "shape": "arrow", "from": "20%, 80%", "to": "55%, 40%"}.
 
 ### Projects
 
@@ -349,10 +349,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?` | Names, hides, mutes or locks a whole lane |
 | `group` | `clip`, `name?` | Puts clips into one clip (a nested composition), to move, animate or grade them together |
 | `ungroup` | `clip` | Takes a group apart again |
-| `detach_audio` | `clip` | Puts the sound of videos on a lane of its own. Named by itself it is cut or moved alone; edits of the picture take it along |
+| `detach_audio` | `clip` | Puts the sound of videos on a lane of its own, where it can be cut or moved alone. Edits of the picture take it along |
 | `freeze_frame` | `clip`, `at`, `duration?` | Holds one frame of a video for a while; the rest plays on after it |
 | `reverse` | `clip`, `on?` | Plays clips backwards, or forwards again |
-| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?` | Changes the speed of a video while it plays: fast, then slow motion, then fast again. (The same slow motion all through is set with "speed": 0.5) |
+| `speed_ramp` | `clip`, `style?`, `points?`, `smooth?` | Changes the speed of a video while it plays: fast, slow motion, fast again. (One speed all through is set with "speed": 0.5) |
 | `replace_media` | `clip`, `media`, `in?` | Puts another file into a clip; its place, movement and effects stay |
 
 ### Motion
@@ -403,10 +403,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
-| `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
+| `fit_media` | `clip?`, `style?`, `blur?` | Fills the bars around clips of another shape: with a blurred copy behind them, or by cropping |
 | `match_loudness` | `clip?`, `loudness?` | Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume |
 | `duck_music` | `clip?`, `under?`, `amount?` | Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses |
-| `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats of the music. (cut_to_beat makes a whole new montage) |
+| `fit_cuts_to_beats` | `clip?` | Moves the cuts of the main lane to the nearest beats. (cut_to_beat makes a new montage) |
 | `end_with_picture` |  | Ends music with the last picture, fading out over two seconds |
 
 ### Seeing and exporting
