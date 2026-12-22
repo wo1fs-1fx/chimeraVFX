@@ -120,10 +120,19 @@ private enum Reference {
 }
 
 private func start() {
+    _ = home
     EffectLibrary.install()
     EffectRegistry.shared.register(LookEffects.all)
     ChimeraFX.install()
 }
+
+/// The tables of looks are kept on the disk: not among those of the person who runs this.
+private let home: Void = {
+    guard getenv("CHIMERAVFX_HOME") == nil else { return }
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("chimeravfx-look-tests-\(getpid())")
+    setenv("CHIMERAVFX_HOME", u.path, 1)
+    atexit { try? FileManager.default.removeItem(at: Places.home) }
+}()
 
 /// A look from lists of tools: (type, settings). One list for each pass.
 private func layered(_ passes: [(tools: [(String, JSON)], more: [String: JSON])], top: [(String, JSON)] = [], strength: Double = 1) -> String {
@@ -416,6 +425,40 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         #expect(try LookPlan.of(l) === then)
     }
 
+    /// The full tables of a look are on the disk the next time, exactly as they were; a file that isn't whole is as good as none.
+    @Test func tablesAreKept() throws {
+        let l = look([("exposure", ["stops": 0.321]), ("vignette", ["amount": 0.4]), ("contrast", ["amount": 0.1])]), made = try LookPlan.of(l), file = try #require(LookPlan.file(l))
+        func all(_ p: LookPlan) -> [Data] {
+            p.tables.map { t in
+                var d = Data(count: t.width * t.height * t.depth * 8)
+                d.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: t.width * 8, bytesPerImage: t.width * t.height * 8, from: MTLRegionMake3D(0, 0, 0, t.width, t.height, t.depth), mipmapLevel: 0, slice: 0) }
+                return d
+            }
+        }
+        let read = try #require(LookPlan.read(l))
+        #expect(all(read) == all(made) && read.name == made.name && read.strength == made.strength && read.size == LookPlan.full && "\(read.steps.count) \(read.layers.count)" == "\(made.steps.count) \(made.layers.count)")
+        // Steps of a slider aren't kept.
+        let step = look([("exposure", ["stops": 0.322])])
+        _ = try LookPlan.quick(step)
+        LookPlan.background.sync {}
+        #expect(LookPlan.read(step) == nil)
+        try Data(contentsOf: file).prefix(100_000).write(to: file)
+        #expect(LookPlan.read(l) == nil)
+    }
+
+    /// A still frame that somebody waits for comes with small tables, and says so until the full ones are there: then it is exactly what an export gets.
+    @Test func stillFramesDontWaitForALook() throws {
+        let engine = RenderEngine(), p = project([solid([effect(look([("exposure", ["stops": 0.4321]), ("contrast", ["amount": 0.21])]))])])
+        let told = DispatchSemaphore(value: 0), watch = NotificationCenter.default.addObserver(forName: ChimeraFX.ready, object: nil, queue: nil) { _ in told.signal() }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        #expect(try engine.render(p, at: 1, hurry: true).unfinished)
+        #expect(told.wait(timeout: .now() + 60) == .success)
+        let now = try engine.render(p, at: 1, hurry: true), exact = try engine.render(p, at: 1)
+        #expect(!now.unfinished && !exact.unfinished)
+        func bytes(_ t: MTLTexture) -> [UInt8] { var b = [UInt8](repeating: 0, count: t.width * t.height * 4); t.getBytes(&b, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0); return b }
+        #expect(bytes(now.texture) == bytes(exact.texture))
+    }
+
     /// The looks whose full tables are ready.
     private func ready(_ looks: [String]) throws -> [Int] {
         LookPlan.background.suspend(); defer { LookPlan.background.resume() }
@@ -451,7 +494,7 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
 
     private func store(_ root: URL) -> LookStore {
         let s = LookStore(folder: root.appendingPathComponent("Looks"), hosts: root.appendingPathComponent("ChimeraFX"))
-        s.trash = false
+        s.discard = { try FileManager.default.removeItem(at: $0) }
         s.rest = 0
         return s
     }
@@ -499,10 +542,9 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             #expect(a.name == "Evening Walk" && a.origin == .mine && a.category == LookStore.own && ChimeraFX.describe(a).contains("-1"), "\(ChimeraFX.describe(a))")
             let b = try s.save(bright, name: "Evening Walk")
             #expect(b.id == a.id && s.all.count == builtIn + 1 && s.find(a.id)?.json == b.json && b.json != a.json)
-            // Names that would be the same file are different looks all the same.
             let others = try ["Evening Walk!", "夜", "☾", "../../x"].map { try s.save(dark, name: $0) }
             #expect(Set(others.map(\.id) + [a.id]).count == 5 && s.all.count == builtIn + 5 && others.map(\.name) == ["Evening Walk!", "夜", "☾", "../../x"])
-            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["Looks"])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["ChimeraFX"])
             // Another copy of the app, or the next start, finds them.
             #expect(Set(store(root).all.map(\.name)) == Set(s.all.map(\.name)))
             try s.delete(a.id)
@@ -510,6 +552,39 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             #expect { try s.delete("silver") } throws: { "\($0)".contains("can't be deleted") }
             #expect { try s.delete("nothing") } throws: { "\($0)".contains("nothing") }
             #expect { try s.save("{\"passes\": 3}", name: "x") } throws: { "\($0)".contains("not a ChimeraFX look") }
+        }
+    }
+
+    /// What the app saves is in the list the Studio shows, and what the Studio saved is changed there.
+    @Test func myLooksAreOneList() async throws {
+        try await temporary { root in
+            let s = store(root), path = "ChimeraFX/chimeraVFX/gfxr.userLooks.json"
+            func list() throws -> [JSON] { try JSON.parse(String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)).array ?? [] }
+            func entry(_ id: String, _ name: String) -> String { "{\"userLookId\": \"\(id)\", \"createdAt\": 5, \"name\": \"\(name)\", \(dark.dropFirst().replacingOccurrences(of: "\"name\":\"Test\",", with: ""))" }
+            try write("[\(entry("u1", "Harbor")), \(entry("u2", "Meadow"))]", path, in: root)
+            let harbor = try #require(s.find("Harbor")), again = try s.save(bright, name: "harbor")
+            #expect(again.id == harbor.id && again.json != harbor.json)
+            #expect(try list().map { $0["name"]?.text } == ["harbor", "Meadow"] && list()[0]["userLookId"]?.text == "u1" && list()[0]["createdAt"]?.int == 5)
+            // One made from a built-in look is not what that one was any more.
+            let honey = try #require(s.find("honey-hour")), mine = try s.save(honey.json, name: "Beach")
+            #expect(!honey.about.isEmpty && mine.about.isEmpty && mine.category == LookStore.own)
+            #expect(try list().map { $0["name"]?.text } == ["Beach", "harbor", "Meadow"] && Set(list().compactMap { $0["userLookId"]?.text }).count == 3)
+
+            #expect(try s.rename(mine.id, to: "Beach Evening").id == mine.id && s.find("beach evening")?.id == mine.id && list().count == 3)
+            #expect { try s.rename(mine.id, to: "meadow") } throws: { "\($0)".contains("Meadow") }
+            // A LUT has no name in it: with one, it is a look in the list.
+            try write("LUT_3D_SIZE 2\n" + (0..<8).map { "\(1 - $0 & 1) \(1 - $0 >> 1 & 1) \(1 - $0 >> 2)" }.joined(separator: "\n"), "Looks/Negative.cube", in: root)
+            #expect(try s.rename(#require(s.find("Negative")).id, to: "Inside Out").name == "Inside Out" && !s.all.contains { $0.name == "Negative" } && list().count == 4)
+
+            // A deleted one can be brought back from the Trash.
+            var thrown: [String] = []
+            s.discard = { thrown.append($0.lastPathComponent + " " + (try ChimeraFX.check(String(contentsOf: $0, encoding: .utf8))).name); try FileManager.default.removeItem(at: $0) }
+            try s.delete(mine.id)
+            #expect(try thrown == ["Beach Evening.cfxlook Beach Evening"] && list().count == 3)
+            // A list that can't be read is not written over.
+            try write("[{\"userLookId\": ", path, in: root)
+            #expect { try s.save(dark, name: "New") } throws: { "\($0)".contains("My Looks") }
+            #expect(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) == "[{\"userLookId\": ")
         }
     }
 
@@ -534,7 +609,8 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             #expect(s.all.contains { ChimeraFX.describe($0).contains("50%") } && s.problems.isEmpty)
             // Copied in from somewhere else.
             try write(dark, "Elsewhere.cfxlook", in: root)
-            #expect(try s.add(root.appendingPathComponent("Elsewhere.cfxlook")).count == 1 && s.all.count == builtIn + 6)
+            #expect(try s.add(root.appendingPathComponent("Elsewhere.cfxlook")).map(\.name) == ["Test 2"] && s.all.count == builtIn + 6)
+            #expect(try s.add(root.appendingPathComponent("Elsewhere.cfxlook")).map(\.name) == ["Test 2"] && s.all.count == builtIn + 6)
             #expect { try s.add(root.appendingPathComponent("gone.json")) } throws: { "\($0)".contains("gone.json") }
         }
     }
@@ -730,7 +806,11 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
             defer { s.stop() }
             #expect(try ask(s, "GET /api/storage?key=gfxr.userLooks").json == ["value": .null])
             let value: JSON = [["name": "Größe “ü” 夜", "n": 1.5, "on": true, "none": .null, "list": [1, [2]]]]
+            // The library hears of it.
+            let news = OSAllocatedUnfairLock(initialState: 0), ear = NotificationCenter.default.addObserver(forName: LookStore.changed, object: s, queue: nil) { _ in news.withLock { $0 += 1 } }
+            defer { NotificationCenter.default.removeObserver(ear) }
             #expect(try ask(s, "PUT /api/storage?key=gfxr.userLooks", body: (["value": value] as JSON).string()).status == 200)
+            #expect(news.withLock { $0 } == 1)
             #expect(try ask(s, "GET /api/storage?key=gfxr.userLooks").json["value"] == value && JSON.parse(String(contentsOf: file, encoding: .utf8)) == value)
             for key in ["", "../x", "a/b", "a%2Fb", "ü", String(repeating: "a", count: 81)] {
                 #expect(try ask(s, "PUT /api/storage?key=\(key)", body: "{\"value\": 1}").status == 400, "\(key)")

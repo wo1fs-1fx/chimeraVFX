@@ -3,7 +3,7 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let clips = Arg.need("clip", .clips, "Clip id or name; several with commas, or \"all\", \"lane 1\", \"texts\", \"selected\"", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"])
+    static let clips = Arg.need("clip", .clips, "Ids or names with commas, or \"all\", \"lane 1\", \"texts\", \"selected\"", aliases: ["clips", "id", "ids", "target", "targets", "clip_id", "clip_ids"])
     static let clip = Arg.need("clip", .clip, "Clip id or name", aliases: ["id", "target", "clip_id"])
 }
 
@@ -418,14 +418,15 @@ enum Editing {
         }
         let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Timeline.isGap($0) } } ?? true) }
         let names = Titles.grouped(gone, before).map(\.name)
-        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(length(old, c))\(empty ? " The timeline is empty." : hole ? " The main lane shows nothing there now." : "")", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
+        return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(empty ? " The timeline is empty now; undo brings it all back." : length(old, c) + (hole ? " The main lane shows nothing there now." : ""))", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
 
     static func deleteRange(_ call: Call) throws -> CommandResult {
         let (a, b, comp, p): (Double, Double, ID, Project) = try call.edit { p in
             let f = try call.finder(p), keep = Set(try call["keep"].map { try f.clips($0).map(\.id) } ?? [])
-            guard let a = try f.moment("from"), let b = try f.moment("to"), b > a else { throw CommandError("“to” has to be after “from”.") }
-            guard a < f.comp.duration else { throw CommandError("The timeline is only \(Show.time(f.comp.duration)) long.") }
+            guard let a = try f.moment("from"), let b = try f.moment("to") else { throw CommandError("Say “from” and “to”.") }
+            guard a < f.comp.duration - 1e-6 else { throw CommandError("The video ends at \(Show.time(f.comp.duration)), so there is nothing to take out after \(Show.time(a)).") }
+            guard b > a else { throw CommandError("“to” has to be after “from”.") }
             let end = min(b, f.comp.duration), locked = f.comp.clips.filter { ($0.locked || f.comp.lane($0.lane).locked) && $0.start < end && $0.end > a && !keep.contains($0.id) }
             if !locked.isEmpty { throw CommandError("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and in that stretch. Unlock \(locked.count == 1 ? "it" : "them"), or name \(locked.count == 1 ? "it" : "them") in “keep”.") }
             Timeline.cutOut(a, end, keep: keep, comp: f.comp.id, in: &p)
@@ -657,6 +658,7 @@ enum Editing {
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
             guard k.kind == .video || k.kind == .comp else { throw CommandError("\(k.label) is \(k.kind.article) clip: only videos and groups have frames to hold.") }
             guard var t = try f.moment("at") else { throw CommandError("Say which moment to hold in “at”.") }
+            if let n = call["duration"].flatMap(Read.number), n.unit == "%", n.value > 0 { throw CommandError("“duration” is how many seconds the picture stands still. To play it at \(n.value.short)% of its speed: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "set": ["speed": .number((n.value / 100).tidy)]])).") }
             if !(t >= k.start - 1e-6 && t <= k.end + 1e-6), t < k.duration { call.warn("\(k.id) runs from \(Show.time(k.start)) to \(Show.time(k.end)), so \(Show.time(t)) was counted from its start."); t += k.start }
             guard t >= k.start - 1e-6, t <= k.end + 1e-6 else { throw CommandError("\(k.label) runs from \(Show.time(k.start)) to \(Show.time(k.end)); \(Show.time(t)) isn't in it.") }
             guard let made = Timeline.freeze(k.id, at: t, for: try f.length("duration") ?? 2, comp: c.id, in: &p) else { throw CommandError("\(k.label) has no frame at \(Show.time(t)).") }
@@ -679,6 +681,9 @@ enum Editing {
     static func ramp(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["hero", "slow_down", "speed_up", "pulse"], also: ["fastslowfast": "hero", "slowmo": "hero", "rampdown": "slow_down", "slow": "slow_down", "fasttoslow": "slow_down", "rampup": "speed_up", "fast": "speed_up", "slowtofast": "speed_up"])
         let smooth = try call.flag("smooth") ?? true
+        // One speed all the way is no ramp.
+        let points = call["points"]?.array ?? [], given = points.compactMap { ($0.field("speed", "v", "value", "rate", "factor") ?? $0.array?.last).flatMap { try? Setter.speed($0, note: { _ in }) } }
+        if let v = given.first, given.count == points.count, given.allSatisfy({ $0 == v }), let x = call.handed(to: "set", without: "points", ["set": ["speed": .number(v)], "style": .null, "smooth": .null], "All points have the same speed, so it is the speed of the whole clip.") { throw x }
         let (id, comp, was, speeds, p): (ID, ID, Double, String, Project) = try call.edit { p in
             let f = try call.finder(p), k = try f.editable(one: "clip"), c = f.comp
             guard k.kind.hasSourceTime else { throw CommandError("\(k.label) is \(k.kind.article) clip: only videos, sound and groups have a speed.") }

@@ -14,14 +14,14 @@ extension LanesView {
     /// What a click on a clip selects.
     func pick(_ id: ID, _ f: NSEvent.ModifierFlags) {
         let all = family(id, f)
-        if f.contains(.shift) {
+        if f.adds {
             let on = model.selection.contains(id)
             model.select(on ? model.selection.subtracting(all) : model.selection.union(all), lead: on ? nil : id)
-        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
+        } else if model.selection != all || model.lead != id || !model.keys.isEmpty || model.edge != nil || model.transition != nil || model.marker != nil || model.effect != nil || model.mask != nil { model.select(all, lead: id) }
     }
 
     func pick(_ k: KeyRef, _ f: NSEvent.ModifierFlags) {
-        if f.contains(.shift) { if model.keys.contains(k) { model.keys.remove(k) } else { model.keys.insert(k) } } else { model.keys = [k] }
+        if f.adds { if model.keys.contains(k) { model.keys.remove(k) } else { model.keys.insert(k) } } else { model.keys = [k] }
         model.selectOwners()
     }
 
@@ -54,20 +54,23 @@ extension LanesView {
         case .clip(let id):
             let on = model.selection.contains(id)
             // Dragging one of several selected clips takes them all; only letting go without a drag selects just this one.
-            if !on { pick(id, p.flags) } else if model.lead != id, !p.shift { model.select(model.selection, lead: id) }
+            if !on { pick(id, p.flags) } else if model.lead != id, !p.adds { model.select(model.selection, lead: id) }
             guard let b = scene.blocks[id] else { return nil }
             if isLocked(b.clip) { return LockedHold(pane, p, b.clip) }
-            return MoveHold(pane, p, model.selection, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
+            // In a drag Command only keeps things from sticking: a clip that wasn't selected goes by itself then.
+            let ids = !on && p.command && !p.shift ? family(id, p.flags) : model.selection
+            return MoveHold(pane, p, ids, lead: id) { [weak self] in if on { self?.pick(id, p.flags) } }
         case .edge(let id, let start):
             guard let k = scene.blocks[id]?.clip else { return nil }
-            if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift])) }
+            if !model.selection.contains(id) { pick(id, p.flags.subtracting([.option, .shift, .command])) }
             if p.option, p.shift { return StretchHold(pane, p, id, atStart: start) }
             if p.option, let n = Timeline.neighbor(k, after: !start, in: scene.comp), !isLocked(n) { return RollHold(pane, p, start ? n : k, start ? k : n) }
             return TrimHold(pane, p, id, atStart: start)
         case .transition(let t), .transitionEnd(let t, _):
             model.select(transition: t)
             if case .transitionEnd(_, let start) = s { return TransitionHold(pane, p, t, atStart: start) }
-            return nil
+            // By its middle the cut under it moves.
+            return cut(under: t).map { RollHold(pane, p, $0, $1, under: t) }
         case .volume(let id): return VolumeHold(pane, p, id, key: nil)
         case .volumeKey(let id, let t): return VolumeHold(pane, p, id, key: t)
         case .fade(let id, let start): return FadeHold(pane, p, id, atStart: start)
@@ -78,6 +81,12 @@ extension LanesView {
         case .row: return MarqueeHold(pane, p, inRows: true)
         case .none: return MarqueeHold(pane, p, inRows: false)
         }
+    }
+
+    /// The clips on both sides of a transition, when that can be moved between them.
+    private func cut(under t: TransitionRef) -> (Clip, Clip)? {
+        guard let w = window(t), let a = w.from.flatMap({ scene.blocks[$0]?.clip }), let b = w.to.flatMap({ scene.blocks[$0]?.clip }), !isLocked(a), !isLocked(b) else { return nil }
+        return (a, b)
     }
 
     /// A double click: into a composition, the words of a text, a property's curve, or the keyframe rows. False for what is only clicked.
@@ -170,7 +179,7 @@ extension LanesView {
         let t = model.timeline, skims = t.skimming && !model.player.playing && scene.project != nil && p.time >= 0 && (!again || t.skim != nil)
         t.skim = skims ? aimed(p).time : nil
         pane.overlay.skim(at: t.skim.map { CGFloat(pane.sight.x($0)) })
-        if let at = t.skim { model.player.peek(at) }
+        if let at = t.skim { model.player.peek(at, heard: true) }
     }
 
     override func mouseExited(with e: NSEvent) {
@@ -200,7 +209,8 @@ extension LanesView {
 
     /// Lights up the edge under the pointer.
     private func light() {
-        if case .edge(let id, let start) = hover, let b = scene.blocks[id] { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
+        // (One with a bracket is bright already.)
+        if case .edge(let id, let start) = hover, let b = scene.blocks[id], !marked.contains(where: { $0.block === b && $0.atStart == start }) { pane.overlay.light(rect(b), atStart: start) } else { pane.overlay.light(nil) }
     }
 
     /// The pointer rests, but what is under it has changed or moved.
@@ -255,7 +265,7 @@ extension LanesView {
         case .transition(let t), .transitionEnd(let t, _):
             guard let w = window(t) else { return "" }
             let name = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type, short = scene.missing(w) > 1e-3
-            return "\(name), \(c.clock(w.end - w.start))" + (short ? "\nThe clips have no spare frames beyond this cut, so they slow down in it. Trim them a little to keep them going" : "")
+            return "\(name), \(c.clock(w.end - w.start)). Drag an end to change its length\(cut(under: t) == nil ? "" : ", the middle to move the cut")" + (short ? "\nThe clips have no spare frames beyond this cut, so they slow down in it. Trim them a little to keep them going" : "")
         case .key(let r):
             guard let k = scene.blocks[r.prop.clip]?.clip, let s = k.spec(r.prop), let q = k.stored(r.prop), let i = q.keyIndex(at: r.t) else { return "" }
             return "\(k.title(r.prop)) \(s.describe(q.keys[i].v)) at \(c.clock(k.start + r.t))"
@@ -291,6 +301,7 @@ extension LanesView {
                 let k = scene.blocks[id]?.clip, both = p.option && !p.shift && k.flatMap { Timeline.neighbor($0, after: !start, in: scene.comp) } != nil
                 (both ? NSCursor.resizeLeftRight : Cursors.trim(start)).set()
             case .transitionEnd, .fade: NSCursor.resizeLeftRight.set()
+            case .transition(let t): (cut(under: t) == nil ? NSCursor.arrow : .resizeLeftRight).set()
             case .volume, .volumeKey: NSCursor.resizeUpDown.set()
             default: NSCursor.arrow.set()
             }

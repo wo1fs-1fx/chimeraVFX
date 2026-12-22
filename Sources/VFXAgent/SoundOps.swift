@@ -4,68 +4,105 @@ import VFXRender
 
 extension Op {
     static let soundOps: [Op] = [
-        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music", [
+        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume", [
             Arg("clip", .clips, "Which ones; all that can be heard without it", aliases: ["clips", "id", "ids", "target"]),
-            Arg("loudness", .number, "In LUFS; -14 without it, -28 for music that stays behind a voice all the time", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
+            Arg("loudness", .number, "In LUFS; -14 without it, -28 for music behind a voice", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
         ], aliases: ["normalize", "normalize_audio", "normalize_loudness", "normalize_volume", "level_audio", "balance_audio", "even_volume"], order: ["clip"], example: ["clip": ["c2", "c5"]], run: Loud.match),
         Op("duck_music", .structure, .changes, "Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses", [
             Arg("clip", .clips, "The music; all sounds that aren't a voice without it", aliases: ["clips", "id", "ids", "target", "music"]),
-            Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), a lane number, or the name of a clip or lane", aliases: ["by", "voice", "for", "behind"]),
+            Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), or a lane or clip", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
-        ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c4"], run: Loud.duck),
+        ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
+        Op("end_with_picture", .structure, .changes, "Ends music with the last picture, fading out over two seconds", [.comp],
+           aliases: ["end_music", "trim_music", "fit_music", "fade_out_music", "cut_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
     ]
 }
 
 /// How loud clips are, and making them alike.
 enum Loud {
-    /// Music that plays under others and doesn't make room for them: how loud it is there somebody chose.
-    private static func isBed(_ k: Clip, _ all: [Clip]) -> Bool {
-        guard k.kind == .audio, !k.effects.contains(where: { $0.enabled && $0.type == "ducking" }) else { return false }
-        let under = all.filter { $0.lane != k.lane }.reduce(0.0) { $0 + max(0, min($1.end, k.end) - max($1.start, k.start)) }
-        return under > k.duration / 2 && !all.contains { $0.lane == k.lane && $0.id != k.id }
+    /// Few recordings are called “voice”, so the files are listened to: who speaks in them is known from then on, also to the effects.
+    private static func listen(_ clips: [Clip], in c: Comp, _ p: inout Project, _ call: Call) -> [ID: Bool] {
+        let files = p.heardFiles(clips, in: c).compactMap { p.item($0) }.filter { $0.spoken == nil }, lock = NSLock(), id = p.id
+        var found: [ID: Bool] = [:]
+        DispatchQueue.concurrentPerform(iterations: files.count) { i in
+            let s = Analysis.isSpoken(files[i], project: id)
+            lock.withLock {
+                found[files[i].id] = s
+                call.progress(0.4 * Double(found.count) / Double(files.count), "Listening to \(files[i].name)")
+            }
+        }
+        keep(found, &p)
+        return found
     }
+    private static func keep(_ spoken: [ID: Bool], _ p: inout Project) { for i in p.media.indices { p.media[i].spoken = spoken[p.media[i].id] ?? p.media[i].spoken } }
 
     static func match(_ call: Call) throws -> CommandResult {
-        let before = try call.project(), f = try call.finder(before), named = call.has("clip"), target = try call.number("loudness").map { max(-60, -abs($0)) } ?? Loudness.usual
-        let asked = try named ? f.editable() : f.unlocked(f.comp.clips), all = asked.filter { before.isHeard($0, in: f.comp) }
+        var p = try call.project()
+        let named = call.has("clip"), target = try call.number("loudness").map { max(-60, -abs($0)) } ?? Loudness.usual
+        let asked: [Clip], c: Comp
+        do { let f = try call.finder(p); c = f.comp; asked = try named ? f.editable() : f.unlocked(c.clips) }
+        let all = asked.filter { p.isHeard($0, in: c) }
         guard !all.isEmpty else { throw CommandError(named ? "\(Finder.some(asked)) can't be heard." : "Nothing on the timeline can be heard.") }
-        let left = all.filter { isBed($0, all) && !Voices.isVoice($0, f.comp, before) }, clips = all.filter { k in !left.contains { $0.id == k.id } }
+        let spoken = listen(all, in: c, &p, call)
+        // The sound of pictures is behind music, and both are behind a voice. How loud something is there, somebody chose.
+        let rank = Dictionary(uniqueKeysWithValues: all.map { ($0.id, Voices.isVoice($0, c, p) ? 2 : $0.kind == .audio ? 1 : 0) })
+        let left = all.filter { k in
+            !k.effects.contains { $0.enabled && $0.type == "ducking" }
+                && all.filter { rank[$0.id] ?? 0 > rank[k.id] ?? 0 }.reduce(0.0) { $0 + max(0, min($1.end, k.end) - max($1.start, k.start)) } > k.duration / 2
+        }
+        let clips = all.filter { k in !left.contains { $0.id == k.id } }, mixer = call.engine.tools.mixer
         var level: [ID: Double] = [:]
         for (i, k) in clips.enumerated() {
-            call.progress(Double(i) / Double(clips.count), "Listening to \(k.name)")
-            level[k.id] = call.engine.tools.mixer.measure(before, comp: f.comp.id, clip: k.id).raw
+            call.progress(0.4 + 0.6 * Double(i) / Double(clips.count), "Listening to \(k.name)")
+            level[k.id] = mixer.measure(p, comp: c.id, clip: k.id).raw
         }
         // One word says little: a short piece counts together with the others of its recording.
         for k in clips where k.duration < 3 {
             let same = clips.filter { $0.media == k.media }.compactMap { o in level[o.id].map { ($0, o.duration) } }, seconds = same.reduce(0) { $0 + $1.1 }
             if seconds > 0 { level[k.id] = 10 * log10(same.reduce(0) { $0 + pow(10, $1.0 / 10) * $1.1 } / seconds) }
         }
-        if !left.isEmpty { call.warn("\(Finder.some(left)) stayed as \(left.count == 1 ? "it was: it plays" : "they were: they play") under the others. Do duck_music first, or name \(left.count == 1 ? "it" : "them") alone in “clip”.") }
-        let mute = clips.filter { level[$0.id] == nil }
-        if !mute.isEmpty { call.warn("\(Finder.some(mute)) \(mute.count == 1 ? "is" : "are") silent.") }
-        var short: [(Clip, Double)] = []
+        /// How many decibels are missing at 400 %, the most there is.
+        func lacks(_ k: Clip) -> Double { level[k.id].map { target - $0 - 20 * log10(400 / loudest(k)) } ?? 0 }
+        // A voice that is fainter than that gets help. What else is that faint is mostly noise: among other clips it stays as it was.
+        let lifted = clips.filter { lacks($0) > 6 && rank[$0.id] == 2 && !$0.effects.contains { $0.enabled && $0.type == "voiceBoost" } }, boost = lifted.map { _ in p.newID("e") }
+        func lift(_ p: inout Project) { for (k, e) in zip(lifted, boost) { Edits.change(k.id, c.id, in: &p) { $0.effects.append(Effect(id: e, type: "voiceBoost")) } } }
+        if !lifted.isEmpty {
+            lift(&p)
+            for k in lifted { level[k.id] = mixer.measure(p, comp: c.id, clip: k.id).raw }
+        }
+        let faint = clips.contains { level[$0.id] != nil && lacks($0) <= 6 } ? clips.filter { lacks($0) > 6 } : []
         let done: [(clip: Clip, from: Double, to: Double)] = try call.edit { p in
             var done: [(clip: Clip, from: Double, to: Double)] = []
-            short = []
-            for k in clips {
-                guard let l = level[k.id], let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
+            keep(spoken, &p)
+            lift(&p)
+            for k in clips where !faint.contains(where: { $0.id == k.id }) {
+                guard let l = level[k.id], let now = p.comp(c.id)?.clip(k.id) else { continue }
                 var v = now.prop("volume")
                 if v.expression != nil { call.warn("The volume of \(k.label) follows an expression, so it stayed as it was."); continue }
-                let top = max(v.keys.map(\.v.number).max() ?? v.value.number, 0.01), wanted = pow(10, (target - l) / 20), g = min(wanted, 400 / top)
-                if wanted > g * 1.12 { short.append((k, 20 * log10(wanted / g))) }
+                let g = min(pow(10, (target - l) / 20), 400 / loudest(now))
                 func scaled(_ x: Value) -> Value { let y = x.number * g; return .number(y > 20 ? y.rounded() : (y * 10).rounded() / 10) }
                 v.value = scaled(v.value)
                 for i in v.keys.indices { v.keys[i].v = scaled(v.keys[i].v) }
-                Edits.change(k.id, f.comp.id, in: &p) { $0.props["volume"] = v }
-                done.append((k, top, top * g))
+                Edits.change(k.id, c.id, in: &p) { $0.props["volume"] = v; done.append((k, loudest(now), loudest($0))) }
             }
             return (done, done.count == 1 ? "Match the loudness" : "Match the loudness of \(done.count) clips")
         }
-        for (k, by) in short { call.warn("\(k.label) is still \(Int(by.rounded())) dB softer, as 400 % is the most: if it is a voice, the effect voiceBoost lifts it further.") }
         guard !done.isEmpty else { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "is" : "are") silent.") }
-        return CommandResult("\(done.count == 1 ? "\(done[0].clip.label) is" : "\(done.count) clips are") as loud as \(target == Loudness.usual ? "videos on the web play (\(target.short) LUFS)" : "\(target.short) LUFS") now: \(done.prefix(12).map { "\($0.clip.id) at volume \(Int($0.to.rounded()))" }.joined(separator: ", "))\(done.count > 12 ? "…" : "").",
-                             data: ["clips": .array(done.map { ["clip": .string($0.clip.id), "was_lufs": .number(((level[$0.clip.id] ?? 0) * 10).rounded() / 10), "volume": .number($0.to.rounded())] }), "short": .array(short.map { .string($0.0.id) }), "left": .array(left.map { .string($0.id) })])
+        let short = done.map(\.clip).filter { lacks($0) > 1 }, mute = clips.filter { level[$0.id] == nil }
+        if !lifted.isEmpty { call.warn("\(Finder.some(lifted)) \(lifted.count == 1 ? "was" : "were") recorded so faintly that the effect voiceBoost was added to lift \(lifted.count == 1 ? "it" : "them").") }
+        if !short.isEmpty { call.warn("\(Finder.some(short)) \(short.count == 1 ? "is" : "are") still \(Set(short.map { Int(lacks($0).rounded()) }).sorted().map(String.init).joined(separator: " to ")) dB softer than that, as 400 % is the most.") }
+        if !left.isEmpty { call.warn("\(Finder.some(left)) stayed as \(left.count == 1 ? "it was: it plays" : "they were: they play") behind the others.\(left.contains { rank[$0.id] == 1 } ? " duck_music makes room for a voice." : "") To change \(left.count == 1 ? "it" : "them"), name \(left.count == 1 ? "it" : "them") alone in “clip”.") }
+        if !faint.isEmpty { call.warn("\(Finder.some(faint)) \(faint.count == 1 ? "is" : "are") too faint for that, even at 400 %, and stayed as \(faint.count == 1 ? "it was" : "they were").") }
+        if !mute.isEmpty { call.warn("\(Finder.some(mute)) \(mute.count == 1 ? "is" : "are") silent.") }
+        func ids(_ l: [Clip]) -> JSON { .array(l.map { .string($0.id) }) }
+        let goal = target == Loudness.usual ? "videos on the web play (\(target.short) LUFS)" : "\(target.short) LUFS"
+        return CommandResult("\(done.count == 1 ? "\(done[0].clip.label) is" : "\(done.count) clips are") \(short.count == done.count ? "nearly " : "")as loud as \(goal) now: \(done.prefix(12).map { "\($0.clip.id) volume \($0.from.short) → \($0.to.short) %" }.joined(separator: ", "))\(done.count > 12 ? "…" : "").",
+                             data: ["clips": .array(done.map { ["clip": .string($0.clip.id), "was_lufs": .number(((level[$0.clip.id] ?? 0) * 10).rounded() / 10), "volume": .number($0.to.rounded())] }),
+                                    "lifted": ids(lifted), "short": ids(short), "left": ids(left), "faint": ids(faint)])
     }
+
+    /// The volume of a clip, or the highest of its keyframes.
+    private static func loudest(_ k: Clip) -> Double { let v = k.prop("volume"); return max(v.keys.map(\.v.number).max() ?? v.value.number, 0.01) }
 
     // MARK: Music under a voice
 
@@ -73,34 +110,26 @@ enum Loud {
     private static let behind = 14.0
 
     static func duck(_ call: Call) throws -> CommandResult {
-        let before = try call.project(), f = try call.finder(before), c = f.comp, given = try call.number("amount").map { min(60, abs($0)) }
-        var by = try call.text("under") ?? "voice"
-        let asked = try call.has("clip") ? f.editable() : f.unlocked(c.clips.filter { $0.kind == .audio && before.isHeard($0, in: c) && !Voices.isVoice($0, c, before) })
-        var list = asked.filter { before.isHeard($0, in: c) }
-        guard !list.isEmpty else { throw CommandError(asked.isEmpty ? "There is no music on the timeline: nothing but voices, or no sound at all." : "\(Finder.some(asked)) can't be heard.") }
-        // Several sounds, and no name says which one is the voice: a listen does.
-        if by == "voice", !call.has("clip"), Set(list.map(\.media)).count > 1, !c.clips.contains(where: { before.isHeard($0, in: c) && Voices.isVoice($0, c, before) }) {
-            call.progress(0, "Listening for a voice")
-            let spoken = Set(Set(list.compactMap(\.media)).filter { id in before.item(id).map { Analysis.isSpoken($0, project: before.id) } ?? false }), voices = list.filter { spoken.contains($0.media ?? "") }
-            if !voices.isEmpty, voices.count < list.count {
-                list.removeAll { spoken.contains($0.media ?? "") }
-                by = Set(voices.map(\.name)).sorted().joined(separator: ", ")
-            }
-        }
+        var p = try call.project()
+        let given = try call.number("amount").map { min(60, abs($0)) }, by = try call.text("under") ?? "voice", named = call.has("clip"), c = try call.finder(p).comp
+        let spoken = by == "voice" ? listen(c.clips, in: c, &p, call) : [:]
+        let asked = try named ? call.finder(p).editable() : call.finder(p).unlocked(c.clips.filter { $0.kind == .audio && p.isHeard($0, in: c) && !Voices.isVoice($0, c, p) }), list = asked.filter { p.isHeard($0, in: c) }
+        guard !list.isEmpty else { throw CommandError(asked.isEmpty ? "There is no music on the timeline: \(p.isHeard(c) ? "nothing but voices. “clip” says which one makes room" : "nothing can be heard")." : "\(Finder.some(asked)) can't be heard.") }
         var depth: [ID: Double] = [:], over: [Clip] = []
         for (i, k) in list.enumerated() {
-            call.progress(Double(i) / Double(list.count), "Listening to \(k.name)")
-            let others = Voices.over(k, by: by, c, before)
+            call.progress(0.4 + 0.6 * Double(i) / Double(list.count), "Listening to \(k.name)")
+            let others = Voices.over(k, by: by, c, p)
             over += others.filter { o in !over.contains { $0.id == o.id } }
             func shared(_ o: Clip) -> Double { min(k.end, o.end) - max(k.start, o.start) }
             guard given == nil, let v = others.max(by: { shared($0) < shared($1) }), shared(v) > 0.2 else { depth[k.id] = given ?? behind; continue }
             // Half a minute of both tells how far down it has to go.
             let a = max(k.start, v.start), r = a...min(k.end, v.end, a + 30), mixer = call.engine.tools.mixer
-            guard let music = mixer.measure(before, comp: c.id, clip: k.id, r).raw, let voice = mixer.measure(before, comp: c.id, clip: v.id, r).raw else { depth[k.id] = behind; continue }
+            guard let music = mixer.measure(p, comp: c.id, clip: k.id, r).raw, let voice = mixer.measure(p, comp: c.id, clip: v.id, r).raw else { depth[k.id] = behind; continue }
             depth[k.id] = (music - voice + behind).rounded().clamped(8, 40)
         }
         let usual = EffectRegistry.shared["ducking"]?.presets.first?.values ?? [:]
         try call.edit { p in
+            keep(spoken, &p)
             for k in list {
                 let e = p.newID("e")
                 Edits.change(k.id, c.id, in: &p) { k in
@@ -114,11 +143,21 @@ enum Loud {
             }
             return ((), "Duck \(list.count == 1 ? "“\(list[0].name)”" : "\(list.count) clips")")
         }
-        if over.isEmpty { call.warn("Nothing else can be heard yet. As soon as there is a voice, it makes room for it.") } else if by == "voice", !over.contains(where: { Voices.isVoice($0, c, before) }) {
-            call.warn("Which clip is the voice isn't clear from the names, so it makes room for \(Finder.some(over, 4)). “under” says it better.")
-        }
-        return CommandResult("\(list.count == 1 ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(list.prefix(8).map { "\((depth[$0.id] ?? behind).short) dB" }.joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 4)) can be heard").",
+        if over.isEmpty { call.warn(by == "voice" ? "Nobody speaks on the timeline yet. As soon as there is a voice, it makes room for it. (If somebody does: call the clip or its lane “Voice”, or say who in “under”.)" : "Nothing called “\(by)” can be heard yet.") }
+        return CommandResult("\(list.count == 1 ? "\(list[0].label) goes" : "\(list.count) clips go") down by \(list.prefix(8).map { "\((depth[$0.id] ?? behind).short) dB" }.joined(separator: ", ")) while \(over.isEmpty ? "somebody speaks" : "\(Finder.some(over, 6)) can be heard"), and \(list.count == 1 ? "is" : "are") back in the pauses.",
                              data: ["clips": .array(list.map { ["clip": .string($0.id), "amount": .number(depth[$0.id] ?? behind)] }), "over": .array(over.map { .string($0.id) })])
+    }
+
+    // MARK: The end
+
+    static func end(_ call: Call) throws -> CommandResult {
+        let (list, at): ([Clip], Double) = try call.edit { p in
+            let c = try call.finder(p).comp, end = Timeline.pictureEnd(c), done = Timeline.endWithPicture(comp: c.id, in: &p).compactMap { p.comp(c.id)?.clip($0) }
+            guard end > 0 else { throw CommandError("There is no picture on the timeline yet.") }
+            return ((done, end), "End with the picture")
+        }
+        guard !list.isEmpty else { return CommandResult("There is nothing to do: no sound goes on after the last picture, which ends at \(Show.time(at)).", data: ["clips": .array([]), "end": .number(at.tidy)]) }
+        return CommandResult("\(Finder.some(list)) \(list.count == 1 ? "ends" : "end") with the last picture at \(Show.time(at)) now, fading out over \(Read.list(Set(list.map { $0.prop("fadeOut").value.number }).sorted().map(Show.seconds))).", data: ["clips": .array(list.map { .string($0.id) }), "end": .number(at.tidy)])
     }
 
     // MARK: Checking
@@ -143,7 +182,15 @@ enum Loud {
         } else if level < -24 {
             out.append(Check.Item(level: .hint, text: "The sound is soft: \(Int(level.rounded())) LUFS, where videos on the web play at \(Loudness.usual.short). match_loudness finds the right “volume”.", clips: all.map(\.id), fix: matching(target)))
         }
-        let voices = all.filter { Voices.isVoice($0, c, p) }.prefix(3)
+        // People who speak one after the other should be as loud as each other.
+        let talk = all.filter { Voices.isVoice($0, c, p) }.sorted { $0.start < $1.start }, row = talk.prefix(24).map { k in (clip: k, level: talk.count > 1 ? tools.mixer.measure(p, comp: c.id, clip: k.id).raw : nil) }
+        for (a, b) in zip(row, row.dropFirst()) where b.clip.start > a.clip.end - 1 && b.clip.start < a.clip.end + 3 {
+            guard let x = a.level, let y = b.level, abs(x - y) > 7 else { continue }
+            out.append(Check.Item(text: "\(b.clip.label) is \(Int(abs(x - y).rounded())) dB \(y < x ? "softer" : "louder") than \(a.clip.label) just before it. match_loudness makes them alike.", clips: [a.clip.id, b.clip.id], time: b.clip.start,
+                                  fix: ["op": "match_loudness", "project": .string(p.id), "clip": .list(talk.map(\.id))]))
+            break
+        }
+        let voices = talk.prefix(3)
         for m in all where m.kind == .audio && !voices.contains(where: { $0.id == m.id }) && !m.effects.contains(where: { $0.enabled && $0.type == "ducking" }) {
             for v in voices where min(m.end, v.end) - max(m.start, v.start) > 1 {
                 let r = max(m.start, v.start)...min(m.end, v.end, max(m.start, v.start) + 30)

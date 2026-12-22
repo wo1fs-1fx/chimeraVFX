@@ -142,7 +142,7 @@ final class HeadsView: NSView {
         for s in t.parts.reversed() {
             let w = min(74, Ink.line(s, HeadsView.valueFont, Theme.text).width)
             out.insert(CGRect(x: x - w, y: r.minY, width: w, height: r.height), at: 0)
-            x -= w + 7
+            x -= w + 5
         }
         return out
     }
@@ -243,11 +243,11 @@ final class HeadsView: NSView {
                 left = min(left, box.minX)
             }
             let curved = pane.sight.curves.contains(q.ref), color = over == .name(b.lane, i) ? Theme.text : (curved ? Theme.accentBright : Theme.text2)
-            let name = Ink.line(q.title, HeadsView.rowFont, color), room = left - 14 - 5, ground = near ? Theme.hex(0x222029) : Theme.hex(0x18171E)
-            Ink.draw(name, at: CGPoint(x: 14, y: base), width: room, ground: ground, in: c)
+            let name = Ink.line(q.title, HeadsView.rowFont, color), room = left - 12 - 3, ground = near ? Theme.hex(0x222029) : Theme.hex(0x18171E)
+            Ink.draw(name, at: CGPoint(x: 12, y: base), width: room, ground: ground, in: c)
             // Whose setting it is, as far as there is room: the setting itself counts more.
-            if let o = q.owner, room - name.width > 18 { Ink.draw(Ink.line(o, HeadsView.rowFont, Theme.text3), at: CGPoint(x: 14 + name.width + 5, y: base), width: room - name.width - 5, ground: ground, in: c) }
-            if curved { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 5, y: r.midY - 2, width: 4, height: 4)) }
+            if let o = q.owner, room - name.width > 18 { Ink.draw(Ink.line(o, HeadsView.rowFont, Theme.text3), at: CGPoint(x: 12 + name.width + 5, y: base), width: room - name.width - 5, ground: ground, in: c) }
+            if curved { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 4, y: r.midY - 2, width: 4, height: 4)) }
             arrows(b.lane, i, q, r, near, c)
         }
     }
@@ -411,7 +411,7 @@ final class HeadsView: NSView {
         if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
         case .name where e.clickCount == 2: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift)) }
-        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: !e.modifierFlags.isDisjoint(with: [.shift, .command])) }
+        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: e.modifierFlags.adds) }
         default: break
         }
         mouseMoved(with: e)

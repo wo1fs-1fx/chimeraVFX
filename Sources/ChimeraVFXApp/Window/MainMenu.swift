@@ -153,7 +153,7 @@ enum MainMenu {
             line,
             ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
-            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { !m.clips(after: m.now).isEmpty }) { m.select(after: m.now) },
+            ActionItem("Select Everything After Playhead", "a", [.command, .option], if: { let t = m.now; return m.comp.clips.contains { $0.start >= t - 1e-6 } }) { m.select(after: m.now) },
             line,
             ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
@@ -189,6 +189,17 @@ enum MainMenu {
             line,
             ActionItem("Reset Transform", if: there) { m.resetTransform() },
         ]
+        let sounds = { m.sounds }
+        let hearing: [NSMenuItem] = [
+            ActionItem("Duck Under Voice", if: sounds, on: { m.ducks }) { m.duckUnderVoice() },
+            ActionItem("Match Loudness", if: sounds) { m.matchLoudness() },
+            ActionItem("End with the Picture", if: { m.outlasts }) { m.endWithPicture() },
+            line,
+            ActionItem("Cut Out Pauses", if: sounds) { m.cutPauses() },
+            ActionItem("Captions from Speech…", if: sounds) { m.askForCaptions() },
+            line,
+            ActionItem("Detach Audio", "s", [.control, .shift], if: { m.clips.contains { $0.kind == .video } }) { m.detachAudio() },
+        ]
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
         var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
         for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
@@ -197,7 +208,7 @@ enum MainMenu {
         for (name, t) in [("2 Frames", nil), ("0.1 Seconds", 0.1), ("0.25 Seconds", 0.25), ("0.5 Seconds", 0.5), ("1 Second", 1)] as [(String, Double?)] {
             turns.append(ActionItem(name, if: several) { m.stagger(by: t ?? 2 * m.comp.frame) })
         }
-        turns += [line, ActionItem("On the Beats", if: several) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
+        turns += [line, ActionItem("On the Beats", if: { m.canStagger || m.clips.count == 1 && AppModel.words(m.clips[0]) > 1 }) { m.staggerOnBeats() }, ActionItem("All at Once", if: several) { m.stagger(by: 0) }]
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
@@ -205,6 +216,7 @@ enum MainMenu {
             ActionItem("Trim End to Playhead", "]", .option, if: clips) { m.trimToPlayhead(atStart: false) },
             line,
             sub("Speed", speeds),
+            sub("Sound", hearing),
             sub("Transform", arranging),
             sub("Blend Mode", blends),
             sub("Label Color", colors),
@@ -219,7 +231,6 @@ enum MainMenu {
             ActionItem("Move to Lane Above", key(NSUpArrowFunctionKey), .option, if: some) { m.moveLanes(1) },
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
             ActionItem("Close Gaps", if: { !m.gappyLanes.isEmpty }) { m.closeGaps(m.gappyLanes) },
-            ActionItem("Detach Audio", "s", [.control, .shift], if: some) { m.detachAudio() },
             ActionItem("Link Clips", if: { m.selection.count > 1 }) { m.setLinked(true) },
             ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
@@ -271,8 +282,8 @@ enum MainMenu {
         menu("Mark", [
             ActionItem("Add Marker", "m", [], if: open) { m.addMarker() },
             ActionItem("Add Beat", "m", .option, if: open) { m.addMarker(.beat) },
-            ActionItem("Find Beats", if: { m.beatFile != nil }) { m.search(m.beatFile, beats: true) },
-            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { m.search(m.clip?.media, beats: false) },
+            ActionItem("Find Beats", if: { m.music != nil }) { m.findBeats() },
+            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { if let id = m.clip?.media { m.findScenes(id) } },
             ActionItem("Remove All Markers", if: { m.comp.markers.contains { $0.kind != .beat } }) { m.clearMarkers(beats: false) },
             ActionItem("Remove All Beats", if: { m.comp.markers.contains { $0.kind == .beat } }) { m.clearMarkers(beats: true) },
             line,
@@ -294,6 +305,7 @@ enum MainMenu {
             line,
             ActionItem("Play", " ", [], if: clips, label: { m.player.playing ? "Pause" : "Play" }) { m.player.toggle() },
             ActionItem("Loop", "l", on: { m.player.loop }) { m.player.loop.toggle() },
+            ActionItem("Sound While Scrubbing", on: { m.player.hearsScrubbing }) { m.player.hearsScrubbing.toggle() },
             sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, on: { m.player.quality == q }) { m.player.quality = q } }),
             line,
             ActionItem("Zoom In", "=") { m.zoom(by: 1.5) },
@@ -302,6 +314,7 @@ enum MainMenu {
             ActionItem("Zoom to Selection", "z", .option, if: clips) { m.zoomToSelection() },
             ActionItem("Snapping", "n", [], on: { m.timeline.snapping }) { m.timeline.snapping.toggle() },
             ActionItem("Skimming", "s", .control, on: { m.timeline.skimming }) { m.timeline.skimming.toggle() },
+            ActionItem("Sound While Scrubbing", on: { m.player.hearsScrubbing }) { m.player.hearsScrubbing.toggle() },
             ActionItem("Magnetic Main Lane", "n", .option, if: open, on: { m.comp.magnetic }) { m.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } },
             line,
             ActionItem("Library", "1", [.command, .option], on: { m.panels.showLibrary }) { m.panels.showLibrary.toggle() },

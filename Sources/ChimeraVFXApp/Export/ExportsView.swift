@@ -78,10 +78,15 @@ private struct FinishedExport: View {
                     Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.text.ui).truncationMode(.middle)
                     Text("\(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file)), \(shortText(r.seconds)), \(job.who.map { "by \($0)" } ?? "took \(shortText(r.took))")").font(Theme.digits(10.5).ui).foregroundStyle(Theme.text3.ui)
                 }
+                // Into a chat, a mail or a folder.
+                .contentShape(Rectangle()).onDrag { NSItemProvider(object: job.url as NSURL) }
                 Spacer(minLength: 4)
                 if !r.problems.isEmpty { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(Theme.warn.ui).help(Set(r.problems.values).sorted().joined(separator: "\n").typeset) }
                 IconButton("folder", "Show in Finder", glyph: 11) { Finder.show([job.url]) }
-                if job.settings.format != .png { IconButton("play.fill", "Play", glyph: 10) { Finder.open(job.url) } }
+                if job.settings.format != .png {
+                    IconButton("play.fill", "Play", glyph: 10) { Finder.open(job.url) }
+                    IconButton("square.and.arrow.up", "Share…", glyph: 11) { Finder.share(job.url) }
+                }
             case .failed(let why):
                 VStack(alignment: .leading, spacing: 1.5) {
                     Text(job.name).font(Theme.font(12, 540).ui).foregroundStyle(Theme.bad.ui).truncationMode(.middle)

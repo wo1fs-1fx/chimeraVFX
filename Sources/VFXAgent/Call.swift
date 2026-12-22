@@ -190,6 +190,14 @@ final class Call {
         Words.place(name, except: op.name, onto: given["clip"] != nil).flatMap { handed(to: $0.command, without: arg, [$0.arg: .string($0.name)], "“\($0.name)” is \($0.what), so \($0.command) was used.") }
     }
 
+    /// This call with another value for one argument.
+    func but(_ arg: String, _ value: JSON) throws -> Call {
+        var args = given.merging(rest) { a, _ in a }
+        args[arg] = value
+        args["project"] = ref.map { .string($0) }
+        return try Call(op, args, engine: engine, who: who, draft: draft, progress: progress)
+    }
+
     /// This call for another command, with something else in place of one argument.
     func handed(to name: String, without arg: String, _ more: [String: JSON], _ note: String) -> Detour? {
         guard let other = Op.find(name) else { return nil }
