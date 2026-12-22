@@ -105,8 +105,6 @@ final class CropHandles: StageHandles {
     }
 
     func key(_ e: NSEvent) -> Bool {
-        guard [36, 76].contains(e.keyCode) else { return false }
-        model.viewer.tool = .select
-        return true
+        [36, 76].contains(e.keyCode) && model.finishTool()
     }
 }

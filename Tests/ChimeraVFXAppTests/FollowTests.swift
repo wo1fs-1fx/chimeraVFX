@@ -105,7 +105,10 @@ struct FollowTests {
         m.viewer.following?.box = StageBox(Vec2(-204, -54), Vec2(-76, 54))
 
         let before = place("words", m, 1)
-        #expect(v.take(try key(36, w)) && m.viewer.tool == .select && m.viewer.following == nil)
+        // Return starts, wherever the focus is.
+        #expect(w.firstResponder === v)
+        w.makeFirstResponder(nil)
+        #expect(Shortcuts.handle(try key(36, w), m) && m.viewer.tool == .select && m.viewer.following == nil)
         #expect(await ModelBench.until { m.helper.doing == nil })
         let null = try #require(m.comp.clips.first { $0.kind == .null })
         #expect(m.comp.clip("words")?.parent == null.id && null.name == "Spot in FILM" && m.done.count == 1 && m.done.last?.name == "Follow Something in the Video" && m.selection == ["words"])

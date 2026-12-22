@@ -43,7 +43,7 @@ final class FollowHandles: StageHandles {
         let c = b.corners.map(s.map.view), m = (c[0] + c[2]) * 0.5
         for i in 0..<4 where (p - c[i]).length < 11 { return StageGrip(id: "follow corner \(i)", cursor: StageCursor.resize((c[i] - m).angle), drag: { [weak self] in self?.resize(b, BoxHandles.corners[i], $0, s) }) }
         for i in 0..<4 where p.distance(c[i], c[(i + 1) % 4]) < 7 { return StageGrip(id: "follow side \(i)", cursor: StageCursor.resize((c[(i + 1) % 4] - c[i]).across.angle), drag: { [weak self] in self?.resize(b, BoxHandles.sides[i], $0, s) }) }
-        if BoxHandles.inside(p, c) { return StageGrip(id: "follow", cursor: .openHand, drag: { [weak self] in self?.move(b, $0, s) }, click: { [weak self] in if $0.count == 2 { self?.start() } }) }
+        if BoxHandles.inside(p, c) { return StageGrip(id: "follow", cursor: .openHand, drag: { [weak self] in self?.move(b, $0, s) }, click: { [weak self] in if $0.count == 2 { _ = self?.model.finishTool() } }) }
         return StageGrip(id: "follow new", cursor: .crosshair, drag: { [weak self] q in
             StageDrag(move: { [weak self] to, _ in if let n = StageBox([q.at, to]) { self?.set(n, s) } }, cancel: { [weak self] in self?.set(b, s) })
         }, click: { [weak self] in self?.set(b.moved($0.at - b.middle), s) })
@@ -76,11 +76,17 @@ final class FollowHandles: StageHandles {
         }, cancel: { [weak self] in self?.set(b, s) })
     }
 
-    private func start() { if let f = model.viewer.following { model.follow(f) } }
+    func key(_ e: NSEvent) -> Bool { [36, 76].contains(e.keyCode) && model.finishTool() }
+}
 
-    func key(_ e: NSEvent) -> Bool {
-        guard [36, 76].contains(e.keyCode) else { return false }
-        start()
+extension AppModel {
+    /// What Return does with a tool over the picture: the crop stays as it is, and what is in the box is followed.
+    func finishTool() -> Bool {
+        switch viewer.tool {
+        case .crop: viewer.tool = .select
+        case .follow: if let f = viewer.following { follow(f) }
+        case .select, .rectangle, .ellipse, .pen, .text: return false
+        }
         return true
     }
 }
