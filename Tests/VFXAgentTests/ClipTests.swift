@@ -233,6 +233,17 @@ import VFXCore
         b.no(["op": "ungroup", "clip": "c1"])
     }
 
+    /// What follows a clip that stays outside stands alone in the group, and the other way round; the file has no loose ends then.
+    @Test func groupsLetGoOfTheRest() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "set", "clip": "c6", "parent": "c5"])
+        b.ok(["op": "set", "clip": "c4", "parent": "c6"])
+        let g = b.ok(["op": "group", "clip": "c6", "name": "Title"])
+        #expect(g.warnings.count == 2 && g.warnings.contains { $0.contains("c6") } && g.warnings.contains { $0.contains("c4") })
+        #expect(try b.project.comps.allSatisfy { c in c.clips.allSatisfy { $0.parent == nil } })
+        #expect(b.store.remarks(b.id) == [])
+    }
+
     @Test func speedAndFreeze() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_clip", "media": .string(Material.beach.path)])

@@ -136,12 +136,12 @@ final class AppModel {
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
-        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
-        trail = []
+        trail = []; doors = [:]
         breakGesture()
         undone = []; done = []
         clearSelection()
@@ -412,19 +412,21 @@ final class AppModel {
         prune()
     }
 
-    /// Lets go of selected things that are gone.
+    /// Lets go of selected things that are gone, and of what is inside clips that are locked now.
     private func prune() {
         trail = trail.filter { project?.comp($0) != nil }
         let c = comp, ids = Set(c.clips.map(\.id))
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
         if let l = lead, !ids.contains(l) { lead = selection.first }
-        if let k = clip {
-            if let e = effect, k.effect(e) == nil { effect = nil }
-            if let m = mask, k.mask(m) == nil { mask = nil }
-        } else { effect = nil; mask = nil }
-        if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
+        let free = { (id: ID?) in c.clip(id).flatMap { self.isLocked($0) ? nil : $0 } }
+        if effect != nil || mask != nil {
+            let k = free(lead)
+            if let e = effect, k?.effect(e) == nil { effect = nil }
+            if let m = mask, k?.mask(m) == nil { mask = nil }
+        }
+        if let t = transition { let k = free(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
-        if !keys.isEmpty { keys = keys.filter { r in c.clip(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
+        if !keys.isEmpty { keys = keys.filter { r in free(r.prop.clip)?.stored(r.prop)?.keyIndex(at: r.t) != nil } }
         // (Clips of the other compositions stay open for when one comes back to them.)
         if !timeline.opened.isSubset(of: ids) { timeline.opened.formIntersection(project?.comps.flatMap(\.clips).map(\.id) ?? []) }
     }

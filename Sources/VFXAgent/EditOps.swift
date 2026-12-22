@@ -441,17 +441,15 @@ enum Editing {
             // The lowest picture becomes the main lane inside; sound stays below it.
             let shift = high >= 0 ? max(0, low) : low
             n.clips = list.map { k in var k = k; k.start -= a; k.lane -= shift; return k }
+            let apart = n.untie()
             p.comps.append(n)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: main.isEmpty ? (high >= 0 ? max(1, low) : low) : 0, start: a, duration: b - a)
             k.comp = n.id
-            let loose = c.clips.filter { k in !ids.contains(k.id) && (k.parent.map(ids.contains) ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
-            if !loose.isEmpty { call.warn("\(Finder.some(loose)) followed or showed through a clip that is in the group now, and stand\(loose.count == 1 ? "s" : "") alone.") }
+            if !apart.isEmpty { call.warn("\(Finder.some(apart)) followed or showed through a clip that isn't in the group, and stand\(apart.count == 1 ? "s" : "") alone.") }
             p.edit(c.id) { c in
                 c.clips.removeAll { ids.contains($0.id) }
-                for i in c.clips.indices {
-                    if let q = c.clips[i].parent, ids.contains(q) { c.clips[i].parent = nil }
-                    if let m = c.clips[i].matte, ids.contains(m.clip) { c.clips[i].matte = nil }
-                }
+                let loose = c.untie()
+                if !loose.isEmpty { call.warn("\(Finder.some(loose)) followed or showed through a clip that is in the group now, and stand\(loose.count == 1 ? "s" : "") alone.") }
                 if k.lane != 0 { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0) }
                 c.clips.append(k)
                 Timeline.pack(&c)

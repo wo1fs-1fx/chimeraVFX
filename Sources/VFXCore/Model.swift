@@ -453,6 +453,19 @@ public struct Comp: Hashable, Sendable, Identifiable {
     /// A time as it was before a file rounded it: exactly on the frame it is next to. Others stay as they are.
     func unrounded(_ t: Double) -> Double { let s = snapToFrame(t); return abs(s - t) < .sameTime ? s : t }
     public func lane(_ i: Int) -> Lane { lanes[i] ?? Lane() }
+
+    /// Clips that follow another one, or show through it, stand alone when it isn't in here. Returns which did.
+    @discardableResult
+    public mutating func untie() -> [Clip] {
+        let here = Set(clips.map(\.id))
+        var out: [Clip] = []
+        for (i, k) in clips.enumerated() {
+            if let x = k.parent, !here.contains(x) { clips[i].parent = nil }
+            if let m = k.matte, !here.contains(m.clip) { clips[i].matte = nil }
+            if clips[i] != k { out.append(k) }
+        }
+        return out
+    }
 }
 
 extension Comp: Codable {

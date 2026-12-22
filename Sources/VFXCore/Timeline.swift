@@ -218,9 +218,14 @@ public enum Timeline {
         }
     }
 
-    /// Closes the gaps of the magnetic main lane. Clips on other lanes move with the main clip they start over.
-    public static func pack(_ c: inout Comp) {
-        guard c.magnetic else { return }
+    /// Closes the gaps of the magnetic main lane. Clips on other lanes move with the main clip they start over; where they then lie over
+    /// others they go to free lanes.
+    public static func pack(_ c: inout Comp) { if close(&c) { untangle(&c) } }
+
+    /// Only closes the gaps. True when that moved something.
+    @discardableResult
+    private static func close(_ c: inout Comp) -> Bool {
+        guard c.magnetic else { return false }
         let main = lane(0, of: c)
         var t = 0.0
         var moves: [(from: Double, to: Double, by: Double)] = []
@@ -230,12 +235,13 @@ public enum Timeline {
             starts[k.id] = t
             t += k.duration
         }
-        guard !moves.isEmpty else { return }
+        guard !moves.isEmpty else { return false }
         for i in c.clips.indices {
             if let s = starts[c.clips[i].id] { c.clips[i].start = s; continue }
             let s = c.clips[i].start
             if let m = moves.first(where: { s >= $0.from - 1e-6 && s < $0.to - 1e-6 }) { c.clips[i].start = max(0, s + m.by) }
         }
+        return true
     }
 
     // MARK: Cutting and trimming
@@ -287,9 +293,16 @@ public enum Timeline {
         return new
     }
 
+    /// The handles in whole frames: a source can end between two, a clip can't.
+    private static func room(_ clip: Clip, _ c: Comp, in p: Project) -> (before: Double, after: Double) {
+        func whole(_ s: Double) -> Double { s.isFinite ? c.rate.time(ofFrame: c.rate.frame(at: s)) : s }
+        let h = handles(clip, in: p)
+        return (whole(h.before), whole(h.after))
+    }
+
     /// The range an edge can move in: at least one frame long, inside the source, and not over a neighbour (unless rippling).
     public static func trimLimits(_ clip: Clip, atStart: Bool, ripple: Bool, comp c: Comp, in p: Project) -> ClosedRange<Double> {
-        let h = handles(clip, in: p), f = c.frame
+        let h = room(clip, c, in: p), f = c.frame
         if atStart {
             var lo = max(ripple ? -.infinity : 0, clip.start - h.before)
             if !ripple, let prev = lane(clip.lane, of: c).last(where: { $0.id != clip.id && $0.end <= clip.start + f * 0.51 }) { lo = max(lo, prev.end) }
@@ -336,7 +349,7 @@ public enum Timeline {
     /// Moves the cut between two clips that touch: one gets longer, the other shorter.
     public static func roll(_ left: ID, _ right: ID, to t: Double, comp: ID, in p: inout Project) {
         guard let c = p.comp(comp), let a = c.clip(left), let b = c.clip(right) else { return }
-        let ha = handles(a, in: p), hb = handles(b, in: p), f = c.frame
+        let ha = room(a, c, in: p), hb = room(b, c, in: p), f = c.frame
         let at = c.snapToFrame(t).clamped(max(a.start + f, b.start - hb.before), max(a.start + f, min(b.end - f, a.end + ha.after)))
         p.edit(comp) { c in
             if let i = c.index(left) { c.clips[i] = trimmed(a, start: a.start, end: at) }
@@ -373,7 +386,8 @@ public enum Timeline {
             let inMain = Set(main.map(\.id)), hanging = hangers(along, in: c).subtracting(ids)
             var rest = c
             rest.clips.removeAll { ids.contains($0.id) || hanging.contains($0.id) }
-            if !main.isEmpty || (c.magnetic && moving.contains { $0.lane == 0 }) { pack(&rest) }
+            // (Lanes are only sorted out at the end: often everything goes back to where it was.)
+            if !main.isEmpty || (c.magnetic && moving.contains { $0.lane == 0 }) { close(&rest) }
             for k in main {
                 // With the others closed up, its old place is a cut too: a clip that hasn't moved stays.
                 let held = max(0, k.start + shift), cuts = [0] + lane(0, of: rest).map(\.end)
@@ -383,7 +397,7 @@ public enum Timeline {
                 Timeline.shift(after: n.start, lane: 0, by: n.duration, in: &rest)
                 rest.clips.append(n)
             }
-            if !main.isEmpty { pack(&rest) }
+            if !main.isEmpty { close(&rest) }
             // How far main clips really went: others that belong to them go just as far.
             let went = along.map { k in (clip: k, by: (rest.clip(k.id)?.start ?? k.start) - k.start) }
             for k in c.clips.filter({ (ids.contains($0.id) && !inMain.contains($0.id)) || hanging.contains($0.id) }).sorted(by: { $0.start < $1.start }) {
