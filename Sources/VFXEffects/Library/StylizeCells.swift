@@ -217,28 +217,52 @@ extension StylizeEffects {
           for (int i = 0; i < 9; i++) {
             float2 o = (float2(i % 3, i / 3) - 1.0) * 0.27 + (hash22(cell * 3.1 + float(i) + float(p.seed) * 5.7) - 0.5) * 0.26, at = (cell + 0.5 + o) * size + fx.size * 0.5; float e = 0.16 * size;
             float4 a = cellColor(fx, 0, at + float2(e, 0)) - cellColor(fx, 0, at - float2(e, 0)), b = cellColor(fx, 0, at + float2(0, e)) - cellColor(fx, 0, at - float2(0, e));
-            float d = dot(a, a) + dot(b, b) + 0.004 * hash12(cell + float(i) * 3.7 + float(p.seed));
+            // Beside the letters of a title there is no color.
+            float d = dot(a, a) + dot(b, b) + 0.004 * hash12(cell + float(i) * 3.7 + float(p.seed)) + 2.0 * (1.0 - cellColor(fx, 0, at).a);
             if (d < least) { least = d; best = o; }
           }
           return float4(best, 0.0, 1.0);
         }
         static float4 cellData(FX fx, int i, float2 cell, float size) { return fx.passT[i].sample(smpNearest, fx.map((cell + 0.5) * size / fx.size + 0.5)); }
         static float2 seedOf(FX fx, float2 cell, float size) { return (cell + 0.5 + cellData(fx, 1, cell, size).xy) * size + fx.size * 0.5; }
-        float4 tones(FX fx, P p) { float size = size_(p); return float4(labAt(fx, seedOf(fx, floor((fx.pos - fx.size * 0.5) / size), size)), 1.0); }
-        // Which seed a spot belongs to: a near one, but rather one of the same color.
+        float4 tones(FX fx, P p) {
+          float size = size_(p); float2 at = seedOf(fx, floor((fx.pos - fx.size * 0.5) / size), size); float4 c = cellColor(fx, 0, at);
+          // A piece that only touches a letter takes the color of what is near.
+          if (c.a < 0.6) for (int k = 0; k < 24; k++) c += cellColor(fx, 0, at + turn(float2(sqrt((float(k) + 0.5) / 24.0) * 1.1 * size, 0.0), float(k) * 2.39996));
+          return float4(rgb2oklab(plain(c)), 1.0);
+        }
+        // Which seed a spot belongs to: a near one, but rather one of the same color. w: by how much it wins, 0 where two pieces meet.
         float4 pieces(FX fx, P p) {
-          float size = size_(p); float2 home = floor((fx.pos - fx.size * 0.5) / size), id = home; float least = 1e9; float3 own = labAt(fx, fx.pos);
+          float size = size_(p); float2 home = floor((fx.pos - fx.size * 0.5) / size), id = home; float least = 1e9, second = 1e9; float3 own = labAt(fx, fx.pos);
           for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
             float2 cell = home + float2(x, y), at = seedOf(fx, cell, size), o = (fx.pos - at) / size; float3 e = cellData(fx, 2, cell, size).xyz - own;
             float d = dot(o, o) + 24.0 * p.follow * p.follow * min(dot(e, e), 0.05);
-            if (d < least) { least = d; id = cell; }
+            if (d < least) { second = least; least = d; id = cell; } else second = min(second, d);
           }
-          return float4(id, fx.src().a > 0.5 ? 1.0 : 0.0, 1.0);
+          return float4(id, 0.0, min(second - least, 4.0));
         }
+        // That map is smaller than the picture. Between its spots the winning margin changes evenly, so that edges run straight and not in steps.
+        struct Near { float2 piece[4]; float margin[4], share[4]; };
+        static Near nearAt(FX fx, float2 uv) {
+          texture2d<float> t = fx.passT[3]; float2 n = float2(t.get_width(), t.get_height()), x = fx.map(uv) * n - 0.5, i = floor(x), f = x - i; Near near;
+          for (int k = 0; k < 4; k++) {
+            float2 c = float2(k & 1, k >> 1), w = mix(1.0 - f, f, c); float4 v = t.read(uint2(clamp(i + c, 0.0, n - 1.0))); near.piece[k] = v.xy; near.margin[k] = v.w; near.share[k] = w.x * w.y;
+          }
+          return near;
+        }
+        // How far inside a piece that is: 0 at its edge, negative beyond it.
+        static float within(Near near, float2 piece) { float sum = 0.0; for (int k = 0; k < 4; k++) sum += (all(abs(near.piece[k] - piece) < 0.5) ? near.margin[k] : -near.margin[k]) * near.share[k]; return sum; }
+        static float2 pieceAt(FX fx, float2 uv) {
+          Near near = nearAt(fx, uv); float2 piece = near.piece[0]; float most = within(near, piece);
+          for (int k = 1; k < 4; k++) { float m = within(near, near.piece[k]); if (m > most) { most = m; piece = near.piece[k]; } }
+          return piece;
+        }
+        // Thin lines, two and a half pixels wide, where pieces meet and around letters and cutouts.
         float4 seams(FX fx, P p) {
-          float2 e = 0.75 / fx.size, uv = fx.uv; texture2d<float> t = fx.passT[3];
-          float4 a = t.sample(smpNearest, fx.map(uv - e)), b = t.sample(smpNearest, fx.map(uv + e)), c = t.sample(smpNearest, fx.map(uv + float2(e.x, -e.y))), d = t.sample(smpNearest, fx.map(uv + float2(-e.x, e.y)));
-          return any(abs(a.xyz - b.xyz) > 0.5) || any(abs(c.xyz - d.xyz) > 0.5) ? 1.0 : 0.0;
+          float2 e = 1.0 / fx.size, x = float2(e.x, 0.0), y = float2(0.0, e.y), piece = pieceAt(fx, fx.uv);
+          float2 slope = float2(within(nearAt(fx, fx.uv + x), piece) - within(nearAt(fx, fx.uv - x), piece), within(nearAt(fx, fx.uv + y), piece) - within(nearAt(fx, fx.uv - y), piece));
+          float away = abs(within(nearAt(fx, fx.uv), piece)) / max(0.5 * length(slope), 1e-5), rim = max(abs(fx.src(fx.uv - e).a - fx.src(fx.uv + e).a), abs(fx.src(fx.uv + x - y).a - fx.src(fx.uv - x + y).a));
+          return max(clamp(1.75 - away, 0.0, 1.0), min(1.0, 1.5 * rim));
         }
         // How high the lead stands: 1 in the middle of a line, 0 at its edges. Blurring the thin seams makes lines of even width with round corners.
         static float leadAt(FX fx, P p, float2 uv) {
@@ -246,8 +270,8 @@ extension StylizeEffects {
           float d2 = -2.0 * log(clamp(v, 1e-4, 1.0)) * sigma * sigma, w = 0.5 * max(p.lead, 1.8); return v < 0.002 ? -9.0 : 1.0 - d2 / (w * w);
         }
         float4 window(FX fx, P p) {
-          float size = size_(p); float4 piece = fx.passT[3].sample(smpNearest, fx.map(fx.uv)); float2 q = fx.pos / fx.px; float3 rnd = hash32(piece.xy + 71.0 + float(p.seed));
-          float a = fx.src().a; float3 lab = cellData(fx, 2, piece.xy, size).xyz;
+          float size = size_(p); float2 piece = pieceAt(fx, fx.uv); float2 q = fx.pos / fx.px; float3 rnd = hash32(piece + 71.0 + float(p.seed));
+          float a = fx.src().a; float3 lab = cellData(fx, 2, piece, size).xyz;
           // Glass has deep, even colors, and each piece comes from another sheet.
           lab.x = (0.17 + 0.82 * lab.x) * (0.93 + 0.14 * rnd.x); lab.yz = turn(lab.yz, (rnd.y - 0.5) * 0.16) * (0.75 + 0.75 * p.color) + lab.yz / max(length(lab.yz), 0.02) * 0.03 * p.color;
           float turned = rnd.z * TAU; float2 s = turn(q, turned);
