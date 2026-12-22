@@ -115,6 +115,8 @@ The commands about sound (`Sound/AppModel+Sound.swift`: Duck Under Voice, Match 
 commands, run by `Helper` as an edit of the person; so are their words. Speech recognition is only started from the sheet that explains it first.
 Beats know whether they begin a bar (`Marker.bar`): their lines are longer in the ruler and stronger over the lanes. Zoomed out only the bars are left,
 with every fourth of them longer, and dragged edges stick to what is left.
+They belong to the song: after every edit `Timeline.beatsFollow(from:to:)` puts them where it is heard now, so commands needn't think of them, and a nested
+composition without a song of its own has those that are over it. What somebody took off stays off, also in a drag that goes over it and back.
 
 ## The look
 
