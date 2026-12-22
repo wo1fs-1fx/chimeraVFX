@@ -16,7 +16,7 @@ enum TransitionsPaper {
         about: "Drops of ink spread through paper with feathery edges and dark rims, and the next picture is inside them.",
         tags: ["ink", "watercolor", "spread", "paper", "drops", "organic", "stain", "matte"],
         params: [
-            .integer("drops", "Drops", 5, 1...14),
+            .integer("drops", "Drops", 5, 1...14, "How many spots the ink starts from"),
             .percent("rough", "Feathering", 100, 0...250, "How far the ink runs along the fibers of the paper"),
             .px("rim", "Rim", 46, 0...400, "Width of the dark edge", slider: 0...160),
             .color("ink", "Ink", "#141026", "Color of the rim"),
@@ -54,7 +54,7 @@ enum TransitionsPaper {
         about: "Broad brush strokes sweep back and forth and paint the next picture over the old one, with bristle marks and thick wet paint.",
         tags: ["brush", "stroke", "paint", "art", "bristles", "creative", "hand made"],
         params: [
-            .integer("strokes", "Strokes", 5, 1...16),
+            .integer("strokes", "Strokes", 5, 1...16, "How many strokes it takes to cover the picture"),
             TransitionKit.direction(-8, "Which way the first stroke goes"),
             .toggle("zigzag", "Back and forth", true, "Every other stroke comes from the other side"),
             .percent("dry", "Dry brush", 60, 0...100, "Gaps between the bristles at the front of a stroke"),
@@ -103,9 +103,9 @@ enum TransitionsPaper {
             .color("color", "Glow color", "#FF6A14"),
             .px("scorch", "Charred edge", 46, 2...400, "Width of the black, scorched rim", slider: 6...150),
             .percent("rough", "Raggedness", 50, 0...100, "0 burns in a clean shape, 100 anywhere at random"),
-            .px("size", "Size of holes", 420, 40...2500, "", slider: 80...1200),
-            .choice("start", "Starts", "middle", [("middle", "At a point"), ("edges", "At the edges"), ("side", "At one side")]),
-            .spot("center", "Point", 50, 55).when("start", "middle"),
+            .px("size", "Size of holes", 420, 40...2500, "Small values burn many small holes", slider: 80...1200),
+            .choice("start", "Starts", "middle", [("middle", "At a point"), ("edges", "At the edges"), ("side", "At one side")], "Where the fire begins"),
+            .spot("center", "Point", 50, 55, "The place the fire begins at").when("start", "middle"),
             .angle("angle", "Side", 90, "Where the fire starts: 90 below, 180 left").when("start", "side"),
             .seed(),
         ],
@@ -136,14 +136,14 @@ enum TransitionsPaper {
 
     static let tornReveal = EffectDef(
         "tornReveal", "Torn Paper Reveal", .transition, kind: .transition,
-        about: "The picture is a sheet of paper that rips in two. The halves part with white, fibrous edges and show the next picture.",
+        about: "The picture is a sheet of paper that rips in two, and its halves part with white, fibrous edges to show the next picture.",
         tags: ["rip", "tear", "paper", "collage", "scrapbook", "split", "reveal"],
         params: [
             .angle("angle", "Tear", 78, "Which way the tear runs: 90 from top to bottom, 0 from left to right"),
             .percent("rough", "Raggedness", 100, 0...300, "How crooked the tear is"),
             .px("edge", "White edge", 26, 0...200, "How much of the bare paper shows", slider: 0...80),
             .color("paper", "Paper", "#F7F3EA"),
-            .percent("shadow", "Shadow", 70, 0...100),
+            .percent("shadow", "Shadow", 70, 0...100, "What the lifted paper throws on the next picture"),
             .percent("lift", "Turning", 60, 0...300, "How much the halves turn as they are pulled away"),
             .seed(),
         ],
@@ -181,11 +181,11 @@ enum TransitionsPaper {
 
     static let halftoneCut = EffectDef(
         "halftoneCut", "Halftone Dots", .transition, kind: .transition,
-        about: "Printed dots swell across the picture until they join, first in one color, then with the next picture in them. Comic, pop and magazine style.",
+        about: "Printed dots swell across the picture until they join, first in one color, then with the next picture in them, for a comic, pop or magazine style.",
         tags: ["dots", "comic", "print", "pop art", "raster", "circles", "manga"],
         params: [
-            .px("size", "Dot distance", 54, 6...600, "", slider: 14...200),
-            .choice("shape", "Shape", "circle", [("circle", "Circles"), ("diamond", "Diamonds"), ("square", "Squares"), ("line", "Lines")]),
+            .px("size", "Dot distance", 54, 6...600, "From one dot to the next", slider: 14...200),
+            .choice("shape", "Shape", "circle", [("circle", "Circles"), ("diamond", "Diamonds"), ("square", "Squares"), ("line", "Lines")], "What the dots look like"),
             .angle("angle", "Direction", 20, "Which way the dots spread"),
             .percent("spread", "Gradient", 90, 0...400, "From small to large dots across the frame; 0 lets all grow together"),
             .angle("screen", "Grid angle", 30, "Turns the grid of dots"),
@@ -219,8 +219,8 @@ enum TransitionsPaper {
         about: "The next picture arrives pixel by pixel in a fine pattern, as old computers and handheld games faded their screens.",
         tags: ["pixels", "8-bit", "pattern", "retro game", "dissolve", "bitmap", "ordered"],
         params: [
-            .px("size", "Pixel size", 9, 1...160, "", slider: 2...50),
-            .choice("pattern", "Pattern", "grid", [("grid", "Grid"), ("soft", "Even"), ("random", "Random"), ("lines", "Lines")]),
+            .px("size", "Pixel size", 9, 1...160, "Length of a pixel's side", slider: 2...50),
+            .choice("pattern", "Pattern", "grid", [("grid", "Grid"), ("soft", "Even"), ("random", "Random"), ("lines", "Lines")], "The order in which neighboring pixels change"),
             .percent("spread", "Sweep", 120, 0...500, "0 changes the whole frame at once, more lets the change cross it"),
             TransitionKit.direction(90, "Which way the change crosses the frame"),
             .toggle("chunky", "Pixel picture", true, "The pictures break into pixels as well while they change"),
@@ -242,11 +242,11 @@ enum TransitionsPaper {
 
     static let pixelMelt = EffectDef(
         "pixelMelt", "Pixelate", .transition, kind: .transition,
-        about: "The picture turns into larger and larger blocks, changes, and sharpens into the next one. For games, reveals and censored jokes.",
+        about: "The picture turns into larger and larger blocks, changes, and sharpens into the next one, for games, reveals and censored jokes.",
         tags: ["pixels", "mosaic", "blocks", "censor", "8-bit", "low resolution"],
         params: [
             .px("size", "Block size", 130, 4...1080, "The largest blocks, in the middle", slider: 20...400),
-            .choice("shape", "Shape", "square", [("square", "Squares"), ("hexagon", "Hexagons")]),
+            .choice("shape", "Shape", "square", [("square", "Squares"), ("hexagon", "Hexagons")], "What the blocks look like"),
             .toggle("steps", "In steps", true, "Blocks double in size in jumps instead of growing smoothly"),
             .percent("shuffle", "One by one", 60, 0...100, "Blocks change at random moments instead of fading together"),
             .percent("lines", "Grid lines", 0, 0...100, "Dark seams between the blocks"),

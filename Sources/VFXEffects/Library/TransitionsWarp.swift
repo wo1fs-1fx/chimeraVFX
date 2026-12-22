@@ -12,7 +12,7 @@ enum TransitionsWarp {
 
     static let morphFlow = EffectDef(
         "morphFlow", "Liquid Morph", .transition, kind: .transition,
-        about: "The old picture runs like liquid towards the bright shapes of the next one, which pours in along them. Smooth and dreamlike, best for similar shots, faces and landscapes.",
+        about: "The old picture runs like liquid towards the bright shapes of the next one, which pours in along them, best between similar shots, faces and landscapes.",
         tags: ["morph", "fluid", "melt", "flow", "seamless", "organic", "liquid", "smooth"],
         params: [
             .px("flow", "Flow", 320, 0...1500, "How far the pictures run", slider: 0...700),
@@ -44,11 +44,11 @@ enum TransitionsWarp {
 
     static let ripplePool = EffectDef(
         "ripplePool", "Ripple", .transition, kind: .transition,
-        about: "A drop falls into the picture and its rings run outwards, bending the light. Behind them lies the next picture.",
+        about: "A drop falls into the picture and its rings run outwards, bending the light, with the next picture behind them, for water, calm and dreams.",
         tags: ["water", "drop", "waves", "rings", "pond", "liquid", "calm"],
         params: [
             .px("height", "Height", 46, 0...400, "How strongly the waves bend the picture", slider: 0...150),
-            .px("length", "Wave length", 170, 20...1500, "", slider: 50...500),
+            .px("length", "Wave length", 170, 20...1500, "From one ring to the next", slider: 50...500),
             .number("rings", "Rings", 3.5, 1...12, .none, "How many waves follow each other"),
             .percent("shine", "Shine", 70, 0...200, "Light on the slopes of the waves"),
             TransitionKit.center("Where the drop falls"),
@@ -69,7 +69,7 @@ enum TransitionsWarp {
 
     static let swirl = EffectDef(
         "swirl", "Swirl", .transition, kind: .transition,
-        about: "The picture is twisted into a whirlpool and unwinds as the next one. For dreams, hypnosis and flashbacks.",
+        about: "The picture is twisted into a whirlpool and unwinds as the next one, for dreams, hypnosis and flashbacks.",
         tags: ["twirl", "vortex", "whirlpool", "spiral", "hypnosis", "dream", "twist"],
         params: [
             .number("turns", "Turns", 1.1, -8...8, .none, "How often the middle goes around; negative turns the other way", slider: -4...4),
@@ -104,7 +104,7 @@ enum TransitionsWarp {
 
     static let kaleidoCut = EffectDef(
         "kaleidoCut", "Kaleidoscope", .transition, kind: .transition,
-        about: "Mirrors close in from outside and fold the picture into a turning pattern, then open again on the next one. For parties, music and trippy moments.",
+        about: "Mirrors close in from outside, fold the picture into a turning pattern and open again on the next one, for parties, music and trippy moments.",
         tags: ["mirror", "pattern", "trippy", "symmetry", "psychedelic", "fold", "disco"],
         params: [
             .integer("mirrors", "Mirrors", 6, 3...12, "Mirrors around the middle: 3, 4 and 6 make even patterns"),
@@ -132,7 +132,7 @@ enum TransitionsWarp {
 
     static let warpSpeed = EffectDef(
         "warpSpeed", "Warp Speed", .transition, kind: .transition,
-        about: "The picture stretches into streaks of light, stars shoot past in a flash, and the next picture is there. For space, games and big jumps in time or place.",
+        about: "The picture stretches into streaks of light, stars shoot past in a flash, and the next picture is there, for space, games and big jumps in time or place.",
         tags: ["hyperspace", "stars", "space", "tunnel", "streaks", "light speed", "jump", "sci-fi"],
         params: [
             .percent("speed", "Speed", 100, 10...300, "How far the picture is drawn out"),
@@ -142,7 +142,7 @@ enum TransitionsWarp {
             TransitionKit.center("The point it races towards"),
             .seed(),
         ],
-        presets: [EffectPreset("Through the Stars", ["stars": 220, "flash": 110, "speed": 150]), EffectPreset("Only Speed", ["stars": 0, "flash": 0]), EffectPreset("Golden Gate", ["color": "#FFC46B", "flash": 140]), EffectPreset("Violet Tunnel", ["color": "#C46BFF", "speed": 200, "stars": 140])],
+        presets: [EffectPreset("Through the Stars", ["stars": 220, "flash": 110, "speed": 150]), EffectPreset("Only Speed", ["stars": 0, "flash": 0]), EffectPreset("Golden Tunnel", ["color": "#FFC46B", "flash": 140]), EffectPreset("Violet Tunnel", ["color": "#C46BFF", "speed": 200, "stars": 140])],
         passes: [.run("streaks"), .run("effect")],
         shader: kit + """
         static float pace(FX fx) { return hump(fx.progress) * hump(fx.progress); }
@@ -177,7 +177,7 @@ enum TransitionsWarp {
 
     static let heatWave = EffectDef(
         "heatWave", "Heat Wave", .transition, kind: .transition,
-        about: "Hot air rises and makes the picture shimmer and swim until it turns into the next one. For deserts, summer, dreams and memories.",
+        about: "Hot air rises and makes the picture shimmer and swim until it turns into the next one, for deserts, summer, dreams and memories.",
         tags: ["shimmer", "haze", "hot", "desert", "mirage", "dream", "flashback", "wavy"],
         params: [
             .px("strength", "Strength", 34, 0...300, "How far the picture swims", slider: 0...120),
@@ -185,7 +185,7 @@ enum TransitionsWarp {
             .number("rise", "Rise", 0.9, 0...5, .none, "How fast the air rises"),
             .percent("sweep", "From below", 60, 0...200, "The change starts at the bottom; 0 changes everywhere at once"),
             .color("color", "Glow", "#FFB45E", "Warm light in the hot air"),
-            .percent("glow", "Glow strength", 25, 0...100),
+            .percent("glow", "Glow strength", 25, 0...100, "How strongly the hot air lights up"),
         ],
         presets: [EffectPreset("Desert Road", ["size": 70, "strength": 20, "sweep": 140, "glow": 40]), EffectPreset("Daydream", ["strength": 80, "size": 320, "rise": 0.4, "sweep": 0, "color": "#FFFFFF", "glow": 20]), EffectPreset("Underwater", ["color": "#4FD0FF", "strength": 50, "size": 240, "rise": 0.5, "glow": 35])],
         shader: kit + """
@@ -202,12 +202,12 @@ enum TransitionsWarp {
 
     static let beatPunch = EffectDef(
         "beatPunch", "Punch In", .transition, kind: .transition,
-        about: "A hard cut with a kick: the next picture hits with a small zoom, a shake and a flash, then settles. Made for cutting on the beat.",
+        about: "A hard cut with a kick, where the next picture hits with a small zoom, a shake and a flash and then settles, made for cutting on the beat.",
         tags: ["beat", "impact", "bump", "shake", "zoom", "music", "hit", "hype"],
         params: [
             .percent("zoom", "Zoom", 22, -60...200, "How large the picture hits; negative starts small"),
-            .px("shake", "Shake", 26, 0...400, "", slider: 0...120),
-            .percent("flash", "Flash", 45, 0...100),
+            .px("shake", "Shake", 26, 0...400, "How far the picture jumps about on the hit", slider: 0...120),
+            .percent("flash", "Flash", 45, 0...100, "How bright the hit is"),
             .px("split", "Color split", 14, 0...200, "Red and blue come apart at the hit", slider: 0...60),
             .percent("when", "Cut at", 30, 0...90, "Where in the transition the cut and the hit are"),
             .number("settle", "Settle", 3, 1...8, .none, "High values calm down faster"),
