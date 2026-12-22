@@ -13,6 +13,8 @@ final class CommandLineTool: @unchecked Sendable {
     private let folder = FileManager.default.currentDirectoryPath
     private let isTerminal = isatty(STDERR_FILENO) == 1
     private var line = 0
+    /// What to do when it is told to stop, instead of ending at once.
+    private(set) var stop: (() -> Void)?
 
     init(_ arguments: [String], environment e: [String: String]) {
         var words: [String] = [], offline = false, who = e["CHIMERAVFX_AGENT"] ?? "", i = 0
@@ -213,18 +215,12 @@ final class CommandLineTool: @unchecked Sendable {
         if let app = AgentClient.find() { return fail("The app is running and serves the API already (version \(app.version)).") }
         let server = AgentServer(engine: router.local)
         router.local.patience = 20
+        let end = DispatchSemaphore(value: 0)
+        stop = { end.signal() }
         do { try server.start() } catch { return fail("\(error)") }
         note("Serving http://127.0.0.1:\(server.port ?? 0)/v1/ (port and token are in \(Places.home.appendingPathComponent("agent.json").path)). Ctrl-C ends it.")
-        let end = DispatchSemaphore(value: 0)
-        let watch = [SIGINT, SIGTERM, SIGHUP].map { s -> DispatchSourceSignal in
-            signal(s, SIG_IGN)
-            let w = DispatchSource.makeSignalSource(signal: s, queue: .global())
-            w.setEventHandler { end.signal() }
-            w.resume()
-            return w
-        }
         end.wait()
-        withExtendedLifetime(watch) { server.stop() }
+        server.stop()
         router.cancel()
         return 0
     }
