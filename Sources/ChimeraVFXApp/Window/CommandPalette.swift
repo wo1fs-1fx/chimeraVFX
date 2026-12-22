@@ -190,6 +190,9 @@ final class CommandList {
 
     // MARK: Using
 
+    /// What Return does.
+    var now: Entry? { hits.indices.contains(picked) ? hits[picked].entry : nil }
+
     func run(_ i: Int? = nil) {
         let n = i ?? picked
         guard hits.indices.contains(n) else { return }
@@ -361,6 +364,7 @@ struct CommandPalette: View {
             .mask(VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .black.opacity(palette.hits.count > 9 ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 26) })
             .frame(height: min(CGFloat(palette.hits.count), 9.5) * 36 + 12)
             .onChange(of: palette.picked) { scroll.scrollTo(palette.picked) }
+            .onChange(of: palette.now?.id) { if let e = palette.now { Aloud.say([e.title, e.kind, e.needs].compactMap { $0 }.joined(separator: ", ")) } }
             .onChange(of: palette.query) { scroll.scrollTo(0, anchor: .top) }
         }
     }

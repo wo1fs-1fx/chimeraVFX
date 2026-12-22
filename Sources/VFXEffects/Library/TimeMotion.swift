@@ -23,7 +23,7 @@ extension TimeEffects {
     static let velocity = EffectDef(
         "velocity", "Velocity", .time,
         about: "The video drags in slow motion and then snaps ahead, again and again in rhythm, like the velocity edits of dance, sports and fan videos.",
-        tags: ["speed ramp", "ramp", "slow motion", "slow-mo", "fast forward", "time warp", "rhythm", "beat", "dance", "edit", "fan edit", "bullet time", "snap"],
+        tags: ["speed ramp", "ramp", "slow motion", "slow-mo", "fast forward", "time warp", "rhythm", "beat", "dance", "edit", "fan edit", "bullet time", "snap", "motion", "slowmo", "slow", "speed", "fast", "ramping", "montage", "hype"],
         params: [
             .number("length", "Ramp Length", 1, 0.1...20, .seconds, "Time from one snap to the next; at 120 beats a minute 1 second is two beats", slider: 0.25...4),
             .percent("amount", "Slow Down", 85, 0...98, "How slow the slow part gets; at 98 it almost stands still"),
@@ -61,7 +61,7 @@ extension TimeEffects {
     static let motionOnly = EffectDef(
         "motionExtraction", "Motion Extraction", .time,
         about: "Shows only what moves: everything that stands still turns gray, black or pale, so breathing, clouds and hidden movements become visible.",
-        tags: ["movement", "only what moves", "difference", "detector", "invisible", "analysis", "x-ray", "surveillance", "ghost", "vibration"],
+        tags: ["movement", "only what moves", "difference", "detector", "invisible", "analysis", "x-ray", "surveillance", "ghost", "vibration", "movement detector", "subtract", "hidden"],
         params: [
             .choice("look", "Look", "gray", [("gray", "On Gray"), ("black", "Glowing in the Dark"), ("over", "In the Picture")], "What becomes of all that stands still"),
             .percent("strength", "Strength", 150, 0...2000, "Makes small movements visible", slider: 50...600),

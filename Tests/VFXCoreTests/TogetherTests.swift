@@ -156,6 +156,16 @@ import Testing
             Timeline.move(both, by: 9, lanes: 0, comp: "main", in: &p)
             #expect(off(p) < 1e-6)
         }
+        // Where the two end together they still do, whatever the speed: the sound starts in the middle of the picture here.
+        for (magnetic, fps) in [(true, 30), (false, 29.97), (true, 23.976)] {
+            var p = detached(magnetic: magnetic)
+            p.comps[0].setRate(fps)
+            Timeline.trim("a2", atStart: true, to: 4.5, comp: "main", in: &p)
+            for s in [2, 0.75, 1.37, 3, 1] {
+                Timeline.setSpeed(["c2", "a2"], s, comp: "main", in: &p)
+                #expect(abs(p.comps[0].clip("c2")!.end - p.comps[0].clip("a2")!.end) < 1e-6 && off(p) < 1e-6 && Invariants.faults(p) == [], "\(s)× at \(fps)")
+            }
+        }
         // Closing a gap on one lane takes the other half of the pair along.
         var p = detached(magnetic: false)
         Timeline.remove(["c1"], ripple: true, comp: "main", in: &p)
@@ -218,6 +228,40 @@ import Testing
         }
     }
 
+    /// A held picture goes in between, and on both sides of it picture and sound go on as they were.
+    @Test func aStillGoesInBetween() throws {
+        for (fps, reversed) in [(30, false), (29.97, false), (29.97, true)] {
+            var p = detached()
+            p.comps[0].setRate(fps)
+            for i in [1, 4] { p.comps[0].clips[i].reversed = reversed }
+            p.comps[0].clips[1].props["scale"] = Prop(100, keys: [Keyframe(0, 100), Keyframe(4, 200)])
+            let c = p.comps[0], rate = c.rate, k = c.clips[1], n = rate.nearestFrame(k.start) + 60, old = p
+            /// What the main lane shows in a frame: which picture, and how large.
+            func shown(_ p: Project, _ n: Int) -> (Double, Double) {
+                let t = rate.time(ofFrame: n), k = p.comps[0].clips.first { $0.lane == 0 && $0.contains(t) }!
+                return (k.pictureTime(at: t - k.start, frame: c.frame), k.prop("scale").keyed(at: t - k.start, path: false).point.x)
+            }
+            let (still, rest) = try #require(Timeline.freeze("c2", at: rate.time(ofFrame: n), for: 2, comp: "main", in: &p))
+            let long = rate.nearestFrame(p.comps[0].clip(still)!.duration)
+            #expect(Invariants.faults(p) == [] && long == Int((2 * rate.value).rounded()) && rest != nil && p.comps[0].clips.count == c.clips.count + 3)
+            for f in 0..<rate.nearestFrame(c.duration) {
+                let (a, x) = shown(old, f), (b, y) = shown(p, f < n ? f : f + long)
+                #expect(abs(a - b) < 1e-6 && abs(x - y) < 1e-6, "frame \(f)")
+            }
+            for f in [n, n + long - 1] { #expect(abs(shown(p, f).0 - shown(old, n).0) < 1e-6 && abs(shown(p, f).1 - shown(old, n).1) < 1e-6) }
+            #expect(off(p) < 1e-6 && Invariants.pairs(p.comps[0]).count == 2)
+        }
+        // At the start it goes before the clip, at the end after it, with the last picture. Outside nothing happens.
+        for (t, at, picture) in [(4.0, 4.0, 5.0), (8, 8, 9 - 1.0 / 30)] {
+            var p = project()
+            let (still, rest) = try #require(Timeline.freeze("c2", at: t, for: 1, comp: "main", in: &p)), k = p.comps[0].clip(still)!
+            #expect(rest == nil && k.start == at && abs(k.sourceTime(at: 0.5) - picture) < 1e-6 && p.comps[0].clips.count == 5 && starts(p)["c3"] == 9)
+        }
+        var p = project()
+        let before = p
+        #expect(Timeline.freeze("c2", at: 9, for: 1, comp: "main", in: &p) == nil && Timeline.freeze("t1", at: 5.5, for: 1, comp: "main", in: &p) == nil && p == before)
+    }
+
     /// Something laid over the middle of a clip leaves two that end hard there: fades and transitions belong to the old ends.
     @Test func overwritingLeavesCleanEdges() {
         var p = project(magnetic: false)
@@ -243,6 +287,24 @@ import Testing
         #expect(k.pictureTime(at: 1, frame: f) == k.sourceTime(at: 1))
     }
 
+    /// The other way round every frame shows what the one as far from the other end showed, with a time curve too, and twice is as before.
+    @Test func turnedRound() {
+        let r = FrameRate(29.97), f = 1 / r.value, long = 100
+        var k = Clip(id: "c", kind: .video, duration: r.time(ofFrame: long))
+        k.sourceIn = 5
+        var curve = k
+        curve.props["timeRemap"] = Prop(5, keys: [Keyframe(0, 5), Keyframe(1, 7), Keyframe(k.duration, .number(7.5))])
+        for old in [k, curve] {
+            func shown(_ k: Clip) -> [Double] { (0..<long).map { k.pictureTime(at: r.time(ofFrame: $0), frame: f) } }
+            func same(_ a: [Double], _ b: [Double]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 } }
+            var n = old
+            n.reverse()
+            #expect(same(shown(n), shown(old).reversed()) && n.playsBackwards)
+            n.reverse()
+            #expect(same(shown(n), shown(old)) && !n.playsBackwards)
+        }
+    }
+
     @Test func edgesStopAtWholeFrames() {
         var p = project()
         p.media[0].duration = 10.01
@@ -255,6 +317,29 @@ import Testing
         p.comps[0].clips[1].sourceIn = 0.51
         Timeline.roll("c1", "c2", to: 1, comp: "main", in: &p)
         #expect(starts(p)["c2"] == 3.5 && Invariants.faults(p) == [])
+    }
+
+    /// Another frame rate moves clips to its frames, and those that touched still do.
+    @Test func otherFrameRates() {
+        for magnetic in [true, false] {
+            var p = detached(magnetic: magnetic)
+            // Two that are shorter than a frame will be.
+            p.comps[0].clips += (0..<2).map { Clip(id: "s\($0)", kind: .solid, lane: 1, start: 9 + Double($0) / 30, duration: 1.0 / 30) }
+            for fps in [29.97, 25, 12, 23.976] {
+                p.comps[0].setRate(fps)
+                let c = p.comps[0], row = Timeline.lane(0, of: c)
+                #expect(Invariants.faults(p) == [] && c.fps == fps && c.magnetic == magnetic && c.clips.count == 7)
+                #expect(zip(row, row.dropFirst()).allSatisfy { abs($0.end - $1.start) < 1e-9 } && c.clip("a2")!.start == c.clip("c2")!.start && off(p) < 1e-6)
+            }
+        }
+    }
+
+    /// An empty stretch of one lane closes, and the sound of what moves up goes along.
+    @Test func gapsCloseWithWhatIsLinked() {
+        var p = detached(magnetic: false)
+        Timeline.remove(["c1"], comp: "main", in: &p)
+        p.edit("main") { Timeline.close(0...4, lane: 0, in: &$0) }
+        #expect(starts(p) == ["c2": 0, "a2": 0, "c3": 4, "t1": 5] && off(p) < 1e-6)
     }
 
     /// With a time curve a clip plays what its keyframes say, so they are what has to change.

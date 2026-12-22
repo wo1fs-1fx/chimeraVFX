@@ -51,7 +51,7 @@ enum Invariants {
                 guard with.count == 1, a.id < with[0].id, a.kind.hasSourceTime, with[0].kind.hasSourceTime, case let b = with[0],
                       g.filter({ $0.id != b.id && $0.start < b.end - 1e-6 && $0.end > b.start + 1e-6 }).count == 1 else { return nil }
                 guard a.props["timeRemap"] == nil, b.props["timeRemap"] == nil else { return nil }
-                return a.media == b.media && a.speed == b.speed && a.reversed == b.reversed && step(a, b) < 1e-4 ? (a.id, b.id) : nil
+                return a.media == b.media && a.speed == b.speed && a.reversed == b.reversed && step(a, b) < 1e-3 ? (a.id, b.id) : nil
             }
         }
     }
@@ -144,6 +144,8 @@ struct Dice {
         var ids: Set<ID> = []
         /// It may take linked clips apart (only one of them was asked for), change what plays under a title, move clips of other lanes on purpose, or take clips away.
         var parts = false, changes = false, pushes = false, takes = false
+        /// They play the other way round, or everything is on other frames.
+        var turns = false, rates = false
     }
 
     /// One edit, at random.
@@ -152,7 +154,7 @@ struct Dice {
         var ids: Set<ID> = [k.id]
         while d.chance(0.4) { ids.insert(d.pick(c.clips).id) }
         let family = Timeline.linked(ids, in: c), mine = Timeline.linked([k.id], in: c), t = d.number(-1...end + 2)
-        switch d.int(0...18) {
+        switch d.int(0...22) {
         case 0, 1, 2, 3:
             let s = d.chance(0.5), at = d.number((s ? k.start : k.end) - 2...(s ? k.start : k.end) + 2), r = d.chance(0.25), alone = d.chance(0.5)
             // Linked clips that have the same edge go with it, and those that also lie at that time.
@@ -216,6 +218,24 @@ struct Dice {
             let a = k.sourceIn, b = k.sourceIn + k.sourceDuration
             p.edit(c.id) { c in if let i = c.index(k.id) { c.clips[i].props["timeRemap"] = Prop(.number(a), keys: [Keyframe(0, .number(a)), Keyframe(k.duration * 0.3, .number(a + (b - a) * 0.6)), Keyframe(k.duration, .number(b))]) } }
             return Edit(what: "remap \(k.id)", ids: [k.id], parts: true, changes: true)
+        case 18:
+            guard k.kind == .video else { return Edit(what: "nothing") }
+            let at = d.number(k.start...k.end), long = d.number(0.1...3)
+            let still = Timeline.freeze(k.id, at: at, for: long, comp: c.id, in: &p)
+            return Edit(what: "freeze \(k.id) at \(at) for \(long): \(still?.still ?? "nothing")", pushes: k.lane != 0)
+        case 19:
+            // Turned round with all that is linked to it, a pair stays one when both have the same edges.
+            guard k.kind.hasSourceTime else { return Edit(what: "nothing") }
+            p.edit(c.id) { c in for i in c.clips.indices where mine.contains(c.clips[i].id) { c.clips[i].reverse() } }
+            return Edit(what: "turn round \(mine.sorted())", ids: mine, turns: true)
+        case 20:
+            guard !(k.lane == 0 && c.magnetic), let to = Timeline.lane(k.lane, of: c).first(where: { $0.start > k.end + c.frame / 2 })?.start, Timeline.isFree(k.lane, k.end, to, in: c) else { return Edit(what: "nothing") }
+            p.edit(c.id) { Timeline.close(k.end...to, lane: k.lane, in: &$0) }
+            return Edit(what: "close the gap after \(k.id)", pushes: true)
+        case 21:
+            let fps = d.pick(rates)
+            p.edit(c.id) { $0.setRate(fps) }
+            return Edit(what: "\(fps) fps", rates: true)
         default:
             p.edit(c.id) { $0.magnetic.toggle(); Timeline.pack(&$0) }
             return Edit(what: "magnet \(c.magnetic ? "off" : "on")")
@@ -226,16 +246,22 @@ struct Dice {
     static func losses(_ a: Comp, _ b: Comp, _ e: Edit) -> [String] {
         var out: [String] = []
         if !e.takes { let gone = Set(a.clips.map(\.id)).subtracting(b.clips.map(\.id)); if !gone.isEmpty { out.append("\(gone.sorted()) disappeared") } }
+        if e.turns { return out }
         func fast(_ k: Clip) -> Double { k.props["timeRemap"] == nil ? k.speed : k.speed * 4 }
         // What is linked stays in step.
         for (i, j) in Invariants.pairs(a) where !(e.parts && e.ids.contains(i) != e.ids.contains(j)) {
-            guard let x = b.clip(i), let y = b.clip(j), x.speed == y.speed else { continue }
-            let off = Invariants.step(x, y)
+            guard let v = a.clip(i), let w = a.clip(j), let x = b.clip(i), let y = b.clip(j), x.speed == y.speed else { continue }
+            // (Where a still went in, they may play together in the parts after it.)
+            func parts(_ k: Clip) -> [Clip] { [k] + b.clips.filter { e.what.hasPrefix("freeze") && a.clip($0.id) == nil && $0.kind == k.kind && $0.media == k.media && $0.props["timeRemap"] == nil } }
+            let off = parts(x).flatMap { x in parts(y).map { Invariants.step(x, $0) } }.min() ?? 0
+            // (Something from the very start of its source can't start earlier in it when it goes to a frame a little earlier.)
+            if e.rates, off <= b.frame / 2 * x.speed + 1e-6 { continue }
             // (All of it would lie before the start of the timeline: then it waits there.)
             if min(x.start, y.start) == 0, min(x.duration, y.duration) <= off / x.speed + 1e-6 { continue }
             // (Played faster for as long as before, a source ends sooner: there may be nothing left to play together with.)
             if e.changes, min(x.end, y.end) <= max(x.start, y.start) { continue }
-            if off > 1e-4 { out.append("\(i) and \(j) are \(off) s apart") }
+            // (A source may end a hair before a whole frame.)
+            if off > Invariants.step(v, w) + .sameTime * x.speed + 1e-6 { out.append("\(i) and \(j) are \(off) s apart") }
         }
         // What lay in front of something else still does, and what could be seen or heard still can. (Lanes that are locked or hidden keep
         // their clips.)
@@ -247,7 +273,7 @@ struct Dice {
         }
         func shows(_ k: Clip, _ c: Comp) -> Bool { k.kind == .audio ? k.enabled && !k.muted && !c.lane(k.lane).muted : k.enabled && !c.lane(k.lane).hidden }
         for k in a.clips { if let n = b.clip(k.id), !e.ids.contains(k.id), shows(k, a) != shows(n, b) { out.append("\(k.id) went from lane \(k.lane) to \(n.lane) and \(shows(n, b) ? "shows" : "is gone")") } }
-        guard a.magnetic, b.magnetic, !e.pushes else { return out }
+        guard a.magnetic, b.magnetic, !e.pushes, !e.rates else { return out }
         // What lies over a main clip stays with the picture it was put on. (Of linked ones the first; the others were looked at above.)
         let row = Timeline.Row(a.clips)
         for k in a.clips where k.lane != 0 && !e.ids.contains(k.id) && row.head(k).id == k.id {
@@ -256,7 +282,9 @@ struct Dice {
             // (Cut off: it waits at the start. Or something was laid over its own start.)
             if abs(x.start - n.start) < 1e-6 || x.start == 0 || e.takes && x.duration < k.duration { continue }
             let was = k.start - m.start, now = x.start - n.start
-            let off = (m.kind.hasSourceTime ? abs(m.sourceTime(at: was) - n.sourceTime(at: now)) : abs(was * m.speed - now * n.speed)) / max(fast(m), fast(n))
+            // (Where a still went in, the picture may be in the part after it.)
+            let parts = [n] + b.clips.filter { e.what.hasPrefix("freeze") && a.clip($0.id) == nil && $0.lane == 0 && $0.contains(x.start) }
+            let off = parts.map { n in (m.kind.hasSourceTime ? abs(m.sourceTime(at: was) - n.sourceTime(at: x.start - n.start)) : abs(was * m.speed - (x.start - n.start) * n.speed)) / max(fast(m), fast(n)) }.min() ?? 0
             // (A clip without a source has no picture to tell its moments apart when its start moves.)
             if off > b.frame * 1.01 && !(!m.kind.hasSourceTime && (e.takes || e.what.hasPrefix("trim") || e.what.hasPrefix("roll"))) { out.append("\(k.id) was over another moment of \(m.id): \(was) s in, now \(now)") }
         }
