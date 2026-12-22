@@ -47,10 +47,10 @@ extension GenerateEffects {
             .percent("width", "Width", 80, 5...100),
             .percent("fill", "Bar Width", 58, 5...100, "The rest is gap"),
             .choice("paint", "Colors Run", "across", [("across", "Across"), ("up", "Upward")]),
+            .percent("glow", "Glow", 60, 0...250),
             .color("color1", "Color 1", "#FF4D8D").in("Colors"),
             .color("color2", "Color 2", "#A05CFF").in("Colors"),
             .color("color3", "Color 3", "#35D0FF").in("Colors"),
-            .percent("glow", "Glow", 60, 0...250),
         ],
         presets: [
             EffectPreset("Podcast White", ["color1": "#FFFFFF", "color2": "#FFFFFF", "color3": "#FFFFFF", "glow": 0, "count": 40, "width": 46,
@@ -108,9 +108,9 @@ extension GenerateEffects {
             .percent("fill", "Fill", 0, 0...100, "Colors the area between the line and the middle"),
             .spot("position", "Position", 50, 50),
             .percent("width", "Width", 100, 5...100),
+            .percent("glow", "Glow", 90, 0...250),
             .color("color1", "Color 1", "#3DE8FF", "On the left").in("Colors"),
             .color("color2", "Color 2", "#C44DFF", "On the right").in("Colors"),
-            .percent("glow", "Glow", 90, 0...250),
         ],
         presets: [
             EffectPreset("Green Scope", ["lines": 1, "color1": "#5CFF8A", "color2": "#5CFF8A", "smooth": 10, "ends": 0, "thickness": 5, "glow": 130]),
@@ -180,9 +180,9 @@ extension GenerateEffects {
             .percent("pulse", "Pulse", 45, 0...200, "How much the ring grows when it gets loud"),
             .number("spin", "Spin", 1, -30...30, .none, "Turns per minute", slider: -10...10),
             .spot("center", "Center", 50, 50),
+            .percent("glow", "Glow", 80, 0...250),
             .color("color1", "Color 1", "#FF4FA3", "The low notes, at the bottom").in("Colors"),
             .color("color2", "Color 2", "#4FD8FF", "The high notes, at the top").in("Colors"),
-            .percent("glow", "Glow", 80, 0...250),
         ],
         presets: [
             EffectPreset("Clean White", ["color1": "#FFFFFF", "color2": "#FFFFFF", "glow": 0, "count": 72, "fill": 40, "spin": 0]),
@@ -219,9 +219,7 @@ extension GenerateEffects {
             // Low notes at the bottom, the same on both sides.
             float n = float(p.count), i = (floor(u * n) + 0.5) / n, level = band(fx, abs(i * 2.0 - 1.0)) * reach; float2 c = turn(q, -(i - 0.5) * TAU);
             float half_ = max(0.5 * p.fill * TAU * ring / n, 0.5), from = p.grow == 0 ? 0.0 : -level, to = p.grow == 1 ? 0.0 : level;
-            if (p.look == 1) {
-              d = min(p.grow == 1 ? 1e9 : length(c - float2(0.0, ring + to)), p.grow == 0 ? 1e9 : length(c - float2(0.0, ring + from))) - half_;
-            }
+            if (p.look == 1) d = min(p.grow == 1 ? 1e9 : length(c - float2(0.0, ring + to)), p.grow == 0 ? 1e9 : length(c - float2(0.0, ring + from))) - half_;
             else d = sdBox(c - float2(0.0, ring + 0.5 * (from + to)), float2(half_, 0.5 * (to - from) + half_), half_);
           }
           return color * edge(d);

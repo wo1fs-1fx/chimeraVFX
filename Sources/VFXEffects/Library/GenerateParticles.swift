@@ -38,11 +38,11 @@ extension GenerateEffects {
             .number("again", "Again After", 0, 0...20, .seconds, "0 goes off once, at the start of the clip").when("mode", "burst", "cannons"),
             .spot("center", "Burst Point", 50, 55).when("mode", "burst"),
             .choice("shapes", "Pieces", "mix", [("mix", "Mixed"), ("paper", "Paper"), ("dots", "Dots"), ("streamers", "Streamers")]),
+            .seed(),
             .color("color1", "Color 1", "#FF3D6E").in("Colors"),
             .color("color2", "Color 2", "#FFC93C").in("Colors"),
             .color("color3", "Color 3", "#29C7F2").in("Colors"),
             .color("color4", "Color 4", "#7A4DFF").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Big Burst", ["mode": "burst", "amount": 90]),
@@ -207,10 +207,10 @@ extension GenerateEffects {
             .percent("from", "From", 50, 0...100, "Where they rise: 0 is the left edge, 100 the right"),
             .percent("spread", "Spread", 100, 0...100, "How much of the width they fill"),
             .percent("gloss", "Gloss", 60, 0...100, "0 is flat, higher values shine like candy"),
+            .seed(),
             .color("color1", "Color 1", "#FF4D7E").in("Colors"),
             .color("color2", "Color 2", "#FF9AC1").in("Colors"),
             .color("color3", "Color 3", "#C94DFF").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Live Reactions", ["from": 88, "spread": 14, "amount": 60, "size": 85, "speed": 1.8, "gloss": 0]),
@@ -284,9 +284,9 @@ extension GenerateEffects {
             .percent("trails", "Trails", 60, 0...300, "How long a line each spark draws"),
             .percent("swirl", "Swirl", 60, 0...150, "How much the hot air throws them about"),
             .percent("glow", "Glow", 100, 0...250),
+            .seed(),
             .color("hot", "Hot", "#FFE08A", "When they start").in("Colors"),
             .color("cool", "Cooling", "#FF4A12", "Before they go out").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Campfire", ["amount": 35, "speed": 0.7, "trails": 30, "size": 80]),
@@ -294,7 +294,8 @@ extension GenerateEffects {
             EffectPreset("Spark Fountain", ["mode": "fountain", "amount": 90, "trails": 170, "hot": "#FFF6D8", "cool": "#FFA02E", "speed": 1.3]),
             EffectPreset("Blue Magic", ["hot": "#E8F7FF", "cool": "#3C7BFF", "speed": 0.45, "trails": 20, "swirl": 120, "size": 120]),
         ],
-        passes: [.run("tilesA", scale: 1.0 / 16), .run("tilesB", scale: 1.0 / 16), .run("draw"), .blur(scale: 0.5) { _ in 9 }, .blur(scale: 0.25, input: 2) { _ in 46 }, .run("shine")],
+        passes: [.run("tilesA", scale: 1.0 / 16), .run("tilesB", scale: 1.0 / 16), .run("draw"),
+                 .blur(scale: 0.5) { _ in 9 }, .blur(scale: 0.25, input: 2) { _ in 46 }, .run("shine")],
         animated: true,
         shader: kit + """
         static int count(FX fx, P p) { return int(p.amount * p.amount * 420.0 * (p.mode == 1 ? 1.0 : clamp(fx.aspect / 1.78, 0.5, 1.5))); }
@@ -307,7 +308,7 @@ extension GenerateEffects {
           }
           float rise = a * (0.45 + 0.85 * h.y), s = a * life; float2 o = float2((h.x - 0.5) * (fx.aspect + 0.1), 0.53 - rise);
           o.x += p.swirl * (0.075 * sin(rise * 5.0 + s * 0.8 + e.x * TAU) * a + 0.030 * sin(rise * 13.0 - s * 1.7 + e.y * TAU) * sqrt(a)
-              + 0.09 * a * snoise(float3(o.x * 1.5, o.y * 1.3, fx.time * 0.3)));
+              + 0.07 * a * sin(o.x * 4.0 + 2.0 * sin(o.y * 3.1 + fx.time * 0.5) + fx.time * 0.4));
           o.y += p.swirl * 0.020 * sin(rise * 17.0 + e.z * TAU) * a; return o;
         }
         struct Spark { float2 a, b; float r, heat, light; };
@@ -316,7 +317,7 @@ extension GenerateEffects {
           float3 h = hash31(f * 1.31 + float(p.seed) * 8.3 + 4.0), e = hash31(f * 2.93 + float(p.seed) * 1.9 + 60.0);
           float life = p.mode == 1 ? 0.7 + 1.0 * e.z : 1.6 + 2.6 * e.z, way = t / life + e.x, n = floor(way), a = way - n;
           h = fract(h + hash31(n * 0.77 + f)); Spark o; float back = p.trails * 0.045 / life; o.a = path(fx, p, a, life, h, e);
-          o.b = path(fx, p, max(a - back, 0.0), life, h, e); o.r = 0.0017 * p.size * (0.5 + 1.1 * h.z * h.z); o.heat = pow(1.0 - a, 1.3);
+          o.b = path(fx, p, max(a - back, 0.0), life, h, e); o.r = 0.0017 * p.size * (0.5 + 2.0 * pow(h.z, 4.0)); o.heat = pow(1.0 - a, 2.0);
           // They flicker as they burn, and go out one by one.
           float flick = 0.65 + 0.35 * sin(t * (9.0 + 14.0 * e.y) + e.x * 40.0);
           o.light = smoothstep(0.0, 0.05, a) * smoothstep(1.0, 0.55, a) * flick * (0.45 + 1.1 * h.z); return o;
@@ -325,8 +326,27 @@ extension GenerateEffects {
           Spark s = spark(fx, p, i); return float3((s.a + s.b) * 0.5, length(s.a - s.b) * 0.5 + max(s.r, 1.0 / fx.size.y) * 2.4);
         }
         """ + tiles + """
+        // The many that are too small or too far to draw a line: fine specks behind, and a few right in front of the lens, out of focus.
+        static float3 specks(FX fx, P p, float2 q, float3 hot, float3 cool, float unit) {
+          float t = fx.time * p.speed, up = 0.5 - q.y, air = snoise(float3(q * 1.3, t * 0.22)); float3 sum = 0.0;
+          for (int i = 0; i < 4; i++) {
+            bool near = i == 3; float k = float(i), cell = (near ? 0.36 : 0.075 - 0.014 * k) * max(1.0, sqrt(p.size));
+            float2 g = q + float2(0.0, t * (near ? 0.34 : 0.17 - 0.035 * k));
+            g.x += p.swirl * (0.11 * air * up + (near ? 0.0 : 0.016 * sin(q.y * 15.0 + q.x * (4.0 - 3.0 * k) + t * (1.1 + 0.4 * k) + k * 2.0)));
+            g = g / cell + k * 7.7 + float(p.seed) * 3.1;
+            float2 id = floor(g); float3 h = hash33(float3(id, k + 3.0)), e = hash33(float3(id, k + 30.0));
+            if (h.z > p.amount * (near ? 0.50 : 0.85)) continue;
+            // Each goes out at a height of its own.
+            float end = 0.15 + e.x * sqrt(e.x), age = up / end, r = p.size * (near ? 0.007 + 0.007 * e.y : 0.0005 + 0.0010 * e.y * e.y),
+                wide = max(min(r, cell * 0.2), unit * 0.75), l = length((g - id - 0.5 - (h.xy - 0.5) * 0.5) * cell) / wide;
+            float body = near ? smoothstep(1.2, 0.7, l) * 0.16 : exp(-l * l * 1.3) * 1.5, heat = clamp(near ? 0.4 : 1.1 - age * 1.2, 0.0, 1.0);
+            sum += mix(cool, hot, heat) * body * min(r / wide, 1.0) * smoothstep(1.0, 0.7, age) * (0.6 + 0.4 * sin(t * (6.0 + 9.0 * e.z) + e.y * 40.0));
+          }
+          return sum;
+        }
         float4 draw(FX fx, P p) {
           float3 sum = 0.0, hot = toLinear(p.hot.rgb), cool = toLinear(p.cool.rgb); float2 q = fx.centered(); float unit = 1.0 / fx.size.y;
+          if (p.mode == 0) sum = specks(fx, p, q, hot, cool, unit);
           for (int l = 0; l < 2; l++) { float4 ids = listed(fx, l); for (int k = 0; k < 4 && ids[k] >= 0.0; k++) {
             Spark s = spark(fx, p, int(ids[k] + 0.5)); float2 d = s.b - s.a;
             float along = clamp(dot(q - s.a, d) / max(dot(d, d), 1e-9), 0.0, 1.0), wide = max(s.r * mix(1.0, 0.45, along), unit * 0.75),
@@ -337,7 +357,9 @@ extension GenerateEffects {
           return float4(sum, 1.0);
         }
         float4 shine(FX fx, P p) {
-          float3 c = fx.pass(2, fx.uv).rgb * 1.7 + (fx.pass(3, fx.uv).rgb * 1.5 + fx.pass(4, fx.uv).rgb * 2.2) * p.glow;
+          // The glow around a spark is redder than the spark itself.
+          float3 cool = toLinear(p.cool.rgb), tint = mix(float3(1.0), cool / max(max3(cool.r, cool.g, cool.b), 1e-3), 0.65);
+          float3 c = fx.pass(2, fx.uv).rgb * 1.7 + (fx.pass(3, fx.uv).rgb * 1.7 + fx.pass(4, fx.uv).rgb * 2.6) * tint * p.glow;
           return lightOver(toGamma(1.0 - exp(-c)));
         }
         """)
@@ -355,10 +377,10 @@ extension GenerateEffects {
             .percent("rim", "Bright Rim", 45, 0...100, "Real lenses leave a brighter ring"),
             .percent("twinkle", "Shimmer", 50, 0...100, "Lights swell and fade"),
             .choice("shape", "Shape", "circle", [("circle", "Circle"), ("hexagon", "Hexagon"), ("heart", "Heart"), ("star", "Star")]),
+            .seed(),
             .color("color1", "Color 1", "#FFB04A").in("Colors"),
             .color("color2", "Color 2", "#FF4F8B").in("Colors"),
             .color("color3", "Color 3", "#4FB8FF").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Champagne", ["color1": "#FFD58A", "color2": "#FFF0D0", "color3": "#E8A94F", "soft": 45, "amount": 70]),

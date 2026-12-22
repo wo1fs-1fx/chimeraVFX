@@ -26,8 +26,8 @@ extension GenerateEffects {
         ],
         animated: true,
         shader: kit + """
-        // One sheet of wedges. Whole numbers of x are lines (n of them around, 0 for no end), y runs from the clear middle (0) to the rim (1), fw is a pixel in
-        // x.
+        // One sheet of wedges. Whole numbers of x are lines (n of them around, 0 for no end), fw is a pixel in x.
+        // y runs from the clear middle (0) to the rim (1).
         static float wedges(float x, float y, float fw, float n, P p, float seed) {
           float i = floor(x), id = n > 0.0 ? fmod(i + n, n) : i; float3 h = hash33(float3(id, seed, 3.0)), e = hash33(float3(id, seed, 9.0));
           if (h.x > p.amount) return 0.0;
@@ -38,8 +38,8 @@ extension GenerateEffects {
         float4 effect(FX fx, P p) {
           float seed = floor(fx.time * p.rate) * 7.0 + float(p.seed) * 31.0, o = 0.0;
           if (p.mode == 0) {
-            // The rim is the frame with rounded corners, seen from the focus, so there are lines on all sides even when it lies in a corner. The clear middle
-            // has the same shape.
+            // The rim is the frame with rounded corners, seen from the focus, so there are lines on all sides even when it lies in a corner.
+            // The clear middle has the same shape.
             float2 q = fx.centered(p.focus), room = max(select(p.focus, 1.0 - p.focus, q > 0.0) * float2(fx.aspect, 1.0), 0.06),
                 dir = q / max(length(q), 1e-5) / room;
             dir = abs(dir * dir * dir);
@@ -68,6 +68,7 @@ extension GenerateEffects {
             .percent("size", "Size", 64, 5...200),
             .choice("shape", "Shape", "spikes", [("spikes", "Spikes"), ("cloud", "Cloud")]),
             .spot("position", "Position", 50, 50),
+            .seed(),
             .integer("points", "Points", 17, 5...60).in("Shape"),
             .percent("depth", "Depth", 34, 3...80, "How deep the notches go").when("shape", "spikes").in("Shape"),
             .percent("uneven", "Uneven", 60, 0...100, "0 is a clean star or badge").in("Shape"),
@@ -80,7 +81,6 @@ extension GenerateEffects {
             .color("color1", "Rim", "#FF4326").in("Colors"),
             .color("color2", "Middle", "#FFD91A").in("Colors"),
             .color("line", "Lines", "#17120F").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Cloud Boom", ["shape": "cloud", "points": 11, "color1": "#9BD8FF", "color2": "#FFFFFF", "dots": 80, "wide": 140, "uneven": 70]),
@@ -91,8 +91,8 @@ extension GenerateEffects {
         ],
         animated: true,
         shader: kit + """
-        // Point k of a burst: its angle (in parts of the circle times n), its length, and where the notch after it lies. Now and then they are drawn anew, a
-        // little different.
+        // Point k of a burst: its angle (in parts of the circle times n), its length, and where the notch after it lies.
+        // Now and then they are drawn anew, a little different.
         static float3 point_(P p, float k, float n, float frame, float extra) {
           float id = fmod(k + 4.0 * n, n), seed = float(p.seed) * 9.7 + extra;
           float3 h = mix(hash32(float2(id, seed)), hash32(float2(id, seed + frame * 3.1 + 50.0)), 0.22) - 0.5;
@@ -160,23 +160,23 @@ extension GenerateEffects {
             .choice("layout", "Where", "one", [("one", "One"), ("around", "Around the Edges"), ("all", "All Over")]),
             .integer("count", "How Many", 14, 2...30).when("layout", "around", "all"),
             .spot("position", "Position", 50, 50).when("layout", "one"),
-            .percent("size", "Size", 60, 3...200),
+            .percent("size", "Size", 60, 3...200, "Many are drawn smaller than one"),
             .number("wide", "Width", 130, 20...500, .percent, "To stretch a circle or a line around words", slider: 30...300).when("layout", "one"),
             .angle("angle", "Angle", 0).when("layout", "one"),
+            .seed(),
             .px("thickness", "Thickness", 11, 1...100, slider: 2...40).in("Hand"),
             .integer("strokes", "Strokes", 2, 1...4, "How often the pen goes over it").in("Hand"),
             .percent("wobble", "Wobble", 50, 0...200, "How shaky the hand is").in("Hand"),
             .number("boil", "Redrawn", 8, 0...24, .none, "Times per second; 0 stands still").in("Hand"),
             .percent("dry", "Dry Pen", 35, 0...100, "Lets the ground show through the strokes").in("Hand"),
             .color("color", "Color", "#FFFFFF").in("Hand"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Red Pen", ["color": "#FF2A2A", "thickness": 9, "dry": 0, "wobble": 35]),
-            EffectPreset("Doodles Around", ["shape": "mix", "layout": "around", "size": 16, "count": 14, "thickness": 7, "strokes": 1, "in": 1.2]),
+            EffectPreset("Doodles Around", ["shape": "mix", "layout": "around", "size": 46, "count": 14, "thickness": 7, "strokes": 1, "in": 1.2]),
             EffectPreset("Yellow Underline", ["shape": "underline", "color": "#FFE100", "size": 70, "wide": 260, "position": .point(Vec2(50, 66)),
                 "thickness": 14, "strokes": 1]),
-            EffectPreset("Chalk Hearts", ["shape": "heart", "layout": "all", "count": 12, "size": 20, "thickness": 12, "dry": 85, "color": "#FFB9CF", "strokes": 2]),
+            EffectPreset("Chalk Hearts", ["shape": "heart", "layout": "all", "count": 12, "size": 57, "thickness": 12, "dry": 85, "color": "#FFB9CF", "strokes": 2]),
             EffectPreset("Crown", ["shape": "crown", "color": "#FFD21F", "size": 32, "position": .point(Vec2(50, 28)), "thickness": 13]),
         ],
         passes: [.run("trace", scale: 0.5), .run("draw")],
@@ -200,8 +200,10 @@ extension GenerateEffects {
           switch (shape) {
             case 1: { float a = -2.0 + s * TAU * 1.16; o = float2(cos(a), sin(a)) * (0.93 + 0.13 * s); break; }
             case 2: o = float2(-cos(s * PI * 3.0) * (1.0 - 0.10 * s), (s - 0.5) * 0.34 + 0.05 * sin(s * PI * 3.0)); break;
-            case 3: if (k < 0.5) { float a = 1.0 - f; o = a * a * float2(-1.0, 0.55) + 2.0 * a * f * float2(-0.15, -0.65) + f * f * float2(0.97, 0.0); }
-            else o = corners(HEAD, 2, f); break;
+            case 3: {
+              float a = 1.0 - f; if (k > 0.5) o = corners(HEAD, 2, f);
+              else o = a * a * float2(-1.0, 0.55) + 2.0 * a * f * float2(-0.15, -0.65) + f * f * float2(0.97, 0.0); break;
+            }
             case 4: o = k < 0.5 ? mix(float2(-0.84, -0.90), float2(0.88, 0.84), f) : mix(float2(0.86, -0.92), float2(-0.86, 0.90), f); break;
             case 5: o = corners(TICK, 2, s); break;
             case 6: o = corners(STAR, 5, s); break;
@@ -217,13 +219,14 @@ extension GenerateEffects {
             case 13: { float a = (k + 0.25) * TAU / 10.0; o = float2(cos(a), sin(a)) * mix(0.60, 1.0, f); break; }
             case 14: {
               float t = s * 30.0, i = min(floor(t), 29.0), side = fmod(i, 2.0) * 2.0 - 1.0; float2 a = hash21(i + 3.0) - 0.5, b = hash21(i + 4.0) - 0.5;
-              o = float2(s * 1.8 - 0.9, 0.0) + mix(float2(-0.06 * side + 0.10 * a.x, side * (0.52 + 0.4 * a.y)),
-                  float2(0.06 * side + 0.10 * b.x, -side * (0.52 + 0.4 * b.y)), t - i);
-              break;
+              a = float2(-0.06 * side + 0.10 * a.x, side * (0.52 + 0.4 * a.y)); b = float2(0.06 * side + 0.10 * b.x, -side * (0.52 + 0.4 * b.y));
+              o = float2(s * 1.8 - 0.9, 0.0) + mix(a, b, t - i); break;
             }
             case 15: o = k < 0.5 ? float2(0.05 - 0.08 * f, mix(-0.98, 0.38, f)) : float2(-0.03, 0.84) + 0.05 * float2(cos(f * TAU), sin(f * TAU)); break;
-            default: if (k < 1.5) o = float2(k < 0.5 ? -0.36 : 0.38, mix(-0.55, -0.22, f));
-            else { float a = mix(2.85, 0.25, f); o = float2(cos(a) * 0.72, sin(a) * 0.66 + 0.06); }
+            default: {
+              float a = mix(2.85, 0.25, f); if (k > 1.5) o = float2(cos(a) * 0.72, sin(a) * 0.66 + 0.06);
+              else o = float2(k < 0.5 ? -0.36 : 0.38, mix(-0.55, -0.22, f));
+            }
           }
           return float4(o, k, f);
         }
@@ -236,13 +239,14 @@ extension GenerateEffects {
           if (p.layout == 0) {
             m.at = p.position * fx.size; m.half_ = 0.5 * p.size * side * float2(sqrt(p.wide), 1.0 / sqrt(p.wide)); m.angle = p.angle; return m;
           }
-          m.half_ = 0.5 * p.size * side * (0.75 + 0.5 * h.z); m.angle = (e.x - 0.5) * 0.9; m.start = f / float(p.count) * 0.7;
+          m.half_ = 0.175 * p.size * side * (0.75 + 0.5 * h.z); m.angle = (e.x - 0.5) * 0.9; m.start = f / float(p.count) * 0.7;
           if (p.layout == 1) {
             // Along the rim of the frame, at even steps, a little in and out.
-            float2 r = fx.size * 0.5 - side * (0.10 + 0.07 * h.y); float t = (f + 0.6 * (h.x - 0.5)) / float(p.count) * 4.0 * (r.x + r.y), x;
-            if (t < 0.0) t += 4.0 * (r.x + r.y);
-            float2 c = t < 2.0 * r.x ? float2(t - r.x, -r.y) : ((x = t - 2.0 * r.x) < 2.0 * r.y ? float2(r.x, x - r.y)
-                : ((x -= 2.0 * r.y) < 2.0 * r.x ? float2(r.x - x, r.y) : float2(-r.x, r.y - (x - 2.0 * r.x))));
+            float2 r = fx.size * 0.5 - side * (0.10 + 0.07 * h.y), c; float t = fract((f + 0.35 * (h.x - 0.5)) / float(p.count)) * 4.0 * (r.x + r.y);
+            if (t < 2.0 * r.x) c = float2(t - r.x, -r.y);
+            else if ((t -= 2.0 * r.x) < 2.0 * r.y) c = float2(r.x, t - r.y);
+            else if ((t -= 2.0 * r.y) < 2.0 * r.x) c = float2(r.x - t, r.y);
+            else c = float2(-r.x, r.y - (t - 2.0 * r.x));
             m.at = fx.size * 0.5 + c;
           } else m.at = fract(float2(0.7548777, 0.5698403) * (f + 0.5 + float(p.seed) * 3.0) + (h.xy - 0.5) * 0.08) * fx.size;
           return m;
@@ -259,7 +263,8 @@ extension GenerateEffects {
           float2 q = (turn(o.xy, slip.y * again * (m.shape == 14 ? 0.7 : 0.12)) * (1.0 + slip.x * 0.10 * again) + slip * 0.07 * again) * m.half_
               + shake * p.wobble * 1.6 * mix(min(m.half_.x, m.half_.y), max(m.half_.x, m.half_.y), 0.3);
           float press = mix(0.35, 1.0, smoothstep(0.0, 0.10, o.w) * smoothstep(1.0, 0.82, o.w)) * (0.86 + 0.34 * snoise(float3(s * 5.0, frame, 2.0)));
-          if (m.shape == 15 && o.z > 0.5) press = 1.4; return float4(turn(q, m.angle) + m.at, press, o.z);
+          if (m.shape == 15 && o.z > 0.5) press = 1.4;   // the dot under an exclamation mark
+          return float4(turn(q, m.angle) + m.at, press, o.z);
         }
         // All points one after the other, then for each part of a stroke a circle around it, so that a pixel can skip what is far away.
         float4 trace(FX fx, P p) {

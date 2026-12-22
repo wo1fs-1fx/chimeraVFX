@@ -147,13 +147,13 @@ extension GenerateEffects {
           const float e = 0.03; float n = snoise(float3(q, t));
           return float2(snoise(float3(q + float2(0.0, e), t)) - n, n - snoise(float3(q + float2(e, 0.0), t))) / e;
         }
-        // Smoke follows the air. Going back along its way finds where it came from; that stretches soft puffs into threads.
         // Layers of noise from size 1/f down; those finer than a pixel fade out.
         static float layers(float2 q, float f, float k, int n, float t, float pixel) {
           float s = 0.0;
           for (int i = 0; i < n; i++) { s += k * snoise(float3(q * f + 3.0 * f, t * f)) * clamp(1.5 - 4.5 * f * pixel, 0.0, 1.0); f *= 2.07; k *= 0.51; }
           return s;
         }
+        // Smoke follows the air. Going back along its way finds where it came from; that stretches soft puffs into threads.
         static float puffs(float2 q, float t) {
           float2 a = q; for (int i = 0; i < 9; i++) a -= swirl(a * 0.8, t * 0.050) * 0.050 + swirl(a * 1.9 + 5.0, t * 0.085 + 3.0) * 0.015;
           float2 wide = max(abs(dfdx(a)), abs(dfdy(a))); float pixel = max(wide.x, wide.y); a.y += t * 0.045;
@@ -161,8 +161,8 @@ extension GenerateEffects {
         }
         float4 smoke(FX fx, P p) {
           float2 q = fx.centered() / p.size + float(p.seed) * 7.7, to = fx.centered(p.light); float t = fx.time * p.speed;
-          return float4(puffs(q, t), puffs(q - to / max(length(to), 0.1) * 0.05, t), 0.5 + 0.5 * sfbm(float3(q * 0.8 + float2(40.0, t * 0.03), t * 0.05), 3),
-              1.0);
+          float veil = 0.5 + 0.5 * sfbm(float3(q * 0.8 + float2(40.0, t * 0.03), t * 0.05), 3);
+          return float4(puffs(q, t), puffs(q - to / max(length(to), 0.1) * 0.05, t), veil, 1.0);
         }
         float4 light_(FX fx, P p) {
           float3 m = fx.pass(0, fx.uv).rgb; float2 q = fx.centered(p.light) / p.spread; float r = length(q);
@@ -188,12 +188,12 @@ extension GenerateEffects {
             .number("speed", "Speed", 1, 0...10, .times, "0 stands still", slider: 0...4),
             .percent("shadow", "Shadow", 35, 0...100, "Lifts the shapes off the background like cut paper"),
             .percent("details", "Lines and Dots", 70, 0...100, "Fine outlines and fields of dots"),
+            .seed(),
             .color("color1", "Color 1", "#FF6B5E").in("Colors"),
             .color("color2", "Color 2", "#FFC145").in("Colors"),
             .color("color3", "Color 3", "#2BB3A3").in("Colors"),
             .color("color4", "Color 4", "#5B5BD6").in("Colors"),
             .color("background", "Background", "#FFF4E6").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Night", ["background": "#161433", "color1": "#7C4DFF", "color2": "#FF4F9A", "color3": "#22D3EE", "color4": "#3B2FA8", "shadow": 60]),
@@ -226,8 +226,7 @@ extension GenerateEffects {
             at += 0.022 * float2(sin(t * (0.23 + 0.2 * h.z) + k.y * 9.0), cos(t * (0.19 + 0.2 * k.x) + h.z * 9.0)); r *= p.size * min(wide, 1.2) * 0.95;
             float2 d = q - at; float e = shape(d, r, p.wobble, h, t); float4 a = ink[i % 4], b = ink[(i + 1) % 4];
             float cast = shape(d - float2(0.004, 0.013) * (0.6 + 2.0 * r), r, p.wobble, h, t), soft = 0.010 + 0.09 * r;
-            c = float4(c.rgb * (1.0 - p.shadow * 0.42 * smoothstep(soft, -soft, cast) * a.a),
-                c.a + (1.0 - c.a) * p.shadow * 0.42 * smoothstep(soft, -soft, cast) * a.a);
+            float dark = p.shadow * 0.42 * smoothstep(soft, -soft, cast) * a.a; c = float4(c.rgb * (1.0 - dark), c.a + (1.0 - c.a) * dark);
             // A slight turn of the hue across a shape keeps large ones from looking dead.
             float3 fill = hueShift(a.rgb, -0.32 * clamp(0.5 + dot(d, float2(-0.5, -0.8)) / max(r, 1e-3) * 0.6, 0.0, 1.0));
             c = over(premul(fill, a.a * edge(e / unit)), c);
@@ -387,7 +386,7 @@ extension GenerateEffects {
           v *= 0.86 + ghost;
           float3 tint = (float3(wide.y, wide.z, n.y) - 0.5) * 1.5, snow = v + tint * (0.25 + 0.75 * v) * p.color;
           float3 sig = p.behind == 1 ? card(uv) : (p.behind == 2 ? float3(0.03, 0.08, 0.86) : float3(0.03));
-          float k = p.behind == 0 ? p.snow : clamp(p.snow * (1.0 + 0.5 * slip) , 0.0, 1.0) * mix(0.75, 1.0, p.snow);
+          float k = p.behind == 0 ? p.snow : clamp(p.snow * (1.0 + 0.5 * slip), 0.0, 1.0) * mix(0.75, 1.0, p.snow);
           float3 c = mix(sig, sig * (1.0 - k) + snow * mix(1.0, 0.9, k), k);
           // The band: hum from the mains that is never quite in step with the picture.
           float y = fract(fx.uv.y * 0.8 - fx.time * 0.19), band = smoothstep(0.0, 0.16, y) * smoothstep(0.42, 0.20, y);

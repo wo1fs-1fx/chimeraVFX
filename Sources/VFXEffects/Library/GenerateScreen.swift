@@ -16,9 +16,9 @@ extension GenerateEffects {
             .choice("move", "Movement", "sweep", [("sweep", "Sweeping"), ("beat", "New Pose on the Beat")]),
             .number("speed", "Speed", 1, 0...5, .times, slider: 0...3),
             .percent("haze", "Haze", 70, 0...100, "How cloudy the air in the beams is"),
+            .seed(),
             .color("color1", "Color 1", "#19FF6E").in("Colors"),
             .color("color2", "Color 2", "#1F9BFF").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Magenta Sky", ["from": "above", "color1": "#FF2BD6", "color2": "#7A3BFF", "beams": 5, "spread": 42]),
@@ -56,8 +56,8 @@ extension GenerateEffects {
               float w = max(0.5 * p.thickness * unit * (1.0 + 0.5 * along), 0.7 * unit), across = abs(d.x * dir.y - d.y * dir.x) / w,
                   core = exp(-across * across), sleeve = 0.060 / (1.0 + across * across * 0.05), fall = 1.0 / (1.0 + 0.9 * along * along);
               float3 color = p.from == 3 ? mix(a, b, k % 2 == 0 ? 0.0 : 1.0) : (i % 2 == 0 ? a : b);
-              sum += (color * (core * 1.5 + sleeve) + core * core * core * 0.42) * fall * smoke * min(0.5 * p.thickness * unit * (1.0 + 0.5 * along) / w, 1.0)
-                  * flash;
+              float thin = min(0.5 * p.thickness * unit * (1.0 + 0.5 * along) / w, 1.0);
+              sum += (color * (core * 1.5 + sleeve) + core * core * core * 0.42) * fall * smoke * thin * flash;
             }
           }
           return lightOver(toGamma(1.0 - exp(-sum * p.bright * 1.7)));
@@ -77,9 +77,9 @@ extension GenerateEffects {
             .choice("letters", "Letters", "kana", [("kana", "Katakana"), ("binary", "0 and 1"), ("hex", "Hex Digits"), ("latin", "Alphabet"), ("symbols", "Symbols")]),
             .percent("depth", "Depth", 60, 0...100, "Smaller, dimmer rain behind"),
             .percent("glow", "Glow", 80, 0...250),
+            .seed(),
             .color("color", "Color", "#23E861").in("Colors"),
             .color("tip", "Tip Color", "#DDFFE6").in("Colors"),
-            .seed(),
         ],
         presets: [
             EffectPreset("Binary Blue", ["letters": "binary", "color": "#2D8CFF", "tip": "#E3F3FF", "size": 24]),
@@ -119,8 +119,8 @@ extension GenerateEffects {
         }
         float4 letters(FX fx, P p) {
           float seed = float(p.seed) * 3.0;
-          float2 near = sheet(fx, p, max(p.size, 6.0), seed, p.speed), far = p.depth > 0.0 ? sheet(fx, p, max(p.size * 0.58, 5.0), seed + 11.0, p.speed * 0.7)
-              : float2(0.0);
+          float2 near = sheet(fx, p, max(p.size, 6.0), seed, p.speed), far = 0.0;
+          if (p.depth > 0.0) far = sheet(fx, p, max(p.size * 0.58, 5.0), seed + 11.0, p.speed * 0.7);
           float3 c = toLinear(p.color.rgb), t = toLinear(p.tip.rgb);
           return float4(c * near.x * 1.1 + t * near.y * 1.3 + (c * far.x + t * far.y * 0.6) * 0.30 * p.depth * (1.0 - min(near.x * 2.0, 1.0)), 1.0);
         }
@@ -137,7 +137,7 @@ extension GenerateEffects {
         tags: ["leader", "film", "cinema", "movie", "timer", "intro", "numbers", "retro", "vintage", "start"],
         params: [
             .integer("seconds", "Count From", 5, 1...60),
-            .number("pace", "Time per Number", 1, 0.1...5, .seconds, "", slider: 0.25...2),
+            .number("pace", "Time per Number", 1, 0.1...5, .seconds, "Real film counted one a second", slider: 0.25...2),
             .percent("size", "Size", 100, 20...200, "Of the number and the circles"),
             .percent("sweep", "Sweep", 60, 0...100, "How dark the hand leaves the picture behind it"),
             .percent("wear", "Wear", 65, 0...150, "Dust, scratches, flicker and a shaky picture"),
@@ -152,8 +152,9 @@ extension GenerateEffects {
             EffectPreset("Silver Screen", ["wear": 90, "paper": "#A9ADB0", "ink": "#0C0D0E"]),
         ],
         assets: [.lines { p, clock in
-            let n = p["seconds"] - (clock / max(p["pace"], 0.01) + 1e-6).rounded(.down)
-            return n >= 1 ? [.init("\(Int(n))", at: Vec2(50, 50), anchor: Vec2(0.5, 0.518), size: (n >= 10 ? 4.0 : 5.0) * p["size"], font: "Helvetica Neue", weight: 700)] : []
+            let n = p["seconds"] - (clock / max(p["pace"], 0.01) + 1e-6).rounded(.down), size = (n >= 10 ? 4.0 : 5.0) * p["size"]
+            guard n >= 1 else { return [] }
+            return [.init("\(Int(n))", at: Vec2(50, 50), anchor: Vec2(0.5, 0.518), size: size, font: "Helvetica Neue", weight: 700)]
         }],
         animated: true,
         shader: kit + """
@@ -180,14 +181,14 @@ extension GenerateEffects {
             for (int i = 0; i < 3; i++) {
               float3 h = hash31(r2.x * 91.0 + float(i) * 7.0);
               float x = (h.x - 0.5) * fx.aspect * fx.size.y + 9.0 * fx.px * snoise(float3(fx.uv.y * 1.3, frame * 0.21, float(i)));
-              if (h.y < 0.35 + 0.35 * wear) light = max(light, edge(abs(q.x - x) - (0.3 + 1.1 * h.z) * fx.px)
-                  * (0.35 + 0.5 * vnoise(float2(fx.uv.y * 9.0, frame))));
+              float line = edge(abs(q.x - x) - (0.3 + 1.1 * h.z) * fx.px) * (0.35 + 0.5 * vnoise(float2(fx.uv.y * 9.0, frame)));
+              if (h.y < 0.35 + 0.35 * wear) light = max(light, line);
             }
             float2 g = fx.pos / fx.px / 130.0 + r.xy * 57.0, id = floor(g); float3 d = hash32(id + frame * 3.0);
             if (d.x < 0.10 * wear) {
               float2 o = (fract(g) - 0.5) * 130.0 - (d.yz - 0.5) * 70.0; float s = hash12(id + frame); o = turn(o, s * 40.0);
               if (s < 0.35) o.y += 0.02 * o.x * o.x;
-              mark = edge((s < 0.35 ? max(abs(o.y) - 0.9, abs(o.x) - 26.0 * d.y - 6.0) : length(o * float2(1.0, 0.6 + d.y)) - 1.2 - 5.0 * d.z * d.z));
+              mark = edge(s < 0.35 ? max(abs(o.y) - 0.9, abs(o.x) - 26.0 * d.y - 6.0) : length(o * float2(1.0, 0.6 + d.y)) - 1.2 - 5.0 * d.z * d.z);
             }
             float grain = hash12(floor(fx.pos / max(1.7 * fx.px, 1.0)) + frame * 17.0) - 0.5, blot = snoise(float3(fx.uv * 2.3, r.z * 40.0));
             c = mix(c, bright, light * min(wear, 1.0) * 0.8); c = mix(c, ink, mark * 0.85); c *= 1.0 + wear * (0.10 * (r.z - 0.5) + 0.03 * blot);
@@ -210,11 +211,11 @@ extension GenerateEffects {
             .integer("parts", "Parts", 1, 1...80, "1 is solid, more cut it into blocks"),
             .toggle("number", "Show Number", true),
             .spot("position", "Position", 50, 50),
+            .percent("glow", "Glow", 45, 0...250),
             .color("color1", "Color 1", "#3DA5FF", "At the start").in("Colors"),
             .color("color2", "Color 2", "#B14DFF", "At the tip").in("Colors"),
             .color("track", "Track", "#FFFFFF2E", "The empty part").in("Colors"),
             .color("ink", "Number Color", "#FFFFFF").in("Colors"),
-            .percent("glow", "Glow", 45, 0...250),
         ],
         presets: [
             EffectPreset("Thin White", ["thickness": 6, "color1": "#FFFFFF", "color2": "#FFFFFF", "glow": 0]),
