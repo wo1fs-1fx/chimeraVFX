@@ -139,7 +139,7 @@ struct HeadBody: View, Equatable {
         HStack(spacing: 0) {
             Button {
                 let all = Held.keys.contains(.option), ids = all ? Set((desk.clip?.effects ?? []).map(\.id)) : [id]
-                withAnimation(.easeOut(duration: 0.14)) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
+                withAnimation(Desk.glide) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 17, height: 24).contentShape(Rectangle())

@@ -24,7 +24,58 @@ enum PanelLine: Hashable {
     }
 }
 
+/// A line, and the row of the list that shows it.
+struct PlacedLine: Identifiable, Equatable {
+    let id: Int
+    let line: PanelLine
+    /// Lines with the same kind of controls have the same shape.
+    let shape: String?
+}
+
 extension Desk {
+    /// While one clip shows, its lines keep their rows, so parts fold and cards move as they should. The lines of another clip get the rows of those that go,
+    /// where the controls are the same: changing what a row shows is much less work than making one.
+    func place(_ lines: [PanelLine], of k: Clip) -> [PlacedLine] {
+        if k.id == placed.clip, lines == placed.lines.map(\.line) { return placed.lines }
+        let old = Dictionary(placed.lines.map { ($0.line, $0.id) }, uniquingKeysWith: { a, _ in a })
+        var free: [String: [Int]] = [:]
+        if k.id != placed.clip {
+            let stay = Set(lines)
+            // (From the end, because the last one is taken first.)
+            for p in placed.lines.reversed() where !stay.contains(p.line) { if let s = p.shape { free[s, default: []].append(p.id) } }
+        }
+        let now = lines.map { l in
+            let s = shape(l, k)
+            if let r = old[l] ?? s.flatMap({ free[$0]?.popLast() }) { return PlacedLine(id: r, line: l, shape: s) }
+            placed.made += 1
+            return PlacedLine(id: placed.made, line: l, shape: s)
+        }
+        placed.clip = k.id
+        placed.lines = now
+        return now
+    }
+    func row(of l: PanelLine) -> Int? { placed.lines.first { $0.line == l }?.id }
+
+    /// From clip to clip of one kind the list stays where it is; another kind starts at the top, with what matters most for it.
+    /// (A new list does that for certain. It is only made when the old one was scrolled away from its top.)
+    func sheet(for kind: ClipKind) -> Int {
+        if kind != sheet.kind {
+            if let s = scroller, s.contentView.bounds.minY > 0.5 { sheet.number += 1 }
+            sheet.kind = kind
+        }
+        return sheet.number
+    }
+
+    private func shape(_ l: PanelLine, _ k: Clip) -> String? {
+        switch l {
+        case .setting(let o, let id): return k.spec(PropRef(k.id, id, o))?.kind.rawValue
+        case .heading: return "heading"
+        case .effect: return "effect"
+        case .effectEnd: return "effectEnd"
+        default: return nil
+        }
+    }
+
     func isOpen(_ p: Part, _ k: Clip) -> Bool { folds[p.rawValue] ?? (!p.rare || used(p, k)) }
 
     /// Something in a part isn't as it comes.
