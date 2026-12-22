@@ -372,6 +372,8 @@ struct Move: Sendable {
     var code: (@Sendable (Stage) -> [(String, String)])?
     /// The farthest places an expression takes the clip, to keep the frame covered.
     var reach: (@Sendable (Stage) -> [Pose])?
+    /// What it stands still without.
+    var needs: Set<EffectNeed> = []
 
     init(_ id: String, _ name: String, _ group: Group, _ duration: Double, _ about: String, tags: [String] = [], kinds: Set<ClipKind> = Move.pictures) {
         self.id = id; self.name = name; self.group = group; self.duration = duration; self.about = about; self.tags = tags; self.kinds = kinds
@@ -391,7 +393,7 @@ struct Move: Sendable {
     }
 
     var preset: MotionPreset {
-        MotionPreset(id, name, group, about: about, tags: tags, kinds: kinds, duration: duration, timed: group != .camera || code != nil) { clip, ctx in Motion.apply(self, to: &clip, ctx) }
+        MotionPreset(id, name, group, about: about, tags: tags, kinds: kinds, duration: duration, timed: group != .camera || code != nil, needs: needs) { clip, ctx in Motion.apply(self, to: &clip, ctx) }
     }
 }
 

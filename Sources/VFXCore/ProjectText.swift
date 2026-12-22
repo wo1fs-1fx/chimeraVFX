@@ -80,8 +80,9 @@ public enum Slug {
         return out.isEmpty ? "project" : out
     }
 
-    /// Edit distance, for "did you mean".
+    /// Edit distance, for "did you mean". (A whole page of text isn't a name with a mistake in it, and comparing it takes minutes.)
     public static func distance(_ a: String, _ b: String) -> Int {
+        guard max(a.utf8.count, b.utf8.count) < 500 else { return max(a.count, b.count) }
         let x = Array(a), y = Array(b)
         if x.isEmpty { return y.count }
         if y.isEmpty { return x.count }

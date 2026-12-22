@@ -37,7 +37,7 @@ enum Check {
     /// Everything that can be told without drawing. Quick enough to come with every outline.
     static func structure(_ p: Project) -> [Item] {
         let c = p.mainComp
-        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + waiting(p, c) + [unused(p)].compactMap { $0 }
+        return files(p) + gaps(p, c) + bars(p, c) + clips(p, c) + texts(p, c) + Effects.waiting(p).map { $0.item(p, clips: true) } + [unused(p)].compactMap { $0 }
     }
 
     /// A few files that nobody sees were forgotten; of many somebody chose.
@@ -132,15 +132,6 @@ enum Check {
         if steps.allSatisfy({ free($0, -0.48) }) { sides.append("top") }
         if steps.allSatisfy({ free($0, 0.48) }) { sides.append("bottom") }
         return (share, sides.isEmpty ? "beside it" : sides.count == 4 ? "all around" : "at the \(Read.list(sides))")
-    }
-
-    /// Effects that follow beats or sound where nothing of the kind is.
-    private static func waiting(_ p: Project, _ c: Comp) -> [Item] {
-        var by: [(effect: Effect, clips: [Clip])] = []
-        for k in c.clips where k.enabled {
-            for e in k.effects where !p.missing(e, in: c).isEmpty { if let i = by.firstIndex(where: { $0.effect.type == e.type }) { by[i].clips.append(k) } else { by.append((e, [k])) } }
-        }
-        return by.map { e, list in let w = Effects.waits(e, p, c); return Item(level: .hint, text: "\(Finder.some(list, 4)), \(w.text)", clips: list.map(\.id), time: list[0].start, fix: w.fix) }
     }
 
     private static func clips(_ p: Project, _ c: Comp) -> [Item] {

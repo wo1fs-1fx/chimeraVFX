@@ -150,3 +150,17 @@ public struct SearchText: Sendable {
     /// One of the words in it begins like this.
     private func begins(_ s: String, _ w: String) -> Bool { s.hasPrefix(w) || s.contains(" " + w) }
 }
+
+public extension EffectDef {
+    /// The preset that is called what somebody looks for: "chipmunk" brings Pitch with “Chipmunk”, "soft glow" Glow with “Soft”.
+    /// nil when the words only say what the effect is.
+    func preset(for words: SearchWords) -> EffectPreset? {
+        func split(_ s: String) -> [String] { SearchWords.plain(s).split(separator: " ").map(String.init) }
+        let all = words.list, own = split(name), left = all.filter { !own.contains($0) }
+        guard !left.isEmpty else { return nil }
+        let named = presets.map { (preset: $0, words: split($0.name)) }
+        return named.first { SearchWords.whole($0.preset.name.lowercased()) == words.whole }?.preset
+            ?? named.first { $0.words.allSatisfy(all.contains) }?.preset
+            ?? named.first { p in left.allSatisfy { w in p.words.contains { $0 == w || w.count > 2 && $0.hasPrefix(w) } } }?.preset
+    }
+}

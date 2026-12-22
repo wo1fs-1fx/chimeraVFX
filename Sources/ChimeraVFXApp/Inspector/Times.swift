@@ -26,5 +26,8 @@ enum Times {
         return v.reduce(0) { $0 * 60 + $1 } + frames / r.value
     }
 
+    /// How wide a field is for times up to this one: "9:59:29", "59:59:29", "1:59:59:29".
+    static func width(_ longest: Double) -> CGFloat { longest < 600 ? Columns.value : longest < 3600 ? 70 : 82 }
+
     static func words(_ r: FrameRate) -> NumberField.Words { .init(show: { show($0, r) }, read: { read($0, now: $1, r) }) }
 }

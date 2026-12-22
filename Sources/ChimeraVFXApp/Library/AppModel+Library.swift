@@ -163,7 +163,8 @@ extension AppModel {
     }
     var music: ID? { songs(comp.clips).first }
 
-    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first.
+    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first,
+    /// and last those in which somebody only talks.
     func findBeats(selected: Bool = true) {
         let mine = selected ? songs(clips) : [], list = (mine + songs(comp.clips).filter { !mine.contains($0) }).prefix(6).compactMap { project?.item($0) }
         guard let first = list.first, searching[first.id] == nil else { return }
@@ -176,7 +177,10 @@ extension AppModel {
     /// The beats are kept with the file and marked wherever it plays. `bpm`: about how fast they should be counted.
     private func findBeats(in list: [MediaItem], near bpm: Double? = nil) {
         guard let first = list.first else { return }
+        let comp = compID
         find(first.id, "Finding beats", { m, project in
+            let talks = list.map { list.count > 1 && Analysis.isSpoken($0, project: project) }
+            let list = [false, true].flatMap { t in zip(list, talks).filter { $0.1 == t }.map(\.0) }
             for m in list.dropLast() { if let b = try? Analysis.beats(m, project: project, near: bpm), b.found { return (m, b) } }
             return (list.last ?? m, try Analysis.beats(list.last ?? m, project: project, near: bpm))
         }) { [weak self] p, r in
@@ -186,7 +190,8 @@ extension AppModel {
             let n = Timeline.markBeats(b.beats, of: m.id, in: &p)
             // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
             let other = [("Half as Many", b.bpm / 2), ("Twice as Many", b.bpm * 2)].filter { (45...240).contains($0.1) }
-            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
+            let cuts = n > 0 && p.comp(comp)?.clips.filter { $0.lane == 0 }.count ?? 0 > 1 ? [Toast.Button(title: "Fit Cuts to Them") { [weak self] in self?.fitCuts() }] : []
+            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", cuts + other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
         }
     }
 

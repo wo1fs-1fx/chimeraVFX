@@ -43,6 +43,30 @@ import Testing
         #expect(starts(p) == ["c1": 0, "c2": 2, "c3": 6, "t1": 3])
     }
 
+    /// What a clip does as it arrives and as it leaves goes along with its edges. What happens in between, or follows something in the picture, stays.
+    @Test func movementsKeepToTheirEdges() {
+        /// When its keyframes are after the edges were dragged by this much.
+        func times(_ t: [Double], _ v: [Double], start: Double = 0, end: Double = 0) -> [Double] {
+            var p = project()
+            p.comps[0].clips[3] = Clip(id: "t1", kind: .text, name: "Title", lane: 1, start: 5, duration: t[t.count - 1])
+            p.comps[0].clips[3].props["rotation"] = Prop(.number(v[0]), keys: zip(t, v).map { Keyframe($0, .number($1)) })
+            let k = p.comps[0].clips[3]
+            Timeline.trim("t1", atStart: start != 0, to: start != 0 ? k.start + start : k.end + end, comp: "main", in: &p)
+            return p.comps[0].clip("t1")!.prop("rotation").keys.map { ($0.t * 100).rounded() / 100 }
+        }
+        #expect(times([0, 0.5, 3.5, 4], [0, 9, 9, 0], end: 6) == [0, 0.5, 9.5, 10] && times([0, 0.5, 3.5, 4], [0, 9, 9, 0], start: 1) == [0, 0.5, 2.5, 3])
+        // Slowly on between the two, in a short clip. Then one way from end to end, and one that begins in the middle.
+        #expect(times([0, 0.2, 0.4, 0.6, 1.5, 1.7, 2], [0, 11, 9, 10, 12, 13, 0], end: 3) == [0, 0.2, 0.4, 0.6, 4.5, 4.7, 5])
+        #expect(times([0, 4], [0, 9], end: 2) == [0, 6] && times([2, 2.5, 4], [0, 9, 9], end: 2) == [2, 2.5, 6])
+        // A jump in the middle, and music that makes way for a voice.
+        #expect(times([0, 0.5, 2, 2.3, 2.6, 4.5, 5], [0, 9, 9, 12, 9, 9, 0], end: 3) == [0, 0.5, 2, 2.3, 2.6, 7.5, 8])
+        #expect(times([6, 6.3, 12, 12.3, 20, 20.3, 24], [0, -12, -12, 0, 0, -12, -12], end: -2) == [6, 6.3, 12, 12.3, 20, 20.3, 22])
+        let path = (0...8).map { Double($0) / 2 }, way = path.map { $0 * $0 }
+        #expect(times(path, way, end: -1) == path && times(path, way, start: 1) == path.map { $0 - 1 })
+        // Too short for both, they get quicker.
+        #expect(times([0, 0.5, 3.5, 4], [0, 9, 9, 0], end: -3.5) == [0, 0.25, 0.25, 0.5])
+    }
+
     @Test func trimStopsAtSourceAndNeighbours() {
         var p = project(magnetic: false)
         Timeline.trim("c1", atStart: false, to: 30, comp: "main", in: &p)

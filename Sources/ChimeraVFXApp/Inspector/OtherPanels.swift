@@ -169,7 +169,7 @@ struct MarkerPanel: View {
                         MenuField(k.kind.name, symbol: k.kind.symbol) { Marker.Kind.allCases.map { x in .act(x.name, on: x == k.kind, image: Menus.symbol(x.symbol)) { m.editMarker(id, "Marker Kind") { $0.kind = x } } } }
                     }
                     Row("Time", columns, help: "Minutes, seconds, frames") {
-                        NumberField(k.t, range: 0...86400, step: c.frame, width: Columns.value, words: Times.words(c.rate)) { v, done in desk.move("marker", done) { g in m.editMarker(id, "Move Marker", gesture: g) { $0.t = c.snapToFrame(v) } } }
+                        NumberField(k.t, range: 0...86400, step: c.frame, width: Times.width(k.t), words: Times.words(c.rate)) { v, done in desk.move("marker", done) { g in m.editMarker(id, "Move Marker", gesture: g) { $0.t = c.snapToFrame(v) } } }
                     }
                     Row("Color", columns) {
                         HStack(spacing: 5) {
@@ -320,7 +320,7 @@ struct CompPanel: View {
             Switch(c.fixedDuration != nil) { on in m.editComp("Fixed Length") { $0.fixedDuration = on ? max($0.frame, $0.duration) : nil } }
         }
         Row("Length", columns, help: c.fixedDuration == nil ? "Where the last clip ends" : "Minutes, seconds, frames") {
-            NumberField(c.duration, range: c.frame...86400, step: c.frame, width: Columns.value, words: Times.words(c.rate)) { v, done in desk.move("fixed", done) { g in m.editComp("Length", gesture: g) { $0.fixedDuration = $0.snapToFrame(v) } } }.disabled(c.fixedDuration == nil)
+            NumberField(c.duration, range: c.frame...86400, step: c.frame, width: Times.width(c.duration), words: Times.words(c.rate)) { v, done in desk.move("fixed", done) { g in m.editComp("Length", gesture: g) { $0.fixedDuration = $0.snapToFrame(v) } } }.disabled(c.fixedDuration == nil)
         }
     }
 

@@ -73,6 +73,8 @@ enum Habits {
         if want("motion"), PresetRegistry.shared.motions.contains(where: { same($0.id, $0.name) }) { return ("apply_motion", ["motion": .string(name)]) }
         if want("effect"), Words.known(name, [.filter, .audio]) != nil { return ("add_effect", ["effect": .string(name)]) }
         if want("transition"), Words.known(name, [.transition]) != nil { return ("add_transition", ["transition": .string(name)]) }
+        // "slide_in_left", "bounce_in"
+        if want("motion"), onto, let m = MotionWords.sure(name) { return ("apply_motion", ["motion": .string(m)]) }
         if want("generator"), new, Words.known(name, [.generator]) != nil { return ("add_generator", ["generator": .string(name)]) }
         if want("title"), new, Words.allTitles.contains(where: { $0.word == k }) || PresetRegistry.shared.titles.contains(where: { same($0.id, $0.name) }) { return ("add_title", ["title": .string(name)]) }
         if want("stack"), PresetRegistry.shared.stacks.contains(where: { same($0.id, $0.name) }) { return ("apply_stack", ["stack": .string(name)]) }
@@ -80,10 +82,20 @@ enum Habits {
         return nil
     }
 
-    /// What to say about things that work in another way here.
-    static func advice(_ word: String) -> String? {
-        switch Easing.key(word) {
+    /// What to say about things that work in another way here. `what` is an "effect" or a "transition" when it was looked for as one.
+    static func advice(_ word: String, instead what: String? = nil) -> String? {
+        let key = Easing.key(word)
+        if what == "transition" { return nil }
+        switch key {
+        case "stabilize", "stabilise", "stabilizer", "stabilization", "stabilisation", "warpstabilizer", "stabilizevideo", "deshake", "steady":
+            return "Nothing here can steady a shaky shot. look_at_media and analyze_media with “find”: “content” show calmer parts of it."
+        case "3drotate", "3drotation", "rotate3d", "rotation3d", "3dtilt", "tilt3d", "3dtransform", "basic3d": return "Turning in 3D is a property of a clip: set with rotationX (forward and back) and rotationY (to the side) in degrees; animate moves them."
+        case "fliphorizontal", "flipvertical", "fliph", "flipv", "hflip", "vflip", "horizontalflip", "verticalflip", "mirrorhorizontal", "mirrorvertical": return "Flipping is a property of a clip: set with “flip”: “horizontal” or “vertical”."
+        case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }
+        case "opacity", "transparency", "scale", "position", "rotation", "rotate", "resize", "volume", "blendmode": return what.map { _ in "“\(word)” is a property of a clip: set changes it, animate moves it." }
+        case "speed", "slowmotion", "slowmo", "fastforward", "timelapse", "timeremap", "timeremapping": return what.map { _ in "Speed is a property of a clip: set with “speed”: 0.5 for half as fast. speed_ramp changes it on the way." }
         case "crop", "cropclip", "cropvideo": return "Cropping is a property of a clip: set with cropLeft, cropRight, cropTop and cropBottom in percent."
+        case "caption", "captions", "subtitle", "subtitles", "autocaptions", "closedcaptions": return what.map { _ in "Captions are texts on a lane of their own: add_captions makes them from a list of {start, end, text} or from SRT." }
         case "play", "playvideo", "previewvideo", "watch", "playback": return "A video can't be played for you: contact_sheet shows all of it at a glance, render_frame one moment, and show puts it on the screen of the person."
         case "addtrack", "createtrack", "newtrack", "addlane", "createlane", "addlayer", "createlayer", "addvideotrack": return "Lanes need not be made: give a clip “lane”: 1 (or 2, -1…) and it is there."
         case "addwatermark", "watermark", "addlogo": return "Use add_text for words or add_clip for a picture, with \"position\": \"bottom right\", “opacity” and, for a picture, “scale”."

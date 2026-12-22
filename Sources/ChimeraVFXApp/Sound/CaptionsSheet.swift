@@ -153,11 +153,6 @@ struct CaptionsSheet: View {
     }
 
     private func chooseFile() {
-        let p = NSOpenPanel()
-        p.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
-        p.message = "Choose a file with subtitles: SRT or VTT."
-        p.prompt = "Add Captions"
-        guard let w = window.window else { return }
-        p.beginSheetModal(for: w) { r in if r == .OK, let u = p.url { model.writeCaptions(from: u) } }
+        if let u = Finder.choose("Choose a file with subtitles: SRT or VTT.", "Add Captions", ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }).first { model.writeCaptions(from: u) }
     }
 }

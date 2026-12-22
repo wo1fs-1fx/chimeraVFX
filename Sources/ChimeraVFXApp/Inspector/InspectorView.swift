@@ -203,6 +203,7 @@ struct LineView: View {
         case .end(let p): PartEnd(open: desk.clip.map { desk.isOpen(p, $0) } ?? false)
         case .heading(_, let t): heading(t)
         case .setting(let o, let id): SettingRow(desk: desk, columns: columns, owner: o, id: id)
+        case .words(let n): TitleWordsRow(desk: desk, columns: columns, field: n)
         case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
         case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
         case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)

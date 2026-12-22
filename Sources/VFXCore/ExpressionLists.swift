@@ -20,7 +20,7 @@ struct ListMath {
     }
     private struct Lost: Error {}
 
-    private var list: [Token] = [], at = 0, found = false, tail = ""
+    private var list: [Token] = [], at = 0, found = false, tail = "", depth = 0
 
     /// Words that no value can begin with (what comes after them can), and ones with a bracket that isn't a value.
     private static let steps: Set<String> = ["return", "case", "throw", "else", "do", "in", "of", "instanceof", "var", "let", "const", "default", "break", "continue", "function", "try", "finally"]
@@ -108,6 +108,8 @@ struct ListMath {
     }
 
     private mutating func inside(_ end: String) throws -> String {
+        depth += 1; defer { depth -= 1 }
+        guard depth < 120 else { throw Lost() }
         var out = take()
         out += try rest()
         guard isNext(end) else { throw Lost() }
@@ -164,7 +166,9 @@ struct ListMath {
 
     /// One value with everything that belongs to it: -a.b(c)[d]
     private mutating func operand() throws -> String {
-        guard let t = next, starts(t) else { throw Lost() }
+        // (Each level takes room on the stack, and there is no end to the brackets and signs somebody can write.)
+        depth += 1; defer { depth -= 1 }
+        guard depth < 120, let t = next, starts(t) else { throw Lost() }
         if ListMath.prefixes.contains(t.text), t.kind != .text {
             let sign = take(), of = next, x = try operand()
             guard t.text == "-", of?.kind != .number else { return sign + x }

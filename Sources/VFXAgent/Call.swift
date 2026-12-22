@@ -30,9 +30,13 @@ final class Call {
         }
         func take(_ a: Arg, _ k: String, _ v: JSON) {
             let value = [.list, .object, .files, .clips, .value, .media].contains(a.kind) ? Call.unpacked(v) : v
-            if given[a.name] != nil, Easing.key(k) != Easing.key(a.name) { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") } else { given[a.name] = value }
+            guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
+            // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
+            if Easing.key(k) == "name", op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
         }
-        for (k, v) in flat.sorted(by: { $0.key < $1.key }) {
+        // Names that are certain go first, so a guess never takes their place.
+        let order = flat.map { (key: $0.key, value: $0.value, rank: op.arg($0.key)?.rank(Easing.key($0.key)) ?? .max) }.sorted { ($0.rank, $0.key) < ($1.rank, $1.key) }
+        for (k, v, _) in order {
             let key = Easing.key(k)
             if ["op", "command", "tool", "as", "who", "agent"].contains(key), op.arg(k) == nil { continue }
             if v == .null || v == .string("null") { continue }
@@ -186,8 +190,14 @@ final class Call {
     }
 
     /// This call for the command that puts something of this name in place, when it is in the library as another kind of thing.
-    func detour(_ arg: String, _ name: String) -> Detour? {
-        Words.place(name, except: op.name, onto: given["clip"] != nil).flatMap { handed(to: $0.command, without: arg, [$0.arg: .string($0.name)], "“\($0.name)” is \($0.what), so \($0.command) was used.") }
+    func detour(_ arg: String, _ name: String) -> Detour? { Words.place(name, except: op.name, onto: given["clip"] != nil).flatMap { detour(arg, $0) } }
+
+    func detour(_ arg: String, _ x: Words.Place) -> Detour? {
+        var more = [x.arg: JSON.string(x.said)]
+        // An end of a clip is meant when no other clip was named; and a title without words would say those of its design.
+        if x.command == "add_transition", given["side"] == nil, op.name == "apply_motion" { more["side"] = Op.words(x.said).contains { ["out", "exit"].contains($0) } ? "end" : "start" }
+        if x.command == "add_title", let texts = Op.find(x.command)?.arg("texts"), !(Array(given.keys) + rest.keys).contains(where: { texts.answers(to: Easing.key($0)) }) { return nil }
+        return handed(to: x.command, without: arg, more, "“\(x.name)” is \(x.what), so \(x.command) was used.")
     }
 
     /// This call with another value for one argument.
@@ -205,8 +215,15 @@ final class Call {
         args[arg] = nil
         args.merge(more) { _, b in b }
         args["project"] = ref.map { .string($0) }
+        // ("over": "c2" is its clip.)
+        if let c = other.arg("clip"), !args.keys.contains(where: { c.answers(to: Easing.key($0)) }), let k = args.keys.first(where: Finder.isClip) { args["clip"] = args.removeValue(forKey: k) }
         guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }
         return Detour(op: other, args: args, note: note)
+    }
+
+    /// What `find` finds for an argument. Is it there as something else, the command that puts that in place takes over.
+    func detoured<T>(_ arg: String, _ find: () throws -> T) throws -> T {
+        do { return try find() } catch let e as Elsewhere { if let d = detour(arg, e.place) { throw d }; throw CommandError(e.description) }
     }
 
     // MARK: The project
@@ -234,6 +251,8 @@ final class Call {
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
             edited = p
+            // (A batch looks at the end: what is missing may still come.)
+            if draft == nil { Effects.waiting(p, since: old).forEach { warn($0.item(p).line) } }
             return r
         }
         if let draft { return try draft.edit(id, engine.host, changed) }
@@ -265,6 +284,9 @@ final class Call {
     }
 }
 
+/// What was asked for is in the library as another kind of thing.
+struct Elsewhere: Error, CustomStringConvertible { let place: Words.Place, description: String }
+
 /// What was asked for is there, but another command does it. It is done all the same, with a note.
 struct Detour: Error, CustomStringConvertible {
     let op: Op, args: [String: JSON], note: String
@@ -293,6 +315,9 @@ final class Draft {
         }
     }
 
+    /// What was put in and waits for beats or sound that no step brought.
+    var waiting: [String] { entries.sorted { $0.key < $1.key }.flatMap { _, e in e.base == e.now ? [] : Effects.waiting(e.now, since: e.base).map { $0.item(e.now).line } } }
+
     func has(_ id: ID) -> Bool { entries[id] != nil }
     /// Projects the batch made itself, the newest last; nobody else can see them yet.
     var new: [Project] { made.compactMap { entries[$0]?.now } }
@@ -318,29 +343,20 @@ final class Draft {
     /// Someone else changed a project while the batch was at work on it.
     struct Stale: Error {}
 
-    /// The same project apart from its diary.
-    private static func same(_ a: Project, _ b: Project) -> Bool {
-        var x = a
-        x.log = b.log
-        x.modified = b.modified
-        return x == b
-    }
-
     /// Keeps everything, or throws `Stale` when it has to be worked out again.
     func commit(_ host: CommandHost, who: String, name: String?) throws {
         let changed = entries.filter { $0.value.base != $0.value.now }.sorted { $0.key < $1.key }
-        for (id, e) in changed { if let base = e.base, Draft.same(try host.load(id), base) == false { throw Stale() } }
+        for (id, e) in changed { if let base = e.base, try !host.load(id).same(as: base) { throw Stale() } }
         var kept: [ID] = []
         for (id, e) in changed {
             guard let base = e.base else { try host.create(e.now, who: who); kept.append(id); continue }
             let label = name ?? (e.what.count == 1 ? e.what[0] : "\(e.what.count) changes: " + e.what.prefix(4).joined(separator: ", ") + (e.what.count > 4 ? "…" : ""))
             do {
                 try host.edit(id, who: who) { p in
-                    guard Draft.same(p, base) else { throw Stale() }
-                    let log = p.log, modified = p.modified
+                    guard p.same(as: base) else { throw Stale() }
+                    let old = p
                     p = e.now
-                    p.log = log
-                    p.modified = modified
+                    (p.log, p.modified, p.counter) = (old.log, old.modified, max(old.counter, p.counter))
                     return ((), label)
                 }
             } catch is Stale where !kept.isEmpty {

@@ -38,6 +38,9 @@ import VFXCore
         #expect(status("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n") == 400)
         #expect(status("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nfffffff\r\n") == 413)
         #expect(status("POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n") == 501)
+        // Two hundred thousand letters, each in a chunk of its own.
+        let from = Date(), many = try read("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + String(repeating: "1\r\nx\r\n", count: 200_000) + "0\r\n\r\n")
+        #expect(many.first?.body.count == 200_000 && Date().timeIntervalSince(from) < 10)
     }
 
     @Test func nonsenseIsRefused() {
@@ -162,6 +165,46 @@ import VFXCore
             let body = "{\"op\": \"status\"}"
             let r = try raw(port, "POST /v1/command HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer \(token)\r\nExpect: 100-continue\r\nContent-Length: \(body.utf8.count)\r\n\r\n", until: "Continue\r\n\r\n")
             #expect(r.hasPrefix("HTTP/1.1 100"))
+        }
+    }
+
+    /// Who has no token can neither fill the memory nor stand in the door.
+    @Test func strangersDontGetFar() throws {
+        let b = try Bench.colors(), ask = "{\"op\": \"status\"}"
+        try served(b.engine) { port, token throws in
+            // The answer comes before anything of what it wants to send.
+            let long = "Content-Length: 60000000\r\n\r\n", from = Date()
+            for head in ["Authorization: Bearer nonsense\r\n", "", "Transfer-Encoding: chunked\r\n"] {
+                #expect(try raw(port, "POST /v1/command HTTP/1.1\r\nHost: 127.0.0.1\r\n\(head)\(head.contains("chunked") ? "\r\n5\r\nhello" : long)", until: "\r\n\r\n").hasPrefix("HTTP/1.1 401"))
+            }
+            #expect(try raw(port, "POST /v1/command HTTP/1.1\r\nHost: evil.example\r\nAuthorization: Bearer \(token)\r\n\(long)", until: "\r\n\r\n").hasPrefix("HTTP/1.1 403"))
+            #expect(Date().timeIntervalSince(from) < 5)
+            // Three hundred that only hold their line open: the agent gets through.
+            var open: [Int32] = []
+            defer { open.forEach { close($0) } }
+            for _ in 0..<300 {
+                let f = socket(AF_INET, SOCK_STREAM, 0)
+                var a = sockaddr_in()
+                a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = inet_addr("127.0.0.1")
+                _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(f, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+                _ = write(f, "POST ", 5)
+                open.append(f)
+            }
+            for _ in 0..<5 { #expect(try raw(port, post(ask, token)).hasPrefix("HTTP/1.1 200")) }
+        }
+    }
+
+    /// With two copies of the app the agents talk to the newer one, and to the older one again when that is gone.
+    @Test func theNoteComesBack() throws {
+        let b = try Bench.colors(), s = AgentServer(engine: b.engine), note = AgentServer.note
+        func other(_ pid: Int32) -> Data { Data("{\"port\": 4, \"token\": \"x\", \"pid\": \(pid)}".utf8) }
+        for (pid, stays) in [(getppid(), true), (0, false), (Int32.max, false)] {
+            try Files.write(other(pid), to: note, mode: 0o600)
+            try s.start(from: 48210)
+            #expect(try Data(contentsOf: note) != other(pid))
+            s.stop()
+            #expect((try? Data(contentsOf: note)) == (stays ? other(pid) : nil))
+            try? FileManager.default.removeItem(at: note)
         }
     }
 

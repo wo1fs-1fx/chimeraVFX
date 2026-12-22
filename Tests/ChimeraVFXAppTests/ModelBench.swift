@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Foundation
 import Testing
 import VFXAgent
@@ -62,6 +63,18 @@ enum ModelBench {
         let b = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         for y in 0..<height { for x in 0..<width { b.setColor(NSColor(red: CGFloat(x) / CGFloat(width), green: CGFloat(y) / CGFloat(height), blue: 0.5, alpha: 1), atX: x, y: y) } }
         return try #require(b.representation(using: .png, properties: [:]))
+    }
+
+    /// A sound as a file, worked out from the time.
+    static func sound(_ name: String, _ seconds: Double, _ f: (Double) -> Double) throws -> URL {
+        let folder = home.appendingPathComponent("Files/\(UUID().uuidString)", isDirectory: true), u = folder.appendingPathComponent("\(name).caf")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)), n = Int(seconds * 48_000)
+        let b = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))), x = try #require(b.floatChannelData?[0])
+        b.frameLength = AVAudioFrameCount(n)
+        for i in 0..<n { x[i] = Float(f(Double(i) / 48_000)) }
+        try AVAudioFile(forWriting: u, settings: format.settings).write(from: b)
+        return u
     }
 
     /// The first effect of the library that anything can have.

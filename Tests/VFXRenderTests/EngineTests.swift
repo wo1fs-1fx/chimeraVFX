@@ -793,4 +793,39 @@ final class TestReel: MediaSource, @unchecked Sendable {
         let kept = engine.memory.bytes
         #expect(kept < 100 << 20, "\(kept >> 20) MB")
     }
+
+    // MARK: Too much
+
+    /// Compositions that each show ten others, seven levels deep, and rows of effects that each look at eight other times: the frame is given up
+    /// with words, and the next one is drawn as always.
+    @Test(.timeLimit(.minutes(2))) func tooMuchIsGivenUp() throws {
+        var p = project([])
+        func inner(_ i: Int) -> [Clip] {
+            (0..<10).map { j in
+                var k = i == 6 ? solid("s\(i)_\(j)", "#FFFFFF", lane: j, ["scale": 10]) : Clip(id: "k\(i)_\(j)", kind: .comp, lane: j, duration: 4)
+                k.comp = i == 6 ? nil : "n\(i + 1)"
+                k.props["rotation"] = Prop(.number(Double(i * 10 + j)))
+                return k
+            }
+        }
+        p.edit("main") { $0.clips = inner(0) }
+        for i in 1...6 { var c = Comp(id: "n\(i)", name: "N", width: 200, height: 100, fps: 30); c.clips = inner(i); p.comps.append(c) }
+        #expect { try engine.render(p, at: 1) } throws: { "\($0)".contains("takes too long to draw") }
+
+        var many = Clip(id: "t", kind: .text, duration: 4)
+        many.effects = (0..<12).map { Effect(id: "e\($0)", type: "trails") }
+        #expect { try engine.render(project([many]), at: 1) } throws: { "\($0)".contains("takes too long to draw") }
+        #expect(try shot(project([solid("a", "#FF0000")])).near(100, 50, [255, 0, 0, 255]))
+    }
+
+    /// A book in one title shows how it begins, and says so.
+    @Test(.timeLimit(.minutes(1))) func giganticTexts() throws {
+        for s in [String(repeating: "word ", count: 200_000), "e" + String(repeating: "\u{301}", count: 100_000), String(repeating: "\n", count: 100_000)] {
+            var k = Clip(id: "t", kind: .text, duration: 4)
+            k.props["text"] = Prop(.text(s))
+            let o = try engine.render(project([k]), at: 1)
+            #expect((o.problems["t"]?.contains("first 20,000 letters") ?? false) == (s.count > 20_000), "\(o.problems)")
+            _ = TextDrawing.caret(ParamValues(["text": .text(s)]), at: (s as NSString).length)
+        }
+    }
 }

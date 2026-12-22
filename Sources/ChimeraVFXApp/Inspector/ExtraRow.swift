@@ -46,7 +46,7 @@ struct ExtraBody: View, Equatable {
                 ChoiceField(options: ExtraRow.fits, value: differ(k, others, \.fit) ? "" : k.fit.rawValue, room: columns.wide, tryOut: { v in desk.tryOut(v.flatMap { FitMode(rawValue: $0) }.map { f in { $0.fit = f } }) }) { v in if let f = FitMode(rawValue: v) { edit("Fit") { $0.fit = f } } }
             }
         case .parent:
-            Row("Follows", columns, help: "Another clip (its parent) that this one moves, turns and scales with", changed: k.parent != nil, reset: { edit("Follow Nothing") { $0.parent = nil } }) {
+            Row("Follows", columns, help: "Another clip (its parent) that this one moves, turns and scales with", changed: k.parent != nil, reset: { desk.model.follow(nil) }) {
                 MenuField(differ(k, others, \.parent) ? "–" : (k.parent == nil ? "Nothing" : (partner?.title ?? "Missing")), symbol: partner.map { Theme.symbol($0.kind) }) { parents(k, [k] + others) }
             }
         case .blend:
@@ -124,7 +124,8 @@ struct ExtraBody: View, Equatable {
         // A clip can't follow one that follows it.
         func loops(_ o: Clip) -> Bool { var x: Clip? = o, n = 0; while let y = x, n < 200 { if ids.contains(y.id) { return true }; x = c.clip(y.parent); n += 1 }; return false }
         let list = stack.filter { $0.kind != .audio && !loops($0) }
-        return [.act("Nothing", on: k.parent == nil) { edit("Follow Nothing") { $0.parent = nil } }] + (list.isEmpty ? [] : [.line]) + list.map { o in item(o, list, on: o.id == k.parent) { edit("Follow \(o.title)") { $0.parent = o.id } } }
+        return [.act("Nothing", on: k.parent == nil) { desk.model.follow(nil) }, .act("New Null", image: Menus.symbol(Theme.symbol(.null))) { desk.model.followNull() }]
+            + (list.isEmpty ? [] : [.line]) + list.map { o in item(o, list, on: o.id == k.parent) { desk.model.follow(o.id) } }
     }
 
     private func mattes(_ k: Clip, _ mine: [Clip]) -> [Menus.Item] {

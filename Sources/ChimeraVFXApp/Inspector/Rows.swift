@@ -209,7 +209,7 @@ struct SettingControl: View {
         case .color: ColorRow(desk: desk, spec: spec, r: r)
         case .toggle: Switch(r.value.bool) { set(.bool($0)) }.opacity(r.mixed ? 0.5 : 1)
         case .choice: choice
-        case .text: WordsRow(desk: desk, columns: columns, spec: spec, r: r)
+        case .text: WordsRow(desk: desk, spec: spec, r: r)
         case .font: FontField(desk: desk, spec: spec, r: r)
         case .curve: curve
         case .outline: TextButton("Edit on the Picture", symbol: "pencil.and.outline", height: 21) { desk.editOutline(r.ref) }
