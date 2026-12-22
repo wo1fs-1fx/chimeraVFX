@@ -142,7 +142,8 @@ struct TypeLine: NSViewRepresentable {
         f.font = font; f.textColor = Theme.text; f.alignment = align; f.stringValue = text
         f.usesSingleLineMode = true; f.lineBreakMode = .byClipping; f.cell?.isScrollable = true
         f.setContentHuggingPriority(.init(1), for: .horizontal); f.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        if !prompt.isEmpty { f.placeholderAttributedString = NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: Theme.text3]) }
+        // (AppKit sets it a little lower than what is typed.)
+        if !prompt.isEmpty { f.placeholderAttributedString = NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: Theme.text3, .baselineOffset: font.pointSize / 9]) }
         f.delegate = context.coordinator
         f.leave = { [weak k = context.coordinator] in k?.finish(.away) }
         return f
