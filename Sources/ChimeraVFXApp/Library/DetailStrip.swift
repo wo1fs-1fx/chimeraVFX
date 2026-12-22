@@ -7,7 +7,7 @@ struct DetailStrip: View {
     let state: LibraryState
     let card: Card
     /// The tools in a look, and what they are set to, by its card. ChimeraFX needs a moment to say so.
-    @State private var told: (card: String, tools: String, detail: String)?
+    @State private var told: (card: Card, tools: String, detail: String)?
 
     var body: some View {
         let name = several.isEmpty ? card.name : "\(several.count) Files"
@@ -22,7 +22,7 @@ struct DetailStrip: View {
                 if !card.isFile { TextButton(verb, style: .accent, height: 23) { state.use(card) }.help("\(verb) (Return, or double-click the card)") }
             }
             .frame(height: 24)
-            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card.id ? told?.detail ?? about : about)
+            Text(about).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(1.5).lineLimit(card.isFile ? 1...2 : 2...3).padding(.top, 4).help(told?.card == card ? told?.detail ?? about : about)
             extras.frame(height: 22).padding(.top, 7)
         }
         .padding(.top, 9).padding(.bottom, 10)
@@ -31,10 +31,10 @@ struct DetailStrip: View {
         // The grid gives way, never the words.
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.panel.ui)
-        .task(id: card.id) {
+        .task(id: card) {
             guard case .look(let id) = card.item, let l = LookStore.shared.find(id) else { return }
             let all = await Task.detached { ChimeraFX.describe(l) }.value
-            told = (card.id, all.replacingOccurrences(of: " \\([^)]*\\)", with: "", options: .regularExpression).replacingOccurrences(of: ", ", with: " · "), all)
+            told = (card, all.replacingOccurrences(of: " \\([^)]*\\)", with: "", options: .regularExpression).replacingOccurrences(of: ", ", with: " · "), all)
         }
     }
 
@@ -46,7 +46,7 @@ struct DetailStrip: View {
     }
 
     private var about: String {
-        if case .look = card.item { return told?.card == card.id ? told?.tools ?? "" : " \n " }
+        if case .look = card.item { return told?.card == card ? told?.tools ?? "" : " \n " }
         if !several.isEmpty { return MediaWords.about(several) }
         guard let m = state.file(card.item) else { return card.about }
         if state.missing.contains(m.id) { return "This file isn't where it was: \((m.path as NSString).abbreviatingWithTildeInPath)" }

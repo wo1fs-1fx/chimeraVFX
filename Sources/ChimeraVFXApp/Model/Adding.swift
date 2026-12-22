@@ -107,13 +107,14 @@ extension AppModel {
         edit("Look: \(look.name)") { p in
             for k in list {
                 if let e = k.effects.first(where: { $0.type == ChimeraFX.effect }) {
-                    _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v } }
+                    _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v; c.clips[i].effects[j].enabled = true } }
                 } else {
                     let e = Effect(id: p.newID("e"), type: ChimeraFX.effect, params: ["look": v])
                     _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
                 }
             }
         }
+        if selection.isEmpty, let k = list.first { select(k.id) }
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {

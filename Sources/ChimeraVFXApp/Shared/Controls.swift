@@ -216,8 +216,9 @@ struct EmptyNote: View {
         VStack(spacing: 7) {
             Image(systemName: symbol).font(.system(size: 22, weight: .light)).foregroundStyle(Theme.text3.ui)
             Text(title).font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
-            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).multilineTextAlignment(.center).lineSpacing(2)
+            Text(text).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineSpacing(2)
         }
+        .multilineTextAlignment(.center)
         .padding(20).frame(maxWidth: 260).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
