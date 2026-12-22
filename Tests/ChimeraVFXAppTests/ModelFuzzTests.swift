@@ -261,8 +261,8 @@ struct ModelFuzzTests {
         return out
     }
 
-    /// Locked clips that aren't what they were. (They can go along when others close up, what they followed can go, and they are cut along with
-    /// what they show through: that can't be seen.)
+    /// Locked clips that aren't what they were. (They can go along when others close up, what they followed can go, they are linked to the half
+    /// that is above them when that is cut, and they are cut along with what they show through: that can't be seen.)
     private static func unlocked(_ a: Project, _ b: Project) -> [String] {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x }), file = JSONEncoder()
         file.outputFormatting = .sortedKeys
@@ -277,7 +277,7 @@ struct ModelFuzzTests {
                 k.start = at; k.duration = n.duration
                 if abs(k.sourceIn - n.sourceIn) < 1e-6 { k.sourceIn = n.sourceIn }
             }
-            n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte
+            n.start = k.start; n.lane = k.lane; n.parent = k.parent; n.matte = k.matte; n.link = k.link
             if let m = k.matte?.clip, let old = a.comps.lazy.compactMap({ $0.clip(m) }).first, now[m]?.duration != old.duration { return nil }
             // (As the file says it: what goes along in two steps can have times that are others in their last digits.)
             return n == k || (try? file.encode(n) == file.encode(k)) ?? false ? nil : "\(k.id) was locked and has changed"
