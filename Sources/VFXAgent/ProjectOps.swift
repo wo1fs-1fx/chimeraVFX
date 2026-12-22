@@ -37,14 +37,14 @@ enum Format {
         }
     }
 
-    /// The shape of a picture or video, in a size for videos: about as many pixels as Full HD has, or as it has itself.
+    /// The shape of a picture or video, in the size of Full HD, whatever its own: titles and effects need the pixels.
     private static func like(_ path: String, _ call: Call) throws -> (w: Int, h: Int)? {
         let file = (path as NSString).expandingTildeInPath
         guard file.hasPrefix("/") else { return nil }
         guard FileManager.default.fileExists(atPath: file) else { throw CommandError("There is no file \(path) to take the format from.") }
         let i = try call.engine.tools.probe(file)
         guard i.width > 0, i.height > 0 else { throw CommandError("\(i.name) has no picture to take the format from.") }
-        let w = Double(i.width), h = Double(i.height), k = min(1920 / max(w, h), 1440 / min(w, h), 1)
+        let w = Double(i.width), h = Double(i.height), k = min(1920 / max(w, h), 1080 / min(w, h))
         // Very long and narrow pictures stay a size that players can show.
         func side(_ v: Double) -> Int { max(64, Int((v * k / 2).rounded()) * 2) }
         return (side(w), side(h))

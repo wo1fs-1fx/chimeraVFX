@@ -896,7 +896,8 @@ def read_wish(req, library, picture=None, last=None, follow=False):
     likes = [m.group(1) or m.group(2) for m in re.finditer(r"\b(?:look(?:s|ing)?\s+like|in\s+the\s+style\s+of|as\s+if\s+(?:it\s+(?:was|were)\s+)?|inspired\s+by)\s+(?:it's\s+|it\s+was\s+)?(?:an?\s+|the\s+)?([^|,.;!?]{3,60})|\b((?:[\w'&-]+\s+){1,3}?)(?:look|effect|style|vibes?|aesthetic|filter|feel|colou?rs|grade)\b", req.left, re.I)]
     wish["ask"] = [t.strip() for t in likes if any(w not in FILLER for w in words_of(t))][:3]
     for name in ("look", "movement"):
-        if req.option(name) and all(w in words_of(req.left) for w in words_of(req.option(name)) if w not in FILLER):
+        own = [w for w in words_of(req.option(name) or "") if w not in FILLER]
+        if own and all(w in words_of(req.left) for w in own):
             wish["ask"].append(req.option(name))
     wish["words"] = req.left
     return wish
@@ -916,6 +917,12 @@ def look_ups(wish):
 
 REDRAWN = {"paint", "print", "stylize", "retro", "glitch", "y2k", "trippy", "stack"}     # looks of which one is enough
 OVER = {"snow", "rain", "confetti", "petals", "hearts", "fire", "sparks", "fog", "dust", "bokehLights", "lightning", "fireworks", "burstShapes", "laserBeams", "speedLines", "discoLights", "codeRain", "scribbles", "vignetteLight"}
+
+
+def background(found):
+    """The best generator an answer has. Those one can see through get a dark ground."""
+    first, name = found["results"][0], found["names"][0]
+    return {"generator": "smokeBackdrop", "over": first, "name": name} if first in OVER else {"generator": first, "name": name}
 
 
 def understand(wish, steps):
@@ -942,12 +949,13 @@ def understand(wish, steps):
         r = steps.pop(0).get("results", [])
         wish["transition"] = r[0] if r else "crossfade"
     if wish.get("backdrop"):
-        words, r, more = wish["backdrop"], steps.pop(0).get("results", []), steps.pop(0).get("parts", [])
+        words, found, more = wish["backdrop"], steps.pop(0), steps.pop(0).get("parts", [])
+        r = found.get("results", [])
         color = next((c for c in words_of(words) if c in COLORS), None)
         if color and not [w for w in words_of(words) if w not in COLORS and w not in ("plain", "solid", "simple", "flat", "bright", "dark", "light", "deep")]:
             wish["backdrop"] = {"color": color}
         elif r:
-            wish["backdrop"] = {"generator": r[0]} if r[0] not in OVER else {"generator": "smokeBackdrop", "over": r[0]}
+            wish["backdrop"] = background(found)
         elif color:
             wish["backdrop"] = {"color": color}
         else:
@@ -1049,10 +1057,10 @@ def change(plan, what, follow):
 DESIGN_FOR = [   # a title that suits the look, when none was asked for
     (r"Mall Photo Booth|Digicam|Flip Phone|Bubblegum|After School", "Chrome Y2K"), (r"Glitch|Signal|Datamosh|Corrupt|RGB", "Glitch Title"), (r"Neon|Cyber", "Neon Sign"),
     (r"Matinee|Golden Reel|Hard Shadow|Midnight", "Cinematic"), (r"Silent|Old Film|Typew", "Typewriter"), (r"Pocket Console|Home Computer|Dither|Pixel", "Arcade"), (r"Blush|Dream|Soft", "Thin and Wide"),
-    (r"VHS|Camcorder|CRT|Eighties|Duotone", "Retro Sunset"),
 ]
 BACKDROP_FOR = {"Chrome Y2K": "bubblesY2K", "Neon Sign": "neonTunnel", "Retro Sunset": "synthHorizon", "Arcade": "starfield", "Typewriter": "paperTexture", "Paper Label": "paperTexture",
                 "Glitch Title": "tvStatic", "Cinematic": "smokeBackdrop", "Thin and Wide": "silk", "News Banner": "network"}
+LOW = {"Big Headline", "Clean Title", "Cinematic", "Thin and Wide", "Chrome Y2K", "Neon Sign", "Glitch Title", "Typewriter", "Arcade", "Boxed Title", "Paper Label", "Line Reveal", "Outline Stack"}
 PACES = {"slow": 8, "quick": 2, "every": 1}
 
 
@@ -1101,31 +1109,29 @@ class Maker:
         plan, kind = self.plan, self.plan["kind"]
         self.width, self.height = info["width"], info["height"]
         ops = {"scene": self.scene, "montage": self.montage, "title": self.backdrop, "project": self.project}[kind](info)
-        looks = plan["looks"]
-        screens = [p for p in looks if p["screen"]] if kind == "scene" else looks
-        painted = [p for p in looks if p not in screens]
-        if kind == "scene":
-            ops += self.put(painted, "$main.clip")
-        under = screens if kind != "scene" and any(not p["screen"] for p in screens) else []
-        if under:
-            # On everything that is there so far; the title stays clean.
-            ops += [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": "grade"}] + self.put(under, "$grade.clip")
-            screens = []
+        # What a screen or a tape does to the picture it does to the title, too. Other looks leave the title clean: paint is on the picture
+        # itself, colors are on all that lies under the title.
+        screens = [p for p in plan["looks"] if p["screen"] or kind == "title"]
+        rest = [p for p in plan["looks"] if p not in screens]
+        colors = [p for p in rest if kind == "montage" or plan["overlays"] and p["category"] in ("color", "look", "grade")]
+        ops += self.put([p for p in rest if p not in colors], "$main.clip" if kind == "scene" else "all")
         for p in plan["overlays"]:
             ops += [dict(o, at=0, duration=self.length, how="connect") for o in p["ops"]]
-        ops += self.title()
-        if screens:
-            ops += [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": "screen"}] + self.put(screens, "$screen.clip")
-        if self.narrow and any(o.get("stack") in ("Matinee", "Neon Noir") for p in looks for o in p["ops"]):
-            # The bars of the cinema leave little of a picture that isn't wide.
-            ops.append({"op": "remove_effect", "clip": "$main.clip" if painted and kind == "scene" else "$grade.clip" if under else "$screen.clip", "effect": "cinemaBars"})
+        ops += self.over(colors, "grade") + self.title() + self.over(screens, "screen")
         if kind != "montage":
             ops += self.music(info)
         return ops
 
-    @property
-    def narrow(self):
-        return self.width * 2 < self.height * 3
+    def over(self, parts, name):
+        """Looks on everything that is there so far."""
+        if not parts:
+            return []
+        ops = [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": name}] + self.put(parts, "$%s.clip" % name)
+        titled = self.plan["kind"] == "scene" and self.plan.get("title") and (self.plan["title"].get("where") or "bottom") != "center"
+        if any(o.get("stack") in ("Matinee", "Neon Noir") for o in ops) and (titled or self.width * 2 < self.height * 3):
+            # The bars of the cinema would hide the title, or leave little of a picture that isn't wide.
+            ops.append({"op": "remove_effect", "clip": "$%s.clip" % name, "effect": "cinemaBars"})
+        return ops
 
     def scene(self, info):
         """One picture or clip."""
@@ -1199,6 +1205,9 @@ class Maker:
             op["transition"] = plan["transition"]
         if plan.get("mute") is False:
             op["keep_sound"] = True
+        op["fit"] = "blur" if plan.get("whole") else "crop"
+        if not plan.get("whole") and any(abs(m["width"] / max(1, m["height"]) / (self.width / self.height) - 1) > 0.5 for m in clips):
+            self.notes.append("They are cropped to fill the frame; say “the whole picture” to see all of them.")
         return [op]
 
     def backdrop(self, info):
@@ -1248,9 +1257,13 @@ class Maker:
             at = min(0.3, total * 0.05)
             long = total - at
         op = {"op": "add_title", "title": self.design(), "texts": t["lines"], "at": round(at, 2), "duration": round(long, 2)}
-        for a, b in (("where", "position"), ("color", "color")):
-            if t.get(a):
-                op[b] = t[a]
+        if t.get("where"):
+            op["position"] = t["where"]
+        elif self.plan["kind"] == "scene" and op["title"] in LOW:
+            # What a picture is about is in its middle.
+            op["position"] = "bottom"
+        if t.get("color"):
+            op["color"] = t["color"]
         if t.get("scale"):
             op["scale"] = round(100 * t["scale"])
         self.titled = at + long * 0.55
@@ -1414,9 +1427,10 @@ def nothing(req, wish, library, ask):
     """What to do when no picture, clip or title is there: a moving background, if the words name one, else say what is missing."""
     own = [w for w in words_of(req.left) if w not in FILLER and len(w) > 3]
     if own and not wish.get("lost") and req.has(r"\b(?:videos?|clip|loop\w*|background|backdrop|animat\w+|wallpaper|make|create|show|give)\b"):
-        r = ask([{"op": "list_effects", "kind": "generators", "query": " ".join(own)}])[0].get("results", [])
+        found = ask([{"op": "list_effects", "kind": "generators", "query": " ".join(own)}])[0]
+        r = found.get("results", [])
         if r and any(w[:5] in r[0].lower() for w in own):
-            wish["backdrop"] = {"generator": r[0]} if r[0] not in OVER else {"generator": "smokeBackdrop", "over": r[0]}
+            wish["backdrop"] = background(found)
             wish["parts"] = [p for p in wish["parts"] if p["kind"] != "overlay" and not any(w[:5] in r[0].lower() for w in words_of(p["words"]))]
             return {"kind": "title", "looks": [], "motions": [], "overlays": []}
     missing = [x for x in wish.get("lost", []) if x[0] == "clip"] or wish.get("lost")
@@ -1446,48 +1460,42 @@ def output_of(plan, req, wish):
     return "picture"
 
 
-def summary_of(plan, maker, wish, base):
+def summary_of(plan, maker, wish):
     """One or two sentences: what it is, and what was assumed."""
-    kind, clips = plan["kind"], plan.get("clips") or []
+    kind, clips, title, speed = plan["kind"], plan.get("clips") or [], plan.get("title"), plan.get("speed") or 1
     shape = {"vertical": "vertical ", "square": "square ", "landscape": "landscape ", "portrait": "4:5 "}.get(plan.get("shape") or "", "")
-    long = "%s-second " % short(maker.length)
-    what = {"picture": "picture", "gif": "GIF"}.get(plan["output"], "video")
+    long = short(maker.length)
+    a = "%s %s-second %s" % ("an" if re.match(r"8|11$|18$", long) else "a", long, shape)
     if kind == "montage":
-        text = "A %s%smontage of %s" % (long, shape, "%d clips" % len(clips) if any(c["kind"] == "video" for c in clips) else "%d photos" % len(clips))
-        if plan.get("topic"):
-            text += " from “%s”" % plan["topic"]
+        text = "%smontage of %d %s%s" % (a, len(clips), "clips" if any(c["kind"] == "video" for c in clips) else "photos", " from “%s”" % plan["topic"] if plan.get("topic") else "")
+        text += ", cut to “%s”" % plan["music"]["name"] if plan.get("music") else ""
     elif kind == "title":
-        text = "A %s%s%s" % (long, shape, "title" if plan.get("title") else "background")
-    elif kind == "project":
-        text = "Your project “%s” as a %s%svideo" % (plan["project"], long, shape)
+        text = a + ("title" if title else "video")
     else:
-        whose = "your picture" if clips[0].get("attached") else "“%s”" % clips[0]["name"]
-        text = "%s as a %s%s%s" % (whose[0].upper() + whose[1:], "" if what == "picture" else long, shape, what)
-        if what == "picture":
-            text = whose[0].upper() + whose[1:]
-    text = text.replace("A 8", "An 8").replace("a 8", "an 8").replace("A 11-", "An 11-").replace("a 11-", "an 11-").replace("A 18-", "An 18-").replace("a 18-", "an 18-")
-    how = [p["name"] for p in plan["looks"]] + [p["name"] for p in plan["overlays"]] + [p["name"].lower() for p in plan["motions"]]
-    if plan.get("speed") and plan["speed"] != 1:
-        how.append("half speed" if plan["speed"] == 0.5 else "%g times the speed" % round(plan["speed"], 2))
-    if plan.get("reverse"):
-        how.append("played backwards")
-    if plan.get("part") and kind == "scene":
-        a, b = plan["part"]
-        how.append("the last %s seconds of it" % short(-a) if a < 0 else "without its last %s seconds" % short(-b) if b and b < 0 else "from %d:%02d%s" % (a // 60, a % 60, " to %d:%02d" % (b // 60, b % 60) if b else " on"))
-    if plan.get("title"):
-        how.append("“%s” in %s%s" % (" / ".join(plan["title"]["lines"]), maker.design(), {"end": " at the end", "start": " at the start"}.get(plan["title"].get("when"), "")))
-    if plan.get("backdrop") and kind == "title":
-        how.append("over " + maker.behind if maker.behind else "")
-    if plan.get("music"):
-        how.append(("cut to “%s”" if kind == "montage" else "“%s” under it") % plan["music"]["name"])
+        text = "your picture" if clips and clips[0].get("attached") else "“%s”" % (clips[0]["name"] if clips else plan["project"])
+        if kind == "project":
+            text = "your project " + text
+        if plan.get("part"):
+            x, y = plan["part"]
+            text = "the last %s seconds of %s" % (short(-x), text) if x < 0 else "%s without its last %s seconds" % (text, short(-y)) if y and y < 0 else "%s from %d:%02d%s" % (text, x // 60, x % 60, " to %d:%02d" % (y // 60, y % 60) if y else " on")
+        if plan["output"] != "picture":
+            text += " as %s%s" % (a, "GIF" if plan["output"] == "gif" else "video")
+        text += {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2)) + (", backwards" if plan.get("reverse") else "")
+    how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]]
+    if title:
+        how.append("“%s” in %s%s" % (" / ".join(title["lines"]), maker.design(), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
+    if kind == "title" and plan.get("backdrop"):
+        how.append(("over “%s”" % plan["backdrop"]["name"]) if "name" in plan["backdrop"] else "on " + plan["backdrop"]["color"])
+    if plan.get("music") and kind != "montage":
+        how.append("“%s” under it" % plan["music"]["name"])
     if plan.get("mute"):
-        how.append("without sound")
-    how = [h for h in how if h]
-    text += (" with " if how and not re.match(r"from |the last|played|cut|without|over|half", how[0]) else ", " if how else "") + listed(how) + "."
-    said = list(maker.notes)
+        how.append("no sound")
+    # What was said about the version before isn't said again.
+    said = [text[0].upper() + text[1:] + (": " + ", ".join(how) if how else "") + (", and a still of it." if plan["output"] == "both" else ".")] + [n for n in maker.notes if n not in plan.get("told", [])]
+    plan["told"] = maker.notes
     if wish.get("picked") and kind == "montage":
         said.append("No clips were named, so I took the newest ones.")
-    elif wish.get("fits", 1) > len(clips) and wish.get("clips"):
+    elif wish.get("clips") and wish.get("fits", 1) > len(clips):
         said.append("%d files fit that name; I took the newest%s." % (wish["fits"], "" if len(clips) == 1 else " %d" % len(clips)))
     if wish.get("took"):
         said.append("No song was named, so I took your newest, “%s”." % wish["took"])
@@ -1498,12 +1506,10 @@ def summary_of(plan, maker, wish, base):
     if wish.get("unknown"):
         said.append("I know no look like “%s”." % wish["unknown"][0])
     if wish.get("no_design"):
-        said.append("I have no “%s” letters." % wish["no_design"])
+        said.append("I have no letters like “%s”." % wish["no_design"])
     if wish.get("no_backdrop"):
         said.append("I have no background like “%s”." % wish["no_backdrop"])
-    if base and kind != "montage" and not said and len(text) < 160:
-        pass
-    return " ".join([text] + said[:3])
+    return " ".join(said[:4])
 
 
 def run(message, out):
@@ -1549,7 +1555,6 @@ def work_on(request, attachment, out, cache, work):
     maker = Maker(tool, plan, out, library)
     info = open_project(tool, maker, plan) if plan["kind"] == "project" else media_info(tool, maker, plan)
     ops = maker.build(info)
-    maker.behind = backdrop_name(plan)
     plan["length"] = maker.length
     if plan["output"] == "picture" and plan["kind"] == "scene":
         # A picture comes back as large as it was, up to what screens show.
@@ -1561,10 +1566,11 @@ def work_on(request, attachment, out, cache, work):
         o.setdefault("project", info["project"])
     answer = tool.run(ops + [dict(o, project=info["project"]) for o in maker.exports()], 0.12, 0.97, "Building the video" if plan["output"] != "picture" else "Making the picture")
     files = finish(maker, answer, out)
+    summary = summary_of(plan, maker, wish)
     history.add(plan, [hashlib.sha256(open(f, "rb").read()).hexdigest() for f in files], base["id"] if base else None)
     prune(cache, history)
     progress(1.0, "Done")
-    return {"ok": True, "summary": summary_of(plan, maker, wish, base), "files": [{"path": os.path.basename(f)} for f in files]}
+    return {"ok": True, "summary": summary, "files": [{"path": os.path.basename(f)} for f in files]}
 
 
 def topic(clips):
@@ -1598,11 +1604,6 @@ def open_project(tool, maker, plan):
         ops.insert(0, {"op": "update_project", "project": name[:-5], "format": plan["shape"]})
     data = tool.run(ops, 0.09, 0.12, "Opening your project")["data"]["steps"][-1]
     return {"project": name[:-5], "width": data.get("width", 1920), "height": data.get("height", 1080), "duration": float(data.get("duration", 0)), "media": []}
-
-
-def backdrop_name(plan):
-    b = plan.get("backdrop") or {}
-    return b.get("color") or re.sub(r"(?<=[a-z])(?=[A-Z0-9])", " ", b.get("over") or b.get("generator") or "").lower()
 
 
 def finish(maker, answer, out):

@@ -48,7 +48,7 @@ enum Style {
     /// Words that are no name in the library, or whose name is less than what people mean by them. The first line that has a word counts.
     private static let meanings = """
         stack Matinee: cinematic, cinema, movie, hollywood, epic, movie trailer, trailer, blockbuster
-        look Golden Reel + effect filmGrain: film, filmic, analog, analogue, 35mm, kodak, film photo, shot on film, on film
+        look Golden Reel + effect filmGrain: film, film look, filmic, analog, analogue, 35mm, kodak, film photo, shot on film, on film
         look Old Postcard + effect filmGrain: vintage, nostalgic, nostalgia, 70s, 1970s, seventies, aged, old
         stack Found Postcard: old photo, old photograph, old picture, antique, antique photo
         effect vhs: 80s, 1980s, eighties, retro, videotape

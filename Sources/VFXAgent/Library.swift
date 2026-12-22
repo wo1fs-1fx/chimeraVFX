@@ -129,7 +129,8 @@ enum Library {
         let kinds = Set(hits.map(\.kind)), name = kinds.count == 1 ? word(kinds.first ?? .filter) : what
         var out = [hits.isEmpty ? "Nothing in \(category?.name ?? "this category") fits “\(query)”." : "\(Read.count(hits.count, name))\(hits.count > limit ? ", the best \(limit)" : ""):"] + hits.prefix(limit).map { line($0, hits.count <= 8) }
         if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
-        return CommandResult(out.joined(separator: "\n"), data: ["results": .list((hits.prefix(limit) + elsewhere.prefix(5)).map(\.id))])
+        let told = hits.prefix(limit) + elsewhere.prefix(5)
+        return CommandResult(out.joined(separator: "\n"), data: ["results": .list(told.map(\.id)), "names": .list(told.map(\.name))])
     }
 
     /// The start of a description, which says what it does: enough to pick one from a long list.

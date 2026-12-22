@@ -286,6 +286,7 @@ enum Montage {
         let wanted = try call.names("motion"), still = wanted.first.map(Easing.key) == "none", motions = still ? [] : wanted
         for n in motions { _ = try Motion.preset(n) }
         let grade = try call["look"].flatMap { ["none", ""].contains($0.text?.lowercased() ?? "-") ? Optional<JSON>.none : $0 }.map { try Effects.look(named: $0, call) }
+        let shape = try call.choice("fit", ["crop", "blur"], also: ["fill": "crop", "cover": "crop", "fit": "blur", "contain": "blur", "whole": "blur"])
         let sound = try call.flag("keep_sound") ?? false, replace = try call.flag("replace") ?? false
         call.progress(0.95, "Putting it together")
 
@@ -316,9 +317,9 @@ enum Montage {
                     k.sourceIn = pick(d * k.speed, in: m.duration, info?.moments ?? [], cuts: info?.cuts ?? m.scenes ?? [], used: had, level: s.level, spare: cut == nil && accent == nil ? 0 : 0.35)
                     used[m.id] = had + [k.sourceIn...(k.sourceIn + d * k.speed)]
                 }
-                // A little cropping is fine; more than a third off would lose the subject.
+                // A little cropping is fine; more than a third off would lose the subject, unless it is asked for.
                 let n = Sizing.natural(k, p, c), share = min(n.x / c.size.x, n.y / c.size.y)
-                if share < 0.97, share > 0.62 { k.fit = .fill }
+                if share < 0.97, shape == "crop" || share > 0.62 && shape == nil { k.fit = .fill }
                 if motions.isEmpty, !still { move(&k, s, turn: turn + i, c) }
                 row.append(k)
                 ids.append(k.id)
