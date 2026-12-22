@@ -512,6 +512,37 @@ import VideoToolbox
         #expect(complaint { _ = try run("never.mov", [9, 9, 9]) }.contains("frame 10"))
     }
 
+    /// The Mac's encoder breaks off now and then. It gets a second try, and then the file is made without the video hardware.
+    @Test func brokenEncoders() async throws {
+        func tries(_ fails: Int, _ why: Error? = nil) -> (ways: [Bool], broken: Int, error: Error?) {
+            var ways: [Bool] = [], broken = 0
+            do { try EncoderTrouble.again(&broken, {}) { ways.append($0); if ways.count <= fails { throw EncoderTrouble(why) } } } catch { return (ways, broken, error) }
+            return (ways, broken, nil)
+        }
+        #expect(tries(0).ways == [false] && tries(1).ways == [false, false] && tries(2).ways == [false, false, true])
+        let never = tries(9)
+        #expect(never.ways.count == 3 && (never.error as? CommandError)?.message == "The encoder gave up.")
+        // What somebody has to do something about is said at once.
+        #expect(tries(9, NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))).ways == [false])
+        #expect(tries(9, NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -12785)])).ways.count == 3)
+
+        let move = Prop(.point(Vec2(-40, 0)), keys: [Keyframe(0, .point(Vec2(-40, 0))), Keyframe(1, .point(Vec2(40, 0)))])
+        let p = project([solid("a", "#204080", duration: 1), solid("b", "#B48EF7", lane: 1, duration: 1, ["scale": 25, "position": move])], 256, 144, sound: true)
+        for (i, s) in [settings(.h264), settings(.hevc), settings(.hevc) { $0.quality = .best }, settings(.prores422), settings(.prores4444)].enumerated() {
+            func run(_ safe: Bool, deaf: Bool = false) async throws -> Movie {
+                let url = folder.appendingPathComponent("broken\(i)\(safe)\(deaf).mov")
+                try MovieExport.run(FrameMaker(p, try ExportPlan(p, s), RenderEngine(media: NoMedia(), sound: Tone(), subjects: nil)), to: url, .mov, sound: Tone(), safe: safe, deaf: deaf, { _ in })
+                return try await read(url)
+            }
+            // Without the hardware, and without macOS ever saying that it takes more: the same film.
+            let usual = try await run(false), safe = try await run(true), others = i == 0 ? [safe, try await run(false, deaf: true)] : [safe]
+            for m in others {
+                #expect(m.times == usual.times && m.stills.count == 30 && m.sound.count == usual.sound.count, "\(s.format)")
+                for (a, b) in zip(m.stills, usual.stills) { for x in [20, 128, 236] { #expect(a.off(x, 72, b.at(x, 72)) < 7, "\(s.format) \(x): \(a.at(x, 72)) \(b.at(x, 72))") } }
+            }
+        }
+    }
+
     // MARK: Other formats
 
     @Test func gifs() throws {

@@ -115,18 +115,22 @@ public final class Exporter: @unchecked Sendable {
             defer { stop() }
             // The last bit is for closing the file.
             func tick(_ x: Double) throws { guard progress(min(x, 0.99)) else { throw stopped } }
+            var broken = 0
+            func rest() throws { for _ in 0..<10 { try tick(0); Thread.sleep(forTimeInterval: 0.1) } }
             // Frames that need the one before them can't be drawn again alone, so after a loss the whole file is. (Movies go back to that frame.)
             func write() throws -> [ID: String] {
-                try LostFrame.again {
-                    try? FileManager.default.removeItem(at: target.temp)
-                    engine.forget()
-                    let frames = FrameMaker(project, plan, engine)
-                    switch plan.format {
-                    case .gif: try GIFExport.run(frames, to: target.temp, tick)
-                    case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
-                    default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, tick)
+                try EncoderTrouble.again(&broken, rest) { safe in
+                    try LostFrame.again {
+                        try? FileManager.default.removeItem(at: target.temp)
+                        engine.forget()
+                        let frames = FrameMaker(project, plan, engine)
+                        switch plan.format {
+                        case .gif: try GIFExport.run(frames, to: target.temp, tick)
+                        case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
+                        default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, safe: safe, tick)
+                        }
+                        return frames.problems
                     }
-                    return frames.problems
                 }
             }
             var problems = try write()
@@ -140,7 +144,8 @@ public final class Exporter: @unchecked Sendable {
             }
             try target.finish()
             _ = progress(1)
-            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: problems, notes: plan.notes, took: Date().timeIntervalSince(began))
+            let notes = plan.notes + (broken > 1 && plan.frames > 0 ? ["This Mac's video hardware gave up twice, so the file was made without it. That is slower, and the picture is just as good."] : [])
+            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: problems, notes: notes, took: Date().timeIntervalSince(began))
         } catch {
             target.discard()
             throw ExportTarget.explain(error, target.final)

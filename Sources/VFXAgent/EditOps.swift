@@ -322,7 +322,13 @@ enum Editing {
                     if let t = try Titles.trim(try f.unlocked(title), start: a, end: b, call, f.comp.id, in: &p) { done += title.map { ($0.id, [t]) } }
                     continue
                 }
-                let (a, b) = try edges(k, f, call)
+                var (a, b) = try edges(k, f, call)
+                // Both ends at once: what the source doesn't have is left out first, or a length would be named that isn't the one it gets.
+                let room = Timeline.handles(k, in: p).after
+                if a > k.start + 1e-6, b > k.end + room + f.comp.frame {
+                    call.warn("There is no more of its source, so \(k.id) ends where that does. Slow it down (speed) or freeze its last frame to fill the time.")
+                    b = k.end + room
+                }
                 guard b > a else { throw CommandError("\(k.label) would be empty: it is at \(Show.span(k)), so its end can't be \(Show.time(b)) with a start of \(Show.time(a)). To make it shorter say how long it should be: \(Show.call("trim", ["clip": .string(k.id), "duration": .number((k.duration * 0.75 * 10).rounded() / 10)])).") }
                 middle = clips.count == 1 && a > k.start + 0.05 && b < k.end - 0.05 ? (a, b) : nil
                 var said: [String] = [], along: Set<ID> = []
