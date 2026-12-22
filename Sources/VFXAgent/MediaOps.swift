@@ -300,10 +300,10 @@ enum Media {
         if m.kind == .audio, !asked.isDisjoint(with: ["scenes", "content"]) { throw CommandError("\(m.label) has no picture.") }
         guard m.kind != .image else { throw CommandError("\(m.label) is a picture: there is nothing to find in time. Use look_at_media to see it.") }
         if !sound, !asked.isDisjoint(with: heard) { throw CommandError("\(m.label) has no sound.") }
-        var said: [String] = [], lists: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m, bars: [Double] = []
+        var said: [String] = [], lists: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m
         if want("beats", m.kind == .audio) {
             let b = try Analysis.beats(m, project: p.id, near: call.number("bpm"))
-            new.beats = b.beats; new.bpm = b.found ? b.bpm : nil; bars = b.bars
+            new.keep(b)
             // Models look for the beat of the pictures, when it is the song's that counts.
             let songs = p.media.filter { $0.kind == .audio && $0.id != m.id }
             if m.kind == .video, asked.contains("beats"), let s = songs.first { call.warn("\(m.label) is a video. The beat to cut to is the one of the music: \(Show.call("analyze_media", ["project": .string(p.id), "media": .string(s.id), "find": "beats"])).") }
@@ -358,13 +358,13 @@ enum Media {
             // Media that isn't in the project yet comes in, so what was found is kept.
             let known = Edits.media(m, in: &p)
             if let i = p.media.firstIndex(where: { $0.id == known.id }) {
-                if let b = new.beats { p.media[i].beats = b; p.media[i].bpm = new.bpm }
+                if new.beats != nil { p.media[i].beats = new.beats; p.media[i].bars = new.bars; p.media[i].bpm = new.bpm }
                 p.media[i].scenes = new.scenes ?? p.media[i].scenes
                 p.media[i].labels = new.labels ?? p.media[i].labels
             }
             data["media"] = .string(known.id)
             var n = 0
-            if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, bars: bars, of: known.id, in: &p) }
+            if wantMarkers, let b = new.beats { n = Timeline.markBeats(b, bars: new.bars ?? [], of: known.id, in: &p) }
             return ((n, known.label), wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
         }
         if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\" or \"bar 3\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }

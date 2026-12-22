@@ -377,6 +377,7 @@ final class AppModel {
         let r = try change(&p)
         // Boxes, lines and sizes of ready-made titles follow their words. (That can also put back what was just typed.)
         TitleUse.follow(from: before, to: &p, edges: edges)
+        Timeline.beatsFollow(from: before, to: &p)
         guard !p.same(as: before) else { return r }
         if g == nil || g != gesture {
             breakGesture()
@@ -399,6 +400,7 @@ final class AppModel {
             if let from { p = from }
             let start = p, r = try change(&p)
             TitleUse.follow(from: start, to: &p, edges: edges)
+            Timeline.beatsFollow(from: start, to: &p)
             return r
         }
     }

@@ -161,13 +161,12 @@ enum Loud {
         var found: (item: MediaItem, beats: Analysis.Beats)?
         if !f.comp.markers.contains(where: { $0.kind == .beat }) {
             call.progress(0.2, "Listening for beats")
-            let files = p.heardFiles(f.comp.clips, in: f.comp).compactMap { p.item($0) }.sorted { ($0.kind == .audio ? 0 : 1, -$0.duration, $0.id) < ($1.kind == .audio ? 0 : 1, -$1.duration, $1.id) }
-            found = try? Analysis.music(files, project: p.id)
+            found = try? Analysis.music(p.music(for: f.comp), project: p.id)
             guard found != nil else { throw CommandError("There is no music with a clear beat on the timeline. Add some with add_clip, or mark the beats yourself: add_markers with \"kind\": \"beat\".") }
         }
         let ((moved, off), new): ((moved: Int, off: Int), Project) = try call.edit { p in
             if let (m, b) = found {
-                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.bpm }
+                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].keep(b) }
                 Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
             }
             let cuts = Timeline.fitCuts(clips, comp: f.comp.id, in: &p)

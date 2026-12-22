@@ -234,9 +234,9 @@ enum Montage {
             do {
                 let b = try Analysis.beats(s, project: before.id)
                 beats = b.beats; bars = b.bars
-                song?.beats = b.beats; song?.bpm = b.found ? b.bpm : nil
+                song?.keep(b)
                 if !b.found { notes.append("“\(s.name)” has no beat that can be followed, so it cuts evenly.") }
-            } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
+            } catch { if let known = s.beats, known.count > 3 { beats = known; bars = s.bars ?? [] } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
             energy = try? Energy(s, project: before.id)
             if beats.count < 8 { beats = [] }
         }
@@ -399,7 +399,7 @@ enum Montage {
             var music: ID?, markers = 0
             if let s = song {
                 let m = Edits.media(s, in: &p)
-                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats ?? m.beats; p.media[i].bpm = s.bpm }
+                if s.beats != nil, let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats; p.media[i].bars = s.bars; p.media[i].bpm = s.bpm }
                 // The song may lie there already, from trying it out.
                 p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id && $0.start >= base - 0.01 } }
                 if base == 0 { p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id } } }
