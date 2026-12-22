@@ -42,8 +42,10 @@ final class DriverApplication: NSApplication {
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
-///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "workOver8Ms": all times it was over
-///                                              8 ms, one after the other; "workSumMs": all of its work since the last "state"; "draws": what `Meter` measured)
+///                                              main thread used in one go (up to twice as much on a very busy Mac); "workOver8Ms": all times it was over
+///                                              8 ms, one after the other; "workSumMs": all of its work since the last "state"; "instructions" and
+///                                              "worstInstructions": the same work counted in millions of instructions, which is the same however busy the
+///                                              Mac is: compare with these (about ten million are a millisecond); "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
 ///   {"run": {"op": "add_text", "text": "Hi"}}  an agent's command, really run; prints the answer
@@ -352,14 +354,24 @@ enum Driver {
     }
     private static let pulse = Pulse()
 
-    /// The longest stretch of work on the main thread between two rests, counted in its own processor time: the same however busy the Mac is.
+    /// The longest stretch of work on the main thread between two rests, in its own processor time and in instructions.
     @MainActor private enum Effort {
         private static var began: UInt64 = 0, most: UInt64 = 0
         /// Every stretch over 8 ms, in milliseconds.
         private static var long: [Double] = []
         private static var sum: UInt64 = 0
+        private static var beganAt: UInt64 = 0, mostDone: UInt64 = 0, done: UInt64 = 0
+        /// The system's own counter for a thread.
+        private static let counter: (@convention(c) (Int32, UnsafeMutableRawPointer, Int) -> Int32)? =
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), "thread_selfcounts").map { unsafeBitCast($0, to: (@convention(c) (Int32, UnsafeMutableRawPointer, Int) -> Int32).self) }
+        private static func instructions() -> UInt64 {
+            var both: (UInt64, UInt64) = (0, 0)
+            _ = withUnsafeMutableBytes(of: &both) { b in b.baseAddress.map { counter?(1, $0, b.count) ?? 0 } }
+            return both.0
+        }
         static func watch() {
             began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            beganAt = instructions()
             // First after waking up, and last before going to sleep, when everything has been laid out and drawn.
             for (when, order) in [(CFRunLoopActivity.afterWaiting, CFIndex.min), (.beforeWaiting, .max)] {
                 let o = CFRunLoopObserverCreateWithHandler(nil, when.rawValue, true, order) { _, a in MainActor.assumeIsolated {
@@ -368,15 +380,22 @@ enum Driver {
                         let d = now - min(now, began)
                         most = max(most, d); sum += d
                         if d > 8_000_000 { long.append((Double(d) / 1e5).rounded() / 10) }
-                    } else { began = now }
+                        let n = instructions(), did = n - min(n, beganAt)
+                        mostDone = max(mostDone, did); done += did
+                    } else { began = now; beganAt = instructions() }
                 } }
                 CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
             }
         }
         static func takeLong() -> [Double] { defer { long = [] }; return long }
+        /// All of it and the longest stretch, in millions of instructions.
+        static var counted: (all: Double, most: Double) { (Double(done) / 1e6, Double(mostDone) / 1e6) }
         /// All of it together since the last time, in seconds.
         static func takeSum() -> Double { defer { sum = 0 }; return Double(sum) / 1e9 }
-        static func take() -> Double { defer { most = 0; long = []; sum = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }; return Double(most) / 1e9 }
+        static func take() -> Double {
+            defer { most = 0; long = []; sum = 0; mostDone = 0; done = 0; began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); beganAt = instructions() }
+            return Double(most) / 1e9
+        }
     }
 
     private static func hit(_ p: NSPoint) -> NSView? { front.contentView.flatMap { $0.hitTest($0.superview?.convert(p, from: nil) ?? p) } }
@@ -527,6 +546,9 @@ enum Driver {
         o["clipboard"] = AppModel.clipboard.string(forType: .string).map { .string($0) } ?? .null
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
+        let counted = Effort.counted
+        o["instructions"] = .number((counted.all * 10).rounded() / 10)
+        o["worstInstructions"] = .number((counted.most * 10).rounded() / 10)
         o["workSumMs"] = .number((Effort.takeSum() * 10000).rounded() / 10)
         o["workOver8Ms"] = .array(Effort.takeLong().map { .number($0) })
         o["workMs"] = .number((Effort.take() * 10000).rounded() / 10)

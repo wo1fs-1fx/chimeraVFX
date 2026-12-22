@@ -3,6 +3,52 @@ import SwiftUI
 import VFXCore
 import VFXRender
 
+/// Things below each other in a column of a known width. Unlike a VStack it asks each of them for its height only once.
+struct Pile: Layout {
+    let width: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: width, height: subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: width, height: nil)).height })
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = b.minY
+        for s in subviews {
+            let h = s.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            s.place(at: CGPoint(x: b.minX, y: y), proposal: ProposedViewSize(width: width, height: h))
+            y += h
+        }
+    }
+    func explicitAlignment(of g: HorizontalAlignment, in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of g: VerticalAlignment, in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
+/// The places of a row's parts. They are known, so nothing has to be measured to find them: that is what makes many rows scroll smoothly.
+struct RowPlaces: Layout {
+    enum Part { case mark, label, control }
+    struct Is: LayoutValueKey { static let defaultValue = Part.control }
+    let columns: Columns
+    /// How wide the control is.
+    let control: CGFloat
+    /// The control can be higher than a row: text of several lines.
+    let grows: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let h = grows ? subviews.filter { $0[Is.self] == .control }.map { $0.sizeThatFits(ProposedViewSize(width: control, height: nil)).height }.max() ?? 0 : 0
+        return CGSize(width: columns.width, height: max(Columns.row, h))
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let y = b.minY + Columns.row / 2
+        for s in subviews {
+            switch s[Is.self] {
+            case .mark: s.place(at: CGPoint(x: b.minX + Columns.start / 2, y: y), anchor: .center, proposal: ProposedViewSize(width: Columns.start, height: Columns.row))
+            case .label: s.place(at: CGPoint(x: b.minX + Columns.start, y: y), anchor: .leading, proposal: ProposedViewSize(width: columns.label, height: Columns.row))
+            case .control: s.place(at: CGPoint(x: b.maxX - Columns.edge, y: b.midY), anchor: .trailing, proposal: ProposedViewSize(width: control, height: grows ? nil : Columns.row))
+            }
+        }
+    }
+    func explicitAlignment(of g: HorizontalAlignment, in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of g: VerticalAlignment, in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
 /// A line of the panel: something left of the label, the label, and a control on the right.
 struct Row<Mark: View, Content: View>: View {
     let columns: Columns
@@ -12,22 +58,23 @@ struct Row<Mark: View, Content: View>: View {
     var changed = false
     /// How wide the control is when it doesn't fill its column: the label may run on up to it.
     var small: CGFloat?
+    /// The control can be higher than a row.
+    var grows = false
     var reset: (() -> Void)?
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let room = columns.wide - (small ?? columns.wide)
-        HStack(spacing: 0) {
-            ZStack { mark() }.frame(width: Columns.start, height: Columns.row)
+        let control = small ?? columns.wide
+        RowPlaces(columns: columns, control: control, grows: grows) {
+            mark().layoutValue(key: RowPlaces.Is.self, value: .mark)
             Text(label).font(Theme.font(11, 480).ui).foregroundStyle((changed ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail)
-                .frame(width: columns.label + room, height: Columns.row, alignment: .leading).contentShape(Rectangle())
+                .frame(width: columns.label + columns.wide - control, height: Columns.row, alignment: .leading).contentShape(Rectangle())
                 .help(help.isEmpty ? label : "\(label): \(help)")
                 .onTapGesture(count: 2) { reset?() }
-            content().environment(\.controlName, label).frame(width: columns.wide - room, alignment: .trailing).padding(.leading, Columns.gap)
+                .layoutValue(key: RowPlaces.Is.self, value: .label)
+            content().environment(\.controlName, label)
         }
-        .frame(width: columns.width, alignment: .leading)
-        .frame(minHeight: Columns.row)
     }
 }
 
@@ -53,7 +100,7 @@ struct KeyMark: View {
                     Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
                         .frame(width: 8, height: 8).frame(width: 15, height: 20).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).onHover { hot = $0 }
+                .ownButton().onHover { hot = $0 }
                 .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
                 .accessibilityLabel(r.mark == .here ? "Remove Keyframe" : "Add Keyframe")
                 if over, r.before || r.after {
@@ -73,7 +120,7 @@ struct KeyMark: View {
     }
     private func arrow(_ s: String, _ by: Int, _ help: String) -> some View {
         Button { desk.model.jumpKey(r.ref, by) } label: { Image(systemName: s).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text2.ui).frame(width: 6, height: 20).contentShape(Rectangle()) }
-            .buttonStyle(.plain).help(help).accessibilityLabel(help)
+            .ownButton().help(help).accessibilityLabel(help)
     }
 
     /// Both the outline and what is filled of it.
@@ -114,8 +161,8 @@ struct SettingBody: View, Equatable {
     nonisolated static func == (a: SettingBody, b: SettingBody) -> Bool { a.r == b.r && a.columns == b.columns && a.spec.name == b.spec.name && a.spec.kind == b.spec.kind }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
+        Pile(width: columns.width) {
+            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, grows: spec.kind == .text, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
                 SettingControl(desk: desk, columns: columns, spec: spec, r: r)
             }
             if r.large {
