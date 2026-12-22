@@ -110,7 +110,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                         if case .still(let s)? = OpenFiles.shared.open(item, project: project.id) { s.prepare(longSide: longSide) }
                     }
                 } else {
-                    let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < time
+                    let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward) }
                     }
