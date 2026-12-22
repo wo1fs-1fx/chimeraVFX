@@ -211,7 +211,7 @@ extension CurveGraph {
             if was { if adding { self.state.unpick(k, dims) } else { self.state.pick([k: dims]) } }
             if f.contains(.option) { self.turnCorner(l, i) }
             // Whoever looks for handles here has to know why there are none.
-            if l.track.path, !self.speed, !adding { self.state.hint() }
+            if l.track.path, !self.speed, !adding, l.track.prop.keys.count > 1 { self.state.hint() }
         }), f)
     }
 

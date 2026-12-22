@@ -137,7 +137,7 @@ public final class Router: @unchecked Sendable {
 
     public func run(_ command: JSON, who: String, progress: @escaping CommandEngine.Progress = { _, _ in }) -> CommandResult {
         // Exports that began here go on here, also when the app was opened since.
-        if hasExports, let (op, args) = try? CommandEngine.understand(command), ["export_status", "cancel_export"].contains(op.name) {
+        if hasExports, let (op, args, _) = try? CommandEngine.understand(command), ["export_status", "cancel_export"].contains(op.name) {
             let id = args.first { op.arg($0.key)?.name == "export" }?.value.text
             if id.map({ local.exports[$0] != nil }) ?? true { return local.run(command, who: who, progress: progress) }
         }

@@ -136,12 +136,12 @@ final class AppModel {
         player.pause()
         player.tryOut(nil)
         viewer.endPick(nil)
-        viewer.bypass = nil; viewer.typing = nil; viewer.fullScreen = false
+        viewer.bypass = nil; viewer.typing = nil; viewer.shaping = nil; viewer.fullScreen = false
         Flyout.shared.close()
         saving?.cancel()
         unsaved = false; saveProblem = nil
         project = nil
-        trail = []
+        trail = []; doors = [:]
         breakGesture()
         undone = []; done = []
         clearSelection()
@@ -412,21 +412,23 @@ final class AppModel {
         prune()
     }
 
-    /// Lets go of selected things that are gone.
+    /// Lets go of selected things that are gone, and of what is inside clips that are locked now.
     private func prune() {
         trail = trail.filter { project?.comp($0) != nil }
         let c = comp, ids = Set(c.clips.map(\.id))
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
         if let l = lead, !ids.contains(l) { lead = selection.first }
-        if let k = clip {
-            if let e = effect, k.effect(e) == nil { effect = nil }
-            if let m = mask, k.mask(m) == nil { mask = nil }
-        } else { effect = nil; mask = nil }
-        if let t = transition { let k = c.clip(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
+        let free = { (id: ID?) in c.clip(id).flatMap { self.isLocked($0) ? nil : $0 } }
+        if effect != nil || mask != nil {
+            let k = free(lead)
+            if let e = effect, k?.effect(e) == nil { effect = nil }
+            if let m = mask, k?.mask(m) == nil { mask = nil }
+        }
+        if let t = transition { let k = free(t.clip); if (t.atStart ? k?.transitionIn : k?.transitionOut) == nil { transition = nil } }
         if let m = marker, !c.markers.contains(where: { $0.id == m }) { marker = nil }
         if !keys.isEmpty {
             var props: [PropRef: Prop] = [:]
-            for r in Set(keys.map(\.prop)) { props[r] = c.clip(r.clip)?.stored(r) }
+            for r in Set(keys.map(\.prop)) { props[r] = free(r.clip)?.stored(r) }
             let there = keys.filter { props[$0.prop]?.keyIndex(at: $0.t) != nil }
             if there.count < keys.count { keys = there }
         }
@@ -489,11 +491,11 @@ final class AppModel {
         player.pause()
         let t = player.time, clips = self.comp.clips.filter { $0.comp == comp }
         let door = clips.first { $0.id == lead } ?? clips.first { $0.contains(t) } ?? clips.first
+        let inside = door.map { evaluator.sourceTime($0, at: $0.contains(t) ? t - $0.start : 0) } ?? t
         doors[comp] = door?.id
         clearSelection()
         trail.append(comp)
         timeline.fit(0, max(5, self.comp.duration))
-        let inside = door.map { $0.sourceTime(at: $0.contains(t) ? t - $0.start : 0) } ?? t
         player.seek(min(max(0, inside), max(0, self.comp.duration - self.comp.frame)))
         player.refresh()
     }
@@ -519,10 +521,10 @@ final class AppModel {
     private func place(_ k: Clip, showing s: Double) -> Double {
         var x = (s - k.sourceIn) / max(0.001, k.speed)
         if k.reversed { x = k.duration - x }
-        if let r = k.props["timeRemap"], !r.keys.isEmpty {
+        if k.props["timeRemap"]?.isAnimated ?? false {
             // This can't be turned around: the nearest of its frames is looked for.
-            let step = max(comp.frame, k.duration / 2000)
-            x = stride(from: 0, to: k.duration, by: step).min { abs(k.sourceTime(at: $0) - s) < abs(k.sourceTime(at: $1) - s) } ?? 0
+            let step = max(comp.frame, k.duration / 2000), e = evaluator
+            x = stride(from: 0, to: k.duration, by: step).map { ($0, abs(e.sourceTime(k, at: $0) - s)) }.min { $0.1 < $1.1 }?.0 ?? 0
         }
         return comp.snapToFrame(k.start + min(max(0, x), max(0, k.duration - comp.frame)))
     }

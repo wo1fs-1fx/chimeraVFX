@@ -456,11 +456,12 @@ public enum Timeline {
     /// Two clips from one, or nil when the time isn't inside it. The left part keeps the id.
     public static func split(_ clip: Clip, at t: Double, id: ID) -> (Clip, Clip)? {
         guard t > clip.start + 1e-6, t < clip.end - 1e-6 else { return nil }
-        var a = trimmed(clip, start: clip.start, end: t), b = trimmed(clip, start: t, end: clip.end)
+        // Movements by chance go on in the right part as they were, in copies of the two as well.
+        var k = clip
+        k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
+        var a = trimmed(k, start: clip.start, end: t), b = trimmed(k, start: t, end: clip.end)
         a.transitionOut = nil
         b.transitionIn = nil
-        // Movements by chance go on in the right part as they were.
-        b.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
         b.id = id
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }
@@ -525,10 +526,9 @@ public enum Timeline {
         guard let c = p.comp(comp), let k = c.clip(id), k.kind == .video || k.kind == .comp else { return nil }
         let at = c.snapToFrame(time), e = c.frame * 0.51
         guard at > k.start - e, at < k.end + e else { return nil }
-        // The picture that starts there, at the end the last one, with its settings as they are then.
-        let first = min(at, k.end - c.frame), shown = k.pictureTime(at: first - k.start, frame: c.frame), family = linked([id], in: c)
-        var n = trimmed(k, start: first, end: k.end)
-        hold(&n)
+        // (At the end the last picture is meant.)
+        var n = Evaluator(project: p, comp: c).still(k, at: min(at, k.end - c.frame) - k.start)
+        let family = linked([id], in: c)
         // (The clip itself first: when it is the matte of another one, that is cut with it.)
         let rest = at > k.start + e && at < k.end - e ? blade(id, at: at, comp: comp, in: &p) : nil
         if rest != nil { blade(family, at: at, comp: comp, in: &p) }
@@ -536,20 +536,10 @@ public enum Timeline {
         n = renewed(n) { p.newID($0) }
         n.name += " (still)"
         n.start = at; n.duration = length
-        n.sourceIn = shown; n.speed = 1; n.reversed = false
-        n.props["timeRemap"] = Prop(.number(shown), keys: [Keyframe(0, .number(shown))])
+        n.sourceIn = n.sourceTime(at: 0)
         n.muted = true; n.link = nil; n.transitionIn = nil; n.transitionOut = nil
         p.edit(comp) { _ = place(n, .insert, in: &$0) }
         return (n.id, rest)
-    }
-
-    /// The settings of a clip as they are at its start, without their animation. What an expression does goes on.
-    private static func hold(_ k: inout Clip) {
-        func held(_ q: Prop, _ s: ParamSpec?) -> Prop { var n = q; n.value = q.keyed(at: 0, path: q.followsPath(s)); n.keys = []; return n }
-        k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
-        for (x, q) in k.props { k.props[x] = held(q, k.spec(x)) }
-        for i in k.effects.indices { let d = EffectRegistry.shared[k.effects[i].type]; for (x, q) in k.effects[i].params { k.effects[i].params[x] = held(q, d?.param(x)) } }
-        for i in k.masks.indices { for (x, q) in k.masks[i].props { k.masks[i].props[x] = held(q, ClipProps.maskIndex[x]) } }
     }
 
     /// The range an edge can move in, in whole frames: at least one frame long, inside the source, and not over a neighbour (unless rippling).

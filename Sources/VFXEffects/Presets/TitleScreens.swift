@@ -59,12 +59,17 @@ enum TitleScreens {
         "boxedTitle", "Boxed Title", .title, "An outline draws itself around the title, with a small label on its edge.",
         tags: ["frame", "border", "outline", "event", "label"], [("Title", "Open House"), ("Label", "Saturday, 4 PM")]) { b in
         let a = b.fit(0, Face(800, tracking: 2, leading: 104, upper: true), 112, room: b.inner - 180 * b.u, lines: 3), c = b.fit(1, Face(700, tracking: 4, leading: 120, upper: true), 32, room: b.inner * 0.7, lines: 2)
-        let size = Vec2(max(a?.width ?? 0, (c?.width ?? 0) + 80 * b.u) + 150 * b.u, (a?.height ?? 40 * b.u) + 140 * b.u)
-        let i = b.bar("Frame", at: .zero, size: size, .clear, ["stroke": .color(.white), "strokeWidth": .number(7 * b.u), "roundCaps": false], until: 0)
-        b.key(i, "trimEnd", [(0, 0, .turn), (1, 100, .end)])
-        b.key(i, "trimStart", [(-0.6, 0, .turn), (Board.end, 100, .end)])
+        // Without a title there is nothing to put a frame around, and the label stands alone.
+        var edge = 0.0
+        if let a {
+            let size = Vec2(max(a.width, (c?.width ?? 0) + 80 * b.u) + 150 * b.u, a.height + 140 * b.u)
+            let i = b.bar("Frame", at: .zero, size: size, .clear, ["stroke": .color(.white), "strokeWidth": .number(7 * b.u), "roundCaps": false], until: 0)
+            b.key(i, "trimEnd", [(0, 0, .turn), (1, 100, .end)])
+            b.key(i, "trimStart", [(-0.6, 0, .turn), (Board.end, 100, .end)])
+            edge = size.y / 2
+        }
         b.type("Title", a, y: 0, from: 0.35, until: 0.25, in: .type(.letters(0, 0.4, own: 0.6, gap: 0.03)), out: .move("fadeOut", 0.3))
-        b.type("Label", c, y: size.y / 2, Board.ink(on: b.accent), ["boxColor": .color(b.accent), "boxPadding": .number(20 * b.u), "boxRound": .number(4 * b.u)], from: 0.65, until: 0.3, in: "popIn", out: .move("popOut", 0.3))
+        b.type("Label", c, y: edge, Board.ink(on: b.accent), ["boxColor": .color(b.accent), "boxPadding": .number(20 * b.u), "boxRound": .number(4 * b.u)], from: a == nil ? 0 : 0.65, until: a == nil ? 0 : 0.3, in: "popIn", out: .move("popOut", 0.3))
     }
 
     private static let outline: TitlePreset = .make(

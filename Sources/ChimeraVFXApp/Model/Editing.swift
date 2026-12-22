@@ -54,15 +54,14 @@ extension AppModel {
         return KeyRef(r, p.keys[i].t)
     }
 
-    /// The diamond: adds a keyframe at the playhead, or removes the one that is there.
+    /// The diamond: adds a keyframe at the playhead, which changes nothing by itself, or removes the one that is there.
     func toggleKey(_ r: PropRef) {
         let near = tolerance, there = key(r) != nil
         for r in targets(r) {
-            let v = value(r)
             guard let k = comp.clip(r.clip) else { continue }
             let t = localTime(k), path = k.followsPath(r)
             change(r, there ? "Remove Keyframe" : "Add Keyframe", gesture: "key") { p in
-                if there { if let i = p.keyIndex(at: t, tolerance: near) { p.removeKey(i) } } else { p.setKey(t, v, path: path, tolerance: near) }
+                if there { if let i = p.keyIndex(at: t, tolerance: near) { p.removeKey(i) } } else { p.insertKey(t, path: path, tolerance: near) }
             }
         }
         endGesture()
@@ -73,7 +72,12 @@ extension AppModel {
     func toggleAnimation(_ r: PropRef) {
         guard let k = comp.clip(r.clip) else { return }
         if k.stored(r)?.keys.isEmpty ?? true { toggleKey(r); return }
-        for r in targets(r) { let v = value(r); change(r, "Remove Keyframes", gesture: "clear") { $0.keys = []; $0.value = v } }
+        for r in targets(r) {
+            guard let k = comp.clip(r.clip), let s = k.spec(r) else { continue }
+            // An expression stays, and goes on from there: the value is the one it starts from, not the one it makes of it.
+            let t = localTime(k), path = k.followsPath(r)
+            change(r, "Remove Keyframes", gesture: "clear") { $0.value = s.limited($0.keyed(at: t, path: path)); $0.keys = [] }
+        }
         endGesture()
     }
 
@@ -301,20 +305,33 @@ extension AppModel {
         editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
+    /// Plays the selected clips backwards, or forwards again. When some do and some don't, all do then.
+    func reverse(_ on: Bool? = nil) {
+        let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id)), on = on ?? !list.allSatisfy(\.playsBackwards)
+        guard !list.isEmpty else { return }
+        editComp("Reverse") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) && c.clips[i].playsBackwards != on { c.clips[i].reverse() } }
+    }
+
     func setSpeed(_ s: Double, gesture: String? = nil) {
-        let ids = Set(clips.filter { $0.kind.hasSourceTime }.map(\.id)), id = compID
+        let ids = Set(unlocked(clips.filter { $0.kind.hasSourceTime }).map(\.id)), id = compID
         edit("Change Speed", gesture: gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
     }
 
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
     func remapTime(_ id: ID) {
-        guard let k = comp.clip(id), k.kind.hasSourceTime else { return }
-        let f = comp.frame, comp = compID
-        // (Without its curve there may be less of the source than it is long.)
-        if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { edit("Remove Time Remap") { p in p.edit(comp) { c in if let i = c.index(id) { c.clips[i].props["timeRemap"] = nil } }; Timeline.setSpeed(id, k.speed, comp: comp, in: &p) }; return }
-        // Backwards the last frame shows the first picture, so the curve ends where that frame starts.
-        let a = k.pictureTime(at: 0, frame: f), end = k.reversed ? max(f, k.duration - f) : k.duration, b = k.reversed ? k.pictureTime(at: end, frame: f) : k.sourceTime(at: end)
-        editClip(id, "Time Remap") { $0.props["timeRemap"] = Prop(.number(a), keys: [Keyframe(0, .number(a)), Keyframe(end, .number(b))]) }
+        guard let k = comp.clip(id), k.kind.hasSourceTime, !unlocked([k]).isEmpty else { return }
+        if k.hasTimeCurve {
+            // (Without it there may be less of the source than the clip is long.)
+            let comp = compID
+            edit("Remove Time Remap") { p in
+                p.edit(comp) { c in if let i = c.index(id) { c.clips[i].props["timeRemap"] = nil } }
+                Timeline.setSpeed(id, k.speed, comp: comp, in: &p)
+            }
+            return
+        }
+        let a = Value.number(k.sourceTime(at: 0)), b = Value.number(k.sourceTime(at: k.duration))
+        // (An expression stays on top.)
+        change(PropRef(id, "timeRemap"), "Time Remap") { $0.value = a; $0.keys = [Keyframe(0, a), Keyframe(k.duration, b)] }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]
     }
@@ -322,7 +339,7 @@ extension AppModel {
     /// Holds the frame at the playhead for a while.
     func freeze(_ seconds: Double = 2) {
         guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
-        guard let k = unlocked([k]).first else { return }
+        guard !unlocked([k]).isEmpty else { return }
         let t = player.time, id = compID
         guard comp.snapToFrame(t) > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
         edit("Freeze Frame") { p in Timeline.freeze(k.id, at: t, for: seconds, comp: id, in: &p) }
@@ -330,8 +347,10 @@ extension AppModel {
 
     /// Puts the sound of the selected videos on a lane of its own; the two stay linked.
     func detachAudio() {
-        let list = clips.filter { $0.kind == .video && project?.item($0.media)?.hasAudio ?? false }, id = compID
-        guard !list.isEmpty else { say("Select a video that has sound."); return }
+        let some = clips.filter { $0.kind == .video && project?.item($0.media)?.hasAudio ?? false }, id = compID
+        guard !some.isEmpty else { say("Select a video that has sound."); return }
+        let list = unlocked(some)
+        guard !list.isEmpty else { return }
         var new: [ID] = []
         edit("Detach Audio") { p in
             for k in list {
@@ -353,35 +372,39 @@ extension AppModel {
 
     /// Turns the selected clips into one clip that plays a composition of its own.
     func nest(_ name: String = "Nested Clip") {
-        let list = clips, id = compID
+        let list = unlocked(clips), id = compID
         guard !list.isEmpty, let a = list.map(\.start).min(), let b = list.map(\.end).max() else { return }
-        var made: ID?
+        var made: ID?, alone: [Clip] = []
         edit("Nest Clips") { p in
             let c = p.comp(id)!, ids = Set(list.map(\.id)), base = list.map(\.lane).min()!, onMain = list.contains { $0.lane == 0 }
             var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
             inner.background = .clear
             inner.shutter = c.shutter
             inner.clips = list.map { var k = $0; k.start -= a; k.lane = list.contains { $0.lane >= 0 } ? k.lane - max(0, base) : k.lane - base; return k }
-            // What is left behind can't be followed or shown through from in there, and the other way round.
-            Timeline.forget(Set(c.clips.map(\.id)).subtracting(ids), in: &inner)
             var k = Clip(id: p.newID("c"), kind: .comp, name: name, lane: onMain ? 0 : list.map(\.lane).max()!, start: a, duration: b - a)
             // The main lane stays magnetic when that moves nothing, and transitions to clips that aren't in it stay outside.
             let row = Timeline.lane(0, of: inner), starts = [0] + row.map(\.end)
             inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
             if onMain, let f = row.first, f.start < c.frame / 2, let i = inner.index(f.id) { k.transitionIn = f.transitionIn; inner.clips[i].transitionIn = nil }
             if onMain, let l = row.last, l.end > b - a - c.frame / 2, let i = inner.index(l.id) { k.transitionOut = l.transitionOut; inner.clips[i].transitionOut = nil }
+            // Nobody can follow, or show through, a clip in another composition.
+            let rest = Set(c.clips.map(\.id)).subtracting(ids)
+            alone = c.clips.filter { k in let gone = ids.contains(k.id) ? rest : ids; return k.parent.map(gone.contains) ?? false || k.matte.map { gone.contains($0.clip) } ?? false }
+            Timeline.forget(rest, in: &inner)
             p.comps.append(inner)
             k.comp = inner.id
             made = k.id
             _ = p.edit(id) { c in
                 c.clips.removeAll { ids.contains($0.id) }
                 Timeline.forget(ids, in: &c)
-                if !onMain { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c) }
+                // (On the magnetic lane the others make room.)
+                if !onMain || !c.magnetic { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0) }
                 c.clips.append(k)
                 Timeline.pack(&c)
             }
         }
         if let made { select(made) }
+        if let k = alone.first { say("\(alone.count == 1 ? "“\(k.name)” doesn't" : "\(alone.count) clips don't") follow or show through another clip any more: one of the two is inside now.") }
     }
 
     // MARK: Transitions
@@ -451,7 +474,8 @@ extension AppModel {
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
-        effect = made.first
+        // (They can be on others than the one in the inspector.)
+        effect = clip?.effects.first { made.contains($0.id) }?.id
         return made
     }
 
@@ -499,7 +523,7 @@ extension AppModel {
                 c.clips[i].masks.append(Mask(id: id, name: "Mask \(c.clips[i].masks.count + 1)", shape: shape, props: props))
             }
         }
-        mask = made
+        if clip == lead { mask = made }
         return made
     }
 

@@ -87,11 +87,13 @@ public struct Op: @unchecked Sendable {
     public let order: [String]
     /// Arguments of a typical call.
     public let example: JSON
+    /// Other ways to write the arguments than by another name: run on what was given, before anything is missed.
+    let reading: (@Sendable (_ given: inout [String: JSON], _ rest: inout [String: JSON]) -> Void)?
     let run: (Call) throws -> CommandResult
 
     init(_ name: String, _ group: Group, _ use: Use, _ about: String, _ args: [Arg] = [], aliases: [String] = [], order: [String] = [], example: JSON = [:],
-         run: @escaping (Call) throws -> CommandResult) {
-        self.name = name; self.group = group; self.use = use; self.about = about; self.args = args; self.aliases = aliases; self.order = order; self.example = example; self.run = run
+         reading: (@Sendable (inout [String: JSON], inout [String: JSON]) -> Void)? = nil, run: @escaping (Call) throws -> CommandResult) {
+        self.name = name; self.group = group; self.use = use; self.about = about; self.args = args; self.aliases = aliases; self.order = order; self.example = example; self.reading = reading; self.run = run
     }
 
     /// Every command, by group.
@@ -107,6 +109,38 @@ public struct Op: @unchecked Sendable {
     public static func find(_ name: String) -> Op? { index[Easing.key(name)] }
 
     func arg(_ key: String) -> Arg? { args.first { $0.answers(to: Easing.key(key)) } }
+
+    // MARK: Names written in another way
+
+    /// Commands where a name that isn't an argument can be a property of the clip or a setting of the effect.
+    private static let loose: Set<String> = ["add_clip", "add_text", "add_title", "add_shape", "add_solid", "add_adjustment", "add_generator", "set", "add_effect", "set_effect", "apply_look",
+                                             "add_mask", "set_mask", "add_transition", "add_captions", "create_effect"]
+    /// Words that say nothing new in front of the name of an argument, and behind it.
+    private static let before: Set<String> = ["new", "the", "my", "your", "target", "output", "input", "desired", "final", "video"]
+    private static let behind: Set<String> = ["id", "ids", "name", "names", "type", "value", "path", "file", "text", "string", "list", "number", "param", "time", "title"]
+
+    /// “split_time” or “splitTime”, in small letters: split, time
+    static func words(_ s: String) -> [String] {
+        var out: [String] = [], word = "", last: Character = "_"
+        for c in s {
+            if c.isUppercase && last.isLowercase || !(c.isLetter || c.isNumber) { if !word.isEmpty { out.append(word) }; word = "" }
+            if c.isLetter || c.isNumber { word += c.lowercased() }
+            last = c
+        }
+        return word.isEmpty ? out : out + [word]
+    }
+
+    /// The argument a longer name means: “output_path” is the file, “split_time” the moment. When it could be several, it is the one that is needed.
+    func meant(_ name: String, given: [String: JSON]) -> Arg? {
+        let w = Op.words(name), own = Set(Op.words(self.name))
+        guard w.count > 1 else { return nil }
+        let tails = (1..<w.count).filter { w[..<$0].allSatisfy { own.contains($0) || Op.before.contains($0) } }.compactMap { arg(w[$0...].joined()) }
+        let heads = (1..<w.count).reversed().filter { w[$0...].allSatisfy(Op.behind.contains) }.compactMap { arg(w[..<$0].joined()) }
+        // An “effect_id” is about the effect, whatever else has an id here.
+        let hits = (["id", "ids", "name", "names"].contains(w[w.count - 1]) ? heads + tails : tails + heads).filter { given[$0.name] == nil }
+        if let a = hits.first(where: \.required) { return a }
+        return Op.loose.contains(self.name) && !(own.contains(w[0]) && !tails.isEmpty) ? nil : hits.first
+    }
 
     // MARK: Describing it
 

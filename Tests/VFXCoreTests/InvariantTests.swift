@@ -226,7 +226,7 @@ struct Dice {
         case 19:
             // Turned round with all that is linked to it, a pair stays one when both have the same edges.
             guard k.kind.hasSourceTime else { return Edit(what: "nothing") }
-            p.edit(c.id) { c in for i in c.clips.indices where mine.contains(c.clips[i].id) { c.clips[i].turnRound(frame: c.frame) } }
+            p.edit(c.id) { c in for i in c.clips.indices where mine.contains(c.clips[i].id) { c.clips[i].reverse() } }
             return Edit(what: "turn round \(mine.sorted())", ids: mine, turns: true)
         case 20:
             guard !(k.lane == 0 && c.magnetic), let to = Timeline.lane(k.lane, of: c).first(where: { $0.start > k.end + c.frame / 2 })?.start, Timeline.isFree(k.lane, k.end, to, in: c) else { return Edit(what: "nothing") }

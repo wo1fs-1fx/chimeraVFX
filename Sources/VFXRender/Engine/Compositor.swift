@@ -56,25 +56,28 @@ extension FrameContext {
             let i = chains.firstIndex { $0.contains { c in [c.from?.id, c.to?.id].contains { $0 != nil && ($0 == a?.id || $0 == b?.id) } } }
             if let i { chains[i].append((win, a, b)) } else { chains.append([(win, a, b)]) }
         }
-        var items: [(lane: Int, start: Double, item: Item, clips: [ID])] = []
+        // From the lowest to the highest: by lane, then by start, then as they are in the list.
+        typealias Place = (lane: Int, start: Double, n: Int)
+        func place(_ id: ID?) -> Place? { comp.index(id).map { (comp.clips[$0].lane, comp.clips[$0].start, $0) } }
+        var items: [(place: Place, item: Item, clips: [ID])] = []
         for chain in chains {
-            guard let last = chain.last, let lead = last.to ?? last.from else { continue }
-            items.append((lead.lane, lead.start, .changing(chain), chain.flatMap { [$0.from?.id, $0.to?.id].compactMap { $0 } }))
+            guard let last = chain.last, let lead = place(last.to?.id ?? last.from?.id) else { continue }
+            items.append((lead, .changing(chain), chain.flatMap { [$0.from?.id, $0.to?.id].compactMap { $0 } }))
         }
         let taken = Set(items.flatMap(\.clips))
-        for c in comp.clips where c.contains(time) && !taken.contains(c.id) && shows(c) { items.append((c.lane, c.start, .clip(c), [c.id])) }
-        items.sort { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane }
+        for (n, c) in comp.clips.enumerated() where c.contains(time) && !taken.contains(c.id) && shows(c) { items.append(((c.lane, c.start, n), .clip(c), [c.id])) }
+        items.sort { $0.place < $1.place }
 
         /// One clip over what is there so far.
         func add(_ c: Clip, onto p: Picture) throws {
-            if let l = try layer(c, comp, at: time, scale: scale) { try place(l, c, comp, at: time, scale: scale, onto: p, blend: c.blend, matte: true) }
+            if let l = try layer(c, comp, at: time, scale: scale) { try self.place(l, c, comp, at: time, scale: scale, onto: p, blend: c.blend, matte: true) }
             // A stencil that doesn't show at all keeps nothing.
             else if c.blend == .stencil { clear(p.tex.mtl) }
         }
-        let end = comp.clip(stop)
+        let end = place(stop)
         for i in items {
             // By place, because at other times the clip to stop at may not be there.
-            if let end, i.clips.contains(end.id) || i.lane > end.lane || (i.lane == end.lane && i.start >= end.start) { break }
+            if let end, let stop, i.clips.contains(stop) || i.place >= end { break }
             // What effects were given and what they made may be kept for the next frame, so neither is drawn on: it goes on with a copy.
             switch i.item {
             case .clip(let c):
@@ -137,7 +140,7 @@ extension FrameContext {
         let progress = win.progress(at: time)
         guard let def = EffectRegistry.shared[win.transition.type], def.kind == .transition else {
             problems[win.owner] = "There is no transition “\(win.transition.type)”."
-            return progress < 0.5 ? a : b
+            return Float(progress) < 0.5 ? a : b
         }
         let fx = Effect(id: "\(win.owner).\(win.atStart ? "in" : "out")", type: def.id, params: win.transition.params)
         let e = evaluator(comp)
@@ -148,7 +151,7 @@ extension FrameContext {
         let m = EffectMoment(clip: lead, comp: comp, t: time - win.start, progress: progress, duration: win.end - win.start, zero: win.start)
         do { return try apply(fx, def, v, to: a2, second: b, moment: m, covers: true, source: nil, earlier: nil) } catch {
             problems[win.owner] = "\(error)"
-            return progress < 0.5 ? a : b
+            return Float(progress) < 0.5 ? a : b
         }
     }
 
@@ -186,6 +189,8 @@ extension FrameContext {
         h.combine(clip.id); h.combine(content.identity); h.combine(content.width); h.combine(content.height); h.combine(content.density); h.combine(comp.unit)
         for m in masks { h.combine(m.mask.shape); h.combine(m.mask.mode); h.combine(m.mask.inverted); h.combine(m.values) }
         var moves = false
+        // Effects can ask how long the clip is without moving by themselves.
+        if !effects.isEmpty { h.combine(clip.duration); h.combine(comp.fps) }
         for (fx, def, v) in effects {
             h.combine(fx.id); h.combine(def.id); h.combine(def.version); h.combine(v)
             if let k = fx.mask, let m = clip.masks.first(where: { $0.id == k }) { h.combine(m.enabled); h.combine(m.shape); h.combine(m.mode); h.combine(m.inverted); h.combine(e.values(m, clip: clip, at: t)) }
@@ -309,7 +314,7 @@ extension FrameContext {
             // Sizes come from the project, so a smaller stand-in for the file changes nothing. Images are read as large as they are drawn.
             let known = item.width > 0 && item.height > 0 ? layout(Double(item.width), Double(item.height)) : nil
             let wanted = known.map { max($0.px.0, $0.px.1) } ?? Int(Double(max(comp.width, comp.height)) * need) + 1
-            guard let f = engine.media?.frame(item, project: project.id, at: clip.kind == .image ? 0 : clip.pictureTime(at: t, frame: comp.frame), viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
+            guard let f = engine.media?.frame(item, project: project.id, at: clip.kind == .image ? 0 : e.pictureTime(clip, at: t), viewer: "\(comp.id).\(clip.id)", longSide: wanted) else {
                 problems[clip.id] = "“\(item.name)” can't be read: \(item.path)"
                 guesses += 1
                 let l = known ?? layout(Double(max(1, item.width)), Double(max(1, item.height)))
@@ -331,7 +336,7 @@ extension FrameContext {
             let s = Geometry.fitted(Double(inner.width), Double(inner.height), clip.fit, in: comp.size)
             let (w, h2, d) = pixels(s)
             let crop = cropValues(clip, e, t)
-            let time = inner.rate.time(ofFrame: inner.rate.frame(at: clip.pictureTime(at: t, frame: comp.frame).clamped(0, max(0, inner.duration - inner.frame))))
+            let time = inner.rate.time(ofFrame: inner.rate.frame(at: e.pictureTime(clip, at: t).clamped(0, max(0, inner.duration - inner.frame))))
             h.combine(time); h.combine(crop); h.combine(fingerprint)
             return Content(size: s, width: w, height: h2, density: d, identity: h.finalize(), draw: { mask in
                 let outside = self.depth
@@ -511,11 +516,9 @@ extension FrameContext {
 
     private func stamp(_ picture: Picture, size: Vec2, _ where_: Placement3D, _ u: inout LayerUniforms, _ inverse: [simd_float3x3], matte: MTLTexture?, onto canvas: Picture, _ comp: Comp, scale: Double) throws {
         var pic = picture
-        // Drawn much smaller than it is: average instead of skipping pixels.
-        if let c = where_.corners {
-            let shown = max((c[1] - c[0]).length / max(size.x, 1), (c[3] - c[0]).length / max(size.y, 1)) * scale
-            if shown < pic.scale * 0.6 { pic = withMips(pic) }
-        }
+        // Much smaller than it is, also if only its height is or the end that is far away: average instead of skipping pixels.
+        let shown = where_.corners.map { c in min(min((c[1] - c[0]).length, (c[2] - c[3]).length) / max(size.x, 1), min((c[3] - c[0]).length, (c[2] - c[1]).length) / max(size.y, 1)) } ?? 0
+        if shown * scale < pic.scale * 0.6 { pic = withMips(pic) }
         u.m = Geometry.float(where_.matrix)
         u.size = SIMD4(Float(size.x), Float(size.y), Float(Double(pic.margin) / pic.scale), Float(max(1, inverse.count)))
         u.frame = SIMD4(Float(comp.width), Float(comp.height), Float(scale), 0)

@@ -253,13 +253,18 @@ enum Words {
     /// The entry a name stands for: by its id or name, then by what people call it, then by the words it is tagged with.
     static func find(_ name: String, kinds: Set<EffectDef.Kind>? = nil, note: ((String) -> Void)? = nil) -> EffectDef? {
         guard !Easing.key(name).isEmpty else { return nil }
-        let pool = EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true }
-        for k in forms(name) { if let d = pool.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return d } }
-        if let d = effect(name, kinds) { return d }
+        if let d = known(name, kinds) { return d }
         guard let d = EffectRegistry.shared.find(name, kinds: kinds) else { return nil }
         let others = EffectRegistry.shared.search(name, kinds: kinds).filter { $0.id != d.id }.prefix(5)
         if !others.isEmpty { note?("“\(name)” fits several, and \(d.id) was used. Others: \(others.map(\.id).joined(separator: ", ")).") }
         return d
+    }
+
+    /// The entry of this name, or the one people mean by it.
+    static func known(_ name: String, _ kinds: Set<EffectDef.Kind>?) -> EffectDef? {
+        let pool = EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true }
+        for k in forms(name) { if let d = pool.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) { return d } }
+        return effect(name, kinds)
     }
 
     /// Where something is found that was looked for in the wrong place: " “Rise” is a motion: use apply_motion."

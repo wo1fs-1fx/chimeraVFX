@@ -423,6 +423,24 @@ extension SoundTests {
         #expect(S.steepest(m[200...]) < S.steepest(S.tone(880, 0.1)[...]) * 1.3)
     }
 
+    /// A time remap with an expression is heard as it is seen. A loop comes round again and again, also for what listens to it.
+    @Test func timeRemapsWithExpressions() throws {
+        let blips = try S.wav("two blips", [S.blips([0.1, 0.3], 2)]), tone = try S.wav("tone", [S.tone(440, 6)]), voice = try S.wav("high", [S.tone(1100, 6)])
+        func loop(_ s: Double) -> Prop { Prop(0, keys: [Keyframe(0, 0), Keyframe(s, .number(s))], expression: "loopOut('cycle')") }
+        let p = try project([clip("a", blips, 0, 3) { $0.props["timeRemap"] = loop(0.5) }]), x = mix(p, 0, 3).l
+        for i in 0..<6 { for t in [0.1, 0.3] { let at = Double(i) / 2 + t; #expect(abs(try #require(S.blip(x, near: at)) - at * 48_000) < 3, "\(at)") } }
+        #expect(mixer.loudness(p, comp: "main", at: 2.61) > 0.05 && mixer.loudness(p, comp: "main", at: 2.7) == 0)
+        let fast = mix(try project([clip("a", tone, 0, 2) { $0.props["timeRemap"] = Prop(0, expression: "time * 2") }]), 0, 2).l
+        #expect(abs(S.frequency(fast[4800..<90_000], near: 880) - 880) < 0.01)
+        // Music makes room for a voice that comes round again; without the loop it stands still after a second.
+        for looped in [true, false] {
+            var anna = clip("Anna", voice, 0, 6, lane: 1) { $0.props["timeRemap"] = loop(1) }
+            if !looped { anna.props["timeRemap"]?.expression = nil }
+            let m = mix(try project([clip("Song", tone, 0, 6) { $0.effects = [try! effect("ducking", ["by": "anna", "amount": 12])] }, anna]), 0, 6).l
+            #expect(abs(S.dB(S.level(m[240_000..<244_800], 440) / 0.3) - (looped ? -12 : 0)) < 0.3, "looped: \(looped)")
+        }
+    }
+
     @Test func volumePanAndFades() throws {
         let x = S.tone(440, 6), url = try S.wav("tone", [x])
         func one(_ props: [String: Prop]) throws -> Sides { mix(try project([clip("a", url, 0, 2) { $0.props = props }]), 0, 2) }

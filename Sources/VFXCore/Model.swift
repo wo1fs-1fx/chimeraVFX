@@ -249,6 +249,9 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// A property, or its default when it was never touched.
     public func prop(_ id: String) -> Prop { props[id] ?? Prop(spec(id)?.def ?? .number(0)) }
 
+    /// Keyframes say which second of its source shows when, instead of its speed.
+    public var hasTimeCurve: Bool { !(props["timeRemap"]?.keys.isEmpty ?? true) }
+
     /// The moment of the source that plays `t` seconds into the clip (before frame rounding; can be outside the source). This is the time
     /// of sound; pictures go by `pictureTime`.
     public func sourceTime(at t: Double) -> Double {
@@ -259,7 +262,7 @@ public struct Clip: Hashable, Sendable, Identifiable {
     /// The moment of the source to show for the frame that starts `t` seconds into the clip; `frame` is how long it stays. Backwards that is
     /// where the frame ends: the last picture the clip uses comes first, and the one at its in-point last.
     public func pictureTime(at t: Double, frame: Double) -> Double {
-        reversed && props["timeRemap"]?.keys.isEmpty ?? true ? sourceTime(at: t + frame) : sourceTime(at: t)
+        reversed && !hasTimeCurve ? sourceTime(at: t + frame) : sourceTime(at: t)
     }
 
     /// True when it plays backwards; with a time curve, when that ends earlier in the source than it began.
@@ -268,15 +271,29 @@ public struct Clip: Hashable, Sendable, Identifiable {
         return b.v.number < a.v.number
     }
 
-    /// Plays it the other way round: every frame shows what the one as far from the other end showed. `frame` is how long one stays.
-    public mutating func turnRound(frame: Double) {
-        guard let a = props["timeRemap"]?.keys.first?.t, let b = props["timeRemap"]?.keys.last?.t else { reversed.toggle(); return }
-        props["timeRemap"]?.reverseKeys(path: false)
-        props["timeRemap"]?.shiftKeys(by: duration - frame - a - b)
-    }
-
     /// Seconds of source the clip uses.
     public var sourceDuration: Double { duration * speed }
+
+    /// Plays it backwards, or forwards again: what shows at its end comes first. With a time remap, its keyframes are turned round.
+    public mutating func reverse() {
+        guard var r = props["timeRemap"], let a = r.keys.first?.t, let b = r.keys.last?.t else { reversed.toggle(); return }
+        r.reverseKeys(path: false)
+        // They may reach past the clip or fill only a part of it. (A loop goes round between them, wherever they are.)
+        if r.expression == nil { r.shiftKeys(by: duration - a - b) }
+        props["timeRemap"] = r
+    }
+
+    /// For a copy that has its new id: random numbers of its own. The parts of a clip that was cut share theirs, so that a wiggle goes on
+    /// from one to the next, and so do their copies: `ids` says which clip became which.
+    public mutating func reseed(_ ids: inout [ID: ID]) {
+        let me = id
+        eachProp { _, p in
+            guard let s = p.seed else { return }
+            let dot = s.firstIndex(of: ".") ?? s.endIndex, from = String(s[..<dot])
+            if ids[from] == nil { ids[from] = me }
+            p.seed = (ids[from] ?? me) + s[dot...]
+        }
+    }
 
     /// Changes all its properties, those of its effects and masks too, each with the key its errors and random numbers go by.
     public mutating func eachProp(_ change: (_ key: String, inout Prop) -> Void) {

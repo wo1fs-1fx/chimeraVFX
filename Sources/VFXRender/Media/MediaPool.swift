@@ -35,14 +35,15 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         set { state.withLockUnchecked { $0.scrubbing = newValue } }
     }
 
-    /// Called (on any thread) when the right frame has come after another was given for it while scrubbing: draw again.
+    /// Called (on any thread) when the right frame has come after another was given for it while scrubbing: draw again. As long as
+    /// nobody listens here, `scrubbing` changes nothing and only right frames are given.
     public var arrived: (@Sendable () -> Void)? {
         get { state.withLockUnchecked { $0.arrived } }
         set { state.withLockUnchecked { $0.arrived = newValue } }
     }
 
     public func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
-        let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived ?? {} : nil }
+        let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived : nil }
         for _ in 0..<3 {
             guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
             switch file {
@@ -61,7 +62,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     public func prepare(_ project: Project, comp: ID, at t: Double, ahead: Double = 1) {
         // Looking through a large project takes a moment, so not here. When it takes longer than a frame, only the latest call counts.
         let isBusy = state.withLockUnchecked { s in
-            s.upcoming = { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: false, depth: 0) } }
+            s.upcoming = { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: false) } }
             defer { s.isPreparing = true }
             return s.isPreparing
         }
@@ -75,8 +76,10 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
         }
     }
 
-    /// - Parameter isNew: the composition isn't on screen yet itself, so what it begins with is needed too.
-    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, depth: Int) {
+    /// - Parameters:
+    ///   - isNew: the composition isn't on screen yet itself, so what it begins with is needed too.
+    ///   - scale: how large it is drawn.
+    private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, scale: Double = 1, depth: Int = 0) {
         guard depth < 6 else { return }
         let back = to < from, first = min(from, to), last = max(from, to)
         // Transitions show a clip before it starts and after it ends. Finding those of a whole film takes long, so only the ones close by.
@@ -89,6 +92,12 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
             if let id = w.from { ends[id] = max(ends[id] ?? w.end, w.end) }
         }
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
+        let e = Evaluator(project: project, comp: comp)
+        /// Pixels for a picture of this size, along its long side. Enough for the largest the clip gets.
+        func size(_ w: Int, _ h: Int, _ clip: Clip) -> Double {
+            let s = Geometry.fitted(Double(w), Double(h), clip.fit, in: comp.size)
+            return max(s.x, s.y) * scale * max(1, Geometry.largestScale(clip, e))
+        }
         for clip in near.clips {
             let start = min(clip.start, starts[clip.id] ?? .infinity), end = max(clip.end, ends[clip.id] ?? 0)
             guard start < last, end > first else { continue }
@@ -102,21 +111,20 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
                 let viewer = "\(comp.id).\(clip.id)"
                 guard isComing, let item = project.item(clip.media), isDue(viewer) else { continue }
                 if clip.kind == .image {
-                    // As large as the renderer will want it at most.
-                    let grow = max(1, Geometry.largestScale(clip, Evaluator(project: project, comp: comp)))
-                    let longSide = Int(Double(max(comp.width, comp.height)) * grow) + 1
+                    let longSide = Int(min(8192, size(item.width, item.height, clip)).rounded(.up))
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .still(let s)? = OpenFiles.shared.open(item, project: project.id) { s.prepare(longSide: longSide) }
                     }
                 } else {
-                    let time = clip.pictureTime(at: enters, frame: comp.frame), isBackward = clip.sourceTime(at: leaves) < clip.sourceTime(at: enters)
+                    let time = e.pictureTime(clip, at: enters), isBackward = e.sourceTime(clip, at: leaves) < e.sourceTime(clip, at: enters)
                     DispatchQueue.global(qos: .userInitiated).async {
                         if case .footage(let f)? = OpenFiles.shared.open(item, project: project.id) { f.prepare(time, viewer: viewer, backward: isBackward) }
                     }
                 }
             case .comp:
                 guard let inner = project.comp(clip.comp) else { continue }
-                prepare(project, inner, from: clip.sourceTime(at: enters), to: clip.sourceTime(at: leaves), isNew: isComing, depth: depth + 1)
+                let large = size(inner.width, inner.height, clip) / Double(max(inner.width, inner.height, 1))
+                prepare(project, inner, from: e.sourceTime(clip, at: enters), to: e.sourceTime(clip, at: leaves), isNew: isComing, scale: large, depth: depth + 1)
             default: break
             }
         }

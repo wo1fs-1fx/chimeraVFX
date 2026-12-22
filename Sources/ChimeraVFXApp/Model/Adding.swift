@@ -107,13 +107,14 @@ extension AppModel {
         edit("Look: \(look.name)") { p in
             for k in list {
                 if let e = k.effects.first(where: { $0.type == ChimeraFX.effect }) {
-                    _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v } }
+                    _ = p.edit(compID) { c in if let i = c.index(k.id), let j = c.clips[i].effects.firstIndex(where: { $0.id == e.id }) { c.clips[i].effects[j].params["look"] = v; c.clips[i].effects[j].enabled = true } }
                 } else {
                     let e = Effect(id: p.newID("e"), type: ChimeraFX.effect, params: ["look": v])
                     _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
                 }
             }
         }
+        if selection.isEmpty, let k = list.first { select(k.id) }
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
@@ -239,10 +240,10 @@ extension AppModel {
                 p.comps.append(n)
             }
             // A composition can't play inside itself.
-            let all = p.renewed(list, files: files, comps: inner, beside: other == nil ? p.comp(compID)?.clips ?? [] : [])
-            var clips = all.filter { k in !(k.comp.map { p.comp($0, contains: compID) } ?? false) }
-            loops = clips.count < all.count
-            if clips.isEmpty { p = before; return }
+            let fit = list.filter { k in !(k.comp.map { p.comp(inner[$0] ?? $0, contains: compID) } ?? false) }
+            loops = fit.count < list.count
+            if fit.isEmpty { p = before; return }
+            var clips = p.renewed(fit, files: files, comps: inner, beside: other == nil ? p.comp(compID)?.clips ?? [] : [])
             if linked { let l = p.newID("l"); for i in clips.indices { clips[i].link = l } }
             made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
@@ -342,7 +343,7 @@ extension AppModel {
         /// Where they were copied.
         var project: ID?
     }
-    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe] }; var rows: [Row] }
+    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe]; var split: Bool? }; var rows: [Row] }
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
@@ -357,7 +358,7 @@ extension AppModel {
                 let p = k.prop(g.prop)
                 var type: String?
                 if case .effect(let e) = g.prop.owner { type = k.effect(e)?.type }
-                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x })
+                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x }, split: p.split)
             }
             b.clearContents()
             if let d = try? JSONEncoder().encode(KeyClippings(rows: rows)) { b.setData(d, forType: AppModel.keyType) }
@@ -414,8 +415,8 @@ extension AppModel {
 
     /// Keyframes land on the same properties of the selected clips, starting at the playhead.
     private func paste(_ k: KeyClippings) {
-        let list = aimed
-        guard !list.isEmpty else { say("Select the clip to paste keyframes on."); return }
+        let list = changeable(aimed, hint: "Select the clip to paste keyframes on.")
+        guard !list.isEmpty else { return }
         var made: Set<KeyRef> = []
         editComp("Paste Keyframes") { c in
             for clip in list {
@@ -426,14 +427,12 @@ extension AppModel {
                     if let type = r.effect { guard let e = c.clips[i].effects.first(where: { $0.type == type }) else { continue }; owner = .effect(e.id) } else { owner = .clip }
                     let ref = PropRef(clip.id, r.id, owner)
                     guard c.clips[i].spec(ref) != nil else { continue }
-                    var p = c.clips[i].prop(ref)
-                    for var x in r.keys {
-                        x.t += t
-                        p.keys.removeAll { abs($0.t - x.t) < c.frame * 0.51 }
-                        p.keys.append(x)
-                        made.insert(KeyRef(ref, x.t))
-                    }
-                    p.keys.sort { $0.t < $1.t }
+                    var p = c.clips[i].prop(ref), new = Prop(p.value, keys: r.keys.map { var x = $0; x.t += t; return x }, split: r.split ?? false)
+                    // Eases of x and y mean something else than one along the path.
+                    if p.keys.isEmpty { p.split = new.split } else { new.setSplit(p.split) }
+                    p.keys.removeAll { old in new.keys.contains { abs(old.t - $0.t) < c.frame * 0.51 } }
+                    p.keys = (p.keys + new.keys).sorted { $0.t < $1.t }
+                    made.formUnion(new.keys.map { KeyRef(ref, $0.t) })
                     c.clips[i].store(ref, p)
                 }
             }
@@ -444,7 +443,7 @@ extension AppModel {
     /// Gives the selected clips the effects (and, if wanted, the placement) of the copied one.
     func pasteAttributes(effects: Bool = true, motion: Bool = false) {
         guard let from = clippings?.clips.first else { return }
-        let ids = selection
+        let ids = Set(unlocked(clips).map(\.id))
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
                 let fresh = from.effects.map { var e = $0; e.id = p.newID("e"); e.mask = nil; return e }
@@ -484,8 +483,9 @@ extension Project {
     /// same when it is one of the clips they will lie `beside`; else nothing.
     mutating func renewed(_ list: [Clip], files: [ID: ID] = [:], comps: [ID: ID] = [:], beside: [Clip] = []) -> [Clip] {
         var ids: [ID: ID] = [:], links: [ID: ID] = [:]
-        for k in beside { ids[k.id] = k.id }
         for k in list { ids[k.id] = newID("c") }
+        var seeds = ids
+        for k in beside where ids[k.id] == nil { ids[k.id] = k.id }
         return list.map { k in
             var n = k
             n.id = ids[k.id]!
@@ -500,6 +500,7 @@ extension Project {
                 n.masks[i].id = newID("k")
                 for j in n.effects.indices where n.effects[j].mask == old { n.effects[j].mask = n.masks[i].id }
             }
+            n.reseed(&seeds)
             return n
         }
     }

@@ -61,7 +61,7 @@ public final class MCPServer: @unchecked Sendable {
     public func take(_ line: Data) {
         guard line.contains(where: { $0 > 32 }) else { return }
         let j: JSON
-        do { j = try JSON.parse(line) } catch { return send(["jsonrpc": "2.0", "id": .null, "error": ["code": -32700, "message": .string("That isn't JSON: \(error)")]]) }
+        do { j = try JSON.parse(line) } catch { return send(["jsonrpc": "2.0", "id": .null, "error": ["code": -32700, "message": .string("That isn't JSON: \(Show.error(error))")]]) }
         // Several at once, as the protocol allowed for a while.
         if case .array(let list) = j {
             guard !list.isEmpty else { return send(fail(.null, -32600, "The list is empty.")) }
