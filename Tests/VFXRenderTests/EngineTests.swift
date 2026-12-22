@@ -642,6 +642,23 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(s.at(150, 50)[0] < 235, "\(s.at(150, 50))")
     }
 
+    @Test func previewsDontMixUpTheirPictures() throws {
+        // One picture after the other, each at the place in memory where the one before was.
+        let def = try #require(EffectRegistry.shared["trails"]), engine = RenderEngine()
+        for n in 0..<12 {
+            try autoreleasepool {
+                let c = try #require(CGContext(data: nil, width: 64, height: 36, bitsPerComponent: 8, bytesPerRow: 0, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)), v = n % 2 == 0 ? 0.2 : 0.8
+                c.setFillColor(CGColor(colorSpace: RenderEngine.colorSpace, components: [v, v, v, 1]) ?? CGColor(gray: v, alpha: 1))
+                c.fill(CGRect(x: 0, y: 0, width: 64, height: 36))
+                let p = EffectPreview(engine: engine, picture: try #require(c.makeImage()))
+                p.draft = true
+                let target = RenderEngine.target(engine.gpu.device, 64, 36)
+                try p.draw(def, into: target, at: 1)
+                #expect(abs(Shot(target).at(32, 18)[0] - Int(v * 255)) < 4, "\(n)")
+            }
+        }
+    }
+
     @Test func largePicturesDontGoOnFromTinyOnes() throws {
         // The library draws an effect tiny first, to see whether it changes anything, and then its thumbnail.
         let def = try #require(EffectRegistry.shared["trails"]), used = EffectPreview(), new = EffectPreview()
