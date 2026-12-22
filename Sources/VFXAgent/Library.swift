@@ -206,7 +206,7 @@ enum Library {
 
     static func motions(_ call: Call) throws -> CommandResult {
         try pick(call, PresetRegistry.shared.motions, "motion", group: { [$0.group.rawValue, $0.group.name] }, name: \.name, words: { SearchText($0) },
-                 line: { "\($0.name) (\($0.group.name)\($0.group == .camera || $0.group == .loop ? ", whole clip" : ", \($0.duration.short) s")): \($0.about)" })
+                 line: { "\($0.name) (\($0.group.name)\($0.whole ? ", whole clip" : "")\($0.timed ? ", \($0.duration.short) s\($0.whole ? " a round" : "")" : "")): \($0.about)" })
     }
 
     static func titles(_ call: Call) throws -> CommandResult {

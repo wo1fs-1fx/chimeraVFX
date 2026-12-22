@@ -108,9 +108,11 @@ struct DetailStrip: View {
     private func pace(_ m: MotionPreset) -> some View {
         let p = state.pace(m)
         return HStack(spacing: 6) {
-            Text("Takes").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
-            NumberField(p.duration, range: 0.05...30, step: 0.01, unit: "s", digits: 2, width: 60) { v, _ in state.paces[m.id] = .init(duration: v, amount: p.amount) }
-            Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui).padding(.leading, 6)
+            if m.timed {
+                Text(m.whole ? "Pace" : "Takes").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
+                NumberField(p.duration, range: 0.05...30, step: 0.01, unit: "s", digits: 2, width: 60) { v, _ in state.paces[m.id] = .init(duration: v, amount: p.amount) }.padding(.trailing, 6)
+            }
+            Text("Strength").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui)
             NumberField(p.amount * 100, range: 0...400, step: 1, unit: "%", digits: 0, width: 60) { v, _ in state.paces[m.id] = .init(duration: p.duration, amount: v / 100) }
             if state.paces[m.id] != nil { IconButton("arrow.counterclockwise", "Back to the Defaults", size: 21, glyph: 10) { state.paces[m.id] = nil } }
         }
