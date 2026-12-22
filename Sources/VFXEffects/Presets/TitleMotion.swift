@@ -141,13 +141,17 @@ enum TitleMotion {
             } else { left = column(rows.map(\.role), one, size, half); right = column(rows.map(\.name), two, size, half) }
         }
         let title = b.fit(0, Face(800, tracking: -1, leading: 104), 110, lines: 3), space = title == nil || right == nil ? 0 : 130 * b.u
-        let high = (title?.height ?? 0) + space + (right?.height ?? 0), way = b.h / 2 + high / 2 + 60 * b.u, y = high / 2 - (right?.height ?? 0) / 2
+        let high = (title?.height ?? 0) + space + (right?.height ?? 0), way = b.h / 2 + high / 2 + 60 * b.u, y = high / 2 - (right?.height ?? 0)
         // One helper carries all of them: its two keyframes are the whole movement.
         let roll = b.add(.null, "Roll", size: .zero)
         b.track(roll, "position", [(0, .point(Vec2(0, way)), .even), (Board.end, .point(Vec2(0, -way)), .end)])
         b.attach(b.type("Title", title, y: (title?.height ?? 0) / 2 - high / 2), to: roll)
-        b.attach(b.type("Roles", left, x: -gap / 2, y: y, edge: .right, soft), to: roll)
-        b.attach(b.type("Names", right, x: left == nil ? 0 : gap / 2, y: y, edge: left == nil ? .middle : .left), to: roll)
+        func put(_ name: String, _ c: Copy?, x: Double, edge: Board.Edge, _ color: RGBA) {
+            let list = c?.blocks(atMost: left == nil ? 4 : 2) ?? []
+            for (n, part) in list.enumerated() { b.attach(b.type(list.count > 1 ? "\(name) \(n + 1)" : name, part.copy.tight, x: x, y: y + part.y, edge: edge, color), to: roll) }
+        }
+        put("Roles", left, x: -gap / 2, edge: .right, soft)
+        put("Names", right, x: left == nil ? 0 : gap / 2, edge: left == nil ? .middle : .left, .white)
     }
 
     private static let card: TitlePreset = .make(

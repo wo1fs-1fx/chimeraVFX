@@ -87,7 +87,7 @@ public final class SoundStore: @unchecked Sendable {
 /// rest of the file. The samples go to a file that is mapped into memory, so whatever is there can be read at any position at once.
 public final class DecodedSound: SampleSource, @unchecked Sendable {
     /// Counts up when the same file would be decoded differently.
-    static let version = 1
+    static let version = 2
     /// Samples in a chunk: 2.7 seconds.
     static let chunk = 1 << 17
     private static let missing: UInt8 = 0, there: UInt8 = 1, lost: UInt8 = 2

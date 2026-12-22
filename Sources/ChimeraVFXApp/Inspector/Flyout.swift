@@ -108,7 +108,7 @@ enum Menus {
         var run: (@MainActor () -> Void)?
 
         static func act(_ t: String, on: Bool = false, enabled: Bool = true, image: NSImage? = nil, _ run: @escaping @MainActor () -> Void) -> Item { Item(title: t, on: on, enabled: enabled, image: image, run: run) }
-        static func more(_ t: String, enabled: Bool = true, image: NSImage? = nil, _ inside: [Item]) -> Item { Item(title: t, enabled: enabled && !inside.isEmpty, image: image, inside: inside) }
+        static func more(_ t: String, on: Bool = false, enabled: Bool = true, image: NSImage? = nil, _ inside: [Item]) -> Item { Item(title: t, on: on, enabled: enabled && !inside.isEmpty, image: image, inside: inside) }
         /// A quiet title over the items that follow.
         static func title(_ t: String) -> Item { Item(title: t, label: true) }
         static let line = Item(line: true)

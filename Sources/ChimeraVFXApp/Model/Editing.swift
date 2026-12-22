@@ -156,6 +156,9 @@ extension AppModel {
         let c0 = comp
         var moved: Set<KeyRef> = []
         let groups = Dictionary(grouping: start, by: \.prop)
+        // The first one goes to a frame and the others keep their distance, also where it is less than a frame.
+        let first = start.compactMap { r in c0.clip(r.prop.clip).map { $0.start + r.t } }.min() ?? 0, by = c0.snapToFrame(first + dt) - first
+        func landed(_ t: Double, _ k: Clip) -> Double { let x = k.start + t + by, s = c0.snapToFrame(x); return (abs(s - x) < 0.0005 ? s : x) - k.start }
         drag("Move Keyframes", gesture) { p in
             p.edit(c0.id) { c in
                 for (r, list) in groups {
@@ -163,11 +166,13 @@ extension AppModel {
                     var q = c.clips[i].prop(r)
                     let path = q.followsPath(c.clips[i].spec(r)), picked = Set(list.compactMap { q.keyIndex(at: $0.t) })
                     // Keys that move together keep their shape; ones in the way of a moved key are replaced by it.
-                    let landing = picked.map { c.snapToFrame(c.clips[i].start + q.keys[$0].t + dt) - c.clips[i].start }
-                    let gone = q.keys.indices.filter { k in !picked.contains(k) && landing.contains { abs($0 - q.keys[k].t) < c.frame * 0.51 } }
-                    let order = picked.sorted(by: dt > 0 ? (>) : (<))
-                    var times: [Int: Double] = [:]
-                    for k in order { times[k] = c.snapToFrame(c.clips[i].start + q.keys[k].t + dt) - c.clips[i].start }
+                    let times = Dictionary(uniqueKeysWithValues: picked.map { ($0, landed(q.keys[$0].t, c.clips[i])) }), landing = times.values.sorted()
+                    var n = 0
+                    let gone = q.keys.indices.filter { k in
+                        guard !picked.contains(k) else { return false }
+                        while n < landing.count, landing[n] <= q.keys[k].t - c.frame * 0.51 { n += 1 }
+                        return n < landing.count && landing[n] < q.keys[k].t + c.frame * 0.51
+                    }
                     q = q.retimed(times, removing: Set(gone), path: path)
                     for t in times.values { moved.insert(KeyRef(r, t)) }
                     c.clips[i].store(r, q)

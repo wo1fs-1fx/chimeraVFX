@@ -1,0 +1,211 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// The built tool, started the way a shell or an agent starts it, with a home of its own.
+@Lane4 final class BinaryTests {
+    private let home = Bench.home.appendingPathComponent("cli-\(UUID().uuidString)", isDirectory: true)
+    private var project: Project { get throws { try ProjectStore(folder: home.appendingPathComponent("Projects", isDirectory: true)).load("trip") } }
+
+    init() throws {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        // The tool is started in the folder with these.
+        _ = (Material.beach, Material.sunset, Material.srt)
+    }
+    deinit { try? FileManager.default.removeItem(at: home) }
+
+    /// A started tool: what goes in, and what came out so far.
+    private final class Run: @unchecked Sendable {
+        let p = Process(), into = Pipe()
+        private let from = Pipe(), errors = Pipe(), over = DispatchGroup(), lock = NSLock()
+        private var out = Data(), bad = Data()
+        init(_ words: [String], home: URL, _ more: [String: String] = [:]) throws {
+            p.executableURL = Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeravfx")
+            p.arguments = words
+            var e = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CHIMERAVFX") }
+            e["CHIMERAVFX_HOME"] = home.path
+            p.environment = e.merging(more) { $1 }
+            p.currentDirectoryURL = Material.folder
+            p.standardInput = into; p.standardOutput = from; p.standardError = errors
+            over.enter()
+            p.terminationHandler = { [over] _ in over.leave() }
+            for (pipe, first) in [(from, true), (errors, false)] {
+                over.enter()
+                let h = pipe.fileHandleForReading
+                Thread { [self] in
+                    while case let d = h.availableData, !d.isEmpty { lock.lock(); if first { out += d } else { bad += d }; lock.unlock() }
+                    over.leave()
+                }.start()
+            }
+            try p.run()
+        }
+        var said: String { lock.lock(); defer { lock.unlock() }; return String(decoding: out, as: UTF8.self) }
+        var complained: String { lock.lock(); defer { lock.unlock() }; return String(decoding: bad, as: UTF8.self) }
+        func write(_ s: String) { into.fileHandleForWriting.write(Data(s.utf8)) }
+        /// Waits until it has said something.
+        func hears(_ s: String, _ seconds: Double = 15) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if said.contains(s) || complained.contains(s) { return true }; Thread.sleep(forTimeInterval: 0.02) }
+            return false
+        }
+        func end(_ seconds: Double = 60) -> (code: Int32, out: String, err: String) {
+            try? into.fileHandleForWriting.close()
+            if over.wait(timeout: .now() + seconds) == .timedOut { kill(p.processIdentifier, SIGKILL); return (-1, said, "It didn't end. " + complained) }
+            return (p.terminationStatus, said, complained)
+        }
+    }
+
+    @discardableResult private func tool(_ words: String..., input: String? = nil, more: [String: String] = [:]) throws -> (code: Int32, out: String, err: String) {
+        let r = try Run(words, home: home, more)
+        if let input { r.write(input) }
+        return r.end()
+    }
+
+    // MARK: Words
+
+    @Test func aVideoFromAFewLines() throws {
+        #expect(try tool("--version").out == "chimeravfx \(About.version)\n")
+        let new = try tool("create_project", "Trip", "format=vertical")
+        #expect(new.code == 0 && new.out.contains("project trip, 1080×1920") && new.err.isEmpty)
+        // Paths as seen from where it was started; the project by its name.
+        #expect(try tool("add_clip", "Trip", "beach.mov", "duration=2").code == 0 && tool("add_clip", "trip", "./sunset.jpg", "--duration", "1.5", "--fit", "fill").code == 0)
+        let text = try tool("add_text", "trip", "Rome, at last", "at=0.5", "motion=rise", "color=gold", more: ["CHIMERAVFX_AGENT": "robo"])
+        #expect(text.code == 0 && text.out.contains("“Rome, at last”"))
+        let p = try project
+        #expect(p.mainComp.clips.count == 3 && p.media.count == 2 && p.log.last?.who == "robo" && p.log.first?.who == "terminal")
+        // The project from the environment.
+        let read = try tool("read_project", more: ["CHIMERAVFX_PROJECT": "trip"])
+        #expect(read.code == 0 && read.out.contains("lane 1:") && read.out.contains("main lane:"))
+        #expect(try tool("undo", "trip").out.contains("Undid: Add"))
+        // Notes and mistakes go to the other channel, and mistakes have a code.
+        let odd = try tool("add_text", "trip", "Hi", "glitter=3")
+        #expect(odd.code == 0 && odd.err.contains("Note: ") && !odd.out.contains("glitter"))
+        let bad = try tool("add_text", "tripp", "Hi")
+        #expect(bad.code == 1 && bad.out.isEmpty && bad.err.contains("Error: ") && bad.err.contains("Did you mean"))
+        #expect(try tool("add_txt", "trip", "Hi").err.contains("add_text"))
+        #expect(try tool("--nonsense").code == 1)
+    }
+
+    @Test func helpIsThere() throws {
+        #expect(try tool().out.contains("chimeravfx <command>"))
+        let ops = try tool("ops").out
+        for o in ["cut_to_beat", "add_text", "export_video"] { #expect(ops.contains(o)) }
+        let h = try tool("help", "add_text").out
+        #expect(h.contains("Example: chimeravfx add_text") && h.contains("text"))
+        #expect(try tool("help", "motion").out.contains("animate") && tool("help", "nonsense").code == 1)
+        #expect(try tool("help", "VHS").out.contains("presets"))
+        #expect(try JSON.parse(tool("ops", "--json").out).array?.count == Op.all.count)
+    }
+
+    @Test func programsGetJSON() throws {
+        try tool("create_project", "Trip")
+        let r = try tool("add_solid", "trip", "color=red", "duration=1", "--json")
+        let j = try JSON.parse(r.out)
+        #expect(j["ok"] == true && j["project"] == "trip" && j["data"]?["clip"] == "c1" && r.err.isEmpty)
+        let bad = try tool("add_solid", "nowhere", "--json"), k = try JSON.parse(bad.out)
+        #expect(bad.code == 1 && k["ok"] == false && k["message"]?.text?.contains("nowhere") == true)
+        #expect(try JSON.parse(tool("nonsense", "--json").out)["ok"] == false)
+        // A picture goes into a file, and the answer says which.
+        let to = home.appendingPathComponent("frame.jpg").path, f = try JSON.parse(tool("render_frame", "trip", "at=0.5", "--json", "--picture", to).out)
+        #expect(f["picture"]?.text == to && FileManager.default.contents(atPath: to)?.starts(with: [0xFF, 0xD8]) == true)
+    }
+
+    @Test func listsOfCommands() throws {
+        try tool("create_project", "Trip")
+        let list = "[{\"op\": \"add_solid\", \"duration\": 2, \"as\": \"back\"}, {\"op\": \"add_text\", \"text\": \"Hi\", \"at\": 0}, {\"op\": \"set\", \"clip\": \"$back\", \"set\": {\"opacity\": 50}}]", file = home.appendingPathComponent("edit.json")
+        try list.write(to: file, atomically: true, encoding: .utf8)
+        #expect(try tool("apply", file.path, "trip").code == 0)
+        #expect(try tool("apply", "-", "trip", input: "add_text trip 'From a line' at=1\n# a comment\nset trip c2 opacity=30\n").code == 0)
+        #expect(try tool("add_text", "trip", "text=@words.srt", "at=0").code == 0)
+        let c = try project.mainComp
+        #expect(c.clips.count == 4 && c.clip("c1")?.props["opacity"]?.value == .number(50) && c.clip("c2")?.props["opacity"]?.value == .number(30) && c.clips.last?.props["text"]?.value.text.contains("-->") == true)
+        let bad = try tool("apply", "-", "trip", input: "[{\"op\": \"add_solid\"}, {\"op\": \"set\", \"clip\": \"c77\", \"opacity\": 2}]")
+        #expect(bad.code == 1 && bad.err.contains("Step 2"))
+        #expect(try project.mainComp == c)
+        #expect(try tool("apply", "nowhere.json").code == 1 && tool("apply", "-", input: "what?").code == 1)
+    }
+
+    @Test func manyAtOnceLoseNothing() throws {
+        try tool("create_project", "Trip")
+        let runs = try (0..<12).map { try Run(["add_markers", "trip", "at=\($0)"], home: home) }
+        for r in runs { let e = r.end(); #expect(e.code == 0, "\(e.err)") }
+        let m = try project.mainComp.markers
+        #expect(m.map(\.t).sorted() == (0..<12).map(Double.init) && Set(m.map(\.id)).count == 12)
+        for _ in 0..<12 { try tool("undo", "trip") }
+        #expect(try project.mainComp.markers.isEmpty)
+    }
+
+    // MARK: Exports
+
+    @Test func exportsAreWaitedForAndCanBeStopped() throws {
+        try tool("create_project", "Trip", "width=320", "height=180")
+        try tool("add_clip", "trip", "beach.mov", "duration=1")
+        let to = home.appendingPathComponent("out.mp4"), r = try tool("export_video", "trip", "file=\(to.path)")
+        #expect(r.code == 0 && r.out.contains(to.path), "\(r.out) \(r.err)")
+        #expect(abs(try MediaProbe.inspect(to).duration - 1) < 0.1)
+        // Ctrl-C in the middle leaves nothing behind.
+        try tool("set", "trip", "c1", "duration=5")
+        try tool("add_effect", "trip", "all", "vhs")
+        try tool("update_project", "trip", "width=3840", "height=2160")
+        let long = home.appendingPathComponent("long.mov"), x = try Run(["export_video", "trip", "file=\(long.path)", "format=prores"], home: home)
+        Thread.sleep(forTimeInterval: 1.2)
+        kill(x.p.processIdentifier, SIGINT)
+        let e = x.end()
+        #expect(e.code == 130 || e.code == 0)
+        if e.code == 130 { #expect(try FileManager.default.contentsOfDirectory(atPath: home.path).filter { $0.contains("long") }.isEmpty) }
+    }
+
+    // MARK: MCP
+
+    @Test func anAgentTalksOverStandardInput() throws {
+        try tool("create_project", "Trip")
+        let r = try Run(["mcp", "--tools", "basic"], home: home)
+        r.write("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\", \"params\": {\"protocolVersion\": \"2025-06-18\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"qwen\", \"version\": \"1\"}}}\n")
+        #expect(r.hears("\"serverInfo\""))
+        r.write("{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/list\"}\n")
+        #expect(r.hears("cut_to_beat"))
+        r.write("nonsense\n")
+        #expect(r.hears("-32700"))
+        // A line in pieces, and two in one go.
+        let line = "{\"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"tools/call\", \"params\": {\"name\": \"add_text\", \"arguments\": {\"project\": \"trip\", \"text\": \"Hello from MCP\"}}}\n"
+        r.write(String(line.prefix(40)))
+        Thread.sleep(forTimeInterval: 0.05)
+        r.write(String(line.dropFirst(40)) + "{\"jsonrpc\": \"2.0\", \"id\": 4, \"method\": \"tools/call\", \"params\": {\"name\": \"render_frame\", \"arguments\": {\"project\": \"trip\", \"at\": 1}}}\n")
+        #expect(r.hears("image/jpeg"))
+        // The last call has no line end; it is done before the server goes.
+        r.write("{\"jsonrpc\": \"2.0\", \"id\": 5, \"method\": \"tools/call\", \"params\": {\"name\": \"add_markers\", \"arguments\": {\"project\": \"trip\", \"at\": 1}}}")
+        let e = r.end()
+        let lines = e.out.split(separator: "\n").map { try? JSON.parse(Data($0.utf8)) }
+        #expect(e.code == 0 && lines.count == 6 && lines.allSatisfy { $0?["jsonrpc"] == "2.0" }, "\(e.err)")
+        #expect(lines.compactMap { $0?["id"]?.int } == [1, 2, 3, 4, 5])
+        let p = try project
+        #expect(p.mainComp.clips.count == 1 && p.mainComp.markers.count == 1 && p.log.last?.who == "qwen")
+        #expect(try tool("mcp", "--tools", "nonsense").code == 1)
+    }
+
+    // MARK: With the web API
+
+    @Test func aRunningServerGetsTheCommands() throws {
+        try tool("create_project", "Trip")
+        let note = home.appendingPathComponent("agent.json"), s = try Run(["serve"], home: home)
+        #expect(s.hears("Serving http://127.0.0.1:"))
+        let port = try JSON.parse(Data(contentsOf: note))["port"]?.int ?? 0
+        #expect(port >= Int(AgentServer.defaultPort))
+        let r = try tool("add_solid", "trip", "duration=1", "--agent", "over there")
+        #expect(r.code == 0 && r.out.contains("Added c1"))
+        #expect(try project.log.last?.who == "over there")
+        #expect(try tool("serve").err.contains("running"))
+        // A picture and an export through it.
+        let to = home.appendingPathComponent("a.jpg").path
+        #expect(try tool("render_frame", "trip", "at=0.5", "--picture", to).code == 0 && FileManager.default.contents(atPath: to)?.starts(with: [0xFF, 0xD8]) == true)
+        let out = home.appendingPathComponent("server.mp4").path
+        #expect(try tool("export_video", "trip", "file=\(out)").code == 0 && FileManager.default.fileExists(atPath: out))
+        kill(s.p.processIdentifier, SIGTERM)
+        #expect(s.end().code == 0 && !FileManager.default.fileExists(atPath: note.path))
+        // Gone: the files are changed directly again, also when a note was left behind.
+        try Data("{\"port\": \(port), \"token\": \"old\", \"pid\": \(s.p.processIdentifier), \"version\": \"1\"}".utf8).write(to: note)
+        #expect(try tool("add_solid", "trip", "duration=1").out.contains("Added c2"))
+    }
+}

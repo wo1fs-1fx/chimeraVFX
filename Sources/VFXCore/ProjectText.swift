@@ -22,7 +22,7 @@ public enum TimeText {
     /// "0:03.20": minutes, seconds, hundredths.
     public static func clock(_ t: Double) -> String {
         let neg = t < -0.004
-        let c = Int((abs(t) * 100).rounded())
+        let c = (abs(t) * 100).whole
         let h = c / 360_000, m = c / 6000 % 60, s = c / 100 % 60, r = c % 100
         let tail = String(format: "%02d.%02d", s, r)
         return (neg ? "-" : "") + (h > 0 ? "\(h):\(String(format: "%02d", m)):" : "\(m):") + tail
@@ -36,7 +36,12 @@ public enum TimeText {
 
     /// Reads seconds from 3.5, "3.5", "3.5s", "350ms", "90f" (frames), "1:23.5", "00:01:23:12" (timecode), "50%" (of `length`), "start", "end".
     public static func read(_ j: JSON, rate: FrameRate, length: Double) -> Double? {
-        if case .number(let d) = j { return d.isFinite ? d : nil }
+        // "infinity" and "nan" are numbers to Swift, but no times.
+        seconds(j, rate, length).flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    private static func seconds(_ j: JSON, _ rate: FrameRate, _ length: Double) -> Double? {
+        if case .number(let d) = j { return d }
         guard let raw = j.text?.trimmingCharacters(in: .whitespaces).lowercased(), !raw.isEmpty else { return nil }
         if ["start", "begin", "beginning"].contains(raw) { return 0 }
         if ["end", "finish", "last"].contains(raw) { return length }

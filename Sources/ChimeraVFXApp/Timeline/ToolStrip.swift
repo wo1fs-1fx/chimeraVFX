@@ -20,7 +20,7 @@ struct ToolStrip: View {
             HStack(spacing: 2) {
                 IconButton("arrow.right.and.line.vertical.and.arrow.left", "Snapping (N): hold ⌘ while dragging to turn it off for a moment", on: t.snapping) { t.snapping.toggle() }
                 MagnetButton(on: model.comp.magnetic) { model.editComp("Magnetic Lane") { $0.magnetic.toggle(); Timeline.pack(&$0) } }
-                IconButton("cursorarrow.motionlines", "Skimming: the viewer shows what is under the pointer", on: t.skimming) { t.skimming.toggle() }
+                IconButton("cursorarrow.motionlines", "Skimming (⌃S): the viewer shows what is under the pointer", on: t.skimming) { t.skimming.toggle() }
             }
             .padding(.horizontal, 6)
             Line(vertical: true).frame(height: 16)

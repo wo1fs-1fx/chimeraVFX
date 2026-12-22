@@ -189,9 +189,11 @@ enum Montage {
         if let s = song, s.kind != .audio, !s.hasAudio { throw CommandError("\(s.label) has no sound. “music” is a sound file.") }
         // What it shows.
         var items = try call["media"].map { try Media.sources($0, call, f) } ?? before.media
+        // (Files that aren't in the project yet have no id.)
+        func isSong(_ m: MediaItem) -> Bool { song.map { m.path == $0.path } ?? false }
         let sounds = items.filter { $0.kind == .audio }
-        items = items.filter { $0.kind != .audio && $0.id != song?.id }
-        if call.has("media"), sounds.contains(where: { $0.id != song?.id }) { call.warn("\(Read.list(sounds.filter { $0.id != song?.id }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
+        items = items.filter { $0.kind != .audio && !isSong($0) }
+        if call.has("media"), sounds.contains(where: { !isSong($0) }) { call.warn("\(Read.list(sounds.filter { !isSong($0) }.map(\.name))) \(sounds.count == 1 ? "is" : "are") sound and can't be shown.") }
         guard !items.isEmpty else { throw CommandError("There are no videos or pictures to show. Bring some in with import_media, or name files in “media”.") }
 
         var notes: [String] = [], energy: Energy?, beats: [Double] = [], bars: [Double] = []

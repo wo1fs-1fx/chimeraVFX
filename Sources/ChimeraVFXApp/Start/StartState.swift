@@ -78,7 +78,7 @@ final class StartState {
         }
     }
 
-    /// Follows the projects folder: agents make and change projects while the start screen shows.
+    /// Follows the projects folder: agents and scripts make and change projects, also the one that is open.
     private func follow() {
         reload()
         guard watch == nil else { return }
@@ -87,9 +87,9 @@ final class StartState {
         guard f >= 0 else { return }
         let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: f, eventMask: [.write, .rename, .delete], queue: .main)
         s.setEventHandler { [weak self] in MainActor.assumeIsolated {
-            guard let self, self.model?.project == nil else { return }
+            guard let self else { return }
             self.pending?.cancel()
-            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.reload() } }
+            let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.changed() } }
             self.pending = w
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
         } }
@@ -98,15 +98,29 @@ final class StartState {
         watch = s
     }
 
+    private func changed() {
+        guard let m = model, let p = m.project else { return reload() }
+        // Unsaved work finds out by itself when it is saved.
+        guard !m.unsaved, m.store.changedByOthers(p.id) else { return }
+        let store = m.store
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let new = try? store.load(p.id) else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { m.takeOver(new) } }
+        }
+    }
+
     func open(_ id: ID) { renaming = nil; model?.open(id) }
 
     /// Runs file work in the background and reads the list again. Says why when it fails.
-    private func work(_ f: @escaping @Sendable (ProjectStore) throws -> Void) {
+    private func work<R: Sendable>(_ f: @escaping @Sendable (ProjectStore) throws -> R, then done: @escaping @MainActor (R) -> Void = { _ in }) {
         guard let store = model?.store else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try f(store) }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                if case .failure(let e) = r { self?.model?.say(e.localizedDescription, bad: true) }
+                switch r {
+                case .success(let v): done(v)
+                case .failure(let e): self?.model?.say(e.localizedDescription, bad: true)
+                }
                 self?.reload()
             } }
         }
@@ -133,19 +147,32 @@ final class StartState {
         model?.panels.question = Question(title: "Move “\(p.name)” to the Trash?", text: "The videos, pictures and sound it uses stay where they are.", button: "Move to Trash", danger: true) { [weak self] in self?.trash(id) }
     }
 
+    /// A file in the Trash, and where it was.
+    private struct Trashed: Sendable { let was: URL; let now: URL }
+
     private func trash(_ id: ID) {
+        let name = all?.first { $0.id == id }?.name ?? id
         // The next one is picked, so several can go one after another.
         if let i = shown.firstIndex(where: { $0.id == id }) { let rest = shown.filter { $0.id != id }; picked = picked == nil || rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id }
         all?.removeAll { $0.id == id }
         posters.forget(id)
         let testing = Saved.testing
-        work { s in
+        work({ s -> [Trashed] in
+            let fm = FileManager.default, parts = [s.file(id), s.assets(id), s.folder.appendingPathComponent("\(id).history")].filter { fm.fileExists(atPath: $0.path) }
             // Tests leave the person's Trash alone.
-            if testing { try s.remove(id); return }
-            let fm = FileManager.default
-            try fm.trashItem(at: Places.projects.appendingPathComponent("\(id).json"), resultingItemURL: nil)
-            if fm.fileExists(atPath: Places.assets(id).path) { try fm.trashItem(at: Places.assets(id), resultingItemURL: nil) }
+            if testing { let bin = try s.remove(id); return parts.map { Trashed(was: $0, now: bin.appendingPathComponent($0.lastPathComponent)) } }
+            return try parts.map { u in
+                var at: NSURL?
+                try fm.trashItem(at: u, resultingItemURL: &at)
+                return Trashed(was: u, now: at as URL? ?? u)
+            }
+        }) { [weak self] files in
+            self?.model?.say("“\(name)” is in the Trash.", [.init(title: "Undo") { self?.bringBack(files, id) }])
         }
+    }
+
+    private func bringBack(_ files: [Trashed], _ id: ID) {
+        work({ _ in for f in files where !FileManager.default.fileExists(atPath: f.was.path) { try FileManager.default.moveItem(at: f.now, to: f.was) } }) { [weak self] in self?.picked = id }
     }
 
     // MARK: New projects
@@ -185,8 +212,8 @@ final class StartState {
     func chooseFiles() {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
-        p.canChooseDirectories = false
-        p.message = "Choose videos, pictures or sound. The project gets the size and frame rate of the first video."
+        p.canChooseDirectories = true
+        p.message = "Choose videos, pictures or sound, or a folder with them. The project gets the size and frame rate of the first video."
         p.prompt = "Start"
         p.allowedContentTypes = [.movie, .image, .audio]
         if p.runModal() == .OK { start(from: p.urls) }
@@ -196,15 +223,18 @@ final class StartState {
     func start(from urls: [URL]) {
         guard !urls.isEmpty, looking == 0 else { return }
         looking = urls.count
-        let lines = lines, fps = fps, own = size(format)
+        let lines = lines, fps = fps, own = size(format), still = Saved.number("pictureLength", 4)
         DispatchQueue.global(qos: .userInitiated).async {
-            var found: [MediaItem] = [], failed: [String] = []
-            for u in urls { do { found.append(try MediaProbe.inspect(u)) } catch { failed.append("\(u.lastPathComponent): \(error.localizedDescription)") } }
-            let made = found.isEmpty ? nil : StartState.project(with: found, lines: lines, fps: fps, own: own), problems = failed
+            let files = MediaProbe.expand(urls)
+            var found: [MediaItem] = [], failed: [String] = files.isEmpty ? ["There are no videos, pictures or sound files in there."] : []
+            for u in files { do { found.append(try MediaProbe.inspect(u)) } catch { failed.append(error.localizedDescription) } }
+            var made = found.isEmpty ? nil : StartState.project(with: found, lines: lines, fps: fps, own: own, still: still)
+            if urls.count == 1, urls[0].hasDirectoryPath || files.first.map({ $0.path != urls[0].path }) ?? false { made?.name = StartState.title(urls[0].lastPathComponent) }
+            let new = made, problems = failed
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self, let m = self.model else { return }
                 self.looking = 0
-                if var p = made {
+                if var p = new {
                     p.name = self.freeName(p.name)
                     p.id = m.store.freeID(p.name)
                     m.attempt { try m.store.save(p) }
@@ -216,7 +246,7 @@ final class StartState {
     }
 
     /// The project files make: like the first video; for pictures alone, upright when the first one is; otherwise as new projects are.
-    nonisolated static func project(with items: [MediaItem], lines: Int, fps: Double, own: (width: Int, height: Int)) -> Project {
+    nonisolated static func project(with items: [MediaItem], lines: Int, fps: Double, own: (width: Int, height: Int), still: Double) -> Project {
         var w = own.width, h = own.height, rate = fps
         if let v = items.first(where: { $0.kind == .video && $0.width > 0 && $0.height > 0 }) {
             // Encoders want even sizes.
@@ -231,7 +261,7 @@ final class StartState {
         for var m in items where !p.media.contains(where: { $0.path == m.path }) { m.id = p.newID("m"); p.media.append(m) }
         var c = p.mainComp
         for m in p.media {
-            var k = Clip(id: p.newID("c"), kind: m.kind == .video ? .video : (m.kind == .image ? .image : .audio), name: m.name, lane: m.kind == .audio ? -1 : 0, duration: m.duration > 0 ? m.duration : 4)
+            var k = Clip(id: p.newID("c"), kind: m.kind == .video ? .video : (m.kind == .image ? .image : .audio), name: m.name, lane: m.kind == .audio ? -1 : 0, duration: m.duration > 0 ? m.duration : still)
             k.media = m.id
             // Pictures and videos one after another, sound from the start.
             Timeline.place(k, m.kind == .audio ? .free : .append, in: &c)
@@ -240,11 +270,11 @@ final class StartState {
         return p
     }
 
-    /// "summer_trip-01.MOV" → "summer trip 01"
+    /// "summer_trip-01.MOV" → "Summer trip 01"
     nonisolated static func title(_ file: String) -> String {
         let base = file.contains(".") ? (file as NSString).deletingPathExtension : file
         let t = base.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").split(separator: " ").joined(separator: " ")
-        return t.isEmpty ? "Untitled" : String(t.prefix(60))
+        return t.isEmpty ? "Untitled" : t.prefix(1).uppercased() + t.dropFirst().prefix(59)
     }
 
     // MARK: Keys
