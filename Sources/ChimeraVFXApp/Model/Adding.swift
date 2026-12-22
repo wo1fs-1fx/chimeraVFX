@@ -488,13 +488,14 @@ extension AppModel {
     }
 }
 
-private extension Project {
+extension Project {
     /// Clips that are copied together, with new ids for them and for everything on them. What they hang on is the copy of it, or the
     /// same when it is one of the clips they will lie `beside`; else nothing.
-    mutating func renewed(_ list: [Clip], files: [ID: ID], comps: [ID: ID], beside: [Clip] = []) -> [Clip] {
+    mutating func renewed(_ list: [Clip], files: [ID: ID] = [:], comps: [ID: ID] = [:], beside: [Clip] = []) -> [Clip] {
         var ids: [ID: ID] = [:], links: [ID: ID] = [:]
-        for k in beside { ids[k.id] = k.id }
         for k in list { ids[k.id] = newID("c") }
+        var seeds = ids
+        for k in beside where ids[k.id] == nil { ids[k.id] = k.id }
         return list.map { k in
             var n = k
             n.id = ids[k.id]!
@@ -509,6 +510,7 @@ private extension Project {
                 n.masks[i].id = newID("k")
                 for j in n.effects.indices where n.effects[j].mask == old { n.effects[j].mask = n.masks[i].id }
             }
+            n.reseed(&seeds)
             return n
         }
     }
