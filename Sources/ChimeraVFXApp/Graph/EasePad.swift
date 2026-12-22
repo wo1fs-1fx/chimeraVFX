@@ -50,7 +50,9 @@ final class EasePadView: NSView {
         others = o
         if held == nil { aim() }
         needsDisplay = true
-        if changed, s != nil, held == nil { run(once: !over) } else if s == nil { rest() }
+        guard changed else { return }
+        rest()
+        if s != nil, held == nil { soon() }
     }
 
     // MARK: Places
@@ -128,6 +130,7 @@ final class EasePadView: NSView {
 
     /// Runs the dot along the curve once, or again and again while the pointer is here.
     func run(once: Bool) {
+        rest()
         guard let s = shape, bounds.width > 40 else { return }
         let f = s.curve, n = 90, go = 0.95, whole = 1.45
         var spots: [CGPoint] = [], rides: [CGPoint] = [], times: [NSNumber] = []
@@ -144,11 +147,18 @@ final class EasePadView: NSView {
             both.animations = [move, show]
             both.duration = whole
             both.repeatCount = once ? 1 : .infinity
-            l.removeAllAnimations()
             l.add(both, forKey: "run")
         }
     }
-    private func rest() { dot.removeAllAnimations(); rider.removeAllAnimations() }
+    private func rest() { waiting?.cancel(); waiting = nil; dot.removeAllAnimations(); rider.removeAllAnimations() }
+
+    private var waiting: DispatchWorkItem?
+    /// Shows a new ease as soon as it stays as it is: while a handle is dragged in the graph, it is another one at every step.
+    private func soon() {
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let self, self.held == nil { self.run(once: !self.over) } } }
+        waiting = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+    }
 
     // MARK: The pointer
 

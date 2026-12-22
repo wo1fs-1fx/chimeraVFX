@@ -8,7 +8,9 @@ struct CurveBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            CurveGraphPicker(state: state).padding(.horizontal, 8).frame(width: TimelineState.header)
+            Segments(words: Bindable(state).speed, [(false, "Value", "Value graph: how high the curve is, is what the property is at that moment"),
+                                                    (true, "Speed", "Speed graph: how high the curve is, is how fast the property is changing at that moment")], height: 21, fills: true)
+                .padding(.horizontal, 8).frame(width: TimelineState.header)
             HStack(spacing: 8) {
                 GeometryReader { g in
                     Group { if model.keys.isEmpty { CurveFront(state: state) } else { CurveKeyFields(state: state, room: g.size.width) } }
@@ -56,29 +58,6 @@ struct CurveBar: View {
             }
             .buttonStyle(.plain).onHover { over = $0 }.help(help).accessibilityAddTraits(.isToggle).accessibilityValue(on ? "On" : "Off")
         }
-    }
-}
-
-/// Value or speed, each with a sentence about what it shows.
-private struct CurveGraphPicker: View {
-    let state: CurveState
-    var body: some View {
-        HStack(spacing: 2) {
-            half("Value", false, "Value graph: how high the curve is, is what the property is at that moment")
-            half("Speed", true, "Speed graph: how high the curve is, is how fast the property is changing at that moment")
-        }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well.ui))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
-    }
-    private func half(_ title: String, _ speed: Bool, _ help: String) -> some View {
-        let on = state.speed == speed
-        return Button { state.speed = speed } label: {
-            Text(title).font(Theme.font(11, on ? 650 : 520).ui).foregroundStyle((on ? Theme.accentBright : Theme.text2).ui)
-                .frame(maxWidth: .infinity).frame(height: 17)
-                .background(RoundedRectangle(cornerRadius: 4.5).fill((on ? Theme.accentDeep.faded(0.45) : .clear).ui)).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(help).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -194,7 +173,7 @@ private struct CurveKeyFields: View {
     var body: some View {
         if let f = state.numbers {
             // The widths of the parts below.
-            let sides: CGFloat = (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, (f.title as NSString).size(withAttributes: [.font: Theme.font(11.5, 600)]).width + 2)
+            let sides: CGFloat = (f.into == nil ? 0 : 87) + (f.out == nil ? 0 : 95), name = min(150, Ink.line(f.title, Theme.font(11.5, 600), Theme.text).width + 2)
             let base = name + 104 + CGFloat(f.values.count) * 80 + 8, places = base + sides + (sides > 0 ? 172 : 0)
             HStack(spacing: 10) {
                 Text(f.title).font(Theme.font(11.5, 600).ui).foregroundStyle(Theme.text.ui).lineLimit(1).truncationMode(.middle).frame(width: name, alignment: .leading).help(f.title)

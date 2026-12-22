@@ -84,7 +84,7 @@ enum GlassEffects {
     static let frostedGlass = EffectDef(
         "frostedGlass", "Frosted Glass", .distort,
         about: "The picture behind matte glass: soft, a little milky, with a fine grain that catches the light. Can leave the middle clear.",
-        tags: ["blur", "matte", "ice", "privacy", "frozen", "window", "bathroom", "milky", "panel"],
+        tags: ["blur", "matte", "ice", "privacy", "frozen", "window", "bathroom", "shower door", "milky", "panel"],
         params: [
             .px("blur", "Blur", 44, 0...600, "How far things behind the glass melt together", slider: 0...200),
             .percent("grain", "Grain", 55, 0...100, "How rough the surface is"),
@@ -232,7 +232,7 @@ enum GlassEffects {
     static let glassTiles = EffectDef(
         "glassTiles", "Glass Blocks", .distort,
         about: "A wall of thick glass blocks: each one shows its own bent piece of the picture, with light in its edges.",
-        tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube", "insect", "eye", "fly", "lenses"],
+        tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube", "insect eye", "fly eye", "lenses"],
         params: [
             .percent("amount", "Refraction", 65, -100...150, "How much each block bends the picture; negative turns it over"),
             .px("size", "Block Size", 180, 6...4000, "From one joint to the next", slider: 30...540),
@@ -291,7 +291,7 @@ enum GlassEffects {
     static let magnifier = EffectDef(
         "magnifier", "Magnifier", .distort,
         about: "A round magnifying glass over one spot, with a rim and a shadow. Keyframe the spot to look around; use it to show details.",
-        tags: ["loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle", "magnifying", "glass", "enlarge"],
+        tags: ["magnifying glass", "loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle", "enlarge"],
         params: [
             .number("zoom", "Zoom", 2, 0.1...40, .times, "How much larger things look", slider: 1...8),
             .spot("center", "Center", 50, 50, "Where the glass is held"),

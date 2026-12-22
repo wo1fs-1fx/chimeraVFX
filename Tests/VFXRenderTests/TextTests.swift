@@ -415,6 +415,33 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         let plain = try shot("typing", ["size": 40]).ink.maxX
         #expect(ends[10] > plain)
         #expect(try shot("typing", p.merging(["conceal": 100]) { $1 }).isClear)
+        // Taken away from the end, it stays behind what is left.
+        let whole = try shot("typing", ["size": 40]).ink, left = try shot("typing", p.merging(["conceal": 50, "revealOrder": .text("backward")]) { $1 }).ink
+        #expect(left.minX < whole.minX + 1 && left.maxX < whole.midX + 25, "\(left) \(whole)")
+    }
+
+    /// It is lit while something is typed. From then on it blinks.
+    @Test func cursorBlinks() throws {
+        let plain = try shot("typing", ["size": 40, "color": .text("#FFFFFF")]).ink.maxX
+        func lit(_ times: [Double], keys: [String: [Keyframe]] = [:]) throws -> [Bool] {
+            let p = stage.project(.text, ["text": .text("typing"), "size": 40, "cursor": .text("|"), "revealSoft": 0, "animOffset": .point(.zero), "reveal": 100, "color": .text("#FFFFFF")], 400, 200, keys: keys)
+            return try times.map { Shot(try stage.engine.render(p, at: $0, transparent: true).texture).ink.maxX > (keys.isEmpty ? plain + 1 : 0) }
+        }
+        #expect(try lit([0, 0.4, 0.6, 1, 1.1, 1.7]) == [true, true, false, false, true, false])
+        // Nothing but the cursor before the first letter comes; all letters are there after two seconds.
+        let keys = ["reveal": [Keyframe(1, 0), Keyframe(3, 100)]]
+        let p = stage.project(.text, ["cursor": .text("|"), "reveal": 100], 400, 200, keys: keys), e = Evaluator(project: p, comp: p.mainComp), k = p.mainComp.clips[0]
+        #expect([0.1, 0.7, 1.2, 1.7, 2.2, 2.9, 3.4, 3.7, 4.2].map { TextDrawing.showsCursor(k, e, at: $0) } == [true, false, true, true, true, true, true, false, true])
+    }
+
+    /// Long credits are as sharp as one line of them.
+    @Test func longTextStaysSharp() throws {
+        let lines = (1...90).map { "Line \($0)" }, one: [String: Value] = ["size": 96, "color": .text("#FFFFFF"), "align": .text("center")]
+        let all = values(lines.joined(separator: "\n"), one), last = values("Line 90", one)
+        let move = Double(TextDrawing.layout(all).last!.rect.midY) - TextDrawing.size(all).y / 2, home = Double(TextDrawing.layout(last).last!.rect.midY) - TextDrawing.size(last).y / 2
+        #expect(TextDrawing.size(all).y > 9000)
+        let a = try shot(lines.joined(separator: "\n"), one.merging(["position": .point(Vec2(0, -move))]) { $1 }, 600, 100), b = try shot("Line 90", one.merging(["position": .point(Vec2(0, -home))]) { $1 }, 600, 100)
+        #expect(a.difference(b).mean < 1.5, "\(a.difference(b))")
     }
 
     // MARK: Editing
@@ -450,7 +477,9 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
     @Test func missingFontsFallBack() throws {
         let v = values("Fallback", ["font": .text("No Such Font")])
         #expect(TextDrawing.problem(v)?.contains("No Such Font") == true && TextDrawing.problem(values("x")) == nil && TextDrawing.problem(values("x", ["font": .text("georgia")])) == nil)
-        #expect(try shot("Fallback", ["font": .text("No Such Font"), "size": 40]).difference(shot("Fallback", ["size": 40])).worst == 0)
+        let o = try stage.engine.render(stage.project(.text, ["text": .text("Fallback"), "font": .text("No Such Font"), "size": 40], 400, 200), at: 0, transparent: true)
+        let far = try Shot(o.texture).difference(shot("Fallback", ["size": 40])).worst
+        #expect(o.problems["c"]?.contains("No Such Font") == true && far == 0)
     }
 
     @Test func emptyLongAndHuge() throws {

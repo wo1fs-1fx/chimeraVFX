@@ -68,7 +68,7 @@ report() {  # index
 	read -r r t < "$log.end"
 	if [ "$r" -eq 0 ] && grep -qE "Test run with [1-9]" "$log"; then
 		printf 'ok      %-20s %3s s  %s\n' "$p" "$t" "$(grep "Test run with" "$log" | tail -1 | grep -oE "[0-9]+ tests? passed")"
-	elif [ "$r" -eq 0 ]; then
+	elif grep -q "Test run with 0 tests" "$log" || [ "$r" -eq 69 ]; then
 		FAILED=1; echo "EMPTY   $p: no test has this name"
 	else
 		FAILED=1

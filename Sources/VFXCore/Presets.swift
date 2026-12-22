@@ -83,7 +83,10 @@ public struct TitlePreset: Sendable, Identifiable {
         public let duration: Double
         /// The main color, when the user wants another.
         public let color: RGBA?
-        public init(comp: Comp, start: Double, duration: Double, color: RGBA? = nil) { self.comp = comp; self.start = start; self.duration = duration; self.color = color }
+        /// (A title is made of whole frames, as it will lie on the timeline: moves at its end are worked out from its length.)
+        public init(comp: Comp, start: Double, duration: Double, color: RGBA? = nil) {
+            self.comp = comp; self.start = comp.snapToFrame(start); self.duration = max(comp.frame, comp.snapToFrame(duration)); self.color = color
+        }
     }
 
     public let id: String

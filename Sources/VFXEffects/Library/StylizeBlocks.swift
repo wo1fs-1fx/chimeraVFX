@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let blocks3d = EffectDef(
         "blocks3d", "3D Blocks", .stylize,
         about: "Builds the picture from hundreds of blocks or pins that rise where it is bright, seen from the side in real space. They can roll in waves and jump to the beat.",
-        tags: ["voxel", "isometric", "cubes", "towers", "pins", "pin art", "art", "city", "columns", "skyline", "relief", "3d", "music", "bars", "game"],
+        tags: ["voxel", "isometric", "cubes", "towers", "pin art", "pins", "city", "columns", "skyline", "relief", "3d", "music", "bars", "game"],
         params: [
             .px("cell", "Block Size", 26, 6...400, "How wide a block is", slider: 8...80),
             .percent("height", "Height", 100, -400...400, "How high the bright parts rise; below 0 the dark parts rise instead", slider: -100...200),
@@ -27,6 +27,7 @@ extension StylizeEffects {
         passes: [.blur(scale: 0.5, input: -1) { $0["cell"] * 0.3 }, .run("field", scale: 0.5), .run("effect")],
         animated: true, still: { ($0["waves"] == 0 || $0["speed"] == 0) && $0["beat"] == 0 },
         margin: { 60 + min(abs($0["height"]) + $0["waves"] + $0["beat"], 500) * 2 },
+        follows: EffectNeed.whenBeat(),
         shader: TrippyEffects.kit + """
         // Whole blocks across and down.
         static float2 count_(FX fx, P p) { return max(round(fx.size / max(p.cell, 3.0)), 1.0); }

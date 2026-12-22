@@ -78,10 +78,9 @@ struct WordsRow: View {
     var place: String { "\(r.ref.owner) \(spec.id)" }
 
     var body: some View {
-        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }, giveUp: { desk.giveUp() }) { s, done in
+        TextBox(text: r.mixed ? "" : r.value.text, prompt: r.mixed ? "Different texts" : "", lines: r.ref.owner == .clip && spec.id == "text", inset: NSSize(width: 7, height: 3.5), handle: handle, tab: { desk.ring.go(from: place, back: $0) }, focus: { typing = $0 }, giveUp: { desk.giveUp() }) { s, done in
             if !r.mixed || !s.isEmpty { desk.set(r.ref, .text(s), done) }
         }
-        .padding(.horizontal, 7).padding(.vertical, 3.5)
         .well(typing, radius: 5)
         .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { handle.focus() })
@@ -95,6 +94,7 @@ struct FontField: View {
     let spec: ParamSpec
     let r: Reading
     @Environment(\.hostWindow) private var window
+    @Environment(\.controlName) private var label
     @State private var over = false
 
     var body: some View {
@@ -111,7 +111,7 @@ struct FontField: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((over ? Theme.edgeHover : Theme.edgeSoft).ui, lineWidth: 1))
                 .contentShape(Rectangle())
             }
-            .ownButton()
+            .ownButton().accessibilityLabel(label).accessibilityValue(name)
         }
         .frame(height: 21).onHover { over = $0 }
     }

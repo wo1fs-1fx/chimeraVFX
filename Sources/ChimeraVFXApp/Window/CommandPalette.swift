@@ -90,7 +90,8 @@ final class CommandList {
                     on = mine.isOn
                     if !mine.ready { needs = missing[i.title] ?? missing[path[0]] ?? "Not possible right now" }
                 } else if NSApp.target(forAction: a, to: i.target, from: i) == nil { continue }
-                guard title != "Command Palette…" else { continue }
+                // (The transition is in the library too, and that one is found by more words.)
+                guard title != "Command Palette…", title != "Cross Dissolve" else { continue }
                 let item = i
                 out.append(Entry(id: "menu:" + (path + [i.title]).joined(separator: "/"), title: title, detail: path.joined(separator: " ▸ "), kind: "", symbol: CommandList.symbols[path[0]] ?? "command", keys: Keycaps.of(i), on: on, needs: needs, system: !(i is ActionItem)) { [weak self] in
                     if let needs { self?.model?.say(needs + ".") } else if let mine = item as? ActionItem { mine.fire() } else { NSApp.sendAction(a, to: item.target, from: item) }
@@ -129,15 +130,17 @@ final class CommandList {
 
     private func read() -> (count: Int, entries: [Entry], words: [(String, String)]) {
         var out: [Entry] = [], words: [(String, String)] = []
-        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = []) {
-            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol) { [weak model] in model?.use(item) })
+        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = [], keys: [String] = []) {
+            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol, keys: keys) { [weak model] in model?.use(item) })
             words.append((title, ([kind, detail] + tags).joined(separator: " ")))
         }
         let r = PresetRegistry.shared
         for d in EffectRegistry.shared.all {
             switch d.kind {
             case .filter, .audio: add(.effect(d.id, preset: nil), d.id, d.name, d.category.name, "Effect", d.category.symbol, d.tags)
-            case .transition: add(.transition(d.id, preset: nil), d.id, d.name, "", "Transition", d.category.symbol, d.tags)
+            case .transition:
+                let keys = d.id == "crossfade" ? Keycaps.of(MainMenu.item("Insert/Cross Dissolve")) : []
+                add(.transition(d.id, preset: nil), d.id, d.name, keys.isEmpty ? "" : "Transition", "Transition", d.category.symbol, d.tags, keys: keys)
             case .generator: add(.generator(d.id, preset: nil), d.id, d.name, "", "Generator", d.category.symbol, d.tags)
             }
         }
@@ -404,7 +407,8 @@ private struct PaletteList: View {
         static let row: CGFloat = 36, edge: CGFloat = 6
         private static let fade: CGFloat = 26
         private let palette: CommandList
-        private var round = -1, picked = -1
+        /// What it shows, kept apart from the palette: a view that reads a model while it draws is drawn twice for every change on newer systems.
+        private var hits: [CommandList.Hit] = [], round = -1, picked = -1
         /// How far it is scrolled down.
         private var offset: CGFloat = 0
         private var pressed: Int?
@@ -418,7 +422,7 @@ private struct PaletteList: View {
         override var isFlipped: Bool { true }
 
         func show() {
-            if palette.round != round { round = palette.round; offset = 0; titles = [:]; pressed = nil }
+            if palette.round != round { round = palette.round; hits = palette.hits; offset = 0; titles = [:]; pressed = nil }
             // What is picked shows with a bit of its neighbor, clear of where the list fades out.
             if palette.picked != picked {
                 picked = palette.picked
@@ -428,7 +432,7 @@ private struct PaletteList: View {
             changed()
         }
         private func changed() { offset = Ink.snap(max(0, min(most, offset))); parts = []; needsDisplay = true }
-        private var most: CGFloat { max(0, CGFloat(palette.hits.count) * Board.row + 2 * Board.edge - bounds.height) }
+        private var most: CGFloat { max(0, CGFloat(hits.count) * Board.row + 2 * Board.edge - bounds.height) }
         private func place(_ i: Int) -> CGRect { CGRect(x: Board.edge, y: Board.edge + CGFloat(i) * Board.row - offset, width: bounds.width - 2 * Board.edge, height: Board.row) }
 
         override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); changed() }
@@ -437,12 +441,12 @@ private struct PaletteList: View {
 
         override func draw(_ dirty: NSRect) {
             guard let c = NSGraphicsContext.current?.cgContext else { return }
-            for i in palette.hits.indices where place(i).intersects(bounds) { draw(palette.hits[i], i, place(i), c) }
+            for i in hits.indices where place(i).intersects(bounds) { draw(hits[i], i, place(i), c) }
             if offset < most - 1 { NSGradient(starting: Theme.panel.faded(0), ending: Theme.panel)?.draw(in: CGRect(x: 0, y: bounds.height - Board.fade, width: bounds.width, height: Board.fade), angle: 90) }
         }
 
         private func draw(_ h: CommandList.Hit, _ i: Int, _ r: CGRect, _ c: CGContext) {
-            let e = h.entry, on = i == palette.picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
+            let e = h.entry, on = i == picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
             let base = Ink.snap(r.midY + (Board.plain.ascender + Board.plain.descender) / 2)
             if on {
                 (able ? Theme.wash : Theme.hover.faded(0.5)).setFill()
@@ -500,7 +504,7 @@ private struct PaletteList: View {
 
         private func row(_ e: NSEvent) -> Int? {
             let p = convert(e.locationInWindow, from: nil), i = Int(((p.y + offset - Board.edge) / Board.row).rounded(.down))
-            return bounds.contains(p) && palette.hits.indices.contains(i) ? i : nil
+            return bounds.contains(p) && hits.indices.contains(i) ? i : nil
         }
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -519,16 +523,16 @@ private struct PaletteList: View {
             var press: () -> Void = {}
             override func accessibilityPerformPress() -> Bool { press(); return true }
         }
-        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
+        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind == e.detail ? "" : e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
 
         override func accessibilityChildren() -> [Any]? {
             if parts.isEmpty {
-                parts = palette.hits.indices.map { i in
+                parts = hits.indices.map { i in
                     let p = Part(), r = place(i)
                     p.setAccessibilityRole(.button)
-                    p.setAccessibilityLabel(Board.spoken(palette.hits[i].entry))
-                    p.setAccessibilitySelected(i == palette.picked)
-                    p.setAccessibilityEnabled(palette.hits[i].entry.needs == nil)
+                    p.setAccessibilityLabel(Board.spoken(hits[i].entry))
+                    p.setAccessibilitySelected(i == picked)
+                    p.setAccessibilityEnabled(hits[i].entry.needs == nil)
                     p.setAccessibilityParent(self)
                     // (Counted from the bottom, whatever the view does.)
                     p.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))

@@ -102,7 +102,7 @@ public enum CustomEffects {
         let clock = ["fx.time", "fx.frame", "fx.beat", "fx.loud", "fx.progress"].contains { shader.contains($0) }
         return EffectDef(id, name, category, kind: kind, about: j.first("about", "description")?.text ?? "\(name), made with create_effect.", tags: j["tags"]?.strings ?? [], params: params, presets: presets,
                          passes: passes, assets: try (j["assets"]?.strings ?? []).map(asset), memory: try memory(j["memory"], source), animated: j["animated"]?.bool ?? clock,
-                         margin: try source(j["margin"], "“margin”"), shader: shader)
+                         margin: try source(j["margin"], "“margin”"), follows: { [needs = EffectDef.reads(shader)] _ in needs }, shader: shader)
     }
 
     /// "Heat Wave" → heatWave

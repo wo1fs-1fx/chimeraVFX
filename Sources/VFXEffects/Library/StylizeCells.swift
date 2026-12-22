@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let tileMosaic = EffectDef(
         "tileMosaic", "Tile Mosaic", .stylize,
         about: "Lays the picture in small ceramic tiles with grout between them. The rows of tiles bend along the shapes, like an old floor or a church wall.",
-        tags: ["ceramic", "roman", "byzantine", "floor", "wall", "grout", "stone", "bathroom", "tesserae"],
+        tags: ["tiles", "ceramic", "roman", "byzantine", "floor", "wall", "grout", "stone", "bathroom", "tesserae"],
         params: [
             .px("size", "Tile Size", 24, 8...200, "How big the tiles are", slider: 12...80),
             .percent("grout", "Grout", 12, 2...50, "How wide the gaps between the tiles are"),
@@ -46,20 +46,23 @@ extension StylizeEffects {
           float2 v = fx.pass(1, fx.uv).xy + 0.5 * fx.pass(2, fx.uv).xy;
           return halfAngle(halfAngle(v * p.follow + float2(0.003 + 0.5 * pow(1.0 - p.follow, 3.0), 0.0)));
         }
-        // Where an outline runs near here: how far away it is, along which side of the tiles, and how much it counts. Gaps should run along it, not through tiles.
+        // Where outlines run near here: how far away one is along each of the two sides of the tiles, and how much it counts. Gaps should run along it, not through tiles.
         float4 anchors(FX fx, P p) {
-          float s = size_(p); float2 d = turnAt(fx, p); float4 best = 0.0;
+          float s = size_(p); float2 d = turnAt(fx, p); float4 found = 0.0;
           for (int a = 0; a < 2; a++) {
             float2 e = a == 0 ? d : side(d); float3 m = 0.0;
             for (int i = -6; i <= 6; i++) { float o = float(i) / 6.0 * 0.8, k = fx.pass(0, (fx.pos + e * o * s) / fx.size).z; k *= k; m += k * float3(1.0, o, o * o); }
-            float mid = m.y / max(m.x, 1e-6), wide = m.z / max(m.x, 1e-6) - mid * mid, k = smoothstep(0.1, 1.0, m.x) * smoothstep(0.16, 0.04, wide);
-            if (k > best.z) best = float4(mid * s, float(a), k, 0.0);
+            float mid = m.y / max(m.x, 1e-6), wide = m.z / max(m.x, 1e-6) - mid * mid;
+            found[a] = mid * s; found[a + 2] = p.follow * smoothstep(0.1, 1.0, m.x) * smoothstep(0.16, 0.04, wide);
           }
-          best.z *= p.follow; return best;
+          return found;
         }
+        // The way to the nearest whole number, but none from halfway between two: like that nothing ever jumps from one side to the other.
+        static float2 home(float2 l) { return sin(l * TAU) / TAU; }
         float4 lay(FX fx, P p) {
           float s = size_(p);
-          if (fx.iter == 0) return float4(0.0, 0.0, turnAt(fx, p));
+          // All start from one straight grid, so that calm places have nothing to agree on.
+          if (fx.iter == 0) return float4(nearest(Grid { fx.size * 0.5, float2(1.0, 0.0) }, fx.pos, s) - fx.pos, turnAt(fx, p));
           // Big blocks agree first, then smaller and smaller ones.
           texture2d<float> t = fx.prevT; int2 own = texelOf(fx, t, fx.pos); int k = max(1, int(exp2(max(2.0, 7.0 - float((fx.iter - 1) / 2))) * fx.px * 0.25 + 0.5));
           int2 here = min(own / k * k + k / 2, int2(t.get_width(), t.get_height()) - 1); Grid g = gridAt(fx, t, here); float2 x = middleOf(fx, t, here), push = 0.0; float n = 0.15;
@@ -67,12 +70,12 @@ extension StylizeEffects {
             int2 there = here + int2(i, j) * k;
             if ((i == 0 && j == 0) || any(there < 0) || any(there >= int2(t.get_width(), t.get_height()))) continue;
             Grid o = gridAt(fx, t, there); float2 m = 0.5 * (x + middleOf(fx, t, there)), e = nearest(o, m, s) - nearest(g, m, s);
-            float2 l = float2(dot(e, g.d), dot(e, side(g.d))) / s; l -= round(l);
+            float2 l = home(float2(dot(e, g.d), dot(e, side(g.d))) / s);
             float w = i == 0 || j == 0 ? 1.0 : 0.6; push += w * s * (g.d * l.x + side(g.d) * l.y); n += w;
           }
           g.at += push / n;
           float4 a = fx.passT[3].read(uint2(here));
-          float2 e = a.y < 0.5 ? g.d : side(g.d); float l = dot(x + e * a.x - g.at, e) / s; g.at += e * s * (fract(l) - 0.5) * a.z * 0.8 * (fx.iter < 11 ? 1.0 : 0.0);
+          if (fx.iter < 11) { float2 o = x - g.at, l = home((float2(dot(o, g.d), dot(o, side(g.d))) + a.xy) / s - 0.5) * a.zw * 0.8 * s; g.at += g.d * l.x + side(g.d) * l.y; }
           return float4(nearest(g, fx.pos, s) - fx.pos, t.read(uint2(own)).zw);
         }
         // The tile at x. Asking again at its middle gives all of its pixels the same answer.
@@ -138,7 +141,7 @@ extension StylizeEffects {
     static let crystallize = EffectDef(
         "crystallize", "Crystallize", .stylize,
         about: "Breaks the picture into cut crystals that catch the light, each showing the color behind it.",
-        tags: ["crystals", "gems", "facets", "diamond", "ice", "frost", "voronoi", "cells", "glass"],
+        tags: ["crystals", "gems", "facets", "diamond", "ice", "frost", "voronoi", "cells", "glass", "gemstone"],
         params: [
             .px("size", "Crystal Size", 64, 6...500, "How big the crystals are", slider: 12...180),
             .percent("facets", "Facets", 55, 0...100, "How strongly the cut sides catch the light; none leaves flat cells"),
@@ -181,11 +184,11 @@ extension StylizeEffects {
           float lit = mix(0.5 * (rnd.x - 0.45) + 0.25 * dot(q - own, light), 0.55 * facing + 0.45 * (cut.y - 0.5) + 0.25 * (r - 0.6) * facing, facet) * p.facets;
           rgb = lit > 0.0 ? 1.0 - (1.0 - rgb) * (1.0 - 0.6 * lit) + rgb * lit * 0.45 : rgb * (1.0 + 0.95 * lit);
           // A few sides send the light straight back.
-          rgb += p.facets * fine * facet * (0.25 + 0.75 * rgb) * smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing) * 0.7;
+          rgb += p.facets * facet * (0.25 + 0.75 * rgb) * mix(0.03, smoothstep(0.88, 0.97, cut.z) * smoothstep(-0.2, 0.8, facing), fine) * 0.7;
           // Light in the edges: along the rim, and fainter on the ridges and around the table.
-          float line = 1.1 * max(fx.px, 0.7) * pixel, ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
+          float line = 1.1 * max(fx.px, 0.7) * pixel, thin = min(1.0, fx.px / 0.7), ridge = abs(r - second) / max(length(slope - slope2), 1e-4), rim = smoothstep(line, 0.0, side);
           float inner = p.facets > 0.0 ? max(facet * smoothstep(line, 0.0, ridge), smoothstep(line, 0.0, abs(toTable)) * step(0.01, table)) : 0.0;
-          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * (0.35 + 0.65 * fine) * max(rim, inner * (0.35 + 0.5 * cut.x)));
+          rgb = mix(rgb, 1.0 - (1.0 - rgb) * 0.3, p.edges_ * thin * max(rim, inner * (0.35 + 0.5 * cut.x)));
           return premul(clamp(rgb, 0.0, 1.0), fx.src().a);
         }
         """)
@@ -218,16 +221,16 @@ extension StylizeEffects {
         static float size_(P p) { return max(p.size, 10.0); }
         static float3 labAt(FX fx, float2 pos) { return rgb2oklab(plain(cellColor(fx, 0, pos))); }
         // One seed for each cell of a grid, where the picture is calm, so that every piece gets a color of its own instead of a mix of two.
+        // Each cell has its favorite places, in an order of its own. How much each counts changes gradually, so that pieces glide when the picture moves, and never jump.
         float4 seeds(FX fx, P p) {
-          float size = size_(p); float2 cell = floor((fx.pos - fx.size * 0.5) / size), best = 0.0; float least = 1e9;
+          float size = size_(p); float2 cell = floor((fx.pos - fx.size * 0.5) / size); float3 sum = 0.0; int first = int(hash12(cell + 0.7 + float(p.seed)) * 9.0), step_ = hash12(cell + 4.3 + float(p.seed)) < 0.5 ? 2 : 5;
           for (int i = 0; i < 9; i++) {
-            float2 o = (float2(i % 3, i / 3) - 1.0) * 0.27 + (hash22(cell * 3.1 + float(i) + float(p.seed) * 5.7) - 0.5) * 0.26, at = (cell + 0.5 + o) * size + fx.size * 0.5; float e = 0.16 * size;
+            float2 o = (float2(i % 3, i / 3) - 1.0) * 0.34 + (hash22(cell * 3.1 + float(i) + float(p.seed) * 5.7) - 0.5) * 0.34, at = (cell + 0.5 + o) * size + fx.size * 0.5; float e = 0.16 * size;
             float4 a = cellColor(fx, 0, at + float2(e, 0)) - cellColor(fx, 0, at - float2(e, 0)), b = cellColor(fx, 0, at + float2(0, e)) - cellColor(fx, 0, at - float2(0, e));
             // Beside the letters of a title there is no color.
-            float d = dot(a, a) + dot(b, b) + 0.004 * hash12(cell + float(i) * 3.7 + float(p.seed)) + 2.0 * (1.0 - cellColor(fx, 0, at).a);
-            if (d < least) { least = d; best = o; }
+            float d = dot(a, a) + dot(b, b) + 0.006 + 2.0 * (1.0 - cellColor(fx, 0, at).a); sum += float3(o, 1.0) * exp2(-2.0 * float((i * step_ + first) % 9)) / (d * d);
           }
-          return float4(best, 0.0, 1.0);
+          return float4(sum.xy / sum.z, 0.0, 1.0);
         }
         static float4 cellData(FX fx, int i, float2 cell, float size) { return fx.passT[i].sample(smpNearest, fx.map((cell + 0.5) * size / fx.size + 0.5)); }
         static float2 seedOf(FX fx, float2 cell, float size) { return (cell + 0.5 + cellData(fx, 1, cell, size).xy) * size + fx.size * 0.5; }
@@ -360,7 +363,8 @@ extension StylizeEffects {
           // The brightness of the corners makes them stand up, and the light falls on the folds.
           float2 u = f.b - f.a, v = f.c - f.a; float ha = luma(a.rgb), hb = luma(b.rgb) - ha, hc = luma(c.rgb) - ha, area = cross_(u, v);
           float2 slope = float2(hb * v.y - hc * u.y, hc * u.x - hb * v.x) / max(abs(area), 0.05);
-          float rnd = hash12(floor(m * 37.0) + 5.0) - 0.5, lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
+          // Chance changes slowly with the place, so that a fold keeps its light when its corners move a hair.
+          float rnd = clamp((vnoise(m * 2.6 + 5.0) - 0.5) * 1.3, -0.5, 0.5), lit = p.relief * clamp(-dot(slope, float2(cos(p.light), sin(p.light))) * 1.5 + rnd * 0.55, -0.8, 0.8);
           if (p.blend > 0.0) {
             float3 w = float3(cross_(f.b - q, f.c - q), cross_(f.c - q, f.a - q), cross_(f.a - q, f.b - q)) / area;
             all = mix(all, max(o + (a * w.x + b * w.y + c * w.z - o) * 1.4, 0.0), p.blend);

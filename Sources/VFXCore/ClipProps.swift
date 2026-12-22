@@ -23,7 +23,7 @@ public enum ClipProps {
     public static let opacity = ParamSpec(id: "opacity", name: "Opacity", kind: .number, def: 100, range: 0...100, unit: .percent, help: "0 is invisible, 100 is solid", group: "Transform")
     public static let rotationX = ParamSpec(id: "rotationX", name: "Tilt (3D)", kind: .angle, def: 0, range: -36000...36000, slider: -90...90, unit: .degrees, help: "Turns it in depth around its horizontal axis", group: "3D")
     public static let rotationY = ParamSpec(id: "rotationY", name: "Swing (3D)", kind: .angle, def: 0, range: -36000...36000, slider: -90...90, unit: .degrees, help: "Turns it in depth around its vertical axis", group: "3D")
-    public static let depth = ParamSpec(id: "depth", name: "Depth (3D)", kind: .number, def: 0, range: -100_000...3000, slider: -3000...1500, unit: .px, help: "Pushes it away (negative) or brings it closer (positive)", group: "3D")
+    public static let depth = ParamSpec(id: "depth", name: "Depth (3D)", kind: .number, def: 0, range: -100_000...20_000, slider: -3000...1500, unit: .px, help: "Pushes it away (negative) or brings it closer (positive)", group: "3D")
     public static let skew = ParamSpec(id: "skew", name: "Skew", kind: .angle, def: 0, range: -85...85, unit: .degrees, help: "Slants it sideways", group: "3D")
 
     public static let transform = [position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew]
@@ -92,7 +92,7 @@ public enum ClipProps {
         ParamSpec(id: "animOpacity", name: "From Opacity", kind: .number, def: 0, range: 0...100, unit: .percent, group: "Text Animator"),
         ParamSpec(id: "animBlur", name: "From Blur", kind: .number, def: 0, range: 0...200, slider: 0...60, unit: .px, group: "Text Animator"),
         ParamSpec(id: "animTracking", name: "From Tracking", kind: .number, def: 0, range: -100...1000, slider: -20...200, help: "Extra letter spacing that closes up as the text arrives", group: "Text Animator"),
-        ParamSpec(id: "cursor", name: "Typing Cursor", kind: .text, def: "", help: "A character that follows the reveal, like | or ▌", group: "Text Animator"),
+        ParamSpec(id: "cursor", name: "Typing Cursor", kind: .text, def: "", help: "A character that follows the reveal, like | or ▌. It blinks when nothing is typed", group: "Text Animator"),
     ]
 
     // MARK: Shapes
@@ -122,6 +122,22 @@ public enum ClipProps {
         ParamSpec(id: "roundCaps", name: "Round Ends", kind: .toggle, def: true, group: "Trim Outline"),
     ]
 
+    /// What a new shape is made with, so it looks right at once. `unit` is the frame's scale (`Comp.unit`).
+    public static func newShape(_ id: String, unit u: Double) -> [String: Prop] {
+        func px(_ n: Double) -> Prop { Prop(.number((n * u).rounded())) }
+        func size(_ w: Double, _ h: Double) -> Prop { Prop(.point(Vec2((w * u).rounded(), (h * u).rounded()))) }
+        var p = ["shape": Prop(.text(id)), "shapeSize": size(400, 400)]
+        switch id {
+        // Those are nothing but their outline.
+        case "line", "arrow": p["shapeSize"] = size(600, 0); p["strokeWidth"] = px(14)
+        case "arc": p["strokeWidth"] = px(24)
+        case "bubble": p["shapeSize"] = size(560, 380); p["round"] = px(48)
+        case "burst": p["points"] = 12; p["inner"] = 68
+        default: break
+        }
+        return p
+    }
+
     public static let solid: [ParamSpec] = [
         ParamSpec(id: "color", name: "Color", kind: .color, def: "#17191C", group: "Solid"),
     ]
@@ -134,7 +150,7 @@ public enum ClipProps {
         ParamSpec(id: "rotation", name: "Rotation", kind: .angle, def: 0, range: -36000...36000, slider: -180...180, unit: .degrees),
         ParamSpec(id: "round", name: "Round Corners", kind: .number, def: 0, range: 0...100, unit: .percent),
         ParamSpec(id: "path", name: "Path", kind: .outline, def: .outline(Outline([])), help: "The drawn outline, in percent of the picture"),
-        ParamSpec(id: "feather", name: "Feather", kind: .number, def: 0, range: 0...2000, slider: 0...200, unit: .px, help: "Softens the edge"),
+        ParamSpec(id: "feather", name: "Feather", kind: .number, def: 0, range: 0...2000, slider: 0...200, unit: .px, help: "Softens the edge: it fades this far to both sides"),
         ParamSpec(id: "expansion", name: "Expansion", kind: .number, def: 0, range: -2000...2000, slider: -100...100, unit: .px, help: "Grows or shrinks the mask"),
         ParamSpec(id: "opacity", name: "Opacity", kind: .number, def: 100, range: 0...100, unit: .percent),
     ]

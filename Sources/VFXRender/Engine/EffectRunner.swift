@@ -187,6 +187,9 @@ extension FrameContext {
             return t?.mtl ?? empty
         }
         let there = assets.enumerated().reduce(0) { $1.element == nil ? $0 : $0 | 1 << $1.offset }
+        if engine.subjects != nil, zip(assets, def.assets).contains(where: { $0 == nil && $1.isSubject(values) }) {
+            notes[effect.id] = source == nil ? "It looks for a person or a thing in a video or photo, and this is neither." : "Nobody and nothing stands out in this picture, so all of it counts as background."
+        }
         u.room = SIMD4(Float(pic.tex.width), Float(pic.tex.height), Float(fade), Float(there))
 
         // The assets' textures go back to the pool when nobody holds them, so they are held until the last step is encoded.
