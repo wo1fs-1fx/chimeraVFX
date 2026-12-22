@@ -241,7 +241,8 @@ extension Y2KEffects {
           // Twelve spokes, the brightest one step further twelve times a second.
           float turn_ = atan2(q.x, -q.y) / TAU * 12.0, spoke = floor(turn_ + 0.5), age = fmod(floor(s * 12.0) - spoke + 24.0, 12.0) / 12.0; float2 d = turn(q, -spoke / 12.0 * TAU);
           float on = edge((sdSegment(d, float2(0.0, -38.0), float2(0.0, -66.0)) - 7.0) * fx.px) * mix(1.0, 0.22, pow(age, 0.6)), words = fx.aux(0, fx.uv).a, soft = exp(-max(length(q) - 66.0, 0.0) / 70.0) * 0.3;
-          c.rgb *= 1.0 - soft; return float4(mix(c.rgb, float3(c.a), max(on, words)), c.a);
+          // The sign stands over a title's letters and between them alike.
+          float sign = max(on, words); c.rgb *= 1.0 - soft; return float4(mix(c.rgb, float3(1.0), sign), max(c.a, sign));
         }
         """)
 }
