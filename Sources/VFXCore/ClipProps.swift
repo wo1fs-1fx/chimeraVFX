@@ -48,7 +48,7 @@ public enum ClipProps {
     // MARK: Sound
 
     public static let audio: [ParamSpec] = [
-        ParamSpec(id: "volume", name: "Volume", kind: .number, def: 100, range: 0...400, slider: 0...200, unit: .percent, help: "100 is as recorded, 0 is silent, 200 is twice as loud (+6 dB)", group: "Audio"),
+        ParamSpec(id: "volume", name: "Volume", kind: .number, def: 100, range: 0...400, slider: 0...200, unit: .percent, help: "100 is as recorded, 0 is silent, 200 is twice as loud. Decibels work, too: \"-6 dB\"", group: "Audio"),
         ParamSpec(id: "pan", name: "Pan", kind: .number, def: 0, range: -100...100, unit: .percent, help: "-100 is all left, 100 is all right", group: "Audio"),
         ParamSpec(id: "fadeIn", name: "Fade In", kind: .number, def: 0, range: 0...600, slider: 0...5, unit: .seconds, help: "Seconds the sound takes to come up", group: "Audio", animatable: false),
         ParamSpec(id: "fadeOut", name: "Fade Out", kind: .number, def: 0, range: 0...600, slider: 0...5, unit: .seconds, help: "Seconds the sound takes to go away at the end", group: "Audio", animatable: false),
