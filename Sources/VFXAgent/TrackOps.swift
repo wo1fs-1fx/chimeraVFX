@@ -67,7 +67,8 @@ enum Track {
         let size = try call.flag("scale") ?? (old?.props["scale"]?.isAnimated ?? false), turn = try call.flag("rotation") ?? (old?.props["rotation"]?.isAnimated ?? false), side = try call.text("place")
         let needsNull = spots.isEmpty || !hung.isEmpty || old != nil
         let (null, keys): (Clip?, Int) = try call.edit { p in
-            guard var c = p.comp(c.id), c.clip(k.id) != nil else { throw CommandError("\(k.label) isn't there any more.") }
+            guard var c = p.comp(c.id), let now = c.clip(k.id) else { throw CommandError("\(k.label) isn't there any more.") }
+            guard now.start == k.start, now.sourceIn == k.sourceIn, now.speed == k.speed, now.reversed == k.reversed, now.fit == k.fit, now.parent == k.parent, now.props == k.props else { throw CommandError("\(k.label) was changed while it was followed, so nothing fits any more. Follow it again.") }
             var null = old.flatMap { c.clip($0.id) }, keys = 0
             if needsNull {
                 if null == nil {
@@ -107,14 +108,14 @@ enum Track {
         if let t = found.lostBefore, !found.wasStopped { s += " Before \(Show.time(t)) it isn't there\(found.lostAfter == nil ? ": \(why)" : "")." }
         for r in found.covered.prefix(3) { call.warn("From \(Show.time(r.lowerBound)) to \(Show.time(r.upperBound)) something is in front of it. There it goes on as it must have gone.") }
         if let null {
-            s += hung.isEmpty ? " Hang clips on it with \(Show.call("set", ["clip": "…", "set": ["parent": .string(null.id), "position": "0, 0"]])): their position counts from it then." : " Look at a few moments with render_frame at \"\(Read.list(moments(first, last), ",").replacingOccurrences(of: ",,", with: ","))\"."
+            let some = [0.1, 0.5, 0.9].map { (share: Double) -> String in (((first + (last - first) * share) * 100).rounded() / 100).short }
+            s += hung.isEmpty ? " Hang clips on it with \(Show.call("set", ["clip": "…", "set": ["parent": .string(null.id), "position": "0, 0"]])): their position counts from it then." : " Look at a few moments with render_frame at \"\(some.joined(separator: ", "))\"."
         }
         func time(_ t: Double?) -> JSON { t.map { .number($0.tidyTime) } ?? .null }
         return CommandResult(s, data: ["null": null.map { .string($0.id) } ?? .null, "clip": .string(k.id), "from": time(first), "to": time(last), "at": time(mark.at), "box": spot(mark, c), "lost_after": time(found.lostAfter), "lost_before": time(found.lostBefore),
                                        "why": all ? .null : .string(found.wasStopped ? "stopped" : found.why.rawValue), "keyframes": .number(Double(keys)), "attached": .list(hung.map(\.id)),
                                        "last_place": found.places.last.map { ["x": .number(($0.position.x / c.size.x * 100 + 50).tidy), "y": .number(($0.position.y / c.size.y * 100 + 50).tidy)] } ?? .null])
     }
-    private static func moments(_ a: Double, _ b: Double) -> [String] { [0.1, 0.5, 0.9].map { (((a + (b - a) * $0) * 100).rounded() / 100).short } }
     private static func spot(_ m: Tracking.Mark, _ c: Comp) -> JSON {
         let a = m.middle - m.size * 0.5, b = m.middle + m.size * 0.5
         return .string([a.x / c.size.x, a.y / c.size.y, b.x / c.size.x, b.y / c.size.y].map { (($0 * 1000 + 500).rounded() / 10).short }.joined(separator: ", "))

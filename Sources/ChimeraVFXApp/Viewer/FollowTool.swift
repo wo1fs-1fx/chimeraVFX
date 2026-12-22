@@ -85,11 +85,13 @@ final class FollowHandles: StageHandles {
 /// While the box lies over the picture: what goes along, and the button that starts.
 struct FollowChoice: View {
     let model: AppModel
+    let words: Bool
     var body: some View {
         if let f = model.viewer.following {
             HStack(spacing: 4) {
-                IconButton("arrow.up.left.and.arrow.down.right", "What sticks to it also gets larger and smaller with it", on: f.grows) { model.viewer.following?.grows.toggle() }
-                IconButton("arrow.clockwise", "What sticks to it also turns with it", on: f.turns) { model.viewer.following?.turns.toggle() }
+                if words { Text("Also").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text2.ui) }
+                Chip("Size", on: f.grows) { model.viewer.following?.grows.toggle() }.help("What sticks to it also gets larger and smaller with it")
+                Chip("Turn", on: f.turns) { model.viewer.following?.turns.toggle() }.help("What sticks to it also turns with it")
                 TextButton("Follow", style: .accent, height: 22) { model.follow(f) }
             }
             .fixedSize().padding(.trailing, 8)
