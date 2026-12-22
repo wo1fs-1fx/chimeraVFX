@@ -72,12 +72,12 @@ private struct PlayButton: View {
     @State private var over = false
     var body: some View {
         Button { player.toggle() } label: {
-            Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle((over ? Theme.accentBright : Theme.text).ui)
+            Image(systemName: player.busy ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle((over ? Theme.accentBright : Theme.text).ui)
                 // The triangle's weight lies left of its middle.
-                .offset(x: player.playing ? 0 : 1)
+                .offset(x: player.busy ? 0 : 1)
                 .frame(width: 34, height: 28).background(RoundedRectangle(cornerRadius: 8).fill((over ? Theme.hover : Theme.raised).ui)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.padding(.horizontal, 3).help(player.playing ? "Pause (Space)" : "Play (Space)").accessibilityLabel(player.playing ? "Pause" : "Play")
+        .buttonStyle(.plain).onHover { over = $0 }.padding(.horizontal, 3).help(player.busy ? "Pause (Space)" : "Play (Space)").accessibilityLabel(player.busy ? "Pause" : "Play")
     }
 }
 
@@ -260,8 +260,7 @@ private struct SoundControl: View {
                 }
             }
             .frame(width: 58, height: 24)
-            .accessibilityElement().accessibilityLabel("Volume").accessibilityValue("\(Int((v * 100).rounded())) %")
-            .accessibilityAdjustableAction { player.volume = (v + ($0 == .increment ? 0.1 : -0.1)).clamped(0, 1) }
+            .spokenSlider("Volume", "\(Int((v * 100).rounded())) %") { player.volume = (v + $0 / 10).clamped(0, 1) }
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }

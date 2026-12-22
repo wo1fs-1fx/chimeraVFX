@@ -39,16 +39,16 @@ struct History {
 
     static func hash(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
 
-    /// Oldest first.
-    func list() -> [Version] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.compactMap { n -> Version? in
-            let u = folder.appendingPathComponent(n)
+    /// Oldest first; all of them, or only the newest.
+    func list(last most: Int = .max) -> [Version] {
+        let numbers = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap { Int($0) }.sorted().suffix(most)
+        return numbers.compactMap { i -> Version? in
+            let u = folder.appendingPathComponent(String(i))
             // The head is one line of JSON at the start; the rest isn't needed to find a version.
-            guard let i = Int(n), let f = try? FileHandle(forReadingFrom: u), let d = try? f.read(upToCount: 4096), let end = d.firstIndex(of: 10),
+            guard let f = try? FileHandle(forReadingFrom: u), let d = try? f.read(upToCount: 4096), let end = d.firstIndex(of: 10),
                   let h = try? JSONDecoder().decode(Version.Head.self, from: d[..<end]) else { return nil }
             return Version(number: i, head: h, url: u)
-        }.sorted { $0.number < $1.number }
+        }
     }
 
     func data(_ v: Version) throws -> Data {
@@ -90,8 +90,11 @@ struct History {
     /// People and each agent count for themselves: how something was before an agent came is what one looks for most.
     private func thin(_ all: [Version]) {
         Files.sweep(folder)
+        // What the last change came from stays, and what that came from: Undo leads there, however much was tried out and taken back since.
+        var way: Set<String> = [], from = all.last?.head.from
+        while let h = from, way.count < History.steps - 1, way.insert(h).inserted { from = all.last { $0.head.hash == h }?.head.from }
         var taken: Set<String> = []
-        for v in all.dropLast(History.steps).reversed() {
+        for v in all.dropLast(History.steps).reversed() where !way.contains(v.head.hash) {
             let age = -v.head.at.timeIntervalSinceNow, hour = 3600.0
             let slot = age < 3 * hour ? hour / 6 : (age < 48 * hour ? hour : (age < 60 * 24 * hour ? 24 * hour : 30 * 24 * hour))
             if !taken.insert("\(slot) \((v.head.at.timeIntervalSince1970 / slot).rounded(.down)) \(v.head.who)").inserted { try? FileManager.default.removeItem(at: v.url) }
