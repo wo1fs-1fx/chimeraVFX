@@ -32,6 +32,8 @@ Sources/ChimeraVFXApp/
   does the same after something was done to clips from elsewhere.
 - Files are chosen, saved and shown in the Finder through `Finder` only: in test runs no window may open on the person's display.
 - Locked clips are looked at, not changed: `unlocked(clips)` gives those that can be, and says why when there are none.
+- `say(text, buttons)` shows a message at the bottom of the window. A button that means the project as it is now says for how long
+  (`fits`): `undoing` only until the next step, "Unlock" while something is still locked. When it doesn't fit any more the message goes away.
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
