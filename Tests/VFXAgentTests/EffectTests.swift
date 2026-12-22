@@ -237,6 +237,9 @@ import VFXRender
         b.ok(["op": "remove_effect", "clip": "c2", "effect": "chimeraFX"])
         b.ok(["op": "apply_look", "clip": "c2", "look": "Golden Reel"])
         #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"])
+        // Copied, it takes the place of the look that is there.
+        b.ok(["op": "copy_effects", "from": "c1", "to": "c2", "effects": "chimeraFX"])
+        #expect(try b.clip("c2").effects.map(\.type).suffix(2) == ["chimeraFX", "cinemaBars"] && b.clip("c2").effects.filter { $0.type == ChimeraFX.effect }.map { $0.params["look"] } == [e.params["look"]])
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
         b.no(["op": "apply_look", "clip": "c1"], "list_looks")
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")

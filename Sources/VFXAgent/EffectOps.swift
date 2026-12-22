@@ -498,7 +498,7 @@ enum Effects {
                 }
                 Edits.change(k.id, f.comp.id, in: &p) { x in
                     if replace { x.effects = [] }
-                    x.effects += new
+                    x.add(new)
                     if props { Edits.look(of: from, on: &x) }
                 }
                 done.append(k)
@@ -527,7 +527,7 @@ enum Effects {
                     return Effect(id: p.newID("e"), type: d.id, params: e.params.filter { d.param($0.key) != nil }.mapValues { Prop($0) })
                 }
                 fx += new.map(\.id)
-                Edits.change(k.id, f.comp.id, in: &p) { x in x.effects = (replace ? [] : x.effects) + new }
+                Edits.change(k.id, f.comp.id, in: &p) { x in if replace { x.effects = [] }; x.add(new) }
             }
             return (("Added “\(s.name)” (\(s.effects.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: " + "))) to \(Finder.some(clips)).", clips.map(\.id), fx, f.comp.id, p), "Apply “\(s.name)”")
         }
@@ -617,7 +617,7 @@ enum Effects {
                 if json != nil { e.params["strength"] = nil }
                 if let strength { e.params["strength"] = strength >= 100 ? nil : Prop(.number(strength.clamped(0, 100))) }
                 fx.append(e.id)
-                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.add(look: e) } }
+                Edits.change(k.id, f.comp.id, in: &p) { x in if let i = x.effects.firstIndex(where: { $0.id == e.id }) { x.effects[i] = e } else { x.add([e]) } }
             }
             if fx.isEmpty { throw CommandError("\(Finder.some(none)) \(none.count == 1 ? "has" : "have") no look yet. Say which one to put on.") }
             let done = clips.filter { k in !none.contains { $0.id == k.id } }, who = Finder.some(done)
