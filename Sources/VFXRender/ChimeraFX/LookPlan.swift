@@ -64,8 +64,9 @@ final class LookPlan: @unchecked Sendable {
 
     // MARK: Ready-made plans
 
-    /// Points along each side of a color table. Pictures get what ChimeraFX uses for finished images.
-    static let full = 65, small = 33
+    /// Points along each side of a color table, for finished pictures and for quick ones. White lies at 0.8 of a side, where the tables
+    /// have a bend: with these numbers a point is exactly there. (With ChimeraFX's own 65 and 33, white comes out up to 2 and 5 % too bright.)
+    static let full = 66, small = 36
 
     private final class Slot: @unchecked Sendable { let lock = NSLock(); var plan: Result<LookPlan, Error>?; var used = 0 }
     private static let lock = NSLock()
