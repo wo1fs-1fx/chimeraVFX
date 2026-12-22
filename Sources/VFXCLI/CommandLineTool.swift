@@ -9,6 +9,8 @@ final class CommandLineTool: @unchecked Sendable {
     private let words: [String]
     private let environment: [String: String]
     private var json = false
+    /// Tells how far it is as JSON, a line each time, for a program that started this one.
+    private var tells = false
     private var who: String
     private var picture: String?
     private let folder = FileManager.default.currentDirectoryPath
@@ -27,6 +29,7 @@ final class CommandLineTool: @unchecked Sendable {
             i += 1
             switch a {
             case "--json": json = true
+            case "--progress": tells = true
             case "--offline", "--local": offline = true
             case "--agent", "--who": who = next ?? who; i += 1
             case "--home": if let next { setenv("CHIMERAVFX_HOME", (next as NSString).expandingTildeInPath, 1) }; i += 1
@@ -53,6 +56,7 @@ final class CommandLineTool: @unchecked Sendable {
 
     /// One line that changes, for people who watch.
     private func news(_ k: Double, _ s: String) {
+        if tells { return FileHandle.standardError.write(Data((JSON.object(["event": "progress", "fraction": .number((k * 1000).rounded() / 1000), "message": .string(s)]).string() + "\n").utf8)) }
         guard isTerminal else { return }
         let t = String("\(Int((k * 100).rounded()).formatted())% \(s)".prefix(100))
         FileHandle.standardError.write(Data(("\r" + t + String(repeating: " ", count: max(0, line - t.count))).utf8))
@@ -74,9 +78,11 @@ final class CommandLineTool: @unchecked Sendable {
       chimeravfx '{"op": …}'                        a command as JSON, or a list of them
       chimeravfx mcp [--tools basic|full|all]       MCP server on standard input and output, for AI agents
       chimeravfx serve                              the local web API, without the app
+      chimeravfx chimera [add|remove]               lets chats in the Chimera app make videos with it
 
-    Options: --json (answer as JSON), --agent NAME (who makes the changes), --offline (don't use the running app),
-             --home FOLDER, --picture FILE (where a picture goes), --version
+    Options: --json (answer as JSON), --progress (how far it is, as lines of JSON on standard error),
+             --agent NAME (who makes the changes), --offline (don't use the running app), --home FOLDER,
+             --picture FILE (where a picture goes), --version
     name=@file puts in what is in a file. CHIMERAVFX_PROJECT names a project that is used when none is given.
 
     Example: chimeravfx create_project "Trip to Rome" format=vertical
@@ -97,6 +103,7 @@ final class CommandLineTool: @unchecked Sendable {
         case "ops", "commands": return ops(rest.first)
         case "mcp": return mcp(rest)
         case "serve": return serve(rest)
+        case "chimera": return chimera(rest.first)
         case "docs": say(Reference.document()); return 0
         case "apply": return apply(rest)
         default: break
@@ -138,7 +145,7 @@ final class CommandLineTool: @unchecked Sendable {
     }
 
     private func show(_ result: CommandResult, _ op: String) -> Int32 {
-        var r = result, file: String?
+        var r = result, file: String?, exports: [JSON] = []
         if let p = r.picture {
             let ending = r.pictureType == "image/png" ? "png" : "jpg"
             let to = picture.map { p in let s = (p as NSString).expandingTildeInPath; return s.hasPrefix("/") ? s : folder + "/" + s } ?? NSTemporaryDirectory() + "chimeravfx/\(r.project ?? "picture")-\(op)-\(Int(Date().timeIntervalSince1970 * 1000) % 100_000_000).\(ending)"
@@ -149,10 +156,11 @@ final class CommandLineTool: @unchecked Sendable {
             } catch { r.warnings.append("The picture could not be written to \(to): \(error.localizedDescription)") }
         }
         // Exports that are still running here would end with this program.
-        if router.isBusy { for x in router.finish(news: { [self] k, s in news(k, s) }) { r.message += "\n" + x.message; r.ok = r.ok && x.ok } }
+        if router.isBusy { for x in router.finish(news: { [self] k, s in news(k, s) }) { r.message += "\n" + x.message; r.ok = r.ok && x.ok; r.warnings += x.warnings; exports.append(x.data) } }
         if json {
             var o = r.json().object ?? [:]
             if let file { o["picture"] = .string(file) }
+            if !exports.isEmpty { o["exports"] = .array(exports) }
             if line > 0 { note("") }
             say(JSON.object(o).string(pretty: true))
             return r.ok ? 0 : 1
@@ -225,9 +233,31 @@ final class CommandLineTool: @unchecked Sendable {
         return 0
     }
 
+    /// The Head that lets chats in the Chimera app make videos.
+    private func chimera(_ what: String?) -> Int32 {
+        let head = ChimeraHead()
+        do {
+            switch what {
+            case nil: break
+            case "add": try head.add()
+            case "remove": try head.remove()
+            case .some(let w): return fail("chimera takes add or remove, not “\(w)”.")
+            }
+        } catch { return fail(error.localizedDescription) }
+        switch head.state {
+        case .missing: return show(CommandResult(head.hasChimera ? "It isn't in Chimera. “chimeravfx chimera add” puts it there." : "Chimera isn't on this Mac."), "chimera")
+        case .older: return show(CommandResult("Chimera has an older version of it. “chimeravfx chimera add” brings it up to date."), "chimera")
+        case .ready: return show(CommandResult("It is in Chimera: ask for a video in any chat. Chimera lists it under Settings → Heads. The folders with your clips and songs are in \(head.mediaFolders.path)."), "chimera")
+        }
+    }
+
+    /// The signal that ended a command. Whichever thread is first to leave says so to the shell.
+    private(set) var stopped: Int32?
+
     /// Gives up what is going on, because someone wants the program to end. False for a server: it ends by itself.
-    func stop() -> Bool {
+    func stop(_ signal: Int32) -> Bool {
         if serves { end.signal(); return false }
+        stopped = signal
         router.cancel()
         return true
     }

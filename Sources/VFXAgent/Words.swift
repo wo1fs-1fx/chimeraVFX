@@ -472,9 +472,7 @@ enum Words {
         }
         // "dark and moody", "warm vintage": the first word that says something.
         let parts = Op.words(word)
-        guard parts.count > 1, parts.count < 5 else { return nil }
-        if let n = parts.lazy.compactMap({ looksByWord[$0] }).first, let l = all.first(where: { $0.name == n }) { return l }
-        return parts.lazy.filter { !["look", "color", "colors", "grade", "tone", "tones", "style", "and", "with", "the"].contains($0) }.compactMap { LookStore.shared.find($0) }.first
+        return parts.count > 1 && parts.count < 5 ? parts.lazy.compactMap { looksByWord[$0] }.first.flatMap { n in all.first { $0.name == n } } : nil
     }
 
     private static let titlesByWord = read(titles), stacksByWord = read(stacks)
@@ -588,10 +586,10 @@ enum Words {
 }
 
 public extension EffectDef {
-    /// The preset somebody means who looks for this effect by such words. Sounds also have names that people gave them: "karaoke" is
-    /// Voice Isolation without the voice.
-    func preset(meant query: String) -> EffectPreset? {
-        if kind == .audio, let s = Words.sound(query), s.def.id == id, let p = s.preset { return p }
-        return preset(for: SearchWords(query))
+    /// The preset of an effect that somebody means who looks for it by such words. (For all effects at once, as what the words mean takes a
+    /// while to find out.) Sounds also have names that people gave them: "karaoke" is Voice Isolation without the voice.
+    static func presets(meant query: String) -> (EffectDef) -> EffectPreset? {
+        let words = SearchWords(query), sound = Words.sound(query)
+        return { d in (d.id == sound?.def.id ? sound?.preset : nil) ?? d.preset(for: words) }
     }
 }

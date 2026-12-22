@@ -253,7 +253,10 @@ final class LibraryState {
     private(set) var meant: [String: String] = [:]
     private func mean() {
         var m: [String: String] = [:]
-        if searching { for c in shelves.flatMap(\.cards) { if let p = c.item.def?.preset(meant: query) { m[c.item.key] = p.id } } }
+        if searching {
+            let preset = EffectDef.presets(meant: query)
+            for c in shelves.flatMap(\.cards) { if let p = c.item.def.flatMap(preset) { m[c.item.key] = p.id } }
+        }
         guard m != meant else { return }
         for (k, p) in m where meant[k] != p { presets[k] = nil }
         meant = m

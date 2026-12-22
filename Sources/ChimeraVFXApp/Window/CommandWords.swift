@@ -52,6 +52,7 @@ enum CommandWords {
         Picture in Picture: pip small corner inset overlay facecam webcam reaction floating
         Split Screen: side by side splitscreen collage grid duet dual two half halves both layout
         Center in Frame: align middle position
+        Center Anchor: pivot origin anchor point middle content
         Flip Horizontally: mirror horizontal
         Flip Vertically: mirror vertical upside
         Rotate 90° Right: turn clockwise

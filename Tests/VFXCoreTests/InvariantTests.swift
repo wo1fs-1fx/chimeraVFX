@@ -175,7 +175,7 @@ struct Dice {
         var ids: Set<ID> = [k.id]
         while d.chance(0.4) { ids.insert(d.pick(c.clips).id) }
         let family = Timeline.linked(ids, in: c), mine = Timeline.linked([k.id], in: c), t = d.number(-1...end + 2)
-        switch d.int(0...(more ? 41 : 22)) {
+        switch d.int(0...(more ? 43 : 22)) {
         case 23, 24, 25:
             // Another file in a clip, and in the sound that was taken off it, as the app does it.
             guard [.video, .image, .audio].contains(k.kind) else { return Edit(what: "nothing") }
@@ -226,7 +226,11 @@ struct Dice {
             let every = d.number(0.2...0.9)
             for i in 0..<min(60, Int(end / every)) { let id = p.newID("b"); p.edit(c.id) { $0.markers.append(Marker(id: id, t: $0.snapToFrame(Double(i) * every), kind: .beat)) } }
             let n = Timeline.fitCuts(d.chance(0.5) ? family : [], comp: c.id, in: &p)
-            return Edit(what: "\(n) cuts to beats \(every) apart", ids: Set(c.clips.filter { $0.lane == 0 }.map(\.id)), pushes: true)
+            return Edit(what: "\(n.moved) cuts to beats \(every) apart", ids: Set(c.clips.filter { $0.lane == 0 }.map(\.id)), pushes: true)
+        case 42, 43:
+            guard let k = c.clips.filter({ $0.kind == .comp }).randomElement(using: &d) else { return Edit(what: "nothing") }
+            let a = Timeline.unnest(k.id, in: c.id, &p)
+            return Edit(what: "unnest \(k.id): \(a?.clips ?? [])", ids: [k.id], takes: a != nil)
         case 0, 1, 2, 3:
             let s = d.chance(0.5), at = d.number((s ? k.start : k.end) - 2...(s ? k.start : k.end) + 2), r = d.chance(0.25), alone = d.chance(0.5)
             // Linked clips that have the same edge go with it, and those that also lie at that time.

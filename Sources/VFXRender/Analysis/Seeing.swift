@@ -71,13 +71,38 @@ extension Analysis {
         }
         out.faces = (faces.results ?? []).filter { $0.confidence > 0.5 }.count
         out.people = max(out.faces, (people.results ?? []).filter { $0.confidence > 0.5 }.count)
-        if let b = (faces.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox ?? eye.results?.first?.salientObjects?.max(by: { $0.confidence < $1.confidence })?.boundingBox {
-            out.focus = [round2(Double(b.midX)), round2(1 - Double(b.midY))]
-        }
+        out.focus = focus(faces, eye)
         if #available(macOS 15.0, *), let b = (beauty as? VNCalculateImageAestheticsScoresRequest)?.results?.first { out.appeal = round2((Double(b.overallScore) + 1) / 2) }
         (out.colors, out.brightness) = colors(image)
         out.sharpness = round2(sharpness(image))
         return out
+    }
+
+    /// Only where the eye goes first, which is a lot quicker.
+    public static func focus(_ image: CGImage) -> [Double] {
+        let faces = VNDetectFaceRectanglesRequest(), eye = VNGenerateAttentionBasedSaliencyImageRequest(), handler = VNImageRequestHandler(cgImage: image)
+        for r in [faces, eye] as [VNRequest] { try? handler.perform([r]) }
+        return focus(faces, eye)
+    }
+
+    /// The largest face, or else the middle of what stands out most.
+    private static func focus(_ faces: VNDetectFaceRectanglesRequest, _ eye: VNGenerateAttentionBasedSaliencyImageRequest) -> [Double] {
+        if let b = (faces.results ?? []).max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox { return [round2(Double(b.midX)), round2(1 - Double(b.midY))] }
+        guard let r = eye.results?.first, CVPixelBufferGetPixelFormatType(r.pixelBuffer) == kCVPixelFormatType_OneComponent32Float else { return [0.5, 0.5] }
+        // The box around it is often much wider than the thing, so what counts is how strongly each spot of it draws the eye.
+        let box = r.salientObjects?.max { $0.confidence < $1.confidence }?.boundingBox ?? CGRect(x: 0, y: 0, width: 1, height: 1), map = r.pixelBuffer
+        CVPixelBufferLockBaseAddress(map, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(map) else { return [0.5, 0.5] }
+        let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map), row = CVPixelBufferGetBytesPerRow(map)
+        var spots: [(x: Double, y: Double, heat: Double)] = []
+        for y in 0..<h {
+            let line = (base + y * row).assumingMemoryBound(to: Float.self), down = (Double(y) + 0.5) / Double(h)
+            for x in 0..<w { let across = (Double(x) + 0.5) / Double(w); if box.contains(CGPoint(x: across, y: 1 - down)) { spots.append((across, down, Double(line[x]))) } }
+        }
+        let least = (spots.map(\.heat).max() ?? 0) / 2, hot = spots.filter { $0.heat >= least }, sum = hot.reduce(0) { $0 + $1.heat }
+        guard sum > 0 else { return [0.5, 0.5] }
+        return [round2(hot.reduce(0) { $0 + $1.x * $1.heat } / sum), round2(hot.reduce(0) { $0 + $1.y * $1.heat } / sum)]
     }
 
     private static func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }

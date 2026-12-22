@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 import VFXCore
+import VFXRender
 @testable import ChimeraVFXApp
 
 /// Writing on the picture, in a real viewer in a window that is never shown.
@@ -74,6 +75,27 @@ struct TypingTests {
         }
     }
 
+    /// Return is how many finish what they type. An empty last line isn't kept: it would push the others up, and a subtitle into its title.
+    @Test func anEmptyLastLineIsNotKept() throws {
+        let d = try Desk { c in c.clips = [.plain("t", 1, 8, .text) { $0.props["text"] = Prop(.text("Hello")) }] }
+        d.m.player.seek(2)
+        d.view.typing.write(in: "t", at: nil)
+        d.type("Two\nlines\n")
+        #expect(d.text("t")?.value.text == "Two\nlines\n")
+        d.view.typing.end()
+        #expect(d.text("t")?.value.text == "Two\nlines" && d.m.viewer.typing == nil)
+        d.m.undo()
+        #expect(d.text("t")?.value.text == "Hello")
+        // Typed in the inspector, it doesn't even move the picture.
+        var said: [String] = []
+        let k = TextBox.Keeper(TextBox(text: "Summer", lines: true) { s, _ in said.append(s) }), v = NSTextView()
+        k.begin()
+        v.string = "Summer 2026\n"
+        k.textDidChange(Notification(name: NSText.didChangeNotification, object: v))
+        k.end()
+        #expect(said == ["Summer 2026", "Summer 2026"])
+    }
+
     /// A text without letters can't be found on the picture again, so it goes, and one undo brings it back with what it said.
     @Test func anEmptiedTextGoes() throws {
         func desk(lane: Int = 1, _ text: Prop = Prop(.text("Hello"))) throws -> Desk {
@@ -101,6 +123,31 @@ struct TypingTests {
         later.type("")
         later.view.typing.end()
         #expect(later.text("t")?.keys.map(\.v.text) == ["", "b"])
+    }
+
+    /// A new text begins where somebody clicked, or ends there at the right, so that it stays in the frame; in the middle it grows to both sides.
+    @Test(arguments: [(-700.0, -1.0), (0, 0), (700, 1)]) func aTextStaysWhereItWasClicked(_ x: Double, _ side: Double) throws {
+        let d = try Desk { c in c.clips = [.plain("a", 0, 6)] }
+        d.m.player.seek(1)
+        d.view.typing.write(at: Vec2(x, 300))
+        #expect(abs(d.cursor - x) < 12, "\(d.cursor)")
+        for words in ["One line", "One line\nand a longer one below it"] {
+            d.type(words)
+            let k = try #require(d.m.clip), v = d.m.evaluator.values(k, at: 0), size = TextDrawing.size(v), at = v.point("position")
+            #expect(abs(at.x + side * size.x / 2 - x) <= 1, "\(words): \(at)")
+            // More lines go below the first one.
+            if words.contains("\n") { #expect(at.y > 330) } else { #expect(abs(at.y - 300) <= 1) }
+        }
+        d.view.typing.end()
+        // It still does when somebody goes on writing, also turned and scaled.
+        let id = try #require(d.m.selection.first)
+        d.m.editComp("Turn") { c in c.clips[1].props["rotation"] = Prop(30); c.clips[1].props["scale"] = Prop(.point(Vec2(50, 50))) }
+        func edge() -> Vec2? { Rig(d.m.comp.clip(id)!, d.m.evaluator, time: 1)?.corners.map { side < 0 ? $0[0] : $0[1] } }
+        let before = try #require(edge())
+        d.view.typing.write(in: id, at: nil)
+        d.type("Other")
+        if side != 0 { let now = try #require(edge()); #expect((now - before).length < 1.5, "\(before) \(now)") }
+        d.view.typing.end()
     }
 
     /// Without letters the cursor stands where the first one will.

@@ -136,6 +136,16 @@ struct Shot {
         #expect(try shot(project([solid("a", "#FF0000"), c]), 0.5).near(100, 50, [128, 128, 0, 255], 5))
     }
 
+    @Test func almostTheSameShapeFillsTheFrame() {
+        // 854×480 isn't quite 16:9: it would leave a dark line above and below.
+        for (w, h) in [(854.0, 480.0), (1366, 768), (426, 240), (848, 480), (720.6, 1280)] {
+            let frame = w > h ? Vec2(1920, 1080) : Vec2(1080, 1920), s = Geometry.fitted(w, h, .fit, in: frame)
+            #expect(s.x > frame.x - 1e-6 && s.y > frame.y - 1e-6 && s.x < frame.x * 1.01 && s.y < frame.y * 1.01, "\(w)×\(h): \(s)")
+        }
+        // Other shapes are shown whole.
+        #expect(Geometry.fitted(1440, 1080, .fit, in: Vec2(1920, 1080)) == Vec2(1440, 1080) && Geometry.fitted(2048, 1080, .fit, in: Vec2(1920, 1080)).y < 1015)
+    }
+
     /// Where a film begins and ends there is only one picture: a dip comes out of its color or ends in it, and light fades by itself. Over another
     /// clip that one takes part.
     @Test func transitionsFromAndToNothing() throws {

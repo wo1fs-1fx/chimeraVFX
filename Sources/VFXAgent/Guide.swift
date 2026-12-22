@@ -35,7 +35,7 @@ enum Guide {
     1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
     2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters: it shows the file, and says what is in every shot and where it is best.
     3. CUT: cut_to_beat makes a whole montage from music and media. Or tell it shot by shot: add_clip ("in" and "duration" pick the good part), then trim, split, move, delete_clips.
-    4. ADD what it needs: titles (add_title, add_text), movement (apply_motion, animate), one look (apply_look), effects (list_effects finds them: "old tape", "glow"), transitions, music, captions.
+    4. ADD what it needs: titles (add_title, add_text), transitions, music, captions. style gives clips a look and a movement in plain words: "old camcorder, slow push in". More exactly: apply_look, add_effect (list_effects finds them: "old tape", "glow"), apply_motion, animate.
     5. CHECK: contact_sheet shows the whole video, render_frame one moment. Look at every title and every effect you made. check finds black gaps, unreadable text and distorted sound. Repair, then look again.
     6. EXPORT: export_video. "format": "srt" writes the captions as a file.
 
@@ -234,8 +234,7 @@ enum Guide {
     - Properties: set takes many at once, for one or many clips: {"op": "set", "project": "trip", "clip": "c1, c2", "set": {"scale": 120, "opacity": "50%", "blend": "screen"}}. get_clip lists what a clip has.
       All pictures: position, scale, rotation, opacity, anchor, rotationX, rotationY, depth, skew, cropLeft…, blend, fit, motionBlur. Sound: volume, pan, fadeIn, fadeOut, muted. Text: text, font, size, weight, color, tracking, align, wrap, strokeWidth, strokeColor, boxColor, reveal… Shapes: shape, shapeSize, fill, stroke, strokeWidth, corner, trimEnd… Any clip: name, start, duration, speed, lane, enabled.
     - Effect settings: "glow.amount" or "e5.amount" wherever a property is asked for.
-    - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white". In degrees 0 is mostly to the right and 90 down.
-    - Length: what moves at the end of a clip still does so at its new end, and titles come and go as designed.
+    - Directions: "direction": "left" (or up, "from the top", horizontal…), or in the name: "wipe up", "slide in left", "fade to white".
     - Animation: animate moves one property from … to … between two times of the clip (0 is its start). For more points: "keyframes": [{"time": 0, "value": 0}, {"time": 1, "value": 100, "ease": "easeOut"}].
       A title moves, turns, grows and fades as a whole, whichever of its clips is named. Words, letters, colors and effects are those of the clip that is named.
     - Eases: linear, easyEase, easeIn, easeOut, overshoot, bounce, spring, hold and more (list_easings), or a bezier like "0.2, 0.9, 0.1, 1".

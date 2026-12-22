@@ -1,0 +1,11 @@
+# Where the chimeraVFX Head looks for clips, photos and songs that are named in a chat, like "my Iceland clips".
+# One folder per line, with everything in it. Lines that begin with # don't count.
+#
+# macOS asks before a program may read Desktop, Documents, Downloads or another disk. Add those only if you want
+# that, like this, without the #:
+# ~/Desktop/Footage
+# /Volumes/Camera/DCIM
+
+~/Movies
+~/Music
+~/Pictures

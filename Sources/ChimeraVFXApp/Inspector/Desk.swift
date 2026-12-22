@@ -292,7 +292,7 @@ struct Later<Content: View>: View {
 
 /// The parts of the panel, each with a title that folds it.
 enum Part: String, CaseIterable {
-    case text, style, animator, shape, trim, solid, effects, transform, depth, crop, masks, blending, time, audio, blur
+    case texts, text, style, animator, shape, trim, solid, effects, transform, depth, crop, masks, blending, time, audio, blur
 
     var title: String {
         switch self {
@@ -310,6 +310,12 @@ enum Part: String, CaseIterable {
 
     /// Says where the clip is and which part of it shows.
     var places: Bool { self == .transform || self == .depth || self == .crop }
+
+    /// What the panel shows for a clip, in order. Together with clips of other kinds, what they have in common comes first: where they are.
+    static func of(_ k: ClipKind, mixed: Bool) -> [Part] {
+        let all = of(k)
+        return mixed && all.contains(.transform) ? [.transform] + all.filter { $0 != .transform } : all
+    }
 
     /// What a kind of clip shows: what it is made of, then where it is. Both are in sight together, and stay in their place however many
     /// effects come after them.
@@ -341,7 +347,7 @@ enum Part: String, CaseIterable {
         case .crop: return ClipProps.crop
         case .blending: return k == .adjustment ? [ClipProps.opacity] : []
         case .audio: return ClipProps.audio
-        case .effects, .masks, .time, .blur: return []
+        case .texts, .effects, .masks, .time, .blur: return []
         }
     }
     /// What every text needs. The rest is for how it is dressed up.
