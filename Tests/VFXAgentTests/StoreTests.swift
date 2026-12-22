@@ -26,6 +26,29 @@ import VFXCore
         #expect(throws: (any Error).self) { try s.create(project("")) }
     }
 
+    /// The next program knows what is in the files that haven't changed, without reading them.
+    @Test func theListIsKept() throws {
+        let folder = Bench.home.appendingPathComponent(UUID().uuidString, isDirectory: true), index = folder.appendingPathComponent("index/Projects.json")
+        func next() -> ProjectStore { ProjectStore(folder: folder, index: index) }
+        try next().create(project("a", "One"))
+        try next().create(project("b", "Two"))
+        #expect(Set(next().list().map(\.name)) == ["One", "Two"])
+        // (The same with another name in it: the name can only come from there.)
+        let kept = try String(contentsOf: index, encoding: .utf8)
+        try kept.replacingOccurrences(of: "\"One\"", with: "\"Uno\"").write(to: index, atomically: true, encoding: .utf8)
+        #expect(Set(next().list().map(\.name)) == ["Uno", "Two"])
+        var p = try next().load("a")
+        p.name = "Three"
+        let s = next()
+        _ = try s.load("a")
+        try s.save(p)
+        try FileManager.default.removeItem(at: s.file("b"))
+        #expect(next().list().map(\.name) == ["Three"])
+        // Nonsense in it does no harm.
+        try Data("[1, 2".utf8).write(to: index)
+        #expect(next().list().map(\.name) == ["Three"])
+    }
+
     @Test func aSaveNeverWritesOverSomeoneElsesWork() throws {
         let a = store(), b = ProjectStore(folder: a.folder)
         try a.create(project("a"))

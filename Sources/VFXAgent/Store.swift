@@ -61,16 +61,20 @@ public final class ProjectStore: @unchecked Sendable {
     private let lock = NSLock()
     /// How each file was when it was last read or written here, to notice changes made by others.
     private var seen: [ID: Stamp] = [:]
-    private var infos: [ID: (stamp: Stamp, info: ProjectInfo)] = [:]
+    private var infos: [ID: Known] = [:]
     private var left: [ID: (remarks: [String], kept: Bool)] = [:]
     /// What led to what is in a file, and when a version of it was last kept here (in seconds of the clock that never jumps).
     private var last: [ID: (what: String, who: String, kept: Double)] = [:]
     private var swept = false
+    /// Where the descriptions are kept for the next program: with them a list of a hundred projects is there at once, without reading them all.
+    private let index: URL?
+    private var hasIndex = false
 
-    public init(folder: URL = Places.projects) { self.folder = folder }
+    public convenience init() { self.init(folder: Places.projects, index: Places.caches.appendingPathComponent(".projects.json")) }
+    public init(folder: URL, index: URL? = nil) { self.folder = folder; self.index = index }
 
     /// Which version of a file is on disk. Every save makes a new file, so the inode alone tells most of them apart.
-    struct Stamp: Hashable {
+    struct Stamp: Hashable, Codable {
         let inode: UInt64, size: Int64, seconds: Int, nanoseconds: Int
         init?(_ url: URL) {
             var s = stat()
@@ -79,6 +83,9 @@ public final class ProjectStore: @unchecked Sendable {
         }
         var date: Date { Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1e9) }
     }
+
+    /// The description of a file as it was at that moment, and which version of this app found it.
+    private struct Known: Codable { let stamp: Stamp; let info: ProjectInfo; var by = About.version }
 
     // MARK: Where things are
 
@@ -107,7 +114,14 @@ public final class ProjectStore: @unchecked Sendable {
     /// Both at once.
     public func scan() -> (infos: [ProjectInfo], problems: [ProjectProblem]) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        var out: [ProjectInfo] = [], bad: [ProjectProblem] = []
+        var out: [ProjectInfo] = [], bad: [ProjectProblem] = [], isNew = false
+        lock.lock()
+        if !hasIndex, let index {
+            hasIndex = true
+            let old = FileManager.default.contents(atPath: index.path).flatMap { try? JSONDecoder().decode([ID: Known].self, from: $0) } ?? [:]
+            infos.merge(old.filter { $0.value.by == About.version }) { mine, _ in mine }
+        }
+        lock.unlock()
         for n in names where n.hasSuffix(".json") && !n.hasPrefix(".") {
             let id = String(n.dropLast(5))
             guard let stamp = Stamp(file(id)) else { continue }
@@ -121,13 +135,23 @@ public final class ProjectStore: @unchecked Sendable {
                 var info = ProjectInfo(p)
                 // Undo brings back old files with old dates inside; when the file was written is what counts.
                 info.modified = stamp.date
-                lock.lock(); infos[id] = (stamp, info); lock.unlock()
+                lock.lock(); infos[id] = Known(stamp: stamp, info: info); lock.unlock()
                 out.append(info)
+                isNew = true
             } catch {
                 let e = error as? Unreadable ?? Unreadable(name: n, isNewer: false, why: Show.error(error))
                 let last = History(history(id)).list().last
                 bad.append(ProjectProblem(id: id, name: e.name == n ? last?.head.name ?? id : e.name, isNewer: e.isNewer, why: e.why, modified: stamp.date, last: last))
             }
+        }
+        if isNew, let index {
+            let ids = Set(out.map(\.id))
+            lock.lock()
+            infos = infos.filter { ids.contains($0.key) }
+            let all = try? JSONEncoder().encode(infos)
+            lock.unlock()
+            try? FileManager.default.createDirectory(at: index.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? all?.write(to: index, options: .atomic)
         }
         return (out, bad)
     }
