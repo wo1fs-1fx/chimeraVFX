@@ -478,11 +478,12 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         let m = try await stage.film("scrub.mp4", times: beat(240), group: 240)
         nonisolated(unsafe) var calls = 0
         let lock = NSLock()
-        pool.arrived = { lock.withLock { calls += 1 } }
-        #expect(numbers(m, [4]) == [120])
+        pool.scrubbing = true
+        // As long as nobody listens, nobody would draw the right one later.
+        #expect(numbers(m, [7, 1, 4]) == [210, 30, 120])
         forgetPictures()
         #expect(numbers(m, [1]) == [30])
-        pool.scrubbing = true
+        pool.arrived = { lock.withLock { calls += 1 } }
         // Far away in one long group: something is shown at once, and the right one soon.
         let n = numbers(m, [7.5])[0]
         #expect(n >= 0)
@@ -811,16 +812,17 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
     }
 
     @Test func filesThatDontAnswer() async throws {
-        // Opening a pipe waits until somebody writes to it: like files on a server that is gone.
-        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov"].map { stage.file($0) }
+        // Opening a pipe waits until somebody writes to it: like files on a server that is gone. Only those who want such a file wait.
+        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov", "d.mov"].map { stage.file($0) }
         strips.patience = 0.1
-        for p in pipes {
+        for (i, p) in pipes.enumerated() {
             #expect(mkfifo(p.path, 0o600) == 0)
-            strips.request(MediaItem(id: "x", name: "x", kind: .video, path: p.path), project: "p", at: 0, height: 90) {}
+            let gone = MediaItem(id: "x", name: "x", kind: .video, path: p.path)
+            if i > 0 { strips.request(gone, project: "p", at: 0, height: 90) {} } else { DispatchQueue.global().async { _ = MediaPool().frame(gone, project: "p", at: 0, viewer: "v", longSide: 0) } }
         }
         try await Task.sleep(nanoseconds: 50_000_000)
         strips.request(m, project: "p", at: 0, height: 90) {}
-        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil })
+        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil } && numbers(m, [0.5]) == [15])
         for p in pipes {
             #expect(try await soon(10) {
                 // Works as soon as somebody waits at the other end, and lets him go on.

@@ -92,6 +92,7 @@ private final class OpenFile: @unchecked Sendable {
         opened = nil
         mark = url.flatMap { FileMark($0) }
         guard let url, let mark else { return }
+        FileMark.wake(url)
         var h = Hasher()
         h.combine(url.path); h.combine(mark)
         let seed = h.finalize()
@@ -117,5 +118,15 @@ struct FileMark: Hashable {
         var s = stat()
         guard stat(url.path, &s) == 0 else { return nil }
         size = s.st_size; seconds = s.st_mtimespec.tv_sec; nanoseconds = s.st_mtimespec.tv_nsec; node = s.st_ino
+    }
+
+    /// Waits until the disk is awake or the server answers. While AVFoundation waits for that itself, it lets nobody in this process open
+    /// or read any other video.
+    static func wake(_ url: URL) {
+        let f = Darwin.open(url.path, O_RDONLY)
+        guard f >= 0 else { return }
+        var first: UInt8 = 0
+        _ = Darwin.read(f, &first, 1)
+        Darwin.close(f)
     }
 }

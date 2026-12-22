@@ -22,7 +22,8 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
 
     public init() {}
 
-    /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner.
+    /// While someone drags the playhead: a frame close to the asked one is fine when it comes sooner. Only once `arrived` is set, as
+    /// somebody has to draw again when the right one is there.
     public var scrubbing: Bool {
         get { state.withLockUnchecked { $0.scrubbing } }
         set { state.withLockUnchecked { $0.scrubbing = newValue } }
@@ -35,7 +36,7 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
 
     public func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
-        let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived ?? {} : nil }
+        let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived : nil }
         for _ in 0..<3 {
             guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
             switch file {
