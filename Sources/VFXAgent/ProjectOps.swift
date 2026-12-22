@@ -76,7 +76,7 @@ extension Op {
     private static let width = Arg("width", .integer, "Frame width in pixels, instead of a format"), height = Arg("height", .integer, "Frame height in pixels")
 
     static let batch = Op("batch", .projects, .none, "Runs several commands as one undo step. A later step can use what an earlier one made: \"$1.clip\", or \"$name.clip\" for a step with \"as\": \"name\"", [
-        .need("ops", .list, "The commands in order, each like {\"op\": \"add_text\", \"text\": \"Hi\", \"as\": \"title\"}", aliases: ["commands", "steps", "operations", "list"]),
+        .need("ops", .list, "The commands in order, each like {\"op\": \"add_text\", \"text\": \"Hi\", \"as\": \"title\"}", aliases: ["commands", "steps", "operations", "list", "actions", "edits", "calls"]),
         Arg("project", .text, "Project for all steps that don't name one"),
         Arg("atomic", .flag, "true (default): when a step fails nothing is changed. false: the other steps are kept", aliases: ["all_or_nothing"]),
         Arg("label", .text, "What the undo menu calls it"),

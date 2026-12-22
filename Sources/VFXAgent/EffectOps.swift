@@ -423,10 +423,17 @@ enum Effects {
 
     /// An effect called like a property of the clip: that is set.
     private static func property(_ w: String, _ settings: [String: JSON], _ call: Call) throws -> Detour? {
-        let k = Easing.key(w)
+        let fits = ["fill": "fill", "cover": "fill", "fillframe": "fill", "contain": "fit", "stretch": "stretch"], way = fits[Easing.key(w)], k = way == nil ? Easing.key(w) : "fit", w = way == nil ? w : "fit"
+        let settings = way.map { ["fit": .string($0)] } ?? settings
         guard let usual = properties[k], let op = Op.find("set") else { return nil }
         let name = ["zoom": "scale", "slowmotion": "speed", "rotate": "rotation", "backwards": "reversed"][k] ?? w, hit = settings.first { Easing.key($0.key) == k }?.value ?? (settings.count == 1 ? settings.first?.value : nil)
         var args: [String: JSON] = ["project": .string(try call.projectID()), "clip": call["clip"] ?? "all"]
+        // "scale" with a start of 100 and an end of 120 is a movement.
+        func pick(_ words: String...) -> JSON? { settings.first { words.contains(Easing.key($0.key)) }?.value }
+        if usual != .bool(true), let a = pick("from", "start", "startvalue"), let b = pick("to", "end", "endvalue"), let op = Op.find("animate") {
+            for (n, v) in ["property": .string(name), "from": a, "to": b, "duration": pick("duration", "length"), "ease": pick("ease", "easing"), "comp": call["comp"]] as [String: JSON?] { args[n] = v }
+            return Detour(op: op, args: args, note: "“\(w)” is no effect: every clip has it, so animate was used.")
+        }
         // (On and off need no value.)
         guard let v = hit ?? (usual == .bool(true) ? .some(usual) : nil) else {
             args["set"] = .object([name: usual])
@@ -455,10 +462,18 @@ enum Effects {
     }
 
     static func set(_ call: Call) throws -> CommandResult {
-        let name = try call.text("effect"), presetName = try call.text("preset"), on = try call.flag("enabled"), mask = try call.text("mask")
+        let name = try call.text("effect"), presetName = try call.text("preset"), mask = try call.text("mask")
         var settings = call["settings"]?.object ?? [:]
         for r in call.takeRest() { settings[r.name] = r.value }
-        if let name, properties[Easing.key(name)] != nil, try call.finder(call.project()).editable().allSatisfy({ Finder.effect(name, $0) == nil }), let d = try property(name, settings, call) { throw d }
+        // "settings": {"enabled": false}
+        let off = settings.keys.first { ["enabled", "on", "active", "visible"].contains(Easing.key($0)) && settings[$0]?.bool != nil }, on = try call.flag("enabled") ?? off.flatMap { settings[$0]?.bool }
+        if let off { settings[off] = nil }
+        if let name, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
+            if let d = try property(name, settings, call) { throw d }
+            // It gets there with these settings: that is what was asked for.
+            if !settings.isEmpty || presetName != nil, on != false, mask == nil, let d = Words.known(name, [.filter, .audio]), let x = call.handed(to: "add_effect", without: "settings", settings.isEmpty ? [:] : ["settings": .object(settings)], "\(Finder.some(clips, 4)) had no \(d.name) yet, so it was added.") { throw x }
+            if let k = f.comp.clips.first(where: { k in k.effects.contains { $0.id == name } }) { throw CommandError("“\(name)” is on \(k.label), not on \(Finder.some(clips, 4)).") }
+        }
         guard !settings.isEmpty || presetName != nil || on != nil || mask != nil else { throw CommandError("Say what to change in “settings”, like {\"amount\": 30}, or “preset” or “enabled”.") }
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), s = Setter(call: call, comp: f.comp.id)
@@ -639,7 +654,9 @@ enum Effects {
     }
 
     static func look(_ call: Call) throws -> CommandResult {
-        if let n = call["look"]?.text, !n.hasPrefix("{"), LookStore.shared.find(n) == nil, Words.look(n) == nil, let x = call.detour("look", n) { throw x }
+        if let n = call["look"]?.text, !n.hasPrefix("{"), !n.contains("."), LookStore.shared.find(n) == nil, Words.look(n) == nil {
+            if amounts.contains(where: call.has) { call.forget("look"); call.warn("There is no look called “\(n)”, so it was made from your values.") } else if let x = call.detour("look", n) { throw x }
+        }
         let d = try def(ChimeraFX.effect, [.filter], "look"), strength = try call.percent("strength")
         var values: [String: JSON] = [:]
         for n in amounts { if let v = call[n], n != "black_white" || v.bool != false { values[n == "black_white" ? "blackAndWhite" : n] = v } }

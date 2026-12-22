@@ -73,6 +73,7 @@ final class CommandLineTool: @unchecked Sendable {
       chimeravfx '{"op": …}'                        a command as JSON, or a list of them
       chimeravfx mcp [--tools basic|full|all]       MCP server on standard input and output, for AI agents
       chimeravfx serve                              the local web API, without the app
+      source <(chimeravfx completion)               the TAB key knows commands, projects and arguments (in ~/.zshrc)
 
     Options: --json (answer as JSON), --agent NAME (who makes the changes), --offline (don't use the running app),
              --home FOLDER, --picture FILE (where a picture goes), --version
@@ -81,6 +82,24 @@ final class CommandLineTool: @unchecked Sendable {
     Example: chimeravfx create_project "Trip to Rome" format=vertical
              chimeravfx cut_to_beat trip-to-rome music=~/Music/song.mp3 media='~/Pictures/Rome' duration=30
              chimeravfx export_video trip-to-rome file=rome.mp4
+    """
+
+    /// For zsh: what may come is asked of the tool itself. Where it knows nothing there are files.
+    static let completion = """
+    #compdef chimeravfx
+    _chimeravfx() {
+      local -a found
+      found=("${(@f)$(chimeravfx complete "${(@Q)words[2,CURRENT]}" 2>/dev/null)}")
+      if [[ -z "${found[1]}" ]]; then
+        compset -P '*='
+        _files
+      elif [[ "${found[1]%%:*}" == *= ]]; then
+        _describe -t arguments 'argument' found -S ''
+      else
+        _describe -t values 'value' found
+      fi
+    }
+    compdef _chimeravfx chimeravfx
     """
 
     // MARK: Running
@@ -98,6 +117,10 @@ final class CommandLineTool: @unchecked Sendable {
         case "serve": return serve(rest)
         case "docs": say(Reference.document()); return 0
         case "apply": return apply(rest)
+        case "completion": say(CommandLineTool.completion); return 0
+        case "complete":
+            for c in Reference.completions(rest, projects: ProjectStore().list().map { (id: $0.id, name: $0.name) }) { say(c.word.replacingOccurrences(of: ":", with: "\\:") + (c.about.isEmpty ? "" : ":" + c.about)) }
+            return 0
         default: break
         }
         // '{"op": "add_text", …}' as it goes to MCP and HTTP.

@@ -376,6 +376,12 @@ enum Structure {
         return b.id
     }
 
+    /// The blurred copies behind these clips. Without them they have nothing left to do.
+    static func backdrops(of ids: Set<ID>, _ c: Comp) -> [Clip] {
+        let fronts = c.clips.filter { ids.contains($0.id) && $0.link != nil && $0.kind.isVisual }
+        return fronts.isEmpty ? [] : c.clips.filter { b in !b.locked && b.muted && b.fit == .fill && fronts.contains { $0.link == b.link && $0.kind == b.kind && $0.media == b.media && $0.comp == b.comp && $0.lane > b.lane } }
+    }
+
     static func fit(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
         var idle = ""

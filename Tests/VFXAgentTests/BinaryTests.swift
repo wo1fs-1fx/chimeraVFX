@@ -142,6 +142,15 @@ import VFXRender
         #expect(try project.mainComp.markers.isEmpty)
     }
 
+    /// What the TAB key offers.
+    @Test func wordsAreCompleted() throws {
+        try tool("create_project", "Rome", "width=320", "height=180")
+        func offered(_ words: String...) throws -> [String] { try Run(["complete"] + words, home: home).end().out.split(separator: "\n").map { String($0.split(separator: ":")[0]) } }
+        #expect(try offered("add_cl") == ["add_clip"] && offered("").contains("serve"))
+        #expect(try offered("add_clip", "").prefix(2) == ["rome", "media="] && offered("add_clip", "rome", "media=x.mov", "du") == ["duration="])
+        #expect(try offered("add_clip", "rome", "fit=f") == ["fit=fit", "fit=fill"] && offered("add_effect", "rome", "effect=vh") == ["effect=vhs"] && offered("add_clip", "rome", "media=").isEmpty)
+    }
+
     // MARK: Exports
 
     @Test func exportsAreWaitedForAndCanBeStopped() throws {
@@ -151,8 +160,7 @@ import VFXRender
         #expect(r.code == 0 && r.out.contains(to.path), "\(r.out) \(r.err)")
         #expect(abs(try MediaProbe.inspect(to).duration - 1) < 0.1)
         // Ctrl-C in the middle leaves nothing behind.
-        try tool("set", "trip", "c1", "duration=5", "speed=0.1")
-        try tool("add_effect", "trip", "all", "vhs")
+        #expect(try tool("set", "trip", "all", "duration=20", "speed=0.05").code == 0 && tool("add_effect", "trip", "all", "vhs").code == 0)
         try tool("update_project", "trip", "width=3840", "height=2160")
         let long = home.appendingPathComponent("long.mov"), x = try Run(["export_video", "trip", "file=\(long.path)", "format=prores"], home: home)
         Thread.sleep(forTimeInterval: 1.2)

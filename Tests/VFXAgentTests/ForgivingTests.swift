@@ -23,6 +23,22 @@ import VFXCore
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id) == ["c4"])
     }
 
+    /// "side" is no moment, though "start" and "end" can be both.
+    @Test func sidesOfClips() throws {
+        let b = try Bench.colors()
+        func cuts() throws -> [ID] { let l = try b.comp.clips.filter { $0.transitionIn != nil || $0.transitionOut != nil }.map(\.id).sorted(); b.ok(["op": "undo"]); return l }
+        b.ok(["op": "add_transition", "clip": "c2", "side": "end"])
+        #expect(try cuts() == ["c3"])
+        b.ok(["op": "add_transition", "clip": "c4", "side": "start"])
+        #expect(try cuts() == ["c4"])
+        b.ok(["op": "add_transition", "clip": "c1, c2, c3, c4, c5", "side": "start"])
+        #expect(try cuts() == ["c2", "c3", "c4", "c5"])
+        b.ok(["op": "add_transition", "clip": ["c3", "c4"], "side": "start"])
+        #expect(try cuts() == ["c3", "c4"])
+        b.ok(["op": "add_transition", "clip": "c1", "side": "start"])
+        #expect(try cuts() == ["c1"])
+    }
+
     @Test func theWholeVideoFades() throws {
         let b = try Bench.colors()
         b.ok(["op": "add_text", "text": "The End", "at": 8, "duration": 2])
@@ -44,6 +60,10 @@ import VFXCore
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "every": 2, "transition": "glitch cut"])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
         b.no(["op": "add_transition", "clip": "all", "every": 9], "only 4 cuts")
+        // After all of them had it, the others lose it.
+        b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"])
+        #expect(b.ok(["op": "add_transition", "every": 2, "transition": "crossfade"]).warnings.contains { $0.contains("taken off there: c2 and c4") })
+        #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"])
     }
 
     // MARK: Effects
@@ -55,6 +75,31 @@ import VFXCore
         #expect(try b.clip("c1").prop("opacity").value.number == 40 && b.clip("c1").prop("scale").value.point.x == 130 && b.clip("c1").effects.isEmpty)
         #expect(b.no(["op": "add_effect", "clip": "c1", "effect": "opacity"]).message.contains("set {\"clip\": \"c1\", \"project\": \"trip\", \"set\": {\"opacity\": 50}}"))
         #expect(b.no(["op": "set", "clip": "c1", "fit": "blur"]).message.contains("“fit” is for videos"))
+    }
+
+    /// Values where times or effects belong.
+    @Test func fromAndEnd() throws {
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "animate", "clip": "c1", "property": "scale", "from": "100", "end": "120"]).warnings.contains { $0.contains("120 was taken as “to”") })
+        #expect(b.ok(["op": "set_effect", "clip": "c2", "effect": "scale", "settings": ["amount": 1, "start": 100, "end": 120, "duration": 2]]).warnings.contains { $0.contains("animate was used") })
+        for id in ["c1", "c2"] { #expect(try b.clip(id).prop("scale").keys.map { [$0.t, $0.v.point.x] } == [[0, 100], [2, 120]]) }
+        // From one value to what it is now stays what it was.
+        b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "end": 1])
+        #expect(try b.clip("c3").prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 0], [1, 100]])
+    }
+
+    /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
+    @Test func settingsBringTheirEffect() throws {
+        let b = try Bench.colors(), r = b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["tracking": 80]])
+        #expect(try b.clip("c2").effects.map(\.type) == ["vhs"] && b.clip("c2").effects[0].params["tracking"]?.value.number == 80 && r.warnings.contains { $0.contains("had no VHS Tape yet") }, "\(r.all)")
+        let id = try b.clip("c2").effects[0].id
+        #expect(b.no(["op": "set_effect", "clip": "c1", "effect": .string(id), "settings": ["tracking": 10]]).message.contains("is on c2"))
+        b.ok(["op": "set_effect", "clip": "c2", "effect": "vhs", "settings": ["enabled": false]])
+        #expect(try !b.clip("c2").effects[0].enabled)
+        b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "enabled": false])
+        let t = try Bench.trip(width: 360, height: 640), k = t.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        t.ok(["op": "set_effect", "clip": .string(k), "effect": "fill", "settings": ["fit": "fill"]])
+        #expect(try t.clip(k).fit == .fill)
     }
 
     @Test func presetsAndIdsOfEffects() throws {
@@ -107,8 +152,67 @@ import VFXCore
         let r = b.ok(["op": "cut_to_beat", "duration": 8, "every": 4, "look": "crossfade"]), c = try b.comp
         #expect(c.duration < 8.2 && c.clips.filter { $0.kind == .audio }.count == 1 && r.warnings.contains { $0.contains("took their place") }, "\(r.all)")
         #expect(c.clips.contains { $0.transitionIn?.type == "crossfade" } && !c.clips.contains { $0.kind == .adjustment })
+        // Once more takes the place of the first try; the title over it stays.
+        let title = b.ok(["op": "add_title", "texts": "Rome"]).clip, again = b.ok(["op": "cut_to_beat", "duration": 6]), d = try b.comp
+        #expect(d.duration < 6.2 && d.clip(title) != nil && d.clips.filter { $0.kind == .audio }.count == 1 && again.warnings.contains { $0.contains("took their place") }, "\(again.all)")
         // What somebody worked on stays.
+        b.ok(["op": "add_effect", "clip": .string(Timeline.lane(0, of: d)[0].id), "effect": "vhs"])
         #expect(b.ok(["op": "cut_to_beat", "duration": 8]).warnings.contains { $0.contains("comes after them") })
+    }
+
+    /// Clips that are named to be cut are cut, with what they had behind them, and still fill the frame.
+    @Test func clipsBecomeAMontage() throws {
+        let b = try Bench.trip(width: 360, height: 640)
+        let ids = [Material.beach, Material.sunset].map { b.ok(["op": "add_clip", "media": .string($0.path), "duration": 2]).clip }
+        b.ok(["op": "fit_media"])
+        b.ok(["op": "cut_to_beat", "media": .list(ids), "music": .string(Material.song.path), "duration": 4])
+        #expect(try b.comp.clips.allSatisfy { !ids.contains($0.id) } && b.comp.duration < 4.2)
+        b.ok(["op": "cut_to_beat", "duration": 4, "fit": "cover"])
+        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill } && Set(b.comp.clips.map(\.lane)) == [0, -1])
+        b.ok(["op": "cut_to_beat", "duration": 5])
+        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill })
+    }
+
+    @Test func oneSoundAtATime() throws {
+        let b = try Bench.trip(), song = JSON.string(Material.song.path)
+        b.ok(["op": "add_solid", "color": "teal", "duration": 8])
+        b.ok(["op": "add_clip", "media": song, "end": "end"])
+        let r = b.ok(["op": "add_clip", "media": song, "end": "end"]), fix = "delete_clips {\"clip\": \"c2\"}"
+        #expect(r.warnings.contains { $0.contains("heard twice") } && b.ok(["op": "check"]).message.contains("are the same sound at the same time"), "\(r.all)")
+        #expect(r.warnings.contains { $0.contains(fix) } || r.warnings.contains { $0.contains("delete_clips {") })
+        // A piece laid over the end of the first makes a song longer.
+        let c = try Bench.trip()
+        c.ok(["op": "add_solid", "color": "teal", "duration": 30])
+        c.ok(["op": "add_clip", "media": song, "at": 0]); let l = c.ok(["op": "add_clip", "media": song, "at": 22, "duration": 8, "how": "over"])
+        #expect(!l.warnings.contains { $0.contains("heard twice") }, "\(l.all)")
+    }
+
+    /// The beats of the song that is there count without being marked first.
+    @Test func beatsNeedNoMarkers() throws {
+        let b = try Bench.colors()
+        #expect(b.no(["op": "add_text", "text": "Hey", "at": "beat 5"]).message.contains("no music with a clear beat"))
+        b.ok(["op": "import_media", "files": .string(Material.song.path)])
+        #expect(b.no(["op": "add_text", "text": "Hey", "at": "beat 5"]).message.contains("isn't on it yet: add_clip {"))
+        b.ok(["op": "add_clip", "media": "song", "end": "end"])
+        let k = b.ok(["op": "add_text", "text": "Hey", "at": "beat 5", "duration": 1]).clip
+        #expect(try abs(b.clip(k).start - 2) < 0.05 && b.comp.markers.isEmpty)
+        b.ok(["op": "analyze_media", "media": "song", "find": "markers"])
+        #expect(try b.comp.markers.count > 15)
+    }
+
+    // MARK: Pictures that are saved
+
+    @Test func nothingIsWrittenOverAVideo() throws {
+        let b = try Bench.colors(), film = b.folder.appendingPathComponent("trip.mp4"), own = b.folder.appendingPathComponent("own.png")
+        try Data("a video".utf8).write(to: film)
+        try FileManager.default.copyItem(at: Material.wall, to: own)
+        let r = b.ok(["op": "render_frame", "file": .string(film.path), "width": 320])
+        #expect(r.warnings.contains { $0.contains("Nothing was written") } && r.picture != nil, "\(r.all)")
+        #expect(try Data(contentsOf: film) == Data("a video".utf8))
+        b.ok(["op": "add_clip", "media": .string(own.path)])
+        let was = try Data(contentsOf: own)
+        b.no(["op": "render_frame", "file": .string(own.path)], "is used in this project")
+        #expect(try Data(contentsOf: own) == was)
     }
 
     @Test func framesThatAreFull() throws {

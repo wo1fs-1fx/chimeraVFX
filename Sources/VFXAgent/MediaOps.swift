@@ -97,7 +97,8 @@ enum Media {
     }
 
     /// What an argument names: media of the project, or files that aren't in it yet (looked at, but not added).
-    static func sources(_ j: JSON, _ call: Call, _ f: Finder) throws -> [MediaItem] {
+    /// `clips`: those on the timeline stand for their files.
+    static func sources(_ j: JSON, _ call: Call, _ f: Finder, clips: Bool = false) throws -> [MediaItem] {
         let words = j.text.map { s in FileManager.default.fileExists(atPath: (s as NSString).expandingTildeInPath) || !f.item(s).isEmpty ? [s] : j.strings ?? [s] } ?? j.strings ?? j.object?["id"]?.text.map { [$0] } ?? []
         if words.isEmpty { throw CommandError("Say which media. \(f.stock())") }
         return try words.flatMap { w -> [MediaItem] in
@@ -106,6 +107,7 @@ enum Media {
             if known.count > 1 { throw CommandError("“\(w)” fits \(known.count) media items: \(known.prefix(12).map(\.label).joined(separator: ", ")). Use the id of the one you mean.") }
             guard w.contains("/") || w.hasPrefix("~") else {
                 let old = f.project.comps.flatMap(\.clips).first { $0.id == w }
+                if clips, let m = f.project.item(old?.media) { return [m] }
                 throw CommandError(old.map { "\($0.label) is on the timeline already, at \(Show.span($0)). Change it with set or animate; duplicate makes a second one." } ?? f.noMedia(w))
             }
             return try probe(try Tools.files([w]).files, call)
@@ -262,7 +264,7 @@ enum Media {
 
     /// What can be found, with the beginnings of the words people use for it.
     private static let findings: [(name: String, words: [String])] = [
-        ("beats", ["beat", "bpm", "tempo", "rhythm", "music"]), ("energy", ["en", "loud", "lev", "vol"]), ("scenes", ["sc", "shot", "cut"]),
+        ("beats", ["beat", "bpm", "tempo", "rhythm", "music", "marker"]), ("energy", ["en", "loud", "lev", "vol"]), ("scenes", ["sc", "shot", "cut"]),
         ("content", ["con", "best", "moment", "highlight", "desc", "label", "object", "face", "see", "show"]), ("silence", ["sil", "quiet", "pause"]),
         ("sounds", ["sound", "speech", "voice", "noise", "applause"]), ("words", ["word", "trans", "said", "say", "spoken", "text", "caption", "subtitle", "talk"]), ("all", ["all", "every"]),
     ]
@@ -283,7 +285,7 @@ enum Media {
             }
             return CommandResult(said.joined(separator: "\n"), data: ["media": .array(data)])
         }
-        let m = try one(call, p), wantMarkers = try call.flag("markers") ?? false
+        let m = try one(call, p), wantMarkers = try call.flag("markers") ?? call.names("find").contains { Easing.key($0).contains("marker") }
         let asked = Set(try call.names("find").map { w -> String in
             let k = Easing.key(w)
             guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }

@@ -200,7 +200,7 @@ enum Montage {
             guard m.count == 1 else { throw CommandError("“music” is one file: \(Read.quoted(j)) is \(m.count).") }
             return m[0]
         }
-        let named = try call["media"].map { try Media.sources($0, call, f) }
+        let named = try call["media"].map { try Media.sources($0, call, f, clips: true).reduce(into: [MediaItem]()) { l, m in if !l.contains(where: { $0.path == m.path }) { l.append(m) } } }
         // A folder with pictures and a song, or both in one list: that is the music.
         if song == nil { song = named?.filter { $0.kind == .audio }.max { $0.duration < $1.duration } }
         if song == nil {
@@ -299,18 +299,39 @@ enum Montage {
         let sound = try call.flag("keep_sound") ?? false, wish = try call.flag("replace"), mine = Set((items + [song].compactMap { $0 }).map(\.path))
         /// The files as they are, one after the other: whoever put them there meant them for this.
         func isRaw(_ c: Comp, _ p: Project) -> Bool {
-            c.clips.allSatisfy { k in
+            let copies = Set(Structure.backdrops(of: Set(Timeline.lane(0, of: c).map(\.id)), c).map(\.id))
+            return c.clips.allSatisfy { k in
+                if copies.contains(k.id) { return true }
                 guard let m = p.item(k.media), mine.contains(m.path) else { return false }
                 return k.effects.isEmpty && k.masks.isEmpty && k.transitionIn == nil && k.transitionOut == nil && k.speed == 1 && !k.props.values.contains(where: \.isAnimated) && (m.kind == .image || abs(k.sourceDuration - m.duration) < 0.1)
             }
         }
+        /// Shots of a montage before this one, or clips that were named to be cut: only cut and moved, so nobody's work is lost.
+        let meant = Set(call["media"]?.strings ?? [])
+        func isDraft(_ main: [Clip], _ p: Project) -> Bool {
+            let made = p.log.contains { $0.what.hasPrefix("Montage") }
+            return !main.isEmpty && main.allSatisfy { k in
+                guard let m = p.item(k.media), mine.contains(m.path), made || meant.contains(k.id) else { return false }
+                return k.effects.isEmpty && k.masks.isEmpty && Set(k.props.keys).isSubset(of: ["scale", "position", "rotation", "opacity"])
+            }
+        }
+        // "fit": "fill"
+        let fit = call.takeRest { ["fit", "crop"].contains(Easing.key($0)) }.first.map { $0.value.bool ?? ["fill", "cover", "crop"].contains(Easing.key($0.value.text ?? "")) }
         call.progress(0.95, "Putting it together")
 
         let r: (ids: [ID], music: ID?, base: Double, markers: Int, joins: Int, project: Project) = try call.edit { p in
             let raw = wish == nil && !p.mainComp.clips.isEmpty && isRaw(p.mainComp, p), replace = wish ?? raw
             if raw { call.warn("The timeline only had these files as they are, uncut, so the montage took their place. With \"replace\": false it comes after them.") }
+            let main = Timeline.lane(0, of: p.mainComp), fill = fit ?? (main.contains { $0.fit == .fill } && !main.contains { Structure.hasBars($0, p, p.mainComp) })
             if replace { p.mainComp.clips = []; p.mainComp.markers = [] }
-            let c = p.mainComp, base = Edits.pictureEnd(c)
+            // Cut again, now to the music: nobody wants to see the same files a second time after the first.
+            let again = wish == nil && !raw && isDraft(main, p)
+            if again {
+                let ids = Set(main.map(\.id)), gone = ids.union(Structure.backdrops(of: ids, p.mainComp).map(\.id)), tune = song.map { s in Set(p.media.filter { $0.path == s.path }.map(\.id)) } ?? []
+                p.mainComp.clips.removeAll { k in gone.contains(k.id) || k.kind == .audio && k.media.map(tune.contains) ?? false || grade != nil && k.kind == .adjustment && k.effects.map(\.type) == [ChimeraFX.effect] }
+                call.warn("The main lane only had cuts of these files, so this montage took their place\(p.mainComp.clips.isEmpty ? "" : "; \(Finder.some(p.mainComp.clips, 4)) stayed"). With \"replace\": false it comes after them.")
+            }
+            let c = p.mainComp, base = replace || again ? 0 : Edits.pictureEnd(c)
             if base > 0 { call.warn("The timeline had \(Read.count(c.clips.count, "clip")) already; the montage comes after them, at \(Show.time(base)). With \"replace\": true it takes their place.") }
             let stock = items.map { Edits.media($0, in: &p) }
             var used: [ID: [ClosedRange<Double>]] = [:], times: [ID: Int] = [:], ids: [ID] = [], row: [Clip] = []
@@ -337,7 +358,7 @@ enum Montage {
                 }
                 // A little cropping is fine; more than a third off would lose the subject.
                 let n = Sizing.natural(k, p, c), share = min(n.x / c.size.x, n.y / c.size.y)
-                if share < 0.97, share > 0.62 { k.fit = .fill }
+                if share < 0.97, share > 0.62 || fill { k.fit = .fill }
                 if motions.isEmpty, !still { move(&k, s, turn: turn + i, c) }
                 row.append(k)
                 ids.append(k.id)
@@ -394,8 +415,10 @@ enum Montage {
         let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
         notes.forEach(call.warn)
+        // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
+        let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"
         let shown = clips.prefix(24).map { k in "\(k.label) \(Show.seconds(k.duration))\(k.kind == .video ? " from \(Show.time(k.sourceIn))" : "")" }.joined(separator: ", ")
-        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music).\(again)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
+        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(again)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
                              data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count)])
     }
 
