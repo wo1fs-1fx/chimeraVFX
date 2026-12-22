@@ -199,6 +199,33 @@ import VFXCore
         #expect(m.comp.clip("a")?.prop("rotation").expression == "nonsense(")
     }
 
+    /// Turning along its path is an expression on Rotation that comes and goes; one that is there already is not written over.
+    @Test func turningAlongItsPath() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(300, 300)))]) }, .plain("b", 0, 4, lane: 1)])
+        let r = PropRef("a", "rotation")
+        #expect(m.canTurnAlongPath && !m.turnsAlongPath)
+        m.turnAlongPath()
+        #expect(m.turnsAlongPath && abs(m.value(r, at: 1).number - 45) < 0.1)
+        #expect(m.comp.clip("b")?.prop("rotation").expression == nil)
+        m.turnAlongPath()
+        #expect(!m.turnsAlongPath && m.comp.clip("a")?.prop("rotation").expression == nil)
+        m.setExpression(r, "wiggle(2, 9)")
+        m.turnAlongPath()
+        #expect(m.comp.clip("a")?.prop("rotation").expression == "wiggle(2, 9)")
+        m.select(["b"])
+        #expect(!m.canTurnAlongPath)
+    }
+
+    /// Tab goes through the numbers of the selected keyframes: only those that are there.
+    @Test func tabbingThroughKeyframes() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["rotation"] = Prop(0, keys: [Keyframe(0, 0), Keyframe(1, 90), Keyframe(2, 0)]) }]), r = PropRef("a", "rotation")
+        #expect(KeySummary(m).places.isEmpty)
+        m.keys = [KeyRef(r, 1)]
+        #expect(KeySummary(m).places == ["key in", "key in speed", "key out", "key out speed", "key time", "key value"])
+        m.keys = [KeyRef(r, 0)]
+        #expect(KeySummary(m).places == ["key out", "key out speed", "key time", "key value"])
+    }
+
     /// "Count Up" starts from the number that stands in the text and leaves the words around it.
     @Test func numbersThatRun() throws {
         for (text, half, end) in [("$1,250", "$625", "$1,250"), ("Score: 7.5 points", "Score: 3.8 points", "Score: 7.5 points"), ("Hello", "50", "100")] {
