@@ -6,6 +6,12 @@ enum LightKit {
     static let light = """
     // How bright a color looks to a lens: between its luminance and its strongest channel, so neon counts as bright too.
     static float glare(float3 c) { return 0.5 * (luma(c) + max3(c.r, c.g, c.b)); }
+    // The same for a spot of about 4 reference pixels, which is one pixel in a small picture: a lamp has to count alike however large it is drawn.
+    static float glareAt(FX fx, float2 uv) {
+      float2 d = clamp((fx.px - 0.25) / 0.75, 0.0, fx.px) * fx.texel(); if (d.x <= 0.0) return glare(plain(fx.src(uv)));
+      float y = 0.0, a = 0.0; for (int i = 0; i < 4; i++) { float4 s = fx.src(uv + (float2(i & 1, i >> 1) * 2.0 - 1.0) * d); y += glare(plain(s)) * s.a; a += s.a; }
+      return y / max(a, 0.01);
+    }
     // Video clips highlights. `gain` gives the brightest parts back the strength they had in front of the lens.
     static float4 asLight(float4 c, float gain) {
       float3 v = plain(c); float k = smoothstep(0.78, 1.0, glare(v));
