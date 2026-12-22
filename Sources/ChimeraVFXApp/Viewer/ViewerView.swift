@@ -87,7 +87,8 @@ final class ViewerView: NSView, KeyTaker {
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    /// (While something is typed, clicks leave the focus with the text.)
+    override var acceptsFirstResponder: Bool { typing.clip == nil }
 
     /// Brings the tools in line with what the rest of the app says.
     private func follow() {
@@ -310,7 +311,6 @@ final class ViewerView: NSView, KeyTaker {
     // MARK: Clicks and drags
 
     override func mouseDown(with e: NSEvent) {
-        // While something is typed the focus stays with it; a click elsewhere ends it by itself.
         if typing.clip == nil { window?.makeFirstResponder(self) }
         let p = point(e)
         look(at: p, e.modifierFlags)
@@ -390,13 +390,17 @@ final class ViewerView: NSView, KeyTaker {
         if let was { was.end(); finish(); return }
         guard let q, (point(e) - q.where.point).length <= 3 else { finish(); return }
         // A click on the moving picture stops it; with nothing else around it is the play button.
-        if model.player.playing || (model.viewer.fullScreen && picks), q.grip == nil { if q.where.count == 1 { model.player.toggle() } } else if let c = q.grip?.click { c(q.where) } else if picks, showsHandles { click(q.where) }
+        if model.player.playing || (model.viewer.fullScreen && picks), q.grip == nil { if q.where.count == 1 { model.player.toggle() } } else if let c = q.grip?.click { c(q.where) } else if picks, showsHandles { click(q.where) } else if model.viewer.tool == .crop, q.grip == nil {
+            // Beside the crop: goes on with the clip there, or ends it.
+            if let id = scene.hits(q.where.at).first(where: { crop.takes($0, scene) }) { model.select(id) } else { model.viewer.tool = .select }
+        }
         finish()
     }
 
     private func finish() {
         isMoving = false
-        model.endGesture()
+        // (Clicks between the letters don't end what is being typed.)
+        if typing.clip == nil { model.endGesture() }
         note = nil; guides = []; dragCursor = nil
         changed()
         if let p = pointer { look(at: p, NSEvent.modifierFlags) }

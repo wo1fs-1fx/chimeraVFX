@@ -217,8 +217,8 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     /// The cursor's line on the view.
     private func cursor(_ i: Int, _ s: StageScene) -> (ViewPoint, ViewPoint)? {
         guard let l = letters(s) else { return nil }
-        let c = TextDrawing.caret(l.values, at: i), plane = l.rig.picture
-        guard let a = plane.seen(Vec2(Double(c.midX) - l.size.x / 2, Double(c.minY) - l.size.y / 2)), let b = plane.seen(Vec2(Double(c.midX) - l.size.x / 2, Double(c.maxY) - l.size.y / 2)) else { return nil }
+        let c = TextDrawing.caret(l.values, at: i), plane = l.rig.picture, x = field?.string.isEmpty ?? true ? 0 : Double(c.midX) - l.size.x / 2
+        guard let a = plane.seen(Vec2(x, Double(c.minY) - l.size.y / 2)), let b = plane.seen(Vec2(x, Double(c.maxY) - l.size.y / 2)) else { return nil }
         return (s.map.view(a), s.map.view(b))
     }
 
@@ -232,7 +232,7 @@ final class TypingHandles: NSObject, StageHandles, NSTextViewDelegate {
     func draw(_ ink: inout StageInk, _ s: StageScene) {
         guard let f = field, let l = letters(s) else { return }
         let plane = l.rig.picture
-        if let c = l.rig.corners { ink.path(c.map(s.map.view), closed: true, StageInk.color(Theme.accent, 0.55), ends: .square) }
+        if !f.string.isEmpty, let c = l.rig.corners { ink.path(c.map(s.map.view), closed: true, StageInk.color(Theme.accent, 0.55), ends: .square) }
         func quad(_ r: CGRect) -> [ViewPoint] {
             let low = Vec2(Double(r.minX) - l.size.x / 2, Double(r.minY) - l.size.y / 2)
             return StageBox(low, low + Vec2(Double(r.width), Double(r.height))).corners.compactMap { plane.seen($0).map(s.map.view) }
@@ -273,6 +273,9 @@ final class TypingField: NSTextView {
     private weak var owner: TypingHandles?
     // Made by hand: a text view keeps its storage only when something holds on to it.
     private let words = NSTextStorage()
+    /// Undo takes back letters while writing; afterwards all of it is one step of the project.
+    private let steps = UndoManager()
+    override var undoManager: UndoManager? { steps }
 
     init(_ owner: TypingHandles) {
         let c = NSTextContainer(size: NSSize(width: 1e6, height: 1e6)), l = NSLayoutManager()
@@ -291,8 +294,10 @@ final class TypingField: NSTextView {
 
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
     override func firstRect(forCharacterRange r: NSRange, actualRange: NSRangePointer?) -> NSRect { owner?.place(of: r) ?? .zero }
-    override func keyDown(with e: NSEvent) {
-        if [36, 76].contains(e.keyCode), e.modifierFlags.contains(.command) { owner?.end(); return }
-        super.keyDown(with: e)
+    /// ⌘Return ends it.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        guard [36, 76].contains(e.keyCode), e.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: e) }
+        owner?.end()
+        return true
     }
 }

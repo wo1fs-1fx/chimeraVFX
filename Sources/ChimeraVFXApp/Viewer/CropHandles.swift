@@ -11,8 +11,10 @@ final class CropHandles: StageHandles {
     init(_ view: ViewerView) { self.view = view }
     private static let sides = ["cropLeft", "cropTop", "cropRight", "cropBottom"]
 
-    private func target(_ s: StageScene) -> Rig? { s.lead.flatMap { r in !s.isLocked(r.clip) && r.clip.spec("cropLeft") != nil ? r : nil } }
+    private func target(_ s: StageScene) -> Rig? { s.lead.flatMap { takes($0.id, s) ? $0 : nil } }
 
+    /// Whether a clip can be cropped.
+    func takes(_ id: ID, _ s: StageScene) -> Bool { s.comp.clip(id).map { !s.isLocked($0) && $0.spec("cropLeft") != nil } ?? false }
     func isUseful(_ s: StageScene) -> Bool { target(s) != nil }
 
     /// While cropping, the viewer draws the clip whole.
