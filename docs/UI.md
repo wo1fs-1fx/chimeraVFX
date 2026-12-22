@@ -76,6 +76,21 @@ where they are now. So a clip looks the same whichever part of it is drawn (`dir
 has to redraw it when it changes. With `CHIMERAVFX_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
 should have been drawn again and wasn't is printed as "seam", and both pictures go into the folder.
 
+### The inspector
+
+`Desk` is what the panel shows, worked out once for each change. Its sections are `Part`s and its lines `PanelLine`s, in one lazy list; `lines(k)` says
+which ones a clip gets. With several clips selected a field shows what they have in common, or "–", and what is typed, dragged, reset, keyframed or only
+tried out reaches all that have the setting (`targets(ref)`; `Clip.twin(of:)` is the same effect on another clip). A number replaces theirs, but one that is
+dragged, stepped or typed as "+10" or "*2" changes each from where it was (`Held.change`). Where kinds are mixed, a section says how many clips it is about.
+A setting that would do nothing isn't shown.
+
+### The picture
+
+`Rig` is how a clip lies in the frame at a moment, with the clips it follows and in perspective: its corners, its anchor, and what has to become of it so
+that a point of it lies somewhere else. `AppModel.place(from → to)` writes what is different, into keyframes where something is animated. Handles are
+`StageHandles`: they draw themselves and say what is under a point (`StageGrip`); `ViewerView.active` says which ones count now, the first ones on top.
+Where an outline is worked on, the clip itself can't be dragged by accident.
+
 ### Playing
 
 `Screen` draws up to five frames ahead on a thread of its own and puts each on the display when its time comes. When this Mac can't keep up (`adapt`),
