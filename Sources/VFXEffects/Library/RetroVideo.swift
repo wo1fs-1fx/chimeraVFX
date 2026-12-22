@@ -85,7 +85,7 @@ extension RetroEffects {
           v = blendScreen(blendScreen(min(v, 1.0), saturate(fx.pass(2, fx.uv).rgb * 0.62 * p.bloom)), saturate(fx.pass(3, fx.uv).rgb * 2.6 * p.bloom));
           float4 o = float4(min(v, a), a);
           if (p.display < 3) o = letters(fx, 0, float2(0.06, 0.07), 4.0, o);
-          return (p.display == 0 || p.display == 2) && !fx.margin ? battery(fx, o) : o;
+          return (p.display == 0 || p.display == 2) && roomy(fx) ? battery(fx, o) : o;
         }
         """)
 
@@ -173,10 +173,10 @@ extension RetroEffects {
           for (int i = -4; i <= 4; i++) { float d = float(i) * 0.6, w = exp(-0.5 * d * d); float4 c = fx.src(fx.uv + float2(d * s, 0.0)), k = fx.src(fx.uv + float2((d * 6.0 - 4.0) * s, 0.0)); o += float4(dot(c.rgb, float3(0.299, 0.587, 0.114)), rgb2yiq(k.rgb).yz, c.a) * w; n += w; }
           return o / n;
         }
-        // A picture is followed by a dark pause before the next one begins: to the right, and below.
-        static float4 onAir(FX fx, float2 at) {
+        // A picture is followed by a dark pause before the next one begins: to the right, and below. Around words and cut-outs it stays clear.
+        static float4 onAir(FX fx, float2 at, float solid) {
           if (fx.margin) return fx.pass(0, at);
-          float2 gap = float2(1.11, 1.075), q = fract(at / gap) * gap; if (q.x > 1.0 || q.y > 1.0) return float4(q.y > 1.022 && q.y < 1.05 && q.x > 0.08 && q.x < 0.55 ? 0.0 : 0.035, 0.0, 0.0, 1.0);
+          float2 gap = float2(1.11, 1.075), q = fract(at / gap) * gap; if (q.x > 1.0 || q.y > 1.0) return float4(q.y > 1.022 && q.y < 1.05 && q.x > 0.08 && q.x < 0.55 ? 0.0 : 0.035, 0.0, 0.0, 1.0) * solid;
           return fx.pass(0, q);
         }
         float4 air(FX fx, P p) {
@@ -192,11 +192,12 @@ extension RetroEffects {
             float d = y - h.y, tall = 0.02 + 0.22 * h.z * h.z; shift += step(0.0, d) * step(d, tall) * (1.0 - 0.8 * d / tall) * (hash11(beat + f * 7.0) - 0.45) * 420.0 * p.tearing + (hash12(float2(line, n + f)) - 0.5) * 30.0 * p.tearing * step(0.0, d) * step(d, tall);
           }
           float2 at = float2(fx.uv.x + shift * fx.px / fx.size.x, y + slip * 1.075); float ux = fx.px / fx.size.x;
-          float4 c = onAir(fx, at); float a = c.w;
+          float solid = min(min(fx.src(float2(0.02)).a, fx.src(float2(0.98, 0.02)).a), min(fx.src(float2(0.02, 0.98)).a, fx.src(float2(0.98)).a));
+          float4 c = onAir(fx, at, solid); float a = c.w;
 
           // Echoes arrive later, so they stand to the right. Some are negative.
           float sway = 1.0 + 0.10 * sin(t * 2.3), g = p.ghosts * (0.5 + 0.5 * bad);
-          float4 g1 = onAir(fx, at - float2(54.0 * sway * ux, 0.0)), g2 = onAir(fx, at - float2(131.0 * sway * ux, 0.0)), g3 = onAir(fx, at - float2(19.0 * ux, 0.0));
+          float4 g1 = onAir(fx, at - float2(54.0 * sway * ux, 0.0), solid), g2 = onAir(fx, at - float2(131.0 * sway * ux, 0.0), solid), g3 = onAir(fx, at - float2(19.0 * ux, 0.0), solid);
           float Y = c.x + ((g1.x - 0.25 * g1.w) * 0.46 - (g2.x - 0.3 * g2.w) * 0.26 - (g3.x - c.x) * 0.22) * g; float2 iq = c.yz + g1.yz * 0.30 * g;
 
           // Another station: fine slanted waves that swim, and a slow band.
