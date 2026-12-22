@@ -123,12 +123,11 @@ extension CardSheet {
         reveal(c.id)
     }
 
-    /// Select All means the files, while they have the keys. Among effects it stays with the clips, for something to be put on all of them.
-    override func performKeyEquivalent(with e: NSEvent) -> Bool {
-        let f = e.modifierFlags.intersection([.command, .shift, .option, .control]), files = slots.filter(\.card.isFile).map(\.card.id)
-        guard window?.firstResponder === self, f == .command, e.charactersIgnoringModifiers == "a", !files.isEmpty else { return super.performKeyEquivalent(with: e) }
-        state.pick(files)
-        return true
+    /// The files. Among effects it stays with the clips, for something to be put on all of them.
+    func selectEverything() -> Bool {
+        let files = slots.filter(\.card.isFile).map(\.card.id)
+        if !files.isEmpty { state.pick(files) }
+        return !files.isEmpty
     }
 
     // MARK: Dragging out
@@ -205,6 +204,9 @@ extension CardSheet {
         if let def = c.item.def, CustomEffects.isMine(def.id) {
             out += [.separator(), ActionItem("Show in Finder") { Finder.show([CustomEffects.file(def.id)]) }, ActionItem("Delete…") { state.delete(def) }]
         }
+        if case .stack(let id) = c.item, CustomStacks.isMine(id) {
+            out += [.separator(), ActionItem("Rename") { [weak self] in self?.rename(c) }, ActionItem("Show in Finder") { Finder.show([CustomStacks.file(id)]) }, ActionItem("Delete…") { state.delete(stack: c) }]
+        }
         return out
     }
 
@@ -212,8 +214,8 @@ extension CardSheet {
         let m = state.model, state = state, ids = state.pickedFiles, one = ids.count == 1 ? m.project?.item(ids[0]) : nil
         var out: [NSMenuItem] = [
             ActionItem("Append to the End", "e", []) { state.place(.append) },
-            ActionItem("Connect at the Playhead", "q", []) { state.place(.free) },
             ActionItem("Insert at the Playhead", "w", []) { state.place(.insert) },
+            ActionItem("Connect at the Playhead", "q", []) { state.place(.free) },
             ActionItem("Overwrite at the Playhead", "d", []) { state.place(.overwrite) },
             ActionItem("Replace the Selected Clip", "r", [], if: { ids.count == 1 && !m.aimed.isEmpty }) { state.replace() },
             .separator(),

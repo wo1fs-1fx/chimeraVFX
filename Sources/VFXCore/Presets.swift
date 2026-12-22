@@ -119,18 +119,22 @@ public struct EffectStack: Sendable, Identifiable {
     public let tags: [String]
     public let effects: [(type: String, params: [String: Value])]
     public init(_ id: String, _ name: String, about: String, tags: [String] = [], _ effects: [(type: String, params: [String: Value])]) { self.id = id; self.name = name; self.about = about; self.tags = tags; self.effects = effects }
+    /// What it is made of: "VHS Tape · Vignette · CRT Screen".
+    public var parts: String { effects.compactMap { EffectRegistry.shared[$0.type]?.name }.joined(separator: " · ") }
 }
 
 /// Everything ready-made. Filled at startup by VFXEffects.
 public final class PresetRegistry: @unchecked Sendable {
     public static let shared = PresetRegistry()
     private let lock = NSLock()
-    private var m: [MotionPreset] = [], t: [TitlePreset] = [], s: [EffectStack] = []
+    private var m: [MotionPreset] = [], t: [TitlePreset] = [], s: [EffectStack] = [], own: [EffectStack] = []
 
     public func register(motions: [MotionPreset], titles: [TitlePreset], stacks: [EffectStack]) { lock.lock(); m = motions; t = titles; s = stacks; lock.unlock() }
     public var motions: [MotionPreset] { lock.lock(); defer { lock.unlock() }; return m }
     public var titles: [TitlePreset] { lock.lock(); defer { lock.unlock() }; return t }
-    public var stacks: [EffectStack] { lock.lock(); defer { lock.unlock() }; return s }
+    /// The person's own come first.
+    public var stacks: [EffectStack] { lock.lock(); defer { lock.unlock() }; return own + s }
+    public func keep(own list: [EffectStack]) { lock.lock(); own = list; lock.unlock(); NotificationCenter.default.post(name: EffectRegistry.changed, object: nil) }
 
     public func motion(_ q: String) -> MotionPreset? { PresetRegistry.pick(q, motions, \.id, \.name) }
     public func title(_ q: String) -> TitlePreset? { PresetRegistry.pick(q, titles, \.id, \.name) }

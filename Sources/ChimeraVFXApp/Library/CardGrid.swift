@@ -236,6 +236,7 @@ final class CardSheet: NSView, KeyTaker {
         words.contentsScale = density
         let t = NSMutableAttributedString(string: s.title, attributes: [.font: Theme.font(12, 640), .foregroundColor: Theme.text])
         if s.id != "recent", s.cards.count > 1 { t.append(NSAttributedString(string: "  \(s.cards.count)", attributes: [.font: Theme.digits(10.5), .foregroundColor: Theme.text3])) }
+        if !s.note.isEmpty { t.append(NSAttributedString(string: "   \(s.note)", attributes: [.font: Theme.font(11, 450), .foregroundColor: Theme.text3])) }
         words.string = t
         words.frame = CGRect(x: 18, y: 6, width: row.frame.width - 18, height: 17)
         row.addSublayer(icon)

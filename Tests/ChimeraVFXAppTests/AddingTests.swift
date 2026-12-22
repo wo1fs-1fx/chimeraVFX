@@ -152,6 +152,12 @@ struct AddingTests {
         #expect(shown.allSatisfy(isInside) && m.comp.clip("small")!.prop("position").value.point.x > 100)
         m.toast?.buttons.last?.run()
         #expect(fits("a") == .fit && m.comp.clip("a")?.effects.map(\.type) == ["fillBars"])
+        // The panel has the same choice, for clips that leave something free with nothing behind them.
+        func bars(_ id: ID) -> Bool { Desk(m).lines(m.comp.clip(id)!).contains(.extra(.bars)) }
+        #expect(bars("a") && bars("b") && !bars("small"))
+        m.seat(["a"], blurred: false, "Black Bars")
+        #expect(bars("a") && m.comp.clip("a")?.effects.isEmpty == true)
+        m.undo()
         m.undo(); m.undo()
         #expect(fits("a") == .fit && m.comp.width == 1920)
 
