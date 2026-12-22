@@ -17,6 +17,8 @@ final class LibraryState {
     @ObservationIgnored private var watchers: [Watcher] = []
 
     var query = ""
+    /// Files are held over the library.
+    var dropping = false
 
     /// What the grid shows. The tab and its shelves change together, so nothing flashes in between.
     struct Page: Equatable { var tab: Tab; var searching = false; var shelves: [CardShelf] = [] }
@@ -167,8 +169,10 @@ final class LibraryState {
     var picked: [String] { chosen[tab] ?? [] }
     var lead: Card? { picked.last.flatMap { id in card(id) } }
     var pickedCards: [Card] { picked.compactMap { card($0) } }
-    /// Puts the keys on the grid. Set by the grid.
+    // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
+    @ObservationIgnored var takeKeys: () -> Void = {}
     @ObservationIgnored var focusGrid: () -> Void = {}
+    @ObservationIgnored var reveal: (String) -> Void = { _ in }
 
     func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
 

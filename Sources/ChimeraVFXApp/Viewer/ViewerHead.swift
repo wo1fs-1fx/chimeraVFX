@@ -157,24 +157,21 @@ private struct BeforeButton: View {
 
 private struct LookMenu: View {
     let model: AppModel
-    @State private var over = false
 
     var body: some View {
-        let v = model.viewer, lit = v.guides || v.grid || v.checker || !v.handles
-        Menu {
-            Toggle("Handles", isOn: Binding(get: { v.handles }, set: { v.handles = $0 })).keyboardShortcut("h", modifiers: .shift)
-            Toggle("Snapping", isOn: Binding(get: { v.snapping }, set: { v.snapping = $0 }))
-            Divider()
-            Toggle("Safe Areas and Center", isOn: Binding(get: { v.guides }, set: { v.guides = $0 })).keyboardShortcut("'", modifiers: .command)
-            Toggle("Grid", isOn: Binding(get: { v.grid }, set: { v.grid = $0 })).keyboardShortcut("'", modifiers: [.command, .option])
-            Toggle("Checkerboard", isOn: Binding(get: { v.checker }, set: { v.checker = $0 }))
-            Divider()
-            Button("Picture Only") { v.fullScreen = true }.keyboardShortcut("f", modifiers: [.command, .shift])
-        } label: {
-            Image(systemName: "viewfinder").font(.system(size: 12, weight: .medium)).foregroundStyle((lit ? Theme.accent : (over ? Theme.text : Theme.text2)).ui)
-                .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 6).fill((lit ? Theme.wash : (over ? Theme.hover.faded(0.7) : .clear)).ui)).contentShape(Rectangle())
+        let v = model.viewer
+        GlyphMenu(symbol: "viewfinder", name: "Handles, safe areas, grid, checkerboard", on: v.guides || v.grid || v.checker || !v.handles) {
+            [
+                ActionItem("Handles", "h", .shift, on: { v.handles }) { v.handles.toggle() },
+                ActionItem("Snapping", on: { v.snapping }) { v.snapping.toggle() },
+                .separator(),
+                ActionItem("Safe Areas and Center", "'", on: { v.guides }) { v.guides.toggle() },
+                ActionItem("Grid", "'", [.command, .option], on: { v.grid }) { v.grid.toggle() },
+                ActionItem("Checkerboard", on: { v.checker }) { v.checker.toggle() },
+                .separator(),
+                ActionItem("Picture Only", "f", [.command, .shift]) { v.fullScreen = true },
+            ]
         }
-        .plainMenu().frame(width: 24).onHover { over = $0 }.help("Handles, safe areas, grid, checkerboard").accessibilityLabel("View options")
     }
 }
 

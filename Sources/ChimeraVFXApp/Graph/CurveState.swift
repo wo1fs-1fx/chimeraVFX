@@ -27,6 +27,8 @@ final class CurveState {
     private(set) var trying: EaseCurve?
     /// The eases someone has saved.
     var saved = SavedEase.load() { didSet { SavedEase.store(saved) } }
+    /// The saved ease whose name is being typed.
+    var naming: Int?
     /// Where a drag in the time field began.
     @ObservationIgnored var timing: (keys: Set<KeyRef>, time: Double)?
     /// Goes up to ask the graph to show all keyframes from left to right.
@@ -134,6 +136,8 @@ final class CurveState {
             guard let r = front, !locked(r), let k = model.comp.clip(r.clip), let t = track(r), let i = t.prop.segment(at: model.player.calm - k.start) else { return [] }
             return [Move(prop: r, index: i)]
         }
+        // Asked for once: with thousands of keyframes it takes a moment.
+        let front = front
         return model.keyGroups.flatMap { g -> [Move] in
             guard !locked(g.prop), let n = track(g.prop)?.prop.keys.count, n > 1 else { return [] }
             return AppModel.moves(g.indexes, of: n).map { Move(prop: g.prop, index: $0) }
@@ -179,19 +183,31 @@ extension CurveState {
     /// The ease of a move.
     func shape(_ m: Move) -> EaseShape? { track(m.prop).flatMap { $0.nature == .switching || m.index + 1 >= $0.prop.keys.count ? nil : EaseShape($0.prop, m.index, path: $0.path) } }
 
-    /// Keeps the ease of the first move under a name of its own.
+    /// What an ease is called, if it is a ready-made or a saved one.
+    func name(_ e: EaseShape) -> String? { e.named?.name ?? saved.first { $0.curve.map { EaseShape($0).isNear(e) } ?? false }?.name }
+
+    /// Keeps the ease of the first move. Its name can be typed right away.
     func saveEase() {
         guard let m = moves.first, let e = shape(m) else { return }
-        if let n = e.named?.name ?? saved.first(where: { $0.curve.map { EaseShape($0).isNear(e) } ?? false })?.name { model.say("That one is there already: \(n)"); return }
+        if let n = name(e) { model.say("\(n) is there already."); return }
         var n = 1
         while saved.contains(where: { $0.name == "Ease \(n)" }) { n += 1 }
-        saved.append(SavedEase(name: "Ease \(n)", code: e.text, id: (saved.map(\.id).max() ?? 0) + 1))
-        model.say("Saved as Ease \(n), under Yours")
+        let new = SavedEase(name: "Ease \(n)", code: e.text, id: (saved.map(\.id).max() ?? 0) + 1)
+        saved.append(new)
+        naming = new.id
+    }
+
+    func copyEase() {
+        guard let m = moves.first, let e = shape(m) else { return }
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(e.text, forType: .string)
+        model.say(name(e).map { "Copied \($0)" } ?? "Copied this ease")
     }
 
     func pasteEase() {
         guard let e = model.copiedEase else { model.say("Copy an ease first: from another move, or a cubic-bezier(…) from anywhere."); return }
-        model.setEase(e, moves)
+        model.setEase(e, moves, pasting: true)
     }
 
     /// F9 and its relatives: for the selected keyframes, or without any for both ends of the move under the playhead.

@@ -7,6 +7,13 @@ import UniformTypeIdentifiers
 @testable import VFXAgent
 import VFXCore
 
+// Where these tests run: on threads of their own, one test at a time on each. They wait for decoders and files, and when waiting tests hold
+// all of Swift's few shared threads, AVFoundation has none left to finish what they wait for.
+@globalActor actor Lane1 { static let shared = Lane1(), queue = DispatchSerialQueue(label: "tests 1"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane1.queue.asUnownedSerialExecutor() } }
+@globalActor actor Lane2 { static let shared = Lane2(), queue = DispatchSerialQueue(label: "tests 2"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane2.queue.asUnownedSerialExecutor() } }
+@globalActor actor Lane3 { static let shared = Lane3(), queue = DispatchSerialQueue(label: "tests 3"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane3.queue.asUnownedSerialExecutor() } }
+@globalActor actor Lane4 { static let shared = Lane4(), queue = DispatchSerialQueue(label: "tests 4"); nonisolated var unownedExecutor: UnownedSerialExecutor { Lane4.queue.asUnownedSerialExecutor() } }
+
 /// A place of its own for a test: an engine that works on a temporary folder.
 final class Bench: @unchecked Sendable {
     /// One home for the whole run, set before anything asks where home is, and taken away at the end.

@@ -4,7 +4,7 @@ import Testing
 import VFXCore
 
 /// Putting things on the timeline and cutting them, with the arguments people and small models really send.
-struct ClipTests {
+@Lane2 struct ClipTests {
     // MARK: Adding
 
     @Test func clipsGoWhereTheyAreSent() throws {

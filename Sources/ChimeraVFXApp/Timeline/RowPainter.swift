@@ -43,7 +43,7 @@ enum KeyGlyph {
             c.setLineJoin(.round)
             c.addPath(p)
             c.strokePath()
-            c.setFillColor((k.on ? Theme.accentBright : (k.hot ? Theme.text : Theme.hex(0xA8A1BB))).cgColor)
+            c.setFillColor((k.on ? Theme.accentBright : (k.hot ? Theme.text : Theme.hex(0x9A93AC))).cgColor)
             c.addPath(p)
             c.fillPath()
         }

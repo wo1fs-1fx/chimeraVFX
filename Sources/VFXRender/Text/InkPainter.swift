@@ -116,7 +116,7 @@ struct InkColors {
 final class InkSheet: @unchecked Sendable {
     /// A sprite's place in a texture: the pixels of the block it covers, where it begins, its size, and the texture's pixels per pixel of the block.
     private struct Cell { var rect = SIMD4<Int>.zero; var origin = SIMD2<Int>.zero; var size = SIMD2<Int>.zero; var detail = 1.0; var pad = 1; var sprite = 0 }
-    enum Plane: Int, CaseIterable { case fill, line, signs }
+    enum Plane: Int { case fill, line, signs }
     private(set) var sharp: [MTLTexture?] = [nil, nil, nil], soft: [MTLTexture?] = [nil, nil, nil]
     /// For letters and for emoji: the sharp cells, then those of each soft version, sprite by sprite.
     private var cells: [[Cell]] = [[], []], softCells: [[Cell]] = [[], []]
@@ -193,7 +193,7 @@ final class InkSheet: @unchecked Sendable {
             for p in signs ? [Plane.signs] : (outline > 0 ? [.fill, .line] : [.fill]) {
                 let format: MTLPixelFormat = signs ? .bgra8Unorm : .r8Unorm, pixel = signs ? 4 : 1, step = painter.device.minimumLinearTextureAlignment(for: format)
                 let row = (size.x * pixel + step - 1) / step * step
-                guard let b = painter.device.makeBuffer(length: row * size.y, options: .storageModeShared) else { throw CommandError("There is not enough memory to draw this text. Use a smaller size.") }
+                guard let b = painter.device.makeBuffer(length: row * size.y, options: .storageModeShared) else { throw InkPainter.full }
                 bytes += row * size.y * (soft ? 2 : 1)
                 area += size.x * size.y
                 buffers.append((p.rawValue, soft, Memory(buffer: b, row: row, size: size, format: format)))
@@ -300,7 +300,7 @@ final class InkPainter: @unchecked Sendable {
     private let queue: MTLCommandQueue
     private let letters: [MTLRenderPipelineState], signs: [MTLRenderPipelineState]
     private let boxes: MTLRenderPipelineState, under: MTLRenderPipelineState, shape: MTLRenderPipelineState
-    private static let full = CommandError("There is not enough graphics memory to draw this text. Use a smaller size.")
+    static let full = CommandError("There is not enough memory to draw this text or shape. Make it smaller.")
 
     private init(_ d: MTLDevice) throws {
         device = d
