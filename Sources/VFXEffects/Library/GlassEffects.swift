@@ -195,8 +195,8 @@ enum GlassEffects {
         float4 effect(FX fx, P p) {
           float unit = fx.px * p.size, t = fx.time * p.speed + 40.0; float2 q = fx.pos / unit;
           float4 w = 0.0; float many = p.rain;
-          w = wetter(w, runners(q / 150.0, t, fx.size.y / unit / 150.0, p.run * mix(0.5, 1.0, many), 1.0 / unit / 150.0, 1.0));
-          w = wetter(w, runners(q / 84.0 + 0.37, t * 1.3, fx.size.y / unit / 84.0, p.run * mix(0.3, 0.9, many), 1.0 / unit / 84.0, 9.0));
+          w = wetter(w, runners(q / 150.0, t, fx.size.y / unit / 150.0, p.run * min(many * 1.6, 1.0), 1.0 / unit / 150.0, 1.0));
+          w = wetter(w, runners(q / 84.0 + 0.37, t * 1.3, fx.size.y / unit / 84.0, p.run * min(many * 1.3, 0.9), 1.0 / unit / 84.0, 9.0));
           // Hanging drops are gone where one has just run past.
           float4 b = beads(q / 92.0, t, many * 0.8, 1.0 / unit / 92.0, 3.0);
           b = wetter(b, beads(turn(q, 0.5) / 47.0, t, many * 0.9, 1.0 / unit / 47.0, 5.0)); b = wetter(b, beads(turn(q, 1.1) / 23.0, t, many, 1.0 / unit / 23.0, 7.0));
@@ -295,7 +295,7 @@ enum GlassEffects {
           float2 q = uv * fx.size - 0.5, i = floor(q), f = q - i;
           float2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (1.5 * f - 2.5), c = f * (0.5 + f * (2.0 - 1.5 * f)), d = f * f * (0.5 * f - 0.5), m = b + c;
           float2 x[3] = { i - 0.5, i + 0.5 + c / m, i + 2.5 }, w[3] = { a, m, d }; float4 s = 0.0;
-          for (int y = 0; y < 3; y++) for (int k = 0; k < 3; k++) s += fx.src(float2(x[k].x, x[y].y) / fx.size, 1) * w[k].x * w[y].y;
+          for (int y = 0; y < 3; y++) for (int k = 0; k < 3; k++) s += fx.src(float2(x[k].x, x[y].y) / fx.size, 2) * w[k].x * w[y].y;
           return clamp(s, 0.0, max(s.a, 0.0));
         }
         float4 effect(FX fx, P p) {
@@ -308,7 +308,7 @@ enum GlassEffects {
           float x = clamp(r / R, 0.0, 1.0), z = p.zoom / (1.0 + p.curve * (p.zoom * 1.3) * pow(x, 6.0) * 0.8); // the zoom fades towards the rim
           float2 uv = p.center + q / z / fx.size, spread = q / R * p.curve * pow(x, 4.0) * 0.006 * R / fx.size * 2.0;
           float4 g = p.zoom > 1.15 ? enlarged(fx, uv) : bent(fx, uv, 2);
-          if (p.curve > 0.0 && x > 0.4) { g.r = fx.src(uv - spread, 1).r * 0.75 + g.r * 0.25; g.b = fx.src(uv + spread, 1).b * 0.75 + g.b * 0.25; }
+          if (p.curve > 0.0 && x > 0.4) { g.r = fx.src(uv - spread, 2).r * 0.75 + g.r * 0.25; g.b = fx.src(uv + spread, 2).b * 0.75 + g.b * 0.25; }
           float2 n = q / max(r, 1e-3); float lit = dot(n, float2(-0.55, -0.83));
           g.rgb *= 1.0 - p.curve * 0.5 * pow(x, 9.0) - 0.22 * p.shine * smoothstep(0.75, 1.0, x);
           // A window reflected at the top left and a thin light on the opposite side.
