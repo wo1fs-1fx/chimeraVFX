@@ -262,6 +262,7 @@ private struct CurveKeyFields: View {
 
         var body: some View {
             NumberField(value, range: range, step: step, unit: unit, digits: digits, integer: integer, width: width, mark: mark, mixed: mixed, words: clock.map(words), place: place, change: change)
+                .environment(\.controlName, ["time": "Time", "in": "Influence in", "in speed": "Speed in", "out": "Influence out", "out speed": "Speed out"][place] ?? "Value")
         }
 
         private func words(_ now: String) -> NumberField.Words {
