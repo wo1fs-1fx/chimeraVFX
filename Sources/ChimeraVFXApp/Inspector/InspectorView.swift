@@ -258,9 +258,9 @@ struct TitleRow: View {
     let part: Part
     var body: some View {
         if let k = desk.clip {
-            let all = desk.model.clips, own = all.filter { Part.of($0.kind).contains(part) }.count
+            let all = desk.others.count + 1, own = all - desk.others.filter { !Part.of($0.kind).contains(part) }.count
             TitleBody(desk: desk, columns: columns, part: part, kind: k.kind, open: desk.isOpen(part, k), used: desk.used(part, k),
-                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0), share: own < all.count ? "\(own) of \(all.count) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
+                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0), share: own < all ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
         }
     }
 }
