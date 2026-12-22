@@ -117,7 +117,7 @@ final class HeadsView: NSView {
                        before: keys.first.map { $0.t < t - e } ?? false, after: keys.last.map { $0.t > t + e } ?? false)
     }
 
-    private struct Texts { var parts: [String] = []; var swatch: NSColor? }
+    private struct Texts { var parts: [String] = []; var swatch: NSColor?; var isWord = false }
     private func texts(_ v: Value, _ s: ParamSpec) -> Texts {
         func n(_ d: Double) -> String { Calc.text(d, digits: abs(d) >= 100 ? 0 : (s.unit == .percent || s.unit == .degrees || s.unit == .px ? 1 : 2)) }
         switch v {
@@ -129,7 +129,7 @@ final class HeadsView: NSView {
         // Two of them have little room: whole pixels will do.
         case .point(let p): return Texts(parts: [p.x, p.y].map { s.unit == .px ? Calc.text($0, digits: 0) : n($0) })
         case .color(let c): return Texts(swatch: c.ns)
-        default: return Texts(parts: [String(s.describe(v).prefix(24))])
+        default: return Texts(parts: [String(s.describe(v).prefix(24))], isWord: true)
         }
     }
 
@@ -138,10 +138,12 @@ final class HeadsView: NSView {
 
     private func rowRect(_ b: LaneLayout.Band, _ i: Int) -> CGRect { CGRect(x: 0, y: b.rowsTop - top + CGFloat(i) * LaneLayout.row, width: bounds.width, height: LaneLayout.row) }
     /// Where the parts of a value are, right to left before the arrows.
-    private func valueRects(_ t: Texts, _ r: CGRect) -> [CGRect] {
+    private func valueRects(_ q: Reading, _ r: CGRect) -> [CGRect] {
         var x = HeadsView.valueEnd, out: [CGRect] = []
-        for s in t.parts.reversed() {
-            let w = min(74, Ink.line(s, HeadsView.valueFont, Theme.text).width)
+        // A long word leaves the name of the setting its room.
+        let most = q.texts.isWord ? max(24, x - 12 - 6 - Ink.line(q.title, HeadsView.rowFont, Theme.text).width) : 74
+        for s in q.texts.parts.reversed() {
+            let w = min(most, Ink.line(s, HeadsView.valueFont, Theme.text).width)
             out.insert(CGRect(x: x - w, y: r.minY, width: w, height: r.height), at: 0)
             x -= w + 5
         }
@@ -237,7 +239,7 @@ final class HeadsView: NSView {
                 c.fillPath()
                 left = box.minX
             }
-            for (n, box) in valueRects(t, r).enumerated() {
+            for (n, box) in valueRects(q, r).enumerated() {
                 let hot = over == .value(b.lane, i, n)
                 Ink.draw(Ink.line(t.parts[n], HeadsView.valueFont, hot ? Theme.text : (q.keyed ? Theme.accentBright : Theme.text2)), at: CGPoint(x: box.minX, y: base), width: box.width, ground: Theme.hex(0x18171E), in: c)
                 if hot { c.setFillColor(Theme.accent.cgColor); c.fill(CGRect(x: box.minX, y: base + 2, width: box.width, height: 1)) }
@@ -279,11 +281,11 @@ final class HeadsView: NSView {
             if p.x > m + 6.5 { return .next(b.lane, i) }
             if p.x > m - 6.5 { return .diamond(b.lane, i) }
             if p.x > m - 20 { return .previous(b.lane, i) }
-            if let t = reading(b, i)?.texts {
-                let rects = valueRects(t, rowRect(b, i))
+            if let q = reading(b, i) {
+                let rects = valueRects(q, rowRect(b, i))
                 // (A short number is as easy to hit as a long one.)
                 if let n = rects.indices.first(where: { p.x <= rects[$0].maxX + 4 && p.x >= rects[$0].minX - 4 - ($0 == 0 ? max(0, 20 - rects[$0].width) : 0) }) { return .value(b.lane, i, n) }
-                if t.swatch != nil, p.x > HeadsView.valueEnd - 22 { return .value(b.lane, i, 0) }
+                if q.texts.swatch != nil, p.x > HeadsView.valueEnd - 22 { return .value(b.lane, i, 0) }
             }
             return .name(b.lane, i)
         }
@@ -301,7 +303,7 @@ final class HeadsView: NSView {
         case .name(let l, let i): return ref(l, i).flatMap { r in scene.blocks[r.clip].map { "\($0.clip.title(r)) of \($0.name). Click to select its keyframes, double-click to see its curve" } }
         case .value: return "Drag to change it, click to type"
         case .previous: return "Previous keyframe"
-        case .diamond(let l, let i): return ref(l, i).map { model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe" }
+        case .diamond(let l, let i): return ref(l, i).map { (model.key($0) == nil ? "Add a keyframe at the playhead" : "Remove this keyframe") + ". ⌥-click for an expression" }
         case .next: return "Next keyframe"
         }
     }
@@ -326,7 +328,7 @@ final class HeadsView: NSView {
         let r = rowRect(b, i), m = HeadsView.arrowMid
         switch q {
         case .value(_, _, let n):
-            let all = reading(b, i).map { valueRects($0.texts, r) } ?? []
+            let all = reading(b, i).map { valueRects($0, r) } ?? []
             return all.indices.contains(n) ? all[n] : CGRect(x: HeadsView.valueEnd - 22, y: r.minY, width: 22, height: r.height)
         case .previous: return CGRect(x: m - 20, y: r.minY, width: 13, height: r.height)
         case .diamond: return CGRect(x: m - 6.5, y: r.minY, width: 13, height: r.height)
@@ -372,6 +374,7 @@ final class HeadsView: NSView {
         case .lane(let l): if e.clickCount == 2 { down = nil; rename(l) }
         // These wait for the button to be let go: they can be dragged, or clicked twice.
         case .name, .value: break
+        case .diamond where e.modifierFlags.contains(.option): if let r { model.showExpression(r) }
         default: act(q, r)
         }
         tip()
@@ -467,7 +470,7 @@ final class HeadsView: NSView {
         if s.kind == .toggle { model.set(r, .bool(!v.bool)); return }
         let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point
         let now = v.components.map { $0[min(n, $0.count - 1)] } ?? 0
-        let q = valueRects(texts(v, s), row), end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
+        let q = reading(b, i).map { valueRects($0, row) } ?? [], end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
         InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
