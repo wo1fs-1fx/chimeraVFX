@@ -451,5 +451,22 @@ import Testing
         #expect(!empty.knows(wall) && empty.subject(of: wall, device: device) == nil && empty.knows(wall))
     }
 
+    /// Frames that were looked at ahead get the same masks as those that weren't.
+    @Test func subjectsExpected() throws {
+        let device = GPU.shared.device, one = SubjectFinder(), other = SubjectFinder()
+        let frames = try (0..<8).map { i in try frame(try Self.picture(640, 360) { Self.ball($0, 180 + Double(i) * 12, 200, 100); Self.ball($0, 560, 60 + Double(i) * 4, 34) }, identity: 100 + i) }
+        func bytes(_ t: MTLTexture?) -> [UInt8] {
+            guard let t else { return [] }
+            var b = [UInt8](repeating: 0, count: t.width * t.height)
+            t.getBytes(&b, bytesPerRow: t.width, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+            return b
+        }
+        for (i, f) in frames.enumerated() {
+            for g in frames[(i + 1)...].prefix(3) { other.expect(g, device: device) }
+            let a = bytes(one.subject(of: f, device: device)), b = bytes(other.subject(of: f, device: device))
+            #expect(!a.isEmpty && a == b, "frame \(i)")
+        }
+    }
+
     final class Lock: @unchecked Sendable { private let l = NSLock(); private(set) var count = 0; func add() { l.lock(); count += 1; l.unlock() } }
 }

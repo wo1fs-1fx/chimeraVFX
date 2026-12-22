@@ -313,6 +313,19 @@ extension FrameContext {
         return tex
     }
 
+    /// Finding somebody takes longer than there is time for a frame. When frames are drawn in a row, the next three are looked at meanwhile.
+    private func expectSubjects(_ m: EffectMoment, _ finder: SubjectSource) {
+        let key = "\(m.comp.id).\(m.clip.id)"
+        guard m.clip.kind == .video, lookedAhead.insert(key).inserted, let media = engine.media, let item = project.item(m.clip.media) else { return }
+        let step = m.t - (engine.subjectTimes.updateValue(m.t, forKey: key) ?? m.t)
+        guard step != 0, abs(step) < 0.2 else { return }
+        for k in 1...3 {
+            let t = m.t + Double(k) * step
+            guard t >= 0, t < m.clip.duration, let f = media.ready(item, project: project.id, at: evaluator(m.comp).pictureTime(m.clip, at: t)) else { return }
+            finder.expect(f, device: engine.gpu.device)
+        }
+    }
+
     private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
         switch a {
         case .blueNoise: return Tex(engine.blueNoise)
@@ -330,8 +343,9 @@ extension FrameContext {
             return try sourcePicture(f, width: pic.width, height: pic.height, scale: pic.scale, crop: nil, mask: nil).tex
         case .subject:
             if let s = samples?.subject { return s }
-            guard let source else { return nil }
-            return engine.subjects?.subject(of: source, device: engine.gpu.device).map { Tex($0) }
+            guard let source, let finder = engine.subjects else { return nil }
+            expectSubjects(moment, finder)
+            return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
         case .sound:
             guard let s = spectrum(moment.comp.id, at: moment.time) else { return nil }
             var data = [Float](repeating: 0, count: 128)
