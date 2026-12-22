@@ -9,6 +9,19 @@ import VFXRender
 @Lane1 struct WrongTurnTests {
     // MARK: Names of another kind
 
+    /// Names as long as a book come back short, and nobody looks long for what they could have meant.
+    @Test func endlessNamesAreCut() throws {
+        let b = try Bench.colors(), long = String(repeating: "abcdefghij ", count: 50_000), from = Date()
+        #expect(b.no(["op": .string(long)]).message.utf8.count < 2000)
+        #expect(b.no(["op": "set", "clip": .string(long), "opacity": 5]).message.utf8.count < 2000)
+        for (op, name) in [("add_effect", "effect"), ("apply_look", "look"), ("apply_motion", "motion"), ("add_title", "title"), ("add_transition", "transition"), ("set", "font")] {
+            #expect(b.no(["op": .string(op), "clip": "c1", name: .string(long)]).message.utf8.count < 5000)
+        }
+        b.ok(["op": "set", "clip": "c1", "name": .string(long)])
+        #expect(b.ok(["op": "read_project"]).message.utf8.count < 6000)
+        #expect(Date().timeIntervalSince(from) < 60)
+    }
+
     @Test func whatHasTheNameIsUsed() throws {
         let b = try Bench.colors()
         // A generator instead of an effect: over the clip, as long as it.

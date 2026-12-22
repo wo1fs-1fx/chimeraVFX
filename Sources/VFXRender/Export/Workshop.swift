@@ -59,13 +59,30 @@ extension Exporter {
     public static func promise(_ u: URL) { promised.withLock { $0[key(u), default: 0] += 1 } }
     public static func release(_ u: URL) { promised.withLock { l in let k = key(u), n = l[k] ?? 0; l[k] = n > 1 ? n - 1 : nil } }
 
-    /// The same place, or the next free name when something is there or is going to be: “Trip.mp4”, “Trip 2.mp4”, “Trip 3.mp4”.
-    public static func freeName(_ url: URL) -> URL {
+    /// The same place, or the next free name when something is there or is going to be: “Trip.mp4”, “Trip 2.mp4”, “Trip 3.mp4”. A name that is
+    /// `mine` is as good as free.
+    public static func freeName(_ url: URL, mine: (URL) -> Bool = { _ in false }) -> URL {
         let folder = url.deletingLastPathComponent(), ending = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)", base = String(url.lastPathComponent.dropLast(ending.count))
         let coming = promised.withLock { $0 }, making = Workshop.making(in: folder)
         var u = url, n = 2
-        while FileManager.default.fileExists(atPath: u.path) || coming[key(u)] != nil || making.contains(Workshop.name(u)) { u = folder.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
+        while FileManager.default.fileExists(atPath: u.path) && !mine(u) || coming[key(u)] != nil || making.contains(Workshop.name(u)) { u = folder.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
         return u
+    }
+
+    /// Writes a single picture and says where it is. One that was written here and is as it was then is replaced: who looks at a moment again and
+    /// again wants only the newest. Anything else that is there stays.
+    public static func picture(_ url: URL, _ write: (URL) throws -> Void) throws -> URL {
+        let u = freeName(url) { seal(of: $0) == seal(for: $0) }
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try write(u)
+        if let s = seal(for: u) { setxattr(u.path, mark, s, s.utf8.count, 0, 0) }
+        return u
+    }
+    private static let mark = "engineering.chimera.vfx.picture"
+    private static func seal(for u: URL) -> String? { FileMark(u).map { "\($0.size) \($0.seconds) \($0.nanoseconds)" } }
+    private static func seal(of u: URL) -> String {
+        var b = [UInt8](repeating: 0, count: 80)
+        return String(decoding: b[..<max(0, getxattr(u.path, mark, &b, b.count, 0, 0))], as: UTF8.self)
     }
 
     /// Before the program quits: takes away what unfinished exports have written so far.

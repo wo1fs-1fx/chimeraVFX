@@ -572,7 +572,9 @@ public enum Adding {
             throw CommandError(all.isEmpty ? "There are no title designs in this version. Use add_text with a motion instead." : "There is no title “\(name)”.\(Words.meant(name, all.map(\.name))) Titles: \(all.map(\.name).joined(separator: ", ")).")
         }
         let own = Set(t.fields.map { Easing.key($0.name) }), place = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
-        let texts = try lines(call["texts"], t, call), color = try call["color"].map { j -> RGBA in
+        let texts = try lines(call["texts"], t, call)
+        guard texts.allSatisfy({ $0.utf8.count <= 5000 }) else { throw CommandError("That is too much text for a title: at most 5000 letters. add_text takes more.") }
+        let color = try call["color"].map { j -> RGBA in
             guard let c = Read.color(j) else { throw CommandError("“color” is a color like gold or #FFCC00, not \(Read.quoted(j)).") }
             return c
         }

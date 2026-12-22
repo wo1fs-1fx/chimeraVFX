@@ -1,6 +1,7 @@
 import Foundation
 import VFXAgent
 import VFXCore
+import VFXRender
 
 /// What the words after `chimeravfx` mean.
 final class CommandLineTool: @unchecked Sendable {
@@ -142,9 +143,9 @@ final class CommandLineTool: @unchecked Sendable {
             let ending = r.pictureType == "image/png" ? "png" : "jpg"
             let to = picture.map { p in let s = (p as NSString).expandingTildeInPath; return s.hasPrefix("/") ? s : folder + "/" + s } ?? NSTemporaryDirectory() + "chimeravfx/\(r.project ?? "picture")-\(op)-\(Int(Date().timeIntervalSince1970 * 1000) % 100_000_000).\(ending)"
             do {
-                try FileManager.default.createDirectory(atPath: (to as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-                try p.write(to: URL(fileURLWithPath: to), options: .atomic)
-                file = to
+                let u = try Exporter.picture(URL(fileURLWithPath: to)) { try p.write(to: $0, options: .atomic) }, wanted = (to as NSString).lastPathComponent
+                if u.lastPathComponent != wanted { r.warnings.append("There already is a “\(wanted)”, so this one is “\(u.lastPathComponent)”.") }
+                file = u.path
             } catch { r.warnings.append("The picture could not be written to \(to): \(error.localizedDescription)") }
         }
         // Exports that are still running here would end with this program.

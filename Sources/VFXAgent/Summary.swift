@@ -32,6 +32,19 @@ extension MediaItem {
 
 /// How things are written in answers: short, and in words people and small models read easily.
 enum Show {
+    /// Names are quoted in answers, and strangers' files have some that are as long as a book: of those the beginning has to do.
+    static func brief(_ s: String) -> String {
+        guard s.utf8.count > 5000 else { return s }
+        var out = "", rest = s[...]
+        while let a = rest.firstIndex(of: "“") {
+            let b = rest[a...].firstIndex(of: "”") ?? rest.endIndex
+            out += rest[..<a]
+            out += rest.utf8.distance(from: a, to: b) > 4000 ? rest[a...].prefix(200) + "…" : rest[a..<b]
+            rest = rest[b...]
+        }
+        return out + rest
+    }
+
     /// An error in words. The system's own ones say it well too, but only when they are asked for their description.
     static func error(_ e: Error) -> String {
         if e is DecodingError { return ReadingNotes.explain(e) }

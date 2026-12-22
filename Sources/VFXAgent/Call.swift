@@ -28,8 +28,10 @@ final class Call {
             // Some models put the arguments in a box of their own.
             if ["args", "arguments", "params", "parameters", "input", "kwargs"].contains(Easing.key(k)), op.arg(k) == nil, let o = Call.unpacked(v).object { flat.merge(o) { a, _ in a } } else { flat[k] = v }
         }
-        func take(_ a: Arg, _ k: String, _ v: JSON) {
-            let value = [.list, .object, .files, .clips, .value, .media].contains(a.kind) ? Call.unpacked(v) : v
+        func take(_ a: Arg, _ k: String, _ v: JSON) throws {
+            let loose = [.list, .object, .files, .clips, .value, .media].contains(a.kind), value = loose ? Call.unpacked(v) : v
+            // A page of text isn't the name of anything, and looking for what it could mean takes very long.
+            if !loose, let n = v.text?.utf8.count, n > 4000, !["text", "expression", "notes", "name", "label", "markers"].contains(a.name) { throw CommandError("“\(a.name)” is far too long: \(n) letters.") }
             guard given[a.name] != nil, Easing.key(k) != Easing.key(a.name) else { given[a.name] = value; return }
             // "generator": "stars", "name": "Sky" is what it is and what the new clip is called.
             if Easing.key(k) == "name", op.name.hasPrefix("add_"), op.group == .clips { rest["name"] = v } else { warn("“\(k)” means the same as “\(a.name)”, which was given too, so it was ignored.") }
@@ -42,12 +44,12 @@ final class Call {
             if v == .null || v == .string("null") { continue }
             if op.use != .none, ["project", "projectid", "projectname"].contains(key) { ref = v.text?.trimmingCharacters(in: .whitespaces); continue }
             guard let a = op.arg(k) else {
-                if let u = Call.unit(k, v), let a = op.arg(u.name) { take(a, k, u.value) } else { rest[k] = v }
+                if let u = Call.unit(k, v), let a = op.arg(u.name) { try take(a, k, u.value) } else { rest[k] = v }
                 continue
             }
             // Many models fill in every argument, empty where they have nothing to say.
             if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
-            take(a, k, v)
+            try take(a, k, v)
         }
         do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
@@ -61,7 +63,7 @@ final class Call {
             let u = Call.unit(k, v)
             guard let a = op.meant(u?.name ?? k, given: given) else { continue }
             rest[k] = nil
-            take(a, k, u?.value ?? v)
+            try take(a, k, u?.value ?? v)
             warn("“\(k)” was taken as “\(a.name)”.")
         }
         let missing = op.args.filter { $0.required && given[$0.name] == nil }
