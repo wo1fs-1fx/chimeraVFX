@@ -97,11 +97,16 @@ final class TimelinePane: NSView {
         sight.opened = now.opened
         sight.shown = now.shown
         sight.rows = now.rows
+        let top = sight.top
         Meter.measure("scene") { go(to: scene.update(model, sight, room: lanes.bounds.height, soft: press?.softens ?? true)) }
         if fresh { center() }
         moved()
         heads.refresh()
-        if same, let some = scene.altered { lanes.redraw(some) } else { redraw() }
+        if same, sight.top == top, let some = scene.altered {
+            lanes.redraw(some.clips)
+            // Where clips lie shows here too.
+            if some.moved { heads.needsDisplay = true; navigator.changed(); lanes.glow.place(lanes) }
+        } else { redraw() }
         animate()
         lanes.lookAgain()
     }
@@ -171,10 +176,13 @@ final class TimelinePane: NSView {
         guard scene.isMoving else { return }
         mover.start(in: self) { [weak self] _ in
             guard let self else { return false }
+            let clips = self.scene.gliding, shifting = self.scene.layout != self.scene.goal
             let more = self.scene.advance()
-            self.lanes.needsDisplay = true
-            self.heads.needsDisplay = true
-            self.scroller.follow()
+            if shifting {
+                self.lanes.needsDisplay = true
+                self.heads.needsDisplay = true
+                self.scroller.follow()
+            } else { self.lanes.redraw(clips) }
             self.lanes.glow.place(self.lanes)
             return more
         }
@@ -211,7 +219,11 @@ final class TimelinePane: NSView {
     }
 
     private var guide: TimelineState.Guide? { didSet { placeGuide() } }
-    private func placeGuide() { overlay.show(guide: guide, at: guide.map { CGFloat(sight.x($0.t)) } ?? 0) }
+    private func placeGuide() {
+        guard guide != nil || !overlay.isClear else { return }
+        let hand = scene.blocks[sight.lead ?? ""].map { overlay.convert(lanes.rect($0), from: lanes) }
+        overlay.show(guide: guide, at: guide.map { CGFloat(sight.x($0.t)) } ?? 0, beside: hand)
+    }
 
     // MARK: The playhead
 
@@ -421,6 +433,7 @@ final class TimelinePane: NSView {
     private func carry() {
         guard dragging, let press else { return }
         Meter.measure("drag") { press.move(pointer()) }
+        placeGuide()
         guard changing, model.gesture == nil else { changing = model.gesture != nil; return }
         // Something else was changed in between, by an agent for example: what was dragged so far stays, and the rest of it does nothing.
         roller.stop()

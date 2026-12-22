@@ -63,6 +63,11 @@ clips (playhead, skimmer, guide, tags, glows) is a layer in `TimelineOverlay` or
 A drag is a `Hold`: `begin`, `move` for every step, `end` or `cancel`; which one a click starts is decided in `LanesMouse`. `Spoken.swift` tells
 VoiceOver what is drawn: whoever adds something to see there adds it there too.
 
+The lanes draw only what changed: `LaneScene.altered` says which clips a change was about, and `LanesView.redraw(_:)` clears where they were and
+where they are now. So a clip looks the same whichever part of it is drawn (`dirty` is only for leaving things out), and what its look depends on
+has to redraw it when it changes. With `CHIMERAVFX_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
+should have been drawn again and wasn't is printed as "seam", and both pictures go into the folder.
+
 ## The look
 
 Graphite with a breath of violet; one light: purple. Read `Theme.swift`, `Controls.swift` and `Fields.swift` and use them for everything. Never use system
