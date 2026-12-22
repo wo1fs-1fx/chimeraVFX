@@ -259,15 +259,17 @@ final class Player {
     @ObservationIgnored private var trial: ((inout Comp) -> Void)?
     @ObservationIgnored private var trials = 0
 
-    /// What is drawn: the project, without the effect that is being compared, with the one that is being tried.
+    /// What is drawn: the project, without the effects that are being compared, with the one that is being tried.
     private func drawn(_ m: AppModel) -> (project: Project, revision: Int)? {
         guard var p = m.project else { return nil }
         let rev = (m.revision + trials) * 2
         if let trial { _ = p.edit(comp.id) { trial(&$0) } }
-        guard let skip = m.viewer.bypass else { return (p, rev) }
+        let skip = m.viewer.bypass
+        guard !skip.isEmpty else { return (p, rev) }
         _ = p.edit(comp.id) { c in
             for i in c.clips.indices {
-                if c.clips[i].id == skip { for j in c.clips[i].effects.indices { c.clips[i].effects[j].enabled = false } } else if let j = c.clips[i].effects.firstIndex(where: { $0.id == skip }) { c.clips[i].effects[j].enabled = false }
+                let all = skip.contains(c.clips[i].id)
+                for j in c.clips[i].effects.indices where all || skip.contains(c.clips[i].effects[j].id) { c.clips[i].effects[j].enabled = false }
             }
         }
         return (p, rev + 1)

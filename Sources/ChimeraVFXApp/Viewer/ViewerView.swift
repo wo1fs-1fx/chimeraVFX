@@ -103,7 +103,8 @@ final class ViewerView: NSView, KeyTaker {
     /// Tells the bars what is different for them.
     private func tell() {
         let m = model, c = m.comp, open = m.project != nil, length = StageClock.show(c.duration, m.viewer.clock, c.rate), hint = hint
-        let affected = c.clip(m.lead).flatMap { $0.effects.contains(where: \.enabled) ? $0.id : nil }, maskable = maskable
+        let maskable = maskable, some = m.compared
+        let affected = some.contains { $0.effects.contains(where: \.enabled) } ? (m.selection.isEmpty ? "everything" : some.count == 1 ? "the selected clip" : "the selected clips") : nil
         if look.isOpen != open { look.isOpen = open }
         if look.length != length { look.length = length }
         if look.hint != hint { look.hint = hint }

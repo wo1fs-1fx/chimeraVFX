@@ -101,6 +101,15 @@ extension AppModel {
         return [(k.id, e)] + editable.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
     }
 
+    /// What is compared with how it was before: what is selected, or everything.
+    var compared: [Clip] { selection.isEmpty ? comp.clips : clips }
+
+    /// The viewer shows it without effects, or without this one, until it is told `false`.
+    func compare(_ on: Bool, effect e: ID? = nil) {
+        viewer.bypass = on ? Set(e.map { twins($0).map(\.effect) } ?? compared.map(\.id)) : []
+        player.refresh()
+    }
+
     func editEffects(_ e: ID, _ name: String, _ f: (inout Effect) -> Void) {
         let list = twins(e)
         editComp(name) { c in

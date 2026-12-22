@@ -362,14 +362,14 @@ struct SavingTests {
         m.effect = "e1"
         m.timeline.opened = ["a"]; m.timeline.renaming = "a"
         m.timeline.curves = [PropRef("a", "opacity")]
-        m.viewer.bypass = "a"; m.viewer.typing = "a"
+        m.viewer.bypass = ["a"]; m.viewer.typing = "a"
         m.viewer.pick { picked.append($0 != nil) }
         m.edit("Move", gesture: "g") { $0.name = "x" }
         m.open(other.id)
         #expect(m.project?.id == other.id && m.project?.name == "Two")
         #expect(m.selection.isEmpty && m.lead == nil && m.effect == nil && m.gesture == nil && m.done.isEmpty)
         #expect(m.timeline.opened.isEmpty && m.timeline.renaming == nil && m.timeline.curves.isEmpty)
-        #expect(m.viewer.bypass == nil && m.viewer.typing == nil && !m.viewer.picking && picked == [false])
+        #expect(m.viewer.bypass.isEmpty && m.viewer.typing == nil && !m.viewer.picking && picked == [false])
     }
 
     /// What was thrown away on the start screen comes back with ⌘Z, one after the other, the last one first.
