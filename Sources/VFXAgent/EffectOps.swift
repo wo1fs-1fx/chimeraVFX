@@ -135,6 +135,11 @@ public enum Effects {
             note("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
             return EffectPreset("Default", [:])
         }
+        // Its own name again: it as it comes.
+        if k.count > 2, [d.id, d.name].contains(where: { Easing.key($0).contains(k) || k.contains(Easing.key($0)) }) {
+            note("“\(d.name)” has no preset “\(name)”, so it is as it comes. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
+            return EffectPreset("Default", [:])
+        }
         throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
     }
 
