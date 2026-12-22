@@ -52,6 +52,10 @@ enum Calc {
     }
 }
 
+/// The modifier keys that go with what is happening now: every click and every step of a drag brings them along.
+@MainActor
+enum Held { static var keys: NSEvent.ModifierFlags { NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags } }
+
 /// The fields of a panel in their order, so Tab goes on from one to the next. A panel puts it into the environment as `fieldRing`.
 @MainActor @Observable
 final class FieldRing {
@@ -244,12 +248,12 @@ struct NumberField: View {
         .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { g in
             guard !typing, enabled else { return }
             if from == nil { from = value; travelled = 0; sum = value }
-            let f = NSEvent.modifierFlags, k = f.contains(.shift) ? 10.0 : (f.contains(.option) ? 0.1 : 1)
+            let f = Held.keys, k = f.contains(.shift) ? 10.0 : (f.contains(.option) ? 0.1 : 1)
             sum += Double(g.translation.width - travelled) * perPoint * k
             travelled = g.translation.width
             let v = fit(round(sum, fine: f.contains(.option)))
             if v != value { change(v, false) }
-        }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: NSEvent.modifierFlags.contains(.option))), true) } })
+        }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: Held.keys.contains(.option))), true) } })
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.4)
@@ -319,7 +323,7 @@ struct SlideBar: View {
             let spot = { (x: CGFloat) -> Double in
                 let v = range.lowerBound + Double((x - 5) / w).clamped(0, 1) * len
                 if integer { return v.rounded() }
-                if let o = origin, abs(at(o) - x) < 3, !NSEvent.modifierFlags.contains(.command) { return o }
+                if let o = origin, abs(at(o) - x) < 3, !Held.keys.contains(.command) { return o }
                 return v
             }
             ZStack(alignment: .topLeading) {
