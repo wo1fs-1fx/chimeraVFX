@@ -48,11 +48,12 @@ public enum Geometry {
     static func float(_ m: simd_double3x3) -> simd_float3x3 { simd_float3x3(SIMD3<Float>(m[0]), SIMD3<Float>(m[1]), SIMD3<Float>(m[2])) }
     static func float(_ m: simd_double4x4) -> simd_float4x4 { simd_float4x4(SIMD4<Float>(m[0]), SIMD4<Float>(m[1]), SIMD4<Float>(m[2]), SIMD4<Float>(m[3])) }
 
-    static func translate(_ x: Double, _ y: Double, _ z: Double = 0) -> simd_double4x4 {
+    public static func translate(_ x: Double, _ y: Double, _ z: Double = 0) -> simd_double4x4 {
         simd_double4x4(SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(x, y, z, 1))
     }
 
-    static func rotate(x: Double, y: Double, z: Double) -> simd_double4x4 {
+    /// Turns around x, then y, then z, in degrees.
+    public static func rotate(x: Double, y: Double, z: Double) -> simd_double4x4 {
         func m(_ a: Double) -> (Double, Double) { (cos(a * .pi / 180), sin(a * .pi / 180)) }
         let (cx, sx) = m(x), (cy, sy) = m(y), (cz, sz) = m(z)
         let rx = simd_double4x4(SIMD4(1, 0, 0, 0), SIMD4(0, cx, sx, 0), SIMD4(0, -sx, cx, 0), SIMD4(0, 0, 0, 1))
