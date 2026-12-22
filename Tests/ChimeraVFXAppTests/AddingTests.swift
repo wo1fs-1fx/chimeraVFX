@@ -133,6 +133,16 @@ struct AddingTests {
         #expect(new.map(\.kind) == [.solid, .text] && new.allSatisfy { $0.start == 0 && $0.lane > 1 } && new[0].lane < new[1].lane)
     }
 
+    /// Several files stay side by side on one lane, also when something is in the way of the second one only.
+    @Test func severalFilesStayTogether() throws {
+        let m = try ModelBench.open { p in
+            p.media = (1...3).map { MediaItem(id: "m\($0)", name: "\($0)", kind: .image, path: "/\($0).png", width: 40, height: 30) } + [MediaItem(id: "s", name: "Song", kind: .audio, path: "/s.wav", duration: 9)]
+            p.mainComp.clips = [.plain("a", 0, 40), .plain("t", 5, 7, .text, lane: 1)]
+        }
+        m.insert(m.project!.media.map { m.clip(for: $0) }, at: .playhead, name: "Add")
+        #expect(m.clips.sorted { $0.start < $1.start }.map { "\($0.media!) \($0.lane) \(Int($0.start))" } == ["m1 2 0", "m2 2 4", "m3 2 8", "s -1 12"])
+    }
+
     @Test func filesGoIntoTheProjectTheyWereDroppedOn() async throws {
         let m = try ModelBench.open("A"), a = m.project!.id
         m.place(files: [try ModelBench.picture()], at: .playhead)
