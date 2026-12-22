@@ -144,7 +144,7 @@ final class LibraryState {
     /// but not everything that is soft.
     private func search(_ words: SearchWords) -> [Tab: [LibraryItem]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
-        let files = (model.project?.media ?? []).map { m -> (item: LibraryItem, text: SearchText) in
+        let files = model.gist.media.map { m -> (item: LibraryItem, text: SearchText) in
             let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
             return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
         }
@@ -162,11 +162,9 @@ final class LibraryState {
 
     /// Files that aren't where they were.
     private(set) var missing: Set<ID> = []
-    /// Files being analyzed, and for what.
-    var busy: [ID: String] = [:]
 
     private var files: [Card] {
-        var list = (model.project?.media ?? []).filter { kind == nil || $0.kind == kind }
+        var list = model.gist.media.filter { kind == nil || $0.kind == kind }
         switch sort {
         case .added: break
         case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -183,12 +181,12 @@ final class LibraryState {
         return Card(id: "\(shelf)/media:\(m.id)", item: .media(m.id), name: m.name, about: MediaWords.about(m), symbol: MediaWords.symbol(m.kind), badge: m.duration > 0 ? MediaWords.length(m.duration) : "", stamp: h.finalize())
     }
 
-    func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.project?.item(id) }; return nil }
+    func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.gist.media.first { $0.id == id } }; return nil }
 
     /// Looks on disk, in the background: at the start, when files change and when the app comes back to the front.
     func lookForMissing() {
-        guard let p = model.project else { return }
-        let media = p.media, id = p.id
+        guard let id = model.gist.id else { return }
+        let media = model.gist.media
         guard media != looked else { return }
         looked = media
         DispatchQueue.global(qos: .utility).async {
@@ -243,14 +241,7 @@ final class LibraryState {
     func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
-        guard !d.needs(d.values(values)).isSubset(of: [.subject]), let p = model.project else { return [] }
-        return p.missing(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }), in: model.comp)
-    }
-
-    /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? {
-        let heard = model.comp.clips.filter { k in k.enabled && !k.muted && model.project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+        return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
     }
 
     // MARK: Using

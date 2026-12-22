@@ -66,7 +66,7 @@ final class ViewerView: NSView, KeyTaker {
         watchers = [
             Watcher { [weak self] in
                 guard let self else { return }
-                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.viewer.fullScreen, self.model.comp.width, self.model.comp.height)
+                _ = (self.model.viewer.zoom, self.model.viewer.pan, self.model.viewer.fullScreen, self.model.gist.width, self.model.gist.height)
                 self.place()
             },
             Watcher { [weak self] in

@@ -50,7 +50,11 @@ final class Player {
         screen = Screen(engine: RenderEngine(media: media, sound: mixer, subjects: subjects))
         sound = SoundPlayer(mixer: mixer)
         sound.volume = loudness
-        screen.onProblems = { [weak self] p in if self?.model?.problems != p { self?.model?.problems = p } }
+        screen.onReport = { [weak self] problems, notes in
+            guard let m = self?.model else { return }
+            if m.problems != problems { m.problems = problems }
+            if m.notes != notes { m.notes = notes }
+        }
         screen.onEnd = { [weak self] in self?.reachedEnd() }
         let gate = gate
         screen.onTick = { [weak self] t in

@@ -139,7 +139,7 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 - One idea, up to six words. Nobody reads two texts at once.
 - Time to read: one second plus 0.3 seconds for each word. It arrives in half a second and leaves faster than it came.
 - Big: a headline is about 10 percent of the frame's height, small lines not under 4 percent.
-- Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or a shadow (effect dropShadow).
+- Readable: over a calm part of the picture, or with "boxColor": "#000000B0" or "shadow": 60.
 - Room at the edges. In vertical videos keep the lowest quarter and the right edge free: the apps put their buttons there.
 - Never on top of each other. A text or title without a "position" goes below what can be read there at that time, or above it.
 - One font, two weights. add_title has finished designs (list_titles) that beat most of what can be built by hand.

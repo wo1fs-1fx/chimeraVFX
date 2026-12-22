@@ -22,7 +22,11 @@ import VFXEffects
         }
         #expect(EffectRegistry.shared.search("the effect").count > 0 && EffectRegistry.shared.search("qqqq").isEmpty)
         // Of several that have the word in their name, the typical one comes first.
-        for (words, id) in [("painting", "oilPaint"), ("paint", "oilPaint"), ("grain", "filmGrain"), ("grey", "blackWhite")] { #expect(EffectRegistry.shared.search(words).first?.id == id, "\(words)") }
+        for (words, id) in [("painting", "oilPaint"), ("paint", "oilPaint"), ("grain", "filmGrain"), ("grey", "blackWhite"), ("brightness", "colorAdjust")] { #expect(EffectRegistry.shared.search(words).first?.id == id, "\(words)") }
+        // The name of a category means what is in it, and other forms of a word mean the same thing.
+        for (words, id) in [("retro", "vhs"), ("y2k", "digicam"), ("trippy", "kaleidoscope"), ("glitch", "digitalGlitch"), ("pixel", "pixelate"), ("trail", "trails"), ("game boy", "pocketConsole"), ("lego", "toyBricks")] {
+            #expect(EffectRegistry.shared.search(words).first?.id == id, "\(words)")
+        }
     }
 
     @Test func wordsAreUnderstoodHoweverTheyAreWritten() {

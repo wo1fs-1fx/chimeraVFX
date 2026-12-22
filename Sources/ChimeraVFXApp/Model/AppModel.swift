@@ -39,11 +39,28 @@ final class AppModel {
     // MARK: The project
 
     /// nil while the start screen shows.
-    private(set) var project: Project?
+    private(set) var project: Project? { didSet { sum() } }
     /// Goes up with every change.
     private(set) var revision = 0
     /// Compositions opened inside one another; the last one is on the timeline. Empty for the main one.
-    private(set) var trail: [ID] = []
+    private(set) var trail: [ID] = [] { didSet { sum() } }
+
+    /// What the bars and lists around the timeline show of the project. `project` is a new one with every step of a drag and wakes everything
+    /// that reads it; this is only set when something in it is different.
+    struct Gist: Equatable {
+        /// nil while the start screen shows.
+        var id: ID?, name = "", media: [MediaItem] = []
+        /// The names of the compositions in `trail`.
+        var path: [String] = []
+        // The composition on the timeline.
+        var width = 0, height = 0, rate = FrameRate(30), duration = 0.0, magnetic = true, isEmpty = true
+    }
+    private(set) var gist = Gist()
+    private func sum() {
+        let p = project, c = comp
+        let g = Gist(id: p?.id, name: p?.name ?? "", media: p?.media ?? [], path: trail.map { p?.comp($0)?.name ?? $0 }, width: c.width, height: c.height, rate: c.rate, duration: c.duration, magnetic: c.magnetic, isEmpty: c.clips.isEmpty)
+        if g != gist { gist = g }
+    }
 
     /// The composition on the timeline.
     var comp: Comp { project?.comp(trail.last) ?? project?.mainComp ?? AppModel.nothing }
@@ -83,11 +100,15 @@ final class AppModel {
     var toastHeld = false
     /// What the renderer couldn't draw as it should, by clip or effect.
     var problems: [ID: String] = [:]
+    /// What effects looked for in the picture and didn't find. Nothing is wrong with it: a person may come later.
+    var notes: [ID: String] = [:]
     /// Clips an agent changed a moment ago: they glow.
     private(set) var glowing: [ID: Date] = [:]
     @ObservationIgnored private var toasts = 0
     /// Files being looked at before they appear in the project.
     var importing = 0
+    /// Files that are being listened to or looked through, with the word for it.
+    var searching: [ID: String] = [:]
     /// Copies being made of files macOS can't open, one after another. (Library/Converting.swift)
     var conversions: [Conversion] = []
 
@@ -152,7 +173,7 @@ final class AppModel {
         breakGesture()
         undone = []; done = []
         clearSelection()
-        problems = [:]
+        problems = [:]; notes = [:]
         timeline.opened = []; timeline.curves = []; timeline.renaming = nil
         Saved.set("lastProject", nil)
     }
@@ -419,14 +440,17 @@ final class AppModel {
 
     /// What was selected at a step is selected again.
     private func reselect(_ s: Step) {
-        selection = s.selection; lead = s.lead; keys = s.keys
-        transition = s.transition; marker = s.marker; effect = s.effect; mask = s.mask
+        change(\.selection, s.selection); change(\.lead, s.lead); change(\.keys, s.keys)
+        change(\.transition, s.transition); change(\.marker, s.marker); change(\.effect, s.effect); change(\.mask, s.mask)
         prune()
     }
 
+    /// Sets what is different. Setting the same once more would wake everything that shows it.
+    private func change<V: Equatable>(_ p: ReferenceWritableKeyPath<AppModel, V>, _ v: V) { if self[keyPath: p] != v { self[keyPath: p] = v } }
+
     /// Lets go of selected things that are gone, and of what is inside clips that are locked now.
     private func prune() {
-        trail = trail.filter { project?.comp($0) != nil }
+        change(\.trail, trail.filter { project?.comp($0) != nil })
         let c = comp, ids = Set(c.clips.map(\.id))
         for k in StudioWindow.windows.keys where project?.comps.contains(where: { $0.clip(k) != nil }) != true { StudioWindow.close(k) }
         if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
@@ -473,20 +497,20 @@ final class AppModel {
     /// Clips are selected by themselves: an effect, a mask or a marker that was worked on isn't meant any more.
     func select(_ id: ID?, extending: Bool = false) {
         leaving()
-        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
+        letGo()
         guard let id else { if !extending { clearSelection() }; return }
         if extending {
             if selection.contains(id) { selection.remove(id); if lead == id { lead = selection.first } } else { selection.insert(id); lead = id }
-        } else {
-            selection = [id]; lead = id
-        }
+        } else { change(\.selection, [id]); change(\.lead, id) }
     }
+    /// Of everything but clips.
+    private func letGo() { change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
         leaving()
-        transition = nil; marker = nil; keys = []; effect = nil; mask = nil
-        selection = ids
-        lead = l ?? (lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
+        letGo()
+        change(\.selection, ids)
+        change(\.lead, l ?? lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
         prune()
     }
 
@@ -495,8 +519,8 @@ final class AppModel {
 
     func clearSelection() {
         leaving()
-        if !selection.isEmpty { selection = [] }
-        lead = nil; keys = []; transition = nil; marker = nil; effect = nil; mask = nil
+        letGo()
+        change(\.selection, []); change(\.lead, nil)
     }
 
     // MARK: Nested compositions
