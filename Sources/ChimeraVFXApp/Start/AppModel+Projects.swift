@@ -27,7 +27,9 @@ extension AppModel {
     func takeOver(_ p: Project) {
         guard let mine = project, mine.id == p.id, !p.same(as: mine) else { return }
         received(from: "another program", "Changes From Outside", p)
-        say("Another program changed “\(p.name)”. This is the new version.", [.init(title: "Keep Mine") { [weak self] in self?.undo() }])
+        say("Another program changed “\(p.name)”. This is the new version.", [.init(title: "Keep Mine") { [weak self] in
+            if self?.done.last?.who == "another program" { self?.undo() } else { self?.say("You changed more since then. Undo leads back to your version.") }
+        }])
     }
 
     func revealProject() {
