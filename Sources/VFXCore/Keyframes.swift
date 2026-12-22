@@ -107,9 +107,13 @@ public struct Prop: Hashable, Sendable {
     /// Sorted by time.
     public var keys: [Keyframe]
     /// JavaScript, After Effects style: "wiggle(2, 30)", "value + Math.sin(time * 4) * 10".
-    public var expression: String?
+    public var expression: String? { didSet { if expression == nil { ahead = 0; seed = nil } } }
     /// A position animated as separate x and y (each with its own ease) instead of along a path.
     public var split: Bool
+    /// Seconds that were cut off the clip's start since it has its expression, which runs on from there instead of beginning again.
+    public var ahead = 0.0
+    /// Where the expression gets its random numbers from after a cut: from the property it had before, so that a wiggle goes on.
+    public var seed: String?
 
     public init(_ value: Value, keys: [Keyframe] = [], expression: String? = nil, split: Bool = false) {
         self.value = value
@@ -122,15 +126,17 @@ public struct Prop: Hashable, Sendable {
 }
 
 extension Prop: Codable {
-    enum CodingKeys: String, CodingKey { case value, keys, expression, split }
+    enum CodingKeys: String, CodingKey { case value, keys, expression, split, ahead, seed }
 
-    /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"}.
+    /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"} (after a cut also "ahead" and "seed").
     public init(from decoder: Decoder) throws {
         if let c = try? decoder.container(keyedBy: CodingKeys.self), c.contains(.keys) || c.contains(.value) || c.contains(.expression) {
             let k = try (c.decodeIfPresent([Lossy<Keyframe>].self, forKey: .keys) ?? []).compactMap(\.value).sorted { $0.t < $1.t }
             let v = try c.decodeIfPresent(Value.self, forKey: .value)
             self.init(v ?? k.first?.v ?? .number(0), keys: k, expression: try c.decodeIfPresent(String.self, forKey: .expression),
                       split: try c.decodeIfPresent(Bool.self, forKey: .split) ?? false)
+            ahead = (try? c.decodeIfPresent(Double.self, forKey: .ahead)) ?? 0
+            seed = try? c.decodeIfPresent(String.self, forKey: .seed)
         } else {
             self.init(try decoder.singleValueContainer().decode(Value.self))
         }
@@ -147,6 +153,8 @@ extension Prop: Codable {
         if !keys.isEmpty { try c.encode(keys, forKey: .keys) }
         try c.encodeIfPresent(expression, forKey: .expression)
         if split { try c.encode(true, forKey: .split) }
+        if ahead != 0 { try c.encode(ahead.tidyTime, forKey: .ahead) }
+        try c.encodeIfPresent(seed, forKey: .seed)
     }
 }
 
@@ -333,6 +341,13 @@ public extension Prop {
         let n = keys[i].v.components?.count ?? 1
         return (0..<n).map { curve(i, $0, path: false).speed(at: t) }
     }
+
+    /// The way a motion path goes at a time.
+    internal func direction(at t: Double) -> Vec2 {
+        guard let i = segment(at: t) else { return .zero }
+        let p = MotionPath(keys[i], keys[i + 1])
+        return p.direction(p.place(at: curve(i, 0, path: true).value(at: t)))
+    }
 }
 
 // MARK: - Editing keyframes
@@ -403,9 +418,10 @@ public extension Prop {
         keys[i - 1].curve = nil
     }
 
-    /// Shifts every keyframe in time (when the start of a clip is trimmed or the clip is cut).
+    /// Shifts the animation in time (when the start of a clip is trimmed or the clip is cut).
     mutating func shiftKeys(by dt: Double) {
         for i in keys.indices { keys[i].t += dt }
+        if expression != nil { ahead = (ahead - dt).tidyTime }
     }
 
     /// Stretches the keyframes in time around 0.
