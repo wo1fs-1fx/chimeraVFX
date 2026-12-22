@@ -88,13 +88,13 @@ extension Op {
 }
 
 /// Commands about effects, looks, masks and mattes.
-enum Effects {
+public enum Effects {
     static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
 
     /// Tools that change nothing until something is set.
     static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut"]
-    /// What these draw lies around a picture: on one that fills the frame it can't be seen.
-    static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
+    /// What these draw lies around a picture.
+    private static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
 
     /// The effect a word stands for. `over` is the clip it is for.
     static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, over k: Clip? = nil, note: ((String) -> Void)? = nil) throws -> EffectDef {
@@ -241,7 +241,7 @@ enum Effects {
             let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \($0.unit == .percent ? "20" : $0.unit == .degrees ? "90" : "0.5")}" } ?? ""
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
-        if around.contains(d.id), bare(k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
+        if hasNoRoom(e, on: k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
         // Somebody relies on it, so what it can't do is said.
         if d.id == "hideFaces" { call.warn("A face that is half hidden, turned away or far off can be missed. Look at some frames before it goes out; “censor” covers what is left.") }
         let ready = said.first { $0.id == "preset" }?.text, own = said.filter { $0.id != "preset" }.map(\.text)
@@ -277,6 +277,14 @@ enum Effects {
         for x in Settings.wake(&e.params, for: said.map(\.id), d, note: call.warn) { put(x.spec, x.value) }
         e.params = e.params.filter { k, q in d.param(k).map { Prop($0.def) != q } ?? false }
         return said
+    }
+
+    /// Nothing of an effect can be seen: it draws around the picture, and this one fills the frame.
+    public static func hasNoRoom(_ e: Effect, on k: Clip, _ p: Project, _ c: Comp) -> Bool {
+        guard around.contains(e.type), e.params["place"].map({ $0.value.text == "outside" }) ?? true else { return false }
+        var before = k
+        before.effects = Array(k.effects.prefix { $0.id != e.id })
+        return bare(before, p, c)
     }
 
     /// A picture that fills the frame and has no edges in it either.
