@@ -311,6 +311,7 @@ final class ViewerView: NSView, KeyTaker {
     override func mouseExited(with e: NSEvent) {
         guard drag == nil else { return }
         pointer = nil; grip = nil; over = nil
+        if box.onAnchor { box.onAnchor = false; tell() }
         redraw()
     }
     override func cursorUpdate(with e: NSEvent) { cursor.set() }
@@ -325,8 +326,10 @@ final class ViewerView: NSView, KeyTaker {
     /// Finds what is under the pointer.
     private func look(at p: ViewPoint, _ flags: NSEvent.ModifierFlags) {
         pointer = p; held = flags
-        let was = (grip?.id, over)
+        let was = (grip?.id, over), on = box.onAnchor
+        box.onAnchor = false
         grip = grip(at: p, flags)
+        if box.onAnchor != on { tell() }
         over = grip == nil && picks && showsHandles && !masks.isActive(scene) ? scene.hits(map.stage(p)).first : nil
         if was != (grip?.id, over) || grip?.follows ?? false { redraw() }
         showCursor()
@@ -508,10 +511,10 @@ final class ViewerView: NSView, KeyTaker {
         return false
     }
 
-    /// ⌘ and the arrows move what is selected by a pixel, with Shift by ten.
+    /// ⌘ and the arrows move what is selected by a pixel, with Shift by ten: wherever the focus is, except while something is typed.
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
         let f = e.modifierFlags.intersection([.command, .shift, .option, .control])
-        guard window?.firstResponder === self, drag == nil, f == .command || f == [.command, .shift], picks, showsHandles else { return super.performKeyEquivalent(with: e) }
+        guard !(window?.firstResponder is NSText), !model.selection.isEmpty, drag == nil, f == .command || f == [.command, .shift], picks, showsHandles else { return super.performKeyEquivalent(with: e) }
         let far = f.contains(.shift) ? 10.0 : 1, way: Vec2
         switch e.keyCode {
         case 123: way = Vec2(-far, 0)

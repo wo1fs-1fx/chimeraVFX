@@ -188,6 +188,7 @@ enum MainMenu {
             ActionItem("Center in Frame", if: there) { m.arrange("Center") { r, _ in r.centered() } },
             ActionItem("Center Horizontally", if: there) { m.arrange("Center Horizontally") { r, _ in r.centered(y: false) } },
             ActionItem("Center Vertically", if: there) { m.arrange("Center Vertically") { r, _ in r.centered(x: false) } },
+            ActionItem("Center Anchor", key(NSHomeFunctionKey), [.command, .option], if: there) { m.centerAnchor() },
             line,
             ActionItem("Flip Horizontally", if: there) { m.flip(Vec2(-1, 1)) },
             ActionItem("Flip Vertically", if: there) { m.flip(Vec2(1, -1)) },

@@ -40,7 +40,7 @@ extension ViewerView {
         // (The same as in the menu bar, with its shortcuts.)
         func bar(_ name: String, _ title: String? = nil) -> NSMenuItem { MainMenu.item("Clip/Transform/\(name)", title) }
         for i in [bar("Fit to Frame"), bar("Fill Frame"), bar("Picture in Picture"), bar("Split Screen"),
-                  sub("Center", [bar("Center in Frame", "Both Ways"), bar("Center Horizontally", "Horizontally"), bar("Center Vertically", "Vertically")]),
+                  sub("Center", [bar("Center in Frame", "Both Ways"), bar("Center Horizontally", "Horizontally"), bar("Center Vertically", "Vertically"), .separator(), bar("Center Anchor", "Anchor in the Picture")]),
                   sub("Flip", [bar("Flip Horizontally", "Horizontally"), bar("Flip Vertically", "Vertically")]),
                   sub("Rotate", [bar("Rotate 90° Right", "90° Right"), bar("Rotate 90° Left", "90° Left"), bar("Rotate 180°", "180°")]),
                   bar("Reset Transform"), .separator(), bar("Bring Forward"), bar("Send Backward"), .separator()] { menu.addItem(i) }
@@ -125,6 +125,14 @@ extension AppModel {
                 // In place, also when the anchor isn't in the middle.
                 if let n = r.resized(new, still: middle), (n.position - r.position).length > 1e-6 { c.put(PropRef(r.id, "position"), .point(n.position), was: .point(r.position), at: t) }
             }
+        } }
+    }
+
+    /// The anchor back in the middle of the picture, which stays where it is, with all of its keyframes.
+    func centerAnchor() {
+        let s = stage, id = compID, list = s.movable
+        edit("Center Anchor") { p in _ = p.edit(id) { c in
+            for r in list { c.place(r, r.anchored(at: (r.low + r.high) * 0.5), at: s.time, everywhere: !(r.clip.props["anchor"]?.isAnimated ?? false)) }
         } }
     }
 
