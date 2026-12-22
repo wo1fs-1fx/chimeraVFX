@@ -85,7 +85,7 @@ final class CurveState {
 
     func track(_ r: PropRef) -> CurveTrack? { model.comp.clip(r.clip).map { cache.track(r, $0) } }
 
-    func locked(_ r: PropRef) -> Bool { model.comp.clip(r.clip).map { $0.locked || model.comp.lane($0.lane).locked } ?? true }
+    func locked(_ r: PropRef) -> Bool { model.comp.clip(r.clip).map(model.isLocked) ?? true }
 
     // MARK: Showing and hiding
 
