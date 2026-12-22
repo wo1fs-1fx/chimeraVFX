@@ -233,15 +233,36 @@ public final class EffectRegistry: @unchecked Sendable {
     private var count = 0
 
     public func register(_ defs: [EffectDef]) {
-        lock.lock(); defer { lock.unlock() }
-        for d in defs {
-            if index[d.id]?.version != d.version { count += 1 }
-            if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
-            index[d.id] = d
+        change {
+            for d in defs {
+                if index[d.id]?.version != d.version { count += 1 }
+                if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
+                index[d.id] = d
+            }
         }
     }
 
-    /// Goes up whenever an effect is new or another one than before.
+    /// Takes an effect out of the lists. Clips that have it keep it until the app is started again.
+    public func retire(_ id: String) {
+        change {
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            list.remove(at: i)
+            count += 1
+        }
+    }
+
+    private func change(_ f: () -> Void) {
+        lock.lock()
+        let before = count
+        f()
+        let news = count != before
+        lock.unlock()
+        if news { NotificationCenter.default.post(name: EffectRegistry.changed, object: nil) }
+    }
+
+    /// Posted, on any thread, when effects are new, changed or taken out.
+    public static let changed = Notification.Name("vfx.effects.changed")
+    /// Goes up at the same time.
     public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }
 
     public var all: [EffectDef] { lock.lock(); defer { lock.unlock() }; return list }

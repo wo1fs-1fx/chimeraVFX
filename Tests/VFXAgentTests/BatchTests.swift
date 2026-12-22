@@ -83,7 +83,8 @@ import VFXRender
         }
         #expect(b.engine.run(["project": "trip"], who: "x").message.contains("Which command?"))
         #expect(b.engine.run(["op": "add_txt"], who: "x").message.contains("Did you mean add_text"))
-        #expect(b.engine.run(["op": "vhs"], who: "x").message.contains("use add_effect"))
+        let vhs = b.engine.run(["op": "vhs"], who: "x")
+        #expect(vhs.message.contains("add_effect needs “clip”") && vhs.warnings.contains { $0.contains("“vhs” is called add_effect here") }, "\(vhs.all)")
         #expect(b.engine.run(3, who: "x").message.contains("JSON object"))
     }
 

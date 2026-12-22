@@ -72,9 +72,11 @@ public final class CommandEngine: @unchecked Sendable {
     /// The same, with news about long work (0…1 and a few words) while it goes on.
     public func run(_ command: JSON, who: String, progress: @escaping Progress) -> CommandResult {
         do {
-            let (op, args) = try CommandEngine.understand(command)
-            return perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
-        } catch { return CommandResult(ok: false, "\(error)") }
+            let (op, args, note) = try CommandEngine.understand(command)
+            var r = perform(op, args, who: CommandEngine.author(who), draft: nil, progress: progress)
+            if let note { r.warnings.insert(note, at: 0) }
+            return r
+        } catch { return CommandResult(ok: false, Show.error(error)) }
     }
 
     static func author(_ s: String) -> String {
@@ -82,28 +84,41 @@ public final class CommandEngine: @unchecked Sendable {
         return t.isEmpty ? "agent" : String(t.prefix(40))
     }
 
-    /// The command in what arrived. Models wrap calls in many ways: {"tool": …, "arguments": {…}}, {"add_text": {…}}, a list of commands.
-    static func understand(_ j: JSON) throws -> (Op, [String: JSON]) {
+    /// The command in what arrived, with a note when it was called something else. Models wrap calls in many ways: {"tool": …, "arguments": {…}},
+    /// {"add_text": {…}}, a list of commands.
+    static func understand(_ j: JSON) throws -> (op: Op, args: [String: JSON], note: String?) {
         let u = Call.unpacked(j)
-        if case .array(let list) = u { return (Op.batch, ["ops": .array(list)]) }
+        if case .array(let list) = u { return (Op.batch, ["ops": .array(list)], nil) }
         if case .string(let line) = u { return try understand(.object(try Line.command(Line.split(line)))) }
         guard var o = u.object else { throw CommandError("A command is a JSON object like \(Op.find("add_text")?.exampleJSON ?? "{\"op\": …}").") }
-        if let f = o["function"]?.object { o = f }
+        // {"command": {"op": …}}: a command in a box.
+        for k in ["function", "command", "op", "tool", "call"] { if let inner = o[k].map({ Call.unpacked($0) })?.object { o[k] = nil; return try understand(.object(inner.merging(o) { a, _ in a })) } }
         for k in ["op", "command", "tool", "action", "cmd", "name"] {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
-            guard let op = Op.find(name) else { throw CommandError(unknown(name)) }
+            guard let op = Op.find(name) else {
+                // {"command": "add_text trip text=Hello"}: a line for the shell.
+                let line = Line.split(name)
+                o[k] = nil
+                if line.count > 1, Op.find(line[0]) != nil { return try understand(.object(try Line.command(line).merging(o) { a, _ in a })) }
+                for box in ["arguments", "args", "input", "parameters", "params"] { if let inner = o[box].map({ Call.unpacked($0) })?.object { o[box] = nil; o.merge(inner) { a, _ in a } } }
+                guard let h = Habits.command(name, &o) else { throw CommandError(unknown(name)) }
+                return (h.op, o, h.note)
+            }
             o[k] = nil
             // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
-            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
-            return (op, o)
+            if op.name == "list_effects", !o.keys.contains(where: { op.arg($0)?.name == "kind" }), let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
+            return (op, o, nil)
         }
-        if o.count == 1, let (k, v) = o.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args) }
-        if o["ops"] != nil || o["commands"] != nil || o["steps"] != nil { return (Op.batch, o) }
+        // {"add_text": {…}}
+        let bare = o.filter { Easing.key($0.key) != "project" }
+        if bare.count == 1, let (k, v) = bare.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args.merging(o.filter { $0.key != k }) { a, _ in a }, nil) }
+        if o["ops"] != nil || o["commands"] != nil || o["steps"] != nil { return (Op.batch, o, nil) }
         throw CommandError("Which command? Put its name in “op”, like \(Op.find("add_text")?.exampleJSON ?? ""). Commands:\n\(Op.overview())")
     }
 
     static func unknown(_ name: String) -> String {
         _ = library
+        if let a = Habits.advice(name) { return "There is no command “\(name)”. \(a)" }
         let k = Easing.key(name), all = Op.all.map(\.name)
         let words = name.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init).filter { $0.count > 2 }
         let near = Words.near(name, all)
@@ -125,7 +140,7 @@ public final class CommandEngine: @unchecked Sendable {
             r.project = r.project ?? c.found
             return r
         } catch {
-            return CommandResult(ok: false, "\(error)", project: call?.found, warnings: Read.joined(call?.warnings ?? []))
+            return CommandResult(ok: false, Show.error(error), project: call?.found, warnings: Read.joined(call?.warnings ?? []))
         }
     }
 
@@ -193,15 +208,16 @@ public final class CommandEngine: @unchecked Sendable {
             let n = i + 1
             var name = "?", r: CommandResult, tag: String?
             do {
-                var (op, args) = try CommandEngine.understand(j)
+                var (op, args, note) = try CommandEngine.understand(j)
                 name = op.name
+                if let note { warnings.append("step \(n): \(note)") }
                 if ["batch", "undo", "redo", "delete_project"].contains(name) { throw CommandError("\(name) can't be part of a batch. Send it on its own.") }
                 tag = args["as"]?.text
                 args = try refs.filled(args, op)
                 if op.use != .none, args["project"] == nil, let project { args["project"] = .string(project) }
                 r = perform(op, args, who: call.who, draft: draft) { k, s in call.progress((Double(i) + k) / Double(list.count), "\(n)/\(list.count) \(s)") }
                 if op.name == "create_project" || project == nil, let id = r.project { project = id }
-            } catch { r = CommandResult(ok: false, "\(error)") }
+            } catch { r = CommandResult(ok: false, Show.error(error)) }
             warnings += r.warnings.map { "step \(n): \($0)" }
             if !r.ok {
                 failed += 1

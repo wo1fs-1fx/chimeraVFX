@@ -1,5 +1,6 @@
 import AppKit
 import UniformTypeIdentifiers
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -223,7 +224,6 @@ extension LibraryState {
                 do { if new.id != l.id { try LookStore.shared.delete(l.id) } } catch { try? LookStore.shared.delete(new.id); throw error }
                 replace(c.item, by: .look(new.id))
             }
-            looksChanged()
         default: break
         }
     }
@@ -245,13 +245,14 @@ extension LibraryState {
         let trouble = problems.count > 1 ? "\(problems.count) files could not be added" : problems.first
         model.say([news, trouble].compactMap { $0 }.joined(separator: ". "), bad: added.isEmpty)
         guard let last = added.last else { return }
-        looksChanged()
         model.panels.library = .looks
         query = ""
         show(look: last)
     }
 
     private func show(look l: Look) {
+        // Now: its card has to be there when it is selected.
+        storesChanged()
         let id = "\(Catalog.shelf(of: l))/look:\(l.id)"
         DispatchQueue.main.async { [weak self] in
             self?.pick([id])
@@ -268,42 +269,38 @@ extension LibraryState {
     /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip and keeps it with the person's own.
     func openStudio(_ look: Look?) {
         let m = model
-        guard let p = m.project, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
+        guard let project = m.project?.id, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
         let comp = m.compID, kept = Kept()
         // One's own look is changed, a built-in one is the start of a new one.
         if let look, LookStore.shared.canDelete(look.id) { kept.made = look.name; kept.name = look.name }
-        // Without the look it has now, so the new one starts from the footage.
-        var bare = p
-        _ = bare.edit(comp) { c in if let i = c.index(k.id) { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } } }
-        guard let c = bare.comp(comp), let clip = c.clip(k.id), let shot = OwnShot(clip, in: bare, comp: c, at: m.player.time) else { m.say("This clip has no picture to grade."); return }
-        let engine = RenderEngine(media: m.media), size = Double(max(1, max(shot.width, c.width)))
-        DispatchQueue.global(qos: .userInitiated).async {
-            let r = Result { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
-                do {
-                    let picture = try r.get()
-                    #if DEBUG
-                    // Test runs open no windows. It is as if Apply had been pressed right away.
-                    if Saved.testing { print("studio: \(picture.width)×\(picture.height)"); self.take(look?.json ?? "{}", k, comp, kept); return }
-                    #endif
-                    StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id) { [weak self] json in self?.take(json, k, comp, kept) }
-                } catch { m.say("\(error)", bad: true) }
-            } }
+        Task {
+            do {
+                guard let picture = try await footage(k.id, comp, project) else { m.say("This clip has no picture to grade."); return }
+                StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id, frame: { [weak self] in try? await self?.footage(k.id, comp, project) }) { [weak self] json in
+                    try self?.take(json, k, comp, project, kept)
+                }
+            } catch { m.say("\(error)", bad: true) }
         }
     }
 
-    private func take(_ json: String, _ k: Clip, _ comp: ID, _ kept: Kept) {
-        model.attempt {
-            let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
-            if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
-            kept.made = made.name
-            let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
-            looksChanged()
-            if model.panels.library == .looks { show(look: look) }
-            // The person may have gone on working somewhere else in the meantime.
-            if model.project?.comp(comp)?.clip(k.id) != nil { model.apply(look: look, to: [k.id], in: comp) }
-        }
+    /// A clip at the playhead without the look it has, so a new one starts from the footage. nil when it is gone or has no picture.
+    private func footage(_ id: ID, _ comp: ID, _ project: ID) async throws -> CGImage? {
+        guard let p = model.project, p.id == project, let c = p.comp(comp), var k = c.clip(id) else { return nil }
+        k.effects.removeAll { $0.type == ChimeraFX.effect }
+        guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
+        let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
+        return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
+    }
+
+    private func take(_ json: String, _ k: Clip, _ comp: ID, _ project: ID, _ kept: Kept) throws {
+        let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
+        if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
+        kept.made = made.name
+        let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
+        if model.panels.library == .looks { show(look: look) }
+        // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
+        guard model.project?.id == project, model.project?.comp(comp)?.clip(k.id) != nil else { return }
+        model.apply(look: look, to: [k.id], in: comp)
     }
 
     /// A name no look has yet: "Warm", "Warm 2", "Warm 3".
@@ -315,7 +312,15 @@ extension LibraryState {
     func delete(_ look: Look) {
         model.panels.question = Question(title: "Delete “\(look.name)”?", text: "Clips that use it keep their grade. The file goes to the Trash.", button: "Delete Look", danger: true) { [weak self] in
             self?.model.attempt { try LookStore.shared.delete(look.id) }
-            self?.looksChanged()
+        }
+    }
+
+    // MARK: One's own effects
+
+    func delete(_ def: EffectDef) {
+        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
+            self?.model.attempt { try CustomEffects.delete(def.id) }
         }
     }
 }

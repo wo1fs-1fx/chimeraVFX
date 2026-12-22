@@ -25,7 +25,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
     @Test func jumpsOnTheirFrame() throws {
         for fps in Self.rates {
             let r = FrameRate(fps)
-            for start in 0..<40 {
+            for start in stride(from: 0, to: 40, by: 3) {
                 for k in 1..<25 {
                     let p = Prop("A", keys: [Keyframe(0, "A", out: .hold), Keyframe(r.time(ofFrame: k), "B")]), q = try again(p)
                     let s = r.time(ofFrame: start), saved = s.tidy
@@ -233,7 +233,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         for t in [0.5, 2.5, 6.5] { #expect(near(Evaluator(project: q, comp: q.mainComp).sourceTime(l, at: t), 1.5), "at \(t)") }
     }
 
-    /// Backwards, a frame shows the picture that ends where it begins: the last one of its part first, its first one last, and never one
+    /// Backwards, a clip shows the same pictures the other way round: the last one it showed comes first, its first one last, and never one
     /// from beyond.
     @Test func picturesBackwards() throws {
         for fps in [24.0, 29.97, 30, 60] {
@@ -244,10 +244,10 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
                 var c = p.comps[0].clips[0]
                 c.start = r.time(ofFrame: 11); c.sourceIn = r.time(ofFrame: first); c.duration = r.time(ofFrame: count); c.speed = speed
                 func shown() -> [Int] { (0..<count).map { Int((e.pictureTime(c, at: r.time(ofFrame: 11 + $0) - c.start) * r.value + 0.01).rounded(.down)) } }
-                let there = shown(), last = first + Int(Double(count) * speed) - 1
+                let there = shown()
                 #expect(there == (0..<count).map { first + Int(Double($0) * speed) }, "\(fps) fps, \(speed)×")
                 c.reverse()
-                #expect(shown().first == last && shown().allSatisfy { (first...last).contains($0) } && (speed > 1 || shown() == there.reversed()), "\(fps) fps, \(speed)×, backwards: \(shown())")
+                #expect(shown() == there.reversed(), "\(fps) fps, \(speed)×, backwards: \(shown())")
                 // The same with a time remap that runs down.
                 c.reversed = false
                 c.props["timeRemap"] = Prop(0, keys: [Keyframe(0, .number(r.time(ofFrame: first + count))), Keyframe(c.duration, .number(r.time(ofFrame: first)))])

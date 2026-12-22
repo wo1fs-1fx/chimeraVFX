@@ -478,11 +478,12 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         let m = try await stage.film("scrub.mp4", times: beat(240), group: 240)
         nonisolated(unsafe) var calls = 0
         let lock = NSLock()
-        pool.arrived = { lock.withLock { calls += 1 } }
-        #expect(numbers(m, [4]) == [120])
+        pool.scrubbing = true
+        // As long as nobody listens, nobody would draw the right one later.
+        #expect(numbers(m, [7, 1, 4]) == [210, 30, 120])
         forgetPictures()
         #expect(numbers(m, [1]) == [30])
-        pool.scrubbing = true
+        pool.arrived = { lock.withLock { calls += 1 } }
         // Far away in one long group: something is shown at once, and the right one soon.
         let n = numbers(m, [7.5])[0]
         #expect(n >= 0)
@@ -532,6 +533,22 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
         forgetPictures()
         MediaPool().prepare(p, comp: "main", at: 0.5, ahead: 0.35)
         #expect(try await soon { here(1, 39) && here(1, 42) })
+
+        // Images are read as large as they will be drawn. This one is cut to fill a square, which is shown at half its size: 750 pixels wide.
+        try Stage.write([try Stage.corners(3000, 2000)], .jpeg, to: stage.file("photo.jpg"))
+        var photo = try stage.item(stage.file("photo.jpg")), e = Clip(id: "e", kind: .image, name: "e", start: 1, duration: 1), f = Clip(id: "f", kind: .comp, name: "f", duration: 2)
+        photo.id = "photo"
+        var q = Project(id: "q", name: "Q", width: 500, height: 500, fps: 30), square = Comp(id: "square", name: "Square", width: 1000, height: 1000, fps: 30)
+        q.media = [photo]
+        e.media = "photo"; e.fit = .fill
+        square.clips = [e]
+        f.comp = "square"
+        q.comps.append(square)
+        q.edit("main") { $0.clips = [f] }
+        forgetPictures()
+        MediaPool().prepare(q, comp: "main", at: 0.5)
+        #expect(try await soon { store.lock.withLock { store.bytes } > 0 })
+        #expect(abs(store.lock.withLock { store.bytes } - 1024 * 683 * 4) < 100_000)
     }
 
     // MARK: Files that come and go
@@ -811,16 +828,17 @@ private func soon(_ limit: Double = 60, _ test: () -> Bool) async throws -> Bool
     }
 
     @Test func filesThatDontAnswer() async throws {
-        // Opening a pipe waits until somebody writes to it: like files on a server that is gone.
-        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov"].map { stage.file($0) }
+        // Opening a pipe waits until somebody writes to it: like files on a server that is gone. Only those who want such a file wait.
+        let m = try await stage.film("fine.mp4", times: beat(30)), strips = Filmstrips(folder: stage.file("thumbs")), pipes = ["a.mov", "b.mov", "c.mov", "d.mov"].map { stage.file($0) }
         strips.patience = 0.1
-        for p in pipes {
+        for (i, p) in pipes.enumerated() {
             #expect(mkfifo(p.path, 0o600) == 0)
-            strips.request(MediaItem(id: "x", name: "x", kind: .video, path: p.path), project: "p", at: 0, height: 90) {}
+            let gone = MediaItem(id: "x", name: "x", kind: .video, path: p.path)
+            if i > 0 { strips.request(gone, project: "p", at: 0, height: 90) {} } else { DispatchQueue.global().async { _ = MediaPool().frame(gone, project: "p", at: 0, viewer: "v", longSide: 0) } }
         }
         try await Task.sleep(nanoseconds: 50_000_000)
         strips.request(m, project: "p", at: 0, height: 90) {}
-        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil })
+        #expect(try await soon { strips.cached(m, project: "p", at: 0, height: 90) != nil } && numbers(m, [0.5]) == [15])
         for p in pipes {
             #expect(try await soon(10) {
                 // Works as soon as somebody waits at the other end, and lets him go on.

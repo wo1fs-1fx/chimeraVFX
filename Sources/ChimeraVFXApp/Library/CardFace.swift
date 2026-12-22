@@ -173,7 +173,9 @@ final class CardFace {
         root.cornerRadius = row ? 5 : 0
         edge.borderWidth = row ? 0 : (chosen ? 2 : (over ? 1 : 0))
         edge.borderColor = (chosen ? (focused ? Theme.accent : Theme.accent.faded(0.75)) : Theme.edgeHover).cgColor
-        glyph.contents = picture != nil ? nil : (missing ? Glyphs.image("questionmark.folder", row ? 13 : 20, Theme.warn, scale: scale)
+        // The picture of a file that is gone may still be there.
+        still.opacity = missing ? 0.3 : 1
+        glyph.contents = picture != nil && !missing ? nil : (missing ? Glyphs.image("questionmark.folder", row ? 13 : 20, Theme.warn, scale: scale)
             : Glyphs.image(card.symbol, tile ? 17 : (row ? 11 : 18), tile ? (over || chosen ? Theme.accentBright : Theme.text) : Theme.text3.faded(0.5), weight: tile ? .regular : .light, scale: scale))
         star.isHidden = tile || !(favorite || over) || card.isFile
         star.backgroundColor = (over ? NSColor.black.withAlphaComponent(0.55) : .clear).cgColor

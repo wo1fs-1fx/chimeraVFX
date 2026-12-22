@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Observation
 import VFXCore
 import VFXRender
@@ -56,16 +57,24 @@ final class LibraryState {
             Watcher { [weak self] in self?.build() },
             Watcher { [weak self] in self?.lookForMissing() },
         ]
+        let c = NotificationCenter.default
+        ears = [
+            // An agent wrote an effect, or a look was saved in the inspector.
+            c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
+            // Files may have been moved in the Finder meanwhile, and looks made in the ChimeraFX app.
+            c.publisher(for: NSApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAgain(); self?.storesChanged() },
+        ]
     }
+    @ObservationIgnored private var ears: [AnyCancellable] = []
 
     // MARK: Shelves
 
-    /// Goes up when looks were added or deleted: the store can't be observed.
-    private var looks = 0
-    func looksChanged() { LibraryIndex.forgetLooks(); looks += 1 }
+    /// Goes up when effects or looks are new, changed or gone: their stores can't be observed.
+    private var stores = 0
+    func storesChanged() { LibraryIndex.forget(); stores += 1 }
 
     private func build() {
-        _ = looks
+        _ = stores
         let tab = model.panels.library, words = SearchText.words(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
         let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
         if made != page { page = made }
@@ -298,5 +307,13 @@ final class LibraryState {
         b.clearContents()
         b.setString(AgentWords.describe(item, file: file(item)), forType: .string)
         model.say("Copied for agents")
+    }
+
+    /// The same with a request to write what the search didn't find.
+    func askForIt() {
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(AgentWords.request(query.trimmingCharacters(in: .whitespaces), transition: tab == .transitions), forType: .string)
+        model.say("Copied. Paste it to your agent: what it writes shows up here")
     }
 }

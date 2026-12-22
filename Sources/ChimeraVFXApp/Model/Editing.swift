@@ -308,13 +308,13 @@ extension AppModel {
     }
 
     func setSpeed(_ s: Double, gesture: String? = nil) {
-        let ids = clips.filter { $0.kind.hasSourceTime }.map(\.id), id = compID
+        let ids = unlocked(clips.filter { $0.kind.hasSourceTime }).map(\.id), id = compID
         edit("Change Speed", gesture: gesture) { p in for i in ids { Timeline.setSpeed(i, s, comp: id, in: &p) } }
     }
 
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
     func remapTime(_ id: ID) {
-        guard let k = comp.clip(id), k.kind.hasSourceTime else { return }
+        guard let k = comp.clip(id), k.kind.hasSourceTime, !unlocked([k]).isEmpty else { return }
         if k.hasTimeCurve { editClip(id, "Remove Time Remap") { $0.props["timeRemap"] = nil }; return }
         let a = Value.number(k.sourceTime(at: 0)), b = Value.number(k.sourceTime(at: k.duration))
         // (An expression stays on top.)
@@ -326,7 +326,8 @@ extension AppModel {
     /// Holds the frame at the playhead for a while.
     func freeze(_ seconds: Double = 2) {
         guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
-        let t = comp.snapToFrame(player.time), still = evaluator.still(k, at: t - k.start), id = compID
+        guard !unlocked([k]).isEmpty else { return }
+        let t = comp.snapToFrame(player.time), still = evaluator.still(k, at: t - k.start), id = compID, seconds = max(comp.frame, comp.snapToFrame(seconds))
         guard t > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
         edit("Freeze Frame") { p in
             let right = Timeline.blade(k.id, at: t, comp: id, in: &p)
@@ -348,8 +349,10 @@ extension AppModel {
 
     /// Puts the sound of the selected videos on a lane of its own; the two stay linked.
     func detachAudio() {
-        let list = clips.filter { $0.kind == .video && project?.item($0.media)?.hasAudio ?? false }, id = compID
-        guard !list.isEmpty else { say("Select a video that has sound."); return }
+        let some = clips.filter { $0.kind == .video && project?.item($0.media)?.hasAudio ?? false }, id = compID
+        guard !some.isEmpty else { say("Select a video that has sound."); return }
+        let list = unlocked(some)
+        guard !list.isEmpty else { return }
         var new: [ID] = []
         edit("Detach Audio") { p in
             for k in list {
@@ -371,9 +374,9 @@ extension AppModel {
 
     /// Turns the selected clips into one clip that plays a composition of its own.
     func nest(_ name: String = "Nested Clip") {
-        let list = clips, id = compID
+        let list = unlocked(clips), id = compID
         guard !list.isEmpty, let a = list.map(\.start).min(), let b = list.map(\.end).max() else { return }
-        var made: ID?
+        var made: ID?, alone: [Clip] = []
         edit("Nest Clips") { p in
             let c = p.comp(id)!, ids = Set(list.map(\.id)), base = list.map(\.lane).min()!, onMain = list.contains { $0.lane == 0 }
             var inner = Comp(id: p.newID("comp"), name: name, width: c.width, height: c.height, fps: c.fps)
@@ -386,17 +389,24 @@ extension AppModel {
             inner.magnetic = c.magnetic && onMain && zip(row, starts).allSatisfy { abs($0.start - $1) < c.frame / 2 }
             if onMain, let f = row.first, f.start < c.frame / 2, let i = inner.index(f.id) { k.transitionIn = f.transitionIn; inner.clips[i].transitionIn = nil }
             if onMain, let l = row.last, l.end > b - a - c.frame / 2, let i = inner.index(l.id) { k.transitionOut = l.transitionOut; inner.clips[i].transitionOut = nil }
+            // Nobody can follow, or show through, a clip in another composition.
+            let rest = Set(c.clips.map(\.id)).subtracting(ids)
+            alone = c.clips.filter { k in let gone = ids.contains(k.id) ? rest : ids; return k.parent.map(gone.contains) ?? false || k.matte.map { gone.contains($0.clip) } ?? false }
+            Timeline.forget(rest, in: &inner)
             p.comps.append(inner)
             k.comp = inner.id
             made = k.id
             _ = p.edit(id) { c in
                 c.clips.removeAll { ids.contains($0.id) }
-                if !onMain { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c) }
+                Timeline.forget(ids, in: &c)
+                // (On the magnetic lane the others make room.)
+                if !onMain || !c.magnetic { k.lane = Timeline.freeLane(from: k.lane, k.start, k.end, in: c, down: k.lane < 0) }
                 c.clips.append(k)
                 Timeline.pack(&c)
             }
         }
         if let made { select(made) }
+        if let k = alone.first { say("\(alone.count == 1 ? "“\(k.name)” doesn't" : "\(alone.count) clips don't") follow or show through another clip any more: one of the two is inside now.") }
     }
 
     // MARK: Transitions
@@ -466,7 +476,8 @@ extension AppModel {
             }
         }
         if selection.isEmpty, let k = list.first { select(k.id) }
-        effect = made.first
+        // (They can be on others than the one in the inspector.)
+        effect = clip?.effects.first { made.contains($0.id) }?.id
         return made
     }
 
@@ -514,7 +525,7 @@ extension AppModel {
                 c.clips[i].masks.append(Mask(id: id, name: "Mask \(c.clips[i].masks.count + 1)", shape: shape, props: props))
             }
         }
-        mask = made
+        if clip == lead { mask = made }
         return made
     }
 

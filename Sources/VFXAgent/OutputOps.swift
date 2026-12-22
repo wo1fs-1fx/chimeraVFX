@@ -26,7 +26,10 @@ extension Op {
             Arg("from", .time, "Start of the part to export", aliases: ["start"]), Arg("to", .time, "End of the part to export", aliases: ["end"]), Arg("audio", .flag, "false leaves the sound out", aliases: ["sound", "with_audio"]),
             Arg("transparent", .flag, "Without the background (prores4444, png, gif)", aliases: ["alpha"]), Arg("overwrite", .flag, "Replaces a file that is there already", aliases: ["replace", "force"]),
             Arg("wait", .number, "Seconds to wait for it to be done"), .comp,
-        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], run: Output.export),
+        ], aliases: ["export", "render_video", "save_video", "export_project", "make_video"], order: ["file", "format"], example: ["project": "trip", "quality": "high"], reading: { given, _ in
+            // "quality": "1080p" is a size.
+            if given["size"] == nil, let q = given["quality"]?.text, q.contains(where: \.isNumber), Format.size(q) != nil || q.lowercased().hasSuffix("p") { (given["size"], given["quality"]) = (.string(q), nil) }
+        }, run: Output.export),
         Op("export_status", .output, .none, "How far exports are", [Arg("export", .text, "Its id; the latest ones without it", aliases: ["id", "job"]), Arg("wait", .number, "Waits up to this many seconds for it to be done")],
            aliases: ["get_export", "exports", "list_exports"], order: ["export"], example: ["export": "k7pm", "wait": 20], run: Output.status),
         Op("cancel_export", .output, .none, "Stops an export", [Arg("export", .text, "Its id; the one that runs without it", aliases: ["id", "job"])],
