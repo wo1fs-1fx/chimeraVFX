@@ -33,6 +33,9 @@ public final class FrameContext {
     var samples: (media: Tex?, subject: Tex?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
     private var held: [Any] = []
+    /// How many clips and effects were drawn for it, and since when.
+    private var steps = 0
+    private let began = DispatchTime.now().uptimeNanoseconds
     private(set) var sent: [MTLCommandBuffer] = []
     private var evaluators: [ID: Evaluator] = [:]
     private var sound: [String: (bands: [Float], wave: [Float])] = [:]
@@ -61,6 +64,20 @@ public final class FrameContext {
         if wait { c.waitUntilCompleted() }
         commands = engine.queue.makeCommandBuffer()!
         return c
+    }
+
+    /// Compositions that show ten others each, ten levels deep, or a row of effects that all look at other times: more than a computer can draw
+    /// in a lifetime. Such a frame is given up.
+    struct TooMuch: Error, CustomStringConvertible {
+        let description = "This moment takes too long to draw: compositions that show each other many times over, or a lot of effects that each need other moments."
+    }
+
+    /// Counts one more clip or effect. The graphics processor gets many of them in parts: what is finished makes room for the rest.
+    func step() throws {
+        steps += 1
+        guard steps % 128 == 0 else { return }
+        flush(wait: true)
+        if steps > 6000 || DispatchTime.now().uptimeNanoseconds - began > 60_000_000_000 { throw TooMuch() }
     }
 
     /// Why the graphics processor gave up on something that was sent, once it is done with it.

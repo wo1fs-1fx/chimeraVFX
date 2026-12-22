@@ -286,7 +286,11 @@ final class AppModel {
     }
 
     /// Before the app quits: waits for what is still being written.
-    func finish() { keepVersion(); disk.sync {} }
+    func finish() {
+        keepVersion()
+        disk.sync {}
+        Saved.set("falls", nil)
+    }
 
     /// A value that is being typed is taken over, as with a click elsewhere: it would be lost, or missing in what is made of the project.
     func endTyping() { for w in NSApplication.shared.windows where w.firstResponder is NSText { w.makeFirstResponder(nil) } }

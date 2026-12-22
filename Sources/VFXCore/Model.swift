@@ -128,7 +128,7 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
         self.init(id: f.opt(ID.self, .id) ?? "", type: type, enabled: f.opt(Bool.self, .enabled) ?? true, params: f.props(.params) { def?.param($0) }, mask: f.opt(ID.self, .mask))
-        ahead = f.opt(Double.self, .ahead) ?? 0
+        ahead = f.opt(Double.self, .ahead)?.asTime ?? 0
         seed = f.opt(ID.self, .seed)
     }
 
@@ -172,7 +172,7 @@ public struct Transition: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable { case type, duration, align, ease, params }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder), type = try f.need(String.self, .type), def = EffectRegistry.shared[type]
-        self.init(type: type, duration: f.opt(Double.self, .duration).map { max(0, $0) }, align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease),
+        self.init(type: type, duration: f.opt(Double.self, .duration).map { max(0, $0).asTime }, align: f.opt(Align.self, .align) ?? .center, ease: f.opt(String.self, .ease),
                   params: f.props(.params) { def?.param($0) })
     }
 }
@@ -337,12 +337,6 @@ public struct Clip: Hashable, Sendable, Identifiable {
         for i in effects.indices { for x in effects[i].params.keys { change("\(id).\(effects[i].id).\(x)", &effects[i].params[x]!) } }
         for i in masks.indices { for x in masks[i].props.keys { change("\(id).\(masks[i].id).\(x)", &masks[i].props[x]!) } }
     }
-}
-
-private extension Double {
-    /// A time from a file. One like 1e30 becomes thirty years: counting its frames or samples would stop the program. (A little more than
-    /// that stays, because clips there are moved along with others.)
-    var asTime: Double { abs(self) < 2e9 ? self : (self < 0 ? -1e9 : 1e9) }
 }
 
 extension Clip: Codable {
@@ -567,7 +561,7 @@ extension Comp: Codable {
         clips = try f.c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
         markers = f.list(Marker.self, .markers)
         lanes = Dictionary((opt([String: Lane].self, .lanes) ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { a, _ in a })
-        shutter = opt(Double.self, .shutter) ?? 180
+        shutter = (opt(Double.self, .shutter) ?? 180).clamped(0, 720)
         rangeIn = opt(Double.self, .rangeIn).map { snapToFrame(max(0, $0).asTime) }
         rangeOut = opt(Double.self, .rangeOut).map { snapToFrame(max(0, $0).asTime) }
         fixedDuration = opt(Double.self, .fixedDuration).map { max(frame, snapToFrame(min($0, Clip.longest))) }

@@ -120,7 +120,7 @@ enum Motion {
                 if spec?.isPosition == true, !p.followsPath(spec) { over.splitDimensions() }
                 if p.followsPath(spec), over.split { p.splitDimensions() }
                 p = ground(p, spec, first, last)
-                p = p.with(over, times: t.times, path: p.followsPath(spec))
+                p = p.with(over, times: t.times, path: p.followsPath(spec), leaves: l.move.group == .leave)
             }
             switch t.target {
             case .clip(let id):
