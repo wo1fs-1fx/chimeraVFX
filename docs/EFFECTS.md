@@ -31,6 +31,9 @@ static let wave = EffectDef(
     """)
 ```
 
+What an effect doesn't need is left out. What it has comes in this order: `kind`, `about`, `tags`, `params`, `presets`, `passes`, `assets`, `memory`, `animated`,
+`still`, `margin`, `stage`, `poster`, `length`, `curve`, `showcase`, `follows`, `shader`.
+
 ## Settings
 
 Short forms make the usual kinds. The shader gets them ready to use, as members of `p`:
@@ -205,7 +208,7 @@ and takes anything random from the position, so that a clip sounds the same wher
 ## Trying things out
 
 ```
-swift build --product fxlab
+swift build --product fxlab && alias fxlab="$(swift build --show-bin-path)/fxlab"
 fxlab check retro                                         compiles shaders, finds unused settings and other slips
 fxlab sheet retro --presets --out sheet.png               everything side by side
 fxlab view vhs --out a.png --set tracking=60 --time 2     one effect, large
@@ -216,6 +219,9 @@ fxlab view glitter --out e.png --on picture               on something else than
 fxlab sheet retro --poster --out f.png                    as the library shows them
 fxlab time retro                                          milliseconds at 1080p and 4K (--preset and --set work here too)
 ```
+
+In the end `scripts/test.sh LibraryTests NeedsTests EffectsInOrder{1,2,3,4}Tests` looks at the settings, presets and pictures of all of them, and
+`TransitionEnds{1,2}Tests` at how transitions begin and end.
 
 `--image photo.jpg` uses a picture of yours instead of the sample scene. Effects should take under 5 ms at 1080p on an M-series Mac, and look right on dark, bright, flat
 and busy pictures, on titles and cutouts (`--on`), with room around them (`--small`), and at both ends of every slider. Times are too high while something else

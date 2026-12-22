@@ -224,7 +224,7 @@ final class ExportForm {
         } catch { plan = nil; bytes = 0; trouble = error.localizedDescription }
         if s.format.hasPicture, let f = ExportForm.samples(project, comp, range), let first = f.texts.first {
             let more = f.texts.count - 1, words = "“\(first.count > 40 ? first.prefix(38) + "…" : first)”"
-            hints.insert(Hint(text: more == 0 ? "\(words) is still the sample text of a title." : "\(words) and \(more) more \(more == 1 ? "line is" : "lines are") still sample text.", warns: true, clip: f.first), at: 0)
+            hints.insert(Hint(text: more == 0 ? "\(words) is still the sample text of a title." : "\(words) and \(more) more \(more == 1 ? "line" : "lines") are still sample text.", warns: true, clip: f.first), at: 0)
         }
         // Of files that are gone the renderer draws stripes.
         let gone = missing.filter { $0.kind != .audio || s.format.hasSound }
