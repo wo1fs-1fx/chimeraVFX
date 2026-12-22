@@ -122,7 +122,7 @@ struct ClipPainter {
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
     /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`; `lane` is what the clip lies on.
     static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> [Sign] {
-        let badges = lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] + b.badges : b.badges
+        let badges = (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
         guard !badges.isEmpty else { return [] }
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view) + 15
         let name = Ink.line(b.name, nameFont, b.tint.ink).width

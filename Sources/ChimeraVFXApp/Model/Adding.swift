@@ -206,6 +206,7 @@ extension AppModel {
         if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
         return list.map { k in
             var n = k
+            if [.shape, .solid, .null, .adjustment].contains(n.kind) { n.name = c.freeName(n.name) }
             n.start = t
             if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
             // Sound lies below the main lane, wherever it is dropped.
@@ -638,5 +639,13 @@ private extension Clip {
         for i in p.keys.indices { p.keys[i].v = .point(p.keys[i].v.point + d) }
         k.props["position"] = p
         return k
+    }
+}
+
+private extension Comp {
+    /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
+    func freeName(_ n: String) -> String {
+        let taken = Set(clips.map(\.name))
+        return n.isEmpty || !taken.contains(n) ? n : (2...).lazy.map { "\(n) \($0)" }.first { !taken.contains($0) } ?? n
     }
 }
