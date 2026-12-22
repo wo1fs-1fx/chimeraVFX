@@ -44,6 +44,14 @@ enum Invariants {
                 for x in k.effects { need(x.mask == nil || k.masks.contains { $0.id == x.mask }, "the mask of \(x.id) on \(k.id) is gone") }
                 if let i = k.comp { need(p.comp(i) != nil, "\(k.id) plays a composition that is gone"); need(i != c.id && !p.comp(i, contains: c.id), "\(k.id) plays the composition it is in") }
             }
+            // Transitions are where the clips they mix meet, and neither longer than those nor outside of them.
+            let runs = Timeline.transitions(c)
+            for w in runs {
+                guard let a = c.clip(w.from) ?? c.clip(w.to), let b = c.clip(w.to) ?? c.clip(w.from) else { out.append("the transition of \(w.owner) mixes nothing"); continue }
+                need(a.id == b.id || a.lane == b.lane && abs(a.end - b.start) < e, "the transition of \(w.owner) isn't at a cut")
+                need(w.start >= a.start - e && w.end <= b.end + e && w.end - w.start <= min(a.duration, b.duration) + e, "the transition of \(w.owner) runs from \(w.start) to \(w.end)")
+            }
+            need(Set(runs.map { [$0.from ?? "", $0.to ?? ""] }).count == runs.count, "a cut has two transitions")
         }
         return out
     }
@@ -178,8 +186,10 @@ struct Dice {
             Timeline.roll(k.id, n.id, to: k.end + d.number(-2...2), comp: c.id, in: &p)
             return Edit(what: "roll \(k.id) \(n.id)", ids: [k.id, n.id])
         case 5:
-            Timeline.slip(k.id, by: d.number(-3...3), comp: c.id, in: &p)
-            return Edit(what: "slip \(k.id)", ids: [k.id], parts: true, changes: true)
+            // (Half the time with what is linked to it. No throw for that: the sequences in `known` would become others.)
+            let by = d.number(-3...3), all = Int(abs(by) * 1000) % 2 == 0 ? family : [k.id]
+            Timeline.slip(all, by: by, comp: c.id, in: &p)
+            return Edit(what: "slip \(all.sorted()) by \(by)", ids: all, parts: true, changes: true)
         case 6, 7, 8:
             let by = d.number(-6...6), dl = d.chance(0.6) ? 0 : d.int(-3...3)
             Timeline.move(family, by: by, lanes: dl, comp: c.id, in: &p)
@@ -345,6 +355,28 @@ struct Dice {
                     if more != nil, wrong < 10 { continue search } else { return }
                 }
             }
+        }
+    }
+
+    /// What is dragged goes to the nearest thing within reach, of two as near to the one that matters more, and never backwards while it is
+    /// dragged on.
+    @Test func snappingTakesTheNearest() {
+        for seed in 1...60 {
+            var d = Dice(seed), wrong: [String] = []
+            let c = Self.film(&d).comps[0], k = d.pick(c.clips), all = Timeline.snapTargets(c, playhead: d.number(0...c.duration), moving: [k.id]), reach = d.pick([0.02, 0.1, 0.4])
+            if all.contains(where: { $0.clip == k.id }) { wrong.append("it snaps to itself") }
+            var before = -Double.infinity
+            for n in 0..<300 {
+                let x = k.start - 2 + Double(n) * 0.0137, edges = [x, x + k.duration], s = Timeline.snap(edges, to: all, tolerance: reach)
+                func far(_ t: SnapTarget) -> Double { edges.map { abs(t.t - $0) }.min() ?? 0 }
+                let near = all.map(far).min() ?? .infinity
+                if (s != nil) != (near <= reach) { wrong.append("\(near) away: \(s != nil)") }
+                if let s, abs(abs(s.shift) - near) > 2e-6 || !edges.contains(where: { abs($0 + s.shift - s.target.t) < 1e-9 }) || all.contains(where: { $0.kind < s.target.kind && far($0) < near + 1e-7 }) { wrong.append("at \(x) it goes to \(s.target.label) by \(s.shift), \(near) away") }
+                let now = x + (s?.shift ?? 0)
+                if now < before - 1e-9 { wrong.append("at \(x) it goes back from \(before) to \(now)") }
+                before = now
+            }
+            #expect(wrong.isEmpty, "seed \(seed): \(wrong.prefix(3))")
         }
     }
 
