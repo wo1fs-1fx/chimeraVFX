@@ -1,7 +1,7 @@
 import VFXCore
 
 enum BlurEffects {
-    static let all: [EffectDef] = [gaussian, directional, zoom, spin, realMotion] + BlurLens.all + [softFocus] + BlurDetail.all + [prism]
+    static let all: [EffectDef] = [gaussian, directional, zoom, spin, realMotion] + BlurLens.all + [softFocus] + BlurDetail.all + [censor, prism]
 
     static let gaussian = EffectDef(
         "gaussianBlur", "Gaussian Blur", .blur,

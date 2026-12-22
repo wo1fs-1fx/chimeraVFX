@@ -3,7 +3,7 @@ import VFXCore
 enum LightEffects {
     static let all: [EffectDef] = [
         glow, bloom, halation, neonEdges, lightRays, LightFlare.lensFlare, streaks, starGlints,
-        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
+        LightScene.lightLeak, LightEdge.lightSweep, LightScene.spotlight, LightPortrait.portraitLight, LightScene.goldenHour, LightShadows.windowShadows, LightShadows.waterLight,
         LightEdge.rimLight, LightEdge.innerGlow, LightFlash.flicker, LightFlash.strobe, LightFlash.beatFlash, LightScene.haze,
     ]
 
