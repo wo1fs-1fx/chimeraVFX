@@ -365,6 +365,21 @@ struct AddingTests {
         #expect(desk.title == nil)
     }
 
+    /// A video without sound has no settings for it, unless another one that is selected has some.
+    @Test func onlySoundHasSettingsForIt() throws {
+        let m = try ModelBench.open { p in
+            p.media = ["m1", "m2"].map { MediaItem(id: $0, name: $0, kind: .video, path: "/nowhere/\($0).mov", duration: 9, hasAudio: $0 == "m2") }
+            p.mainComp.clips = [("silent", "m1", 0), ("loud", "m2", 2)].map { id, media, t in .plain(id, t, t + 2, .video) { $0.media = media; $0.speed = 2 } }
+        }
+        let desk = Desk(m)
+        for (ids, heard) in [(["silent"], false), (["loud"], true), (["silent", "loud"], true)] as [([ID], Bool)] {
+            m.select(Set(ids), lead: ids[0])
+            let all = desk.lines(try #require(m.clip))
+            #expect(all.contains(.title(.audio)) == heard && all.contains(.setting(.clip, "volume")) == heard, "\(ids)")
+            #expect(all.contains(.extra(.speed)) && all.contains(.extra(.pitch)) == (ids[0] == "loud"), "\(ids)")
+        }
+    }
+
     /// Several texts are written in a field each, in the order they come, and are called what they say. What clips of different kinds have in
     /// common comes first.
     @Test func severalTextsAreTypedOneByOne() throws {
