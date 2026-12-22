@@ -77,8 +77,6 @@ public final class RenderEngine: @unchecked Sendable {
         public let commands: MTLCommandBuffer
         /// Everything that was sent for the frame; `commands` are the last of them.
         fileprivate let sent: [MTLCommandBuffer]
-        /// Why the graphics processor gave up on the frame, if it did. Known once `commands` are completed.
-        public var error: Error? { sent.lazy.compactMap(\.error).first }
     }
 
     /// Draws a composition at a time.
@@ -101,7 +99,7 @@ public final class RenderEngine: @unchecked Sendable {
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
-            if wait, let e = ctx.error { throw LostFrame(e) }
+            if wait, let l = ctx.lost { throw l }
             return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
         } }
     }
@@ -111,7 +109,7 @@ public final class RenderEngine: @unchecked Sendable {
         try LostFrame.again { try frame(project, scale, draft) { ctx in
             let r = try work(ctx)
             ctx.flush(wait: true)
-            if let e = ctx.error { throw LostFrame(e) }
+            if let l = ctx.lost { throw l }
             return r
         } }
     }
