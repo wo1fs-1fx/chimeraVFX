@@ -986,6 +986,38 @@ private let library: Void = EffectLibrary.install()
         #expect(TitleUse.follow(from: p, to: &cut, edges: true).isEmpty && cut == halves)
     }
 
+    /// Cut in pieces, or with some of them gone, a title can't always follow. Then its clips don't come to lie over each other or before the start.
+    @Test(arguments: TitlePresets.all.map(\.id)) func piecesKeepApart(_ id: String) throws {
+        let t = try #require(PresetRegistry.shared.title(id))
+        var whole = try Self.add(t, [])
+        let c = whole.comps[0]
+        for at in [0.3, 0.7] { Timeline.blade(Set(Self.title(whole).map(\.id)), at: 2 + t.duration * at, comp: c.id, in: &whole) }
+        // What is left of it lies at the very start.
+        var rest = try Self.add(t, []), all = Self.title(rest).sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        if all.count > 1 { Timeline.remove([all.removeFirst().id], comp: c.id, in: &rest) }
+        Timeline.move(Set(all.map(\.id)), by: -10, lanes: 0, comp: c.id, in: &rest)
+        for p in [whole, rest] {
+            let some = Self.title(p), step = max(1, some.count / 3)
+            for (i, k) in some.enumerated() where i % step == 0 {
+                for (atStart, by) in [(true, -0.5), [(true, 0.4), (false, -0.4), (false, 0.5)][i % 3]] {
+                    var q = p
+                    Timeline.trim(k.id, atStart: atStart, to: (atStart ? k.start : k.end) + by, comp: c.id, in: &q)
+                    TitleUse.follow(from: p, to: &q, edges: true)
+                    #expect(Self.isSound(q), "\(k.name), its \(atStart ? "start" : "end") by \(by)")
+                }
+                guard k.kind == .text else { continue }
+                for text in ["", i % 2 == 0 ? "Many more words than there were before" : "A\nB\nC"] { var q = p; try Self.type(text, k, &q); #expect(Self.isSound(q), "\(k.name) says “\(text)”") }
+            }
+        }
+    }
+    static func isSound(_ p: Project) -> Bool {
+        let c = p.comps[0]
+        return Timeline.lanes(c).allSatisfy { l in
+            let row = Timeline.lane(l, of: c)
+            return (row.first?.start ?? 0) >= 0 && zip(row, row.dropFirst()).allSatisfy { $1.start > $0.end - c.frame / 2 }
+        }
+    }
+
     /// It is asked after every step of every drag, and after every letter.
     @Test func isFast() throws {
         let t = try #require(PresetRegistry.shared.title("glitchTitle"))
