@@ -31,12 +31,17 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
 
     public func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
-        guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
         let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived ?? {} : nil }
-        switch file {
-        case .footage(let f): return f.frame(at: time, viewer: viewer, tell: tell)
-        case .still(let s): return s.frame(longSide: longSide, tell: tell)
+        for _ in 0..<3 {
+            guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
+            switch file {
+            case .footage(let f): if let r = f.frame(at: time, viewer: viewer, tell: tell) { return r }
+            case .still(let s): if let r = s.frame(longSide: longSide, tell: tell) { return r }
+            }
+            // Replaced by a new version just now: then that one is asked.
+            guard file.isClosed else { return nil }
         }
+        return nil
     }
 
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.

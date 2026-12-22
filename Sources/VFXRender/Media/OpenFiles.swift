@@ -13,6 +13,13 @@ enum Opened {
         case .still(let s): s.close()
         }
     }
+
+    var isClosed: Bool {
+        switch self {
+        case .footage(let f): f.isClosed
+        case .still(let s): s.isClosed
+        }
+    }
 }
 
 /// The media files in use. The viewer, exports and thumbnails share them, so that each is opened and decoded once.
