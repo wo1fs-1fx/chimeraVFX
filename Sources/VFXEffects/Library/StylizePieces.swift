@@ -5,7 +5,7 @@ extension StylizeEffects {
     static let shards = EffectDef(
         "shards", "Shards", .stylize,
         about: "Shows the picture in a broken mirror: cracks run out from one point, and every piece reflects a slightly different view.",
-        tags: ["mirror", "broken", "crack", "shatter", "smashed", "splinter", "fracture", "glass"],
+        tags: ["mirror", "broken", "crack", "shatter", "smashed", "splinter", "fracture", "glass", "shattered"],
         params: [
             .px("shift", "Shift", 55, 0...800, "How different the view in each piece is; keyframe it from 0 to break the mirror", slider: 0...250),
             .integer("cracks", "Cracks", 11, 3...40, "How many long cracks run out from the middle"),

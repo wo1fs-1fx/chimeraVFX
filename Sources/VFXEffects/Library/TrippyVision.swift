@@ -80,7 +80,7 @@ extension TrippyEffects {
     static let breathing = EffectDef(
         "breathing", "Breathing", .trippy,
         about: "Surfaces swell and sink gently as if the picture were alive, following its own shapes.",
-        tags: ["alive", "swell", "pulse", "organic", "psilocybin", "hallucination", "subtle"],
+        tags: ["alive", "swell", "pulse", "organic", "psilocybin", "hallucination", "subtle", "shrooms", "mushrooms", "walls"],
         params: [
             .px("amount", "Amount", 40, 0...300, "How far surfaces move", slider: 0...100),
             .px("size", "Shape Size", 60, 8...400, "Fine skin or large bodies", slider: 15...200),

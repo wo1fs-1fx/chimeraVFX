@@ -55,7 +55,7 @@ extension TrippyEffects {
     static let rainbowTrails = EffectDef(
         "rainbowTrails", "Rainbow Trails", .trippy,
         about: "Bright or moving things pull trails of light behind them that run through all colors of the rainbow.",
-        tags: ["tracer", "light painting", "comet", "motion", "ghost", "extrude", "retro", "seventies"],
+        tags: ["tracer", "light painting", "comet", "motion", "ghost", "extrude", "retro", "seventies", "70s"],
         params: [
             .number("length", "Length", 1.2, 0.05...4, .seconds, "How long the trails are", slider: 0.1...3),
             .choice("source", "Trails Of", "bright", [("bright", "Bright Parts"), ("moving", "Moving Parts")], "What leaves a trail behind"),
