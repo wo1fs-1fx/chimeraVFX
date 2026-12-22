@@ -77,7 +77,7 @@ final class LibraryState {
     private func build() {
         _ = stores
         let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
-        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
+        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = wanted
         if made != page { page = made }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
@@ -89,8 +89,9 @@ final class LibraryState {
         following = w
         DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
     }
-    /// The search the grid shows.
+    /// The search the grid shows, and the one that was typed.
     @ObservationIgnored private var asked = ""
+    private var wanted: String { SearchWords(query).isEmpty ? "" : "\(model.panels.library) \(query)" }
     @ObservationIgnored private var following: DispatchWorkItem?
 
     /// The hit that was selected by itself, and what was selected before the search.
@@ -100,6 +101,8 @@ final class LibraryState {
     /// The best hit is selected, so Return uses it. Back in the shelves, a hit that was picked or used is shown where it belongs; otherwise
     /// everything is as it was before the search.
     func follow() {
+        // Return can come before what was typed last is looked for.
+        if asked != wanted { build() }
         guard let w = following else { return }
         w.cancel()
         following = nil
@@ -209,6 +212,8 @@ final class LibraryState {
     }
     // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
     @ObservationIgnored var takeKeys: () -> Void = {}
+    /// The search field has the keys.
+    @ObservationIgnored var typing = false
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
 
