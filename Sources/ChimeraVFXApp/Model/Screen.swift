@@ -17,6 +17,7 @@ final class Screen: @unchecked Sendable {
         /// Pixels per composition pixel.
         var scale: Double
         var draft: Bool
+        var asked = CACurrentMediaTime()
     }
 
     /// What playback needs to know.
@@ -36,7 +37,8 @@ final class Screen: @unchecked Sendable {
         var clock: @Sendable () -> Double
     }
 
-    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false; var time = 0.0 }
+    /// `failed`: it couldn't be drawn, and what is in it is an older frame.
+    private final class Slot { var texture: MTLTexture?; var frame = Int.min; var revision = -1; var ready = false, failed = false; var time = 0.0 }
 
     let layer = CAMetalLayer()
     let engine: RenderEngine
@@ -48,10 +50,15 @@ final class Screen: @unchecked Sendable {
     var onEnd: (@MainActor @Sendable () -> Void)?
     /// Share of the asked resolution that playback manages right now.
     private(set) var ease = 1.0
-    /// How the last playback went: frames shown, frames that were due but never seen, and how long one takes to draw.
-    struct Stats: Sendable { var shown = 0, skipped = 0, drawn = 0; var seconds = 0.0, worst = 0.0; var average: Double { drawn > 0 ? seconds / Double(drawn) : 0 } }
+    /// How the last playback went: frames shown, frames that were due but never seen, how long one takes to draw, how long the first one
+    /// was waited for, and the lowest share of the resolution.
+    struct Stats: Sendable { var shown = 0, skipped = 0, drawn = 0; var seconds = 0.0, worst = 0.0, first = 0.0, lowest = 1.0; var average: Double { drawn > 0 ? seconds / Double(drawn) : 0 } }
     private(set) var stats = Stats()
-    private var lastShown: Int?
+    private var lastShown: Int?, began = 0.0
+    /// Still frames, and how long each took from being asked for to being on its way to the display.
+    struct Stills: Sendable { var shown = 0; var seconds = 0.0, worst = 0.0 }
+    private var stills = Stills()
+    func takeStills() -> Stills { lock.lock(); defer { stills = Stills(); lock.unlock() }; return stills }
 
     private let work = DispatchQueue(label: "vfx.screen", qos: .userInteractive)
     private let lock = NSLock()
@@ -63,7 +70,6 @@ final class Screen: @unchecked Sendable {
     private var busy = false
     private var plan: Plan?
     private var filling = false
-    private var average = 0.0
     private var link: CVDisplayLink?
     private var refresh = 1.0 / 60
     private var frame = CGRect.zero
@@ -157,11 +163,15 @@ final class Screen: @unchecked Sendable {
             slot.ready = true
             slot.revision = s.revision
             slot.frame = .min
-            let late = plan != nil
-            if !late { shown = slot }
+            let late = plan != nil, good = !slot.failed
+            if !late, good { shown = slot }
             lock.unlock()
             if late { continue }
-            present(slot)
+            if good {
+                present(slot)
+                let took = CACurrentMediaTime() - s.asked
+                lock.lock(); stills.shown += 1; stills.seconds += took; stills.worst = max(stills.worst, took); lock.unlock()
+            }
             if let f = onReport { DispatchQueue.main.async { MainActor.assumeIsolated { f(report.problems, report.notes) } } }
         }
     }
@@ -176,10 +186,11 @@ final class Screen: @unchecked Sendable {
             slot.texture = engine.gpu.device.makeTexture(descriptor: d)
         }
         slot.time = s.time
+        slot.failed = false
         do {
             let out = try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture, transparent: checker)
             return (out.problems, out.notes)
-        } catch { return ([s.comp: "\(error)"], [:]) }
+        } catch { slot.failed = true; return ([s.comp: "\(error)"], [:]) }
     }
 
     private func present(_ slot: Slot?) {
@@ -213,10 +224,12 @@ final class Screen: @unchecked Sendable {
         lock.lock()
         plan = p
         wanted = nil
-        average = 0
-        stats = Stats()
-        lastShown = nil
+        average = 0; before = 0; steady = 0; patience = Screen.patience
         if !p.adapts { ease = 1 }
+        stats = Stats()
+        stats.lowest = ease
+        lastShown = nil
+        began = CACurrentMediaTime()
         for s in slots where s !== shown { s.ready = false; s.frame = .min }
         lock.unlock()
         startLink()
@@ -255,7 +268,7 @@ final class Screen: @unchecked Sendable {
         lock.lock()
         guard let p = plan else { lock.unlock(); return }
         let t = p.clock(), f = p.rate.frame(at: t)
-        let ready = slots.filter { $0.ready && $0.revision == p.revision && $0.frame != .min }
+        let ready = slots.filter { $0.ready && !$0.failed && $0.revision == p.revision && $0.frame != .min }
         var pick = ready.first { $0.frame == f }
         if pick == nil {
             // Late: the nearest frame that has just passed is better than none.
@@ -267,6 +280,7 @@ final class Screen: @unchecked Sendable {
         if new, let s = pick {
             shown = s
             stats.shown += 1
+            if stats.shown == 1 { stats.first = CACurrentMediaTime() - began }
             // Frames between the last one and this one that were due (more are due than shown when playing faster than the display).
             if let l = lastShown, (s.frame - l) * (p.speed < 0 ? -1 : 1) > 1 { stats.skipped += max(0, abs(s.frame - l) - Int(max(1, (abs(p.speed) * p.rate.value * refresh).rounded(.up)))) }
             lastShown = s.frame
@@ -335,9 +349,29 @@ final class Screen: @unchecked Sendable {
         }
     }
 
-    /// Finds the resolution this Mac can play at: down quickly when frames take too long, up again slowly.
+    private static let levels = [1, 0.75, 0.5, 0.34], patience = 45
+    /// How long frames take, on average and the last one; how many were drawn since the resolution changed, how many have to go well before
+    /// it goes up, and whether it went up the last time.
+    private var average = 0.0, before = 0.0, steady = 0, patience = Screen.patience, risen = false
+
+    /// Finds the resolution this Mac can play at. One slow frame changes nothing: that is what the frames drawn ahead are for. After several it
+    /// goes down at once. It goes up when there would be time for that, and tries it less often each time it was too much: the picture
+    /// shouldn't keep changing between sharp and soft.
     private func adapt(_ took: Double, budget: Double) {
-        average = average == 0 ? took : average * 0.85 + took * 0.15
-        if average > budget * 0.92, ease > 0.34 { ease = max(0.34, ease * 0.8); average = 0 } else if average > 0, average < budget * 0.42, ease < 1 { ease = min(1, ease * 1.06); average *= 1.1 }
+        if average == 0 { average = budget * 0.6 }
+        average = average * 0.85 + min(took, budget * 2) * 0.15
+        steady += 1
+        func share(_ e: Double) -> Double { e / ease * (e / ease) }
+        if average > budget * 0.92, ease > Screen.levels.last! {
+            let least = min(took, before)
+            patience = risen && steady < 120 ? min(1800, patience * 3) : Screen.patience
+            ease = Screen.levels.first { $0 < ease && least * share($0) < budget * 0.9 } ?? Screen.levels.last!
+            risen = false
+        } else if steady >= patience, let up = Screen.levels.last(where: { $0 > ease }), average * share(up) < budget * 0.75 {
+            ease = up
+            risen = true
+        } else { before = took; return }
+        stats.lowest = min(stats.lowest, ease)
+        average = 0; before = 0; steady = 0
     }
 }
