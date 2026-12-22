@@ -48,14 +48,15 @@ enum TransitionsGraphic {
           float along = round_ ? length(q) : dot(q, d), across = dot(q, float2(-d.y, d.x)), side = dot(abs(float2(-d.y, d.x)), frame);
           float2 far = abs(p.center - 0.5) * float2(fx.aspect, 1.0) + frame; float begin = round_ ? -0.06 : -dot(abs(d), frame) - 0.06, end = round_ ? length(far) + 0.02 : dot(abs(d), frame) + 0.02 + (p.shape == 0 ? 0.0 : p.depth * (p.shape == 4 ? 0.64 : 0.5));
           if (p.shape == 3) begin -= 0.02;
-          float4 c = fx.from(fx.uv), ink[3] = { p.color1, p.color2, p.color3 }; float solid = max(full.x, full.y), wait = p.spread * 0.9;
+          float4 c = fx.from(fx.uv), next = fx.to(fx.uv), ink[3] = { p.color1, p.color2, p.color3 }; float solid = max(full.x, full.y), wait = p.spread * 0.9;
+          float body = solid > 0.5 ? 1.0 : max(c.a, next.a); // through a title the colors run inside its letters
           for (int i = 0; i <= p.count; i++) {
             float u = clamp(t * (1.0 + wait) - wait * float(i) / n, 0.0, 1.0), way = end - begin, lead = mix(begin, end, easeInOut(u)) - along + (round_ ? 0.0 : front(p, across, side, float(i), t));
             // Where an edge runs along the way it is as sharp as elsewhere. Flat shapes want crisp edges, so the shutter smears them only a little.
             float e = 0.5 / unit, slope = round_ ? 1.0 : length(float2(1.0, (front(p, across + e, side, float(i), t) - front(p, across - e, side, float(i), t)) / (2.0 * e)));
             float blur = 1.0 + 6.0 * u * (1.0 - u) * (1.0 + wait) * way * unit * shutter(fx, 0.35), away = lead * unit / min(slope, 6.0), k = clamp(away / max(blur / min(slope, 6.0), 1.0) + 0.5, 0.0, 1.0);
             c.rgb *= 1.0 - 0.16 * solid * exp(min(lead, 0.0) * 22.0) * step(0.001, u) * step(u, 0.999) * (1.0 - k) * step(lead, 0.0);
-            c = mix(c, i < p.count ? premul(ink[i]) * solid : fx.to(fx.uv), k);
+            c = mix(c, i < p.count ? premul(ink[i]) * body : next, k);
           }
           return c;
         }
@@ -128,7 +129,7 @@ enum TransitionsGraphic {
             EffectPreset("Negative Strobe", ["negative": true, "cuts": 11, "flash": 0, "jolt": 60]),
             EffectPreset("Red Alarm", ["color": "#FF1F2E", "flash": 110, "cuts": 7, "rush": 0]),
         ],
-        poster: 0.42, shader: kit + """
+        poster: 0.49, shader: kit + """
         float4 effect(FX fx, P p) {
           float t = within(fx); if (t <= 0.0) return fx.from(fx.uv); if (t >= 1.0) return fx.to(fx.uv);
           // Each picture stays a little shorter than the one before; y counts the jumps. After the last one the next picture has a moment to land.
