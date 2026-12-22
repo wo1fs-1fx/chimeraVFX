@@ -28,7 +28,7 @@ extension Y2KEffects {
             EffectPreset("Glossy Blue Player", ["theme": "blue", "color": "#4E8FE0", "title": "party video 01.mpg"]),
             EffectPreset("Brushed Silver", ["theme": "silver", "color": "#7A8CB4", "title": "Home Movie", "parts": "player"]),
             EffectPreset("Candy Pink", ["theme": "pink", "color": "#FFB9DA", "title": "my diary <3", "parts": "player"]),
-            EffectPreset("Photo Viewer", ["parts": "menu", "title": "DSC00042.JPG", "color": "#3A3F8F"]),
+            EffectPreset("Photo Viewer", ["parts": "menu", "title": "holiday_042.jpg", "color": "#3A3F8F"]),
             EffectPreset("Only the Window", ["behind": "clear", "size": 100, "pointer": false]),
         ],
         passes: [.blur(scale: 0.25) { _ in 40 }, .run("desktop")],
@@ -47,7 +47,7 @@ extension Y2KEffects {
         }],
         animated: true,
         shader: arrow + charms + """
-        // Desktop icons, sixteen pixels wide, two bits a pixel: 0 clear, 1 outline, 2 color, 3 light. A computer, a folder with a photo, a song, a heart, a bin.
+        // Desktop icons, sixteen pixels wide, two bits a pixel: 0 clear, 1 outline, 2 color, 3 light. A computer, a photo, a song, a heart, a bin.
         constant uint icons[80] = {
           0x00000000, 0x05555550, 0x07FFFFD0, 0x07AAAAD0, 0x07BEAAD0, 0x07BAAAD0, 0x07AAAAD0, 0x07AAAAD0, 0x07FFFFD0, 0x05555550, 0x0007D000, 0x15555554, 0x7FFFFFE9, 0x6AAAA5A9, 0x55555555, 0x00000000,
           0x00000000, 0x55555555, 0x7FFFFFFD, 0x7AAAAAAD, 0x7AAAAFAD, 0x7AAAAFAD, 0x7AAAAAAD, 0x7A9AAAAD, 0x7A56A6AD, 0x795595AD, 0x7555555D, 0x7555555D, 0x7FFFFFFD, 0x55555555, 0x00000000, 0x00000000,

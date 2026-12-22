@@ -116,7 +116,7 @@ extension Y2KEffects {
           float3 c = plain(s); float a = s.a;
           if (p.disc) {
             // Clear hub, stacking ring, mirror band, data; then the clear rim. All sizes as on a real one.
-            float e = 1.5 / radius, data = smoothstep(0.36 - e, 0.36, r) * smoothstep(0.975 + e, 0.975, r), hub = smoothstep(0.125 - e, 0.125, r) * smoothstep(1.0 + e, 1.0, r); 
+            float e = 1.5 / radius, data = smoothstep(0.36 - e, 0.36, r) * smoothstep(0.975 + e, 0.975, r), hub = smoothstep(0.125 - e, 0.125, r) * smoothstep(1.0 + e, 1.0, r);
             float3 pic = plain(fx.src(clamp(v * min(fx.size.x, fx.size.y) / fx.size * 0.5 + 0.5, 0.0, 1.0))), metal = float3(0.66, 0.68, 0.73) * (0.72 + 0.36 * pow(abs(dot(out_, float2(cos(fx.time * p.speed + 0.6), sin(fx.time * p.speed + 0.6)))), 6.0));
             float3 plate = mix(pic, metal * (0.35 + 0.65 * luma(pic) * (1.0 - p.metal) + 0.65 * p.metal), p.metal); float3 clear_ = mix(float3(0.80), metal, 0.5) * (0.85 + 0.3 * smoothstep(0.012, 0.0, abs(r - 0.29)) - 0.25 * smoothstep(0.010, 0.0, abs(r - 0.36)));
             c = mix(clear_, plate, data); a = hub * mix(0.55 + 0.35 * smoothstep(0.03, 0.0, abs(r - 0.29)), 1.0, data) * (fx.margin ? s.a : 1.0); light *= mix(0.25, 1.0, data);

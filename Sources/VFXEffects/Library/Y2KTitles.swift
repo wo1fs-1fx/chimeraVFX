@@ -52,7 +52,7 @@ extension Y2KEffects {
             EffectPreset("Gold Chain", ["metal": "gold", "contrast": 80, "ripples": 20]),
             EffectPreset("Melting Mercury", ["ripples": 100, "size": 420, "speed": 1, "round": 60, "relief": 80]),
             EffectPreset("Frozen Blue", ["metal": "blue", "ripples": 55, "size": 140, "speed": 0.2]),
-            EffectPreset("Black Mirror", ["metal": "black", "contrast": 90, "ripples": 30]),
+            EffectPreset("Black Chrome", ["metal": "black", "contrast": 90, "ripples": 30]),
         ],
         passes: inflatePasses + [.blur(scale: 0.5, input: -1) { _ in 8 }, .blur(scale: 0.25, input: -1) { _ in 26 }, .run("chrome")],
         animated: true, stage: .cutout,
@@ -100,7 +100,7 @@ extension Y2KEffects {
     static let glossyGel = EffectDef(
         "glossyGel", "Glossy Gel", .y2k,
         about: "Makes titles and cutouts look like candy or a wet glass button: deep color above, light glowing through below, and a sharp white shine along the top. A full picture becomes a glossy plate with round corners.",
-        tags: ["button", "glass", "candy", "jelly", "aqua", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s"],
+        tags: ["button", "glass", "candy", "jelly", "water", "bubble", "web 2.0", "title", "text", "3d", "y2k", "2000s"],
         params: [
             .color("color", "Color", "#1E8CFF", "The color of the gel"),
             .percent("round", "Roundness", 90, 10...150, "How far shapes are blown up"),

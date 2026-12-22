@@ -18,7 +18,7 @@ extension Y2KEffects {
         presets: [
             EffectPreset("Starry Night Out", ["style": "stars", "caption": "Friday night!!"]),
             EffectPreset("Cloud Nine", ["style": "clouds", "caption": "so happy", "stickers": 50]),
-            EffectPreset("Under the Sea", ["style": "bubbles", "caption": "summer 2002"]),
+            EffectPreset("Bubble Bath", ["style": "bubbles", "caption": "summer 2002"]),
             EffectPreset("Picnic", ["style": "checks", "caption": "", "stickers": 100]),
             EffectPreset("Only the Light", ["width": 0, "stickers": 0, "doodles": 0, "caption": "", "soft": 75, "bright": 65]),
         ],
