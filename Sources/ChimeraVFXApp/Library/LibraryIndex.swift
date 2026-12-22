@@ -52,7 +52,7 @@ enum LibraryIndex {
         case .transitions: return effects([.transition]) { .transition($0, preset: nil) }
         case .titles: return presets.titles.map { (.title($0.id), SearchText($0)) }
         case .motion: return presets.motions.map { (.motion($0.id), SearchText($0)) }
-        case .looks: return LookStore.shared.all.map { (.look($0.id), SearchText($0.name, groups: [$0.category])) }
+        case .looks: return LookStore.shared.all.map { (.look($0.id), SearchText($0.name, about: $0.about, groups: [$0.category])) }
         }
     }
 }

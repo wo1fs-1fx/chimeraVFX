@@ -220,7 +220,7 @@ struct EffectNote: View {
                 // (The renderer says the same of an effect it doesn't know.)
                 if d != nil, let p = desk.model.problems[id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
                 if let n = desk.model.notes[id] { Note(symbol: "person.fill.questionmark", text: n) }
-                let lacks = desk.model.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
+                let lacks = desk.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
                 if !lacks.isEmpty { Note(symbol: lacks.contains(.beats) ? "metronome" : "waveform", text: EffectNeed.tell(lacks), action: song == nil ? "" : listens ? "Listening…" : "Find Beats") { if let song { desk.model.findBeats(song) } } }
                 if desk.explained.contains(id), let d { Note(symbol: "info.circle", text: d.about, action: "OK") { desk.explained.remove(id) } }
                 if e.type == ChimeraFX.effect { LookCard(desk: desk, columns: columns, clip: k, effect: e) }
@@ -241,7 +241,6 @@ struct AddEffectRow: View {
         if let k = desk.clip {
             let sound = k.kind == .audio
             VStack(alignment: .leading, spacing: 7) {
-                if k.effects.isEmpty { Sentence("Effects change how this clip \(sound ? "sounds" : "looks"). Drag one here from the library, or add one.", columns).padding(.leading, -Columns.card) }
                 let grade = !sound && !k.effects.contains { $0.type == ChimeraFX.effect }
                 // Side by side while the words fit.
                 let layout = columns.width >= 318 || !grade ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))

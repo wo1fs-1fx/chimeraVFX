@@ -12,6 +12,7 @@ extension Op {
         Op("import_media", .media, .changes, "Brings videos, pictures, sound files or whole folders into a project, and says what is in them", [
             .need("files", .files, "Full paths of files or folders", aliases: ["file", "path", "paths", "media", "folder", "folders", "source", "sources"]),
             Arg("describe", .flag, "true (default): also looks at the pictures and says what they show"),
+            Arg("convert", .flag, "true: also makes copies of files macOS can't open (WebM, MKV…) that work. It can take minutes", aliases: ["transcode"]),
         ], aliases: ["import", "add_media", "import_files", "import_file", "load_media"], order: ["files"], example: ["files": ["/Users/me/Movies/Rome", "/Users/me/Music/song.mp3"]], run: Media.importFiles),
         Op("list_media", .media, .reads, "The media of a project with sizes, lengths and what they show", [
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
@@ -46,18 +47,37 @@ enum Media {
 
     /// Looks at files in parallel. What can't be read is told instead of stopping the rest.
     static func probe(_ paths: [String], _ call: Call) throws -> [MediaItem] {
-        var out: [MediaItem] = [], bad: [String] = []
+        var out: [MediaItem] = [], bad: [String] = [], odd = false
         let tools = call.engine.tools
-        for r in Tools.parallel(paths, { p in Result { try tools.probe(p) } }) {
+        for (p, r) in zip(paths, Tools.parallel(paths) { p in Result { try tools.probe(p) } }) {
             switch r {
             case .success(let m): out.append(m)
-            case .failure(let e): bad.append("\(e)")
+            case .failure(let e):
+                bad.append("\(e)")
+                odd = odd || MediaProbe.converter != nil && MediaProbe.needsConversion(URL(fileURLWithPath: p))
             }
         }
-        if out.isEmpty, let e = bad.first { throw CommandError(bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") }
+        let hint = odd ? "import_media with \"convert\": true makes a copy that works." : nil
+        if out.isEmpty, let e = bad.first { throw CommandError((bad.count == 1 ? e : "None of the \(bad.count) files could be brought in. \(e)") + (hint.map { " Or: \($0)" } ?? "")) }
         bad.prefix(8).forEach(call.warn)
-        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read.") }
+        if bad.count > 8 { call.warn("\(bad.count - 8) more files could not be read either.") }
+        if let hint { call.warn(hint) }
+        for m in out { if let f = MediaProbe.flaw(m, project: "") { call.warn(f) } }
         return out
+    }
+
+    /// Copies that work, in the project's folder, in place of files macOS can't open.
+    private static func converted(_ paths: [String], _ call: Call, project: ID) throws -> [String] {
+        let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
+        guard !odd.isEmpty else { return paths }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try paths.map { p in
+            guard let i = odd.firstIndex(of: p) else { return p }
+            let u = URL(fileURLWithPath: p)
+            let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
+            call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")
+            return new.path
+        }
     }
 
     /// Fills in what pictures show, as long as there is time.
@@ -97,16 +117,34 @@ enum Media {
         guard !paths.isEmpty else { throw CommandError("“files” is a list of full paths, like [\"/Users/me/Movies/beach.mov\"].") }
         // A path can have a comma in it.
         let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
-        let found = try Tools.files(whole)
+        // Models name what is there already by its file, wherever they think that is.
+        let stock = try call.project().media
+        func here(_ w: String) -> MediaItem? {
+            guard !FileManager.default.fileExists(atPath: (w as NSString).expandingTildeInPath), !w.contains("*"), case let k = Easing.key((w as NSString).lastPathComponent), !k.isEmpty else { return nil }
+            return stock.first { Easing.key(($0.path as NSString).lastPathComponent) == k || Easing.key($0.name) == k || $0.id == w }
+                ?? stock.first { Easing.key((($0.path as NSString).lastPathComponent as NSString).deletingPathExtension) == Easing.key(((w as NSString).lastPathComponent as NSString).deletingPathExtension) }
+        }
+        let there = whole.compactMap(here), others = whole.filter { here($0) == nil }
+        if others.isEmpty {
+            let next = there.contains { $0.kind == .audio } && there.contains { $0.kind != .audio } ? "cut_to_beat makes a montage of them" : "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))"
+            return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next).", data: ["media": .list(there.map(\.id))])
+        }
+        if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
+        let found: (files: [String], skipped: Int, missing: [String])
+        do { found = try Tools.files(others) } catch let e as CommandError where !stock.isEmpty {
+            throw CommandError("\(e)\nIn the project already: \(stock.prefix(20).map(\.label).joined(separator: ", "))\(stock.count > 20 ? "…" : ""). They need no import.")
+        }
         found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
-        var items = try probe(found.files, call)
+        var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id) : found.files, call)
+        // What lies in the project's own folder goes wherever the project goes.
+        for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
+        let order = Dictionary(items.enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
         func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
         let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
         if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }
-        let order = Dictionary(found.files.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         items.sort { (order[$0.path] ?? 0) < (order[$1.path] ?? 0) }
         let (all, new): ([MediaItem], Int) = try call.edit { p in
             let n = p.media.count

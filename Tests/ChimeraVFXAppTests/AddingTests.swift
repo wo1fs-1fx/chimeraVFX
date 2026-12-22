@@ -39,6 +39,14 @@ struct AddingTests {
         #expect(try Data(contentsOf: #require(Places.file(m.project!.media[0], project: there.id))) == picture)
     }
 
+    /// A loop turns at the pace of its card, on a clip shorter than one round, too.
+    @Test func loopsKeepTheirPace() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }
+        m.select("a")
+        m.apply(motion: PresetRegistry.shared.motion("spin")!)
+        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true)
+    }
+
     /// A new transition is as long as its kind usually is, and leaves each clip half of its time. Put in the place of another one it takes
     /// over what somebody chose for that, and only that.
     @Test func transitionsHaveTheirUsualLength() throws {
@@ -156,6 +164,32 @@ struct AddingTests {
         m.enter("comp9")
         #expect(await ModelBench.until { m.importing == 0 })
         #expect(m.comp.clips.isEmpty && m.project?.media.count == 2 && m.project?.mainComp.clips.count == 4)
+    }
+
+    /// The good ones of many files come in. What is wrong with the others is said, with every reason behind a button.
+    @Test func whatIsWrongWithFilesIsSaid() async throws {
+        let m = try ModelBench.open(), good = try ModelBench.picture("Good"), folder = good.deletingLastPathComponent()
+        for n in ["a.mp4", "b.mov"] { try Data().write(to: folder.appendingPathComponent(n)) }
+        m.place(files: [folder], at: .playhead)
+        #expect(await ModelBench.until { m.importing == 0 && m.toast != nil })
+        #expect(m.comp.clips.map(\.name) == ["Good"] && m.toast?.text == "2 of the 3 files can’t be used.")
+        m.toast?.buttons.first?.run()
+        let q = try #require(m.panels.question)
+        #expect(q.cancel.isEmpty && q.text.contains("“a.mp4” is empty") && q.text.contains("“b.mov” is empty"))
+        m.panels.question = nil
+        m.importFiles([folder.appendingPathComponent("a.mp4")])
+        #expect(await ModelBench.until { m.importing == 0 && m.toast?.text.hasPrefix("“a.mp4” is empty") ?? false })
+        #expect(m.toast?.buttons.isEmpty ?? false)
+    }
+
+    /// Subtitles that are dropped like any other file become captions at their own times.
+    @Test func subtitlesCanBeDropped() async throws {
+        let m = try ModelBench.open(), u = ModelBench.home.appendingPathComponent("trip.srt")
+        try "1\n00:00:00,500 --> 00:00:02,000\nHello there\n".write(to: u, atomically: true, encoding: .utf8)
+        m.place(files: [u, try ModelBench.picture()], at: .playhead)
+        #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
+        let k = try #require(m.comp.clips.first { $0.kind == .text })
+        #expect(k.start == 0.5 && k.end == 2 && k.prop("text").value.text == "Hello there" && m.project?.media.count == 1)
     }
 
     /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.

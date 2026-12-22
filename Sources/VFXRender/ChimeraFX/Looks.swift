@@ -8,10 +8,12 @@ public struct Look: Sendable, Identifiable, Hashable {
     public var name: String
     public var category: String
     public var origin: Origin
+    /// What it is like, in the words of who made it (its notes). Often empty for the user's own.
+    public var about: String
     /// The look itself (format chimerafx.look, version 2).
     public var json: String
 
-    public init(id: String, name: String, category: String, origin: Origin, json: String) { self.id = id; self.name = name; self.category = category; self.origin = origin; self.json = json }
+    public init(id: String, name: String, category: String, origin: Origin, about: String = "", json: String) { self.id = id; self.name = name; self.category = category; self.origin = origin; self.about = about; self.json = json }
 }
 
 /// The looks there are to choose from: the built-in ones and the user's own. Those come from the Looks folder (saved by the app, or
@@ -170,7 +172,7 @@ public final class LookStore: @unchecked Sendable {
         guard let text = try? String(contentsOf: u, encoding: .utf8), let list = try? JSON.parse(text)["looks"]?.array else { return [] }
         return list.map { l in
             let name = l["name"]?.text ?? "Look"
-            return Look(id: Slug.make(name), name: name, category: l["category"]?.text ?? "", origin: .builtIn, json: l.string())
+            return Look(id: Slug.make(name), name: name, category: l["category"]?.text ?? "", origin: .builtIn, about: l["notes"]?.text ?? "", json: l.string())
         }
     }()
 
@@ -265,7 +267,7 @@ public final class LookStore: @unchecked Sendable {
                 var name = look.name
                 if name == "Untitled Look" || name.isEmpty { name = f.program.map { "Last Look in \($0)" } ?? title }
                 let id = key ?? (c.single ? title : "\(title) \(name)"), owner = f.program.map { $0 == StudioSession.program ? "my" : $0 } ?? "my"
-                c.looks.append((Look(id: Slug.make("\(owner) \(id)", maxLength: 80), name: name, category: look.category, origin: .mine, json: look.json), key))
+                c.looks.append((Look(id: Slug.make("\(owner) \(id)", maxLength: 80), name: name, category: look.category, origin: .mine, about: item["notes"]?.text ?? "", json: look.json), key))
             }
         } catch { c.problem = "\(f.url.path): \(error)" }
         return c

@@ -93,7 +93,7 @@ final class HeadsView: NSView {
 
     /// What a row says: worked out once for each change, for drawing and for the pointer.
     private struct Reading {
-        let ref: PropRef, title: String, texts: Texts
+        let ref: PropRef, title: String, owner: String?, texts: Texts
         /// It has keyframes: at all, at the playhead, before it, after it.
         let keyed: Bool, here: Bool, before: Bool, after: Bool
     }
@@ -112,7 +112,7 @@ final class HeadsView: NSView {
     private func read(_ r: LaneLayout.Row) -> Reading? {
         guard let ref = ref(r), let k = scene.blocks[ref.clip]?.clip, let s = k.spec(ref) else { return nil }
         let keys = k.stored(ref)?.keys ?? [], t = model.localTime(k), e = model.tolerance
-        return Reading(ref: ref, title: k.title(ref), texts: texts(model.value(ref), s), keyed: !keys.isEmpty, here: model.key(ref) != nil,
+        return Reading(ref: ref, title: s.name, owner: k.owner(ref), texts: texts(model.value(ref), s), keyed: !keys.isEmpty, here: model.key(ref) != nil,
                        before: keys.first.map { $0.t < t - e } ?? false, after: keys.last.map { $0.t > t + e } ?? false)
     }
 
@@ -243,7 +243,10 @@ final class HeadsView: NSView {
                 left = min(left, box.minX)
             }
             let curved = pane.sight.curves.contains(q.ref), color = over == .name(b.lane, i) ? Theme.text : (curved ? Theme.accentBright : Theme.text2)
-            Ink.draw(Ink.line(q.title, HeadsView.rowFont, color), at: CGPoint(x: 14, y: base), width: left - 14 - 5, ground: near ? Theme.hex(0x222029) : Theme.hex(0x18171E), in: c)
+            let name = Ink.line(q.title, HeadsView.rowFont, color), room = left - 14 - 5, ground = near ? Theme.hex(0x222029) : Theme.hex(0x18171E)
+            Ink.draw(name, at: CGPoint(x: 14, y: base), width: room, ground: ground, in: c)
+            // Whose setting it is, as far as there is room: the setting itself counts more.
+            if let o = q.owner, room - name.width > 18 { Ink.draw(Ink.line(o, HeadsView.rowFont, Theme.text3), at: CGPoint(x: 14 + name.width + 5, y: base), width: room - name.width - 5, ground: ground, in: c) }
             if curved { c.setFillColor(Theme.accent.cgColor); c.fillEllipse(in: CGRect(x: 5, y: r.midY - 2, width: 4, height: 4)) }
             arrows(b.lane, i, q, r, near, c)
         }
@@ -311,7 +314,7 @@ final class HeadsView: NSView {
             return [(title, [.lane(b.lane)] + buttons(b).map(\.0).reversed())] + b.rows.indices.compactMap { i in
                 guard let q = reading(b, i) else { return nil }
                 let values = q.texts.parts.isEmpty ? 1 : q.texts.parts.count
-                return ("\(q.title), \(title)", [.name(b.lane, i)] + (0..<values).map { .value(b.lane, i, $0) } + [.previous(b.lane, i), .diamond(b.lane, i), .next(b.lane, i)])
+                return ("\([q.owner, q.title].compactMap { $0 }.joined(separator: " · ")), \(title)", [.name(b.lane, i)] + (0..<values).map { .value(b.lane, i, $0) } + [.previous(b.lane, i), .diamond(b.lane, i), .next(b.lane, i)])
             }
         }
     }
@@ -338,7 +341,7 @@ final class HeadsView: NSView {
         case .eye: return .init(name: "Hidden", value: lane.hidden)
         case .speaker: return .init(name: "Muted", value: lane.muted)
         case .lock: return .init(name: "Locked", value: lane.locked)
-        case .name: return .init(name: row?.title ?? "", selected: row.map { picked.contains($0.ref) } ?? false)
+        case .name: return .init(name: row.map { r in [r.owner, r.title].compactMap { $0 }.joined(separator: " · ") } ?? "", selected: row.map { picked.contains($0.ref) } ?? false)
         case .value(_, _, let n):
             let parts = row?.texts.parts ?? []
             return .init(name: parts.count > 1 ? (n == 0 ? "X" : "Y") : "Value", value: parts.indices.contains(n) ? parts[n] : row?.texts.swatch.map { "\(RGBA($0).hex)" })
@@ -408,7 +411,7 @@ final class HeadsView: NSView {
         if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
         case .name where e.clickCount == 2: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift)) }
-        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: !e.modifierFlags.isDisjoint(with: [.shift, .command])) }
+        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: e.modifierFlags.adds) }
         default: break
         }
         mouseMoved(with: e)

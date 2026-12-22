@@ -3,10 +3,16 @@ import Foundation
 // What is done to the sound on the timeline, the same for people and for agents.
 
 extension Timeline {
+    /// True when the sound of a video lies on a lane of its own already.
+    public static func isDetached(_ k: Clip, in c: Comp) -> Bool {
+        k.link != nil && c.clips.contains { $0.kind == .audio && $0.link == k.link && $0.media == k.media && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }
+    }
+
     /// Puts the sound of videos on lanes of its own, with what was set for it and the effects that are for the ear. The two stay linked.
+    /// (Only once: twice the same sound would be twice as loud.)
     public static func detachAudio(_ clips: [Clip], comp: ID, in p: inout Project) -> [ID] {
         clips.compactMap { k in
-            guard k.kind == .video, p.item(k.media)?.hasAudio ?? false else { return nil }
+            guard k.kind == .video, p.item(k.media)?.hasAudio ?? false, let c = p.comp(comp), !isDetached(k, in: c) else { return nil }
             let link = k.link ?? p.newID("l"), id = p.newID("c")
             var a = Clip(id: id, kind: .audio, name: k.name, start: k.start, duration: k.duration)
             a.media = k.media; a.sourceIn = k.sourceIn; a.speed = k.speed; a.reversed = k.reversed; a.keepPitch = k.keepPitch; a.link = link

@@ -43,10 +43,10 @@ Other clients (`mcpServers` JSON):
 { "mcpServers": { "chimeravfx": { "command": "/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", "args": ["mcp"] } } }
 ```
 
-Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `add_clip`, `add_text`, `add_title`, `add_shape`, `add_generator`, `get_clip`, `set`, `split`, `trim`, `move`, `delete_clips`, `speed_ramp`, `animate`, `apply_motion`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `cut_to_beat`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
+Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
 
 Every other command can be called by its name too, or inside `batch`. For small models `"args": ["mcp", "--tools", "basic"]` shows
-only `guide`, `list_projects`, `create_project`, `read_project`, `import_media`, `add_clip`, `add_text`, `set`, `delete_clips`, `animate`, `list_effects`, `add_effect`, `add_transition`, `cut_to_beat`, `render_frame`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
+only `guide`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_generator`, `set`, `trim`, `split`, `move`, `delete_clips`, `delete_range`, `fit_media`, `animate`, `apply_motion`, `list_effects`, `add_effect`, `apply_look`, `add_transition`, `render_frame`, `contact_sheet`, `check`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
 name of the client is the author of its changes.
 
 **HTTP.** While the app is open it listens on `127.0.0.1:47830`, or the next free port; `chimeravfx serve` does the same without the
@@ -313,10 +313,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 
 | command | arguments | what it does |
 |---|---|---|
-| `import_media` | `files`, `describe?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
+| `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
 | `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment. Look before you cut |
-| `analyze_media` | `media`, `find?`, `language?`, `markers?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
+| `analyze_media` | `media`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
 | `remove_media` | `media`, `clips?` | Takes media out of the project. The files themselves stay on the disk |
 | `relink_media` | `media`, `file` | Connects media to its file again after the file was moved, or swaps it for another file |
 
@@ -335,10 +335,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `set` | `clip`, `set?`, `at?`, `comp?` | Changes properties of one or many clips: position, scale, rotation, opacity, volume, crop…, text and shape properties, name, blend, fit, speed, start, duration, lane, muted, enabled, parent… |
 | `get_clip` | `clip`, `comp?` | Everything about a clip: times, source, all properties with units, keyframes, effects with their settings |
 | `split` | `at`, `clip?`, `comp?` | Cuts clips in two at one or more times. The left part keeps its id |
-| `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?`, `comp?` | Cuts something off the start or end of a clip, or gives it another length. Later clips on the main lane follow, and fades stay at its ends |
+| `trim` | `clip`, `start?`, `end?`, `duration?`, `in?`, `out?`, `ripple?`, `comp?` | Makes a clip shorter or longer: what is between its new start and end stays. To take a piece out of the middle use delete_range |
 | `move` | `clip`, `to?`, `by?`, `after?`, `before?`, `lane?`, `comp?` | Moves clips to another time, place in the row or lane |
 | `delete_clips` | `clip`, `ripple?`, `comp?` | Removes clips. The main lane closes the gap |
-| `delete_range` | `from`, `to`, `keep?`, `comp?` | Takes a stretch of time out of the whole timeline, on all lanes, and closes the gap |
+| `delete_range` | `from`, `to`, `keep?`, `comp?` | Cuts a piece out of the video, like a mistake in the middle: from one time to another, on all lanes. What comes after closes up |
 | `duplicate` | `clip`, `to?`, `count?`, `lane?`, `comp?` | Copies clips with everything on them |
 | `slip` | `clip`, `by?`, `in?`, `comp?` | Shows an earlier or later part of the file without moving the clip |
 | `set_lane` | `lane`, `name?`, `hidden?`, `muted?`, `locked?`, `comp?` | Names, hides, mutes or locks a whole lane |
@@ -397,9 +397,10 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `remove_markers` | `markers`, `comp?` | Takes markers off the timeline |
 | `add_captions` | `captions?`, `style?`, `words?`, `clip?`, `language?`, `offset?`, `replace?`, `comp?` | Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given |
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?`, `comp?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
-| `match_loudness` | `clip?`, `loudness?`, `comp?` | Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?`, `comp?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
+| `match_loudness` | `clip?`, `loudness?`, `comp?` | Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music |
+| `duck_music` | `clip?`, `under?`, `amount?`, `comp?` | Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses |
 
 ### Seeing and exporting
 

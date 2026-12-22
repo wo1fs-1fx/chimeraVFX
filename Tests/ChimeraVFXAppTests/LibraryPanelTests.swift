@@ -209,7 +209,7 @@ struct LibraryPanelTests {
             return ((), "Media")
         }
         m.edit("Rename File") { $0.media[0].name = "Best Shot" }
-        #expect(await ModelBench.until { s.missing.isEmpty && m.files.changes == 0 })
+        #expect(await ModelBench.until { m.files.marks.count == 2 })
         try ModelBench.png(80, 50).write(to: urls[0])
         try FileManager.default.moveItem(at: urls[1], to: there)
         m.files.look(again: true)

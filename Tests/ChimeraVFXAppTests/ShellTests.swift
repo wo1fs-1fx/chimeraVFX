@@ -124,6 +124,43 @@ struct ShellTests {
         #expect(try !item("Fit to Frame").ready)
     }
 
+    /// Gaps, markers and the range, for all at once: from the menu bar, and with that from the palette.
+    @Test func manyAtOnceFromTheMenuBar() throws {
+        _ = NSApplication.shared
+        let marks = [Marker(id: "m1", t: 1, name: "Here", kind: .marker), Marker(id: "m2", t: 2, name: "", kind: .beat), Marker(id: "m3", t: 3, name: "", kind: .beat)]
+        let m = try ModelBench.open {
+            $0.mainComp.magnetic = false
+            $0.mainComp.clips = [.plain("a", 1, 2), .plain("b", 4, 5), .plain("c", 3, 4, lane: 1), .plain("d", 6, 7, lane: 1)]
+            $0.mainComp.markers = marks
+        }
+        let bar = MainMenu.build(m, AppDelegate())
+        func item(_ menu: String, _ name: String) throws -> ActionItem { try #require(bar.items.compactMap(\.submenu).first { $0.title == menu }?.items.first { $0.title == name } as? ActionItem) }
+        func starts() -> [Double] { ["a", "b", "c", "d"].compactMap { m.comp.clip($0)?.start } }
+        // Without a selection it is the main lane that gets rid of its gaps.
+        try item("Clip", "Close Gaps").fire()
+        #expect(starts() == [0, 1, 3, 6])
+        #expect(try !item("Clip", "Close Gaps").ready)
+        m.select("d")
+        try item("Clip", "Close Gaps").fire()
+        #expect(starts() == [0, 1, 0, 1] && m.done.count == 2)
+        m.undo()
+        #expect(starts() == [0, 1, 3, 6])
+        m.clearSelection()
+        #expect(try !item("Mark", "Range Around Selected Clips").ready)
+        m.player.seek(1)
+        try item("Edit", "Select Everything After Playhead").fire()
+        #expect(m.selection == ["b", "c", "d"])
+        try item("Mark", "Range Around Selected Clips").fire()
+        #expect(m.comp.rangeIn == 1 && m.comp.rangeOut == 7)
+        try item("Mark", "Remove All Beats").fire()
+        #expect(m.comp.markers.map(\.id) == ["m1"])
+        #expect(try !item("Mark", "Remove All Beats").ready)
+        try item("Mark", "Remove All Markers").fire()
+        #expect(m.comp.markers.isEmpty)
+        m.undo(); m.undo()
+        #expect(m.comp.markers == marks)
+    }
+
     /// A name that is still being typed counts when the project is closed. (It once came a moment later, when there was no project any more.)
     @Test func typedNamesAreKept() async throws {
         _ = NSApplication.shared

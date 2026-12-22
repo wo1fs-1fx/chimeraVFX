@@ -82,6 +82,8 @@ final class AppModel {
     @ObservationIgnored var grouped: (revision: Int, comp: ID, keys: Set<KeyRef>, list: [(prop: PropRef, indexes: [Int])])?
     var transition: TransitionRef?
     var marker: ID?
+    /// The edge that was clicked or dragged last: “,” and “.” move it on by frames.
+    var edge: ClipEdge?
     /// The effect and the mask being worked on, within the lead clip.
     var effect: ID?
     var mask: ID?
@@ -209,7 +211,7 @@ final class AppModel {
     /// The message that said so.
     @ObservationIgnored private var complaint: Toast?
     /// Seconds: how long the work rests before it is saved, how long it waits for that at most, how long until the next try after a failure.
-    @ObservationIgnored var saveDelay = (rest: 0.8, most: 5.0, again: 10.0)
+    @ObservationIgnored var saveDelay = (rest: 0.4, most: 2.0, again: 10.0)
     @ObservationIgnored private var saving: DispatchWorkItem?
     @ObservationIgnored private var unsavedSince = Date()
     @ObservationIgnored private var writing = false
@@ -259,7 +261,7 @@ final class AppModel {
         // Somebody else saved it since it was read here: both versions stay, theirs on screen and this one an undo away.
         if problem is ProjectChanged, let id = project?.id, let theirs = try? store.load(id) { takeOver(theirs); problem = nil }
         if let m = problem?.localizedDescription {
-            saveProblem = m.contains("No space left") ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
+            saveProblem = m.hasPrefix(Files.full) ? "The disk is full." : (m.contains("denied") || m.contains("not permitted") || m.contains("Read-only") ? "Its folder can't be changed." : m)
         } else if saveProblem != nil {
             saveProblem = nil
             if let c = complaint, toast == c { endToast() }
@@ -531,8 +533,8 @@ final class AppModel {
 
     /// Clips that someone else changed glow for a moment.
     private func glow(from before: Project, to p: Project) {
-        let old = Dictionary(before.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), now = Date()
-        for k in p.comps.flatMap(\.clips) where old[k.id] != k { glowing[k.id] = now }
+        let now = Date()
+        for c in p.comps { for id in before.comp(c.id).map(c.changed) ?? Set(c.clips.map(\.id)) { glowing[id] = now } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in MainActor.assumeIsolated { self?.glowing = self?.glowing.filter { $0.value > now } ?? [:] } }
     }
 
@@ -551,7 +553,7 @@ final class AppModel {
         } else { change(\.selection, [id]); change(\.lead, id) }
     }
     /// Of everything but clips.
-    private func letGo() { change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
+    private func letGo() { change(\.edge, nil); change(\.transition, nil); change(\.marker, nil); change(\.keys, []); change(\.effect, nil); change(\.mask, nil) }
 
     func select(_ ids: Set<ID>, lead l: ID? = nil) {
         leaving()

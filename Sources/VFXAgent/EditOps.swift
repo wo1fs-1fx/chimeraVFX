@@ -282,7 +282,10 @@ enum Editing {
             // A title counts once.
             var titles: Set<ID> = []
             let clips = named.filter { k in let t = Titles.parts(k.id, f.comp); return t.isEmpty || !titles.contains(k.id) && titles.formUnion(t.map(\.id)) == () }
-            if clips.count > 1, call.has("start") || call.has("in") || call.has("out") { throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.") }
+            if clips.count > 1, call.has("start") || call.has("in") || call.has("out") {
+                let stretch = (call["start"] ?? call["in"]).flatMap { a in (call["end"] ?? call["out"]).map { (a, $0) } }
+                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(stretch.map { " To take a part out of the video: \(Show.call("delete_range", ["from": $0.0, "to": $0.1]))." } ?? "")")
+            }
             var done: [(clip: ID, changes: [String])] = []
             let own = Set(clips.map(\.id))
             for one in clips {
@@ -401,18 +404,7 @@ enum Editing {
             if !left.isEmpty { call.warn("\(Finder.some(left)) \(left.count == 1 ? "was" : "were") linked to what was deleted and \(left.count == 1 ? "is" : "are") still there. Delete \(left.count == 1 ? "it" : "them") too if nothing else needs \(left.count == 1 ? "it" : "them").") }
             let shapes = c.clips.filter { m in !ids.contains(m.id) && clips.contains { $0.matte?.clip == m.id } && !c.clips.contains { $0.matte?.clip == m.id && !ids.contains($0.id) } }
             if !shapes.isEmpty { call.warn("\(Finder.some(shapes)) only gave \(shapes.count == 1 ? "its" : "their") shape to what was deleted and can be seen now. Delete \(shapes.count == 1 ? "it" : "them") too if nothing else needs \(shapes.count == 1 ? "it" : "them").") }
-            if ripple == false, c.magnetic {
-                for k in clips where k.lane == 0 {
-                    let gap = Edits.gap(k.start, k.duration, in: &p)
-                    p.edit(c.id) { c in if let i = c.index(k.id) { c.clips.insert(gap, at: i) } }
-                }
-            }
-            p.edit(c.id) { c in
-                // Without packing in between: the clear clips lie under the ones that go.
-                c.clips.removeAll { ids.contains($0.id) && ripple == false }
-            }
-            Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p)
-            if ripple == false { Edits.joinGaps(c.id, in: &p) }
+            if ripple == false { Timeline.lift(ids, comp: c.id, in: &p) } else { Timeline.remove(ids, ripple: ripple ?? false, comp: c.id, in: &p) }
             return ((named, c, p), clips.count == 1 ? "Delete “\(clips[0].name)”" : "Delete \(clips.count) clips")
         }
         // What went with them counts, too.
@@ -424,7 +416,7 @@ enum Editing {
             let still = t.contains { Carrier.isOne($0) && !left.contains($0.id) }
             call.warn(still ? "The title \(Titles.ids(rest)) is still there and no longer moves as a whole." : "The rest of that title stays: \(Finder.some(rest)). To take out all of it name \(rest[0].id), too.")
         }
-        let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Edits.isGap($0) } } ?? true) }
+        let empty = c?.clips.isEmpty ?? true, hole = !empty && gone.contains { k in k.lane == 0 && k.start < (c?.duration ?? 0) && !(c.map { Timeline.lane(0, of: $0).contains { $0.contains(k.start) && !Timeline.isGap($0) } } ?? true) }
         let names = Titles.grouped(gone, before).map(\.name)
         return CommandResult("Deleted \(names.count > 14 ? "\(names.prefix(13).joined(separator: ", ")) and \(names.count - 13) more" : Read.list(names)).\(length(old, c))\(empty ? " The timeline is empty." : hole ? " The main lane shows nothing there now." : "")", data: ["deleted": .list(gone.map(\.id)), "duration": .number((c?.duration ?? 0).tidy)])
     }
@@ -436,7 +428,7 @@ enum Editing {
             guard a < f.comp.duration else { throw CommandError("The timeline is only \(Show.time(f.comp.duration)) long.") }
             let end = min(b, f.comp.duration), locked = f.comp.clips.filter { ($0.locked || f.comp.lane($0.lane).locked) && $0.start < end && $0.end > a && !keep.contains($0.id) }
             if !locked.isEmpty { throw CommandError("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and in that stretch. Unlock \(locked.count == 1 ? "it" : "them"), or name \(locked.count == 1 ? "it" : "them") in “keep”.") }
-            Edits.cutOut(a, end, keep: keep, f.comp.id, in: &p)
+            Timeline.cutOut(a, end, keep: keep, comp: f.comp.id, in: &p)
             return ((a, end, f.comp.id, p), "Cut out \(Show.span(a, end))")
         }
         return CommandResult("Took out \(Show.span(a, b)) (\(Show.seconds(b - a))). The timeline is \(Show.time(p.comp(comp)?.duration ?? 0)) long now.", data: ["duration": .number((p.comp(comp)?.duration ?? 0).tidy)])
@@ -617,7 +609,7 @@ enum Editing {
                 // Holes on the main lane are filled, so nothing slides out of place.
                 var t = k.start
                 for x in parts.filter({ $0.lane == 0 }).sorted(by: { $0.start < $1.start }) + [Clip(id: "", kind: .null, start: k.end, duration: 0)] {
-                    if x.start > t + c.frame * 0.51 { parts.append(Edits.gap(t, x.start - t, in: &p)) }
+                    if x.start > t + c.frame * 0.51 { parts.append(Timeline.gap(p.newID("c"), t, x.start - t)) }
                     t = max(t, x.end)
                 }
             }
@@ -650,6 +642,9 @@ enum Editing {
             let f = try call.finder(p), all = try f.editable(), list = all.filter { k in k.kind == .video && p.item(k.media)?.hasAudio ?? false }
             guard !list.isEmpty else { throw CommandError("\(Finder.some(all)) \(all.count == 1 ? "has" : "have") no sound that could be taken off. It works on videos with sound.") }
             if list.count < all.count { call.warn("\(Finder.some(all.filter { k in !list.contains { $0.id == k.id } })) \(all.count - list.count == 1 ? "has" : "have") no sound of a video and stayed as before.") }
+            let off = list.filter { Timeline.isDetached($0, in: f.comp) }
+            guard off.count < list.count else { throw CommandError("The sound of \(Finder.some(off)) is on a lane of its own already: \(Read.list(off.flatMap { Edits.source($0, f.comp) })).") }
+            if !off.isEmpty { call.warn("The sound of \(Finder.some(off)) was on a lane of its own already.") }
             let new = Timeline.detachAudio(list, comp: f.comp.id, in: &p)
             return ((new, f.comp.id, p), list.count == 1 ? "Detach the sound of “\(list[0].name)”" : "Detach the sound of \(list.count) clips")
         }

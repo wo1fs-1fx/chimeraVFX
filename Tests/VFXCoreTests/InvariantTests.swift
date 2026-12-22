@@ -30,8 +30,8 @@ enum Invariants {
                 need(on == [false, true, true, false], "\(k.id) shows in the wrong frames")
                 need(k.sourceIn >= 0, "\(k.id) starts before its source")
                 if k.props["timeRemap"]?.keys.isEmpty ?? true, let n = Timeline.sourceLength(k, in: p) {
-                    // Every picture it shows is one the source has.
-                    for t in [0, k.duration - c.frame] { let s = k.pictureTime(at: t, frame: c.frame); need(s > -e && s < n + (rounded ? c.frame * k.speed : 0), "\(k.id) shows \(s) of \(n) s") }
+                    // Every picture it shows is one the source has. (After another frame rate, up to one of the longest frames beyond.)
+                    for t in [0, k.duration - c.frame] { let s = k.pictureTime(at: t, frame: c.frame); need(s > -e && s < n + (rounded ? 0.042 * k.speed : 0), "\(k.id) shows \(s) of \(n) s") }
                 }
                 need(k.media == nil || p.item(k.media) != nil, "the media of \(k.id) is gone")
                 need(k.parent == nil || (k.parent != k.id && c.clip(k.parent) != nil), "the parent of \(k.id) is gone")
@@ -169,12 +169,29 @@ struct Dice {
     }
 
     /// One edit, at random.
-    static func edit(_ p: inout Project, _ d: inout Dice) -> Edit {
+    ///   - files: also what is done with files and their sound.
+    static func edit(_ p: inout Project, _ d: inout Dice, files: Bool = false) -> Edit {
         let c = p.comps[0], k = d.pick(c.clips), end = c.duration
         var ids: Set<ID> = [k.id]
         while d.chance(0.4) { ids.insert(d.pick(c.clips).id) }
         let family = Timeline.linked(ids, in: c), mine = Timeline.linked([k.id], in: c), t = d.number(-1...end + 2)
-        switch d.int(0...22) {
+        switch d.int(0...(files ? 30 : 22)) {
+        case 23, 24, 25:
+            // Another file in a clip, and in the sound that was taken off it, as the app does it.
+            guard [.video, .image, .audio].contains(k.kind) else { return Edit(what: "nothing") }
+            let m = d.pick(p.media.filter { ($0.kind == .audio) == (k.kind == .audio) }), from = d.chance(0.3) ? 0 : d.number(0...max(0.1, m.duration))
+            let all = [k] + (m.hasAudio ? c.clips.filter { $0.id != k.id && $0.kind == .audio && $0.media == k.media && mine.contains($0.id) } : [])
+            for x in all { Timeline.swap(x.id, to: m, from: from + (x.start - k.start) * k.speed, comp: c.id, in: &p) }
+            return Edit(what: "show \(m.id) from \(from) in \(all.map(\.id))", ids: Set(all.map(\.id)), parts: true, changes: true)
+        case 26, 27:
+            let new = Timeline.detachAudio(c.clips.filter { ids.contains($0.id) }, comp: c.id, in: &p)
+            return Edit(what: "take the sound off \(ids.sorted()): \(new)")
+        case 28:
+            let late = Timeline.endWithPicture(comp: c.id, in: &p)
+            return Edit(what: "end \(late) with the picture", ids: Timeline.linked(Set(late), in: c))
+        case 29, 30:
+            let n = Timeline.markBeats((0..<8).map { Double($0) * 0.73 }, of: d.pick(p.media).id, in: &p)
+            return Edit(what: "mark \(n) beats")
         case 0, 1, 2, 3:
             let s = d.chance(0.5), at = d.number((s ? k.start : k.end) - 2...(s ? k.start : k.end) + 2), r = d.chance(0.25), alone = d.chance(0.5)
             // Linked clips that have the same edge go with it, and those that also lie at that time.
@@ -278,11 +295,16 @@ struct Dice {
     static func losses(_ a: Comp, _ b: Comp, _ e: Edit) -> [String] {
         var out: [String] = []
         if !e.takes { let gone = Set(a.clips.map(\.id)).subtracting(b.clips.map(\.id)); if !gone.isEmpty { out.append("\(gone.sorted()) disappeared") } }
+        for k in a.clips { if let n = b.clip(k.id), (n.kind == .audio) != (k.kind == .audio) { out.append("\(k.id) was \(k.kind) and is \(n.kind) now") } }
         if e.turns { return out }
         // What shows through another clip still does, unless one of the two was meant.
         let now = through(b)
         let meant = e.ids.union(a.clips.filter { k in k.link != nil && a.clips.contains { $0.link == k.link && e.ids.contains($0.id) } && e.what.hasPrefix("trim") }.map(\.id))
-        for (name, n) in through(a, own: true) where !e.takes && !e.rates && now[name] ?? 0 < n && !a.clips.contains(where: { $0.matte != nil && $0.name == name && (meant.contains($0.id) || meant.contains($0.matte?.clip ?? "")) }) {
+        // (Or lost what would have come to lie before the start of the timeline. And what gives its shape to one clip and shows through another
+        // one can't stay with both when the main lane moves them apart.)
+        let shapes = Timeline.Groups(a.clips).pictures
+        func isCut(_ k: Clip) -> Bool { b.clip(k.id).map { $0.start == 0 && $0.duration < k.duration - 1e-6 } ?? false || (b.magnetic && shapes[k.id] != nil && a.clip(k.matte?.clip)?.lane == 0) }
+        for (name, n) in through(a, own: true) where !e.takes && !e.rates && now[name] ?? 0 < n && !a.clips.contains(where: { $0.matte != nil && $0.name == name && (meant.contains($0.id) || meant.contains($0.matte?.clip ?? "") || isCut($0)) }) {
             out.append("\(name) shows through its matte for \(now[name] ?? 0) frames instead of \(n)")
         }
         func fast(_ k: Clip) -> Double { k.props["timeRemap"] == nil ? k.speed : k.speed * 4 }
@@ -298,6 +320,7 @@ struct Dice {
             if e.rates || short && e.what.hasPrefix("speed"), off <= b.frame * (short ? 1 : 0.5) * x.speed + 1e-6 { continue }
             // (All of it would lie before the start of the timeline: then it waits there.)
             if min(x.start, y.start) == 0, min(x.duration, y.duration) <= off / x.speed + 1e-6 { continue }
+            if shapes[i] != nil || shapes[j] != nil, x.start == 0, y.start == 0, x.duration == v.duration, y.duration == w.duration { continue }
             // (Played faster for as long as before, a source ends sooner: there may be nothing left to play together with.)
             if e.changes, min(x.end, y.end) - max(x.start, y.start) < 1.5 * b.frame { continue }
             // (A source may end a hair before a whole frame.)
@@ -315,15 +338,17 @@ struct Dice {
         for k in a.clips { if let n = b.clip(k.id), !e.ids.contains(k.id), shows(k, a) != shows(n, b) { out.append("\(k.id) went from lane \(k.lane) to \(n.lane) and \(shows(n, b) ? "shows" : "is gone")") } }
         guard a.magnetic, b.magnetic, !e.pushes, !e.rates else { return out }
         // What lies over a main clip stays with the picture it was put on. (Of linked ones the first; the others were looked at above.)
-        let row = Timeline.Row(a.clips)
+        let row = Timeline.Row(a.clips), after = Timeline.Groups(b.clips)
         for k in a.clips where k.lane != 0 && !e.ids.contains(k.id) && row.head(k).id == k.id {
             guard let m = row.owner(k), let n = b.clip(m.id), n.lane == 0, let x = b.clip(k.id), !(e.changes && e.ids.contains(m.id)) else { continue }
+            // (What was between the two is gone.)
+            if (row.groups.line(k) + row.groups.line(m)).contains(where: { b.clip($0.id) == nil }) { continue }
             if !row.hangs(k, on: m), row.head(k).start < a.frame / 2 || e.ids.contains(m.id) && e.what.hasPrefix("move") { if x.start != k.start, !(e.takes && x.duration < k.duration) { out.append("\(k.id) belongs to nothing but went from \(k.start) to \(x.start)") }; continue }
             // (Cut off: it waits at the start. Or something was laid over its own start.)
             if abs(x.start - n.start) < 1e-6 || x.start == 0 || e.takes && x.duration < k.duration { continue }
             let was = k.start - m.start, now = x.start - n.start
-            // (Where a still went in, the picture may be in the part after it, or in another one that is linked.)
-            let parts = [n] + b.clips.filter { e.what.hasPrefix("freeze") && $0.lane == 0 && (a.clip($0.id) == nil && $0.contains(x.start) || $0.link != nil && $0.link == x.link) }
+            // (Where a still went in, the picture may be in the part after it, or in another one of its group.)
+            let parts = [n] + b.clips.filter { e.what.hasPrefix("freeze") && $0.lane == 0 && (a.clip($0.id) == nil && $0.contains(x.start) || after[$0] != nil && after[$0] == after[x]) }
             // (And of sound over several pictures each part keeps to one of them.)
             if e.what.hasPrefix("freeze"), k.link != nil, k.kind.hasSourceTime, m.kind.hasSourceTime {
                 if k.speed != m.speed { continue }
@@ -341,18 +366,38 @@ struct Dice {
         return out
     }
 
-    /// Edits in any order leave a project that holds together: see `Invariants` and `losses`. (SEEDS=5000 looks further, FIRST=80 from there.)
+    /// Edits in any order leave a project that holds together: see `Invariants` and `losses`.
     @Test func anythingGoes() throws {
+        try search(80, known: [129, 467, 2695, 5944, 7043, 11775, 14807, 15428, 21867, 22486, 24661, 28262, 34955, 35848, 36638, 93317])
+    }
+
+    /// The same where titles show through the main clip under them.
+    @Test func mattesOnTheMainLane() throws {
+        try search(60, known: [4394, 5567, 6878, 8469, 12147, 14484, 15711, 17407, 33515, 53337]) { c in
+            for i in c.clips.indices where c.clips[i].kind == .text && c.clips[i].matte == nil {
+                let used = Set(c.clips.compactMap { $0.matte?.clip }), t = c.clips[i].start
+                c.clips[i].matte = c.clips.first { $0.lane == 0 && $0.kind != .audio && $0.matte == nil && !used.contains($0.id) && $0.contains(t) }.map { Matte(clip: $0.id) }
+            }
+        }
+    }
+
+    /// The same with clips that get other files, and sound that is taken off.
+    @Test func filesAndTheirSound() throws {
+        try search(60, files: true)
+    }
+
+    /// (SEEDS=5000 looks further, FIRST=80 from there.)
+    ///   - known: these found something once.
+    private func search(_ count: Int, known: [Int] = [], files: Bool = false, _ change: (inout Comp) -> Void = { _ in }) throws {
         let given = ProcessInfo.processInfo.environment, more = given["SEEDS"].flatMap(Int.init), first = given["FIRST"].flatMap(Int.init) ?? 1
-        /// These found something once.
-        let known = more == nil ? [129, 467, 2695, 5944, 7043, 11775, 14807, 15428, 21867, 22486, 24661, 28262, 34955, 35848, 36638, 93317] : []
         var wrong = 0
-        search: for seed in Array(first..<first + (more ?? 80)) + known {
+        search: for seed in Array(first..<first + (more ?? count)) + (more == nil ? known : []) {
             var d = Dice(seed), p = Self.film(&d), log = ["\(p.comps[0].fps) fps\(p.comps[0].magnetic ? ", magnetic" : "")"]
+            p.edit("main") { change(&$0) }
             try #require(Invariants.faults(p) == [], "seed \(seed), at first")
             var rounded = false
             for _ in 0..<25 where !p.comps[0].clips.isEmpty {
-                let before = p, e = Self.edit(&p, &d)
+                let before = p, e = Self.edit(&p, &d, files: files)
                 log.append(e.what)
                 rounded = rounded || e.rates
                 let bad = Invariants.faults(p, rounded: rounded) + Self.losses(before.comps[0], p.comps[0], e)
@@ -426,7 +471,8 @@ struct Dice {
     /// Files with anything wrong in them: what can be read holds together, can be edited, and is the same when it is written and read again.
     @Test func anythingCanBeRead() throws {
         let odd: [JSON] = [.null, true, -1, 0, 0.5, 1e-7, 3.3333, 59, 1e6, 1e15, 1e30, -1e30, "", "x", "#FFFFFF", "c1", "50%", [], [:], [1, 2], [[1, 2]], ["t": 1]]
-        for seed in 1...(ProcessInfo.processInfo.environment["SEEDS"].flatMap(Int.init) ?? 150) {
+        let given = ProcessInfo.processInfo.environment, first = given["FIRST"].flatMap(Int.init) ?? 1
+        for seed in first..<first + (given["SEEDS"].flatMap(Int.init) ?? 150) {
             var d = Dice(seed), film = Self.film(&d), log: [String] = []
             if d.chance(0.3) {
                 let all = film.comps[0].clips.map(\.id)
@@ -452,7 +498,12 @@ struct Dice {
                 let n = max(0, zip(text, next).prefix { $0 == $1 }.count - 60), part = { (d: Data) in String(decoding: d.dropFirst(n).prefix(140), as: UTF8.self) }
                 bad.append("read again it was something else: \(part(text)) → \(part(next))")
             }
-            for _ in 0..<6 where bad.isEmpty && !p.comps[0].clips.isEmpty { let e = Self.edit(&p, &d); log.append(e.what); bad = faults(p) }
+            for _ in 0..<6 where bad.isEmpty && !p.comps[0].clips.isEmpty {
+                let before = p
+                log.append(Self.edit(&p, &d).what)
+                bad = faults(p)
+                if !bad.isEmpty { log += ["before: \(Self.show(before.comps[0]))", "after:  \(Self.show(p.comps[0]))"] }
+            }
             if !bad.isEmpty { Issue.record("seed \(seed): \(bad.prefix(4).joined(separator: "; "))\nafter \(log.joined(separator: "\n      "))"); return }
         }
     }
