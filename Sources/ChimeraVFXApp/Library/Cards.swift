@@ -27,6 +27,8 @@ struct CardShelf: Identifiable, Hashable {
     let symbol: String
     var shape = Shape.cards
     var cards: [Card]
+    /// Beside the title, when that alone doesn't say what lies here.
+    var note: String { id == "stacks" ? "Several effects at once" : "" }
 }
 
 extension LibraryItem {
