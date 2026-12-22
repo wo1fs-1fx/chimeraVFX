@@ -355,8 +355,8 @@ enum Driver {
             "tab": ("\t", 48), "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119), "f9": ("\u{F70C}", 101),
         ]
         let (c, code) = special[name] ?? (name, 0xFFF)
-        // What lies over the window takes its keys before text does, as in the real app.
-        if front === window, f.isEmpty, code != 0xFFF, let e = event(.keyDown, c, code, f), OverlayHost.handle(e, model) { return }
+        // What lies over the window and the start screen take their keys before text and menus do, as in the real app.
+        if front === window, code != 0xFFF || f.contains(.command), let e = event(.keyDown, c, code, f), f.isEmpty && OverlayHost.handle(e, model) || model.start.handle(e) { return }
         // Escape stands for the Cancel button of a sheet, whatever has the focus in it.
         if front !== window, code == 53, let e = event(.keyDown, c, code, f), front.performKeyEquivalent(with: e) { return }
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
