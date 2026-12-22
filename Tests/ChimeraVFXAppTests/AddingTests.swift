@@ -79,6 +79,20 @@ struct AddingTests {
         #expect(m.clip!.effects[0].params == m.comp.clip("a")!.effects[0].params)
     }
 
+    /// Everything selected, a look is for the pictures. Titles and shapes keep their colors, unless there is nothing else.
+    @Test func aLookIsForPictures() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 6), .plain("t", 1, 2, .text, lane: 1), .plain("s", 2, 4, .shape, lane: 2)] }
+        func graded() -> [ID] { m.comp.clips.filter { k in k.effects.contains { $0.type == ChimeraFX.effect } }.map(\.id).sorted() }
+        let look = try #require(LookStore.shared.all.first)
+        m.select(["a", "b", "t", "s"])
+        m.use(.look(look.id))
+        #expect(graded() == ["a", "b"])
+        m.undo()
+        m.select(["t", "s"])
+        m.use(.look(look.id))
+        #expect(graded() == ["s", "t"])
+    }
+
     /// Who adds a title wants to see it, not the nothing it begins with.
     @Test func titlesShowAtOnce() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
