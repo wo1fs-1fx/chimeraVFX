@@ -26,7 +26,7 @@ public final class Evaluator: @unchecked Sendable {
     /// Any property at a time in its clip.
     public func value(_ prop: Prop?, _ spec: ParamSpec, clip: Clip, at t: Double, key: String) -> Value {
         guard let prop else { return spec.def }
-        let v = prop.keyed(at: t, path: prop.followsPath(spec))
+        let v = spec.limited(prop.keyed(at: t, path: prop.followsPath(spec)))
         guard let code = prop.expression, !code.isEmpty, depth < 6 else { return v }
         depth += 1
         defer { depth -= 1 }
@@ -36,6 +36,14 @@ public final class Evaluator: @unchecked Sendable {
             if errors[key] == nil { errors[key] = e.message }
             return v
         }
+    }
+
+    /// The moment of the source that shows `t` seconds into a clip. Not `Clip.sourceTime(at:)`: a time remap can have an expression.
+    public func sourceTime(_ clip: Clip, at t: Double) -> Double {
+        guard var r = clip.props["timeRemap"], r.expression != nil, let s = clip.spec("timeRemap") else { return clip.sourceTime(at: t) }
+        // Without keyframes it starts from what would play anyway.
+        if r.keys.isEmpty { r.value = .number(clip.sourceTime(at: t)) }
+        return value(r, s, clip: clip, at: t, key: "\(clip.id).timeRemap").number
     }
 
     /// All settings of an effect at a time in its clip.

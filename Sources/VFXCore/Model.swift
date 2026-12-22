@@ -89,7 +89,7 @@ public struct Mask: Codable, Hashable, Sendable, Identifiable {
         self.init(id: try c.decode(ID.self, forKey: .id), name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Mask",
                   shape: (try? c.decodeIfPresent(Shape.self, forKey: .shape)) ?? .ellipse, mode: (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .add,
                   inverted: (try? c.decodeIfPresent(Bool.self, forKey: .inverted)) ?? false, enabled: (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true,
-                  props: (try? c.decodeIfPresent([String: Prop].self, forKey: .props)) ?? [:])
+                  props: ((try? c.decodeIfPresent([String: Lossy<Prop>].self, forKey: .props)) ?? [:]).compactMapValues(\.value))
     }
 }
 
@@ -111,7 +111,7 @@ public struct Effect: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try c.decode(ID.self, forKey: .id), type: try c.decode(String.self, forKey: .type), enabled: (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true,
-                  params: (try? c.decodeIfPresent([String: Prop].self, forKey: .params)) ?? [:], mask: try? c.decodeIfPresent(ID.self, forKey: .mask))
+                  params: ((try? c.decodeIfPresent([String: Lossy<Prop>].self, forKey: .params)) ?? [:]).compactMapValues(\.value), mask: try? c.decodeIfPresent(ID.self, forKey: .mask))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -152,7 +152,7 @@ public struct Transition: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(type: try c.decode(String.self, forKey: .type), duration: (try? c.decodeIfPresent(Double.self, forKey: .duration)) ?? 0.5,
                   align: (try? c.decodeIfPresent(Align.self, forKey: .align)) ?? .center, ease: (try? c.decodeIfPresent(String.self, forKey: .ease)) ?? "easyEase",
-                  params: (try? c.decodeIfPresent([String: Prop].self, forKey: .params)) ?? [:])
+                  params: ((try? c.decodeIfPresent([String: Lossy<Prop>].self, forKey: .params)) ?? [:]).compactMapValues(\.value))
     }
 }
 
@@ -236,7 +236,7 @@ public struct Clip: Hashable, Sendable, Identifiable {
     public var end: Double { start + duration }
 
     /// True while the clip is on screen (its end belongs to the next clip).
-    public func contains(_ t: Double) -> Bool { t >= start - 1e-9 && t < end - 1e-9 }
+    public func contains(_ t: Double) -> Bool { t >= start - .sameTime && t < end - .sameTime }
 
     /// The setting a property id stands for, on this kind of clip.
     public func spec(_ id: String) -> ParamSpec? { ClipProps.spec(id, kind) }
@@ -282,9 +282,9 @@ extension Clip: Codable {
         fit = opt(FitMode.self, .fit) ?? .fit
         matte = opt(Matte.self, .matte)
         motionBlur = opt(Bool.self, .motionBlur) ?? false
-        props = opt([String: Prop].self, .props) ?? [:]
-        masks = opt([Mask].self, .masks) ?? []
-        effects = opt([Effect].self, .effects) ?? []
+        props = (opt([String: Lossy<Prop>].self, .props) ?? [:]).compactMapValues(\.value)
+        masks = (opt([Lossy<Mask>].self, .masks) ?? []).compactMap(\.value)
+        effects = (opt([Lossy<Effect>].self, .effects) ?? []).compactMap(\.value)
         transitionIn = opt(Transition.self, .transitionIn)
         transitionOut = opt(Transition.self, .transitionOut)
         link = opt(ID.self, .link)
@@ -299,9 +299,9 @@ extension Clip: Codable {
         try c.encodeIfPresent(media, forKey: .media)
         try c.encodeIfPresent(comp, forKey: .comp)
         try c.encode(lane, forKey: .lane)
-        try c.encode(start.tidy, forKey: .start)
-        try c.encode(duration.tidy, forKey: .duration)
-        if sourceIn != 0 { try c.encode(sourceIn.tidy, forKey: .in) }
+        try c.encode(start.tidyTime, forKey: .start)
+        try c.encode(duration.tidyTime, forKey: .duration)
+        if sourceIn != 0 { try c.encode(sourceIn.tidyTime, forKey: .in) }
         if speed != 1 { try c.encode(speed.tidy, forKey: .speed) }
         if reversed { try c.encode(true, forKey: .reversed) }
         if !keepPitch { try c.encode(false, forKey: .keepPitch) }
@@ -449,13 +449,15 @@ extension Comp: Codable {
         self.init(id: try c.decode(ID.self, forKey: .id), name: opt(String.self, .name) ?? "Main", width: opt(Int.self, .width) ?? 1920, height: opt(Int.self, .height) ?? 1080, fps: opt(Double.self, .fps) ?? 30)
         background = opt(String.self, .background).flatMap { RGBA($0) } ?? .black
         clips = try c.decodeIfPresent([Clip].self, forKey: .clips) ?? []
-        markers = opt([Marker].self, .markers) ?? []
+        markers = (opt([Lossy<Marker>].self, .markers) ?? []).compactMap(\.value)
         lanes = Dictionary((opt([String: Lane].self, .lanes) ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { a, _ in a })
         magnetic = opt(Bool.self, .magnetic) ?? true
         shutter = opt(Double.self, .shutter) ?? 180
         rangeIn = opt(Double.self, .rangeIn)
         rangeOut = opt(Double.self, .rangeOut)
         fixedDuration = opt(Double.self, .fixedDuration)
+        // Clips made for whole frames are on them again, exactly: files round, and along the main lane the errors would add up.
+        for i in clips.indices { clips[i].start = rate.settled(clips[i].start); clips[i].duration = rate.settled(clips[i].duration) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -472,9 +474,9 @@ extension Comp: Codable {
         if !used.isEmpty { try c.encode(Dictionary(uniqueKeysWithValues: used.map { (String($0.key), $0.value) }), forKey: .lanes) }
         try c.encode(magnetic, forKey: .magnetic)
         if shutter != 180 { try c.encode(shutter, forKey: .shutter) }
-        try c.encodeIfPresent(rangeIn?.tidy, forKey: .rangeIn)
-        try c.encodeIfPresent(rangeOut?.tidy, forKey: .rangeOut)
-        try c.encodeIfPresent(fixedDuration?.tidy, forKey: .fixedDuration)
+        try c.encodeIfPresent(rangeIn?.tidyTime, forKey: .rangeIn)
+        try c.encodeIfPresent(rangeOut?.tidyTime, forKey: .rangeOut)
+        try c.encodeIfPresent(fixedDuration?.tidyTime, forKey: .fixedDuration)
     }
 }
 
@@ -494,9 +496,11 @@ public struct FrameRate: Hashable, Sendable {
 
     public var value: Double { Double(num) / Double(den) }
     public func time(ofFrame n: Int) -> Double { Double(n) * Double(den) / Double(num) }
-    public func nearestFrame(_ t: Double) -> Int { Int((t * value).rounded()) }
+    public func nearestFrame(_ t: Double) -> Int { (t * value).whole }
     /// The frame on screen at a time.
-    public func frame(at t: Double) -> Int { Int((t * value + 1e-4).rounded(.down)) }
+    public func frame(at t: Double) -> Int { ((t + .sameTime) * value).rounded(.down).whole }
+    /// The frame boundary a time was made for when only rounding keeps it from it, else the time itself.
+    public func settled(_ t: Double) -> Double { let x = time(ofFrame: nearestFrame(t)); return abs(x - t) < 1e-4 ? x : t }
 
     public var name: String { den == 1 ? "\(num)" : (value * 1000).rounded() / 1000 == (value * 100).rounded() / 100 ? String(format: "%.2f", value) : String(format: "%.3f", value) }
 }

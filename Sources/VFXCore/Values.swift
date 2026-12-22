@@ -29,13 +29,26 @@ public struct Vec2: Hashable, Sendable, Codable {
 
 public extension Double {
     /// Rounded to what is worth storing (six decimals), so files don't fill with 0.30000000000000004.
-    var tidy: Double {
+    var tidy: Double { rounded(to: 1e6) }
+
+    /// The same for times. They keep nine decimals: the lengths of clips add up along the timeline, and their errors with them.
+    var tidyTime: Double { rounded(to: 1e9) }
+
+    private func rounded(to k: Double) -> Double {
         guard isFinite else { return 0 }
-        let r = (self * 1e6).rounded() / 1e6
-        return r == 0 ? 0 : r
+        let r = (self * k).rounded() / k
+        return r == 0 ? 0 : (r.isFinite ? r : self)
     }
 
-    func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(self, lo), hi) }
+    /// Times closer than this are the same moment. Files round them, and moving clips adds to that, so a cut or a keyframe can lie a hair
+    /// after the frame it was made for: without this it would show one frame late. (The shortest frame is 0.004 s.)
+    static let sameTime = 1e-5
+
+    /// NaN becomes the lower end.
+    func clamped(_ lo: Double, _ hi: Double) -> Double { Swift.min(Swift.max(lo, self), hi) }
+
+    /// The nearest whole number, whatever this is: Int(…) stops the program at infinity, NaN and what is too big for it.
+    var whole: Int { isNaN ? 0 : Int(clamped(-1e15, 1e15).rounded()) }
 
     /// A short decimal text: 12, 12.5, 0.333.
     var short: String {
@@ -140,7 +153,7 @@ public struct Outline: Hashable, Sendable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         closed = try c.decodeIfPresent(Bool.self, forKey: .closed) ?? true
-        points = try c.decodeIfPresent([PathPoint].self, forKey: .points) ?? []
+        points = try c.decode([PathPoint].self, forKey: .points)
     }
 }
 
@@ -251,6 +264,9 @@ public enum Value: Hashable, Sendable {
 }
 
 extension Value: Codable {
+    /// A text that looks like a color in a file, "#FF00AA", is kept as {"text": "#FF00AA"} so it stays a text.
+    private struct Plain: Codable { let text: String }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let b = try? c.decode(Bool.self) { self = .bool(b) }
@@ -258,6 +274,7 @@ extension Value: Codable {
         else if let s = try? c.decode(String.self) { self = Value.isHex(s) ? .color(RGBA(s)!) : .text(s) }
         else if let p = try? c.decode([Double].self), p.count == 2 { self = .point(Vec2(p[0], p[1])) }
         else if let v = try? c.decode([Vec2].self) { self = .curve(v) }
+        else if let p = try? c.decode(Plain.self) { self = .text(p.text) }
         else if let o = try? c.decode(Outline.self) { self = .outline(o) }
         else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a value") }
     }
@@ -273,7 +290,7 @@ extension Value: Codable {
         case .bool(let b): try c.encode(b)
         case .point(let p): try c.encode(p)
         case .color(let x): try c.encode(x.hex)
-        case .text(let s): try c.encode(s)
+        case .text(let s): if Value.isHex(s) { try c.encode(Plain(text: s)) } else { try c.encode(s) }
         case .curve(let v): try c.encode(v)
         case .outline(let o): try c.encode(o)
         }
@@ -287,4 +304,10 @@ extension Value: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral, Express
     public init(integerLiteral v: Int) { self = .number(Double(v)) }
     public init(stringLiteral s: String) { self = Value.isHex(s) ? .color(RGBA(s)!) : .text(s) }
     public init(booleanLiteral b: Bool) { self = .bool(b) }
+}
+
+/// Reads what it can from a file and leaves out the rest: one bad entry in a list must not cost all the others.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) { value = try? T(from: decoder) }
 }

@@ -50,7 +50,8 @@ public struct Keyframe: Hashable, Sendable {
     /// One ease for each dimension, or a single one for a position (speed along the path).
     public var intoEase: [Ease]
     public var outEase: [Ease]
-    /// A named curve for the segment after this keyframe, for shapes handles can't draw: bounce, elastic, spring…
+    /// A named curve for the segment after this keyframe, for shapes handles can't draw: bounce, elastic, spring… While the two values are
+    /// the same, speeds say nothing: then this can also be the curve of the handles, and waits for them to differ.
     public var curve: String?
     /// Handles of the motion path at this keyframe, as offsets from it (positions only).
     public var pathIn: Vec2?
@@ -76,16 +77,18 @@ extension Keyframe: Codable {
         v = try c.decode(Value.self, forKey: .v)
         into = (try? c.decodeIfPresent(Side.self, forKey: .in)) ?? .linear
         out = (try? c.decodeIfPresent(Side.self, forKey: .out)) ?? .linear
-        intoEase = try c.decodeIfPresent([Ease].self, forKey: .inEase) ?? []
-        outEase = try c.decodeIfPresent([Ease].self, forKey: .outEase) ?? []
-        curve = try c.decodeIfPresent(String.self, forKey: .curve)
-        pathIn = try c.decodeIfPresent(Vec2.self, forKey: .pathIn)
-        pathOut = try c.decodeIfPresent(Vec2.self, forKey: .pathOut)
+        // One ease can be written without the list around it: [0, 33].
+        func eases(_ k: CodingKeys) -> [Ease] { (try? c.decodeIfPresent([Ease].self, forKey: k)) ?? (try? c.decodeIfPresent(Ease.self, forKey: k)).map { [$0] } ?? [] }
+        intoEase = eases(.inEase)
+        outEase = eases(.outEase)
+        curve = try? c.decodeIfPresent(String.self, forKey: .curve)
+        pathIn = try? c.decodeIfPresent(Vec2.self, forKey: .pathIn)
+        pathOut = try? c.decodeIfPresent(Vec2.self, forKey: .pathOut)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(t.tidy, forKey: .t)
+        try c.encode(t.tidyTime, forKey: .t)
         try c.encode(v, forKey: .v)
         if into != .linear { try c.encode(into, forKey: .in) }
         if out != .linear { try c.encode(out, forKey: .out) }
@@ -124,7 +127,7 @@ extension Prop: Codable {
     /// Just the value when nothing is animated, else {"value", "keys", "expression", "split"}.
     public init(from decoder: Decoder) throws {
         if let c = try? decoder.container(keyedBy: CodingKeys.self), c.contains(.keys) || c.contains(.value) || c.contains(.expression) {
-            let k = (try c.decodeIfPresent([Keyframe].self, forKey: .keys) ?? []).sorted { $0.t < $1.t }
+            let k = try (c.decodeIfPresent([Lossy<Keyframe>].self, forKey: .keys) ?? []).compactMap(\.value).sorted { $0.t < $1.t }
             let v = try c.decodeIfPresent(Value.self, forKey: .value)
             self.init(v ?? k.first?.v ?? .number(0), keys: k, expression: try c.decodeIfPresent(String.self, forKey: .expression),
                       split: try c.decodeIfPresent(Bool.self, forKey: .split) ?? false)
@@ -252,9 +255,9 @@ public extension Prop {
 
     /// The keyframe pair around a time, or nil outside the keyframes.
     func segment(at t: Double) -> Int? {
-        guard keys.count > 1, t >= keys[0].t, t < keys[keys.count - 1].t else { return nil }
+        guard keys.count > 1, t >= keys[0].t, t < keys[keys.count - 1].t - .sameTime else { return nil }
         var lo = 0, hi = keys.count - 1
-        while hi - lo > 1 { let m = (lo + hi) / 2; if keys[m].t <= t { lo = m } else { hi = m } }
+        while hi - lo > 1 { let m = (lo + hi) / 2; if keys[m].t <= t + .sameTime { lo = m } else { hi = m } }
         return lo
     }
 
@@ -317,7 +320,9 @@ public extension Prop {
         if let c = a.v.components, let e = b.v.components, c.count == e.count {
             return a.v.with(components: (0..<c.count).map { curve(i, $0, path: false).value(at: t) })
         }
-        // Curves and outlines blend by a 0…1 progress; text and choices switch at the next keyframe.
+        // Curves and outlines blend by a 0…1 progress. What can't be half way (text, choices, switches) waits for the next keyframe, also
+        // when the curve goes past its end on the way.
+        guard a.v.blends(with: b.v) else { return a.v }
         return Value.mix(a.v, b.v, curve(i, 0, path: false).value(at: t))
     }
 
@@ -335,7 +340,7 @@ public extension Prop {
 public extension Prop {
     /// The index of the keyframe at a time (within `tolerance` seconds).
     func keyIndex(at t: Double, tolerance: Double = 0.001) -> Int? {
-        guard let i = keys.indices.min(by: { abs(keys[$0].t - t) < abs(keys[$1].t - t) }), abs(keys[i].t - t) <= tolerance else { return nil }
+        guard let i = keys.indices.min(by: { abs(keys[$0].t - t) < abs(keys[$1].t - t) }), abs(keys[i].t - t) <= max(tolerance, .sameTime) else { return nil }
         return i
     }
 
@@ -357,7 +362,9 @@ public extension Prop {
         } else if near == .hold {
             k.out = .hold
         }
+        let old = self
         keys.insert(k, at: i)
+        if i > 0, i + 1 < keys.count, old.waiting(i - 1) != nil { for s in [i - 1, i] { keepShape(s, from: old, i - 1, path: path) } }
         return i
     }
 
@@ -377,33 +384,23 @@ public extension Prop {
         reshape(around: i, path: path) { $0.keys[i].t = x }
     }
 
-    /// Runs a change to keyframe `i` and scales the eases next to it, so the curves keep their
-    /// shape: speeds follow the new distance over the new time.
+    /// Runs a change to keyframe `i` and keeps the shape of the curves on both sides of it.
     private mutating func reshape(around i: Int, path: Bool, _ change: (inout Prop) -> Void) {
-        func mean(_ s: Int) -> [Double]? {
-            guard s >= 0, s + 1 < keys.count else { return nil }
-            let dt = keys[s + 1].t - keys[s].t
-            return dt > 1e-9 ? travel(s, path: path).map { $0 / dt } : nil
-        }
-        let before = [mean(i - 1), mean(i)]
+        let old = self
         change(&self)
-        for (n, s) in [i - 1, i].enumerated() {
-            guard let old = before[n], let new = mean(s) else { continue }
-            func scaled(_ e: [Ease]) -> [Ease] {
-                e.enumerated().map { d, x in
-                    let o = old[min(d, old.count - 1)], w = new[min(d, new.count - 1)]
-                    return abs(o) > 1e-9 && abs(w) > 1e-9 ? Ease(speed: x.speed * w / o, influence: x.influence) : x
-                }
-            }
-            keys[s].outEase = scaled(keys[s].outEase)
-            keys[s + 1].intoEase = scaled(keys[s + 1].intoEase)
-        }
+        for s in [i - 1, i] where s >= 0 && s + 1 < keys.count { keepShape(s, from: old, s, path: path) }
     }
 
     mutating func removeKey(_ i: Int) {
         guard keys.indices.contains(i) else { return }
-        let k = keys.remove(at: i)
+        let old = self, k = keys.remove(at: i)
         if keys.isEmpty { value = k.v }
+        // A curve that was waiting there may have something to do now. (A point with a single ease follows a path.)
+        guard i > 0, i < keys.count, keys[i - 1].out == .bezier, let b = old.waiting(i - 1) else { return }
+        let dt = keys[i].t - keys[i - 1].t, move = travel(i - 1, path: k.v.components?.count == 2 && keys[i - 1].outEase.count == 1)
+        guard dt > 1e-9, move.contains(where: { abs($0) > 1e-9 }) else { return }
+        keys[i - 1].outEase = move.map { b.eases(mean: $0 / dt).out }
+        keys[i - 1].curve = nil
     }
 
     /// Shifts every keyframe in time (when the start of a clip is trimmed or the clip is cut).
@@ -438,15 +435,12 @@ public extension Prop {
         case .bezier(let b):
             let dt = keys[i + 1].t - keys[i].t
             guard dt > 1e-9 else { return }
-            var x1 = max(b.x1, 0.001), x2 = min(b.x2, 0.999)
-            if b.x1 <= 0.001 && b.y1 == 0 { x1 = 0.001 }
-            if b.x2 >= 0.999 && b.y2 == 1 { x2 = 0.999 }
-            let mean: [Double]
-            if keys[i].v.components == nil { mean = [1 / dt] } else { mean = travel(i, path: path).map { $0 / dt } }
+            let eases = travel(i, path: path).map { b.eases(mean: $0 / dt) }
             keys[i].out = .bezier
-            keys[i].outEase = mean.map { Ease(speed: $0 * b.y1 / x1, influence: x1 * 100) }
+            keys[i].outEase = eases.map(\.out)
             keys[i + 1].into = .bezier
-            keys[i + 1].intoEase = mean.map { Ease(speed: $0 * (1 - b.y2) / (1 - x2), influence: (1 - x2) * 100) }
+            keys[i + 1].intoEase = eases.map(\.into)
+            keepCurve(i, b, path: path)
         }
     }
 
@@ -485,7 +479,7 @@ public extension Prop {
             n.pathIn = k.pathOut
             n.pathOut = k.pathIn
             if i > 0 {
-                n.curve = old[i - 1].curve
+                n.curve = old[i - 1].curve.map(Easing.backwards)
                 if old[i - 1].out == .hold { n.out = .hold }
             }
             return n
