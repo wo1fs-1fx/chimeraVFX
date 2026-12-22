@@ -29,6 +29,7 @@ extension RetroEffects {
         assets: [.lines { p, clock in RetroEffects.recorder(p.text("display"), clock) }],
         memory: .frames { _, fps, _ in [-0.5 / fps] },
         animated: true,
+        margin: { _ in 70 },
         shader: RetroKit.video + RetroKit.tape + RetroKit.letters + """
         // Every other line shows the picture half a frame earlier.
         float4 fields(FX fx, P p) {
