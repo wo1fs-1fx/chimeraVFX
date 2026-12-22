@@ -2,7 +2,8 @@ import Foundation
 
 /// Where an effect is filed in the library.
 public enum EffectCategory: String, Sendable, Codable, CaseIterable {
-    case color, blur, light, distort, stylize, paint, retro, print, glitch, y2k, trippy, key, generate, time, frame
+    // In this order everywhere: what people come for, then the tools every editor has, then what arranges and repairs.
+    case retro, print, paint, glitch, y2k, trippy, light, color, blur, distort, stylize, time, frame, key, generate
     case audio
     case transition
 
@@ -22,7 +23,7 @@ public enum EffectCategory: String, Sendable, Codable, CaseIterable {
         case .key: return "Key & Cutout"
         case .generate: return "Generate"
         case .time: return "Time"
-        case .frame: return "Frame & Layout"
+        case .frame: return "Framing"
         case .audio: return "Sound"
         case .transition: return "Transitions"
         }
@@ -127,6 +128,8 @@ public enum EffectAsset: Sendable {
 /// Earlier pictures an effect needs.
 public enum EffectMemory: Sendable {
     case none
+    /// Its input stands still for a while: so many pictures a second, or every one of them with 0. For what is printed or drawn picture by picture.
+    case held(@Sendable (ParamValues) -> Double)
     /// `fx.before(uv)`: its input one frame ago.
     case previousFrame
     /// `fx.echo(i, uv)`, i from 0 to count-1: its input at other times, in seconds relative to now (negative is the past). At most 8.
@@ -135,6 +138,9 @@ public enum EffectMemory: Sendable {
     /// `fx.last(uv)`: its own result one frame ago (and `fx.before`), for trails and feedback. After a jump in time the engine
     /// first runs the given number of earlier frames, so a frame always looks the same however it is reached.
     case feedback(warmup: @Sendable (ParamValues) -> Int)
+
+    /// When the picture held at `time` was taken, in seconds from now, at `rate` pictures a second. In shaders, `floor(fx.time * rate + 0.01)` is its number.
+    public static func hold(_ rate: Double, _ time: Double) -> Double { (time * rate + 0.01).rounded(.down) / rate - time }
 }
 
 /// Settings with a name: a starting point people can click and agents can ask for.
