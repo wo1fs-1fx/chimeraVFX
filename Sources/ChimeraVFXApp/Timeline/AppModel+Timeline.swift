@@ -135,3 +135,24 @@ extension AppModel {
         }
     }
 }
+
+extension Comp {
+    /// The clips that are new or other than they were `before`, without those that only made room for them or went along: on a magnetic
+    /// main lane only the order is somebody's choice, where its clips begin follows from it.
+    func changed(since before: Comp) -> Set<ID> {
+        let old = Dictionary(before.clips.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: Set<ID> = [], moved: [ID: Double] = [:]
+        for k in clips {
+            guard var was = old[k.id] else { out.insert(k.id); continue }
+            let by = k.start - was.start
+            was.start = k.start
+            if was != k { out.insert(k.id) } else if by != 0 { moved[k.id] = by }
+        }
+        guard magnetic, !moved.isEmpty else { return out.union(moved.keys) }
+        let order = Timeline.lane(0, of: self).map(\.id), changes = order.difference(from: Timeline.lane(0, of: before).map(\.id))
+        let taken = Set(changes.insertions.compactMap { if case .insert(_, let id, _) = $0 { return id } else { return nil } })
+        func slot(_ by: Double) -> Int { Int((by * 1000).rounded()) }
+        let pushes = Set(order.filter { !taken.contains($0) }.compactMap { moved[$0].map(slot) })
+        return out.union(moved.filter { taken.contains($0.key) || !pushes.contains(slot($0.value)) }.keys)
+    }
+}
