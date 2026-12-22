@@ -400,6 +400,9 @@ import Testing
         func empty(_ more: (inout ExportSettings) -> Void = { _ in }) throws -> Double { try ExportPlan(p, settings(.h264, more)).empty }
         #expect(try empty() == 5 && empty { $0.to = 4 } == 0 && empty { $0.from = 6 } == 3)
         #expect(try ExportPlan(p, settings(.m4a)).empty == 0)
+        // It takes next to nothing, so the promised size doesn't count it.
+        func bytes(_ end: Double) throws -> Int { try ExportPlan(p, settings(.h264) { $0.to = end; $0.audio = false }).bytes }
+        #expect(try bytes(9) == bytes(4))
     }
 
     /// What a file says it needs of a player is what it needs: some believe it.
