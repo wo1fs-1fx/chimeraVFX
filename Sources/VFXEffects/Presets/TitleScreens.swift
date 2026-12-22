@@ -176,8 +176,10 @@ enum TitleScreens {
     private static let neon: TitlePreset = .make(
         "neonSign", "Neon Sign", .title, "Glowing tubes that flicker before they stay on. Put it on a dark picture.",
         tags: ["light", "night", "bar", "glow", "tube", "80s"], [("Sign", "Open Late")], duration: 5) { b in
-        guard let a = b.fit(0, Face("Snell Roundhand", 700, leading: 112), 250, room: b.inner * 0.95, lines: 2, height: b.h * 0.6) else { return }
-        let thick = max(2, a.size * 0.02)
+        // Capitals are bent from tubes as round letters.
+        let round = b.shouts(0), face = round ? Face("Arial Rounded MT Bold", 400, tracking: 8, leading: 120) : Face("Snell Roundhand", 700, leading: 112)
+        guard let a = b.fit(0, face, round ? 200 : 250, room: b.inner * 0.95, lines: 2, height: b.h * 0.6) else { return }
+        let thick = max(2, a.size * (round ? 0.026 : 0.02))
         let flicker: [(Double, Double, Curve)] = [(0, 0, .step), (0.1, 90, .step), (0.17, 10, .step), (0.3, 70, .step), (0.36, 0, .step), (0.62, 100, .step), (0.68, 35, .step), (0.75, 100, .end), (-1.6, 100, .step), (-1.55, 45, .step), (-1.48, 100, .step),
                                                   (-0.3, 100, .step), (-0.24, 20, .step), (-0.16, 80, .step), (-0.1, 0, .end)]
         let glow = b.type("Tube", a, y: 0, b.accent, ["strokeOnly": true, "strokeWidth": .number(thick * 2.1)])
@@ -190,8 +192,10 @@ enum TitleScreens {
     private static let sunset: TitlePreset = .make(
         "sunsetTitle", "Retro Sunset", .title, "A striped sun comes up behind slanted letters. Pure 1986.",
         tags: ["80s", "synthwave", "sun", "outrun", "gradient", "miami"], [("Title", "Endless Drive"), ("Subtitle", "Side A")]) { b in
-        let a = b.fit(0, Face(900, width: 112, italic: true, tracking: -2, leading: 94, upper: true), 170, lines: 2, height: b.h * 0.4), c = b.fit(1, Face("Snell Roundhand", 700, leading: 120), 150)
-        let size = min(b.h * 0.56, b.w * 0.72), sun = Vec2(0, -size * 0.12), high = a?.height ?? 0, more = c.map { $0.height + $0.capital * 0.12 } ?? 0
+        let a = b.fit(0, Face(900, width: 112, italic: true, tracking: -2, leading: 94, upper: true), 170, lines: 2, height: b.h * 0.4)
+        // Written across the corner of the title by hand, or set straight below it.
+        let set = b.shouts(1), c = set ? b.fit(1, Face(700, width: 112, italic: true, tracking: 30), 60) : b.fit(1, Face("Snell Roundhand", 700, leading: 120), 150)
+        let size = min(b.h * 0.56, b.w * 0.72), sun = Vec2(0, -size * 0.12), high = a?.height ?? 0, more = c.map { $0.height + $0.capital * (set ? 0.9 : 0.12) } ?? 0
         // Across the lower part of the sun, but never below the frame.
         let y = min(size * 0.36, b.h * 0.41 - more - high / 2)
         // A comb: solid at the top, then stripes that get thinner. Its spine lies beside the sun, where nobody sees it.
@@ -209,7 +213,7 @@ enum TitleScreens {
         b.cut(i, by: window)
         let line = max(2, (a?.size ?? 0) * 0.022)
         b.type("Title", a, y: y, .white, ["fill2": .color(RGBA(hex: 0xFF9BD2)), "strokeColor": .color(RGBA(hex: 0x2A0F45)), "strokeWidth": .number(line * 1.6)], from: 0.45, until: 0.1, in: .move("whipIn", 0.7), out: .move("whipOut", 0.45))
-        b.type("Subtitle", c, x: min((a?.width ?? 0) * 0.22, (b.inner - (c?.width ?? 0)) / 2), y: y + high / 2 + more - (c?.height ?? 0) / 2, RGBA(hex: 0x3DF0FF), ["rotation": .number(max(-7, -3000 * b.u / max(1, c?.width ?? 1)))], from: 0.95, until: 0.2, in: "popIn", out: .move("fadeOut", 0.3))
+        b.type("Subtitle", c, x: set ? 0 : min((a?.width ?? 0) * 0.22, (b.inner - (c?.width ?? 0)) / 2), y: y + high / 2 + more - (c?.height ?? 0) / 2, RGBA(hex: 0x3DF0FF), ["rotation": .number(set ? 0 : max(-7, -3000 * b.u / max(1, c?.width ?? 1)))], from: 0.95, until: 0.2, in: "popIn", out: .move("fadeOut", 0.3))
     }
 
     private static let label: TitlePreset = .make(

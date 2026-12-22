@@ -90,7 +90,7 @@ enum Guide {
     - Things that move ease: "easyEase", "easeOut" for arriving, "easeIn" for leaving, "overshoot" for playful things. "linear" is for slow zooms, turning wheels and scrolling credits.
     - Little is enough: photos want 4 to 10 percent of zoom over the whole clip (motion "Slow Push In" or "Ken Burns").
     - Arriving takes 0.3 to 0.7 seconds. Several things arrive one after another, 0.1 seconds apart.
-    - Fast movements need "motionBlur": true.
+    - Fast movements need "motionBlur": true (apply_motion sets it by itself).
 
     ## Effects, color, transitions
     - Decide on one world (clean, film, tape, neon) and stay in it. apply_stack puts a whole one on.
