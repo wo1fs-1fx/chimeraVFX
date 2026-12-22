@@ -145,6 +145,7 @@ enum MainMenu {
             ActionItem("Paste", "v", awake: typing) { if !text(#selector(NSText.paste(_:))) { m.paste() } },
             ActionItem("Paste Effects", "v", [.command, .shift], if: { m.canPasteEffects }) { m.pasteAttributes() },
             ActionItem("Paste Effects and Motion", "v", [.command, .option], if: { m.canPasteEffects }) { m.pasteAttributes(motion: true) },
+            ActionItem("Save Effects as Stack…", if: { m.stackable != nil }) { m.saveStack() },
             ActionItem("Duplicate", "d", if: some) { m.duplicate() },
             line,
             ActionItem("Delete", key(NSBackspaceCharacter), [], if: { some() || keyed() || m.transition != nil || m.marker != nil }) { m.deleteSelection() },

@@ -33,6 +33,7 @@ enum CommandWords {
         Earlier Versions…: history backup backups restore recover revert autosave time machine
         Paste Effects: attributes copy
         Paste Effects and Motion: attributes copy keyframes
+        Save Effects as Stack…: preset keep own favorite look combination
         Duplicate: copy clone
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract

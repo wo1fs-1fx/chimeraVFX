@@ -364,6 +364,7 @@ struct TitleBody: View, Equatable {
         if part == .effects, !k.effects.isEmpty {
             out += [.act("Turn All Off", on: false) { desk.model.editClips("Turn Effects Off") { for i in $0.effects.indices { $0.effects[i].enabled = false } } },
                     .act("Turn All On") { desk.model.editClips("Turn Effects On") { for i in $0.effects.indices { $0.effects[i].enabled = true } } },
+                    .act("Save as Stack…", enabled: desk.model.stackable != nil) { desk.model.saveStack() },
                     .act("Remove All Effects") { desk.model.editClips("Remove Effects") { $0.effects = [] } }, .line]
         }
         return out + [.act(open ? "Fold" : "Open") { desk.fold(part.rawValue, !open) }, .act("Open All") { for p in Part.of(k.kind) { desk.fold(p.rawValue, true) } }, .act("Fold All") { for p in Part.of(k.kind) { desk.fold(p.rawValue, false) } }]

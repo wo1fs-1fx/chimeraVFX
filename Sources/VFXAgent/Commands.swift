@@ -53,12 +53,13 @@ public final class CommandEngine: @unchecked Sendable {
         _ = CommandEngine.library
     }
 
-    /// The effects, looks and fonts, made known once.
-    static let library: Void = {
+    /// The effects, looks and fonts, and what the person has made of them, made known once.
+    public static let library: Void = {
         Fonts.register(Places.resources)
         if EffectRegistry.shared.all.isEmpty { EffectLibrary.install() }
         ChimeraFX.install()
         CustomEffects.load()
+        CustomStacks.load()
     }()
 
     /// One command: `{"op": "add_text", "project": "…", …}`. Never throws: errors come back as results.
