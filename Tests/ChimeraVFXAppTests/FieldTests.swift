@@ -126,11 +126,10 @@ struct FieldTests {
 
     /// Undo takes back letters in the text someone types in. The window keeps none of them: they would outlive the text's view, and Undo would crash.
     @Test func undoInTextAfterOtherText() async {
-        let h = TextBox.Handle()
-        let d = Desk<String> { TextBox(text: "", handle: h, change: $0).modifier(RingPlace(place: "a") { h.focus() }) }
-        for t in ["one", "two"] { _ = await d.begin(); d.type(t); await d.leave() }
+        let h = TextBox.Handle(), d = Desk<String> { TextBox(text: "", handle: h, change: $0) }
+        for t in ["one", "two"] { h.focus(); await ModelBench.until(8) { d.editor != nil }; d.type(t); await d.leave() }
         #expect(d.changes.last == "two" && d.window.undoManager?.canUndo != true)
-        _ = await d.begin()
+        h.focus()
         #expect(d.editor?.undoManager?.canUndo == false)
         d.type("three")
         d.editor?.undoManager?.undo()
@@ -138,7 +137,7 @@ struct FieldTests {
         // Also when typing begins again in the same moment.
         d.type("four")
         d.window.makeFirstResponder(nil)
-        _ = await d.begin()
+        h.focus()
         #expect(d.editor?.string == "four" && d.editor?.undoManager?.canUndo == false)
         await d.leave()
     }
