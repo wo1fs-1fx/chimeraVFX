@@ -215,6 +215,11 @@ struct SettingControl: View {
             }
             field(r.value.number, "") { set(.number($0), $1) }
         }
+        .overlay(alignment: .leading) {
+            if spec.id == "reveal", r.ref.owner == .clip {
+                IconButton("metronome", "Let every word arrive on a beat of its own", size: 18, glyph: 9.5, tint: Theme.text3) { desk.model.wordsOnBeats(r.ref.clip) }.offset(x: -Columns.gap - 15)
+            }
+        }
     }
 
     private func field(_ v: Double, _ mark: String, width: CGFloat? = Columns.value, _ change: @escaping (Double, Bool) -> Void) -> some View {

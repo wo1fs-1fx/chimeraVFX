@@ -120,10 +120,19 @@ private enum Reference {
 }
 
 private func start() {
+    _ = home
     EffectLibrary.install()
     EffectRegistry.shared.register(LookEffects.all)
     ChimeraFX.install()
 }
+
+/// The tables of looks are kept on the disk: not among those of the person who runs this.
+private let home: Void = {
+    guard getenv("CHIMERAVFX_HOME") == nil else { return }
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("chimeravfx-look-tests-\(getpid())")
+    setenv("CHIMERAVFX_HOME", u.path, 1)
+    atexit { try? FileManager.default.removeItem(at: Places.home) }
+}()
 
 /// A look from lists of tools: (type, settings). One list for each pass.
 private func layered(_ passes: [(tools: [(String, JSON)], more: [String: JSON])], top: [(String, JSON)] = [], strength: Double = 1) -> String {
@@ -414,6 +423,40 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
         // A long list of small pictures doesn't push it out.
         for i in 1...LookPlan.most + 5 { _ = try LookPlan.of(look([("exposure", ["stops": .number(Double(i) / 50)])]), size: 2) }
         #expect(try LookPlan.of(l) === then)
+    }
+
+    /// The full tables of a look are on the disk the next time, exactly as they were; a file that isn't whole is as good as none.
+    @Test func tablesAreKept() throws {
+        let l = look([("exposure", ["stops": 0.321]), ("vignette", ["amount": 0.4]), ("contrast", ["amount": 0.1])]), made = try LookPlan.of(l), file = try #require(LookPlan.file(l))
+        func all(_ p: LookPlan) -> [Data] {
+            p.tables.map { t in
+                var d = Data(count: t.width * t.height * t.depth * 8)
+                d.withUnsafeMutableBytes { t.getBytes($0.baseAddress!, bytesPerRow: t.width * 8, bytesPerImage: t.width * t.height * 8, from: MTLRegionMake3D(0, 0, 0, t.width, t.height, t.depth), mipmapLevel: 0, slice: 0) }
+                return d
+            }
+        }
+        let read = try #require(LookPlan.read(l))
+        #expect(all(read) == all(made) && read.name == made.name && read.strength == made.strength && read.size == LookPlan.full && "\(read.steps.count) \(read.layers.count)" == "\(made.steps.count) \(made.layers.count)")
+        // Steps of a slider aren't kept.
+        let step = look([("exposure", ["stops": 0.322])])
+        _ = try LookPlan.quick(step)
+        LookPlan.background.sync {}
+        #expect(LookPlan.read(step) == nil)
+        try Data(contentsOf: file).prefix(100_000).write(to: file)
+        #expect(LookPlan.read(l) == nil)
+    }
+
+    /// A still frame that somebody waits for comes with small tables, and says so until the full ones are there: then it is exactly what an export gets.
+    @Test func stillFramesDontWaitForALook() throws {
+        let engine = RenderEngine(), p = project([solid([effect(look([("exposure", ["stops": 0.4321]), ("contrast", ["amount": 0.21])]))])])
+        let told = DispatchSemaphore(value: 0), watch = NotificationCenter.default.addObserver(forName: ChimeraFX.ready, object: nil, queue: nil) { _ in told.signal() }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        #expect(try engine.render(p, at: 1, hurry: true).unfinished)
+        #expect(told.wait(timeout: .now() + 60) == .success)
+        let now = try engine.render(p, at: 1, hurry: true), exact = try engine.render(p, at: 1)
+        #expect(!now.unfinished && !exact.unfinished)
+        func bytes(_ t: MTLTexture) -> [UInt8] { var b = [UInt8](repeating: 0, count: t.width * t.height * 4); t.getBytes(&b, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0); return b }
+        #expect(bytes(now.texture) == bytes(exact.texture))
     }
 
     /// The looks whose full tables are ready.

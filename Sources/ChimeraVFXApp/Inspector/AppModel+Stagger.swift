@@ -48,10 +48,33 @@ extension AppModel {
         }
     }
 
-    /// Each on a beat of its own: the first on the one nearest to it, the others on those that follow.
+    /// The beats of the composition. Without any it says how to get some.
+    private func beats() -> [Double] {
+        let list = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted()
+        if list.isEmpty {
+            if music != nil { say("There are no beats yet.", [.init(title: "Find Beats") { [weak self] in self?.findBeats() }]) } else { say("There are no beats yet. Add some music, or press ⌥M on each beat.") }
+        }
+        return list
+    }
+
+    static func words(_ k: Clip) -> Int { k.kind == .text ? k.prop("text").value.text.split(whereSeparator: \.isWhitespace).count : 0 }
+
+    /// The words of a text, each on a beat of its own. It stays one text, and follows when beats or words change.
+    func wordsOnBeats(_ id: ID) {
+        if beats().isEmpty { return }
+        editClip(id, "Words on Beats") { k in
+            k.props["animBy"] = Prop(.text("word"))
+            k.props["revealSoft"] = Prop(0)
+            // (Without keyframes: they would show and do nothing.)
+            k.props["reveal"] = Prop(100, expression: "beats(0.3) / thisLayer.text.trim().split(/\\s+/).length * 100")
+        }
+    }
+
+    /// Each on a beat of its own: the first on the one nearest to it, the others on those that follow. Of a single text its words.
     func staggerOnBeats() {
-        let beats = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted()
-        guard !beats.isEmpty else { say("There are no beats yet. Press ⌥M on each beat while the music plays, or choose Find Beats on the song."); return }
+        if keys.isEmpty, clips.count == 1, let k = clip, AppModel.words(k) > 1 { wordsOnBeats(k.id); return }
+        let beats = beats()
+        if beats.isEmpty { return }
         var short = 0
         stagger(keys, nil) { list in
             let first = list.min() ?? 0, n = beats.indices.min { abs(beats[$0] - first) < abs(beats[$1] - first) } ?? 0

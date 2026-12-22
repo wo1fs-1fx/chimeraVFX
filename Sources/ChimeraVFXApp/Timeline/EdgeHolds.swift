@@ -30,6 +30,7 @@ final class TrimHold: Hold {
     override func begin() {
         guard let p = model.project, let k = model.comp.clip(id) else { return }
         super.begin()
+        model.edge = ClipEdge(id, atStart: atStart)
         clip = k
         ripples = base.magnetic && k.lane == 0
         let e = base.frame * 0.51
@@ -90,21 +91,23 @@ final class TrimHold: Hold {
     }
 
     override func click(_ p: Pointer) { pane.lanes.pick(id, p.flags); model.edge = ClipEdge(id, atStart: atStart) }
-    override func end(_ p: Pointer) { super.end(p); model.edge = ClipEdge(id, atStart: atStart) }
 }
 
 /// Moves the cut between two clips: one gets longer, the other shorter.
 @MainActor
 final class RollHold: Hold {
     private let left: Clip, right: Clip
+    /// The transition at the cut that it was taken by: that stays selected.
+    private let under: TransitionRef?
     private var snapper = Snapper([]), grip = 0.0
 
-    init(_ pane: TimelinePane, _ from: Pointer, _ left: Clip, _ right: Clip) { self.left = left; self.right = right; super.init(pane, from) }
+    init(_ pane: TimelinePane, _ from: Pointer, _ left: Clip, _ right: Clip, under: TransitionRef? = nil) { self.left = left; self.right = right; self.under = under; super.init(pane, from) }
     override var scrolls: Ways { .across }
     override var softens: Bool { false }
 
     override func begin() {
         super.begin()
+        click(from)
         grip = from.time - right.start
         snapper = Snapper(Timeline.snapTargets(base, playhead: model.player.time, moving: [left.id, right.id]))
         scene.frozen = true
@@ -127,8 +130,7 @@ final class RollHold: Hold {
         tag(parts, p)
     }
 
-    override func click(_ p: Pointer) { model.edge = ClipEdge(right.id, atStart: true, rolls: true) }
-    override func end(_ p: Pointer) { super.end(p); model.edge = ClipEdge(right.id, atStart: true, rolls: true) }
+    override func click(_ p: Pointer) { if let under { model.select(transition: under) } else { model.edge = ClipEdge(right.id, atStart: true, rolls: true) } }
 }
 
 /// Moves clips between their two neighbors: what comes before gets longer or shorter, what comes after starts later or earlier.
@@ -258,10 +260,10 @@ final class StretchHold: Hold {
 @MainActor
 final class TransitionHold: Hold {
     private let ref: TransitionRef
-    private let atStart: Bool?
+    /// The end that is dragged.
+    private let atStart: Bool
     private var window: TransitionWindow?, snapper = Snapper([])
-    /// `atStart` is the end that is dragged; nil when it is only clicked.
-    init(_ pane: TimelinePane, _ from: Pointer, _ ref: TransitionRef, atStart: Bool?) { self.ref = ref; self.atStart = atStart; super.init(pane, from) }
+    init(_ pane: TimelinePane, _ from: Pointer, _ ref: TransitionRef, atStart: Bool) { self.ref = ref; self.atStart = atStart; super.init(pane, from) }
     override var softens: Bool { false }
     override func begin() {
         super.begin()
@@ -271,7 +273,7 @@ final class TransitionHold: Hold {
     }
 
     override func move(_ p: Pointer) {
-        guard let atStart, let w = window else { return }
+        guard let w = window else { return }
         let edge = atStart ? w.start : w.end, hit = sticks(p) ? snapper.snap([edge + p.time - from.time], reach) : nil
         stick(hit?.target)
         let cut = w.from != nil && w.to != nil, d = (p.time - from.time + (hit?.shift ?? 0)) * (atStart ? -1 : 1)

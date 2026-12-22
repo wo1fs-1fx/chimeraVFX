@@ -51,7 +51,7 @@ extension LanesView {
         var best: (Spot, CGFloat)?
         for b in near {
             let r = rect(b), locked = isLocked(b.clip)
-            if r.contains(p), !locked, let s = soundRect(b, r), r.width > 40 {
+            if r.insetBy(dx: 5, dy: 0).contains(p), !locked, let s = soundRect(b, r), r.width > 40 {
                 for start in [true, false] { let h = ClipPainter.fadeHandle(b.clip, s, t.perSecond, atStart: start); if hypot(p.x - h.x, p.y - h.y) < 6.5 { return .fade(b.clip.id, atStart: start) } }
             }
             // Inside the edge there is always room to take hold; outside a little too, unless a neighbor is there.

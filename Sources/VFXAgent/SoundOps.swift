@@ -4,16 +4,16 @@ import VFXRender
 
 extension Op {
     static let soundOps: [Op] = [
-        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music", [
+        Op("match_loudness", .structure, .changes, "Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume", [
             Arg("clip", .clips, "Which ones; all that can be heard without it", aliases: ["clips", "id", "ids", "target"]),
-            Arg("loudness", .number, "In LUFS; -14 without it, -28 for music that stays behind a voice all the time", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
+            Arg("loudness", .number, "In LUFS; -14 without it, -28 for music behind a voice", aliases: ["lufs", "level", "target_loudness", "volume"]), .comp,
         ], aliases: ["normalize", "normalize_audio", "normalize_loudness", "normalize_volume", "level_audio", "balance_audio", "even_volume"], order: ["clip"], example: ["clip": ["c2", "c5"]], run: Loud.match),
         Op("duck_music", .structure, .changes, "Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses", [
             Arg("clip", .clips, "The music; all sounds that aren't a voice without it", aliases: ["clips", "id", "ids", "target", "music"]),
-            Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), a lane number, or the name of a clip or lane", aliases: ["by", "voice", "for", "behind"]),
+            Arg("under", .text, "Who it makes room for: \"voice\" (whoever speaks), or a lane or clip", aliases: ["by", "voice", "for", "behind"]),
             Arg("amount", .number, "Decibels down; what the two recordings need without it", aliases: ["down", "db", "reduce", "reduction"]), .comp,
         ], aliases: ["duck", "duck_under_voice", "auto_duck", "duck_audio", "sidechain", "lower_music", "music_under_voice"], order: ["clip"], example: ["clip": "c6"], run: Loud.duck),
-        Op("end_with_picture", .structure, .changes, "Lets music that goes on after the last picture end with it, fading out over two seconds", [.comp],
+        Op("end_with_picture", .structure, .changes, "Ends music with the last picture, fading out over two seconds", [.comp],
            aliases: ["end_music", "trim_music", "fit_music", "fade_out_music", "cut_music", "trim_to_picture", "end_with_video"], example: [:], run: Loud.end),
     ]
 }
@@ -182,7 +182,15 @@ enum Loud {
         } else if level < -24 {
             out.append(Check.Item(level: .hint, text: "The sound is soft: \(Int(level.rounded())) LUFS, where videos on the web play at \(Loudness.usual.short). match_loudness finds the right “volume”.", clips: all.map(\.id), fix: matching(target)))
         }
-        let voices = all.filter { Voices.isVoice($0, c, p) }.prefix(3)
+        // People who speak one after the other should be as loud as each other.
+        let talk = all.filter { Voices.isVoice($0, c, p) }.sorted { $0.start < $1.start }, row = talk.prefix(24).map { k in (clip: k, level: talk.count > 1 ? tools.mixer.measure(p, comp: c.id, clip: k.id).raw : nil) }
+        for (a, b) in zip(row, row.dropFirst()) where b.clip.start > a.clip.end - 1 && b.clip.start < a.clip.end + 3 {
+            guard let x = a.level, let y = b.level, abs(x - y) > 7 else { continue }
+            out.append(Check.Item(text: "\(b.clip.label) is \(Int(abs(x - y).rounded())) dB \(y < x ? "softer" : "louder") than \(a.clip.label) just before it. match_loudness makes them alike.", clips: [a.clip.id, b.clip.id], time: b.clip.start,
+                                  fix: ["op": "match_loudness", "project": .string(p.id), "clip": .list(talk.map(\.id))]))
+            break
+        }
+        let voices = talk.prefix(3)
         for m in all where m.kind == .audio && !voices.contains(where: { $0.id == m.id }) && !m.effects.contains(where: { $0.enabled && $0.type == "ducking" }) {
             for v in voices where min(m.end, v.end) - max(m.start, v.start) > 1 {
                 let r = max(m.start, v.start)...min(m.end, v.end, max(m.start, v.start) + 30)

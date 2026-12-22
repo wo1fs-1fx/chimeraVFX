@@ -79,7 +79,7 @@ enum ToolLists {
     add_captions: language offset
     remove_silence: minimum padding
     match_loudness:
-    duck_music:
+    duck_music: amount
     render_frame: transparent width
     contact_sheet: from to
     check: quick

@@ -74,6 +74,15 @@ struct ShellTests {
         for (typed, name) in usual { #expect(found(typed).first == name, "\(typed)") }
         #expect(found("grey").prefix(2).contains("Black & White") && found("blur").prefix(6).contains("Motion Blur"))
         #expect(found("transitions").count > 40 && found("subtitles").contains("Plain Subtitle"))
+        // The name of a submenu leads to what is in it.
+        #expect(found("transform").prefix(3) == ["Fit to Frame", "Fill Frame", "Center in Frame"])
+        // With nothing selected a command says what it needs. Another one that is called alike doesn't take its place.
+        m.clearSelection()
+        p.open()
+        for name in ["Add Keyframe", "Detach Audio", "Flip Horizontally"] { #expect(found(name).first == name && p.hits.first?.entry.needs != nil, "\(name)") }
+        #expect(found("stagger").first == "2 Frames")
+        m.select("a")
+        p.open()
         // It does nothing without a look, and those are there by their own names.
         #expect(!found("chimerafx").contains("ChimeraFX Look"))
 
@@ -98,6 +107,23 @@ struct ShellTests {
     }
 
     /// What the menu under the right mouse button on the picture does is in the menu bar too, and works without the picture.
+    /// The sheet with all shortcuts answers “how do I …” and “what does this key do”.
+    @Test func shortcutsAreFoundByWordsAndByKeys() throws {
+        _ = NSApplication.shared
+        let m = try ModelBench.open { _ in }, app = AppDelegate(), before = NSApp.mainMenu
+        NSApp.mainMenu = MainMenu.build(m, app)
+        defer { NSApp.mainMenu = before }
+        let all = ShortcutGroup.all()
+        func found(_ q: String) -> [String] { ShortcutGroup.find(q, in: all).flatMap { $0.lines.map(\.words) } }
+        // A key that is in a menu, too, does something else over a file in the library.
+        #expect(all.first { $0.name == Shortcuts.overFiles }?.lines.contains { $0.keys == ["X"] } == true)
+        #expect(found("redo") == ["Redo"] && found("cmd shift z") == ["Redo"] && found("Cmd+Z") == ["Undo"])
+        let x = found("x")
+        #expect(x.contains("Cut") && x.contains("Clear Range") && !x.contains("Export…"))
+        #expect(found("backspace").first == "Delete")
+        #expect(found(" ").count == found("").count && found("").count > 80 && found("zzz").isEmpty)
+    }
+
     @Test func clipsAreArrangedFromTheMenuBar() throws {
         _ = NSApplication.shared
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 1), .plain("b", 0, 1, lane: 1) { $0.props["position"] = Prop(.point(Vec2(200, 100))) }, .plain("c", 2, 3, lane: 1)] }, bar = MainMenu.build(m, AppDelegate())

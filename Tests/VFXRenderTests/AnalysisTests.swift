@@ -213,8 +213,9 @@ import Testing
         }
         #expect(complaint { _ = try Analysis.beats(MediaItem(id: "m", name: "Song", kind: .audio, path: "/nowhere/song.wav"), project: "p") }.contains("“Song” is missing"))
         let broken = folder.appendingPathComponent("broken.mp4")
-        try Data("no video".utf8).write(to: broken)
-        #expect(complaint { _ = try Analysis.beats(MediaItem(id: "m", name: "x", kind: .video, path: broken.path), project: "p") }.contains("“broken.mp4” can't be opened"))
+        try Data([1, 0, 2, 0, 3]).write(to: broken)
+        let why = complaint { _ = try Analysis.beats(MediaItem(id: "m", name: "x", kind: .video, path: broken.path), project: "p") }
+        #expect(why.contains("“broken.mp4” can't be read"), "\(why)")
     }
 
     @Test func onsets() throws {

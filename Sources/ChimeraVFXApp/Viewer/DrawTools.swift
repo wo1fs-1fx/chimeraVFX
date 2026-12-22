@@ -2,16 +2,19 @@ import AppKit
 import VFXCore
 import VFXRender
 
-/// What a drawing tool draws on: the picture of the selected clip, which gets a mask, or the frame, where a new shape appears.
+/// What a drawing tool draws on: the frame, where a new shape appears, or the picture of the selected clip, which gets a mask.
 @MainActor
 struct StageSheet {
     let rig: Rig?
     /// A drawn shape without points yet: the pen draws the shape itself, not a mask.
     let isBlank: Bool
-    init(_ s: StageScene) {
-        rig = s.rigs.count == 1 && s.model.selection.count == 1 && s.rigs[0].clip.kind != .null && !s.isLocked(s.rigs[0].clip) ? s.rigs[0] : nil
-        isBlank = rig?.clip.isBlankShape ?? false
+    init(_ s: StageScene, cuts: Bool? = nil) {
+        let r = StageSheet.maskable(s)
+        isBlank = r?.clip.isBlankShape ?? false
+        rig = isBlank || cuts ?? s.model.viewer.cuts ? r : nil
     }
+    /// The clip that could get a mask.
+    static func maskable(_ s: StageScene) -> Rig? { s.rigs.count == 1 && s.model.selection.count == 1 && s.rigs[0].clip.kind != .null && !s.isLocked(s.rigs[0].clip) ? s.rigs[0] : nil }
 
     /// From the frame to the sheet's own points, and back.
     func under(_ f: Vec2) -> Vec2? { rig.map { $0.picture.under(f) } ?? f }
@@ -131,11 +134,14 @@ final class PenTool: StageHandles {
     /// What is drawn so far, in the frame.
     private var points: [PathPoint] = []
     private var closing = false
+    /// It became a mask or a shape by what was chosen while it was drawn, even when another tool ends it.
+    private var cuts = false
     private let landing = StageAim()
     var isDrawing: Bool { !points.isEmpty }
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
         let sheet = StageSheet(s), next = view.isDragging ? nil : view.pointer.map { land($0, view.held, s) }
+        cuts = model.viewer.cuts
         sheet.draw(&ink, s)
         guard let first = points.first, let last = points.last else { view.lines(&ink, next?.guides ?? []); return }
         let o = Outline(points, closed: closing)
@@ -219,7 +225,7 @@ final class PenTool: StageHandles {
         points = []; closing = false
         defer { view.changed() }
         guard list.count > 1 else { return }
-        let sheet = StageSheet(view.scene)
+        let sheet = StageSheet(view.scene, cuts: cuts)
         if let r = sheet.rig {
             // Handles are brought over as the points they end at, so it is right for tilted pictures too.
             let plane = r.picture, o = list.compactMap { p -> PathPoint? in

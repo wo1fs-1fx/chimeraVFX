@@ -208,6 +208,7 @@ extension AppModel {
         if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
         return list.map { k in
             var n = k
+            if [.shape, .solid, .null, .adjustment].contains(n.kind) { n.name = c.freeName(n.name) }
             n.start = t
             if let lane { n.lane = lane } else if empty && (k.kind == .video || k.kind == .image || k.kind == .comp || k.kind == .solid) { n.lane = 0; how = .append }
             // Sound lies below the main lane, wherever it is dropped.
@@ -493,8 +494,15 @@ extension AppModel {
 
     /// Gives the selected clips the effects (and, if wanted, the placement and the masks) of the copied one.
     func pasteAttributes(effects: Bool = true, motion: Bool = false) {
-        guard let from = clippings?.clips.first else { return }
-        let ids = Set(unlocked(clips).map(\.id))
+        guard let copied = clippings, let from = copied.clips.first else { return }
+        if !motion, from.effects.isEmpty {
+            let moves = ClipProps.transform.contains { from.props[$0.id] != nil }
+            say("“\(from.name)” has no effects.", moves ? [.init(title: "Paste Its Motion") { [weak self] in self?.pasteAttributes(motion: true) }] : [])
+            return
+        }
+        var ids = Set(unlocked(clips).map(\.id))
+        // With everything selected, the one it comes from is among them: it has all that already.
+        if copied.project == project?.id, ids.count > 1 { ids.remove(from.id) }
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
                 // An effect that works inside a mask brings that one along.
@@ -614,5 +622,13 @@ private extension Clip {
         for i in p.keys.indices { p.keys[i].v = .point(p.keys[i].v.point + d) }
         k.props["position"] = p
         return k
+    }
+}
+
+private extension Comp {
+    /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
+    func freeName(_ n: String) -> String {
+        let taken = Set(clips.map(\.name))
+        return n.isEmpty || !taken.contains(n) ? n : (2...).lazy.map { "\(n) \($0)" }.first { !taken.contains($0) } ?? n
     }
 }
