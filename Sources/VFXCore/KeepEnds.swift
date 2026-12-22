@@ -50,9 +50,9 @@ extension Prop {
     }
 
     fileprivate mutating func keepEnds(from old: Double, to new: Double, head: Double, near: Double, path: Bool) {
-        // Their times as they were.
+        // Their times as they were. (Those far outside are of a longer clip that was cut in two: they show again where they were.)
         let t = keys.map { $0.t + head }, n = keys.count
-        guard n > 1, case let (atStart, atEnd) = (t[0] < near, t[n - 1] > old - near), atStart || atEnd else { return }
+        guard n > 1, case let (atStart, atEnd) = (abs(t[0]) < near, abs(t[n - 1] - old) < near), atStart || atEnd else { return }
         let gaps = (0..<n - 1).map { (i: $0, long: t[$0 + 1] - t[$0]) }, still = gaps.filter { rests($0.i) }
         /// Arriving and leaving are short or simple. Many keyframes over a longer time follow something.
         func brief(_ a: Int, _ b: Int) -> Bool { b - a < 3 || t[b] - t[a] < 1.5 }
