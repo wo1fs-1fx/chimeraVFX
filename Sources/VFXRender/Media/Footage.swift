@@ -28,6 +28,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private var hopelessUntil = 0.0
     /// Decoders in a row that had to be replaced.
     private var replaced = 0
+    /// Seconds without any answer after which a decoder counts as stuck.
+    var silence = 4.0
     /// Colors as the decoder reports them, for files that don't say.
     private var found: ColorInfo?
     private var used = CACurrentMediaTime()
@@ -104,8 +106,8 @@ final class Footage: FrameOwner, @unchecked Sendable {
             // Many pictures may have to be decoded for one, but something should arrive now and then. The video hardware of the whole Mac
             // can get stuck for a minute, when some other program feeds it something odd.
             if decoder.arrivals != arrivals { arrivals = decoder.arrivals; news = now }
-            if now - news > 4 { replace(decoder); news = now }
-            store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? 0.5 : 0.005))
+            if now - news > silence { replace(decoder); news = now }
+            store.lock.wait(until: Date(timeIntervalSinceNow: tell == nil ? min(0.5, silence) : 0.005))
         }
         decoder?.forget(wanted, picture)
         let c = colors ?? found ?? .usual(width: result?.width ?? 0, height: result?.height ?? 0)
