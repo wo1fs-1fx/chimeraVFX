@@ -2,7 +2,7 @@ import VFXCore
 
 /// Effects that look back in time. These two build on their own last picture; TimeEchoes.swift has those that show earlier moments, TimeHolds.swift those that hold and repeat them.
 enum TimeEffects {
-    static let all: [EffectDef] = [trails, echo, longExposure, slitScan, ghostFrames]
+    static let all: [EffectDef] = [trails, echo, longExposure, slitScan, ghostFrames, stopMotion, stutter, strobeFrames]
 
     static let trails = EffectDef(
         "trails", "Trails", .time,
