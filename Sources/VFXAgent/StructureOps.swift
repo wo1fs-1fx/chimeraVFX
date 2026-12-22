@@ -19,7 +19,16 @@ extension Op {
             Arg("clip", .clips, "Whose words are written down; the clips with sound on the main lane without it", aliases: ["clips", "ids", "target", "voice"]),
             Arg("language", .text, "That is spoken, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("offset", .time, "Seconds all of them come later", aliases: ["shift", "delay", "start"]), Arg("replace", .flag, "Removes the captions that were added before", aliases: ["overwrite"]), .comp,
-        ], aliases: ["add_subtitles", "captions", "subtitles", "import_srt", "import_captions"], order: ["captions"], example: ["captions": [["start": 0, "end": 1.8, "text": "This is Rome"], ["start": 1.8, "end": 4, "text": "in the summer of 1962"]]], run: Structure.captions),
+        ], aliases: ["add_subtitles", "captions", "subtitles", "import_srt", "import_captions", "add_caption", "add_subtitle"], order: ["captions"], example: ["captions": [["start": 0, "end": 1.8, "text": "This is Rome"], ["start": 1.8, "end": 4, "text": "in the summer of 1962"]]], reading: { given, rest in
+            // A single one: {"text": "This is Rome", "start": 1, "end": 3}.
+            guard let j = given["captions"].map({ Call.unpacked($0) }) else { return }
+            if j.object != nil { given["captions"] = .array([j]); return }
+            guard let t = j.text, !t.contains("-->"), !t.contains("\n"), !t.hasPrefix("/"), !t.hasPrefix("~") else { return }
+            var one: [String: JSON] = ["text": j]
+            for k in rest.keys where ["starttime", "at", "time", "from", "begin", "end", "endtime", "to", "until", "duration", "length"].contains(Easing.key(k)) { one[["end", "endtime", "to", "until"].contains(Easing.key(k)) ? "end" : ["duration", "length"].contains(Easing.key(k)) ? "duration" : "start"] = rest.removeValue(forKey: k) }
+            if one["start"] == nil, let o = given["offset"] { (one["start"], given["offset"]) = (o, nil) }
+            if one.count > 1 { given["captions"] = .array([.object(one)]) }
+        }, run: Structure.captions),
         Op("remove_silence", .structure, .changes, "Cuts the pauses out of speech (jump cuts), on all lanes. Music under it and pictures put over it stay whole", [
             Arg("clip", .clips, "Whose pauses; everybody who talks without it", aliases: ["clips", "id", "ids", "target"]),
             Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
@@ -28,7 +37,7 @@ extension Op {
         Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement", [
             Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
-            Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2", aliases: ["beats", "beats_per_cut", "rhythm"]),
+            Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2", aliases: ["beats", "beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),
             Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "Between the shots; plain cuts on the beat without it", aliases: ["transitions"]),
             Arg("motion", .text, "Movement of every shot (list_motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the timeline first", aliases: ["clear", "overwrite"]),
@@ -36,7 +45,15 @@ extension Op {
         Op("fit_media", .structure, .changes, "Fills the bars around clips of another shape: with a blurred copy behind them, or by cropping", [
             Arg("clip", .clips, "Which ones; all that have bars without it", aliases: ["clips", "id", "ids", "target"]),
             Arg("style", .choice(["blur", "crop"]), "blur without it", aliases: ["mode", "how", "type"]), Arg("blur", .number, "How soft, in pixels", aliases: ["radius", "amount"]), .comp,
-        ], aliases: ["blur_background", "blurred_background", "fill_frame", "fit_clips"], order: ["clip"], example: ["clip": "all"], run: Structure.fit),
+        ], aliases: ["blur_background", "blurred_background", "fill_frame", "fit_clips"], order: ["clip"], example: ["clip": "all"], reading: { given, rest in
+            // With a time it isn't about bars: the picture gets soft for a while.
+            guard rest.keys.contains(where: { ["start", "starttime", "at", "from", "end", "endtime", "to", "duration"].contains(Easing.key($0)) }), let op = Op.find("add_effect") else { return }
+            var args = rest
+            args["clip"] = given["clip"] ?? "all"
+            args["effect"] = "gaussianBlur"
+            if let b = given["blur"] { args["radius"] = b }
+            throw Detour(op: op, args: args, note: "fit_media fills bars. To blur the picture itself for a while add_effect was used.")
+        }, run: Structure.fit),
     ]
 }
 
@@ -386,7 +403,7 @@ enum Structure {
             return ((style == "crop" ? list.map(\.id) : fresh, made, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
-        if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.") }
+        if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.\(style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : "")") }
         return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
     }
 }
