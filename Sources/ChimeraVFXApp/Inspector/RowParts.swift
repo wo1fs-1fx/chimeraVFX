@@ -94,6 +94,7 @@ struct FontField: View {
     let spec: ParamSpec
     let r: Reading
     @Environment(\.hostWindow) private var window
+    @Environment(\.controlName) private var label
     @State private var over = false
 
     var body: some View {
@@ -110,7 +111,7 @@ struct FontField: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((over ? Theme.edgeHover : Theme.edgeSoft).ui, lineWidth: 1))
                 .contentShape(Rectangle())
             }
-            .ownButton()
+            .ownButton().accessibilityLabel(label).accessibilityValue(name)
         }
         .frame(height: 21).onHover { over = $0 }
     }

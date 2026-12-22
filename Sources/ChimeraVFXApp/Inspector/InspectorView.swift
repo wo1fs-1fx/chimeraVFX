@@ -223,10 +223,15 @@ struct TitleRow: View {
     var body: some View {
         if let k = desk.clip {
             let open = desk.isOpen(part, k), used = desk.used(part, k), count = part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0)
+            let turn = {
+                let all = Held.keys.contains(.option)
+                withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
+            }
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
-                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
+                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start).accessibilityHidden(true)
                 Label10(part.title, color: over ? Theme.text : Theme.text2)
+                    .accessibilityLabel(part.title).accessibilityValue(open ? "Open" : "Folded").accessibilityAddTraits([.isHeader, .isButton]).accessibilityAction { turn() }
                 if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed").accessibilityElement().accessibilityLabel("Changed") }
                 Spacer(minLength: 4)
                 tools(k, used).disabled(desk.isLocked(k))
@@ -234,10 +239,7 @@ struct TitleRow: View {
             .padding(.trailing, 7)
             .frame(width: columns.width, height: 28)
             .contentShape(Rectangle())
-            .onTapGesture {
-                let all = Held.keys.contains(.option)
-                withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
-            }
+            .onTapGesture { turn() }
             .onHover { over = $0 }
             .contextMenu { MenuItems(items: menu(k, open, used)) }
             .help("⌥-click to \(open ? "fold" : "open") all")

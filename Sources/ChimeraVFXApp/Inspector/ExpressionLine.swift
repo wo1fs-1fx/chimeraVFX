@@ -30,6 +30,7 @@ struct ExpressionLine: View {
                 if let result, beside { answer(result).fixedSize().padding(.top, 4).padding(.trailing, 5) }
                 MenuButton("function", "Useful expressions", size: 20, glyph: 11) { desk.recipes(r.ref, spec) }.onHover { choosing = $0 }.padding(.top, 1)
             }
+            .environment(\.controlName, "Expression of \(spec.name)")
             .padding(.trailing, 2)
             .well(typing, radius: 5)
             .opacity(enabled ? 1 : 0.55)

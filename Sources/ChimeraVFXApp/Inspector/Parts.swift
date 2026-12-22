@@ -52,6 +52,7 @@ struct TextBox: NSViewRepresentable {
     func updateNSView(_ v: Sheet, context: Context) {
         context.coordinator.box = self
         v.prompt = prompt
+        v.name = context.environment.controlName
         if !context.coordinator.typing { v.text = text }
     }
 
@@ -88,6 +89,8 @@ struct TextBox: NSViewRepresentable {
         private let font: NSFont, inset: NSSize, keeper: Keeper
         private var writer: Writer?
         var arrive: () -> Void = {}
+        /// What the text is for.
+        var name = ""
         var text = "" { didSet { if text != oldValue { writer?.string = text; needsDisplay = true } } }
         var prompt = "" { didSet { if prompt != oldValue { writer?.prompt = prompt; needsDisplay = true } } }
 
@@ -129,6 +132,13 @@ struct TextBox: NSViewRepresentable {
             }
         }
         override func mouseDown(with e: NSEvent) { write()?.mouseDown(with: e) }
+
+        override func isAccessibilityElement() -> Bool { writer == nil }
+        override func accessibilityRole() -> NSAccessibility.Role? { .textField }
+        override func accessibilityLabel() -> String? { name }
+        override func accessibilityValue() -> Any? { text }
+        override func accessibilityPlaceholderValue() -> String? { prompt }
+        override func accessibilityPerformPress() -> Bool { write() != nil }
     }
 
     final class Writer: NSTextView {
