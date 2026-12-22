@@ -52,13 +52,24 @@ public final class Mixer: SoundSource, SoundMixing, @unchecked Sendable {
     /// How loud it is around a moment, over about 50 ms: 0 is silence, usual music swings up to 1. The same value each time.
     /// The main thread waits for 0.05 seconds at most and gets 0 for what isn't worked out by then.
     public func loudness(_ project: Project, comp: ID, at t: Double) -> Double {
-        guard t.isFinite, let plan = pool.plan(project, comp) else { return 0 }
-        return pool.analysis(plan).loudness(at: t)
+        ears(project, comp, t).map { pool.analysis($0).loudness(at: $1) } ?? 0
     }
 
     /// 64 bands from 40 Hz to 16 kHz, each 0…1, which fall off softly, and 64 samples of the wave (-1…1).
     public func spectrum(_ project: Project, comp: ID, at t: Double) -> (bands: [Float], wave: [Float]) {
-        guard t.isFinite, let plan = pool.plan(project, comp) else { return ([Float](repeating: 0, count: 64), [Float](repeating: 0, count: 64)) }
-        return pool.analysis(plan).spectrum(at: t)
+        ears(project, comp, t).map { pool.analysis($0).spectrum(at: $1) } ?? ([Float](repeating: 0, count: 64), [Float](repeating: 0, count: 64))
+    }
+
+    /// Where what moves with the sound of a composition listens: there, or, when nothing sounds in it, where it plays. So it goes on when clips are
+    /// nested without their music.
+    private func ears(_ project: Project, _ comp: ID, _ t: Double) -> (SoundPlan, Double)? {
+        var (comp, t) = (comp, t)
+        for _ in 0..<12 {
+            guard t.isFinite, let plan = pool.plan(project, comp) else { break }
+            if !plan.voices.isEmpty { return (plan, t) }
+            guard let o = Timeline.outside(comp, at: t, in: project) else { break }
+            (comp, t) = o
+        }
+        return nil
     }
 }

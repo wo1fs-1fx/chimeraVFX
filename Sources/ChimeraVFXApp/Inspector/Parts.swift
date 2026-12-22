@@ -144,13 +144,10 @@ struct TextBox: NSViewRepresentable {
             return v
         }
         fileprivate func untouched() { keeper.whole = true }
-        /// The line someone types in stays in sight, also where the field goes on below the inspector.
+        /// The field someone types in stays in sight as a whole, also when it goes on below the inspector.
         private func follow() {
             guard writer != nil else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let v = writer, let w = window, w.firstResponder === v else { return }
-                scrollToVisible(convert(w.convertFromScreen(v.firstRect(forCharacterRange: v.selectedRange(), actualRange: nil)), from: nil).insetBy(dx: 0, dy: -inset.height))
-            }
+            DispatchQueue.main.async { [weak self] in if let self, writer != nil { scrollToVisible(bounds) } }
         }
         /// Typing has ended: the text is only drawn again.
         private func put() {

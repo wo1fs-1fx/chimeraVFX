@@ -25,8 +25,8 @@ import VFXRender
 
     @Test func aVideoIsTakenApart() throws {
         let b = try Bench.full()
-        let r = b.ok(["op": "analyze_media", "media": "beach.mov"])
-        #expect(r.message.hasPrefix("m1 “beach.mov”: ") && r.message.contains("What it shows:"), "\(r.message)")
+        let r = b.ok(["op": "analyze_media", "media": "street.mov"])
+        #expect(r.message.hasPrefix("m3 “street.mov”: ") && r.message.contains("What it shows:"), "\(r.message)")
         let all = b.ok(["op": "analyze_media", "media": "m1", "find": "all"])
         #expect(all.message.contains("Loudness") && all.message.contains("What it shows:") && !all.message.contains("What is said"))
         b.no(["op": "analyze_media", "media": "song.mp3", "find": "shots"], "has no picture")
@@ -67,6 +67,7 @@ import VFXRender
         let r = b.ok(["op": "add_captions", "words": 1])
         let list = try r.clips.map(b.clip)
         #expect(list.map { $0.prop("text").value.text } == ["w4", "w5", "w6", "w7", "w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7"], "\(r.message)")
+        try #require(list.count == 12)
         #expect(list[1].start == 0.5 && list[4].start == 2 && abs(list[5].start - 2.25) < 0.02)
         // Everything at once, in lines people can read; the word for it doesn't matter.
         let lines = b.ok(["op": "add_captions", "captions": "auto", "replace": true])
@@ -152,6 +153,12 @@ import VFXRender
         b.no(["op": "import_media", "files": .list([mkv.path])], "“beach.mkv”", "\"convert\": true")
         let done = b.ok(["op": "import_media", "files": .list([mkv.path]), "convert": true, "describe": false]), m = try #require(try b.project.media.last)
         #expect(m.path == "asset:beach.mp4" && m.kind == .video && abs(m.duration - 1) < 0.25 && Places.file(m, project: b.id) != nil && done.warnings.contains { $0.contains("was converted") }, "\(m) \(done.warnings)")
+        // When a later one fails, the copy of the first doesn't stay behind.
+        func own() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: Places.assets(b.id).path)) }
+        let broken = day.appendingPathComponent("broken.mkv"), before = try own()
+        try Data([0x1A, 0x45, 0xDF, 0xA3, 0, 0, 0, 0]).write(to: broken)
+        b.no(["op": "import_media", "files": .list([mkv.path, broken.path]), "convert": true], "“broken.mkv”")
+        #expect(try own() == before && before.contains("beach.mp4"))
     }
 
     @Test func onlyNearNamesAreSuggested() {

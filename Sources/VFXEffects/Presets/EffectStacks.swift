@@ -47,7 +47,7 @@ enum EffectStacks {
         EffectStack("summerReel", "Summer Reel", about: "Home movies from the garden: warm, shaky and a little overexposed.", tags: ["super8", "70s", "home movie", "vacation", "warm"], [
             ("homeMovie", [:]), ("lightLeak", ["amount": 45, "speed": 1.4]),
         ]),
-        EffectStack("silentMovie", "Silent Movie", about: "Black and white with flicker, scratches and round corners of shadow. Add a piano.", tags: ["1920s", "black and white", "old", "vintage", "slapstick"], [
+        EffectStack("silentMovie", "Silent Movie", about: "Black and white with flicker, scratches and round corners of shadow. Add a piano.", tags: ["1920s", "silent film", "black and white", "old", "vintage", "slapstick"], [
             ("oldFilm", ["wear": 65, "stock": "bw"]), ("vignette", ["amount": 78]),
         ]),
         EffectStack("matinee", "Matinee", about: "Teal shadows, warm skin, red halos around lamps, fine grain and wide bars: the cinema look.", tags: ["cinematic", "film", "blockbuster", "teal", "orange", "widescreen"], [
