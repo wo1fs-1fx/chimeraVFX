@@ -88,6 +88,7 @@ enum Output {
         let long = c.width >= c.height ? side : min(1400, side * c.height / c.width)
         let r = try tools.frame(p, c.id, at: t, side: long, transparent: clear)
         problems(r.problems, c, call)
+        tools.deserted(c.clips, p, c, at: t).forEach(call.warn)
         var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(scene(p, c, at: t))"
         var data: [String: JSON] = ["time": .number(t.tidy)]
         if let path = try call.text("file") {
