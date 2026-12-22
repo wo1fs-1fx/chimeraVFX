@@ -22,9 +22,38 @@ enum PrintMetal {
       for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) c += fx.src((at + (float2(x, y) + 0.5) / float2(n) * g.size) / fx.size);
       return c / float(n.x * n.y);
     }
+    """
+
+    /// Light and shapes: evening out a picture before it is cut down to a few tones, and finding the way its shapes run.
+    static let shapes = """
     // Brings the light around a place (`wide`) to the middle with a gamma, so that shapes show in dark and in bright parts.
     static float3 evened(float3 c, float wide, float middle, float amount) {
       return pow(clamp(c, 0.0, 1.0), mix(1.0, clamp(log(middle) / log(clamp(wide, 0.03, 0.97)), 0.35, 2.6), amount));
+    }
+    static float3 evened(FX fx, float2 uv, int wide, float middle, float amount) { return evened(plain(fx.src(uv)), luma(plain(fx.pass(wide, uv))), middle, amount); }
+
+    // The way shapes run, in three steps: `slopes2` (products of the slopes of the step before), a blur of it, then `flow` keeps the direction as a double
+    // angle in xy, which can be blended without flipping, and how sure it is in z. Where nothing happens it follows `calm`, a direction of its own.
+    static float4 slopes2(FX fx) {
+      float2 e = max(fx.unit() * 1.5, fx.texel() * 2.0); float a = luma(fx.prev(fx.uv - e).rgb), b = luma(fx.prev(fx.uv + float2(e.x, -e.y)).rgb), c = luma(fx.prev(fx.uv + float2(-e.x, e.y)).rgb), d = luma(fx.prev(fx.uv + e).rgb);
+      float2 g = float2(b + d - a - c, c + d - a - b) * 0.5; return float4(g.x * g.x, g.x * g.y, g.y * g.y, 1.0);
+    }
+    static float4 flow(float4 t, float2 calm) {
+      float2 n = float2(-calm.y, calm.x) * 0.02; t.xyz += float3(n.x * n.x, n.x * n.y, n.y * n.y); float2 d = -float2(t.x - t.z, 2.0 * t.y); float l = length(d);
+      return float4(d / max(l, 1e-8), l / max(t.x + t.z, 1e-8), 1.0);
+    }
+    static float2 along(float2 twice) { twice = normalize(twice + 1e-6); float c = sqrt(max(0.5 + 0.5 * twice.x, 0.0)); return c > 1e-3 ? float2(c, twice.y / (2.0 * c)) : float2(0.0, 1.0); }
+    // Noise smeared along the flow (step `i`): long streaks about `cell` wide and `reach` long, in reference pixels, with tapered ends. Around 0.5.
+    static float streaks(FX fx, int i, float cell, float reach, float seed) {
+      float sum = vnoise(fx.pos / fx.px / cell + seed) , all = 1.0; float2 first = along(fx.pass(i, fx.uv).xy);
+      for (int side = -1; side <= 1; side += 2) {
+        float2 q = fx.pos / fx.px, d = first * float(side);
+        for (int k = 1; k <= 11; k++) {
+          q += d * reach / 22.0; float2 n = along(fx.pass(i, q * fx.unit()).xy); d = dot(n, d) < 0.0 ? -n : n;
+          float w = 1.0 - float(k) / 12.0; sum += vnoise(q / cell + seed) * w; all += w;
+        }
+      }
+      return (sum / all - 0.5) * 2.1 + 0.5;
     }
     """
 

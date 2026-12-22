@@ -24,7 +24,7 @@ extension PrintEffects {
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("original"), .run("copy", times: { Int($0["copies"]) }), .blur(scale: 0.25) { _ in 34 }, .run("sheet")],
         animated: true,
-        shader: PrintMetal.cells + PrintMetal.paper + """
+        shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.paper + """
 
         static float copyNumber(FX fx, P p) { return p.rate < 0.01 ? 0.0 : floor(fx.time * p.rate + 0.001); }
 
@@ -96,7 +96,7 @@ extension PrintEffects {
         assets: [.blueNoise, .lines { p, _ in p.text("header").isEmpty ? [] : [
             .init(p.text("header"), at: Vec2(50, 0.8), anchor: Vec2(0.5, 0), size: 26, font: "Menlo", weight: 700),
             .init("█", at: Vec2(0, 0), size: 40, color: .black, font: "Menlo")] }],
-        shader: PrintMetal.cells + PrintMetal.diffusion + PrintMetal.paper + """
+        shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + PrintMetal.paper + """
 
         static Cells faxGrid(FX fx, P p) { return cellGrid(fx, p.size * float2(1.0, 1.7), 2.0); }
 
@@ -161,7 +161,7 @@ extension PrintEffects {
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("shrink", scale: 0.5), .run("dots", scale: 0.5, times: { _ in 64 }), .run("roll")],
         assets: [.blueNoise],
-        shader: PrintMetal.cells + PrintMetal.diffusion + PrintMetal.paper + """
+        shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + PrintMetal.paper + """
 
         float4 shrink(FX fx, P p) {
           Cells g = cellGrid(fx, p.size, 2.0); int2 t = texelOf(fx, 0.5); if (!isCell(g, t)) return 0.0;

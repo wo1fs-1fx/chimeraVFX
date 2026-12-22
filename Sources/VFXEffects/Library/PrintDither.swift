@@ -40,7 +40,7 @@ extension PrintEffects {
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("shrink"), .run("pick", times: { ["diffused", "crisp"].contains($0.text("pattern")) ? 64 : 1 }), .run("show")],
         assets: [.blueNoise], animated: true,
-        shader: PrintMetal.cells + PrintMetal.diffusion + """
+        shader: PrintMetal.cells + PrintMetal.shapes + PrintMetal.diffusion + """
 
         // Built-in palettes from dark to light, one after the other, and where each starts and how many colors it has.
         constant uint inks[] = {
