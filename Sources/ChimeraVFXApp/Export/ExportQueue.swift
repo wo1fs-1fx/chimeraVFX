@@ -1,16 +1,20 @@
 import AppKit
 import Foundation
 import Observation
+import VFXAgent
 import VFXCore
 import VFXRender
 
 /// Exports run in the background, one after another, each on a copy of the project: editing goes on meanwhile.
+/// Those that agents start are shown here as well.
 @MainActor @Observable
 final class ExportQueue {
     @MainActor @Observable
     final class Job: Identifiable {
         enum State { case waiting, running, done(Exporter.Result), failed(String), stopped }
-        let id = UUID().uuidString
+        let id: String
+        /// The agent that started it; nil for the person's own.
+        let who: String?
         let project: Project
         let comp: ID
         let settings: ExportSettings
@@ -22,11 +26,23 @@ final class ExportQueue {
         fileprivate(set) var left: Double?
         /// The frame it is at.
         fileprivate(set) var picture: CGImage?
+        /// It was told to stop. Some formats take a moment.
+        fileprivate(set) var isStopping = false
         @ObservationIgnored fileprivate var began = Date()
         @ObservationIgnored fileprivate let stop = Stop()
+        /// Draws the frame it is at. Made when somebody looks for the first time.
+        @ObservationIgnored fileprivate lazy var window = settings.format.hasPicture ? LiveFrame(project, comp) : nil
+        @ObservationIgnored private lazy var plan = try? ExportPlan(project, comp: comp, settings)
         var name: String { url.lastPathComponent }
+        var isRunning: Bool { if case .running = state { return true }; return false }
 
-        init(_ project: Project, _ comp: ID, _ settings: ExportSettings, _ url: URL) { self.project = project; self.comp = comp; self.settings = settings; self.url = url }
+        init(_ project: Project, _ comp: ID, _ settings: ExportSettings, _ url: URL, who: String? = nil, id: String = UUID().uuidString) {
+            self.project = project; self.comp = comp; self.settings = settings; self.url = url; self.who = who; self.id = id
+        }
+
+        fileprivate func look() {
+            window?.show((plan?.start ?? 0) + progress * (plan?.seconds ?? 0)) { i in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.picture = i } } }
+        }
     }
 
     /// Set from the main thread, read by the one that exports.
@@ -40,7 +56,10 @@ final class ExportQueue {
     @ObservationIgnored weak var model: AppModel?
     /// Oldest first; finished ones stay until they are cleared away.
     private(set) var jobs: [Job] = []
-    var running: Job? { jobs.first { if case .running = $0.state { return true }; return false } }
+    /// One of the person's and one of the agents' can run at the same time.
+    var running: [Job] { jobs.filter(\.isRunning) }
+    /// The next one of the person's has to wait.
+    var isBusy: Bool { jobs.contains { $0.who == nil && $0.isRunning } }
     var waiting: [Job] { jobs.filter { if case .waiting = $0.state { return true }; return false } }
     var hasFailed: Bool { finished.contains { if case .failed = $0.state { return true }; return false } }
     var finished: [Job] { jobs.filter { switch $0.state { case .done, .failed: return true; default: return false } } }
@@ -48,7 +67,7 @@ final class ExportQueue {
     /// A name nothing has yet, not even an export that is still to come.
     func freeName(_ url: URL) -> URL {
         func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
-        let coming = Set((waiting + [running].compactMap { $0 }).map { key($0.url) })
+        let coming = Set((waiting + running).map { key($0.url) })
         let folder = url.deletingLastPathComponent(), ending = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)", base = String(url.lastPathComponent.dropLast(ending.count))
         var u = url, n = 2
         while FileManager.default.fileExists(atPath: u.path) || coming.contains(key(u)) { u = folder.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
@@ -61,7 +80,9 @@ final class ExportQueue {
     }
 
     func stop(_ j: Job) {
+        if j.who != nil { engine?.stopExport(j.id) }
         j.stop.set()
+        j.isStopping = true
         if case .waiting = j.state { j.state = .stopped; jobs.removeAll { $0.id == j.id } }
     }
 
@@ -69,13 +90,33 @@ final class ExportQueue {
 
     func clear() { jobs.removeAll { switch $0.state { case .done, .failed, .stopped: return true; default: return false } } }
 
+    @ObservationIgnored private var engine: CommandEngine?
+
+    /// Shows what agents export with these commands.
+    func follow(_ e: CommandEngine) {
+        engine = e
+        e.exportNews = { n in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.heard(n) } } }
+    }
+
+    private func heard(_ n: ExportNews) {
+        if case .waiting = n.state { jobs.append(Job(n.project, n.comp, n.settings, n.url, who: n.who, id: n.id)) }
+        guard let j = jobs.first(where: { $0.id == n.id }) else { return }
+        switch n.state {
+        case .waiting: break
+        case .running(let x):
+            if !j.isRunning { j.state = .running; j.began = Date() }
+            moved(j, x)
+        case .done(let r): finish(j, .done(r))
+        case .failed(let why): finish(j, .failed(why))
+        case .stopped: finish(j, .stopped)
+        }
+    }
+
     private func next() {
-        guard running == nil, let j = waiting.first else { return }
+        guard !isBusy, let j = waiting.first(where: { $0.who == nil }) else { return }
         j.state = .running
         j.began = Date()
         let p = j.project, comp = j.comp, s = j.settings, url = j.url, stop = j.stop
-        let start = (try? ExportPlan(p, comp: comp, s))?.start ?? 0, length = (try? ExportPlan(p, comp: comp, s))?.seconds ?? 0
-        let window = s.format.hasPicture ? LiveFrame(p, comp) : nil
         DispatchQueue.global(qos: .userInitiated).async {
             // Tools of its own, so it doesn't fight the viewer over them.
             let mixer = Mixer()
@@ -85,16 +126,17 @@ final class ExportQueue {
                     let now = CACurrentMediaTime()
                     if now - told > 0.1 || x >= 1 {
                         told = now
-                        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                            self?.moved(j, x)
-                            // Only while somebody looks: it takes time from the export.
-                            if self?.model?.panels.over == .exports { window?.show(start + x * length) { image in DispatchQueue.main.async { MainActor.assumeIsolated { j.picture = image } } } }
-                        } }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.moved(j, x) } }
                     }
                     return !stop.isSet
                 }
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.finish(j, r) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                switch r {
+                case .success(let r): self?.finish(j, .done(r))
+                case .failure(let e): self?.finish(j, stop.isSet ? .stopped : .failed(e.localizedDescription))
+                }
+            } }
         }
     }
 
@@ -106,33 +148,31 @@ final class ExportQueue {
             let l = spent / x * (1 - x)
             j.left = j.left.map { $0 * 0.8 + l * 0.2 } ?? l
         }
+        // Only while somebody looks: it takes time from the export.
+        if model?.panels.over == .exports { j.look() }
         if !Saved.testing { NSApp.dockTile.badgeLabel = "\(Int(x * 100)) %" }
     }
 
-    private func finish(_ j: Job, _ r: Result<Exporter.Result, Error>) {
+    private func finish(_ j: Job, _ end: Job.State) {
         if !Saved.testing { NSApp.dockTile.badgeLabel = nil }
-        switch r {
-        case .success(let done):
-            j.state = .done(done)
+        j.state = end
+        switch end {
+        case .done(let done):
             j.url = done.url
             j.progress = 1
             let u = done.url, trouble = done.problems.count
-            let text = "“\(u.lastPathComponent)” is ready." + (trouble > 0 ? " \(trouble == 1 ? "One thing" : "\(trouble) things") in it couldn’t be drawn as it should." : "")
+            let text = (j.who.map { "\($0) exported “\(u.lastPathComponent)”." } ?? "“\(u.lastPathComponent)” is ready.") + (trouble > 0 ? " \(trouble == 1 ? "One thing" : "\(trouble) things") in it couldn’t be drawn as it should." : "")
             var buttons = [AppModel.Toast.Button(title: "Show in Finder") { Finder.show([u]) }]
             if j.settings.format != .png { buttons.append(.init(title: "Play") { Finder.open(u) }) }
             model?.say(text, bad: trouble > 0, buttons)
-            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-        case .failure(let e):
-            if j.stop.isSet {
-                j.state = .stopped
-                jobs.removeAll { $0.id == j.id }
-                model?.say("The export was stopped.")
-            } else {
-                j.state = .failed(e.localizedDescription)
-                // The bubble says why.
-                let m = model, open = m?.panels.over == .exports
-                m?.say("“\(j.name)” could not be exported.", bad: true, open ? [] : [.init(title: "Why?") { m?.panels.over = .exports }])
-            }
+            if let app = NSApp, !app.isActive, !Saved.testing { app.requestUserAttention(.informationalRequest) }
+        case .failed:
+            // The bubble says why.
+            let m = model, open = m?.panels.over == .exports
+            m?.say("“\(j.name)” could not be exported.", bad: true, open ? [] : [.init(title: "Why?") { m?.panels.over = .exports }])
+        default:
+            jobs.removeAll { $0.id == j.id }
+            model?.say("The export was stopped.")
         }
         // Only the last few are worth remembering.
         while finished.count > 6, let old = finished.first { jobs.removeAll { $0.id == old.id } }

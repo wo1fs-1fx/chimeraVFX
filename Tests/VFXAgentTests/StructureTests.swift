@@ -52,6 +52,35 @@ import VFXRender
         #expect(b.ok(["op": "add_captions", "captions": [["start": 6, "end": 7, "text": "More"]]]).warnings.contains { $0.contains("still there") })
     }
 
+    @Test func captionsAreOneGroup() throws {
+        let b = try Bench.colors()
+        // Spoken words are read faster than titles, and a design that colors one word after the other is no mistake.
+        let r = b.ok(["op": "add_captions", "style": "Karaoke", "captions": [["start": 0.5, "end": 1.5, "text": "about making bread now"], ["start": 1.5, "end": 3, "text": "at home"]]])
+        #expect(b.ok(["op": "check"]).message.hasPrefix("No problems"), "\(b.run(["op": "check"]).message)")
+        b.ok(["op": "set", "clip": "captions", "set": ["size": 44]])
+        #expect(try r.clips.allSatisfy { try b.clip($0).props["size"]?.value == .number(44) } && b.clip("c6").props["size"]?.value != .number(44))
+        b.ok(["op": "delete_clips", "clip": "captions"])
+        #expect(try b.comp.clips.map(\.id) == ["c1", "c2", "c3", "c4", "c5", "c6"])
+        b.no(["op": "set", "clip": "captions", "set": ["size": 44]], "captions")
+    }
+
+    /// Titles that count, fill up or lie on each other look fine to someone who sees them.
+    @Test func finishedTitlesPassTheCheck() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        b.ok(["op": "add_solid", "color": "#203040", "duration": 5])
+        for j: JSON in [["title": "Countdown", "duration": 5], ["title": "Clean Title", "texts": ["Rome", "three days in May"], "duration": 4], ["title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3], ["title": "progress bar"]] {
+            guard var o = j.object else { continue }
+            o["op"] = "add_title"
+            if o["at"] == nil { o["at"] = 0 }
+            let r = b.ok(.object(o)), c = b.ok(["op": "check"])
+            #expect(c.message.hasPrefix("No problems"), "\(r.message) \(c.message)")
+            b.ok(["op": "undo"])
+        }
+        // But one that can't be read in its time doesn't.
+        b.ok(["op": "add_text", "text": "There is far too much to read here for a moment as short as this one", "at": 0, "duration": 1])
+        #expect(b.ok(["op": "check"]).message.contains("too short to read"))
+    }
+
     @Test func captionsThatCantBeRead() throws {
         let b = try Bench.colors(), before = try b.project
         b.no(["op": "add_captions"], "captions")

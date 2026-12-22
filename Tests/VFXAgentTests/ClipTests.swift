@@ -189,6 +189,17 @@ import VFXCore
         b.no(["op": "delete_clips", "clip": "all"])
     }
 
+    @Test func aCopyOverTheOriginal() throws {
+        let b = try Bench.full()
+        let r = b.ok(["op": "duplicate", "clip": "c1", "lane": 2])
+        let k = try b.clip(r.clip)
+        #expect(k.lane == 2 && k.start == 0 && k.duration == 5 && k.muted && r.warnings.contains { $0.contains("play twice") }, "\(r.all)")
+        // Pictures have no sound that could double, and with a time it goes there.
+        #expect(b.ok(["op": "duplicate", "clip": "c3", "lane": 2]).warnings.isEmpty)
+        let later = b.ok(["op": "duplicate", "clip": "c1", "lane": 3, "to": 10])
+        #expect(try b.clip(later.clip).start == 10 && !b.clip(later.clip).muted)
+    }
+
     @Test func locksAreRespected() throws {
         let b = try Bench.colors()
         b.ok(["op": "set", "clip": "c2", "set": ["locked": true]])

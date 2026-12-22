@@ -124,8 +124,8 @@ final class PathHandles: StageHandles {
                                  click: { [weak self] in if bends { self?.convert(t, [i]) } else { self?.pick(t, i, adding: $0.flags.contains(.shift)) } }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
             }
             if t.path, flags.isDisjoint(with: [.shift, .command]), place(t, p, s) != nil {
-                // Where the path crosses the clip itself, a drag means the clip.
-                let onClip = t.rig.corners.map { BoxHandles.inside(p, $0.map(s.map.view)) } ?? false
+                // Where the path crosses a selected clip, a drag means the clip.
+                let onClip = s.onSelected(p)
                 return StageGrip(id: "path \(t.rig.id)", cursor: StageCursor.pen(.add), follows: true, drag: { [weak self] q in
                     guard let self else { return nil }
                     if onClip { return self.view.moveSelected(q) }

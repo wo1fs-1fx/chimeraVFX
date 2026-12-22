@@ -1,0 +1,136 @@
+import AppKit
+import SwiftUI
+import Testing
+import VFXCore
+@testable import ChimeraVFXApp
+
+/// Typing into fields: the real ones, in a window that is never shown.
+@MainActor @Suite(.serialized)
+struct FieldTests {
+    /// A window with one field, and what was changed there.
+    @MainActor private final class Desk<V> {
+        let ring = FieldRing()
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 160, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        private(set) var changes: [V] = []
+
+        init<F: View>(_ field: (@escaping (V, Bool) -> Void) -> F) {
+            _ = NSApplication.shared
+            window.isReleasedWhenClosed = false
+            let view = field { [weak self] v, _ in self?.changes.append(v) }
+            window.contentView = NSHostingView(rootView: view.environment(\.fieldRing, ring))
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+
+        var editor: NSTextView? { window.firstResponder as? NSTextView }
+        /// Starts typing, and gives back what is there.
+        func begin() async -> String? { ring.wanted = "a"; await ModelBench.until(8) { editor != nil }; return editor?.string }
+        func type(_ s: String) { editor?.insertText(s, replacementRange: NSRange(location: 0, length: editor?.string.utf16.count ?? 0)) }
+        func press(_ s: Selector) { editor?.doCommand(by: s) }
+        func leave() async { window.makeFirstResponder(nil); await gone() }
+        /// (The field goes with the next picture of the window.)
+        func gone() async { await ModelBench.until(8) { editor == nil && !hasField(window.contentView) } }
+        private func hasField(_ v: NSView?) -> Bool { v is NSTextField || v?.subviews.contains(where: hasField) ?? false }
+    }
+    private func number(_ v: Double, words: NumberField.Words? = nil, mixed: Bool = false) -> Desk<Double> {
+        Desk { NumberField(v, mixed: mixed, words: words, place: "a", change: $0) }
+    }
+
+    /// A number shows fewer digits than it has. Clicking it and leaving again isn't a change.
+    @Test func readingANumberDoesntChangeIt() async {
+        let d = number(100.0 / 3)
+        #expect(await d.begin() == "33.3333")
+        await d.leave()
+        #expect(await d.begin() == "33.3333")
+        d.press(#selector(NSResponder.insertNewline(_:)))
+        await d.gone()
+        #expect(d.changes == [])
+        let t = number(1.2345, words: .init(show: { String(format: "%.1fs", $0) }, read: { s, _ in Double(s.dropLast()) }))
+        #expect(await t.begin() == "1.2s")
+        await t.leave()
+        #expect(t.changes == [])
+        let m = number(5, mixed: true)
+        #expect(await m.begin() == "")
+        await m.leave()
+        #expect(m.changes == [])
+    }
+
+    @Test func typingANumber() async {
+        let v = 100.0 / 3, d = number(v)
+        _ = await d.begin()
+        d.type("12")
+        await d.leave()
+        _ = await d.begin()
+        d.type("+1")
+        d.press(#selector(NSResponder.insertNewline(_:)))
+        await d.gone()
+        #expect(d.changes == [12, v + 1])
+        _ = await d.begin()
+        d.type("99")
+        d.press(#selector(NSResponder.cancelOperation(_:)))
+        await d.gone()
+        _ = await d.begin()
+        d.type("seven")
+        await d.leave()
+        #expect(d.changes.count == 2)
+        // Several values that differ: also when it is the one of the first.
+        let m = number(5, mixed: true)
+        _ = await m.begin()
+        m.type("5")
+        await m.leave()
+        #expect(m.changes == [5])
+    }
+
+    /// The arrow keys change it at once. Leaving isn't another change.
+    @Test func arrowKeysInANumber() async {
+        let v = 100.0 / 3, d = number(v)
+        _ = await d.begin()
+        d.press(#selector(NSResponder.moveUp(_:)))
+        d.press(#selector(NSResponder.moveUp(_:)))
+        await d.leave()
+        #expect(d.changes == [v + 1, v + 2])
+        _ = await d.begin()
+        d.type("7")
+        d.press(#selector(NSResponder.moveDown(_:)))
+        await d.leave()
+        #expect(d.changes.last == 6 && d.changes.count == 3)
+    }
+
+    /// Tab goes on to the next field. When there is no other, it ends typing: starting again at once would leave a field that keeps nothing.
+    @Test func tabInTheOnlyField() async {
+        let d = number(5)
+        d.ring.order = { ["a"] }
+        _ = await d.begin()
+        d.type("6")
+        d.press(#selector(NSResponder.insertTab(_:)))
+        await d.gone()
+        #expect(d.changes == [6] && d.editor == nil)
+        #expect(await d.begin() == "5")
+        d.type("7")
+        await d.leave()
+        #expect(d.changes == [6, 7])
+    }
+
+    @Test func readingAColorDoesntChangeIt() async {
+        let d = Desk<RGBA> { ColorWell(color: RGBA(0.1234, 0.5, 0.777), id: "a", place: "a", change: $0) }
+        #expect(await d.begin() != nil)
+        await d.leave()
+        #expect(d.changes == [])
+        _ = await d.begin()
+        d.type("ff0000")
+        await d.leave()
+        #expect(d.changes == [RGBA(1, 0, 0)])
+    }
+
+    @Test func fieldsOnTheTimeline() {
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 160, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        var got: [String?] = []
+        func show() -> InlineField { InlineField.show(in: window.contentView!, NSRect(x: 0, y: 0, width: 80, height: 20), "33.333", font: .systemFont(ofSize: 11)) { got.append($0) } }
+        _ = show()
+        window.makeFirstResponder(nil)
+        let f = show()
+        f.stringValue = "12"
+        window.makeFirstResponder(nil)
+        #expect(got == [nil, "12"])
+    }
+}

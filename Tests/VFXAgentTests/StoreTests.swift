@@ -156,6 +156,21 @@ import VFXCore
 
     // MARK: Undo
 
+    /// An agent that was told about c1 must not find something else under that name after an undo.
+    @Test func undoneIDsAreNotGivenOutAgain() throws {
+        let s = store(), h = FileHost(store: s)
+        try h.create(project("a"), who: "t")
+        func add() throws -> ID { try h.edit("a", who: "t") { p in let id = p.newID("c"); p.name += id; return (id, "Add \(id)") } }
+        let one = try add(), two = try add()
+        _ = try h.undo("a", redo: false, who: "t")
+        _ = try h.undo("a", redo: false, who: "t")
+        #expect(try ![one, two].contains(add()))
+        // Taking an id and doing nothing with it is no change.
+        let n = History(s.history("a")).list().count
+        try h.edit("a", who: "t") { p in (p.newID("c"), "Nothing") }
+        #expect(History(s.history("a")).list().count == n)
+    }
+
     @Test func undoAndRedoWalkThroughTheChanges() throws {
         let s = store(), h = FileHost(store: s)
         try h.create(project("a", "0"), who: "t")

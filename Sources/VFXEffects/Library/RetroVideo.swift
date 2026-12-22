@@ -108,7 +108,7 @@ extension RetroEffects {
             EffectPreset("Evening News", ["strength": 45, "glow": 25, "stars": 0, "tails": 50, "fringes": 70, "warmth": 5]),
             EffectPreset("Dream Sequence", ["strength": 100, "glow": 180, "stars": 80, "tails": 95, "warmth": 25]),
         ],
-        passes: [.run("tubes"), .run("glints", scale: 0.25), .blur(scale: 0.25, input: 1) { _ in 4 }, .blur(scale: 0.25, input: 1) { _ in 46 }, .run("rays", scale: 0.5), .run("show")],
+        passes: [.run("tubes"), .run("glints", scale: 0.5), .blur(scale: 0.5, input: 1) { _ in 4 }, .blur(scale: 0.25, input: 1) { _ in 46 }, .run("rays", scale: 0.5), .run("show")],
         memory: .feedback(warmup: { Int(10 + $0["tails"] * 0.7) }),
         margin: { 10 + ($0["stars"] > 0 ? 190 : ($0["glow"] > 0 ? 100 : 0)) },
         shader: """
@@ -127,9 +127,10 @@ extension RetroEffects {
         // Every small glint sends rays in a few directions. They get thinner and redder on the way.
         float4 rays(FX fx, P p) {
           float3 s = 0.0; if (p.stars <= 0.0) return 0.0;
+          float from = fract(52.9829189 * fract(dot(floor(fx.pos * 0.5), float2(0.06711056, 0.00583715)))); // hides the steps
           for (int k = 0; k < p.rays; k++) {
             float a = (float(k) + 0.5) * TAU / float(p.rays) + (p.rays == 4 ? 0.0 : 0.35); float2 dir = float2(cos(a), sin(a)) * fx.unit();
-            for (int i = 1; i <= 20; i++) { float d = float(i) / 20.0; float2 at = fx.uv - dir * d * d * 210.0; float3 g = max(fx.pass(2, at).rgb - fx.pass(3, at).rgb * 1.7, 0.0); s += g * (0.25 + d) * (1.0 - d) * (1.0 - d) * mix(float3(1.0), float3(1.1, 0.75, 0.6), d); }
+            for (int i = 0; i < 20; i++) { float d = (float(i) + 0.5 + from) / 20.0; float2 at = fx.uv - dir * d * d * 210.0; float3 g = max(fx.pass(2, at).rgb - fx.pass(3, at).rgb * 1.7, 0.0); s += g * (0.25 + d) * (1.0 - d) * (1.0 - d) * mix(float3(1.0), float3(1.1, 0.75, 0.6), d); }
           }
           return float4(s * 0.95, 0.0);
         }

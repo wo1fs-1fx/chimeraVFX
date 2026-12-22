@@ -496,6 +496,270 @@ private let library: Void = EffectLibrary.install()
     }
 }
 
+/// Titles that change after they were added: other words, lines that go and come back, another place, color or frame.
+@Suite struct TitleUseTests {
+    init() { _ = library }
+
+    /// A project with a title in it, added the way the app and the commands do it, and read back from its file.
+    static func add(_ t: TitlePreset, _ texts: [String], _ f: (Int, Int, Double) = (1920, 1080, 30), color: RGBA? = nil, duration: Double? = nil) throws -> Project {
+        var p = Project(id: "p", name: "P", width: f.0, height: f.1, fps: f.2), ids: [ID: ID] = [:]
+        p.comps[0].clips = [Clip(id: p.newID("c"), kind: .solid, name: "Background", duration: 60)]
+        let made = t.build(texts, .init(comp: p.comps[0], start: p.comps[0].snapToFrame(2), duration: duration ?? t.duration, color: color)), link = made.count > 1 ? p.newID("l") : nil
+        for k in made { ids[k.id] = p.newID("c") }
+        for m in made {
+            var k = m
+            k.id = ids[m.id] ?? ""; k.lane += 2; k.link = link
+            k.parent = m.parent.flatMap { ids[$0] }
+            k.matte = m.matte.flatMap { x in ids[x.clip].map { Matte(clip: $0, kind: x.kind, inverted: x.inverted) } }
+            for i in k.effects.indices { k.effects[i].id = p.newID("e") }
+            p.comps[0].clips.append(k)
+        }
+        return try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(p))
+    }
+
+    /// The clip that shows a field, where it isn't called like it.
+    static let called = ["captionPop Text": "Caption", "captionBoxes Text": "Caption", "captionPlain Text": "Caption", "captionKaraoke Text": "Line", "neonSign Sign": "Core", "typewriterTitle Text": "Typing",
+                         "lowerBubble Text": "Speech", "rollingCredits Credits": "Names"]
+    static let cut = ["wordSlam", "scaleRush", "stackedLines"]
+
+    static func title(_ p: Project) -> [Clip] { Array(p.comps[0].clips.dropFirst()) }
+    static func clip(_ name: String, _ p: Project) throws -> Clip { try #require(title(p).first { $0.name == name }) }
+    static func clip(_ field: Int, of t: TitlePreset, _ p: Project) throws -> Clip { try clip(called["\(t.id) \(t.fields[field].name)"] ?? t.fields[field].name, p) }
+
+    /// Changes a clip, and lets its title follow as the app does after every change.
+    @discardableResult static func change(_ k: Clip, _ p: inout Project, _ f: (inout Clip) -> Void) throws -> [ID] {
+        let before = p
+        f(&p.comps[0].clips[try #require(p.comps[0].index(k.id))])
+        return TitleUse.follow(from: before, to: &p)
+    }
+    @discardableResult static func type(_ text: String, _ k: Clip, _ p: inout Project) throws -> [ID] { try change(k, &p) { $0.props["text"] = Prop(.text(text)) } }
+
+    static func near(_ a: Prop, _ b: Prop) -> Bool {
+        func near(_ x: Value, _ y: Value) -> Bool {
+            if case .outline(let a) = x, case .outline(let b) = y { return zip(a.points, b.points).allSatisfy { ($0.p - $1.p).length < 1e-3 } }
+            guard let a = x.components, let b = y.components, a.count == b.count else { return x == y }
+            return zip(a, b).allSatisfy { abs($0 - $1) <= 3e-3 * max(1, abs($0)) }
+        }
+        return a.keys.count == b.keys.count && (a.keys.isEmpty ? near(a.value, b.value) : zip(a.keys, b.keys).allSatisfy { abs($0.t - $1.t) < 1e-3 && near($0.v, $1.v) && $0.out == $1.out && $0.curve == $1.curve })
+    }
+
+    /// What is different from the same title made of these words in the first place.
+    static func off(_ p: Project, _ t: TitlePreset, _ texts: [String], color: RGBA? = nil, duration: Double? = nil, but skip: Set<String> = []) -> [String] {
+        let c = p.comps[0], fresh = t.build(texts, .init(comp: c, start: c.snapToFrame(2), duration: duration ?? t.duration, color: color)), mine = title(p)
+        func order(_ l: [Clip]) -> [Clip] { l.sorted { $0.lane == $1.lane ? $0.start < $1.start : $0.lane < $1.lane } }
+        guard mine.count == fresh.count else { return ["\(order(mine).map(\.name)) instead of \(order(fresh).map(\.name))"] }
+        var out: [String] = []
+        let up = (mine.map(\.lane).min() ?? 0) - 1
+        for (k, n) in zip(order(mine), order(fresh)) {
+            if k.kind != n.kind || k.lane != n.lane + up || abs(k.start - n.start) > 1e-3 || abs(k.duration - n.duration) > 1e-3 { out.append("\(k.name): \(k.lane) \(k.start)…\(k.end) instead of \(n.lane + up) \(n.start)…\(n.end)") }
+            if mine.count > 1 && k.link == nil || k.link != mine[0].link { out.append("\(k.name): link \(k.link ?? "none")") }
+            for (a, b) in [(k.parent, n.parent), (k.matte?.clip, n.matte?.clip)] {
+                if mine.first(where: { $0.id == a })?.name != fresh.first(where: { $0.id == b })?.name { out.append("\(k.name): follows \(a ?? "none")") }
+            }
+            for id in Set(k.props.keys).union(n.props.keys) where !skip.contains(id) && !near(k.prop(id), n.prop(id)) { out.append("\(k.name).\(id): \(k.prop(id).look) instead of \(n.prop(id).look)") }
+            for (a, b) in zip(k.effects, n.effects) { for (id, v) in b.params where a.params[id].map({ !near($0, v) }) ?? true { out.append("\(k.name): \(b.type).\(id)") } }
+        }
+        return out
+    }
+
+    /// The most important one: whatever is typed over a title, it ends up as if it had been made with these words.
+    @Test(arguments: TitlePresets.all.map(\.id)) func followsItsWords(_ id: String) throws {
+        let t = try #require(PresetRegistry.shared.title(id))
+        for f in TitlePresetTests.formats.prefix(2) {
+            for long in [false, true] {
+                var p = try Self.add(t, [], f), texts = t.fields.map(\.example)
+                if Self.cut.contains(id) {
+                    let words = Self.title(p).sorted { $0.start == $1.start ? $0.lane < $1.lane : $0.start < $1.start }
+                    texts = [words.indices.map { long ? "Remarkable \($0)" : String("XYZABC".dropFirst($0).prefix(2)) }.joined(separator: "\n")]
+                    for (k, w) in zip(words, texts[0].components(separatedBy: "\n")) { try Self.type(w, k, &p) }
+                } else {
+                    for i in t.fields.indices {
+                        texts[i] = long ? "The complete and slightly embarrassing history of \(i)" : "Oh \(i)"
+                        switch "\(id) \(t.fields[i].name)" {
+                        case "countdownNumber Number": texts[i] = long ? "12" : "2"
+                        case "verticalRoll Words": texts[i] = long ? "mountains\nrivers\nextraordinary weather\nlakes\nsnow" : "a\nb"
+                        case "rollingCredits Credits":
+                            // Somebody types in the column of the names, one line more than there are jobs.
+                            let names = "Zoe\nMaximilian Featherstonehaugh\nIda\n\nBo\n\nEveryone else" + (long ? "\nAnd you" : ""), roles = try Self.clip("Roles", p).prop("text").value.text
+                            texts[i] = TitleMotion.rows(roles: roles, names: names)
+                            try Self.type(names, try Self.clip("Names", p), &p)
+                            continue
+                        default: break
+                        }
+                        try Self.type(texts[i], try Self.clip(i, of: t, p), &p)
+                    }
+                }
+                let off = Self.off(p, t, texts)
+                #expect(off.isEmpty, "\(id), \(f), \(long ? "long" : "short"): \(off.prefix(4))")
+            }
+        }
+    }
+
+    /// Letter by letter, through the moment when there is nothing left.
+    @Test func followsEveryLetter() throws {
+        for (id, field) in [("lowerBar", 0), ("lowerBoxes", 1), ("splitLine", 1), ("glitchTitle", 0), ("captionKaraoke", 0), ("typewriterTitle", 0), ("cleanTitle", 0), ("lowerBubble", 1)] {
+            let t = try #require(PresetRegistry.shared.title(id))
+            var p = try Self.add(t, []), texts = t.fields.map(\.example), now = texts[field]
+            let k = try Self.clip(field, of: t, p), new = "Ann Lee, \nboth of them"
+            for _ in now { now.removeLast(); try Self.type(now, k, &p) }
+            #expect(Self.title(p).count == t.build([], .init(comp: p.comps[0], start: 0, duration: t.duration)).count, "\(id) loses clips while somebody types")
+            for c in new { now.append(c); try Self.type(now, k, &p); #expect(p.comps[0].clip(k.id)?.prop("text").value.text == now, "\(id) changes what is being typed") }
+            texts[field] = new
+            let off = Self.off(p, t, texts)
+            #expect(off.isEmpty, "\(id): \(off.prefix(4))")
+        }
+    }
+
+    /// What somebody changed stays, and the whole title stays where it was put.
+    @Test func keepsWhatWasChanged() throws {
+        let t = try #require(PresetRegistry.shared.title("lowerBar")), by = Vec2(200, -340)
+        var p = try Self.add(t, [], color: RGBA(hex: 0x12D672))
+        for i in p.comps[0].clips.indices.dropFirst() { p.comps[0].clips[i].props["position"] = p.comps[0].clips[i].prop("position").map { .point($0.point + by) } }
+        try Self.change(try Self.clip("Name", p), &p) { $0.props["color"] = Prop(.color(RGBA(hex: 0xFFEE00))); $0.props["font"] = "Futura" }
+        try Self.change(try Self.clip("Bar", p), &p) { $0.props["opacity"] = 60; $0.name = "Dark Bar" }
+        let role = try Self.clip("Role", p)
+        #expect(TitleUse.find(role.id, in: p.comps[0])?.color.map { $0.g > 0.8 && $0.r < 0.1 } == true)
+        // The bar has a name of its own now, so it isn't part of the title any more; the rest is.
+        let bar = try Self.clip("Dark Bar", p), long = "Head of absolutely everything in this building"
+        let moved = try Self.type(long, role, &p)
+        #expect(!moved.contains(bar.id) && p.comps[0].clip(bar.id) == bar)
+        try Self.change(bar, &p) { $0.name = "Bar" }
+        try Self.type("Maximiliana Featherstonehaugh", try Self.clip("Name", p), &p)
+        let fresh = t.build(["Maximiliana Featherstonehaugh", long], .init(comp: p.comps[0], start: 2, duration: t.duration, color: RGBA(hex: 0x12D672)))
+        for n in fresh {
+            let k = try Self.clip(n.name, p)
+            #expect((k.prop("position").value.point - n.prop("position").value.point - by).length < 0.05, "\(n.name) isn't where the title was put")
+            if n.name != "Bar" { for id in ["size", "wrap"] where n.kind == .text { #expect(Self.near(k.prop(id), n.prop(id)), "\(n.name).\(id)") } }
+        }
+        let name = try Self.clip("Name", p)
+        #expect(name.prop("color").value.color == RGBA(hex: 0xFFEE00) && name.prop("font").value.text == "Futura")
+        #expect(try Self.clip("Bar", p).prop("opacity").value.number == 60)
+    }
+
+    /// Made larger as a whole, texts by their scale and shapes by their size, as the picture's handles do it.
+    @Test func staysAsLargeAsItWasMade() throws {
+        for id in ["lowerBoxes", "boxedTitle", "cleanTitle", "captionPop"] {
+            let t = try #require(PresetRegistry.shared.title(id)), k = 1.4, by = Vec2(31, -52)
+            var p = try Self.add(t, [])
+            for i in p.comps[0].clips.indices.dropFirst() {
+                var c = p.comps[0].clips[i]
+                c.props["position"] = c.prop("position").grown(k, by)
+                for s in c.kind == .shape ? ["shapeSize", "anchor"] : ["scale"] { c.props[s] = c.prop(s).grown(k) }
+                p.comps[0].clips[i] = c
+            }
+            var texts = t.fields.map(\.example)
+            texts[0] = "Something longer than before"
+            try Self.type(texts[0], try Self.clip(0, of: t, p), &p)
+            for n in t.build(texts, .init(comp: p.comps[0], start: 2, duration: t.duration)) {
+                let c = try Self.clip(n.name, p)
+                #expect((c.prop("position").look.point - n.prop("position").look.point * k - by).length < 0.1, "\(id): \(n.name) is somewhere else")
+                #expect(n.kind == .shape ? (c.prop("shapeSize").value.point - n.prop("shapeSize").value.point * k).length < 0.5 : Self.near(c.prop("size"), n.prop("size")), "\(id): \(n.name) has another size")
+            }
+        }
+    }
+
+    @Test func linesGoAndComeBack() throws {
+        for (id, field) in [("splitLine", 1), ("lowerBoxes", 1), ("lowerBar", 1), ("cleanTitle", 1), ("lowerNews", 2), ("chapterTitle", 0), ("quoteCard", 1), ("glitchTitle", 1)] {
+            let t = try #require(PresetRegistry.shared.title(id)), all = t.fields.map(\.example)
+            var p = try Self.add(t, []), before = p, some = all
+            some[field] = " "
+            // Somebody deletes the text: what belonged to it goes too, and the rest closes up.
+            Timeline.remove([try Self.clip(field, of: t, p).id], comp: "main", in: &p)
+            TitleUse.follow(from: before, to: &p)
+            #expect(Self.off(p, t, some).isEmpty, "\(id): \(Self.off(p, t, some).prefix(4))")
+            before = p
+            // Words for all fields bring it back.
+            let use = try #require(TitleUse.find(Self.title(p)[0].id, in: p.comps[0]))
+            #expect(use.preset.id == id && use.texts[field] == nil && use.texts.filter { $0 != nil }.count == all.count - 1)
+            let clips = use.rewrite(all, in: &p, comp: "main")
+            #expect(Set(clips) == Set(Self.title(p).map(\.id)) && Self.off(p, t, all).isEmpty, "\(id): \(Self.off(p, t, all).prefix(4))")
+        }
+        // A word out of the middle: the others keep their clips and share the time.
+        let t = try #require(PresetRegistry.shared.title("wordSlam"))
+        var p = try Self.add(t, ["Less\ntalk\nmore\nclay"])
+        let before = p, words = Self.title(p)
+        Timeline.remove([words[1].id], comp: "main", in: &p)
+        TitleUse.follow(from: before, to: &p)
+        #expect(Self.title(p).map(\.id) == [words[0].id, words[2].id, words[3].id] && Self.off(p, t, ["Less\nmore\nclay"]).isEmpty, "\(Self.off(p, t, ["Less\nmore\nclay"]).prefix(4))")
+        // All of it: nothing comes back.
+        let full = p
+        Timeline.remove(Set(Self.title(p).map(\.id)), comp: "main", in: &p)
+        #expect(TitleUse.follow(from: full, to: &p).isEmpty && Self.title(p).isEmpty)
+    }
+
+    @Test func takesOtherWordsAndColors() throws {
+        let green = RGBA(hex: 0x12D672), other = RGBA(hex: 0xFF7A2E)
+        for t in TitlePresets.all {
+            var p = try Self.add(t, [], color: green), texts = t.fields.map { _ in "Seven words that nobody has planned for" }
+            if t.id == "countdownNumber" { texts[0] = "5" }
+            let first = Self.title(p), use = try #require(TitleUse.find(first[first.count - 1].id, in: p.comps[0]), "\(t.id) isn't found")
+            #expect(use.preset.id == t.id && Set(use.clips) == Set(first.map(\.id)), "\(t.id) is taken for \(use.preset.id)")
+            #expect(use.color.map { Self.near(Prop(.color($0)), Prop(.color(green))) } ?? !first.contains { k in k.specs.contains { k.prop($0.id).look == .color(green) } }, "\(t.id): \(String(describing: use.color))")
+            // Somebody else's clips are where new ones would go.
+            p.comps[0].clips.append(Clip(id: p.newID("c"), kind: .solid, lane: first.map(\.lane).max()! + 1, start: 0, duration: 60))
+            use.rewrite(texts, color: other, in: &p, comp: "main")
+            #expect(Set(p.comps[0].clips.map(\.id)).count == p.comps[0].clips.count)
+            for (i, k) in p.comps[0].clips.enumerated() { #expect(!p.comps[0].clips[..<i].contains { $0.lane == k.lane && $0.start < k.end - 1e-3 && $0.end > k.start + 1e-3 }, "\(t.id): \(k.name) lies over another clip") }
+            p.comps[0].clips.removeAll { $0.kind == .solid && $0.lane > 0 }
+            let off = Self.off(p, t, texts, color: other)
+            #expect(off.isEmpty, "\(t.id): \(off.prefix(4))")
+        }
+    }
+
+    /// Another frame, with or without everything in it growing along: the title is set anew for it.
+    @Test func followsTheFrame() throws {
+        for id in ["cleanTitle", "lowerBar", "splitLine", "boxedTitle", "endCard", "captionPop", "quoteCard"] {
+            let t = try #require(PresetRegistry.shared.title(id))
+            var p = try Self.add(t, [])
+            let before = p
+            p.comps[0].width = 1080; p.comps[0].height = 1920
+            TitleUse.follow(from: before, to: &p)
+            #expect(Self.off(p, t, []).isEmpty, "\(id): \(Self.off(p, t, []).prefix(4))")
+        }
+    }
+
+    @Test func leavesOtherThingsAlone() throws {
+        // Texts of one's own, with names that titles have too.
+        var p = try Self.add(try #require(PresetRegistry.shared.title("cleanTitle")), [])
+        for name in ["Title", "Caption", "HELLO", "Name"] {
+            var k = Clip(id: p.newID("c"), kind: .text, name: name, lane: 9, start: 10, duration: 4)
+            k.props = ["text": "HELLO", "size": 120, "position": Prop(.point(Vec2(30, 40)))]
+            p.comps[0].clips.append(k)
+            #expect(TitleUse.find(k.id, in: p.comps[0]) == nil)
+            let before = p
+            #expect(try Self.type("A much longer text than this was", k, &p).isEmpty)
+            #expect(p.comps[0].clips.dropLast() == before.comps[0].clips.dropLast())
+            p.comps[0].clips.removeLast()
+        }
+        // Titles that were taken apart, cut in two or locked don't change behind somebody's back.
+        var q = p
+        for i in q.comps[0].clips.indices { q.comps[0].clips[i].link = nil }
+        #expect(try Self.type("Something else entirely", try Self.clip("Title", q), &q).isEmpty)
+        q = p
+        q.comps[0].lanes[try Self.clip("Subtitle", q).lane] = Lane(locked: true)
+        #expect(try Self.type("Something\nelse", try Self.clip("Title", q), &q) == [try Self.clip("Title", q).id])
+    }
+
+    /// It is asked after every step of every drag, and after every letter.
+    @Test func isFast() throws {
+        let t = try #require(PresetRegistry.shared.title("glitchTitle"))
+        var p = try Self.add(t, [])
+        for i in 0..<2000 { var k = Clip(id: "x\(i)", kind: i % 3 == 0 ? .text : .image, name: "Title", lane: 10 + i % 5, start: Double(i), duration: 1); k.props["text"] = Prop(.text("Text \(i)")); p.comps[0].clips.append(k) }
+        let title = try Self.clip("Title", p), clock = ContinuousClock()
+        var drag = Duration.zero, letter = Duration.zero
+        for i in 0..<10 {
+            var before = p
+            p.comps[0].clips[0].props["opacity"] = Prop(.number(Double(i)))
+            drag += clock.measure { TitleUse.follow(from: before, to: &p) }
+            before = p
+            p.comps[0].clips[try #require(p.comps[0].index(title.id))].props["text"] = Prop(.text("Signal \(i)"))
+            letter += clock.measure { TitleUse.follow(from: before, to: &p) }
+        }
+        print("follow: \(drag / 10) for a drag, \(letter / 10) for a letter")
+        #expect(drag / 10 < .milliseconds(40) && letter / 10 < .milliseconds(200))
+    }
+}
+
 /// Looks: what they are made of exists and takes their settings, and each of them does something to a picture without leaving holes in it.
 @Suite struct EffectStackTests {
     init() { _ = library }

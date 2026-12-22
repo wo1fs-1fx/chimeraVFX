@@ -123,10 +123,10 @@ final class Screen: @unchecked Sendable {
     /// Whether squares show where the picture is transparent. The next frame that is drawn has it.
     var checker: Bool { get { lock.lock(); defer { lock.unlock() }; return seeThrough } set { lock.lock(); seeThrough = newValue; lock.unlock() } }
 
-    /// A hidden window has no drawables to give: nothing is presented while it is.
+    /// A hidden window has no drawables to give: nothing is presented while it is, and playing goes on without drawing.
     func setVisible(_ v: Bool) {
         lock.lock(); visible = v; let s = shown; lock.unlock()
-        if v { present(s) }
+        if v { present(s); wake() }
     }
 
     /// The picture on screen, for the color picker and for saving a frame.
@@ -309,7 +309,7 @@ final class Screen: @unchecked Sendable {
     private func fill() {
         while true {
             lock.lock()
-            guard let p = plan else { filling = false; lock.unlock(); return }
+            guard let p = plan, visible else { filling = false; lock.unlock(); return }
             let need = upcoming(p)
             func has(_ s: Slot, _ f: Int) -> Bool { s.frame == f && s.revision == p.revision && s.ready }
             guard let f = need.first(where: { f in !slots.contains { has($0, f) } }),

@@ -43,11 +43,11 @@ extension Analysis {
             guard let u = Places.file(item, project: project), let s = CGImageSourceCreateWithURL(u as CFURL, nil), let c = CGImageSourceCreateThumbnailAtIndex(s, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2048,
             ] as CFDictionary) else { throw CommandError("The picture “\(item.name)” can't be read: \(item.path).") }
-            let s1 = see(c)
-            return Footage(shots: [Footage.Shot(start: 0, end: 0, seen: s1, moment: 0)], best: [], labels: s1.labels.map(\.name))
+            let seen = see(c)
+            return Footage(shots: [Footage.Shot(start: 0, end: 0, seen: seen, moment: 0)], best: [], labels: seen.labels.map(\.name))
         }
         let asset = try MediaReading.open(item, project: project)
-        guard !MediaReading.tracks(asset, .video).isEmpty else { throw CommandError("“\(item.name)” has no picture to describe. Use beats, energy or sounds for what can be heard.") }
+        guard try !MediaReading.tracks(asset, .video).isEmpty else { throw CommandError("“\(item.name)” has no picture to describe. Use beats, energy or sounds for what can be heard.") }
         let length = try MediaReading.length(item, project: project)
         guard length > 0 else { throw CommandError("“\(item.name)” is empty.") }
 

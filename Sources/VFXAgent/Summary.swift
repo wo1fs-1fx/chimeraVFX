@@ -13,7 +13,8 @@ extension Clip {
 }
 
 extension MediaItem {
-    var label: String { "\(id) “\(name)”" }
+    /// (A file that is only looked at has no id.)
+    var label: String { id.isEmpty ? "“\(name)”" : "\(id) “\(name)”" }
 }
 
 /// How things are written in answers: short, and in words people and small models read easily.
@@ -186,7 +187,7 @@ struct Summary {
 
     /// "m1 “beach.mov” video 1920×1080 0:12.30 — beach, person"
     static func line(_ m: MediaItem, uses: Int, gone: Bool, full: Bool = false) -> String {
-        var s = "\(m.id) “\(m.name)” \(m.kind.rawValue)"
+        var s = "\(m.label) \(m.kind.rawValue)"
         if m.width > 0 { s += " \(m.width)×\(m.height)" }
         if m.duration > 0 { s += " \(Show.time(m.duration))" }
         if m.kind == .video { s += m.fps > 0 ? " \(FrameRate(m.fps).name) fps" : ""; if !m.hasAudio { s += " silent" } }

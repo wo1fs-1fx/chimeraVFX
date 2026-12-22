@@ -28,6 +28,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     private var hopelessUntil = 0.0
     /// How long to leave it alone the next time nothing works.
     private var pause = 10.0
+    private var hasEnded = false
     /// Seconds without any answer after which a decoder counts as stuck. The ones that replace it get twice as long each time.
     var silence = 4.0
     /// Colors as the decoder reports them, for files that don't say.
@@ -71,6 +72,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         for d in decoders { d.close() }
         decoders = []
         hopelessUntil = .infinity
+        hasEnded = true
         store.leave(id)
         store.lock.broadcast()
         store.lock.unlock()
@@ -89,7 +91,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         var decoder = attend(wanted, viewer, hurry: tell != nil)
         // Worth a moment's wait when only a few pictures have to be decoded for it.
         let close = (decoder?.samples(before: wanted) ?? 0) <= 8
-        var picture = wanted, news = began, arrivals = decoder?.arrivals ?? 0
+        var picture = wanted, news = began, arrivals = decoder?.arrivals ?? 0, isStandIn = false
         var result: DecodedFrame?
         while case let now = CACurrentMediaTime(), now >= hopelessUntil, now - began < patience {
             guard let good = intact(wanted) else { break }
@@ -100,7 +102,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
             let late = now - began
             if let tell {
                 let reach = late < 0.015 && close ? 0 : late < 0.03 ? 0.25 : late < 0.25 ? 1.5 : .infinity
-                if let n = nearest(picture, within: reach) { owed = (picture, tell); picture = n.picture; result = n.frame; break }
+                if let n = nearest(picture, within: reach) { owed = (picture, tell); picture = n.picture; result = n.frame; isStandIn = true; break }
             }
             decoder.ask(picture)
             // Many pictures may have to be decoded for one, but something should arrive now and then. The video hardware of the whole Mac
@@ -117,6 +119,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
         f.turns = turns
         f.mirrored = mirrored
         f.hasAlpha = hasAlpha
+        f.isStandIn = isStandIn
         return f
     }
 
@@ -215,6 +218,7 @@ final class Footage: FrameOwner, @unchecked Sendable {
     /// macOS can't decode it.
     func giveUp() { hopelessUntil = .infinity }
     var isHopeless: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hopelessUntil == .infinity }
+    var isClosed: Bool { store.lock.lock(); defer { store.lock.unlock() }; return hasEnded }
 
     /// A decoder doesn't answer any more or keeps breaking down. Goes on with another one, by turns with and without the video hardware.
     func replace(_ d: Decoder) {

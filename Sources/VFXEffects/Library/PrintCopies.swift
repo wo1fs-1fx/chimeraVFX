@@ -56,10 +56,12 @@ extension PrintEffects {
               c = fx.uv + drift * fx.unit();
           float v = fx.prev(c).r; float2 m = ring(fx, c, 1.2, 5.0, h.z * 8.0);
           v = mix(v, m.x, 0.55); v += (v - m.y) * 0.35;
-          float2 r = turn(q, 0.6 + h.z) + h.xy * 400.0;
-          float grain = (vnoise(r * 0.75) * 0.65 + vnoise(r * 1.7) * 0.35 - 0.5) * p.grain * (fx.iter == 0 ? 1.5 : 0.35);
-          float half_ = mix(0.46, 0.10, sqrt(p.contrast));
-          return float4(smoothstep(0.5 - half_, 0.5 + half_, v + grain), fx.prev(fx.uv).g, 0.0, 1.0);
+          // In small pictures many grains share a pixel. There they come out as the gray they average to, which later copies hardly harden.
+          float fine = saturate(fx.px * 1.7); float2 r = turn(q, 0.6 + h.z) * fine + h.xy * 400.0;
+          float much = p.grain * (fx.iter == 0 ? 1.5 : 0.35), grain = (vnoise(r * 0.75) * 0.65 + vnoise(r * 1.7) * 0.35 - 0.5) * much * fine;
+          float half_ = mix(0.46, 0.10, sqrt(p.contrast)), wide = length(float2(half_, 0.27 * much * sqrt(1.0 - fine * fine)));
+          float hard = smoothstep(0.5 - wide, 0.5 + wide, v + grain);
+          return float4(fx.iter == 0 ? hard : mix(v, hard, mix(0.45 / float(fx.iters), 1.0, smoothstep(0.3, 0.8, fx.px))), fx.prev(fx.uv).g, 0.0, 1.0);
         }
 
         float4 sheet(FX fx, P p) {

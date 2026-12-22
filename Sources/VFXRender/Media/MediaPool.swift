@@ -12,7 +12,11 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     private struct State {
         var scrubbing = false
         var arrived: (@Sendable () -> Void)?
+        /// When each clip was looked after last.
         var prepared: [String: Double] = [:]
+        /// The latest wish to get ready, until somebody takes it.
+        var upcoming: (@Sendable () -> Void)?
+        var isPreparing = false
     }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -38,36 +42,57 @@ public final class MediaPool: MediaSource, @unchecked Sendable {
     }
 
     public func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
-        guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
         let tell = state.withLockUnchecked { $0.scrubbing ? $0.arrived ?? {} : nil }
-        switch file {
-        case .footage(let f): return f.frame(at: time, viewer: viewer, tell: tell)
-        case .still(let s): return s.frame(longSide: longSide, tell: tell)
+        for _ in 0..<3 {
+            guard item.kind != .audio, let file = OpenFiles.shared.open(item, project: project) else { return nil }
+            switch file {
+            case .footage(let f): if let r = f.frame(at: time, viewer: viewer, tell: tell) { return r }
+            case .still(let s): if let r = s.frame(longSide: longSide, tell: tell) { return r }
+            }
+            // Replaced by a new version just now: then that one is asked.
+            guard file.isClosed else { return nil }
         }
+        return nil
     }
 
     /// Gets files ready that come on screen within the next moments, so that playback doesn't hesitate at cuts. Returns at once.
     /// Call it for every frame while playing.
     /// - Parameter ahead: how many seconds to look ahead. Less than 0 when playing backwards.
     public func prepare(_ project: Project, comp: ID, at t: Double, ahead: Double = 1) {
-        guard let comp = project.comp(comp) else { return }
-        prepare(project, comp, from: t, to: t + ahead, isNew: false, depth: 0)
+        // Looking through a large project takes a moment, so not here. When it takes longer than a frame, only the latest call counts.
+        let isBusy = state.withLockUnchecked { s in
+            s.upcoming = { [self] in if let c = project.comp(comp) { prepare(project, c, from: t, to: t + ahead, isNew: false, depth: 0) } }
+            defer { s.isPreparing = true }
+            return s.isPreparing
+        }
+        if !isBusy { DispatchQueue.global(qos: .userInitiated).async { [self] in while let go = upcoming() { go() } } }
+    }
+
+    private func upcoming() -> (@Sendable () -> Void)? {
+        state.withLockUnchecked { s in
+            defer { s.isPreparing = s.upcoming != nil; s.upcoming = nil }
+            return s.upcoming
+        }
     }
 
     /// - Parameter isNew: the composition isn't on screen yet itself, so what it begins with is needed too.
     private func prepare(_ project: Project, _ comp: Comp, from: Double, to: Double, isNew: Bool, depth: Int) {
         guard depth < 6 else { return }
-        // Transitions show a clip before it starts and after it ends.
+        let back = to < from, first = min(from, to), last = max(from, to)
+        // Transitions show a clip before it starts and after it ends. Finding those of a whole film takes long, so only the ones close by.
+        let longest = comp.clips.reduce(0) { max($0, $1.transitionIn?.duration ?? 0, $1.transitionOut?.duration ?? 0) }
+        var near = comp
+        near.clips = comp.clips.filter { $0.start < last + longest && $0.end > first - longest }
         var starts: [ID: Double] = [:], ends: [ID: Double] = [:]
-        for w in Timeline.transitions(comp) {
+        for w in Timeline.transitions(near) {
             if let id = w.to { starts[id] = min(starts[id] ?? w.start, w.start) }
             if let id = w.from { ends[id] = max(ends[id] ?? w.end, w.end) }
         }
         let mattes = Set(comp.clips.compactMap { $0.matte?.clip }), solo = comp.clips.contains { $0.solo && $0.enabled && $0.kind.isVisual }
-        let back = to < from, e = Evaluator(project: project, comp: comp)
-        for clip in comp.clips {
+        let e = Evaluator(project: project, comp: comp)
+        for clip in near.clips {
             let start = min(clip.start, starts[clip.id] ?? .infinity), end = max(clip.end, ends[clip.id] ?? 0)
-            guard start < max(from, to), end > min(from, to) else { continue }
+            guard start < last, end > first else { continue }
             guard mattes.contains(clip.id) || (clip.enabled && !comp.lane(clip.lane).hidden && (!solo || clip.solo)) else { continue }
             let isComing = isNew || (back ? end <= from : start > from)
             // The moment of the clip that shows first, and the last one that matters now.

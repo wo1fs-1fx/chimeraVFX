@@ -180,6 +180,7 @@ enum Check {
                 }
             } catch { return out + [Item(text: "The frame at \(Show.time(t)) can't be drawn: \(error)", time: t)] }
         }
+        for k in main.filter({ !$0.effects.isEmpty }).prefix(60) { out += tools.deserted([k], p, c, at: settled(k)).map { Item(text: $0, clips: [k.id], time: settled(k)) } }
         out += contrast(p, c, tools)
         progress(0.8, "Listening")
         out += sound(p, c, tools)

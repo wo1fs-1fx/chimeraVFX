@@ -11,6 +11,7 @@ struct ExpressionLine: View {
     @State private var draft: String?
     @State private var typing = false
     @State private var handle = TextBox.Handle()
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         let code = draft ?? r.code ?? "", outcome = desk.outcome(of: code, r.ref, spec)
@@ -30,6 +31,7 @@ struct ExpressionLine: View {
             }
             .padding(.leading, 7).padding(.trailing, 2)
             .well(typing, radius: 5)
+            .opacity(enabled ? 1 : 0.55)
             if case .failure(let e) = outcome {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 8.5))
