@@ -651,6 +651,7 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                      tools(1, #"{"type":"exposure","params":{"stops":1e999}}"#), tools(1, #"{"type":"exposure","params":{"stops":"NaN","__proto__":{"a":1}}}"#),
                      tools(1, #"{"type":"lut","params":{"lut":{"size":100000,"data":"AAAA"},"strength":1}}"#), tools(1, #"{"type":"lut","params":{"lut":{"size":-3,"data":"\#(String(repeating: "A", count: 3_000_000))"}}}"#),
                      String(repeating: "[", count: 100_000), String(repeating: #"{"passes":["#, count: 5_000), "null", "[]", "{}", tools(0, "")]
+        #expect { try ChimeraFX.check(looks[0]) } throws: { "\($0)".contains("500 is the most") }
         let engine = RenderEngine()
         for (i, l) in looks.enumerated() {
             let from = Date()
