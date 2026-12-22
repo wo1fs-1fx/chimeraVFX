@@ -95,22 +95,27 @@ enum Driver {
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
     }
 
+    /// The tracking areas the pointer is in. Entering one twice would leave SwiftUI with two views under the pointer.
+    private static var inside: Set<Int> = []
+
     /// SwiftUI hears of the pointer through tracking areas, which only the real one sets off: their owners are told directly.
     private static func hover(_ p: NSPoint) {
         let now = ProcessInfo.processInfo.systemUptime, w = front
         guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+        var reached: Set<Int> = []
         func tell(_ v: NSView) {
             for a in v.trackingAreas where a.options.contains(.mouseMoved) {
                 let here = (a.options.contains(.inVisibleRect) ? v.visibleRect.intersection(v.bounds) : a.rect).contains(v.convert(p, from: nil))
                 // (The event names its area by address.)
                 let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
                 guard let o = a.owner as? NSView, let e = NSEvent.enterExitEvent(with: here ? .mouseEntered : .mouseExited, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
-                if here { o.mouseEntered(with: e); o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
+                if here { reached.insert(id); if !inside.contains(id) { o.mouseEntered(with: e) }; o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
             }
             for s in v.subviews where !s.isHidden { tell(s) }
         }
         w.contentView.map(tell)
         for i in w.toolbar?.items ?? [] { i.view.map(tell) }
+        inside = reached
     }
 
     private static func run(_ s: JSON, _ index: Int) async {
