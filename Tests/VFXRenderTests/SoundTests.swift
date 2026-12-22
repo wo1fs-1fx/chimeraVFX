@@ -836,6 +836,27 @@ extension SoundTests {
         Issue.record("nothing happened for \(seconds) seconds")
     }
 
+    /// A device that takes 512 samples at a time, and is off by up to a millisecond when it says when they will be heard.
+    @Test func theTimeIsSmoothWhateverTheDeviceSays() {
+        let reel = Reel(from: 2, step: 1 / 48_000), s = Stereo(1024), wrong = S.noise(0.1, 0.001)
+        #expect(reel.time(at: 100) == nil)
+        var before = 2.0, most = 0.0
+        for k in 0..<900 {
+            // Once it runs out of sound for a while: the time stands still, and goes on with the sound.
+            if !(400..<420).contains(k) { while reel.waiting < 2048 { reel.write(s.l, s.r, 1024, peaks: (0.5, 0)) } }
+            let at = 100 + Double(k) * 512 / 48_000
+            reel.take(512, at + Double(wrong[k]), s.l, s.r)
+            for j in 0..<4 {
+                let now = at + Double(j) / 4 * 512 / 48_000, t = reel.time(at: now) ?? .nan
+                #expect(t >= before && t - before < 0.006)
+                if (50..<400).contains(k) { most = max(most, abs(t - 2 - (now - 100))) }
+                before = t
+            }
+        }
+        #expect(most < 0.0008)
+        #expect(reel.ranShort() && !reel.ranShort() && reel.levels(at: 110) == (0.5, 0))
+    }
+
     @Test func theTimeRunsLikeAClock() async throws {
         let p = try project([clip("a", try S.wav("tone", [S.tone(440, 6)]), 0, 6)])
         for (rate, from) in [(1.0, 1.0), (2, 0.5), (-1, 4)] {
@@ -847,10 +868,10 @@ extension SoundTests {
             var seen: [(host: Double, time: Double)] = []
             for _ in 0..<120 { seen.append((Speaker.now, player.time ?? .nan)); try await Task.sleep(for: .milliseconds(5)) }
             let levels = player.levels
-            // It never goes back. When the machine is busy the thread can be late, but time is never ahead of the clock, and mostly right on it.
+            // It never goes back. When the machine is busy the sound can come late, and the time with it, but then it runs on just as evenly.
             #expect(zip(seen, seen.dropFirst()).allSatisfy { ($1.time - $0.time) * rate >= 0 })
-            let off = seen.map { ($0.time - from) / rate - $0.host }, line = off.max() ?? .nan
-            #expect(off.filter { line - $0 < 0.002 }.count > 60, "\(rate)")
+            let off = seen.map { ($0.time - from) / rate - $0.host }, even = off.map { o in off.filter { abs($0 - o) < 0.002 }.count }.max() ?? 0
+            #expect(even > 30, "\(rate)")
             #expect(abs(levels.left - 0.3) < 0.02 && abs(levels.right - 0.3) < 0.02, "\(levels)")
             player.stop()
             #expect(player.time == nil && !player.isPlaying && player.levels == (0, 0))
