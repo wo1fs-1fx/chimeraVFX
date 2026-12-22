@@ -17,14 +17,15 @@ struct Echo {
     /// Commands that are asked again and again for good reasons.
     private static let waiting: Set<String> = ["status", "export_status", "undo", "redo", "show", "save", "export_video"]
 
-    /// Looks at an answer before it goes out. `outline` tells what there is in a project.
-    mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, outline: (ID) -> String?) -> CommandResult {
+    /// Looks at an answer before it goes out. `read` tells what there is in a project.
+    mutating func hear(_ op: Op, _ args: [String: JSON], _ r: CommandResult, read: (ID) -> CommandResult) -> CommandResult {
         if let p = r.project { project = op.name == "delete_project" ? nil : p }
         guard !Echo.waiting.contains(op.name) else { if r.ok, op.use == .changes { changes += 1 }; return r }
         let key = op.name + JSON.object(args.filter { $0.key != "op" }).string(), old = past[key], reads = op.use != .changes && op.name != "batch"
         let same = old.map { $0.answer.message == r.message && $0.answer.picture == r.picture && $0.answer.ok == r.ok } ?? false, times = same ? (old?.times ?? 0) + 1 : 1
         let still = old?.at == changes
-        if r.ok, !reads { changes += 1 }
+        // (The same answer once more: this time it changed nothing.)
+        if r.ok, !reads, !same { changes += 1 }
         past[key] = Past(answer: r, times: times, at: changes)
         guard let old, same || !reads else { return r }
         var out = r
@@ -33,11 +34,12 @@ struct Echo {
             // The same mistake: all there is to know about the command, and what there is to use it on.
             let home = op.use == .none ? nil : r.project ?? project
             out.message += "\nThis is the call you sent before, so it fails the same way. Change it, or do something else.\n\(op.help(project: home ?? "trip"))"
-            if let o = home.flatMap(outline) { out.message += "\n\(o)" }
-        } else if reads {
+            if let h = home { out.message += "\n\(read(h).message)" }
+        } else if reads || same {
             guard still else { return r }
             if times == 2 { out.warnings.insert("Nothing was changed since you asked this last, so the answer is the same.", at: 0); return out }
-            out.message = "This is the \(times == 3 ? "third" : "\(times)th") time in a row with the same answer: nothing was changed in between. \(Echo.next(op))"
+            let next = op.group == .output ? nil : (r.project ?? project).flatMap { read($0).data["next"]?.text }
+            out.message = "You have asked this \(times) times, and nothing was changed in between: the answer stays the same. \(next ?? Echo.next(op))"
             out.picture = nil
             out.warnings = []
         } else if still, Echo.adding.contains(op.name), old.answer.ok {
