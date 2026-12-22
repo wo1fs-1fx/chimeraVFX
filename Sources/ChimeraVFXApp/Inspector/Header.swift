@@ -155,6 +155,7 @@ struct NameField: View {
     init(_ name: String, prompt: String = "", size: CGFloat = 13, weight: Double = 600, ready: Bool = true, change: @escaping (String) -> Void) { self.name = name; self.prompt = prompt; self.size = size; self.weight = weight; self.ready = ready; self.change = change }
 
     var body: some View {
+        let can = enabled && ready
         ZStack(alignment: .leading) {
             if typing {
                 TypeLine(text: $text, font: Theme.font(size, weight), align: .left) { how in
@@ -169,12 +170,12 @@ struct NameField: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: size + 10)
-        .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && enabled ? Theme.hover.faded(0.5) : .clear)).ui))
+        .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && can ? Theme.hover.faded(0.5) : .clear)).ui))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .onTapGesture { if !typing, enabled { text = name; began = change; typing = true } }
+        .onTapGesture { if !typing { text = name; began = change; typing = true } }
         .help(name.isEmpty ? "Click to name it" : name)
-        .allowsHitTesting(ready)
+        .allowsHitTesting(can)
     }
 }

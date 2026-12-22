@@ -309,7 +309,7 @@ struct CompPanel: View {
                 CompPanel.rates.map { r in .act("\(FrameRate(r).name) fps", on: FrameRate(r) == c.rate) { m.resize(c.width, c.height, fps: r) } }
             }
         }
-        Row("Magnetic Lane", columns, help: "The main lane closes its gaps by itself, and clips above it follow (⌥N)", changed: !c.magnetic, reset: { m.editComp("Magnetic Lane") { $0.magnetic = true; Timeline.pack(&$0) } }) {
+        Row("Magnetic Lane", columns, help: "The main lane closes its gaps by itself, and clips above it follow (⌥N)", changed: !c.magnetic, small: Switch.width, reset: { m.editComp("Magnetic Lane") { $0.magnetic = true; Timeline.pack(&$0) } }) {
             Switch(c.magnetic) { on in m.editComp("Magnetic Lane") { $0.magnetic = on; Timeline.pack(&$0) } }
         }
         Row("Fixed Length", columns, help: "Ends at a set time instead of with the last clip", changed: c.fixedDuration != nil, reset: { m.editComp("Length") { $0.fixedDuration = nil } }) {
