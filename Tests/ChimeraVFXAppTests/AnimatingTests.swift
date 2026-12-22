@@ -47,6 +47,20 @@ import VFXCore
         #expect(target() == "s")
     }
 
+    /// F9 without selected keyframes is for those at the playhead: a value was just set there.
+    @Test func easesWhatWasJustSet() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["scale"] = at(.point(Vec2(100, 100)), 0, 1, 2); $0.props["rotation"] = at(0, 0, 1.5) }, .plain("b", 0, 4, lane: 1) { $0.props["rotation"] = at(0, 1, 3) }])
+        func eased(_ id: ID, _ p: ID) -> [Bool] { m.comp.clip(id)!.prop(p).keys.map { $0.out == .bezier } }
+        m.player.seek(1)
+        m.easyEase()
+        #expect(eased("a", "scale") == [false, true, false] && eased("a", "rotation") == [false, false] && eased("b", "rotation") == [true, false])
+        m.player.seek(0.5)
+        #expect(m.easable.isEmpty)
+        m.keys = [KeyRef(PropRef("a", "rotation"), 0)]
+        m.easyEase()
+        #expect(eased("a", "rotation") == [true, false])
+    }
+
     /// Another shape gets another name: lists and expressions know clips by it.
     @Test func newShapesAreNumbered() throws {
         let m = try model([.plain("a", 0, 4)])
