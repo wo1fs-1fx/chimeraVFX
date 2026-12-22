@@ -296,7 +296,7 @@ final class PictureCache: @unchecked Sendable {
     func clear() { list = [:]; bytes = 0 }
 }
 
-/// .cube files as 3D textures.
+/// .cube files as 3D textures. (The text of one does it, too.)
 final class LUTStore: @unchecked Sendable {
     private var list: [String: (mark: FileMark?, texture: MTLTexture?, problem: String?)] = [:]
     private var order: [String] = []
@@ -316,7 +316,7 @@ final class LUTStore: @unchecked Sendable {
         if list[p] != nil { Outside.changed() }
         var t: MTLTexture?, problem: String?
         do {
-            let c = try CubeFile(contentsOf: URL(fileURLWithPath: p))
+            let c = try p.hasPrefix("LUT_3D_SIZE") ? CubeFile(p) : CubeFile(contentsOf: URL(fileURLWithPath: p))
             t = LUTStore.texture(size: c.size, c.colors)
         } catch { problem = "\(error)"; problems[id] = problem }
         list[p] = (now, t, problem)

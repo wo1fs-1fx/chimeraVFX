@@ -108,7 +108,8 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
-            let frames = FrameMaker(project, plan, engine)
+            let frames = FrameMaker(project, plan, engine), stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
+            defer { stop() }
             // The last bit is for closing the file.
             let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
             switch plan.format {

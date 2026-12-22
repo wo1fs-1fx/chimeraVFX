@@ -203,6 +203,8 @@ public struct EffectDef: Sendable, Identifiable {
         case picture
         /// The same at several moments side by side, for what flashes or goes dark.
         case moments
+        /// The sample scene, for what only shows on things that move by themselves: someone walks there. A person's own picture stands still.
+        case walking
         /// Someone cut out of it, for effects that work around the edges (shadows, outlines).
         case cutout
         /// The same up close, for tools that work on the edges themselves.
@@ -226,7 +228,7 @@ public struct EffectDef: Sendable, Identifiable {
         public var compares: Bool {
             switch self {
             case .edge, .greenScreen, .close, .face, .noisy, .flickering: return true
-            case .picture, .moments, .cutout, .dark, .title: return false
+            case .picture, .moments, .walking, .cutout, .dark, .title: return false
             }
         }
     }
