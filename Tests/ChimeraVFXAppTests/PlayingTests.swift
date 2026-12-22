@@ -2,6 +2,7 @@ import AppKit
 import IOKit.pwr_mgt
 import Testing
 import VFXCore
+import VFXRender
 @testable import ChimeraVFXApp
 
 /// Playing, while the project changes and while nobody sees it.
@@ -72,6 +73,19 @@ struct PlayingTests {
         m.player.screen.setVisible(true)
         #expect(await ModelBench.until { m.player.screen.stats.shown > 3 })
         m.player.pause()
+    }
+
+    /// When a frame takes longer than there is time for, the picture goes on moving: every other frame or so shows. Drawing fewer pixels
+    /// doesn't help here, so the picture doesn't get softer for nothing.
+    @Test func whatIsTooSlowGoesOnMoving() async throws {
+        EffectRegistry.shared.register([EffectDef("slowTest", "Slow", .stylize, about: "", params: [], animated: true, custom: true)])
+        RenderEngine.register("slowTest") { usleep(25_000); return $0.input }
+        let m = try ModelBench.open(fps: 60) { $0.mainComp.clips = [.plain("a", 0, 30) { $0.effects = [Effect(id: "e1", type: "slowTest")] }] }
+        m.player.play()
+        try await Task.sleep(for: .seconds(4))
+        let s = m.player.screen.stats
+        m.player.pause()
+        #expect(s.shown > 40 && s.pace > 1 && m.player.screen.ease == 1, "\(s)")
     }
 
     /// While it plays the display doesn't go to sleep, and when the Mac does, it stops.

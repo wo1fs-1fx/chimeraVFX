@@ -50,6 +50,30 @@ struct TypingTests {
         #expect(d.text("t")?.keys.map(\.v.text) == ["first", "two", "three"])
     }
 
+    /// Nobody can write what can't be seen: while a text is on its way in or out, or below the frame, the playhead goes to where it is there.
+    @Test func whatIsWrittenShows() throws {
+        for id in ["cleanTitle", "splitLine", "typewriterTitle", "rollingCredits"] {
+            let t = PresetRegistry.shared.title(id)!, d = try Desk { c in c.clips = [.plain("a", 0, 30)] }
+            d.m.player.seek(4)
+            d.m.addTitle(t)
+            let k = d.m.clips.first { $0.kind == .text }!
+            for (at, stays) in [(k.start, false), (k.start + 0.1, false), (k.showing, true), (k.end - 0.1, false), (1, false)] {
+                d.m.player.seek(at)
+                d.view.typing.write(in: k.id, at: nil)
+                #expect(abs(d.m.player.time - (stays ? at : k.showing)) < 0.04, "\(id) at \(at - k.start)")
+                d.view.typing.end()
+            }
+        }
+        // A text that does nothing shows from its first moment to its last.
+        let d = try Desk { c in c.clips = [.plain("t", 1, 6, .text)] }
+        for at in [1, 5.9] {
+            d.m.player.seek(at)
+            d.view.typing.write(in: "t", at: nil)
+            #expect(abs(d.m.player.time - at) < 0.04)
+            d.view.typing.end()
+        }
+    }
+
     /// A text without letters can't be found on the picture again, so it goes, and one undo brings it back with what it said.
     @Test func anEmptiedTextGoes() throws {
         func desk(lane: Int = 1, _ text: Prop = Prop(.text("Hello"))) throws -> Desk {

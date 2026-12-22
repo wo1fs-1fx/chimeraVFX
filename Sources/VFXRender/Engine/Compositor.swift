@@ -462,6 +462,7 @@ extension FrameContext {
             let top: Float = f.tenBit ? 1023 : 255, step: Float = f.tenBit ? 4 : 1
             u.color.z = k; u.color.w = k
             u.chroma.x = Float(-f.colorOffset.x / Double(max(1, f.width))); u.chroma.y = Float(-f.colorOffset.y / Double(max(1, f.height)))
+            u.chroma.z = f.isInterlaced ? 1 : 0
             let a: Float = f.fullRange ? 1 : top / (219 * step), b: Float = f.fullRange ? 0 : -16 * step / top * a
             let ca: Float = f.fullRange ? 1 : top / (224 * step), cb: Float = -128 * step / top * ca
             let m: (Float, Float, Float, Float)

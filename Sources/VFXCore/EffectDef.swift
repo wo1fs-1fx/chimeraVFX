@@ -302,7 +302,7 @@ public final class EffectRegistry: @unchecked Sendable {
         if news { NotificationCenter.default.post(name: EffectRegistry.changed, object: nil) }
     }
 
-    /// Posted, on any thread, when effects are new, changed or taken out.
+    /// Posted, on any thread, when effects or the person's own stacks are new, changed or taken out.
     public static let changed = Notification.Name("vfx.effects.changed")
     /// Goes up at the same time.
     public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }
