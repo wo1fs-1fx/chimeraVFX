@@ -23,7 +23,7 @@ extension TimeEffects {
     static let velocity = EffectDef(
         "velocity", "Velocity", .time,
         about: "The video drags in slow motion and then snaps ahead, again and again in rhythm, like the velocity edits of dance, sports and fan videos; the sound plays on as it is.",
-        tags: ["speed ramp", "ramp", "slow motion", "slow-mo", "fast forward", "time warp", "rhythm", "beat", "dance", "edit", "fan edit", "bullet time", "snap", "motion", "slowmo", "slow", "speed", "fast", "ramping", "montage", "hype"],
+        tags: ["speed up", "speed change", "speed ramp", "ramp", "slow motion", "slow-mo", "fast forward", "time warp", "rhythm", "beat", "dance", "edit", "fan edit", "bullet time", "snap", "motion", "slowmo", "slow", "speed", "fast", "ramping", "montage", "hype"],
         params: [
             .number("length", "Ramp Length", 1, 0.1...20, .seconds, "Time from one snap to the next; at 120 beats a minute 1 second is two beats", slider: 0.25...4),
             .percent("amount", "Slow Down", 85, 0...98, "How slow the slow part gets; at 98 it almost stands still"),

@@ -75,7 +75,7 @@ final class LibraryState {
 
     private func build() {
         _ = stores
-        let tab = model.panels.library, words = SearchText.words(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
+        let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
         let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
         if made != page { page = made }
         let counts = found.mapValues(\.count)
@@ -138,11 +138,11 @@ final class LibraryState {
 
     /// What the words find in each tab: what has the most of them in it, and what has one of them in its name. "Soft glow" brings the glow,
     /// but not everything that is soft.
-    private func search(_ words: [String]) -> [Tab: [LibraryItem]] {
+    private func search(_ words: SearchWords) -> [Tab: [LibraryItem]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
         let files = (model.project?.media ?? []).map { m -> (item: LibraryItem, text: SearchText) in
             let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
-            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", group: kind))
+            return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
         }
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
         let most = all.values.joined().map(\.found).max() ?? 0

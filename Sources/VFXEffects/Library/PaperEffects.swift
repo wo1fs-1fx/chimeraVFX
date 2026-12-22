@@ -16,7 +16,7 @@ enum PaperEffects {
     static let instantPhoto = EffectDef(
         "instantPhoto", "Instant Photo", .frame,
         about: "Turns the picture into an instant photo: a white card with a square window, faded colors, a gloss and your handwriting below.",
-        tags: ["instant camera", "white frame", "card", "memory", "caption", "vintage", "scrapbook", "snapshot", "90s", "handwriting"],
+        tags: ["polaroid", "instant camera", "white frame", "card", "memory", "caption", "vintage", "scrapbook", "snapshot", "90s", "handwriting"],
         params: [
             .text("caption", "Caption", "best summer ever", "Written on the white strip below"),
             .percent("size", "Size", 88, 5...200, "Height of the card in the frame"),
