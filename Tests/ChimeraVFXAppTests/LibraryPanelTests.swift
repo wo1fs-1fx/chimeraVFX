@@ -227,6 +227,17 @@ struct LibraryPanelTests {
         m.undo()
         put(.overwrite, ["m2"], at: 1)
         #expect(main().prefix(2) == ["m1", "m2"] && abs(m.comp.duration - long * 2) < 1e-6)
+        m.undo()
+        // While the pointer looks through the clips, they go where it is; the next one goes behind the first.
+        m.player.seek(0)
+        m.timeline.skim = 1
+        m.place(media: ["m2"], .insert)
+        m.place(media: ["m1"], .insert)
+        #expect(main() == ["m1", "m2", "m1", "m1", "m2"] && m.clip?.start == 1 + long)
+        m.undo(); m.undo()
+        m.timeline.skim = 2
+        m.use(.element("solid"))
+        #expect(m.clip?.start == 2 && m.clip?.lane == 1)
         m.undo(); m.undo()
         #expect(m.comp.clips.isEmpty)
     }
