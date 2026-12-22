@@ -284,7 +284,7 @@ enum GlassEffects {
           if (free_) c *= smoothstep(0.02, 0.22, fx.pass(1, fx.uv).a); // blocks far from a title would only catch stray bits of it
           float block = smoothstep(px, -px, d);
           float3 joint = p.color.rgb * (0.75 + 0.35 * saturate(d / max(gap, 0.01)));
-          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * (free_ ? fx.src().a : c.a), c, block) : c; // around a title there is no wall, only in its letters
+          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * (free_ ? 0.0 : c.a), c, block) : c; // a title has no wall around it, so nothing shows between its blocks
         }
         """)
 
