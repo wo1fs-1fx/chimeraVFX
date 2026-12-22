@@ -26,8 +26,9 @@ enum LightKit {
     static float3 expose(float3 v, float3 k) { return select(v * k, 1.0 - pow(max(1.0 - v, 0.0), max(k, 1.0)), k > 1.0); }
     // Light that falls on the picture alone: what is clear stays clear.
     static float4 lightOn(float4 c, float3 light) { float3 b = toLinear(plain(c)); return premul(toGamma(b + max(1.0 - b, 0.0) * (1.0 - exp(-max(light, 0.0)))), c.a); }
-    // Light around a title fades out before its clear room ends.
-    static float room(FX fx) { if (!fx.margin) return 1.0; float2 t = fx.map(fx.uv), e = min(t, 1.0 - t) / fx.padO; return smoothstep(0.0, 0.6, min(e.x, e.y)); }
+    // The clear room around a title or a smaller clip ends somewhere: what shines or smears out there has to be gone by then, or its end shows as a box.
+    // Squared, because the eye sees even a hundredth of the light.
+    static float room(FX fx) { if (!fx.margin) return 1.0; float2 t = fx.map(fx.uv), e = smoothstep(0.0, 1.0, min(t, 1.0 - t) / fx.padO); return e.x * e.x * e.y * e.y; }
     // How solid the picture is at a point, also in the room around it. Someone cut off by the side of the picture goes on there, so no light
     // runs along the cut. A side that is covered from end to end is a real edge.
     static float shape(FX fx, float2 uv) {

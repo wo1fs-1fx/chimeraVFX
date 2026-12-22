@@ -9,7 +9,7 @@ enum LightFlash {
         params: [
             .percent("amount", "Amount", 90, 0...100, "How dark it gets when the light fails"),
             .choice("type", "Light", "lamp", [("lamp", "Lamp"), ("candle", "Candle"), ("tube", "Fluorescent Tube"), ("neon", "Broken Neon"), ("tv", "Television")], "What kind of light it is"),
-            .number("speed", "Speed", 1, 0...10, .times, "How restless the light is", slider: 0...4),
+            .number("speed", "Speed", 1, 0...10, .times, "How restless the light is. Fast flicker can trigger seizures in people with photosensitive epilepsy", slider: 0...4),
             .percent("tint", "Light Color", 60, 0...100, "How much the light colors the scene"),
             .color("color", "Neon Color", "#FF2E63", "The color of the sign").when("type", "neon"),
             .percent("falloff", "Falloff", 50, 0...100, "How dark it gets away from the light"),
@@ -67,7 +67,7 @@ enum LightFlash {
         params: [
             .percent("amount", "Amount", 100, 0...100, "How strong the flashes are"),
             .choice("mode", "Flash", "dark", [("dark", "Dark in Between"), ("color", "Color"), ("bright", "Overexposed"), ("negative", "Negative")], "What the flashes look like"),
-            .number("rate", "Rate", 6, 0.1...30, .none, "Flashes per second. More than 3 can trigger seizures in people with photosensitive epilepsy", slider: 0.5...15),
+            .number("rate", "Rate", 3, 0.1...30, .none, "Flashes per second. More than 3 can trigger seizures in people with photosensitive epilepsy", slider: 0.5...15),
             .percent("share", "On Time", 40, 1...99, "How much of the time the flash is on"),
             .color("color", "Color", "#FFFFFF", "The color of the flash").when("mode", "dark", "color"),
             .percent("soft", "Soft Flashes", 0, 0...100, "From hard switching to a gentle pulse"),
@@ -117,7 +117,7 @@ enum LightFlash {
             EffectPreset("Subtle Breath", ["amount": 35, "punch": 2, "decay": 0.8]),
         ],
         passes: [.run("bright", scale: 0.5), .run("steps", scale: 0.5), .run("fill", scale: 0.5), .blur(scale: 0.25, input: 0) { _ in 130 }, .run("effect")],
-        animated: true, margin: { 40 + $0["punch"] * 12 },
+        animated: true, margin: { 150 + $0["punch"] * 12 },
         shader: LightKit.light + """
         constant int LONG = 40;
         // 1 on the beat, then fading. Without beat markers it stays 0.
@@ -143,7 +143,7 @@ enum LightFlash {
         }
         float4 effect(FX fx, P p) {
           float e = hit(fx, p), k = e * p.amount; float4 c = fx.src(closer(fx, p, fx.uv)); if (k < 0.002) return c;
-          float3 v = toLinear(plain(c)), soft = fx.pass(3, fx.uv).rgb;
+          float3 v = toLinear(plain(c)), soft = fx.pass(3, fx.uv).rgb * room(fx);
           if (p.style == 0) return addLight(premul(toGamma(expose(v, 1.0 + 2.4 * k)), c.a), soft * 0.45 * k);
           // White burns out the bright parts first, as when a camera flash hits.
           if (p.style == 1) return premul(toGamma(mix(expose(v, 1.0 + 7.0 * k), float3(1.0), saturate(k * k * 0.92))), c.a);
@@ -152,7 +152,7 @@ enum LightFlash {
             float3 lamp = tint / max(glare(tint), 0.25); v = mix(v, luma(v) * (0.25 + lamp), 0.5 * saturate(k));
             return addLight(lightOn(premul(toGamma(expose(v, 1.0 + 2.6 * lamp * k)), c.a), lamp * 0.05 * k), lamp * soft * 0.5 * k);
           }
-          c = mix(c, asPicture(fx.pass(2, fx.uv)), 0.85 * saturate(k));
+          c = mix(c, asPicture(fx.pass(2, fx.uv)) * room(fx), 0.85 * saturate(k));
           return addLight(premul(toGamma(expose(toLinear(plain(c)), 1.0 + 0.6 * k)), c.a), soft * 0.35 * k);
         }
         """)
