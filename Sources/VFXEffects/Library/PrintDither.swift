@@ -44,12 +44,17 @@ extension PrintEffects {
 
         // Built-in palettes from dark to light, one after the other, and where each starts and how many colors it has.
         constant uint inks[] = {
-          0x000000, 0xFFFFFF, 0x000000, 0x555555, 0xAAAAAA, 0xFFFFFF, 0x12301C, 0x356B3C, 0x8BAB3F, 0xC4D66A, 0x120800, 0x6E3B00, 0xD98A10, 0xFFC65C, 0x00140A, 0x0C5A2C, 0x2CC864, 0xB6FFC8,
-          0x000000, 0x312C9E, 0x54390A, 0x8C3036, 0x4A4A4C, 0x8C3D98, 0x95552A, 0x7C7C7E, 0x55A94E, 0xCB6A68, 0x716EE0, 0x74CCC7, 0xB1B1B3, 0xEAE974, 0xA6F099, 0xFFFFFF,
-          0x000000, 0x0000AA, 0xAA0000, 0xAA00AA, 0x555555, 0x00AA00, 0xAA5500, 0x5555FF, 0x00AAAA, 0xFF5555, 0xFF55FF, 0xAAAAAA, 0x55FF55, 0x55FFFF, 0xFFFF55, 0xFFFFFF,
-          0x000000, 0xFF55FF, 0x55FFFF, 0xFFFFFF, 0x1A1034, 0x521E6E, 0xA82F78, 0xEE5E5C, 0xFFA55A, 0xFFE9AE, 0x35245C, 0x7B5BE0, 0xFF6FB5, 0x7FE0E8, 0xFFE58A, 0xFFF9F4,
+          0x000000, 0xFFFFFF, 0x000000, 0x555555, 0xAAAAAA, 0xFFFFFF, 0x12301C, 0x356B3C, 0x8BAB3F, 0xC4D66A, 0x120800, 0x6E3B00, 0xD98A10, 0xFFC65C,
+              0x00140A, 0x0C5A2C, 0x2CC864, 0xB6FFC8,
+          0x000000, 0x312C9E, 0x54390A, 0x8C3036, 0x4A4A4C, 0x8C3D98, 0x95552A, 0x7C7C7E, 0x55A94E, 0xCB6A68, 0x716EE0, 0x74CCC7, 0xB1B1B3, 0xEAE974,
+              0xA6F099, 0xFFFFFF,
+          0x000000, 0x0000AA, 0xAA0000, 0xAA00AA, 0x555555, 0x00AA00, 0xAA5500, 0x5555FF, 0x00AAAA, 0xFF5555, 0xFF55FF, 0xAAAAAA, 0x55FF55, 0x55FFFF,
+              0xFFFF55, 0xFFFFFF,
+          0x000000, 0xFF55FF, 0x55FFFF, 0xFFFFFF, 0x1A1034, 0x521E6E, 0xA82F78, 0xEE5E5C, 0xFFA55A, 0xFFE9AE, 0x35245C, 0x7B5BE0, 0xFF6FB5, 0x7FE0E8,
+              0xFFE58A, 0xFFF9F4,
           0x12040A, 0x6E1414, 0xDB4319, 0xFFB04A, 0xFFF3CF, 0x081A38, 0x1E5EA6, 0x6CC4EA, 0xF1FCFF };
-        constant int2 sets[] = { int2(0, 2), int2(2, 4), int2(0, 2), int2(0, 4), int2(6, 4), int2(10, 4), int2(14, 4), int2(18, 16), int2(34, 16), int2(50, 4), int2(54, 6), int2(60, 6), int2(66, 5), int2(71, 4), int2(0, 2) };
+        constant int2 sets[] = { int2(0, 2), int2(2, 4), int2(0, 2), int2(0, 4), int2(6, 4), int2(10, 4), int2(14, 4), int2(18, 16), int2(34, 16),
+            int2(50, 4), int2(54, 6), int2(60, 6), int2(66, 5), int2(71, 4), int2(0, 2) };
         static float3 ink(P p, int i) {
           if (p.palette == 2) return i == 0 ? p.dark.rgb : p.light.rgb;
           if (p.palette == 3) return i == 0 ? p.dark.rgb : (i == 1 ? p.low.rgb : (i == 2 ? p.high.rgb : p.light.rgb));
@@ -57,7 +62,8 @@ extension PrintEffects {
         }
 
         // The order in which the cells of a tile fill up: two round dots.
-        constant uchar dotRank[36] = { 14, 4, 16, 24, 33, 19, 2, 0, 6, 30, 35, 26, 12, 8, 10, 23, 29, 20, 25, 32, 18, 15, 5, 17, 31, 34, 27, 3, 1, 7, 22, 28, 21, 13, 9, 11 };
+        constant uchar dotRank[36] = { 14, 4, 16, 24, 33, 19, 2, 0, 6, 30, 35, 26, 12, 8, 10, 23, 29, 20, 25, 32, 18, 15, 5, 17, 31, 34, 27, 3, 1, 7,
+            22, 28, 21, 13, 9, 11 };
         constant uchar lineRank[6] = { 0, 2, 4, 5, 3, 1 };
         static float ordered(int2 c, int bits) {
           int v = 0; for (int i = 0; i < bits; i++) { int x = (c.x >> i) & 1, y = (c.y >> i) & 1; v = v * 4 + (((x ^ y) << 1) | y); }
@@ -82,13 +88,15 @@ extension PrintEffects {
           }
           return fx.auxTile(0, (float2(c) + 0.5) / 128.0).r;
         }
-        static int2 shuffled(P p, FX fx, int2 c) { return c + int2(hash21(floor(fx.time * p.boil + 0.001) * step(0.01, p.boil)) * 128.0) * (p.boil > 0.01 ? 1 : 0); }
+        static int2 shuffled(P p, FX fx, int2 c) {
+          return c + int2(hash21(floor(fx.time * p.boil + 0.001) * step(0.01, p.boil)) * 128.0) * (p.boil > 0.01 ? 1 : 0);
+        }
 
         float4 shrink(FX fx, P p) {
           Cells g = cellGrid(fx, p.size); int2 t = texelOf(fx);
           if (!isCell(g, t)) return 0.0;
           float4 c = cellColor(fx, g, t); float3 v = evened(plain(c), luma(plain(fx.pass(0, cellMiddle(fx, g, t)))), 0.45, p.even);
-          float k = p.contrast < 0.0 ? 1.0 + p.contrast : 1.0 + p.contrast * p.contrast * 3.0 + p.contrast;
+          float k = p.contrast < 0.0 ? 1.0 + 0.8 * p.contrast : 1.0 + p.contrast * p.contrast * 3.0 + p.contrast;
           return premul(clamp((v - 0.5) * k + 0.5 + p.brightness * 0.6, 0.0, 1.0), c.a);
         }
 
@@ -133,7 +141,10 @@ extension PrintEffects {
           if (p.pattern != 4 && p.pattern != 5) {
             float3 v = wanted(fx, p, g, t); float dark = threshold(fx, p, c), k = 0.5 + (0.5 - dark) * p.amount;
             if (tonal) { float x = luma(v) * float(n - 1), i = min(floor(x), float(n - 2)); return float4(0.0, 0.0, 0.0, i + step(k, x - i)); }
-            if (own) { int3 q = int3(min(floor(v * float(levels - 1) + 1.0 - k), float(levels - 1))); return float4(0.0, 0.0, 0.0, float(q.x + levels * (q.y + levels * q.z))); }
+            if (own) {
+              int3 q = int3(min(floor(v * float(levels - 1) + 1.0 - k), float(levels - 1)));
+              return float4(0.0, 0.0, 0.0, float(q.x + levels * (q.y + levels * q.z)));
+            }
             return float4(0.0, 0.0, 0.0, float(mixed(p, n, v, dark)));
           }
           bool mine = isTurn(fx, t); if (!mine && fx.iter > 0) return waiting(fx, t, 0.0);

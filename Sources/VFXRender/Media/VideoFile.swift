@@ -52,6 +52,8 @@ final class VideoFile: @unchecked Sendable {
     let colors: ColorInfo?
 
     var codec: CMVideoCodecType { CMFormatDescriptionGetMediaSubType(format) }
+    /// Bought or rented from a store.
+    var isProtected: Bool { asset.now("hasProtectedContent") ?? false }
     /// Not compressed, so there is nothing to decode.
     var isPlain: Bool { VideoFile.plainFormats.contains(codec) }
 
@@ -95,7 +97,14 @@ final class VideoFile: @unchecked Sendable {
         shownHeight = turns % 2 == 0 ? h : w
 
         let tags = CMFormatDescriptionGetExtensions(format) as? [String: Any] ?? [:]
-        hasAlpha = tags[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? false
+        let isDeep = [kCMPixelFormat_32BGRA, kCMPixelFormat_32ARGB, 0x6236_3461].contains(codec) || (codec == 0x7261_7720 && VideoFile.depth(tags) == 32)
+        hasAlpha = tags[kCMFormatDescriptionExtension_ContainsAlphaChannel as String] as? Bool ?? isDeep
         colors = ColorInfo(tags)
+    }
+
+    /// Bits per pixel, from QuickTime's own description of the track. 32 means with alpha.
+    private static func depth(_ tags: [String: Any]) -> Int {
+        guard let d = tags[kCMFormatDescriptionExtension_VerbatimSampleDescription as String] as? Data, d.count > 84 else { return 0 }
+        return Int(d[d.startIndex + 82]) << 8 | Int(d[d.startIndex + 83])
     }
 }

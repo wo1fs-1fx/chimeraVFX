@@ -16,7 +16,7 @@ extension GlitchEffects {
             .seed(),
         ],
         presets: [
-            EffectPreset("Light Rain", ["amount": 35, "often": 75, "block": 24, "fill": "frozen", "drops": 0]),
+            EffectPreset("Light Rain", ["amount": 35, "often": 75, "block": 24, "fill": "frozen", "drops": 0, "seed": 2]),
             EffectPreset("Storm", ["amount": 90, "often": 100, "drops": 25, "fill": "green"]),
             EffectPreset("Blue Screen", ["amount": 70, "often": 80, "drops": 100, "drop": "blue"]),
             EffectPreset("Off Air", ["drops": 100, "often": 100, "drop": "bars", "amount": 100]),
@@ -168,7 +168,7 @@ extension GlitchEffects {
     static let terminalFeed = EffectDef(
         "terminalFeed", "Terminal Feed", .glitch,
         about: "The picture on an old computer screen: one glowing color, thin lines, a beam that sweeps down, and running code in the corners. For hackers, surveillance and machines that watch.",
-        tags: ["hacker", "monochrome", "green screen", "phosphor", "code", "surveillance", "computer", "matrix", "night vision"],
+        tags: ["hacker", "monochrome", "green screen", "phosphor", "code", "surveillance", "computer", "hacking", "night vision"],
         params: [
             .percent("amount", "Brightness", 100, 20...200, "How strongly the screen shines"),
             .color("color", "Color", "#3DFF7C", "The glow of the screen"),

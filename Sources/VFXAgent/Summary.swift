@@ -1,0 +1,192 @@
+import Foundation
+import VFXCore
+
+extension ClipKind {
+    /// "a video", "an image": for sentences like "c3 is an image clip".
+    var article: String { ("aeiou".contains(rawValue.prefix(1)) ? "an " : "a ") + rawValue }
+}
+
+extension Clip {
+    /// c3 “beach.mov”
+    var label: String { name.isEmpty ? "\(id) (\(kind.rawValue))" : "\(id) “\(name.count > 32 ? String(name.prefix(30)) + "…" : name)”" }
+}
+
+extension MediaItem {
+    var label: String { "\(id) “\(name)”" }
+}
+
+/// How things are written in answers: short, and in words people and small models read easily.
+enum Show {
+    static func time(_ t: Double) -> String { TimeText.clock(t) }
+    static func span(_ a: Double, _ b: Double) -> String { "\(TimeText.clock(a))–\(TimeText.clock(b))" }
+    static func span(_ c: Clip) -> String { span(c.start, c.end) }
+    static func seconds(_ d: Double) -> String { "\(((d * 100).rounded() / 100).short) s" }
+
+    static func ago(_ d: Date) -> String {
+        let s = Date().timeIntervalSince(d)
+        switch s {
+        case ..<60: return "just now"
+        case ..<3600: return "\(Read.count(Int(s / 60), "minute")) ago"
+        case ..<86400: return "\(Read.count(Int(s / 3600), "hour")) ago"
+        case ..<(86400 * 14): return "\(Read.count(Int(s / 86400), "day")) ago"
+        default: return "on " + ISO.string(d).prefix(10)
+        }
+    }
+
+    static func size(_ bytes: Int) -> String {
+        let b = Double(bytes)
+        return b >= 1e9 ? String(format: "%.1f GB", b / 1e9) : (b >= 1e6 ? String(format: "%.1f MB", b / 1e6) : "\(max(1, Int(b / 1000))) kB")
+    }
+
+    static func lane(_ i: Int) -> String { i == 0 ? "the main lane" : "lane \(i)" }
+
+    static func frame(_ c: Comp) -> String { "\(c.width)×\(c.height), \(c.rate.name) fps" }
+
+    /// An animated or fixed property: "100%", "0% → 100% (2 keyframes, 0:00.00–0:00.50)".
+    static func prop(_ p: Prop, _ s: ParamSpec, full: Bool = false) -> String {
+        var t = s.describe(p.value)
+        if s.kind == .text, t.count > 80, !full { t = String(t.prefix(78)) + "…" }
+        if let a = p.keys.first, let b = p.keys.last {
+            if full { t = p.keys.map { k in "\(TimeText.clock(k.t)) \(s.describe(k.v))\(ease(k).map { " (\($0))" } ?? "")" }.joined(separator: ", ") } else {
+                t = p.keys.count == 1 ? "\(s.describe(a.v)) (1 keyframe)" : "\(s.describe(a.v)) → \(s.describe(b.v)) (\(p.keys.count) keyframes, \(span(a.t, b.t)))"
+            }
+        }
+        if let e = p.expression { t += " expression: \(full || e.count < 60 ? e : String(e.prefix(58)) + "…")" }
+        return t
+    }
+
+    /// How a keyframe leaves for the next one.
+    static func ease(_ k: Keyframe) -> String? {
+        if let c = k.curve { return c }
+        if k.isEasyEase { return "easyEase" }
+        switch k.out {
+        case .hold: return "hold"
+        case .auto: return "smooth"
+        case .bezier: return "eased"
+        case .linear: return k.into == .linear ? nil : "eased in"
+        }
+    }
+
+    /// Everything that makes a clip special, for the outline: "[effects: VHS Tape] {opacity 50%, position animated}".
+    static func extras(_ c: Clip, _ comp: Comp, full: Bool = false) -> String {
+        var out: [String] = [], flags: [String] = []
+        let fx = c.effects.map { e -> String in
+            let d = EffectRegistry.shared[e.type], n = "\(e.id) \(d?.name ?? e.type)\(e.enabled ? "" : " (off)")"
+            guard full, let d, !e.params.isEmpty else { return n }
+            return n + ": " + e.params.sorted { $0.key < $1.key }.compactMap { k, p in d.param(k).map { s in "\(k) \(prop(p, s))" } }.joined(separator: ", ")
+        }
+        if !fx.isEmpty { out.append("[effects: \(fx.joined(separator: full ? "; " : ", "))]") }
+        if !c.masks.isEmpty { out.append("[masks: \(c.masks.map { "\($0.id) \($0.shape.rawValue)" }.joined(separator: ", "))]") }
+        for s in c.specs where s.id != "text" && s.id != "path" {
+            guard let p = c.props[s.id] else { continue }
+            if full { flags.append("\(s.id) \(prop(p, s))") } else if p.expression != nil { flags.append("\(s.id) by expression") } else if !p.keys.isEmpty { flags.append("\(s.id) animated") } else if ["opacity", "scale", "position", "volume", "rotation"].contains(s.id) { flags.append("\(s.id) \(s.describe(p.value))") }
+        }
+        if c.speed != 1 { flags.append("speed \(c.speed.short)×") }
+        if c.reversed { flags.append("reversed") }
+        if c.blend != .normal { flags.append("blend \(c.blend.rawValue)") }
+        if c.fit != .fit, c.kind == .video || c.kind == .image { flags.append("fit \(c.fit.rawValue)") }
+        if let p = c.parent { flags.append("follows \(p)") }
+        if let m = c.matte { flags.append("shows \(m.inverted ? "outside" : "inside") \(m.clip)") }
+        if c.motionBlur { flags.append("motion blur") }
+        if c.muted, c.kind.hasAudio { flags.append("muted") }
+        if !c.enabled { flags.append("switched off") }
+        if c.solo { flags.append("solo") }
+        if c.locked { flags.append("locked") }
+        if !flags.isEmpty { out.append("{\(flags.joined(separator: ", "))}") }
+        if let n = c.notes, !n.isEmpty { out.append("notes: \(n.prefix(full ? 300 : 60))") }
+        return out.joined(separator: " ")
+    }
+
+    /// One line for a clip: "c3 video “beach.mov” 0:02.00–0:05.50 [effects: …] {…}".
+    static func line(_ c: Clip, _ comp: Comp, full: Bool = false) -> String {
+        var s = "\(c.id) \(c.kind.rawValue)"
+        if c.kind == .text { s += " “\((c.props["text"]?.value.text ?? "Title").replacingOccurrences(of: "\n", with: " / ").prefix(full ? 300 : 60))”" } else if !c.name.isEmpty { s += " “\(c.name)”" }
+        s += " \(span(c))"
+        if full, c.kind.hasSourceTime { s += " (source from \(time(c.sourceIn)))" }
+        if let m = c.media, full { s += " media \(m)" }
+        if let k = c.comp { s += " plays \(k)" }
+        let x = extras(c, comp, full: full)
+        return x.isEmpty ? s : s + " " + x
+    }
+}
+
+/// A project as text that a small model can keep in its head.
+struct Summary {
+    var full = false
+    /// Only what is on the timeline between these times.
+    var from: Double?
+    var to: Double?
+    /// Clips listed for each lane before the rest is only counted.
+    var limit = 60
+
+    func text(_ p: Project, comp only: ID? = nil, files: Bool = true) -> String {
+        var out: [String] = []
+        let c = p.comp(only) ?? p.mainComp
+        out.append("\(p.name) (project \(p.id)): \(Show.frame(c)), \(Show.time(c.duration)) long, \(Read.count(c.clips.count, "clip"))\(p.comps.count > 1 ? ", \(p.comps.count) compositions" : "")")
+        if let n = p.notes, !n.isEmpty { out.append("notes: \(n.prefix(full ? 2000 : 200))") }
+        if c.id == p.main, only == nil { out += body(c) } else { out += [title(c, p)] + body(c) }
+        if only == nil { for x in p.comps where x.id != p.main { out.append(title(x, p)); out += body(x) } }
+        if files, !p.media.isEmpty { out.append("media:"); out += media(p) }
+        return out.joined(separator: "\n")
+    }
+
+    private func title(_ c: Comp, _ p: Project) -> String {
+        let users = p.comps.flatMap { k in k.clips.filter { $0.comp == c.id }.map(\.id) }
+        return "composition \(c.id) “\(c.name)” (\(Show.frame(c)), \(Show.time(c.duration))\(users.isEmpty ? "" : ", played by \(users.joined(separator: ", "))")):"
+    }
+
+    private func body(_ c: Comp) -> [String] {
+        var out: [String] = []
+        if c.clips.isEmpty { out.append("  empty timeline") }
+        let windows = Timeline.transitions(c)
+        for l in c.clips.isEmpty ? [] : Timeline.lanes(c) {
+            let all = Timeline.lane(l, of: c), list = all.filter { ($0.end > from ?? -1) && ($0.start < to ?? .infinity) }
+            if all.isEmpty { continue }
+            let s = c.lane(l)
+            let marks = [s.name.map { "“\($0)”" }, s.hidden ? "hidden" : nil, s.muted ? "muted" : nil, s.locked ? "locked" : nil].compactMap { $0 }.joined(separator: ", ")
+            out.append("  \(l == 0 ? "main lane" : "lane \(l)")\(marks.isEmpty ? "" : " (\(marks))"):\(list.count < all.count ? " (\(list.count) of \(all.count) clips)" : "")")
+            var last = l == 0 ? from ?? 0 : nil
+            for k in list.prefix(limit) {
+                if let t = last, k.start > t + c.frame * 0.6 { out.append("    gap \(Show.span(t, k.start))") }
+                if l == 0 { last = max(last ?? 0, k.end) }
+                var s = "    " + Show.line(k, c, full: full)
+                for w in windows where w.owner == k.id {
+                    let n = EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type
+                    s += " <\(w.atStart ? (w.from == nil ? "starts with" : "from \(w.from ?? "") with") : (w.to == nil ? "ends with" : "to \(w.to ?? "") with")) \(n) \(Show.seconds(w.end - w.start))>"
+                }
+                out.append(s)
+            }
+            if list.count > limit { out.append("    … and \(list.count - limit) more, until \(Show.time(list.last?.end ?? 0)) (use from/to to see a part)") }
+        }
+        let beats = c.markers.filter { $0.kind == .beat }, others = c.markers.filter { $0.kind != .beat }.sorted { $0.t < $1.t }
+        if !others.isEmpty { out.append("  markers: " + others.prefix(40).map { "\($0.name.isEmpty ? $0.id : "“\($0.name)”") \(Show.time($0.t))\($0.kind == .marker ? "" : " (\($0.kind.rawValue))")" }.joined(separator: ", ")) }
+        if let a = beats.map(\.t).min(), let b = beats.map(\.t).max() {
+            let pace = 60 * Double(beats.count - 1) / max(0.01, b - a)
+            out.append("  beats: \(beats.count) markers, \(Show.span(a, b))" + (beats.count > 2 ? ", about \(Int(pace.rounded())) per minute" : ""))
+        }
+        if c.rangeIn != nil || c.rangeOut != nil { out.append("  range for export: \(Show.span(c.rangeIn ?? 0, c.rangeOut ?? c.duration))") }
+        return out
+    }
+
+    private func media(_ p: Project) -> [String] {
+        let used = Dictionary(p.comps.flatMap(\.clips).compactMap(\.media).map { ($0, 1) }, uniquingKeysWith: +)
+        var out = p.media.prefix(limit).map { "  " + Summary.line($0, uses: used[$0.id] ?? 0, gone: Places.file($0, project: p.id) == nil, full: full) }
+        if p.media.count > limit { out.append("  … and \(p.media.count - limit) more (list_media shows all)") }
+        return out
+    }
+
+    /// "m1 “beach.mov” video 1920×1080 0:12.30 — beach, person"
+    static func line(_ m: MediaItem, uses: Int, gone: Bool, full: Bool = false) -> String {
+        var s = "\(m.id) “\(m.name)” \(m.kind.rawValue)"
+        if m.width > 0 { s += " \(m.width)×\(m.height)" }
+        if m.duration > 0 { s += " \(Show.time(m.duration))" }
+        if m.kind == .video { s += m.fps > 0 ? " \(FrameRate(m.fps).name) fps" : ""; if !m.hasAudio { s += " silent" } }
+        if let b = m.bpm { s += " \(Int(b.rounded())) bpm" }
+        if let c = m.scenes, !c.isEmpty { s += " \(Read.count(c.count + 1, "shot"))" }
+        if let l = m.labels, !l.isEmpty { s += " (\(l.prefix(full ? 12 : 4).joined(separator: ", ")))" }
+        if gone { s += " MISSING: \(m.path)" } else if full { s += " \(m.path)" }
+        if uses == 0 { s += " unused" } else if full, uses > 1 { s += " used \(uses)×" }
+        if full, let n = m.notes, !n.isEmpty { s += " notes: \(n)" }
+        return s
+    }
+}

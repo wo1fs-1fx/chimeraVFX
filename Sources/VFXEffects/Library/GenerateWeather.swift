@@ -244,10 +244,10 @@ extension GenerateEffects {
         ],
         passes: [.run("bolts"), .blur(scale: 0.5) { 7 * $0["size"] / 100 + 3 }, .blur(scale: 0.25, input: 0) { _ in 90 }, .run("show")],
         animated: true,
-        shader: kit + """
+        poster: 1.5, shader: kit + """
         // Seconds since the last strike, and its number.
         static float2 strike(FX fx, P p) {
-          if (p.when == 1) return float2(fx.beat, floor((fx.time - fx.beat) * 7.0 + 0.5));
+          if (p.when == 1) return float2(fx.beat, fx.beats);
           if (p.when == 2) { float n = floor(fx.time * 13.0); return float2(0.0, n); }
           float n = floor(fx.time / p.every); return float2(fx.time - n * p.every, n);
         }

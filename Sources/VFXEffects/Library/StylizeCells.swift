@@ -241,7 +241,7 @@ extension StylizeEffects {
         // How high the lead stands: 1 in the middle of a line, 0 at its edges. Blurring the thin seams makes lines of even width with round corners.
         static float leadAt(FX fx, P p, float2 uv) {
           float sigma = 0.5 * (p.lead * 0.75 + fx.px), peak = 2.5 / (sigma * 2.5066), v = fx.pass(5, uv).r / peak;
-          float d2 = -2.0 * log(clamp(v, 1e-4, 1.0)) * sigma * sigma, w = 0.5 * max(p.lead, 1.8); return 1.0 - d2 / (w * w);
+          float d2 = -2.0 * log(clamp(v, 1e-4, 1.0)) * sigma * sigma, w = 0.5 * max(p.lead, 1.8); return v < 0.002 ? -9.0 : 1.0 - d2 / (w * w);
         }
         float4 window(FX fx, P p) {
           float size = size_(p); float4 piece = fx.passT[3].sample(smpNearest, fx.map(fx.uv)); float2 q = fx.pos / fx.px; float3 rnd = hash32(piece.xy + 71.0 + float(p.seed));

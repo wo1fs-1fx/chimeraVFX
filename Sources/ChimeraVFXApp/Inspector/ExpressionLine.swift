@@ -1,0 +1,240 @@
+import AppKit
+import SwiftUI
+import VFXCore
+
+/// The expression of a setting: code that works its value out, with what it gives right now beside it.
+struct ExpressionLine: View {
+    let desk: Desk
+    let columns: Columns
+    let spec: ParamSpec
+    let r: Reading
+    @State private var draft: String?
+    @State private var typing = false
+    @State private var handle = TextBox.Handle()
+
+    var body: some View {
+        let code = draft ?? r.code ?? "", outcome = desk.outcome(of: code, r.ref, spec)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .top, spacing: 5) {
+                TextBox(text: code, prompt: "wiggle(2, 30)", code: true, handle: handle, focus: { on in typing = on; if !on, code.isEmpty { desk.expressions.remove(r.ref) } }) { s, done in
+                    draft = done ? nil : s
+                    if done, s != r.code ?? "" { desk.model.setExpression(r.ref, s) }
+                }
+                .padding(.vertical, 4)
+                if case .success(let v) = outcome {
+                    Text("= " + spec.brief(v)).font(Theme.digits(10.5, .medium).ui).foregroundStyle(Theme.accentBright.ui).lineLimit(1).fixedSize().padding(.top, 4).help("What it gives at the playhead")
+                }
+                MenuButton("function", "Useful expressions", size: 20, glyph: 11) { desk.recipes(r.ref, spec) }.padding(.top, 1)
+            }
+            .padding(.leading, 7).padding(.trailing, 2)
+            .well(typing, radius: 5)
+            if case .failure(let e) = outcome {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 8.5))
+                    Text(e.text).font(Theme.font(10.5, 480).ui).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Theme.bad.ui).textSelection(.enabled)
+            } else if typing {
+                Text("Return is done, ⌥Return starts a new line").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui)
+            }
+        }
+        .frame(width: columns.full, alignment: .leading)
+        .padding(.leading, Columns.start).padding(.top, 1).padding(.bottom, 5)
+        .onAppear { if r.code == nil { DispatchQueue.main.async { handle.focus() } } }
+    }
+}
+
+extension ParamSpec {
+    /// A value in few letters, for beside an expression.
+    func brief(_ v: Value) -> String {
+        func n(_ d: Double) -> String { Calc.text(d, digits: digits) }
+        switch kind {
+        case .point: return "\(n(v.point.x)), \(n(v.point.y))"
+        case .number, .angle: return n(v.number) + (unit == .none ? "" : unit.rawValue)
+        case .text: return "“\(v.text.prefix(12))”"
+        default: return describe(v)
+        }
+    }
+}
+
+extension Desk {
+    struct Trouble: Error { let text: String }
+
+    /// What an expression gives at the playhead, or what is wrong with it. nil while there is none.
+    func outcome(of code: String, _ r: PropRef, _ s: ParamSpec) -> Result<Value, Trouble>? {
+        guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let k = clip, let project = model.project else { return nil }
+        var p = k.prop(r)
+        p.expression = code
+        // One of its own, so that a half-typed expression leaves no errors behind.
+        let sound = model.mixer, id = model.compID
+        let e = Evaluator(project: project, comp: model.comp, loudness: { sound.loudness(project, comp: id, at: $0) }), key = k.key(r)
+        let v = e.value(p, s, clip: k, at: model.localTime(k), key: key)
+        if let m = e.errors[key] { return .failure(Trouble(text: Trouble.words(m))) }
+        return .success(v)
+    }
+
+    /// Expressions people use most, ready to choose. Each one starts from the value that is there.
+    func recipes(_ r: PropRef, _ s: ParamSpec) -> [Menus.Item] {
+        guard let k = clip else { return [] }
+        let keys = k.prop(r).keys.count, wide = (s.slider ?? s.range).map { $0.upperBound - $0.lowerBound } ?? 100
+        let size = [1, 2, 5, 10, 20, 30, 50].last { Double($0) <= max(1, wide / 6) } ?? 1
+        let pair = s.kind == .point, number = s.kind == .number || s.kind == .angle
+        func use(_ title: String, _ code: String, enabled: Bool = true) -> Menus.Item { .act(title, enabled: enabled) { [model] in self.expressions.insert(r); model.setExpression(r, code) } }
+        guard pair || number else { return [use("Keep the Value", "value")] }
+        let more = keys > 1, last = "key(numKeys).time"
+        var out: [Menus.Item] = [.title("Moving by Itself")]
+        out.append(use("Wiggle", "wiggle(2, \(size))"))
+        out.append(use("Swing", "add(value, Math.sin(time * 4) * \(size))"))
+        out.append(use("Steady Motion", "add(value, time * \(size))"))
+        out.append(use("Another Value Every Half Second", "seedRandom(Math.floor(time * 2)); add(value, random(-\(size), \(size)))"))
+        out.append(.title("After the Last Keyframe"))
+        out.append(use("Loop", "loopOut(\"cycle\")", enabled: more))
+        out.append(use("Loop Back and Forth", "loopOut(\"pingpong\")", enabled: more))
+        out.append(use("Loop and Keep Adding", "loopOut(\"offset\")", enabled: more))
+        out.append(use("Carry On at the Same Speed", "loopOut(\"continue\")", enabled: more))
+        // The speed it arrives with becomes a wobble that dies away.
+        out.append(use("Bounce", "var t = time - \(last);\nt > 0 ? add(value, mul(velocityAtTime(\(last) - 0.01), Math.sin(t * 18) * Math.exp(-t * 5) / 18)) : value", enabled: more))
+        out.append(.title("With the Sound"))
+        out.append(use("Follow the Loudness", "add(value, audio() * \(size * 2))"))
+        out.append(use("Jump on Every Beat Marker", "add(value, beat() * \(size))"))
+        guard r.owner == .clip else { return out }
+        // Clips are called by their names where that is clear, else by their ids.
+        let all = model.comp.clips, names = Dictionary(grouping: all, by: \.name)
+        let others = all.filter { $0.id != k.id && $0.spec(r.id) != nil }.sorted { ($0.lane, $0.start) > ($1.lane, $1.start) }
+        let follow: [Menus.Item] = others.prefix(40).map { o in
+            let clear = !o.name.isEmpty && !o.name.contains("\"") && names[o.name]?.count == 1
+            return use(o.name.isEmpty ? o.id : o.name, "thisComp.layer(\"\(clear ? o.name : o.id)\").\(r.id)")
+        }
+        out.append(.title("With Another Clip"))
+        out.append(.more("Follow the \(s.name) of", follow))
+        return out
+    }
+}
+
+extension Desk.Trouble {
+    private static let known = ["time", "value", "numKeys", "index", "inPoint", "outPoint", "thisComp", "thisLayer", "thisProperty", "wiggle", "loopOut", "loopIn", "valueAtTime", "velocityAtTime", "key", "linear",
+                                "ease", "easeIn", "easeOut", "clamp", "random", "seedRandom", "noise", "audio", "sinceBeat", "beat", "add", "sub", "mul", "div", "length", "timeToFrames", "framesToTime",
+                                "degreesToRadians", "radiansToDegrees", "Math"]
+
+    /// The word that was probably meant.
+    private static func nearest(_ w: String) -> String? {
+        let low = w.lowercased(), most = max(1, w.count / 3)
+        var best: (word: String, far: Int)?
+        for k in known {
+            let d = Slug.distance(k.lowercased(), low)
+            if d <= most, d < best?.far ?? .max { best = (k, d) }
+        }
+        return best?.word
+    }
+
+    /// JavaScript's complaints in plain words.
+    static func words(_ m: String) -> String {
+        func quoted(after s: String) -> String? { m.range(of: s).map { m[$0.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " .'\"")) } }
+        if let w = quoted(after: "find variable:") {
+            let guess = nearest(w).map { ". Did you mean “\($0)”?" } ?? ""
+            return "“\(w)” isn’t a word expressions know\(guess)"
+        }
+        if m.contains("Unexpected end") || m.contains("Unexpected EOF") { return "It isn’t finished: a bracket, a quote or a value is missing at the end" }
+        if m.contains("SyntaxError") {
+            let near = quoted(after: "Unexpected token").map { " near “\($0)”" } ?? (quoted(after: "Unexpected identifier").map { " near “\($0)”" } ?? "")
+            return "It can’t be read: something is missing or too much\(near)"
+        }
+        if m.contains("is not a function") {
+            let w = m.replacingOccurrences(of: "TypeError: ", with: "").split(separator: " ").first.map(String.init) ?? "That"
+            return "“\(w)” can’t be used with brackets like a function"
+        }
+        if m.contains("gave no value") { return "It gives no value. The last line has to be the result" }
+        if m.contains("isn't a number") { return "The result isn’t a number (a division by zero, perhaps)" }
+        if m.contains("empty list") { return "It gives an empty list" }
+        return m.replacingOccurrences(of: "TypeError: ", with: "").replacingOccurrences(of: "RangeError: ", with: "")
+    }
+}
+
+/// The right-click menu of a setting.
+struct SettingMenu: View {
+    let desk: Desk
+    let spec: ParamSpec
+    let r: Reading
+    var body: some View { MenuItems(items: desk.menu(r, spec)) }
+}
+
+/// The same short descriptions as `Menus` takes, for SwiftUI's right-click menus.
+struct MenuItems: View {
+    let items: [Menus.Item]
+    var body: some View {
+        ForEach(items.indices, id: \.self) { i in
+            let it = items[i]
+            if it.line { Divider() } else if let inside = it.inside { Menu(it.title) { MenuItems(items: inside) }.disabled(!it.enabled) } else if it.on { Toggle(it.title, isOn: .constant(true)).disabled(!it.enabled) } else { Button(it.title) { it.run?() }.disabled(!it.enabled) }
+        }
+    }
+}
+
+extension Desk {
+    static let valueType = NSPasteboard.PasteboardType("engineering.chimera.vfx.value")
+
+    func menu(_ r: Reading, _ s: ParamSpec) -> [Menus.Item] {
+        let ref = r.ref, here = r.mark == .here
+        var out: [Menus.Item] = [.act("Reset", enabled: r.changed) { self.model.reset([ref], "Reset \(s.name)") }, .line,
+                                 .act("Copy Value") { self.copyValue(r.value, s) }, .act("Paste Value", enabled: pasted(s) != nil) { if let v = self.pasted(s) { self.set(ref, v) } }]
+        if r.mark != .fixed {
+            out += [.line, .act(here ? "Remove Keyframe" : "Add Keyframe") { self.model.toggleKey(ref) }]
+            if here || r.mark == .elsewhere {
+                out += [.act("Remove All Keyframes") { self.model.toggleAnimation(ref) }, .act("Select Its Keyframes") { self.selectKeys(ref) }, .act("Show in Curve Editor") { self.showCurves([ref]) }]
+            }
+            out += [.line, .act(r.code == nil ? "Add Expression" : (expressions.contains(ref) ? "Hide Expression" : "Edit Expression")) { self.toggleExpression(ref) }]
+            if r.code != nil { out.append(.act("Remove Expression") { self.expressions.remove(ref); self.model.setExpression(ref, nil) }) }
+        }
+        return out + [.line, .act("Copy for Agents") { self.copyForAgents(r, s) }]
+    }
+
+    private func copyValue(_ v: Value, _ s: ParamSpec) {
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(s.describe(v), forType: .string)
+        if let d = try? JSONEncoder().encode([v]) { b.setData(d, forType: Desk.valueType) }
+    }
+
+    /// The value on the clipboard, made right for a setting: ours, or text somebody typed elsewhere.
+    private func pasted(_ s: ParamSpec) -> Value? {
+        let b = AppModel.clipboard
+        if let d = b.data(forType: Desk.valueType), let v = try? JSONDecoder().decode([Value].self, from: d).first { return s.coerce(v) }
+        return b.string(forType: .string).flatMap { s.coerce(.text($0)) }
+    }
+
+    func selectKeys(_ r: PropRef) {
+        guard let k = clip else { return }
+        model.timeline.opened.insert(k.id)
+        model.keys = Set(k.prop(r).keys.map { KeyRef(r, $0.t) })
+    }
+
+    func showCurves(_ list: Set<PropRef>) {
+        model.timeline.curves = list
+        model.panels.showCurves = true
+    }
+
+    /// One line that tells an agent exactly which setting is meant: names for people, ids for commands.
+    private func copyForAgents(_ r: Reading, _ s: ParamSpec) {
+        guard let k = clip, let p = model.project else { return }
+        var t = "In chimeraVFX project \"\(p.id)\""
+        if model.compID != p.main { t += ", composition \"\(model.compID)\"" }
+        t += ": clip \"\(k.id)\""
+        if !k.name.isEmpty { t += " (\(k.name))" }
+        switch r.ref.owner {
+        case .clip: break
+        case .effect(let e): t += ", effect \"\(e)\" (\(k.effect(e).flatMap { EffectRegistry.shared[$0.type]?.name } ?? "unknown"))"
+        case .mask(let m): t += ", mask \"\(m)\" (\(k.mask(m)?.name ?? "Mask"))"
+        case .transitionIn: t += ", its transition at the start"
+        case .transitionOut: t += ", its transition at the end"
+        }
+        t += ", setting \"\(s.id)\" (\(s.name)) is \(s.describe(r.value))"
+        if let c = r.code { t += " by the expression: \(c)" }
+        let keys = k.prop(r.ref).keys
+        if !keys.isEmpty {
+            t += "; keyframes " + keys.prefix(12).map { "\($0.t.short) s: \(s.describe($0.v))" }.joined(separator: ", ") + (keys.count > 12 ? " and \(keys.count - 12) more" : "")
+        }
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(t, forType: .string)
+        model.say("Copied. Paste it to an agent and say what to change")
+    }
+}

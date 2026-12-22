@@ -21,12 +21,14 @@ final class OpenFiles: @unchecked Sendable {
     private let lock = NSLock()
     private var files: [String: OpenFile] = [:]
 
-    func open(_ item: MediaItem, project: ID) -> Opened? {
+    /// - Parameter fresh: look at the disk first, in case it was changed just now.
+    func open(_ item: MediaItem, project: ID, fresh: Bool = false) -> Opened? {
         let key = item.path.hasPrefix("asset:") ? "\(project)/\(item.path)" : item.path
         lock.lock()
         let f = files[key] ?? OpenFile()
         files[key] = f
         lock.unlock()
+        if fresh { f.look(item, project, now: true) }
         return f.open(item, project: project)
     }
 
@@ -64,13 +66,16 @@ private final class OpenFile: @unchecked Sendable {
         return opened
     }
 
-    private func look(_ item: MediaItem, _ project: ID) {
-        let url = Places.file(item, project: project), now = url.flatMap { FileMark($0) }
+    /// Opens it again when the file isn't the same any more.
+    /// - Parameter now: even if it changed only just.
+    func look(_ item: MediaItem, _ project: ID, now: Bool = false) {
+        let url = Places.file(item, project: project), found = url.flatMap { FileMark($0) }
         lock.lock(); defer { lock.unlock() }
         looking = false
-        if now == mark { changed = nil; return }
-        if now != nil, now != changed { changed = now; return }
+        if found == mark, opened != nil || !now { changed = nil; return }
+        if !now, found != nil, found != changed { changed = found; return }
         changed = nil
+        looked = CACurrentMediaTime()
         let old = opened
         load(url)
         old?.close()
@@ -86,7 +91,7 @@ private final class OpenFile: @unchecked Sendable {
         if let i = ImageFile(url) {
             opened = i.isAnimated ? i.footage(seed: seed).map { .footage($0) } : .still(Still(i, seed: seed))
         } else if let v = VideoFile(url) {
-            opened = .footage(Footage(table: v.table, colors: v.colors, turns: v.turns, mirrored: v.mirrored, hasAlpha: v.hasAlpha, seed: seed) { VideoDecoder($0, viewer: $1, file: v) })
+            opened = .footage(Footage(v, seed: seed))
         }
     }
 

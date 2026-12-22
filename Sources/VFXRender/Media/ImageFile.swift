@@ -20,6 +20,8 @@ struct ImageFile: @unchecked Sendable {
     private let main: Int
 
     var isAnimated: Bool { delays.count > 1 }
+    /// False when a part is missing.
+    var isWhole: Bool { ![.statusUnexpectedEOF, .statusInvalidData, .statusReadingHeader].contains(CGImageSourceGetStatusAtIndex(source, main)) }
     var longSide: Int { max(width, height) }
 
     init?(_ url: URL) {
@@ -73,6 +75,13 @@ struct ImageFile: @unchecked Sendable {
 
     /// One picture of an animation.
     func picture(at i: Int) -> CVPixelBuffer? { CGImageSourceCreateImageAtIndex(source, i, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { draw($0) } }
+
+    /// A small, upright copy.
+    func thumbnail(_ i: Int, height wanted: Int) -> CGImage? {
+        let size = Double(longSide) * min(1, Double(wanted) / Double(height))
+        let how: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max(1, Int(size.rounded())), kCGImageSourceShouldCache: false]
+        return CGImageSourceCreateThumbnailAtIndex(source, isAnimated ? i : main, how as CFDictionary)
+    }
 
     private func draw(_ image: CGImage) -> CVPixelBuffer? {
         let w = image.width, h = image.height

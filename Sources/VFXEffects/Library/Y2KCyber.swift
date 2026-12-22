@@ -11,21 +11,20 @@ extension Y2KEffects {
             .color("accent", "Second Color", "#FF4FB0", "Color of the parts that move or blink"),
             .spot("target", "Target", 50, 47, "Where the rings are; put them on a face or key frame them to follow something"),
             .px("ring", "Ring Size", 215, 0...900, "Radius of the main ring; 0 for none", slider: 0...500),
-            .percent("detail", "Detail", 80, 0...100, "How many small parts appear around the edges"),
-            .percent("grid", "Grid", 45, 0...100, "Crosses and thin lines over the whole picture"),
+            .percent("detail", "Detail", 80, 0...100, "How much there is around the target: first the grid, then more and more small parts"),
             .percent("dim", "Darken Picture", 35, 0...100, "Darkens and tints the picture so that lines stand out"),
             .text("label", "Label", "SYSTEM ONLINE", "Up to 20 letters, written at the top"),
             .number("speed", "Speed", 1, 0...6, .times, "How fast it all moves; 0 stands still", slider: 0...3),
         ],
         presets: [
-            EffectPreset("White Blueprint", ["color": "#FFFFFF", "accent": "#FFFFFF", "detail": 55, "dim": 15, "grid": 70, "label": "PROJECT 2000"]),
+            EffectPreset("White Blueprint", ["color": "#FFFFFF", "accent": "#FFFFFF", "detail": 55, "dim": 15, "label": "PROJECT 2000"]),
             EffectPreset("Acid Club", ["color": "#C8FF3D", "accent": "#FF7A1F", "label": "ALL NIGHT LONG", "speed": 1.6]),
             EffectPreset("Alarm", ["color": "#FF6A4D", "accent": "#FFE14A", "dim": 60, "label": "WARNING !", "speed": 1.8]),
-            EffectPreset("Dream Machine", ["color": "#FFC4F0", "accent": "#8DF7FF", "grid": 25, "dim": 25, "label": "I ♥ CYBERSPACE"]),
-            EffectPreset("Only the Target", ["detail": 0, "grid": 0, "dim": 15]),
+            EffectPreset("Dream Machine", ["color": "#FFC4F0", "accent": "#8DF7FF", "dim": 25, "label": "I ♥ CYBERSPACE"]),
+            EffectPreset("Only the Target", ["detail": 0, "dim": 15]),
         ],
         passes: [.run("lines"), .blur(scale: 0.5) { _ in 7 }, .run("over_")],
-        assets: [.lines { p, _ in [pixelText(["0123456789ABCDEF.-:%", p.text("label"), "SCAN ID LOCK X Y"], columns: 20)] }], animated: true, margin: { max($0["ring"] * 1.4 + 90, 170) },
+        assets: [.glyphs { _ in pixelText("0123456789ABCDEF.%") }, .glyphs { p in pixelText(p.text("label")) }, .glyphs { _ in pixelText("Lock") }], animated: true, margin: { max($0["ring"] * 1.25 + 140, $0["ring"] * 0.92 + 500) },
         shader: ink + """
         // Everything is measured in reference pixels; each part returns how much of a pixel it covers.
         static float seg(float2 q, float2 a, float2 b, float w, float px) { return edge((sdSegment(q, a, b) - w * 0.5) * px); }
@@ -38,10 +37,11 @@ extension Y2KEffects {
         static float ticks(float2 q, float2 ab, float n, float w, float turned, float px) { float l = length(q), t = around(q, turned) * n; return edge((abs(fract(t + 0.5) - 0.5) / n * TAU * l - w * 0.5) * px) * clamp((l - ab.x) * px + 0.5, 0.0, 1.0) * clamp((ab.y - l) * px + 0.5, 0.0, 1.0); }
         static float arrowhead(float2 q, float s) { return max(-q.x - 0.5 * s, 0.86 * abs(q.y) + 0.5 * q.x - 0.5 * s); }
         // Letters stay readable when their pixels are smaller than those of the picture.
-        static float letters(FX fx, float2 f, float size) { float w = 1.0 / (size * fx.px); if (w < 0.7) return ink(fx, 0, f); float s = 0.0; for (int i = 0; i < 9; i++) s += ink(fx, 0, f + (float2(i % 3, i / 3) - 1.0) * w * 0.33); return s / 9.0; }
-        // `count` letters of a row of the text sheet, `size` pixels for each pixel of the font.
-        static float words(FX fx, float2 q, float size, int row, int first, int count) { float2 f = q / size; return f.x < 0.0 || f.y < 0.0 || f.x >= float(count * 6 - 1) || f.y >= 7.0 ? 0.0 : letters(fx, f + float2(first * 6, row * 8), size); }
-        static float digit(FX fx, float2 f, float size, int n) { return letters(fx, f + float2(n * 6, 0.0), size); }
+        static float smooth_(FX fx, int i, float2 f, float size) { float w = 1.0 / (size * fx.px); if (w < 0.7) return ink(fx, i, f); float s = 0.0; for (int k = 0; k < 9; k++) s += ink(fx, i, f + (float2(k % 3, k / 3) - 1.0) * w * 0.33); return s / 9.0; }
+        // The text of asset i, `size` pixels for each pixel of the font; and one digit.
+        static float words(FX fx, float2 q, float size, int i) { float2 f = q / size; return any(f < 0.0) || f.y >= 7.0 ? 0.0 : smooth_(fx, i, f, size); }
+        static float digit(FX fx, float2 f, float size, int n) { return smooth_(fx, 0, f + float2(n * 6, 0.0), size); }
+        static float percent(FX fx, float2 f) { return any(f < 0.0) || f.x >= 5.0 || f.y >= 7.0 ? 0.0 : digit(fx, f, 3.0, 17); }
         // A number with leading zeros: so many digits before and after the point.
         static float number(FX fx, float2 q, float size, float value, int before, int after) {
           float2 f = q / size; int n = before + (after > 0 ? after + 1 : 0), i = int(floor(f.x / 6.0)); if (f.x < 0.0 || f.y < 0.0 || f.y >= 7.0 || i >= n) return 0.0; f.x -= float(i) * 6.0;
@@ -54,17 +54,17 @@ extension Y2KEffects {
         }
         float4 lines(FX fx, P p) {
           float px = fx.px, t = fx.time * p.speed; float2 full = fx.size / px, q = (fx.uv - 0.5) * full; float a = 0.0, b = 0.0, faint = 0.0;
-          // Around a title or cutout there is room outside for the frame.
-          float2 half_ = full * 0.5 + (fx.margin ? 150.0 : 0.0); full = half_ * 2.0;
+          // Around a title or cutout there is room outside for the frame, which leaves space for the rings.
+          float R = p.ring / px; float2 half_ = full * 0.5; if (fx.margin) half_ = mix(max(half_ + 150.0, float2(R * 0.92 + 530.0, R * 1.25 + 130.0)), half_, smoothstep(900.0, 1040.0, min(full.x, full.y))); full = half_ * 2.0;
           // Crosses, with long lines through every third.
-          if (p.grid > 0.0 && all(abs(q) < half_)) {
-            float2 c = abs(fract(q / 135.0 + 0.5) - 0.5) * 135.0, d = abs(fract(q / 405.0 + 0.5) - 0.5) * 405.0; float k = p.grid * 1.3;
+          if (p.detail > 0.0 && all(abs(q) < half_)) {
+            float2 c = abs(fract(q / 135.0 + 0.5) - 0.5) * 135.0, d = abs(fract(q / 405.0 + 0.5) - 0.5) * 405.0; float k = 0.6 * smoothstep(0.0, 0.25, p.detail);
             faint = max(edge((max(c.x - 8.0, c.y - 0.8)) * px), edge((max(c.y - 8.0, c.x - 0.8)) * px)) * k; faint = max(faint, edge((min(d.x, d.y) - 0.6) * px) * k * 0.34);
             // A line of light wanders down.
             float y = fract(t * 0.11 + 0.32) * (full.y + 260.0) - half_.y; faint = max(faint, k * (0.9 * edge((abs(q.y - y) - 1.0) * px) + 0.20 * smoothstep(-210.0, 0.0, q.y - y) * step(q.y, y)));
           }
           // The target.
-          float R = p.ring / px; float2 c = (fx.uv - p.target) * fx.size / px; float l = length(c);
+          float2 c = (fx.uv - p.target) * fx.size / px; float l = length(c);
           if (R > 4.0 && l < R + 420.0) {
             float s = min(R / 215.0, 1.4), fine = max(s, 0.6);
             a = max(a, edge((abs(l - R) - 1.2) * px)); a = max(a, ticks(c, float2(R + 9.0 * s, R + 18.0 * s), 72.0, 1.8 * fine, t * 0.12, px)); a = max(a, ticks(c, float2(R + 9.0 * s, R + 27.0 * s), 8.0, 2.6 * fine, t * 0.12, px));
@@ -78,13 +78,13 @@ extension Y2KEffects {
             faint = max(faint, 0.34 * pow(around(c, t * 1.1), 5.0) * step(l, R));
             // A line leads to a note beside the ring, on the side with more room.
             float side = p.target.x < 0.58 ? 1.0 : -1.0; float2 n = float2(c.x * side, c.y), e = float2(0.72, -0.69) * (R + 57.0 * s), k = e + float2(46.0, -46.0); a = max(a, max(seg(n, e, k, 2.0, px), seg(n, k, k + float2(176.0, 0.0), 2.0, px))); b = max(b, edge((length(n - e) - 5.0) * px));
-            float2 at = float2(side > 0.0 ? k.x + 6.0 : -k.x - 176.0, k.y); a = max(a, words(fx, c - at - float2(0.0, -32.0), 3.0, 2, 8, 4)); b = max(b, number(fx, c - at - float2(82.0, -32.0), 3.0, floor(37.0 + 60.0 * vnoise(float2(t * 0.7, 3.0))), 2, 0) + words(fx, c - at - float2(118.0, -32.0), 3.0, 0, 19, 1)); a = max(a, 0.75 * chatter(fx, c - at - float2(0.0, 10.0), 2.0, 14, 2, t));
+            float2 at = float2(side > 0.0 ? k.x + 6.0 : -k.x - 176.0, k.y); a = max(a, words(fx, c - at - float2(0.0, -32.0), 3.0, 2)); b = max(b, number(fx, c - at - float2(82.0, -32.0), 3.0, floor(37.0 + 60.0 * vnoise(float2(t * 0.7, 3.0))), 2, 0) + percent(fx, (c - at - float2(118.0, -32.0)) / 3.0)); a = max(a, 0.75 * chatter(fx, c - at - float2(0.0, 10.0), 2.0, 14, 2, t));
           }
           // What stands around the edges appears bit by bit with more detail.
           float m = min(54.0, full.x * 0.06); float2 r = half_ - abs(q) - m, tl = q + half_ - m, br = half_ - m - q, tr = float2(br.x, tl.y), bl = float2(tl.x, br.y);
           if (p.detail > 0.02) a = max(a, max(max(seg(r, float2(0.0), float2(62.0, 0.0), 3.0, px), seg(r, float2(0.0), float2(0.0, 62.0), 3.0, px)), max(seg(r, float2(78.0, 0.0), float2(92.0, 0.0), 3.0, px), seg(r, float2(0.0, 78.0), float2(0.0, 92.0), 3.0, px))));
           if (p.detail > 0.15) {
-            b = max(b, block(tl, float2(33.0, 35.0), float2(9.0), px) * step(fract(t * 0.8), 0.6)); a = max(a, hollow(tl, float2(33.0, 35.0), float2(13.0), 0.0, 1.6, px)); a = max(a, words(fx, tl - float2(60.0, 24.0), 3.0, 1, 0, 20)); a = max(a, max(block(tl, float2(50.0, 62.0), float2(30.0, 3.0), px), seg(tl, float2(20.0, 65.0), float2(400.0, 65.0), 1.6, px)));
+            b = max(b, block(tl, float2(33.0, 35.0), float2(9.0), px) * step(fract(t * 0.8), 0.6)); a = max(a, hollow(tl, float2(33.0, 35.0), float2(13.0), 0.0, 1.6, px)); a = max(a, words(fx, tl - float2(60.0, 24.0), 3.0, 1)); a = max(a, max(block(tl, float2(50.0, 62.0), float2(30.0, 3.0), px), seg(tl, float2(20.0, 65.0), float2(400.0, 65.0), 1.6, px)));
             // Seconds run on the right.
             float2 n = tr - float2(24.0, 24.0); n.x = 7.0 * 30.0 - n.x; a = max(a, number(fx, n, 5.0, t + 0.004, 4, 2));
           }

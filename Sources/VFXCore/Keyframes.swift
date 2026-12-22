@@ -318,18 +318,7 @@ public extension Prop {
             return a.v.with(components: (0..<c.count).map { curve(i, $0, path: false).value(at: t) })
         }
         // Curves and outlines blend by a 0…1 progress; text and choices switch at the next keyframe.
-        return Value.mix(a.v, b.v, progress(i, t))
-    }
-
-    /// 0…1 through segment `i`, for values that aren't numbers.
-    private func progress(_ i: Int, _ t: Double) -> Double {
-        let a = keys[i], b = keys[i + 1], dt = b.t - a.t
-        guard dt > 1e-9 else { return 1 }
-        let x = ((t - a.t) / dt).clamped(0, 1)
-        if let n = a.curve.flatMap({ Easing.named($0) }) { return n(x) }
-        let o = a.out == .bezier ? (a.outEase.first ?? .easy) : (a.out == .auto ? .easy : Ease(speed: 1 / dt, influence: 100.0 / 6))
-        let n = b.into == .bezier ? (b.intoEase.first ?? .easy) : (b.into == .auto ? .easy : Ease(speed: 1 / dt, influence: 100.0 / 6))
-        return CubicEase(o.influence / 100, o.speed * dt * o.influence / 100, 1 - n.influence / 100, 1 - n.speed * dt * n.influence / 100)(x)
+        return Value.mix(a.v, b.v, curve(i, 0, path: false).value(at: t))
     }
 
     /// Speed at a time: one number for a path or a number, one for each dimension otherwise.
