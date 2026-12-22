@@ -1,4 +1,5 @@
 import AppKit
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -174,6 +175,9 @@ extension CardSheet {
             out.append(i)
         }
         out += [.separator(), ActionItem(state.isFavorite(c.item) ? "Remove from Favorites" : "Add to Favorites") { state.favor(c.item) }, ActionItem("Copy for Agents") { state.copyForAgents(state.item(c)) }]
+        if let def = c.item.def, CustomEffects.isMine(def.id) {
+            out += [.separator(), ActionItem("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([CustomEffects.file(def.id)]) }, ActionItem("Delete…") { state.delete(def) }]
+        }
         return out
     }
 

@@ -22,6 +22,7 @@ struct ShortcutSheet: View {
             let shown = found
             if shown.isEmpty { EmptyNote(symbol: "keyboard", title: "No shortcut for “\(query)”", text: "⌘K finds every command, also those without one.") } else {
                 ScrollView { ShortcutBoard(groups: shown).padding(22) }
+                    .overlay(alignment: .bottom) { LinearGradient(colors: [Theme.panel.faded(0).ui, Theme.panel.ui], startPoint: .top, endPoint: .bottom).frame(height: 22).allowsHitTesting(false) }
             }
         }
         .frame(maxWidth: 940, maxHeight: 640)

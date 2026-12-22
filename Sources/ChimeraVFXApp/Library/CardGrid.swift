@@ -161,7 +161,7 @@ final class CardSheet: NSView, KeyTaker {
         tile()
         noteShelf()
         // The rest of the tab comes when nothing else is to do. (Test runs share the Mac with others.)
-        if !Saved.testing, !p.searching { state.thumbs.stock(slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene) } }) }
+        if !Saved.testing, !p.searching { state.thumbs.stock(slots.compactMap { s in wish(for: s.card).map { _ in Thumbs.Wish(item: s.card.item, backdrop: .scene, stamp: s.card.stamp) } }) }
     }
 
     /// Works out where everything goes.
@@ -294,10 +294,9 @@ final class CardSheet: NSView, KeyTaker {
     private func wish(for c: Card) -> Thumbs.Wish? {
         switch c.item {
         case .media, .element: return nil
-        case .title, .generator: return .init(item: state.item(c), backdrop: .scene)
-        // Transitions need two pictures that are easy to tell apart.
-        case .transition: return .init(item: state.item(c), backdrop: .scene)
-        default: return .init(item: state.item(c), backdrop: state.own ? own.backdrop : .scene)
+        // (Transitions need two pictures that are easy to tell apart.)
+        case .title, .generator, .transition: return .init(item: state.item(c), backdrop: .scene, stamp: c.stamp)
+        default: return .init(item: state.item(c), backdrop: state.own ? own.backdrop : .scene, stamp: c.stamp)
         }
     }
 

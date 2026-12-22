@@ -13,7 +13,7 @@ extension PaintEffects {
             .percent("bleed", "Bleeding", 45, 0...100, "Wet places where colors run into each other"),
             .percent("grain", "Granulation", 50, 0...100, "Pigment that settles in the hollows of the paper"),
             .px("border", "White Border", 46, 0...400, "Paper left bare around the painting", slider: 0...160),
-            .color("paper", "Paper", "#FBF8F0"),
+            .color("paper", "Paper", "#FBF8F0", "The sheet that shines through thin paint and stays bare around it"),
             .seed(),
         ],
         presets: [

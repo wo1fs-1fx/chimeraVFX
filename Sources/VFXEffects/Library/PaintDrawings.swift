@@ -13,7 +13,7 @@ extension PaintEffects {
             .percent("follow", "Follow Shapes", 55, 0...100, "Shading runs along the shapes, or all one way"),
             .percent("grain", "Paper Grain", 60, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The lines tremble, redrawn eight times a second"),
-            .color("pencil", "Pencil Color", "#232428"),
+            .color("pencil", "Pencil Color", "#232428", "Gray is lead; try red or blue for a designer's sketch"),
             .color("paper", "Paper", "#F7F4EC", "Make it clear to keep only the drawing"),
         ],
         presets: [
@@ -150,7 +150,7 @@ extension PaintEffects {
             .percent("lights", "Lights", 50, 0...100, "Highlights wiped out with an eraser; on darker paper they are drawn with white chalk"),
             .percent("grain", "Paper Grain", 70, 0...100, "How rough the paper is"),
             .percent("shake", "Shake", 0, 0...100, "The drawing trembles, redrawn eight times a second"),
-            .color("coal", "Charcoal", "#141316"),
+            .color("coal", "Charcoal", "#141316", "The color of the stick: black, or a red-brown chalk"),
             .color("paper", "Paper", "#ECE6DB", "Make it clear to keep only the drawing"),
         ],
         presets: [

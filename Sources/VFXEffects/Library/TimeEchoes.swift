@@ -15,16 +15,16 @@ extension TimeEffects {
         about: "Up to 8 earlier copies of what moves stand behind it, like a sports photo that shows a whole jump in one picture; the copies can fade, grow, wander off and take on colors.",
         tags: ["multiple exposure", "clones", "copies", "repeat", "sequence", "delay", "stroboscopic", "dance", "tunnel"],
         params: [
-            .integer("copies", "Copies", 5, 1...8),
+            .integer("copies", "Copies", 5, 1...8, "How many earlier moments are shown"),
             .number("delay", "Delay", 0.15, 0.02...3, .seconds, "Time from one copy to the next", slider: 0.03...0.6),
             .percent("fade", "Fade", 22, 0...95, "How much weaker each older copy is"),
             .choice("blend", "Show", "moving", [("moving", "Moving Things"), ("lighten", "Whole Picture, Lighten"), ("darken", "Whole Picture, Darken"), ("blend", "Whole Picture, See-Through")],
                     "Moving Things is for a camera that stands still; titles and cutouts get whole copies behind them"),
             .percent("grow", "Grow", 0, -50...100, "How much larger each older copy is"),
             .px("shift", "Shift", 0, 0...1000, "How far each copy moves away from the one before", slider: 0...200),
-            .angle("angle", "Shift Direction", 180, "0 is to the right, 90 down"),
-            .choice("color", "Copy Colors", "own", [("own", "Their Own"), ("one", "One Color"), ("rainbow", "Rainbow")]),
-            .color("tint", "Color", "#FF2E93").when("color", "one"),
+            .angle("angle", "Shift Direction", 180, "0 is to the right, 90 down").when("shift", over: 0),
+            .choice("color", "Copy Colors", "own", [("own", "Their Own"), ("one", "One Color"), ("rainbow", "Rainbow")], "Paints the copies, so they stand out from what moves now"),
+            .color("tint", "Color", "#FF2E93", "The color of all copies").when("color", "one"),
         ],
         presets: [
             EffectPreset("Sequence Photo", ["copies": 8, "delay": 0.28, "fade": 0]),
@@ -35,7 +35,7 @@ extension TimeEffects {
         ],
         passes: [.run("calm", scale: 0.125), .blur(scale: 0.125) { _ in 95 }, .run("plate", scale: 0.125, times: { $0.text("blend") == "moving" ? 30 : 1 }), .run("still"), .run("moved", scale: 0.125, times: { _ in 2 }), .run("moved2", scale: 0.125, times: { _ in 2 }), .run("moved3", scale: 0.125, times: { _ in 2 }), .run("effect")],
         memory: .frames { p, _, _ in (1...(p.text("blend") == "moving" ? 8 : max(1, Int(p["copies"])))).map { -Double($0) * p["delay"] } },
-        margin: { p in min(1200, 4 + p["copies"] * p["shift"] + 300 * max(0, pow(1 + p["grow"] / 100, p["copies"]) - 1)) },
+        margin: { p in min(1200, 4 + p["copies"] * p["shift"] + 300 * max(0, pow(1 + p["grow"] / 100, p["copies"]) - 1)) }, poster: 1.35,
         shader: moments + """
         // Something cut out has clear corners; a picture fills them.
         static bool cutout(FX fx) { return fx.margin && fx.src(float2(0.02)).a + fx.src(float2(0.98)).a + fx.src(float2(0.02, 0.98)).a + fx.src(float2(0.98, 0.02)).a < 3.0; }
@@ -83,7 +83,9 @@ extension TimeEffects {
             for (int i = 0; i < 9; i++) { float3 m = moment(fx, i, at[k]).rgb; if (most(float4(m - was[k].rgb, 0.0)) > 0.12) thing = min(thing, most(float4(m - c[t], 0.0))); }
           }
           for (int i = 0; i < 9; i++) spread = max(spread, most(float4(c[i] - c[t], 0.0)));
-          if (off > 0.12 && thing < 0.10) return float4(sum / n, 0.5);
+          // A dark house looks like the dark hair in front of it, but it is exactly the same whenever its neighbors are to be seen, and something else when they are not.
+          float2 same = 0.0, all_ = 1e-3; for (int i = 0; i < 9; i++) { float2 w = float2(clear[i], 1.0 - clear[i]); same += w * (1.0 - smoothstep(0.012, 0.04, most(float4(c[i] - c[t], 0.0)))); all_ += w; }
+          same /= all_; if (off > 0.12 && thing < 0.10 && !(same.x > 0.75 && same.y < 0.6)) return float4(sum / n, 0.5);
           return float4(c[t], off > 0.12 && fx.pass(1, fx.uv).a < 0.7 ? 0.2 : 1.0 + float(t) / 16.0);
         }
         // The same in full detail: each spot from the moment chosen for its cell or one next to it, whichever fits best.
@@ -119,7 +121,7 @@ extension TimeEffects {
           if (p.blend > 0 || i > p.copies) return 0.0;
           if (fx.iter == 0) return float4(nearby(fx, i), i < 8 ? float3(nearby(fx, i + 1), nearby(fx, i + 2), nearby(fx, i + 3)) : float3(0.0));
           float4 n = 0.0, left = 0.0, right = 0.0; float reach[18]; for (int j = 0; j < 18; j++) reach[j] = 9.0 * float(j + 1) * (1.0 + 0.05 * float(j + 1));
-          float low_ = 1.0 - 12.0 * fx.unit().y; for (int j = 0; j < 18; j++) { left = max(left, fx.prev(float2(fx.uv.x - reach[j] * fx.unit().x, low_))); right = max(right, fx.prev(float2(fx.uv.x + reach[j] * fx.unit().x, low_))); }
+          for (int j = 0; j < 36; j++) { float2 at = float2(reach[j / 2] * fx.unit().x, 1.0 - (j & 1 ? 80.0 : 12.0) * fx.unit().y); left = max(left, fx.prev(float2(fx.uv.x - at.x, at.y))); right = max(right, fx.prev(float2(fx.uv.x + at.x, at.y))); }
           float4 cut = min(left, right);
           for (int k = 0; k < 12; k++) {
             float2 d = turn(float2(1.0, 0.0), (float(k) + 0.5) * TAU / 12.0) * fx.unit(); float4 hit = 0.0;
@@ -217,31 +219,31 @@ extension TimeEffects {
         constant float2 AROUND[9] = {{0, 0}, {0.7, 0.7}, {-0.7, 0.7}, {-0.7, -0.7}, {0.7, -0.7}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}};
         // Finds out how things move here from one moment to the next (in reference pixels), so that each spot can show the time in between.
         struct Move {
-          FX fx; int k, from; float f, low_; float2 wide; float3 best;
-          Move(FX fx, P p, int from, float r): fx(fx), from(from), low_(9.0), wide(r * fx.unit()), best(0.0) { float m = when(fx, p); k = min(int(m), 7); f = m - float(k); }
+          FX fx; int k, from; float f, low_; float2 wide; float3 best; bool rests; // nothing moves here
+          Move(FX fx, P p, int from, float r): fx(fx), from(from), low_(9.0), wide(r * fx.unit()), best(0.0) { float m = when(fx, p); k = min(int(m), 7); f = m - float(k); rests = f < 0.002 || f > 0.998 || test(0.0) < 0.003; }
           void take(float s, float3 way) { if (s < low_) { low_ = s; best = way; } }
           // A way is good if both moments show the same along it. If that is not the background, a thing passes here and stands in front of all else.
-          void test(float2 v) {
+          float test(float2 v) {
             float miss = 0.0, thing = 0.0; float2 a = fx.uv - v * f * fx.unit(), b = fx.uv + v * (1.0 - f) * fx.unit();
             for (int j = 0; j < 5; j++) { float2 o = AROUND[j] * wide; float4 c = seen(fx, from, k, a + o), d = seen(fx, from, k + 1, b + o); miss += 0.2 * most(c - d); thing += 0.2 * min(most(c - fx.pass(3, a + o)), most(d - fx.pass(3, b + o))); }
-            take(miss + 0.0002 * length(v) + mix(dot(v, v) > 0.0 ? 0.06 : 0.0, -0.3, smoothstep(0.0, 0.06, thing - 1.5 * miss)), float3(v, 0.0));
+            take(miss + 0.0002 * length(v) + mix(dot(v, v) > 0.0 ? 0.06 : 0.0, -0.3, smoothstep(0.0, 0.06, thing - 1.5 * miss)), float3(v, 0.0)); return max(miss, 0.3 * thing);
           }
           // A spot that something just left or is about to cover: only one of the two moments shows the background.
           void bare() { float4 c = fx.pass(3, fx.uv); float a = most(seen(fx, from, k, fx.uv) - c), b = most(seen(fx, from, k + 1, fx.uv) - c); take(0.04 + min(a, b), float3(0.0, 0.0, a < b ? -1.0 : 1.0)); }
         };
         // The way, first roughly over a wide area, then finer from the best ways around, last for every few pixels. The third number says that only one moment is right (-1 the nearer, 1 the older).
         float4 search(FX fx, P p) {
-          Move m(fx, p, 2, 20.0); m.test(0.0);
+          Move m(fx, p, 2, 20.0); if (m.rests) return float4(0.0, 0.0, 0.0, 1.0);
           for (int y = -5; y <= 5; y++) for (int x = -5; x <= 5; x++) { float2 i = float2(x, y); if (dot(i, i) < 32.0) m.test(i * (14.0 + 3.0 * abs(i))); }
           return float4(m.best, 1.0);
         }
         static float2 found(FX fx, int step_, float2 off) { return fx.passT[step_].sample(smpNearest, fx.map(fx.uv + off * fx.unit())).xy; }
         float4 refine(FX fx, P p) {
-          Move m(fx, p, 1, 12.0); m.test(0.0); for (int j = 0; j < 5; j++) m.test(found(fx, 4, AROUND[j] * 14.0));
+          Move m(fx, p, 1, 12.0); if (m.rests) return float4(0.0, 0.0, 0.0, 1.0); for (int j = 0; j < 5; j++) m.test(found(fx, 4, AROUND[j] * 14.0));
           for (int r = 0; r < 4; r++) { float2 from = m.best.xy; for (int j = 1; j < 5; j++) m.test(from + AROUND[r & 1 ? j + 4 : j] * 12.0 / float(1 << r)); }
           return float4(m.best, 1.0);
         }
-        float4 pick(FX fx, P p) { Move m(fx, p, 1, 5.0); m.test(0.0); for (int j = 1; j < 9; j++) m.test(found(fx, 5, AROUND[j] * (j < 5 ? 6.0 : 14.0))); m.bare(); return float4(m.best, 1.0); }
+        float4 pick(FX fx, P p) { Move m(fx, p, 1, 5.0); if (m.rests) return float4(0.0, 0.0, 0.0, 1.0); for (int j = 1; j < 9; j++) m.test(found(fx, 5, AROUND[j] * (j < 5 ? 6.0 : 14.0))); m.bare(); return float4(m.best, 1.0); }
         // What a spot shows if things move that way, and how well both moments agree.
         static float4 shown(FX fx, int k, float f, float3 v, thread float& fits) {
           v.xy *= fx.unit(); float4 a = oneOf(fx, k, fx.uv - v.xy * f), b = oneOf(fx, k + 1, fx.uv + v.xy * (1.0 - f));
@@ -258,7 +260,7 @@ extension TimeEffects {
         """)
 
     static let ghostFrames = EffectDef(
-        "ghostFrames", "Double Exposure in Time", .time,
+        "ghostFrames", "Color Ghosts", .time,
         about: "Lays a moment ago over now in another color: whatever stands still looks normal, whatever moves splits into two or three colors.",
         tags: ["time split", "color split", "anaglyph", "red cyan", "rgb delay", "ghost", "overlay", "music video"],
         params: [

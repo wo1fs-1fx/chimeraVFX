@@ -197,6 +197,22 @@ import Testing
         #expect(starts(p)["c3"] == 6)
     }
 
+    /// A source can end between two frames of the timeline, a clip can't.
+    @Test func edgesStopOnWholeFrames() {
+        var p = project()
+        p.media[0].duration = 9.345
+        Timeline.trim("c1", atStart: false, to: 60, comp: "main", in: &p)
+        #expect(abs(p.comps[0].clip("c1")!.duration - 130.0 / 30) < 1e-9)
+        #expect(starts(p)["c2"] == 4.333)
+        p.comps[0].clips[1].sourceIn = 0.345
+        Timeline.trim("c2", atStart: true, to: -60, comp: "main", in: &p)
+        #expect(abs(p.comps[0].clip("c2")!.duration - 130.0 / 30) < 1e-9)
+        Timeline.trim("c1", atStart: false, to: 2, comp: "main", in: &p)
+        Timeline.roll("c1", "c2", to: 60, comp: "main", in: &p)
+        let cut = p.comps[0].clip("c1")!.end
+        #expect(abs(p.comps[0].snapToFrame(cut) - cut) < 1e-9 && abs(p.comps[0].clip("c2")!.start - cut) < 1e-9)
+    }
+
     @Test func rollAndSlip() {
         var p = project()
         Timeline.roll("c1", "c2", to: 5, comp: "main", in: &p)
