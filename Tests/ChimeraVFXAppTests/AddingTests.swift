@@ -183,6 +183,21 @@ struct AddingTests {
         m.addTitle(t)
         // (A title begins with nothing.)
         #expect(m.player.time > 1.1 && m.player.time < 1 + t.duration)
+        // Where a movement or a transition has just made it dark, the clip would seem lost.
+        m.select("a")
+        m.player.seek(0)
+        m.use(.motion("fadeIn"))
+        let arrived = m.player.time
+        #expect(arrived > 0.3 && arrived < 1.5 && m.evaluator.value(m.comp.clip("a")!, "opacity", at: arrived).number > 99)
+        m.player.seek(arrived * 0.8)
+        m.use(.effect("glow", preset: nil))
+        #expect(abs(m.player.time - arrived * 0.8) < 0.04)
+        m.player.seek(0)
+        m.addTransition("crossfade", at: [TransitionRef("b", atStart: true)])
+        #expect(m.player.time == 4)
+        m.player.seek(8)
+        m.addTransition("dipToColor", at: [TransitionRef("b", atStart: false)])
+        #expect(m.player.time > 7 && m.player.time < 7.9)
     }
 
     /// A vertical version: what filled the frame still does, what stood in a corner stands in that corner, and the title is all there. An upright
