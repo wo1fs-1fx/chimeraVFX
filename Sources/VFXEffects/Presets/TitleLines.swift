@@ -16,7 +16,7 @@ enum TitleLines {
         return (a, c, Vec2((list.map(\.width).max() ?? 0) + 2 * pad.x, high), b.stack([a, c], gaps: [gap], y: b.ground - high / 2), b.left + pad.x)
     }
 
-    private static let line = TitlePreset.make(
+    private static let line: TitlePreset = .make(
         "lowerLine", "Clean Line", .lowerThird, "A thin upright line grows, and name and role slide out from behind it. Interviews, documentaries, work.",
         tags: ["name", "interview", "simple", "minimal", "corporate"], person, duration: 5) { b in
         let p = pair(b, Face(700, tracking: -0.5, leading: 104), 64, Face(400, leading: 125), 38, pad: Vec2(38, 12) * b.u, gap: 30), thick = 6 * b.u, y = b.ground - p.size.y / 2
@@ -32,7 +32,7 @@ enum TitleLines {
         }
     }
 
-    private static let bar = TitlePreset.make(
+    private static let bar: TitlePreset = .make(
         "lowerBar", "Solid Bar", .lowerThird, "A dark bar with an accent on its edge. Readable on any picture.",
         tags: ["name", "news", "business", "box", "presentation"], person, duration: 5) { b in
         let strip = 12 * b.u, p = pair(b, Face(700, tracking: -0.5, leading: 104), 58, Face(400, leading: 125), 36, pad: Vec2(44, 34) * b.u, gap: 28), y = b.ground - p.size.y / 2
@@ -44,7 +44,7 @@ enum TitleLines {
         b.type("Role", p.c, x: p.left, y: p.y[1], edge: .left, soft, from: 0.47, until: 0.3, in: .type(.rows(0, 0.6, own: 0.7)), out: .move("fadeOut", 0.25))
     }
 
-    private static let boxes = TitlePreset.make(
+    private static let boxes: TitlePreset = .make(
         "lowerBoxes", "Two Boxes", .lowerThird, "The name in a white box, the role in a colored one below it.",
         tags: ["name", "two-tone", "color", "event", "sport", "bold"], person, duration: 5) { b in
         let room = min(b.inner, 1300 * b.u), pad = 30 * b.u
@@ -61,7 +61,7 @@ enum TitleLines {
         }
     }
 
-    private static let corner = TitlePreset.make(
+    private static let corner: TitlePreset = .make(
         "lowerCorner", "Quiet Corner", .lowerThird, "Small type in a drawn corner. It stays out of the picture's way.",
         tags: ["name", "minimal", "small", "corner", "art", "museum"], [("Name", "Ada Holm"), ("Role", "Untitled no. 7, 2019")], duration: 5) { b in
         let p = pair(b, Face(700, tracking: 0.3, leading: 112), 44, Face(500, tracking: 0.3, leading: 125), 32, pad: Vec2(32, 30) * b.u, gap: 24), y = b.ground - p.size.y / 2
@@ -73,7 +73,7 @@ enum TitleLines {
         b.type("Role", p.c, x: p.left, y: p.y[1], edge: .left, soft, from: 0.5, until: 0.2, in: .move("fadeIn", 0.6), out: .move("fadeOut", 0.4))
     }
 
-    private static let news = TitlePreset.make(
+    private static let news: TitlePreset = .make(
         "lowerNews", "News Banner", .lowerThird, "A headline across the frame with a label above and a second line below.",
         tags: ["breaking", "headline", "tv", "broadcast", "report", "live"], [("Headline", "Potters fill the old harbor hall"), ("Detail", "Three hundred visitors on the first morning"), ("Label", "Live")], duration: 6) { b in
         let pad = 30 * b.u, room = b.inner - 2 * pad
@@ -97,7 +97,7 @@ enum TitleLines {
         }
     }
 
-    private static let bubble = TitlePreset.make(
+    private static let bubble: TitlePreset = .make(
         "lowerBubble", "Speech Bubble", .lowerThird, "A bubble that pops out of its tip, with a name on it. For comments, jokes and thoughts.",
         tags: ["talk", "comment", "comic", "chat", "funny", "message"], [("Text", "Wait, is this thing on?"), ("Name", "Ben")], duration: 4) { b in
         let pad = Vec2(48, 42) * b.u, room = min(b.inner, 1100 * b.u) - 2 * pad.x
@@ -125,7 +125,7 @@ enum TitleLines {
     /// The middle of captions in videos for phones, which are read there, and the lowest line elsewhere.
     private static func place(_ b: Board, _ c: Copy?) -> Double { b.tall ? b.h * 0.16 : b.h * 0.42 - (c?.height ?? 0) / 2 }
 
-    private static let pop = TitlePreset.make(
+    private static let pop: TitlePreset = .make(
         "captionPop", "Word Pop", .caption, "Heavy capitals with a dark edge that pop up word by word, in the rhythm of speech.",
         tags: ["subtitle", "social", "reels", "shorts", "tiktok", "viral", "bold"], [("Text", "This took me three years")], duration: 2, least: 0.6) { b in
         let c = b.fit(0, Face(900, width: 104, tracking: -1, leading: 104, upper: true), b.tall ? 104 : 92, room: b.inner * 0.94, lines: b.tall ? 3 : 2)
@@ -134,7 +134,7 @@ enum TitleLines {
                in: .type(.words(0, 0.12, own: 0.24, gap: 0.3) { $0.scale = 55; $0.ease = "overshoot"; $0.most = talk }), out: .move("fadeOut", 0.1))
     }
 
-    private static let perLine = TitlePreset.make(
+    private static let perLine: TitlePreset = .make(
         "captionBoxes", "Boxed Captions", .caption, "Every line gets a box of its own that comes in with it. Readable on any picture.",
         tags: ["subtitle", "social", "box", "background", "readable", "stories"], [("Text", "I keep every pot that breaks,\nthey teach me the most.")], duration: 3, least: 0.9) { b in
         let c = b.fit(0, Face(700, tracking: -0.3, leading: 150), b.tall ? 60 : 54, room: b.inner * 0.9, lines: b.tall ? 4 : 3), pad = (c?.size ?? 0) * 0.3
@@ -142,7 +142,7 @@ enum TitleLines {
                in: .type(.rows(0, 0.35, own: 0.35, gap: 0.12)), out: .move("fadeOut", 0.12))
     }
 
-    private static let karaoke = TitlePreset.make(
+    private static let karaoke: TitlePreset = .make(
         "captionKaraoke", "Karaoke", .caption, "The whole line is there from the start; its words light up one after another.",
         tags: ["subtitle", "lyrics", "sing", "highlight", "music", "word by word"], [("Text", "Turn it up and stay a while")], duration: 3, least: 0.6) { b in
         let c = b.fit(0, Face(800, tracking: -0.5, leading: 112), b.tall ? 84 : 76, room: b.inner * 0.94, lines: b.tall ? 3 : 2), talk = b.duration * 0.86
@@ -151,7 +151,7 @@ enum TitleLines {
         b.type("Sung", c, y: place(b, c), b.accent, in: .type(.words(own: 0.12, gap: 60) { $0.ease = "easeOut"; $0.most = talk }), out: .move("fadeOut", 0.12))
     }
 
-    private static let plain = TitlePreset.make(
+    private static let plain: TitlePreset = .make(
         "captionPlain", "Plain Subtitle", .caption, "White type with a fine dark edge at the bottom. What films and series use.",
         tags: ["subtitle", "film", "translation", "simple", "cc"], [("Text", "I never planned to stay.\nThen the kiln broke.")], duration: 3, least: 0.6) { b in
         let c = b.fit(0, Face(500, tracking: 0.3, leading: 128), b.tall ? 54 : 48, room: b.inner * 0.88, lines: b.tall ? 4 : 2)

@@ -469,3 +469,46 @@ import Testing
         }
     }
 }
+
+/// Looks: what they are made of exists and takes their settings, and each of them does something to a picture without leaving holes in it.
+@Suite struct EffectStackTests {
+    init() { EffectLibrary.install() }
+
+    @Test func settingsFit() {
+        let all = PresetRegistry.shared.stacks
+        #expect(all.count >= 20 && Set(all.map(\.id)).count == all.count && Set(all.map(\.name)).count == all.count)
+        for s in all {
+            #expect(!s.about.isEmpty && s.tags.count > 2 && (2...5).contains(s.effects.count), "\(s.id)")
+            #expect(PresetRegistry.shared.stack(s.id)?.id == s.id && PresetRegistry.shared.stack(s.name)?.id == s.id, "\(s.id) can't be found by its name")
+            #expect(Set(s.effects.map(\.type)).count == s.effects.count, "\(s.id) has the same effect twice")
+            for e in s.effects {
+                guard let d = EffectRegistry.shared[e.type] else { Issue.record("\(s.id): there is no effect \(e.type)"); continue }
+                #expect(d.kind == .filter || d.kind == .generator, "\(s.id): \(e.type) is a \(d.kind)")
+                for (id, v) in e.params { #expect(d.param(id)?.coerce(v) == v, "\(s.id): \(e.type) doesn't take \(id) = \(v.text)") }
+            }
+        }
+    }
+
+    @Test func eachIsSeen() throws {
+        let engine = RenderEngine()
+        for (w, h) in [(1920, 1080), (1080, 1920)] {
+            func render(_ stack: EffectStack?) throws -> [UInt8] {
+                var p = Project(id: "p", name: "P", width: w, height: h), c = Clip(id: "c1", kind: .solid, duration: 5)
+                let list = [(type: EffectLibrary.sample.id, params: [:])] + (stack?.effects ?? [])
+                c.effects = list.enumerated().map { n, e in Effect(id: "e\(n)", type: e.type, params: e.params.mapValues { Prop($0) }) }
+                p.comps[0].clips = [c]
+                let o = try engine.image(p, at: 1.5, scale: 0.15, transparent: true)
+                #expect(o.problems.isEmpty, "\(stack?.id ?? "the sample"): \(o.problems)")
+                return [UInt8](try #require(o.image.dataProvider?.data) as Data)
+            }
+            let plain = try render(nil)
+            for s in PresetRegistry.shared.stacks {
+                let look = try render(s)
+                var off = 0, holes = 0
+                for i in look.indices { if i % 4 == 3 { if look[i] < 250 { holes += 1 } } else { off += abs(Int(look[i]) - Int(plain[i])) } }
+                let change = Double(off) / Double(look.count) * 4 / 3
+                #expect(change > 6 && holes == 0, "\(s.id) in \(w)×\(h): changes the picture by \(change) of 255, \(holes) clear pixels")
+            }
+        }
+    }
+}
