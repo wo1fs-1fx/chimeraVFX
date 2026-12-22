@@ -10,9 +10,14 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     private let mark: (@MainActor () -> Bool)?
     private let label: (@MainActor () -> String)?
 
+    /// True while something over the window has the keyboard: a sheet, a question, the command palette.
+    static var resting: @MainActor () -> Bool = { false }
+    /// Whether it works all the same.
+    private let awake: @MainActor () -> Bool
+
     init(_ title: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, if can: @escaping @MainActor () -> Bool = { true }, on mark: (@MainActor () -> Bool)? = nil,
-         label: (@MainActor () -> String)? = nil, _ run: @escaping @MainActor () -> Void) {
-        self.run = run; self.can = can; self.mark = mark; self.label = label
+         label: (@MainActor () -> String)? = nil, awake: @escaping @MainActor () -> Bool = { false }, _ run: @escaping @MainActor () -> Void) {
+        self.run = run; self.can = can; self.mark = mark; self.label = label; self.awake = awake; plain = title
         super.init(title: title, action: #selector(go), keyEquivalent: key)
         keyEquivalentModifierMask = key.isEmpty ? [] : mods
         target = self
@@ -20,12 +25,23 @@ final class ActionItem: NSMenuItem, NSMenuItemValidation {
     required init(coder: NSCoder) { fatalError("menus are built in code") }
 
     @objc private func go() { run() }
+
+    // For the command palette and the shortcut sheet.
+    /// Whether it could be used now, whatever has the keyboard.
+    var ready: Bool { can() }
+    var isOn: Bool { mark?() ?? false }
+    /// What it is called now ("Undo Split").
+    var words: String { label?() ?? title }
+    /// What it is called in general ("Undo").
+    let plain: String
+    func fire() { run() }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let label { title = label() }
         if let mark { state = mark() ? .on : .off }
         // Menus get keys before text fields do: while something is typed, plain letters (M, I, O, U, G, K) belong to the text.
         if !keyEquivalent.isEmpty, keyEquivalentModifierMask.isDisjoint(with: [.command, .control]), NSApp.keyWindow?.firstResponder is NSText { return false }
-        return can()
+        return (!ActionItem.resting() || awake()) && can()
     }
 }
 
@@ -56,13 +72,20 @@ enum MainMenu {
         }
         var line: NSMenuItem { .separator() }
         let open = { m.project != nil }, some = { !m.selection.isEmpty }, keyed = { !m.keys.isEmpty }, clips = { !m.comp.clips.isEmpty }
-        // While text is being edited, Cut, Copy, Paste, Undo and Delete belong to the text.
-        func text(_ s: Selector) -> Bool { if NSApp.keyWindow?.firstResponder is NSText { return NSApp.sendAction(s, to: nil, from: nil) }; return false }
+        // While text is being edited, Cut, Copy, Paste and Undo belong to the text (Undo only as long as there is typing to take back).
+        let typing = { NSApp.keyWindow?.firstResponder is NSText }, always = { true }
+        func text(_ s: Selector) -> Bool { if typing() { NSApp.sendAction(s, to: nil, from: nil); return true }; return false }
+        func typed(redo: Bool) -> Bool {
+            guard typing() else { return false }
+            guard let u = NSApp.keyWindow?.firstResponder?.undoManager, redo ? u.canRedo : u.canUndo else { return ActionItem.resting() }
+            if redo { u.redo() } else { u.undo() }
+            return true
+        }
         let f = { (n: Int) in key(NSF1FunctionKey + n - 1) }
 
         menu("chimeraVFX", [
-            system("About chimeraVFX", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line,
-            ActionItem("Settings…", ",") { m.panels.showSettings = true },
+            ActionItem("About chimeraVFX", awake: always) { m.panels.settings = .about; m.panels.showSettings = true }, line,
+            ActionItem("Settings…", ",", awake: always) { m.panels.showSettings = true },
             line,
             system("Hide chimeraVFX", #selector(NSApplication.hide(_:)), "h"),
             system("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -70,21 +93,26 @@ enum MainMenu {
             system("Quit chimeraVFX", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("File", [
+            ActionItem("New Project", "n") { m.start.create() },
+            ActionItem("New Project from Files…", "n", [.command, .option]) { m.start.chooseFiles() },
             ActionItem("Projects…", "o") { m.close() },
             line,
             ActionItem("Import Media…", "i", if: open) { m.chooseFiles() },
             ActionItem("Export…", "e", if: { open() && clips() }) { m.panels.showExport = true },
             line,
+            ActionItem("Rename Project…", if: open) { m.panels.renaming = true },
+            ActionItem("Duplicate Project", if: open) { m.duplicateProject() },
+            ActionItem("Show Project in Finder", if: open) { m.revealProject() },
             ActionItem("Close Project", "w", [.command, .shift], if: open) { m.close() },
             system("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         menu("Edit", [
-            ActionItem("Undo", "z", if: { !m.done.isEmpty || NSApp.keyWindow?.firstResponder is NSText }, label: { m.done.last.map { "Undo \($0.name)" } ?? "Undo" }) { if !text(Selector(("undo:"))) { m.undo() } },
-            ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || NSApp.keyWindow?.firstResponder is NSText }, label: { m.undone.last.map { "Redo \($0.name)" } ?? "Redo" }) { if !text(Selector(("redo:"))) { m.redo() } },
+            ActionItem("Undo", "z", if: { !m.done.isEmpty || typing() }, label: { m.done.last.map { "Undo \($0.name)" } ?? "Undo" }, awake: typing) { if !typed(redo: false) { m.undo() } },
+            ActionItem("Redo", "z", [.command, .shift], if: { !m.undone.isEmpty || typing() }, label: { m.undone.last.map { "Redo \($0.name)" } ?? "Redo" }, awake: typing) { if !typed(redo: true) { m.redo() } },
             line,
-            ActionItem("Cut", "x") { if !text(#selector(NSText.cut(_:))) { m.cut() } },
-            ActionItem("Copy", "c") { if !text(#selector(NSText.copy(_:))) { m.copy() } },
-            ActionItem("Paste", "v") { if !text(#selector(NSText.paste(_:))) { m.paste() } },
+            ActionItem("Cut", "x", awake: typing) { if !text(#selector(NSText.cut(_:))) { m.cut() } },
+            ActionItem("Copy", "c", awake: typing) { if !text(#selector(NSText.copy(_:))) { m.copy() } },
+            ActionItem("Paste", "v", awake: typing) { if !text(#selector(NSText.paste(_:))) { m.paste() } },
             ActionItem("Paste Effects", "v", [.command, .shift], if: { m.canPasteEffects }) { m.pasteAttributes() },
             ActionItem("Paste Effects and Motion", "v", [.command, .option], if: { m.canPasteEffects }) { m.pasteAttributes(motion: true) },
             ActionItem("Duplicate", "d", if: some) { m.duplicate() },
@@ -92,24 +120,33 @@ enum MainMenu {
             ActionItem("Delete", key(NSBackspaceCharacter), [], if: { some() || keyed() || m.transition != nil || m.marker != nil }) { m.deleteSelection() },
             ActionItem("Delete and Close Gap", key(NSBackspaceCharacter), .shift, if: some) { m.deleteSelection(ripple: true) },
             line,
-            ActionItem("Select All", "a") { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
+            ActionItem("Select All", "a", awake: typing) { if !text(#selector(NSText.selectAll(_:))) { m.select(Set(m.comp.clips.filter { !$0.locked && !m.comp.lane($0.lane).locked }.map(\.id))) } },
             ActionItem("Deselect All", "a", [.command, .shift]) { m.clearSelection() },
             line,
             ActionItem("Find in Library", "f", if: open) { m.panels.find() },
         ])
+        // (Lists that mix kinds of items are put together step by step: as one expression they take the compiler forever.)
+        var speeds: [NSMenuItem] = []
+        for s in [25.0, 50, 75, 100, 125, 150, 200, 400] {
+            speeds.append(ActionItem("\(Int(s)) %", if: some, on: { m.clip.map { abs($0.speed * 100 - s) < 0.01 } ?? false }) { m.setSpeed(s / 100) })
+        }
+        speeds += [line,
+            ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.reversed ?? false }) { m.toggle(\.reversed, "Reverse") },
+            ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
+            ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
+        ]
+        let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
+        var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { setColor(m, nil) }, line]
+        for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { setColor(m, n) }) }
         menu("Clip", [
             ActionItem("Split at Playhead", "b", if: clips) { m.split() },
             ActionItem("Split All Lanes", "b", [.command, .shift], if: clips) { m.split(all: true) },
             ActionItem("Trim Start to Playhead", "[", .option, if: clips) { m.trimToPlayhead(atStart: true) },
             ActionItem("Trim End to Playhead", "]", .option, if: clips) { m.trimToPlayhead(atStart: false) },
             line,
-            sub("Speed", [25, 50, 75, 100, 125, 150, 200, 400].map { s in ActionItem("\(s) %", if: some, on: { m.clip.map { abs($0.speed * 100 - Double(s)) < 0.01 } ?? false }) { m.setSpeed(Double(s) / 100) } } + [
-                line, ActionItem("Reverse", "r", [.command, .shift], if: some, on: { m.clip?.reversed ?? false }) { m.toggle(\.reversed, "Reverse") },
-                ActionItem("Freeze Frame", "f", .option, if: clips) { m.freeze() },
-                ActionItem("Time Remap", "t", [.command, .option], if: { m.clip?.kind.hasSourceTime ?? false }, on: { !(m.clip?.props["timeRemap"]?.keys.isEmpty ?? true) }) { if let k = m.lead { m.remapTime(k) } },
-            ]),
-            sub("Blend Mode", BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { let ids = m.selection; m.editComp("\(b.name) Blend") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].blend = b } } } }),
-            sub("Label Color", [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { setColor(m, nil) }, line] + Palette.names.map { n in ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { setColor(m, n) } }),
+            sub("Speed", speeds),
+            sub("Blend Mode", blends),
+            sub("Label Color", colors),
             ActionItem("Motion Blur", if: some, on: { m.clip?.motionBlur ?? false }) { m.toggle(\.motionBlur, "Motion Blur") },
             line,
             ActionItem("Enabled", "e", [.command, .shift], if: some, on: { m.clip?.enabled ?? false }) { m.toggle(\.enabled, "Enable") },
@@ -172,6 +209,8 @@ enum MainMenu {
             ActionItem("Go to End", key(NSEndFunctionKey), [], if: open) { m.player.seek(m.comp.duration); m.timeline.reveal(m.comp.duration) },
         ])
         menu("View", [
+            ActionItem("Command Palette…", "k", if: { m.panels.question == nil && !m.panels.showExport }, awake: always) { if m.panels.over != .palette { m.palette.open() }; m.panels.toggle(.palette) },
+            line,
             ActionItem("Play", " ", [], if: clips, label: { m.player.playing ? "Pause" : "Play" }) { m.player.toggle() },
             ActionItem("Loop", "l", on: { m.player.loop }) { m.player.loop.toggle() },
             sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, on: { m.player.quality == q }) { m.player.quality = q } }),
@@ -194,8 +233,17 @@ enum MainMenu {
             system("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
         menu("Window", [system("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), system("Zoom", #selector(NSWindow.performZoom(_:)))])
-        menu("Help", [])
+        menu("Help", [
+            ActionItem("Keyboard Shortcuts", "/", if: { m.panels.question == nil && !m.panels.showExport }, awake: always) { m.panels.toggle(.shortcuts) },
+            ActionItem("Show Me Around", if: open) { m.tour.start() },
+            ActionItem("Connect an Agent…") { m.panels.showAgents = true },
+        ])
         return bar
+    }
+
+    private static func setBlend(_ m: AppModel, _ b: BlendMode) {
+        let ids = m.selection
+        m.editComp("\(b.name) Blend") { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].blend = b } }
     }
 
     private static func setColor(_ m: AppModel, _ n: String?) {

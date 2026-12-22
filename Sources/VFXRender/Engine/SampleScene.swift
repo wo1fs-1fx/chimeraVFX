@@ -14,7 +14,7 @@ public enum SampleScene {
         comp.fixedDuration = 10
         let base = Picture(tex: ctx.pool.take(width, height), width: width, height: height, margin: 0, scale: scale)
         let clip = Clip(id: "sample", kind: .solid, duration: 10)
-        let m = EffectMoment(clip: clip, comp: comp, t: t, progress: t / 10, duration: 10, zero: 0)
+        let m = EffectMoment(clip: clip, comp: comp, t: t, progress: t / 10, duration: 10, zero: 0, ground: (nil, true))
         return try ctx.apply(Effect(id: "sample", type: def.id), def, def.values(["show": .text(show)]), to: base, moment: m, covers: true, source: nil, earlier: nil)
     }
 }

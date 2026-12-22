@@ -144,7 +144,8 @@ private final class PlainReader {
             reader?.cancelReading()
             output = nil
             guard let r = try? AVAssetReader(asset: file.asset) else { return nil }
-            let format = file.hasAlpha ? kCVPixelFormatType_64RGBAHalf : kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
+            let isYUV = [kCMPixelFormat_422YpCbCr10, kCMPixelFormat_422YpCbCr8, kCMPixelFormat_422YpCbCr8_yuvs, kCMPixelFormat_422YpCbCr16].contains(file.codec)
+            let format = isYUV ? kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_64RGBAHalf
             let o = AVAssetReaderTrackOutput(track: file.track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]])
             o.alwaysCopiesSampleData = false
             guard r.canAdd(o) else { return nil }
@@ -156,7 +157,11 @@ private final class PlainReader {
             output = o
         }
         next = p + 1
-        while let s = output?.copyNextSampleBuffer() { if let image = CMSampleBufferGetImageBuffer(s) { return image } }
+        while let s = output?.copyNextSampleBuffer() {
+            guard let image = CMSampleBufferGetImageBuffer(s) else { continue }
+            if file.hasAlpha { Alpha.multiply(image) }
+            return image
+        }
         next = -1
         return nil
     }

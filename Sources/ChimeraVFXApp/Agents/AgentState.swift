@@ -13,10 +13,24 @@ final class AgentState {
     private(set) var failure: String?
     /// When the last command came in: the lamp flickers.
     private(set) var last: Date?
+    /// Whether agents may connect at all.
+    private(set) var allowed = Saved.bool("agents", true)
     @ObservationIgnored private var server: AgentServer?
+    @ObservationIgnored private var engine: CommandEngine?
     @ObservationIgnored private var count = 0
 
+    var lamp: AgentNode.State { port != nil ? .on : (failure != nil ? .trouble : .off) }
+    var address: String { "127.0.0.1:\(port ?? AgentServer.defaultPort)" }
+    /// Where the token for direct requests is written down.
+    static var file: URL { Places.home.appendingPathComponent("agent.json") }
+
     func start(_ engine: CommandEngine) {
+        self.engine = engine
+        if allowed { listen() }
+    }
+
+    private func listen() {
+        guard server == nil, let engine else { return }
         let s = AgentServer(engine: engine)
         s.activity = { [weak self] who, op, r in self?.add(who, op, r) }
         do {
@@ -29,7 +43,30 @@ final class AgentState {
 
     func stop() { server?.stop(); server = nil; port = nil }
 
-    private func add(_ who: String, _ op: String, _ r: CommandResult) {
+    func allow(_ on: Bool) {
+        allowed = on
+        Saved.set("agents", on)
+        failure = nil
+        if on { listen() } else { stop() }
+    }
+
+    func retry() { stop(); listen() }
+
+    /// Shuts out everyone who knows the old token. Agents that go through the command line tool read the new one by themselves.
+    func renewToken() {
+        stop()
+        try? FileManager.default.removeItem(at: AgentState.file)
+        listen()
+    }
+
+    func clear() { log = [] }
+
+    #if DEBUG
+    /// For pictures: looks connected (or stuck) without opening a port.
+    func pretend(_ trouble: String?) { port = trouble == nil ? AgentServer.defaultPort : nil; failure = trouble }
+    #endif
+
+    func add(_ who: String, _ op: String, _ r: CommandResult) {
         count += 1
         last = Date()
         log.append(Line(id: count, at: Date(), who: who, op: op, message: r.message, ok: r.ok, project: r.project))

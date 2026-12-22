@@ -53,7 +53,7 @@ extension Y2KEffects {
         float4 effect(FX fx, P p) {
           float4 s = fx.src(), r = float4(0.0); float size = max(p.pixel, 1.0), t = fx.time * p.speed, own = float(p.seed) * 3.1 + fract(fx.seed * 0.137) * 40.0; int2 at = int2(floor(fx.pos / size));
           if (p.motion == 0) {
-            float rate = 6.0 + 26.0 * p.amount, now = floor(t * rate); int count = int(rate * 1.9);
+            float rate = max(34.0 * p.amount, 0.001), now = floor(t * rate); int count = p.amount > 0.0 ? int(rate * 1.9) : -1;
             for (int i = count; i >= 0; i--) {
               float n = now - float(i), born = n / rate, age = (t - born) / 1.85; if (age < 0.0 || age > 1.0) continue;
               float3 h = hash32(float2(n, own)); float2 pos = path(fx, born) + (h.xy - 0.5) * float2(16.0, 14.0) * size + float2((h.x - 0.5) * 10.0, 26.0 * age * age) * age * size; draw(r, sprite(p, h.z, age * (0.75 + 0.35 * h.x)), at - int2(floor(pos / size)) + 5, paint(p, hash12(float2(n, own + 5.0))));
@@ -104,7 +104,7 @@ extension Y2KEffects {
           float4 s = fx.src(); float radius = p.size * 0.5 * min(fx.size.x, fx.size.y); float2 v = (fx.pos - p.center * fx.size) / radius; float r = length(v); float2 out_ = v / max(r, 1e-4), along = float2(-out_.y, out_.x);
           float3 light = 0.0; float2 place = v * 60.0; float3 eye = normalize(float3(-place, 420.0));
           for (int i = 0; i < p.lights; i++) {
-            float k = float(i), a = fx.time * p.speed * (1.0 + 0.23 * k) + k * 2.15 + 0.6 + 0.25 * sin(fx.time * 0.7 + k); float3 lamp = float3(cos(a), sin(a), 0.0) * (170.0 + 60.0 * k) + float3(0.0, 0.0, 260.0 + 70.0 * k);
+            float k = float(i), a = fx.time * p.speed * (1.0 + 0.23 * k) + k * 2.15 + 0.6 + 0.25 * sin(fx.time * 0.7 + k); float3 lamp = float3(cos(a), sin(a), 0.0) * (78.0 + 34.0 * k) + float3(0.0, 0.0, 290.0 + 60.0 * k);
             float3 h = normalize(lamp - float3(place, 0.0)) + eye;
             // Tracks run around the disc, 1.6 micrometers apart: colors split across them, and light is seen only where it does not lean along them.
             float across = abs(dot(h.xy, out_)) * 1600.0, lean = dot(h.xy, along), w = 0.02 + 0.42 * p.width * p.width; float3 c = 0.0;
@@ -116,7 +116,7 @@ extension Y2KEffects {
           float3 c = plain(s); float a = s.a;
           if (p.disc) {
             // Clear hub, stacking ring, mirror band, data; then the clear rim. All sizes as on a real one.
-            float e = 1.5 / radius, data = smoothstep(0.36 - e, 0.36, r) * smoothstep(0.975 + e, 0.975, r), hub = smoothstep(0.125 - e, 0.125, r) * smoothstep(1.0 + e, 1.0, r); 
+            float e = 1.5 / radius, data = smoothstep(0.36 - e, 0.36, r) * smoothstep(0.975 + e, 0.975, r), hub = smoothstep(0.125 - e, 0.125, r) * smoothstep(1.0 + e, 1.0, r);
             float3 pic = plain(fx.src(clamp(v * min(fx.size.x, fx.size.y) / fx.size * 0.5 + 0.5, 0.0, 1.0))), metal = float3(0.66, 0.68, 0.73) * (0.72 + 0.36 * pow(abs(dot(out_, float2(cos(fx.time * p.speed + 0.6), sin(fx.time * p.speed + 0.6)))), 6.0));
             float3 plate = mix(pic, metal * (0.35 + 0.65 * luma(pic) * (1.0 - p.metal) + 0.65 * p.metal), p.metal); float3 clear_ = mix(float3(0.80), metal, 0.5) * (0.85 + 0.3 * smoothstep(0.012, 0.0, abs(r - 0.29)) - 0.25 * smoothstep(0.010, 0.0, abs(r - 0.36)));
             c = mix(clear_, plate, data); a = hub * mix(0.55 + 0.35 * smoothstep(0.03, 0.0, abs(r - 0.29)), 1.0, data) * (fx.margin ? s.a : 1.0); light *= mix(0.25, 1.0, data);

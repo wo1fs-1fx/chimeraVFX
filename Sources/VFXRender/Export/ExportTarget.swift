@@ -90,6 +90,12 @@ struct ExportTarget {
         return all.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
     }
 
+    /// True when a file would be gone once this export is in its place.
+    func replaces(_ file: URL) -> Bool {
+        let a = file.resolvingSymlinksInPath().path, b = final.resolvingSymlinksInPath().path
+        return a == b || a.hasPrefix(b + "/")
+    }
+
     /// Puts the finished file in its place, over an older one of the same name.
     func finish() throws {
         if ExportTarget.isFolder(final) { _ = try FileManager.default.replaceItemAt(final, withItemAt: temp) } else if rename(temp.path, final.path) != 0 {

@@ -123,6 +123,18 @@ enum CompositeShaders {
     }
 
     // The second sample picture for transition previews: the scene mirrored, in cool colors.
+    // For previews: someone in front of a screen that is lit a little unevenly, with its green light on them.
+    fragment float4 fs_greenScreen(VOut in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> man [[texture(1)]]) {
+      float k = man.sample(smpClamp, in.uv).a, near = smoothstep(0.0, 1.0, man.sample(smpClamp, in.uv, level(0)).a);
+      float3 screen = float3(0.13, 0.66, 0.24) * (1.08 - 0.35 * length((in.uv - float2(0.42, 0.40)) * float2(1.0, 0.8)));
+      float3 c = t.sample(smpClamp, in.uv).rgb; c = mix(c, float3(c.r, max(c.g, 0.5 * (c.r + c.b)), c.b), 0.25 * near);
+      return float4(mix(screen, c, k), 1.0);
+    }
+    struct SquaresU { float4 a, b; };
+    fragment float4 fs_squares(VOut in [[stage_in]], constant SquaresU& u [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
+      int2 q = int2(floor(in.position.xy / u.a.w)); float3 c = ((q.x + q.y) & 1) == 0 ? u.a.rgb : u.b.rgb;
+      return over(t.sample(smpClamp, in.uv), float4(c, 1.0));
+    }
     fragment float4 fs_otherSample(VOut in [[stage_in]], texture2d<float> t [[texture(0)]]) {
       float3 c = t.sample(smpClamp, float2(1.0 - in.uv.x, in.uv.y)).rgb;
       return float4(clamp(hueShift(c, -1.75) * float3(0.95, 1.03, 1.05), 0.0, 1.0), 1.0);
@@ -253,6 +265,16 @@ enum CompositeShaders {
       if (mode > 1 && mode < 25) c = blendLayer(mode, below, c, in.position.xy, 0.0);
       float k = u.v.x; if (u.v.z > 0.5) k *= mask.sample(smpClamp, in.uv).r;
       return mix(below, c, k);
+    }
+
+    // What a generator made, over the clip it is on. v: mix, there is a picture below, it stays inside a shape, it has a mask
+    fragment float4 fs_lay(VOut in [[stage_in]], constant AdjustU& u [[buffer(0)]], texture2d<float> made [[texture(0)]], texture2d<float> below [[texture(1)]],
+                           texture2d<float> shape [[texture(2)]], texture2d<float> mask [[texture(3)]]) {
+      float k = u.v.x;
+      if (u.v.z > 0.5) k *= shape.sample(smpClamp, in.uv).a;
+      if (u.v.w > 0.5) k *= mask.sample(smpClamp, in.uv).r;
+      float4 g = made.sample(smpClamp, in.uv) * k;
+      return u.v.y > 0.5 ? g + below.sample(smpClamp, in.uv) * (1.0 - g.a) : g;
     }
 
     // Sharp or soft-scaled output over the background, with a little noise so gradients don't band.

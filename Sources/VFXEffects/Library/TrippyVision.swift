@@ -189,7 +189,8 @@ extension TrippyEffects {
           // As high as in a wide frame, but never cut off by a narrow one.
           float size = p.size * min(fx.aspect * 0.74, 1.0);
           float t = fx.time * p.speed, push = p.beat * hit(fx), blink = fract(t / 4.7 + 0.6);
-          float lids = p.open * (1.0 - smoothstep(0.0, 0.012, blink) * smoothstep(0.05, 0.02, blink)) * (0.95 + 0.05 * sin(t * 0.9)), pupil = 0.42 + 0.05 * sin(t * 0.7) + 0.13 * push;
+          // A blink closes the lids quickly and opens them slowly; their light stays.
+          float lids = p.open * smoothstep(0.0, 0.25, p.open) * (1.0 - smoothstep(0.0, 0.03, blink) * smoothstep(0.125, 0.03, blink)) * (0.95 + 0.05 * sin(t * 0.9)), pupil = 0.42 + 0.05 * sin(t * 0.7) + 0.13 * push;
           float2 gaze = 0.09 * lids * float2(sin(t * 0.43) + 0.4 * sin(t * 1.1), 0.4 * sin(t * 0.61)); const float half_ = 0.62, iris = 0.27;
           float2 at = fx.centered(float2(0.5)), middle = (p.center - 0.5) * float2(fx.aspect, 1.0); float shrink = 1.0, left = 1.0; float4 sum = float4(0.0);
           for (int i = 0; i <= p.depth; i++) {
@@ -202,7 +203,7 @@ extension TrippyEffects {
             float4 c = far(fx, fx.uncentered(s * size + middle, float2(0.5)), shrink); float a = atan2(q.y, q.x);
             float beam = pow(0.5 + 0.5 * cos(a * 24.0 + t * 0.5), 14.0) * (0.55 + 0.45 * cos(a * 6.0 - t * 0.3)) + 0.5 * pow(0.5 + 0.5 * cos(a * 40.0 - t * 0.35), 20.0);
             float light = 1.1 * exp(-away * 60.0) + 0.35 * exp(-away * 9.0) + 0.55 * exp(-abs(away - 0.045) * 260.0) * smoothstep(0.0, 0.25, arch) + p.rays * (0.7 + push) * beam * exp(-away * 3.2) * smoothstep(0.02, 0.12, away);
-            c.rgb *= 1.0 - 0.45 * p.open * exp(-away * 7.0); c.rgb += p.glow.rgb * light * min(lids * 3.0, 1.0);
+            c.rgb *= 1.0 - 0.45 * p.open * exp(-away * 7.0); c.rgb += p.glow.rgb * light * smoothstep(0.0, 0.08, p.open);
             // The eyeball: a pale rim, the iris cut from the picture like a kaleidoscope, fine fibers, a wet highlight.
             float2 g = q - gaze; float d = length(g) / iris, b = atan2(g.y, g.x), fold = abs(fract(b * 9.0 / TAU + t * 0.01) * 2.0 - 1.0) * PI / 9.0, e = 1.5 * px / iris;
             float2 look = turn(float2(cos(fold), sin(fold)) * (0.10 + 0.30 * d), t * 0.07); float fiber = fbm(float2(b * 22.0, d * 2.4 - t * 0.05), 3) * 0.6 + 0.4 * fbm(float2(b * 60.0, d * 3.0), 2);

@@ -42,22 +42,22 @@ enum TransitionsY2K {
 
     static let starWipe = EffectDef(
         "starWipe", "Star Wipe", .transition, kind: .transition,
-        about: "A star with a shiny raised border grows until the next picture fills the frame, with glitter flying off it. The classic of home video and school films.",
+        about: "A star with a shiny raised border grows until the next picture fills the frame, with glitter flying off it, the classic of home video and school films.",
         tags: ["2000s", "y2k", "gold", "glitter", "sparkle", "cheesy", "party", "retro"],
         params: [
             .px("border", "Border", 62, 0...400, "Width of the shiny edge", slider: 0...200),
             .color("color", "Border color", "#FFC02E"),
             .percent("sparkles", "Sparkles", 100, 0...300, "Glitter that the border leaves behind"),
-            .integer("points", "Points", 5, 3...12),
+            .integer("points", "Points", 5, 3...12, "How many tips the star has"),
             .angle("turn", "Turn", 72, "How far the star turns on its way", -1440...1440),
             move, TransitionKit.center(),
         ],
-        presets: [EffectPreset("Silver Disco", ["color": "#D6E2F5", "sparkles": 230, "points": 8, "turn": 120]), EffectPreset("Bubblegum", ["color": "#FF5DB1", "border": 120]), EffectPreset("Plain Star", ["border": 0, "sparkles": 0]), EffectPreset("That's All", ["move": "close", "turn": 144])],
+        presets: [EffectPreset("Silver Disco", ["color": "#D6E2F5", "sparkles": 230, "points": 8, "turn": 120]), EffectPreset("Bubblegum", ["color": "#FF5DB1", "border": 120]), EffectPreset("Plain Star", ["border": 0, "sparkles": 0]), EffectPreset("Closing Star", ["move": "close", "turn": 144])],
         shader: bordered + """
         static float notched(P p) { return mix(0.48, 0.72, clamp((float(p.points) - 5.0) / 6.0, 0.0, 1.0)); }
         static float depth(FX fx, P p, float2 pos, float e, float full) {
           float size = mix(-p.border / fx.size.y - 0.003, full, pow(e, 1.5)), s = max(size, 1e-3), sector = TAU / float(p.points);
-          float2 q = turn(pos / fx.size.y - p.center * float2(fx.aspect, 1.0) + 1e-6, p.turn * (1.0 - e)); float a = abs(fract(atan2(q.x, -q.y) / sector + 0.5) - 0.5) * sector;
+          float2 q = turn(pos / fx.size.y - p.center * float2(fx.aspect, 1.0) + 1e-6, p.turn * (1.0 - e)); float a = abs(fract(clockAngle(q) / sector + 0.5) - 0.5) * sector;
           // The nearest edge runs from a tip to the notch beside it.
           float2 tip = float2(0.0, s), w = length(q) * float2(sin(a), cos(a)) - tip, side = float2(sin(sector * 0.5), cos(sector * 0.5)) * notched(p) * s - tip;
           return ((w.x * side.y - w.y * side.x > 0.0 ? 1.0 : -1.0) * length(w - side * clamp(dot(w, side) / dot(side, side), 0.0, 1.0)) + min(size, 0.0)) * fx.size.y;
@@ -81,14 +81,14 @@ enum TransitionsY2K {
 
     static let heartWipe = EffectDef(
         "heartWipe", "Heart Wipe", .transition, kind: .transition,
-        about: "A heart with a glossy candy border beats and grows until the next picture fills the frame, with little hearts rising from it. For weddings, love stories and jokes.",
+        about: "A heart with a glossy candy border beats and grows until the next picture fills the frame, with little hearts rising from it, for weddings, love stories and jokes.",
         tags: ["love", "wedding", "valentine", "romance", "2000s", "y2k", "cute", "pink"],
         params: [
             .px("border", "Border", 58, 0...400, "Width of the glossy edge", slider: 0...200),
             .color("color", "Color", "#FF2E74"),
             .percent("beat", "Heartbeat", 100, 0...300, "How strongly it beats while it grows"),
-            .percent("hearts", "Little hearts", 100, 0...300),
-            .percent("glow", "Glow", 70, 0...300),
+            .percent("hearts", "Little hearts", 100, 0...300, "How many rise from the border"),
+            .percent("glow", "Glow", 70, 0...300, "Light around the border"),
             move, TransitionKit.center(),
         ],
         presets: [EffectPreset("Wedding", ["color": "#FFD9E4", "border": 34, "glow": 100, "beat": 40]), EffectPreset("Neon", ["color": "#FF2BD0", "border": 14, "glow": 200, "hearts": 0]), EffectPreset("Red Velvet", ["color": "#C20E2C", "border": 110, "hearts": 40]), EffectPreset("The End", ["move": "close"])],
@@ -124,18 +124,18 @@ enum TransitionsY2K {
 
     static let chromeSweep = EffectDef(
         "chromeSweep", "Chrome Sweep", .transition, kind: .transition,
-        about: "A polished chrome bar sweeps across with a bright flare and leaves the next picture behind it. Sports shows, car ads and music videos of the 2000s.",
+        about: "A polished chrome bar sweeps across with a bright flare and leaves the next picture behind it, as in sports shows, car ads and music videos of the 2000s.",
         tags: ["metal", "silver", "bar", "wipe", "shiny", "y2k", "2000s", "flare", "sports"],
         params: [
-            .px("width", "Bar width", 210, 10...1500, "", slider: 30...600),
+            .px("width", "Bar width", 210, 10...1500, "How wide the bar is", slider: 30...600),
             TransitionKit.direction(12),
             .color("color", "Metal", "#DCE6F5", "Silver, gold, blue steel"),
             .percent("mirror", "Reflections", 55, 0...100, "How much of the pictures you see in the metal"),
-            .percent("flare", "Flare", 100, 0...300),
-            .choice("shape", "Shape", "ribs", [("ribs", "Tube with rails"), ("tube", "Round tube"), ("blade", "Blade"), ("three", "Three tubes")]),
+            .percent("flare", "Flare", 100, 0...300, "The bright star that runs along the bar"),
+            .choice("shape", "Shape", "ribs", [("ribs", "Tube with rails"), ("tube", "Round tube"), ("blade", "Blade"), ("three", "Three tubes")], "The profile of the bar"),
             TransitionKit.motionBlur(30),
         ],
-        presets: [EffectPreset("Gold", ["color": "#FFC445", "angle": -20]), EffectPreset("Blue Steel", ["color": "#5F92E8", "shape": "three", "width": 260]), EffectPreset("Razor", ["shape": "blade", "width": 90, "flare": 170, "angle": 30]), EffectPreset("Falling Bar", ["angle": 90, "shape": "tube", "width": 160])],
+        presets: [EffectPreset("Gold", ["color": "#FFC445", "angle": -20]), EffectPreset("Blue Metal", ["color": "#5F92E8", "shape": "three", "width": 260]), EffectPreset("Razor", ["shape": "blade", "width": 90, "flare": 170, "angle": 30]), EffectPreset("Falling Bar", ["angle": 90, "shape": "tube", "width": 160])],
         shader: kit + """
         // The metal at x, -1 to 1 across the bar: which way it faces there (-1 to 1), and how deep it lies in a groove (w: 0 in the open, 1 in the gap).
         static float2 profile(int shape, float x) {
@@ -168,15 +168,15 @@ enum TransitionsY2K {
 
     static let bubblePop = EffectDef(
         "bubblePop", "Bubbles", .transition, kind: .transition,
-        about: "Glossy bubbles rise and fill the frame, then pop one after another and leave the next picture. Fresh, bright and playful.",
+        about: "Glossy bubbles rise and fill the frame, then pop one after another and leave the next picture, fresh, bright and playful.",
         tags: ["soap", "glass", "water", "y2k", "2000s", "aqua", "glossy", "kids", "fun", "summer"],
         params: [
-            .px("size", "Bubble size", 330, 40...1500, "", slider: 100...800),
+            .px("size", "Bubble size", 330, 40...1500, "The largest ones; the others are smaller", slider: 100...800),
             .color("color", "Color", "#7FD8FF"),
             .percent("gloss", "Gloss", 100, 0...200, "Highlights and bright rims"),
             .percent("film", "Rainbow", 60, 0...200, "The colors of a soap film"),
             .percent("lens", "Glass", 50, 0...200, "How strongly the bubbles bend the picture"),
-            .choice("from", "Come from", "below", [("below", "Below"), ("middle", "The middle"), ("random", "Everywhere")]),
+            .choice("from", "Come from", "below", [("below", "Below"), ("middle", "The middle"), ("random", "Everywhere")], "Where the bubbles appear first"),
             .seed(),
         ],
         presets: [EffectPreset("Soap", ["color": "#FFFFFF", "film": 160, "gloss": 80]), EffectPreset("Candy", ["color": "#FF8AD0", "size": 240, "from": "random"]), EffectPreset("Fizz", ["size": 120, "color": "#FFE39A", "film": 20]), EffectPreset("Giant Drops", ["size": 680, "lens": 140, "from": "middle"])],
@@ -219,12 +219,12 @@ enum TransitionsY2K {
 
     static let slideshowSpin = EffectDef(
         "slideshowSpin", "Slideshow Spin", .transition, kind: .transition,
-        about: "The next picture whirls in from nothing and lands with a shadow, as in the first presentation programs. Wonderfully unserious.",
+        about: "The next picture whirls in from nothing and lands with a shadow, as in the first presentation programs, for wonderfully unserious videos.",
         tags: ["presentation", "slides", "rotate", "spin in", "2000s", "office", "meme", "retro", "newspaper"],
         params: [
             .number("turns", "Turns", 1.5, -10...10, .none, "Negative values turn the other way", slider: -4...4),
-            .choice("move", "Move", "in", [("in", "New one spins in"), ("out", "Old one spins away")]),
-            .percent("shadow", "Shadow", 70, 0...100),
+            .choice("move", "Move", "in", [("in", "New one spins in"), ("out", "Old one spins away")], "The new picture arrives, or the old one leaves"),
+            .percent("shadow", "Shadow", 70, 0...100, "What the turning picture throws on the one behind"),
             .px("border", "Frame", 14, 0...300, "A paper edge around the picture", slider: 0...80),
             .color("color", "Frame color", "#FFFFFF"),
             .integer("steps", "Jumps", 0, 0...30, "Moves in this many jumps, as slow computers did; 0 is smooth"),
@@ -260,14 +260,14 @@ enum TransitionsY2K {
         about: "Outlines zoom out of a corner of the desktop, a window opens with the next picture in it, and is maximized until it fills the frame.",
         tags: ["desktop", "computer", "operating system", "2000s", "y2k", "vaporwave", "popup", "cursor", "retro", "interface"],
         params: [
-            .choice("look", "Look", "glossy", [("classic", "Classic gray"), ("glossy", "Glossy"), ("flat", "Flat and dark")]),
+            .choice("look", "Look", "glossy", [("classic", "Classic gray"), ("glossy", "Glossy"), ("flat", "Flat and dark")], "The style of the frame"),
             .color("color", "Color", "#2F6BE4", "Of the title bar"),
             .text("title", "Title", "My Video"),
             .percent("size", "Window size", 58, 10...95, "Before it is maximized"),
             .percent("pause", "Pause", 35, 0...100, "How long the window waits before it is maximized"),
             .integer("outlines", "Outlines", 5, 0...12, "Frames that zoom ahead of the window"),
             .toggle("pointer", "Mouse pointer", true, "It clicks where the window comes from, then on the button at the top right"),
-            .spot("center", "Opens from", 13, 82),
+            .spot("center", "Opens from", 13, 82, "The place the window grows from, such as an icon"),
         ],
         presets: [EffectPreset("Office Computer", ["look": "classic", "color": "#0B2A83"]), EffectPreset("Pink Dream", ["look": "classic", "color": "#FF5FC4", "title": "a e s t h e t i c", "size": 46]), EffectPreset("Lime", ["color": "#58B51F"]), EffectPreset("Night Mode", ["look": "flat", "color": "#23262F", "pointer": false])],
         assets: [.lines { p, _ in [.init(p.text("title"), at: Vec2(0, 50), anchor: Vec2(0, 0.5), size: 27, weight: 650)] }],
@@ -324,11 +324,11 @@ enum TransitionsY2K {
 
     static let matrixDissolve = EffectDef(
         "matrixDissolve", "Random Bars", .transition, kind: .transition,
-        about: "Thin bars of the next picture light up at random places until none of the old one is left. Whole lines as in old slide shows, or short pieces that rain down.",
+        about: "Thin bars of the next picture light up at random places until none of the old one is left, as whole lines like in old slide shows or as short pieces that rain down.",
         tags: ["lines", "stripes", "strips", "matrix", "digital", "rain", "presentation", "2000s", "code"],
         params: [
-            .px("size", "Bar width", 16, 1...400, "", slider: 2...120),
-            .choice("way", "Bars", "level", [("level", "Side by side, level"), ("upright", "Upright")]),
+            .px("size", "Bar width", 16, 1...400, "How thick one bar is", slider: 2...120),
+            .choice("way", "Bars", "level", [("level", "Side by side, level"), ("upright", "Upright")], "Which way the bars lie"),
             .percent("length", "Length", 100, 2...100, "100 are whole lines, less breaks them into pieces"),
             .percent("sweep", "Sweep", 0, 0...100, "0 is random everywhere, 100 goes from one end to the other"),
             .percent("slide", "Slide", 25, 0...200, "How far the bars shift as they arrive"),
@@ -336,15 +336,15 @@ enum TransitionsY2K {
             .color("color", "Flash color", "#BFE3FF"),
             .seed(),
         ],
-        presets: [EffectPreset("Slide Show", ["flash": 0, "slide": 0, "size": 10]), EffectPreset("Digital Rain", ["way": "upright", "length": 16, "sweep": 65, "color": "#38FF6A", "flash": 160, "size": 14, "slide": 40]), EffectPreset("Wide Bars", ["size": 90, "slide": 120, "flash": 30]), EffectPreset("Comb", ["way": "upright", "size": 40, "slide": 100, "sweep": 50, "flash": 0])],
+        presets: [EffectPreset("Slide Show", ["flash": 0, "slide": 0, "size": 10]), EffectPreset("Green Rain", ["way": "upright", "length": 16, "sweep": 65, "color": "#38FF6A", "flash": 160, "size": 14, "slide": 40]), EffectPreset("Wide Bars", ["size": 90, "slide": 120, "flash": 30]), EffectPreset("Comb", ["way": "upright", "size": 40, "slide": 100, "sweep": 50, "flash": 0])],
         shader: kit + """
         float4 effect(FX fx, P p) {
-          bool level = p.way == 0; float2 s = level ? fx.size : fx.size.yx, q = level ? fx.pos : fx.pos.yx; float wide = max(1.0, round(p.size)), bar = floor(q.y / wide), h = hash12(float2(bar, float(p.seed) * 1.7)), len = p.length < 0.995 ? max(p.length * s.x, 4.0) : 1e6;
+          bool level = p.way == 0; float2 s = level ? fx.size : fx.size.yx, q = level ? fx.pos : fx.pos.yx; float wide = max(1.0, p.size), bar = floor(q.y / wide), h = hash12(float2(bar, float(p.seed) * 1.7)), len = p.length < 0.995 ? max(p.length * s.x, 4.0) : 1e6;
           // q.x runs along the bars. Pieces start anywhere on their line.
           float piece = floor(q.x / len + h * 7.0), mid = len < 1e5 ? clamp((piece + 0.5 - h * 7.0) * len / s.x, 0.0, 1.0) : (bar + 0.5) * wide / s.y, order = mix(hash12(float2(bar, piece) + float(p.seed) * 3.1), clamp(mid, 0.0, 1.0) * 0.85 + 0.15 * h, p.sweep);
           const float arrive = 0.22; float k = clamp((within(fx) * (1.0 + arrive) - order) / arrive, 0.0, 1.0), rest = (1.0 - k) * (1.0 - k); if (k <= 0.0) return fx.from(fx.uv); if (k >= 1.0) return fx.to(fx.uv);
           // Every bar comes from its own side and is bright at first.
-          float2 off = float2((hash12(float2(bar, 9.0)) < 0.5 ? -1.0 : 1.0) * rest * p.slide * 0.35, 0.0) * (level ? 1.0 : s.x / s.x); if (!level) off = off.yx; float2 uv = fx.uv + off; float4 b = fx.to(uv, 2) * max(fx.inside(uv), filled(fx).y), c = mix(fx.from(fx.uv), b, smoothstep(0.0, 0.25, k));
+          float2 off = float2((hash12(float2(bar, 9.0)) < 0.5 ? -1.0 : 1.0) * rest * p.slide * 0.35, 0.0); if (!level) off = off.yx; float2 uv = fx.uv + off; float4 b = fx.to(uv, 2) * max(fx.inside(uv), filled(fx).y), c = mix(fx.from(fx.uv), b, smoothstep(0.0, 0.25, k));
           float light = p.flash * rest * smoothstep(0.0, 0.12, k); c.rgb = mix(c.rgb, p.color.rgb * c.a, min(light * 0.55, 1.0)) + p.color.rgb * c.a * light * 0.35; return c;
         }
         """)

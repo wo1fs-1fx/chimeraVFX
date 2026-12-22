@@ -11,6 +11,10 @@ public final class EffectPreview: @unchecked Sendable {
     /// GPU time of the last effect, in milliseconds (only when `measures` is on: it slows drawing down).
     public private(set) var cost = 0.0
     public var measures = false
+    /// Shows effects on a clip smaller than the frame, where they have room around the picture: like a title or a picture in a picture.
+    public var small = false
+    /// What effects are shown on, whatever they ask for.
+    public var stage: EffectDef.Stage?
     private var pictureTexture: MTLTexture?
     private let project = Project(id: "preview", name: "Preview")
 
@@ -18,6 +22,27 @@ public final class EffectPreview: @unchecked Sendable {
         self.engine = engine
         self.picture = picture
         if engine.sound == nil { engine.sound = SampleSound() }
+    }
+
+    /// The picture that stands for an effect in the library: with settings and at a moment that show what it does.
+    public func poster(_ def: EffectDef, width: Int, height: Int) throws -> CGImage {
+        let turn = def.kind == .transition, i = try image(def, values: def.showcase, width: width, height: height, at: turn ? 1.5 : def.poster, progress: turn && def.poster < 1 ? def.poster : 0.5)
+        guard !def.showcase.isEmpty || def.stage == .greenScreen else { return i }
+        // Tools that correct a picture: before on the left, after on the right.
+        let target = RenderEngine.target(engine.gpu.device, width, height)
+        stage = def.stage
+        defer { stage = nil }
+        try draw(nil, into: target, at: def.poster)
+        guard let before = RenderEngine.image(target), let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return i }
+        let all = CGRect(x: 0, y: 0, width: width, height: height), line = max(1, CGFloat(height) / 120)
+        c.draw(i, in: all)
+        c.saveGState()
+        c.clip(to: CGRect(x: 0, y: 0, width: width / 2, height: height))
+        c.draw(before, in: all)
+        c.restoreGState()
+        c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+        c.fill(CGRect(x: CGFloat(width / 2) - line / 2, y: 0, width: line, height: CGFloat(height)))
+        return c.makeImage() ?? i
     }
 
     /// An effect with some of its settings, at a time in seconds. Transitions run from 0 to 1 with `progress` (or by themselves over `t`).
@@ -38,12 +63,17 @@ public final class EffectPreview: @unchecked Sendable {
             comp.fixedDuration = 10
             comp.markers = stride(from: 0.0, to: 20, by: 0.5).map { Marker(id: "b\($0)", t: $0, kind: .beat) }
             let clip = Clip(id: "preview", kind: .video, duration: 10)
+            // Trails, echoes and held frames need something that moves: a still picture sways for them.
+            var sways = false
+            if let def, self.picture != nil { if case .none = def.memory {} else { sways = true } }
             var result: Picture
             if let def {
                 ctx.samples = (nil, nil)
                 for a in def.assets {
-                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte").tex.mtl }
-                    if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex.mtl }
+                    var a = a
+                    while case .when(_, let b) = a { a = b }
+                    if case .subject = a, self.picture == nil { ctx.samples?.subject = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte").tex }
+                    if case .media = a { ctx.samples?.media = try self.other(ctx, w, h, t).tex }
                 }
                 let v = def.values(over), fx = Effect(id: "preview", type: def.id)
                 if def.kind == .transition {
@@ -53,32 +83,42 @@ public final class EffectPreview: @unchecked Sendable {
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: a, second: b, moment: m, covers: true, source: nil, earlier: nil)
                 } else {
-                    let cut = def.stage == .cutout
+                    let on = self.stage ?? def.stage, edge = self.small ? h / 5 : 0
                     let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / 10).clamped(0, 1), duration: 10, zero: 0)
-                    let input = def.kind == .generator ? self.flat(ctx, w, h, RGBA(hex: 0x17191C)) : try self.base(ctx, w, h, t, cut: cut)
+                    /// The clip, with clear room around it when it is smaller than the frame.
+                    func input(_ t: Double) throws -> Picture { ctx.withMargin(try self.base(ctx, w - 2 * edge, h - 2 * edge, t, on: on, sways: sways), edge) }
+                    let now = try input(t)
                     if self.measures { ctx.flush(wait: true) }
-                    result = try ctx.apply(fx, def, v, to: input, moment: m, covers: !cut, source: nil) { dt in
-                        def.kind == .generator || self.measures ? input : try self.base(ctx, w, h, t + dt, cut: cut)
-                    }
+                    result = try ctx.apply(fx, def, v, to: now, moment: m, covers: on != .cutout && !self.small, source: nil) { dt in self.measures ? now : try input(t + dt) }
+                    result = ctx.withMargin(result, edge)
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
             } else {
-                result = try self.base(ctx, w, h, t)
+                result = try self.base(ctx, w, h, t, on: self.stage ?? .picture)
             }
-            if result.margin > 0 { result = ctx.withMargin(result, 0) }
-            ctx.output(result.tex, into: target, background: def?.stage == .cutout ? RGBA(hex: 0xD8D2E6) : .black, frame: 0)
+            if result.margin > 0, !self.small { result = ctx.withMargin(result, 0) }
+            // Shadows and outlines are easiest to see on something light; where a picture is clear otherwise, squares show it.
+            let light = (self.stage ?? def?.stage) == .cutout && def?.category != .light
+            result.tex = self.squares(ctx, below: result.tex, size: Double(min(w, h)) / 24, light: light)
+            ctx.output(result.tex, into: target, background: .black, frame: 0)
             last = ctx.flush(wait: true)
         }
         if let e = last?.error { throw CommandError("\(e.localizedDescription)") }
     }
 
-    private func flat(_ ctx: FrameContext, _ w: Int, _ h: Int, _ c: RGBA) -> Picture {
-        let p = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080)
-        ctx.clear(p.tex.mtl, MTLClearColor(red: c.r, green: c.g, blue: c.b, alpha: c.a))
-        return p
+    /// Puts something behind the clear parts of a picture.
+    private func squares(_ ctx: FrameContext, below t: Tex, size: Double, light: Bool) -> Tex {
+        let out = ctx.pool.take(t.width, t.height)
+        let a = light ? RGBA(hex: 0xD8D2E6) : RGBA(hex: 0x2B2834), b = light ? a : RGBA(hex: 0x35313F)
+        var u = (SIMD4<Float>(Float(a.r), Float(a.g), Float(a.b), Float(size)), SIMD4<Float>(Float(b.r), Float(b.g), Float(b.b), 0))
+        ctx.draw(engine.gpu.pipeline("fs_squares"), into: out.mtl) { e in
+            e.setFragmentBytes(&u, length: 32, index: 0)
+            e.setFragmentTexture(t.mtl, index: 0)
+        }
+        return out
     }
 
-    private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, cut: Bool = false) throws -> Picture {
+    private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, on stage: EffectDef.Stage = .picture, sways: Bool = false) throws -> Picture {
         if let i = picture {
             if pictureTexture == nil, let c = Drawing.canvas(i.width, i.height) {
                 c.saveGState()
@@ -91,10 +131,10 @@ public final class EffectPreview: @unchecked Sendable {
                 var f = SourceFrame(planes: .rgba(p), width: p.width, height: p.height, identity: 1)
                 f.hasAlpha = true
                 // Fills the preview, cutting what doesn't fit.
-                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height))
+                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height)) * (sways ? 1.25 : 1), sway = sways ? sin((t - 1) * 2.2) * 0.8 : 0
                 let full = try ctx.sourcePicture(f, width: Int((Double(p.width) * k).rounded(.up)), height: Int((Double(p.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil)
                 var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080)
-                let ox = Float(full.width - w) / 2 / Float(full.width), oy = Float(full.height - h) / 2 / Float(full.height)
+                let ox = Float(full.width - w) / 2 / Float(full.width) * Float(1 + sway), oy = Float(full.height - h) / 2 / Float(full.height)
                 var u = (SIMD4<Float>(ox, oy, Float(w) / Float(full.width), Float(h) / Float(full.height)), SIMD4<Float>(0, 0, 1, 1))
                 ctx.draw(engine.gpu.pipeline("fs_copy"), into: out.tex.mtl) { e in
                     e.setFragmentBytes(&u, length: 32, index: 0)
@@ -105,11 +145,11 @@ public final class EffectPreview: @unchecked Sendable {
             }
         }
         let all = try SampleScene.picture(ctx, width: w, height: h, at: t)
-        guard cut else { return all }
+        guard stage != .picture else { return all }
         let man = try SampleScene.picture(ctx, width: w, height: h, at: t, show: "matte")
         var out = all
         out.tex = ctx.pool.take(w, h)
-        ctx.draw(engine.gpu.pipeline("fs_times"), into: out.tex.mtl) { e in
+        ctx.draw(engine.gpu.pipeline(stage == .greenScreen ? "fs_greenScreen" : "fs_times"), into: out.tex.mtl) { e in
             e.setFragmentTexture(all.tex.mtl, index: 0)
             e.setFragmentTexture(man.tex.mtl, index: 1)
         }

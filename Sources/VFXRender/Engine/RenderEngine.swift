@@ -112,8 +112,9 @@ public final class RenderEngine: @unchecked Sendable {
                        bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    /// What the numbers in our pictures mean: HD video.
-    public static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// What the numbers in our pictures mean: HD video, the way QuickTime shows it. (With the space called ITU-R 709 the system shows still pictures
+    /// darker and Metal layers lighter than that. The name is written out because the constant asks for macOS 15.)
+    public static let colorSpace = CGColorSpace(name: "kCGColorSpaceCoreMedia709" as CFString) ?? CGColorSpace(name: CGColorSpace.itur_709)!
 
     /// Writes an image file: PNG, or JPEG when the name says so.
     public static func write(_ image: CGImage, to url: URL, quality: Double = 0.9) throws {

@@ -1,0 +1,184 @@
+import Foundation
+import VFXCore
+
+/// One thing a command takes.
+public struct Arg: Sendable {
+    public enum Kind: Sendable, Equatable {
+        case text, number, integer, flag
+        /// A moment or a length: 3.5, "0:03.5", "12f", "50%", "end".
+        case time
+        case clip, clips, media
+        /// What a property is set to: 50, "50%", "#FF8800", "120, -40", "top right".
+        case value
+        /// A list of objects; the help says what is in them.
+        case list
+        case object
+        case file, files
+        case choice([String])
+    }
+
+    public let name: String
+    public let kind: Kind
+    public let help: String
+    public let required: Bool
+    /// Other names it answers to. Capitals, dashes and underscores never matter.
+    public let aliases: [String]
+
+    public init(_ name: String, _ kind: Kind, _ help: String, required: Bool = false, aliases: [String] = []) {
+        self.name = name; self.kind = kind; self.help = help; self.required = required; self.aliases = aliases
+    }
+
+    /// The same, but the command can't do without it.
+    static func need(_ name: String, _ kind: Kind, _ help: String, aliases: [String] = []) -> Arg { Arg(name, kind, help, required: true, aliases: aliases) }
+
+    func answers(to key: String) -> Bool { Easing.key(name) == key || aliases.contains { Easing.key($0) == key } }
+
+    /// For a tool's input. One plain type each: the templates of many local models can't read lists of types or nested schemas.
+    var schema: JSON {
+        var s: [String: JSON] = ["description": .string(help)]
+        switch kind {
+        case .number: s["type"] = "number"
+        case .integer: s["type"] = "integer"
+        case .flag: s["type"] = "boolean"
+        case .list: s["type"] = "array"; s["items"] = ["type": "object"]
+        case .files: s["type"] = "array"; s["items"] = ["type": "string"]
+        case .object: s["type"] = "object"
+        case .choice(let c): s["type"] = "string"; s["enum"] = .list(c)
+        case .text, .time, .clip, .clips, .media, .value, .file: s["type"] = "string"
+        }
+        return .object(s)
+    }
+}
+
+/// One command: what it is called, what it takes and what it does. The MCP tools, the command line's help and the docs are
+/// all made from these, so they can't disagree.
+public struct Op: @unchecked Sendable {
+    public enum Group: String, Sendable, CaseIterable {
+        case projects, media, clips, motion, effects, transitions, structure, output
+        public var name: String {
+            switch self {
+            case .projects: return "Projects"
+            case .media: return "Media"
+            case .clips: return "Clips"
+            case .motion: return "Motion"
+            case .effects: return "Effects and looks"
+            case .transitions: return "Transitions"
+            case .structure: return "Markers, captions, whole edits"
+            case .output: return "Seeing and exporting"
+            }
+        }
+    }
+    /// What a command does with a project.
+    public enum Use: Sendable {
+        case none
+        /// Without a name it takes the project that is open in the app, or the newest one.
+        case reads
+        /// Has to be told which, so nothing is changed by mistake.
+        case changes
+    }
+
+    public let name: String
+    public let group: Group
+    public let use: Use
+    public let about: String
+    public let args: [Arg]
+    public let aliases: [String]
+    /// The arguments that can be given without their name on the command line, in this order.
+    public let order: [String]
+    /// Arguments of a typical call.
+    public let example: JSON
+    let run: (Call) throws -> CommandResult
+
+    init(_ name: String, _ group: Group, _ use: Use, _ about: String, _ args: [Arg] = [], aliases: [String] = [], order: [String] = [], example: JSON = [:],
+         run: @escaping (Call) throws -> CommandResult) {
+        self.name = name; self.group = group; self.use = use; self.about = about; self.args = args; self.aliases = aliases; self.order = order; self.example = example; self.run = run
+    }
+
+    /// Every command, by group.
+    public static let all: [Op] = projectOps + mediaOps + clipOps + editOps + motionOps + effectOps + maskOps + transitionOps + structureOps + outputOps
+
+    private static let index: [String: Op] = {
+        var m: [String: Op] = [:]
+        for o in all { m[Easing.key(o.name)] = o }
+        for o in all { for a in o.aliases where m[Easing.key(a)] == nil { m[Easing.key(a)] = o } }
+        return m
+    }()
+
+    public static func find(_ name: String) -> Op? { index[Easing.key(name)] }
+
+    func arg(_ key: String) -> Arg? { args.first { $0.answers(to: Easing.key(key)) } }
+
+    // MARK: Describing it
+
+    static let projectHelp = "Project id or name"
+
+    /// The input of the tool with this name.
+    public var schema: JSON {
+        var props: [String: JSON] = [:], need: [String] = []
+        if use != .none {
+            props["project"] = ["type": "string", "description": .string(use == .changes ? Op.projectHelp : "\(Op.projectHelp); without it the open or newest one")]
+            if use == .changes { need.append("project") }
+        }
+        for a in args {
+            props[a.name] = a.schema
+            if a.required { need.append(a.name) }
+        }
+        return ["type": "object", "properties": .object(props), "required": .list(need)]
+    }
+
+    /// A typical call as JSON, the arguments in the order they are described.
+    public var exampleJSON: String {
+        var parts = ["\"op\": \"\(name)\""]
+        if use == .changes || example["project"] != nil { parts.append("\"project\": \(example["project"]?.string() ?? "\"trip\"")") }
+        parts += pairs(example).map { "\"\($0.0)\": \($0.1.string())" }
+        return "{\(parts.joined(separator: ", "))}"
+    }
+
+    /// The same for the command line.
+    public var exampleLine: String {
+        var parts = ["chimeravfx", name]
+        if use == .changes { parts.append("trip") }
+        parts += pairs(example).map { k, v in
+            let s = v.text ?? v.string(), plain = !s.isEmpty && s.allSatisfy { $0.isLetter || $0.isNumber || "._-/:%~#+,".contains($0) } && !s.hasPrefix("#") && !s.hasPrefix("~")
+            return "\(k)=\(plain ? s : "'\(s.replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "'", with: "'\\''"))'")"
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private func pairs(_ j: JSON) -> [(String, JSON)] {
+        guard let o = j.object else { return [] }
+        let rank = Dictionary(args.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
+        return o.filter { $0.key != "project" }.sorted { (rank[$0.key] ?? 999, $0.key) < (rank[$1.key] ?? 999, $1.key) }.map { ($0.key, $0.value) }
+    }
+
+    /// All about it, for `help <command>`.
+    public func help(line: Bool = false) -> String {
+        var out = ["\(name): \(about)"]
+        let all = (use == .none ? [] : [Arg("project", .text, Op.projectHelp + (use == .changes ? "" : "; without it the open or newest one"), required: use == .changes)]) + args
+        let w = all.map(\.name.count).max() ?? 0
+        for a in all {
+            var h = a.help
+            if case .choice(let c) = a.kind { h += (h.isEmpty ? "" : ": ") + c.joined(separator: ", ") }
+            out.append("  \(a.name.padding(toLength: w, withPad: " ", startingAt: 0))  \(h)\(a.required ? " (needed)" : "")")
+        }
+        out.append("Example: \(line ? exampleLine : exampleJSON)")
+        if !aliases.isEmpty { out.append("Also called: \(aliases.joined(separator: ", "))") }
+        return out.joined(separator: "\n")
+    }
+
+    /// The table of commands as JSON, for programs.
+    public static var table: JSON {
+        .array(all.map { o in
+            ["name": .string(o.name), "group": .string(o.group.name), "about": .string(o.about), "changes": .bool(o.use == .changes), "aliases": .list(o.aliases), "input": o.schema, "example": (try? JSON.parse(o.exampleJSON)) ?? .null]
+        })
+    }
+
+    /// Every command in a line or less, by group.
+    static func overview(_ group: Group? = nil) -> String {
+        Group.allCases.filter { group == nil || $0 == group }.map { g in
+            let list = all.filter { $0.group == g }
+            if group == nil { return "\(g.name): \(list.map(\.name).joined(separator: ", "))" }
+            return "\(g.name):\n" + list.map { o in "  \(o.name)(\(o.args.map { $0.required ? $0.name : $0.name + "?" }.joined(separator: ", "))): \(o.about)" }.joined(separator: "\n")
+        }.joined(separator: "\n")
+    }
+}
