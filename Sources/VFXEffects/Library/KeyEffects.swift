@@ -2,7 +2,7 @@ import VFXCore
 
 /// Making parts of a picture clear: by color, by brightness, by cleaning up an edge. What finds people and things by itself is in SubjectEffects.swift.
 enum KeyEffects {
-    static let all: [EffectDef] = [greenScreen, colorKey, lumaKey, removeBlack, matteCleanup]
+    static let all: [EffectDef] = [greenScreen, colorKey, lumaKey, removeBlack, matteCleanup, cutout, backgroundBlur, sticker, keepSubjectColor]
 
     /// How many rounds `moved` takes: short steps keep corners and thin parts clean.
     @Sendable static func rounds(_ v: ParamValues) -> Int { max(1, Int((abs(v["shrink"]) / 7).rounded(.up))) }
