@@ -45,15 +45,15 @@ final class Call {
             if v == .string(""), !["text", "expression", "notes"].contains(a.name) { continue }
             take(a, k, v)
         }
-        try op.reading?(&given, &rest)
+        do { try op.reading?(&given, &rest) } catch let d as Detour { throw d.about(ref) }
         for (k, v) in rest.sorted(by: { $0.key < $1.key }) {
             // "range": [2, 6] is a start and an end.
-            if ["range", "timerange", "interval", "span"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
+            if ["range", "timerange", "interval", "span", "timing", "timeframe", "window"].contains(Easing.key(k)), let from = op.arg("from") ?? op.arg("start"), let to = op.arg("to") ?? op.arg("end"), given[from.name] == nil, given[to.name] == nil, let s = Call.span(v) {
                 (given[from.name], given[to.name], rest[k]) = (s.from, s.to, nil)
                 continue
             }
             // "frame": 45 is a moment.
-            if Easing.key(k) == "frame", let n = v.double, let a = op.arg("at") ?? op.arg("time"), given[a.name] == nil { (given[a.name], rest[k]) = (.string("\(n.short)f"), nil); continue }
+            if ["frame", "framenumber", "frameindex", "atframe"].contains(Easing.key(k)), let n = v.double, let a = op.arg("at") ?? op.arg("time"), given[a.name] == nil { (given[a.name], rest[k]) = (.string("\(n.short)f"), nil); continue }
             let u = Call.unit(k, v)
             guard let a = op.meant(u?.name ?? k, given: given) else { continue }
             rest[k] = nil
@@ -269,6 +269,9 @@ final class Call {
 struct Detour: Error, CustomStringConvertible {
     let op: Op, args: [String: JSON], note: String
     var description: String { note }
+
+    /// The same for the project that was named.
+    func about(_ project: String?) -> Detour { Detour(op: op, args: project.map { args.merging(["project": .string($0)]) { a, _ in a } } ?? args, note: note) }
 }
 
 /// The changes of a batch, made on copies of the projects and kept all at once.

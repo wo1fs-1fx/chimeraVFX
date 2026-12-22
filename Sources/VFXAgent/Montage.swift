@@ -200,6 +200,9 @@ enum Montage {
             guard m.count == 1 else { throw CommandError("“music” is one file: \(Read.quoted(j)) is \(m.count).") }
             return m[0]
         }
+        let named = try call["media"].map { try Media.sources($0, call, f) }
+        // A folder with pictures and a song, or both in one list: that is the music.
+        if song == nil { song = named?.filter { $0.kind == .audio }.max { $0.duration < $1.duration } }
         if song == nil {
             let used = before.mainComp.clips.filter { $0.kind == .audio }.max { $0.duration < $1.duration }.flatMap { before.item($0.media) }, all = before.media.filter { $0.kind == .audio }
             song = used ?? (all.count == 1 ? all[0] : all.max { $0.duration < $1.duration })
@@ -207,7 +210,7 @@ enum Montage {
         }
         if let s = song, s.kind != .audio, !s.hasAudio { throw CommandError("\(s.label) has no sound. “music” is a sound file.") }
         // What it shows.
-        var items = try call["media"].map { try Media.sources($0, call, f) } ?? before.media
+        var items = named ?? before.media
         // (Files that aren't in the project yet have no id.)
         func isSong(_ m: MediaItem) -> Bool { song.map { m.path == $0.path } ?? false }
         let sounds = items.filter { $0.kind == .audio }
