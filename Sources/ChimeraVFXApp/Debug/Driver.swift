@@ -77,6 +77,7 @@ enum Driver {
             pulse.start()
             Effort.watch()
             for (i, s) in steps.enumerated() { await run(s, i) }
+            AppModel.clipboard.releaseGlobally()
             exit(0)
         }
     }
@@ -240,7 +241,9 @@ enum Driver {
 
     /// A drag from the library or the Finder, delivered the way AppKit does it.
     private static func drop(_ kind: String, _ value: JSON, _ path: [NSPoint], _ s: JSON) async {
-        let b = NSPasteboard(name: .init("vfx.driver.drag"))
+        // Each test run has its own: with one name for all, runs at the same time would get each other's files.
+        let b = NSPasteboard(name: .init("vfx.driver.drag.\(getpid())"))
+        defer { b.releaseGlobally() }
         b.clearContents()
         if kind == "files" { b.writeObjects((value.strings ?? []).map { NSURL(fileURLWithPath: $0) }) } else { b.writeObjects([Dragged.writer([library(kind, value.text ?? "", s["preset"]?.text)])]) }
         let info = FakeDrag(b, window)

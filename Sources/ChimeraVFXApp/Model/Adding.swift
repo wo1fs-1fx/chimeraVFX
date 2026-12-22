@@ -300,7 +300,7 @@ extension AppModel {
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
-    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard")) : NSPasteboard.general
+    static let clipboard = Saved.testing ? NSPasteboard(name: .init("vfx.driver.clipboard.\(getpid())")) : NSPasteboard.general
 
     func copy() {
         let b = AppModel.clipboard
