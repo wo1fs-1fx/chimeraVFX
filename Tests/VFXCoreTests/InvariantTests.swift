@@ -235,6 +235,11 @@ struct Dice {
             p.edit(c.id) { _ = Timeline.place(new, in: &$0) }
             return Edit(what: "copy \(family.sorted()) to \(t)", ids: Set(names.values))
         case 17:
+            if !k.kind.hasSourceTime {
+                let long = 0.05 + abs(t) / 5
+                Timeline.setLength(k.id, long, comp: c.id, in: &p)
+                return Edit(what: "make \(k.id) \(long) long", ids: [k.id], changes: true)
+            }
             // A time curve: twice as fast at first, then slower.
             guard k.kind == .video, k.props["timeRemap"] == nil, !k.reversed else { return Edit(what: "nothing") }
             let a = k.sourceIn, b = k.sourceIn + k.sourceDuration

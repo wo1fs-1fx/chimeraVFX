@@ -334,9 +334,12 @@ public enum Timeline {
     /// The clip that gives its shape to this one and, while it is there, to no other. They belong together as if they were linked: without
     /// it the other one couldn't be seen. (A clip that several show through lies where it lies.)
     static func ownMatte(_ k: Clip, in all: [Clip]) -> Clip? {
-        guard let i = k.matte?.clip, i != k.id, let m = all.first(where: { $0.id == i }) else { return nil }
-        func meets(_ x: Clip) -> Bool { x.start < m.end - 1e-6 && x.end > m.start + 1e-6 }
-        return meets(k) && !all.contains { $0.matte?.clip == i && $0.id != k.id && meets($0) } ? m : nil
+        guard let i = k.matte?.clip, let m = all.first(where: { $0.id == i }) else { return nil }
+        return only(all.filter { $0.matte?.clip == i }, through: m)?.id == k.id ? m : nil
+    }
+    private static func only(_ users: [Clip], through m: Clip) -> Clip? {
+        let now = users.filter { $0.start < m.end - 1e-6 && $0.end > m.start + 1e-6 }
+        return now.count == 1 && now[0].id != m.id ? now[0] : nil
     }
 
     /// The names of groups that stay together, by clip: their link, or one of its own for a clip and its matte.
@@ -346,8 +349,9 @@ public enum Timeline {
         private(set) var pictures: [ID: Clip] = [:]
 
         init(_ all: [Clip]) {
-            for k in all where k.matte != nil {
-                guard let m = ownMatte(k, in: all) else { continue }
+            let users = Dictionary(grouping: all.filter { $0.matte != nil }) { $0.matte?.clip ?? "" }
+            for m in all {
+                guard let k = users[m.id].flatMap({ only($0, through: m) }) else { continue }
                 // (Two that show through each other have no first one.)
                 var x: Clip? = k
                 while let y = x, y.id != m.id { x = pictures[y.id] }
