@@ -402,7 +402,7 @@ struct Dice {
 
     /// Edits in any order leave a project that holds together: see `Invariants` and `losses`.
     @Test func anythingGoes() throws {
-        try search(80, known: [129, 467, 2695, 5944, 7043, 11775, 14807, 15428, 21867, 22486, 24661, 28262, 34955, 35848, 36638, 93317])
+        try search(80, known: [129, 467, 2695, 5944, 7043, 11775, 14807, 15428, 21867, 22486, 24661, 28262, 34955, 35848, 36638, 93317, 105306])
     }
 
     /// The same where titles show through the main clip under them.

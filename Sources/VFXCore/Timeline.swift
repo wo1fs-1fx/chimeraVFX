@@ -1200,7 +1200,10 @@ public enum Timeline {
                 m.duration = c.snapToFrame(now.start + (k.end - x.start) * x.speed / now.speed - n.start)
                 let main = c.magnetic && n.lane == 0
                 let better = !keepLength && abs(m.duration - n.duration) < 1.5 * c.frame && m.duration > c.frame / 2 && (main || isFree(m.lane, m.start, m.end, in: c, except: [m.id]))
-                let fit = (better ? fitted(m) : nil) ?? fitted(n) ?? n
+                // (Where the source has nothing left for that, a frame less makes room.)
+                var less = n
+                less.duration = max(c.frame, c.snapToFrame(n.duration - c.frame))
+                let fit = (better ? fitted(m) : nil) ?? fitted(n) ?? fitted(less) ?? n
                 if main { replace(n, by: fit, in: &c) { $1 } } else { c.clips[i] = fit }
             }
         }
