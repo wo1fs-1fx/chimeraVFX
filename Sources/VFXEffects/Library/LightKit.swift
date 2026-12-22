@@ -22,6 +22,8 @@ enum LightKit {
       float3 b = toLinear(plain(c)), k = 1.0 - exp(-max(light, 0.0)), g = toGamma(k);
       return float4(mix(g, toGamma(b + max(1.0 - b, 0.0) * k), c.a), c.a + (1.0 - c.a) * max3(g.r, g.g, g.b));
     }
+    // Light around a title fades out before its clear room ends.
+    static float room(FX fx) { if (!fx.margin) return 1.0; float2 t = fx.map(fx.uv), e = min(t, 1.0 - t) / fx.padO; return smoothstep(0.0, 0.6, min(e.x, e.y)); }
     // The step before, continued past the edges: clear around titles, mirrored on pictures that fill the frame.
     static float4 around(FX fx, float2 uv) { return fx.margin ? fx.prev(uv) : fx.prev(uv, 2); }
 
