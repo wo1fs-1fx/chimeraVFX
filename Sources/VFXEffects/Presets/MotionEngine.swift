@@ -268,9 +268,10 @@ enum Motion {
     }
 
     private static func restore(_ clip: inout Clip, _ k: Double, _ before: Prop) {
-        let s = clip.prop("scale")
+        var s = clip.prop("scale")
         guard k > 1, s.keys.isEmpty, abs(s.value.point.x - 100 * k) < 0.02, abs(s.value.point.y - 100 * k) < 0.02 else { return }
-        clip.props["scale"] = s.expression == nil ? nil : Prop(.point(Vec2(100, 100)), expression: s.expression)
+        s.value = .point(Vec2(100, 100))
+        clip.props["scale"] = s.expression == nil ? nil : s
     }
 
     // MARK: Expressions

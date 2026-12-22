@@ -156,6 +156,59 @@ import VFXCore
         }
     }
 
+    /// Keyframes that are moved or stretched together keep the shape of their animation, however many steps the mouse makes of it. What
+    /// lies before and after them stays where it is.
+    @Test func movedTogetherTheyKeepTheirShape() throws {
+        var d = Chance(11)
+        let rate = FrameRate(30), curves = Easing.all.map(\.id), r = PropRef("c", "rotation")
+        for n in 0..<80 {
+            var frame = 40 + d.roll(9), keys: [Keyframe] = []
+            for _ in 0..<(2 + d.roll(5)) {
+                var k = Keyframe(rate.time(ofFrame: frame), .number(d.roll(-300, 300)))
+                func side() -> (Keyframe.Side, [Ease]) { d.chance(0.5) ? (.linear, []) : (.bezier, [Ease(speed: d.roll(-900, 900), influence: d.roll(1, 100))]) }
+                (k.into, k.intoEase) = side(); (k.out, k.outEase) = side()
+                keys.append(k)
+                frame += 3 + d.roll(20)
+            }
+            var p = Prop(0, keys: keys)
+            for i in 0..<(keys.count - 1) where d.chance(0.4) { p.setCurve(i, Easing.named(d.one(of: curves)!)!, path: false) }
+            // (Stretching ends with the clip.)
+            let m = try model(.solid, ["rotation": p]) { $0.duration = 30 }, first = d.roll(keys.count - 1), last = first + 1 + d.roll(keys.count - 1 - first), t0 = keys[first].t, t1 = keys[last].t
+            let picked = Set(keys[first...last].map { KeyRef(r, $0.t) })
+            func same(_ q: Prop, from a: Double, to b: Double, _ what: String, _ then: (Double) -> Double) {
+                for i in 0...40 {
+                    let t = a + (b - a) * Double(i) / 40, x = p.keyed(at: t, path: false).number, y = q.keyed(at: then(t), path: false).number
+                    // (Not right on a jump.)
+                    guard abs(x - y) > 0.01, !p.keys.contains(where: { abs($0.t - t) < 0.001 }) else { continue }
+                    Issue.record("\(n), \(what), at \(t): \(y), was \(x)"); return
+                }
+            }
+            func check(_ what: String, _ then: @escaping (Double) -> Double) {
+                let q = m.clip!.prop(r)
+                same(q, from: t0, to: t1, what, then)
+                if first > 1 { same(q, from: keys[0].t, to: keys[first - 1].t, what + ", before it") { $0 } }
+                if last + 1 < keys.count - 1, then(t1) < keys[last + 1].t - 0.02 { same(q, from: keys[last + 1].t, to: keys[keys.count - 1].t, what + ", after it") { $0 } }
+            }
+            // As far as the neighbors at most, over places in between.
+            let left = first > 0 ? keys[first - 1].t - t0 : -1, right = last + 1 < keys.count ? keys[last + 1].t - t1 : 1
+            let by = rate.time(ofFrame: rate.nearestFrame(d.roll(left * 0.9, right * 0.9)))
+            m.keys = picked
+            for step in [by * 0.3, -by, by] { m.moveKeys(by: step, from: picked, gesture: "move") }
+            m.endGesture()
+            check("moved by \(by)") { $0 + by }
+            m.undo()
+            #expect(m.clip!.prop(r) == p)
+            // (Stretched past others, those would lie between them.)
+            guard last == keys.count - 1 else { continue }
+            m.keys = picked
+            for k in [1.7, 0.4, 2] { m.stretchKeys(from: picked, around: t0, by: k, gesture: "stretch") }
+            m.endGesture()
+            check("stretched") { t0 + ($0 - t0) * 2 }
+            m.undo()
+            #expect(m.clip!.prop(r) == p)
+        }
+    }
+
     /// What is wrong with an expression is said in plain words.
     @Test func mistakesInPlainWords() throws {
         let m = try model(.solid, ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(1, .point(Vec2(9, 9)))])]), desk = Desk(m)

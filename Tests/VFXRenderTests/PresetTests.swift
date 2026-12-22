@@ -275,7 +275,7 @@ private let library: Void = EffectLibrary.install()
     }
 
     /// Keyframes and expressions people made stay: an accent lies on top of them and takes itself off again.
-    @Test func keepsWhatIsThere() {
+    @Test func keepsWhatIsThere() throws {
         var c = Self.clip(.image)
         var p = Prop(.point(Vec2(0, 0)), keys: [Keyframe(0.5, .point(Vec2(-300, 0))), Keyframe(1.6, .point(Vec2(100, 80))), Keyframe(3, .point(Vec2(400, -50)))])
         for i in p.keys.indices { p.easyEase(i) }
@@ -301,6 +301,15 @@ private let library: Void = EffectLibrary.install()
             var gone = x
             MotionPreset.remove(.loop, from: &gone, comp: k, size: Self.size)
             #expect(gone == c, "\(m.id) leaves something behind: \(Self.difference(gone, c) ?? "")")
+        }
+        // On the second part of a clip that was cut, expressions run on. They still do when a move that needed room is taken away.
+        var whole = Self.clip(.image, plain: true)
+        whole.props["scale"] = Prop(.point(Vec2(100, 100)), expression: "wiggle(1, 3)")
+        let part = try #require(Timeline.split(whole, at: 3, id: "c8")).1, k8 = Self.comp(part), size = Vec2(1920, 1080)
+        for m in Self.moves(.camera, .image) {
+            var x = Self.apply(m, part, k8, size: size)
+            MotionPreset.remove(.camera, from: &x, comp: k8, size: size)
+            #expect(x.props["scale"] == part.props["scale"], "\(m.id): \(String(describing: x.props["scale"]))")
         }
     }
 
