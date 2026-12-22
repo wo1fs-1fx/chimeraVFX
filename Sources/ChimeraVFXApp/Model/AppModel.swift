@@ -241,8 +241,8 @@ final class AppModel {
     /// A version of the project to go back to, with what was selected then.
     struct Step {
         fileprivate(set) var name: String, who: String?, before: Project
-        let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?
-        let trail: [ID], playhead: Double
+        let selection: Set<ID>, lead: ID?, keys: Set<KeyRef>, transition: TransitionRef?, marker: ID?, effect: ID?, mask: ID?, trail: [ID]
+        fileprivate(set) var playhead: Double
     }
     private(set) var done: [Step] = []
     private(set) var undone: [Step] = []
@@ -345,6 +345,7 @@ final class AppModel {
         // Back where it began: as if nothing had happened.
         if let b = base, let p = project, p.same(as: b), !done.isEmpty { done.removeLast(); undone = redoable }
         gesture = nil; base = nil; redoable = []; broken = nil
+        if player.playing { player.refresh() }
     }
     /// Another change comes in between: what was dragged so far stays, and what is left of the drag does nothing.
     private func breakGesture() {
@@ -384,9 +385,14 @@ final class AppModel {
     private func step(from: ReferenceWritableKeyPath<AppModel, [Step]>, to: ReferenceWritableKeyPath<AppModel, [Step]>, _ word: String) {
         breakGesture()
         guard let now = project, let s = self[keyPath: from].popLast() else { return }
-        self[keyPath: to].append(step(s.name, s.who, now))
+        // Both ways show where the change was made.
+        let here = compID
         trail = s.trail
+        var back = step(s.name, s.who, now)
+        back.playhead = s.playhead
+        self[keyPath: to].append(back)
         take(s.before)
+        if compID != here { timeline.fit(0, max(5, comp.duration)); player.seek(s.playhead) }
         reselect(s)
         say(s.who.map { "\(word) \(s.name) by \($0)" } ?? "\(word) \(s.name)")
     }
