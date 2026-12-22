@@ -11,7 +11,7 @@ extension Op {
             Arg("clip", .clips, "The clip that comes in; its cut to the one before gets the transition. \"all\" for every cut on the main lane", aliases: ["clips", "to", "id", "target", "clip_id", "between"]),
             Arg("side", .choice(["start", "end", "both"]), "Which side of the clip; start without it", aliases: ["edge", "position", "place", "where"]),
             Arg("at", .time, "Or: the cut nearest to this time", aliases: ["time"]),
-            Arg("duration", .time, "Seconds; 0.5 without it", aliases: ["length", "seconds"]), Arg("ease", .text, "easyEase without it", aliases: ["easing"]),
+            Arg("duration", .time, "Seconds; without it as long as this one usually takes", aliases: ["length", "seconds"]), Arg("ease", .text, "The curve; without it the one it is made for", aliases: ["easing"]),
             Arg("align", .choice(["center", "start", "end"]), "Over the cut (center), after it (start) or before it (end); without it over the cut, or where there is footage for it"), .settings, .preset, .comp,
         ], aliases: ["transition", "apply_transition", "add_fade", "crossfade", "add_transitions", "fade"], order: ["clip", "transition"], example: ["clip": "c2", "transition": "crossfade", "duration": 0.5],
            reading: Transitions.pair, run: Transitions.add),
@@ -50,7 +50,7 @@ enum Transitions {
     static func add(_ call: Call) throws -> CommandResult {
         let name = try call.text("transition"), d = try def(name, note: call.warn), easeText = try call.text("ease"), align = try call.choice("align", ["center", "start", "end"], also: ["middle": "center"])
         // A curve of one's own is kept as it was written.
-        let ease = try easeText.map(Motion.curve).map { $0.id == "custom" ? easeText ?? "easyEase" : $0.id } ?? "easyEase"
+        let ease = try easeText.map(Motion.curve).map { $0.id == "custom" ? easeText ?? "easyEase" : $0.id } ?? d.curve
         let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end", "begin": "start", "beginning": "start", "before": "start", "after": "end", "startandend": "both"])
         var settings = call["settings"]?.object ?? [:]
         for r in call.takeRest() { settings[r.name] = r.value }
@@ -58,19 +58,31 @@ enum Transitions {
         if let c = d.params.first(where: { $0.kind == .color }), settings[c.id] == nil, settings["color"] == nil, let w = ["white", "black"].first(where: { Easing.key(name ?? "").contains($0) }), Easing.key(d.name).contains(w) == false { settings[c.id] = .string(w) }
         let presetName = try call.text("preset")
         let (text, edges, comp): (String, [Edge], ID) = try call.edit { p in
-            let f = try call.finder(p), c = f.comp, long = try f.length("duration") ?? 0.5, main = Timeline.lane(0, of: c)
+            let f = try call.finder(p), c = f.comp, given = try f.length("duration"), long = given ?? d.length, main = Timeline.lane(0, of: c)
             guard !c.clips.isEmpty else { throw CommandError("The timeline is empty: there is no cut to put a transition on.") }
             var edges: [Edge] = []
             func cut(_ k: Clip, start: Bool) { let n = start ? nil : Timeline.neighbor(k, after: true, in: c); let e = n.map { Edge(clip: $0.id, start: true) } ?? Edge(clip: k.id, start: start); if !edges.contains(e) { edges.append(e) } }
+            /// A title comes and goes with all that can be seen of it.
+            func ends(_ list: [Clip]) {
+                for k in Titles.whole(list, c) {
+                    let title = Titles.parts(k.id, c)
+                    if !title.isEmpty, k.locked || !Titles.seen(title, c).contains(where: { $0.id == k.id }) { continue }
+                    // (Words that follow each other in a title stay as they are.)
+                    func open(_ after: Bool) -> Bool { !(Timeline.neighbor(k, after: after, in: c).map { n in title.contains { $0.id == n.id } } ?? false) }
+                    if side != "end", open(false) { cut(k, start: true) }
+                    if side == "end" || side == "both", open(true) { cut(k, start: false) }
+                }
+            }
             if call.has("clip") {
-                let list = try f.editable(), whole = list.count > 2 || ["all", "main", "mainlane", "lane0"].contains(Easing.key(call["clip"]?.text ?? ""))
+                let list = try f.editable(), titles = Titles.each(list, c), whole = list.count > 2 || ["all", "main", "mainlane", "lane0"].contains(Easing.key(call["clip"]?.text ?? ""))
                 let pictures = list.filter { $0.kind.isVisual || $0.kind == .audio }
-                if side == nil, list.count == 2, let a = list.min(by: { $0.start < $1.start }), let b = list.max(by: { $0.start < $1.start }), Timeline.neighbor(a, after: true, in: c)?.id == b.id { cut(b, start: true) }
+                if titles.count == 1, !titles[0].title.isEmpty { ends(pictures) }
+                else if side == nil, list.count == 2, let a = list.min(by: { $0.start < $1.start }), let b = list.max(by: { $0.start < $1.start }), Timeline.neighbor(a, after: true, in: c)?.id == b.id { cut(b, start: true) }
                 else if whole, side == nil {
                     // Every cut between clips that touch; the two ends of the video stay clean.
                     for k in pictures { if let n = Timeline.neighbor(k, after: false, in: c), pictures.contains(where: { $0.id == n.id }) { cut(k, start: true) } }
                     if edges.isEmpty { throw CommandError("There are no cuts between these clips: \(Finder.some(list)). For a fade say \"side\": \"start\" or \"end\".") }
-                } else { for k in pictures { if side != "end" { cut(k, start: true) }; if side == "end" || side == "both" { cut(k, start: false) } } }
+                } else { ends(pictures) }
             } else if let t = try f.moment("at") {
                 let cuts = c.clips.filter { $0.lane == 0 || main.isEmpty }.flatMap { [(Edge(clip: $0.id, start: true), $0.start), (Edge(clip: $0.id, start: false), $0.end)] }
                 guard let near = cuts.min(by: { abs($0.1 - t) < abs($1.1 - t) }), let k = c.clip(near.0.clip) else { throw CommandError("There is no cut near \(Show.time(t)).") }
@@ -89,8 +101,10 @@ enum Transitions {
             var said: [String] = [], tight: [String] = [], short: [String] = [], longest = 0.0, lack = 0.0
             for e in edges {
                 guard let k = c.clip(e.clip) else { continue }
-                let other = Timeline.neighbor(k, after: !e.start, in: c), most = min(k.duration, other?.duration ?? .infinity) * (other == nil ? 1 : 0.9), dur = max(c.frame * 2, min(long, most))
-                if long > most + 1e-6 { short.append(e.clip) }
+                let other = Timeline.neighbor(k, after: !e.start, in: c), least = min(k.duration, other?.duration ?? .infinity)
+                // Its usual length leaves each clip half of its time for itself.
+                let most = least * (given == nil ? 0.5 : other == nil ? 1 : 0.9), dur = max(c.frame * 2, min(long, most))
+                if given != nil, long > most + 1e-6 { short.append(e.clip) }
                 longest = max(longest, dur)
                 let pair = other.map { e.start ? ($0, k) : (k, $0) }
                 var place = align.flatMap(Transition.Align.init) ?? .center
@@ -104,10 +118,11 @@ enum Transitions {
                 Edits.change(k.id, c.id, in: &p) { if e.start { $0.transitionIn = t } else { $0.transitionOut = t } }
                 // One cut has one transition.
                 if e.start, let o = other { Edits.change(o.id, c.id, in: &p) { $0.transitionOut = nil } }
-                if let (a, b) = pair { said.append("\(a.id) → \(b.id) at \(Show.time(b.start))") } else { said.append(e.start ? "start of \(k.id)" : "end of \(k.id)") }
+                let title = Titles.parts(k.id, c), end = "\(e.start ? "start" : "end") of \(title.isEmpty ? k.id : "the title \(Titles.ids(title))")"
+                if let (a, b) = pair { said.append("\(a.id) → \(b.id) at \(Show.time(b.start))") } else if !said.contains(end) { said.append(end) }
             }
             if !short.isEmpty { call.warn("Shorter than \(Show.seconds(long)) at \(short.joined(separator: ", ")): a transition can't be longer than the clips it joins.") }
-            if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the picture stands still for a moment during the transition. Trim the clips there by \(Show.seconds(lack)) to avoid it.") }
+            if !tight.isEmpty { call.warn("There is no unused footage beyond the cut at \(tight.prefix(8).joined(separator: ", "))\(tight.count > 8 ? "…" : ""), so the pictures slow down in the transition. Trim the clips there by \(Show.seconds(lack)) to keep them going.") }
             let own = made.params.sorted { $0.key < $1.key }.compactMap { k, v in d.param(k).map { "\(k) \(Show.value(v.value, $0))" } }
             let what = "\(d.name) (\(([Show.seconds(longest)] + own).joined(separator: ", ")))"
             return (("\(what) on \(said.count == 1 ? said[0] : "\(said.count) places: \(said.prefix(16).joined(separator: ", "))\(said.count > 16 ? "…" : "")").", edges, c.id), "Add \(d.name)")
@@ -119,7 +134,7 @@ enum Transitions {
     static func remove(_ call: Call) throws -> CommandResult {
         let side = try call.choice("side", ["start", "end", "both"], also: ["in": "start", "out": "end"]) ?? "both"
         let (n, ids): (Int, [ID]) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+            let f = try call.finder(p), clips = Titles.whole(try f.editable(), f.comp)
             var n = 0
             for k in clips {
                 if side != "end" {

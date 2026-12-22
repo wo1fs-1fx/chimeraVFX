@@ -169,9 +169,16 @@ final class SoundPlan: @unchecked Sendable {
             let h = Timeline.handles(c, in: project)
             return (h.before.isFinite ? sample(h.before) : 0, h.after.isFinite ? sample(h.after) : 0)
         }
+        /// The second one plays on where the first one ends: a clip that was only cut in two.
         func goesOn(_ a: Clip, _ b: Clip) -> Bool {
-            guard a.media == b.media, a.comp == b.comp, a.speed == b.speed, a.reversed == b.reversed, a.keepPitch == b.keepPitch, a.props["timeRemap"] == nil, b.props["timeRemap"] == nil else { return false }
-            return abs(a.reversed ? b.sourceIn + b.sourceDuration - a.sourceIn : a.sourceIn + a.sourceDuration - b.sourceIn) < 1e-4
+            guard a.media == b.media, a.comp == b.comp, a.reversed == b.reversed, a.keepPitch == b.keepPitch else { return false }
+            return [-0.02, 0, 0.02].allSatisfy { abs(a.sourceTime(at: a.duration + $0) - b.sourceTime(at: $0)) < 1e-4 }
+        }
+        /// Two clips cross only as long as both have something to play. It never gets softer in between then; with nothing to spare on
+        /// either side it is a plain cut.
+        func crossing(_ w: TransitionWindow, _ a: Clip, _ b: Clip) -> (from: Int, to: Int, shape: Fade.Shape)? {
+            let from = max(sample(w.start), sample(b.start) - room(b).before, 0), to = min(sample(w.end), sample(a.end) + room(a).after)
+            return to - from < edge ? nil : (from, to, goesOn(a, b) ? .even : .power)
         }
         var out: [Voice] = []
         for row in Dictionary(grouping: clips, by: \.lane).values { for i in row.indices {
@@ -182,9 +189,8 @@ final class SoundPlan: @unchecked Sendable {
             var more: [Fade] = []
 
             var opening = Fade(from: start, to: start + short, rises: true)
-            if let w = head[c.id] {
-                opening = Fade(from: max(sample(w.start), start - space.before, 0), to: sample(w.end), rises: true)
-                if opening.to - opening.from < short { opening.to = opening.from + short }
+            if let w = head[c.id], let x = before.map({ crossing(w, $0, c) }) ?? (max(sample(w.start), start - space.before, 0), max(sample(w.end), start + short), .power) {
+                opening = Fade(from: x.from, to: x.to, rises: true, shape: x.shape)
                 if fadeIn > edge { more.append(Fade(from: start, to: start + fadeIn, rises: true)) }
             } else if fadeIn > edge {
                 opening.to = start + fadeIn
@@ -197,9 +203,8 @@ final class SoundPlan: @unchecked Sendable {
 
             var closing = Fade(from: end - edge, to: end, rises: false)
             let leaving = tail[ends["\(c.lane) \(end)"] ?? c.id]
-            if let w = leaving {
-                closing = Fade(from: sample(w.start), to: min(sample(w.end), end + space.after), rises: false)
-                if closing.to - closing.from < edge { closing.from = closing.to - edge }
+            if let w = leaving, let x = after.map({ crossing(w, c, $0) }) ?? (sample(w.start), min(sample(w.end), end + space.after), .power) {
+                closing = Fade(from: min(x.from, x.to - edge), to: x.to, rises: false, shape: x.shape)
                 if fadeOut > edge { more.append(Fade(from: end - fadeOut, to: end, rises: false)) }
             } else if fadeOut > edge {
                 closing.from = end - fadeOut

@@ -178,6 +178,8 @@ public struct EffectDef: Sendable, Identifiable {
     /// The moment (in seconds) its still picture in the library shows, for effects that only do something now and then. For
     /// transitions: how far through (below 1), where half way isn't telling.
     public let poster: Double
+    /// Transitions: the seconds they usually take, and the curve they run on, until somebody changes them.
+    public let length: Double, curve: String
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]
     /// What it counts on with these settings, for shaders with `fx.beat`, `fx.beats` or `fx.loud`: without beat markers or sound people
@@ -225,10 +227,10 @@ public struct EffectDef: Sendable, Identifiable {
 
     public init(_ id: String, _ name: String, _ category: EffectCategory, kind: Kind = .filter, about: String, tags: [String] = [], params: [ParamSpec], presets: [EffectPreset] = [],
                 passes: [Pass] = [.run("effect")], assets: [EffectAsset] = [], memory: EffectMemory = .none, animated: Bool = false,
-                still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, showcase: [String: Value] = [:],
+                still: (@Sendable (ParamValues) -> Bool)? = nil, margin: (@Sendable (ParamValues) -> Double)? = nil, custom: Bool = false, stage: Stage = .picture, poster: Double = 1, length: Double = 0.5, curve: String = "easyEase", showcase: [String: Value] = [:],
                 follows: (@Sendable (ParamValues) -> Set<EffectNeed>)? = nil, shader: String = "") {
         self.id = id; self.name = name; self.kind = kind; self.category = category; self.about = about; self.tags = tags; self.params = params; self.presets = presets
-        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.showcase = showcase; self.follows = follows
+        self.passes = passes; self.shader = shader; self.hears = shader.contains("fx.loud"); self.assets = assets; self.memory = memory; self.animated = animated; self.still = still; self.margin = margin; self.custom = custom; self.stage = stage; self.poster = poster; self.length = length; self.curve = curve; self.showcase = showcase; self.follows = follows
     }
 
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
@@ -317,8 +319,7 @@ public final class EffectRegistry: @unchecked Sendable {
         let words = SearchWords(query)
         let pool = all.filter { (kinds?.contains($0.kind) ?? true) && (category == nil || $0.category == category) }
         if words.isEmpty { return pool.map { ($0, 0) } }
-        let hits = zip(pool, texts(pool)).map { (def: $0, fit: $1.fit(words)) }.filter { $0.fit.score > 0 }
-        return hits.sorted { (-$0.fit.score, $0.fit.late, $0.def.name) < (-$1.fit.score, $1.fit.late, $1.def.name) }.map { ($0.def, $0.fit.score) }
+        return SearchText.ranked(zip(pool, texts(pool)).map { ($0, $1) }, words).map { ($0.item, $0.fit.score) }
     }
 
     /// What is searched of each, made once.

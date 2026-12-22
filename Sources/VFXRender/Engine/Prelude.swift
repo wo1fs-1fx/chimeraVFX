@@ -30,7 +30,7 @@ enum Prelude {
       float4 end;     // is the last step, mix, has a margin, has an effect mask
       float4 extra;   // curve rows, lut size, echo count, loudness
       float4 room;    // texture width, texture height, how wide its ends fade out, which assets there are (bits)
-      float4 beat;    // seconds since the last beat, how much of the texture's ends is unused, -, beats so far
+      float4 beat;    // seconds since the last beat, how much of the texture's ends is unused, shutter, beats so far
     };
 
     // What an effect reads. uv runs from (0, 0) at the top left of the picture to (1, 1) at the bottom right.
@@ -45,6 +45,7 @@ enum Prelude {
       float fps;
       float duration;    // the clip's (or transition's) length in seconds
       float progress;    // 0..1 through the clip, or through the transition (eased)
+      float shutter;     // transitions: how much of the progress passes while a camera's shutter is open, for motion blur
       float seed;        // different for each copy of the effect
       int iter, iters;   // which repeat of this step
       float loud;        // how loud the sound is now, 0..1
@@ -255,7 +256,7 @@ enum Prelude {
           FX fx;
           fx.padO = u.pad.xy; fx.padS = u.pad.zw; fx.uv = (in.uv - u.pad.xy) / u.pad.zw; fx.size = u.size.xy; fx.pos = fx.uv * fx.size; fx.px = u.size.z; fx.aspect = u.size.w;
           fx.time = u.clock.x; fx.frame = u.clock.y; fx.fps = u.clock.z; fx.duration = u.clock.w; fx.progress = u.state.x; fx.seed = u.state.y; fx.iter = int(u.state.z); fx.iters = int(u.state.w);
-          fx.margin = u.end.z > 0.5; fx.curveRows = u.extra.x; fx.lutSize = u.extra.y; fx.loud = u.extra.w; fx.beat = u.beat.x; fx.beats = u.beat.w; fx.assets = int(u.room.w);
+          fx.margin = u.end.z > 0.5; fx.curveRows = u.extra.x; fx.lutSize = u.extra.y; fx.loud = u.extra.w; fx.beat = u.beat.x; fx.beats = u.beat.w; fx.shutter = u.beat.z; fx.assets = int(u.room.w);
           fx.srcT = srcT; fx.prevT = prevT; fx.lastT = lastT; fx.beforeT = beforeT; fx.toT = toT; fx.curvesT = curvesT; fx.lutT = lutT; fx.passT = passT; fx.auxT = auxT; fx.echoT = echoT;
           P p = loadP(raw);
           float4 c = \(function)(fx, p);

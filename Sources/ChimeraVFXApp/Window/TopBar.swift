@@ -119,18 +119,12 @@ private struct ProjectName: View {
     let model: AppModel
     let name: String
     @State private var over = false
-    @State private var text = ""
-    @FocusState private var typing: Bool
 
     var body: some View {
         let inside = !model.trail.isEmpty
         if model.panels.renaming {
-            TextField("", text: $text).textFieldStyle(.plain).font(Theme.font(13, 640).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
-                .frame(width: 230).padding(.horizontal, 7).frame(height: 24).well(true, radius: 6)
-                .onAppear { text = name; DispatchQueue.main.async { typing = true } }
-                .onSubmit { model.renameProject(text) }
-                .onExitCommand { model.panels.renaming = false }
-                .onChange(of: typing) { if !typing, model.panels.renaming { model.renameProject(text) } }
+            NameLine(name, Theme.font(13, 640)) { new in if let new { model.renameProject(new) } else { model.panels.renaming = false } }
+                .frame(width: 230).padding(.horizontal, 5).frame(height: 24).well(true, radius: 6)
         } else {
             HStack(spacing: 0) {
                 Button { if inside { model.leave(to: 0) } else { model.panels.renaming = true } } label: {
@@ -157,6 +151,18 @@ private struct ProjectName: View {
             .line,
             .act("Close Project") { model.close() },
         ]
+    }
+}
+
+/// A name while it is typed. Whatever ends typing, except for Escape, takes it over at once: closing the project or quitting doesn't lose it.
+struct NameLine: View {
+    private let font: NSFont
+    private let done: (String?) -> Void
+    @State private var text: String
+    init(_ name: String, _ font: NSFont, done: @escaping (String?) -> Void) { self.font = font; self.done = done; _text = State(initialValue: name) }
+
+    var body: some View {
+        TypeLine(text: $text, font: font, align: .left) { how in done(how == .escape ? nil : text) }.fixedSize(horizontal: false, vertical: true).accessibilityLabel("Name")
     }
 }
 

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MediaAccessibility
 import Metal
 import VFXCore
 import VFXRender
@@ -20,15 +21,18 @@ enum CardManner {
     case compares
     /// The pointer turns its main setting up and down.
     case sweeps(ParamSpec)
-    /// Just the result, for as long as the pointer is there.
+    /// Its still, for as long as the pointer is there.
     case stands
 
-    static func of(_ item: LibraryItem) -> CardManner {
+    /// `calm`: the person has asked their Mac to dim flashing lights.
+    static func of(_ item: LibraryItem, calm: Bool = MADimFlashingLightsEnabled()) -> CardManner {
         switch item {
         case .transition, .title, .motion, .generator: return .plays
         case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.contains { EffectRegistry.shared[$0.type]?.plays ?? false } ?? false ? .plays : .compares
         case .effect(let id, _):
             guard let def = EffectRegistry.shared[id], def.kind != .audio else { return .compares }
+            if calm, def.stage == .moments { return .stands }
+            if calm, def.stage == .flickering { return .compares }
             if def.plays { return .plays }
             if def.stage.compares { return .compares }
             // Where the picture itself is moved around, half and half would only look broken.
@@ -74,7 +78,6 @@ final class CardPainter: @unchecked Sendable {
     static let width = 352, height = 198
     /// Where the scene and moving effects are when they stand still.
     private static let moment = 1.0
-    private static let ease = CubicEase(1.0 / 3, 0, 2.0 / 3, 1)
 
     /// Hands our own pictures to the engine as if they were files, and real files too.
     private final class Easel: MediaSource {
@@ -138,11 +141,9 @@ final class CardPainter: @unchecked Sendable {
     func still(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
         switch item {
         case .effect, .generator, .transition, .look:
-            let (def, values) = try settings(item), turn = def.kind == .transition
+            let (def, values) = try settings(item)
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
-            // Effects know themselves how they are shown best. Only with a preset, or when they'd show nothing, it's done here.
-            if item.preset == nil, values.isEmpty || !def.showcase.isEmpty, item.def != nil { return try preview(b, for: def).poster(def, width: CardPainter.width, height: CardPainter.height) }
-            return try preview(b, for: def).image(def, values: values, width: CardPainter.width, height: CardPainter.height, at: turn ? 1.5 : def.poster, progress: turn ? (def.poster < 1 ? def.poster : 0.5) : nil)
+            return try preview(b, for: def).poster(def, values: values, width: CardPainter.width, height: CardPainter.height)
         case .stack(let id): return try stack(id, on: b, at: CardPainter.moment)
         case .title(let id):
             guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
@@ -179,9 +180,9 @@ final class CardPainter: @unchecked Sendable {
             if def.kind == .audio { return try sounds.draw(def, values, width: CardPainter.width, height: CardPainter.height) }
             var progress: Double?
             if def.kind == .transition {
-                // One picture, the change, the other picture, and again.
-                let run = 0.9, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2)
-                progress = CardPainter.ease(((u - rest * 0.6) / run).clamped(0, 1))
+                // One picture, the change as fast as it usually is, the other picture, and again.
+                let run = def.length, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2), x = ((u - rest * 0.6) / run).clamped(0, 1)
+                progress = Easing.named(def.curve)?(x) ?? x
             }
             // Light that jumps is only seen next to light that doesn't.
             if def.stage == .flickering { return try scene.halves(def, values: values, width: CardPainter.width, height: CardPainter.height, at: def.poster + t) }

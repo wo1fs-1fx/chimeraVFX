@@ -94,21 +94,38 @@ enum Motion {
         let (done, keys, comp, p): ([(clip: ID, changes: [String])], [JSON], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], keys: [JSON] = []
-            for k in clips {
-                var said: [String] = []
+            func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> String {
                 keys = []
-                for n in names {
-                    guard let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
+                return try list.compactMap { n -> String? in
+                    guard let now = p.comp(f.comp.id)?.clip(k.id) else { return nil }
                     let r = try track(n, alone: names.count == 1, now, f, call, usual: usual, loop: loop, in: &p)
-                    said.append(r.text)
                     keys.append(["property": .string(n), "keyframes": r.keys])
-                }
-                done.append((k.id, [said.joined(separator: "; ")]))
+                    return r.text
+                }.joined(separator: "; ")
             }
-            if names.contains(where: { ["position", "x", "y", "scale", "rotation", "opacity", "zoom", "pos", "move", "slide", "fade"].contains(Easing.key($0)) }) { Titles.alone(clips, f.comp, call) }
+            for (title, named) in Titles.each(clips, f.comp) {
+                let whole = title.isEmpty ? [] : names.filter { Carrier.moves($0, title, named[0]) }, own = names.filter { !whole.contains($0) }
+                if !own.isEmpty { for k in named { done.append((k.id, [try move(own, k, in: &p)])) } }
+                if whole.isEmpty { continue }
+                let said = try Carrier.change(title, seen: named.count == 1 && !namesSpot(call) ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try move(whole, k, in: &p) }
+                done += all(title, named).map { ($0, [said]) }
+                Titles.tell(title, named.map(\.id), "moves", call)
+            }
             return ((done, keys, f.comp.id, p), "Animate \(names.joined(separator: ", ")) of \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip), names.count == 1 ? keys.first?.object ?? [:] : ["properties": .array(keys)]))
+    }
+
+    /// The clips of a title for an answer: first those that were named.
+    private static func all(_ title: [Clip], _ named: [Clip]) -> [ID] {
+        let first = named.filter { !Carrier.isOne($0) }.map(\.id)
+        return first + title.filter { !Carrier.isOne($0) && !first.contains($0.id) }.map(\.id)
+    }
+
+    /// "left", "bottom right": a place for all of a title, not for one of its clips.
+    private static func namesSpot(_ call: Call) -> Bool {
+        func spot(_ j: JSON) -> Bool { j.text.flatMap(ParamSpec.namedSpot) != nil || (j.object?.values.contains(where: spot) ?? j.array?.contains(where: spot) ?? false) }
+        return ["from", "to", "keyframes"].contains { call[$0].map(spot) ?? false }
     }
 
     /// Moves one property of a clip. Says how, and gives its keyframes.
@@ -179,15 +196,32 @@ enum Motion {
 
     /// Sets keyframes at one moment. What isn't moving yet starts from the value it had.
     static func key(_ list: [(name: String, value: JSON)], at j: JSON, _ clips: [Clip], _ f: Finder, _ call: Call, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
+        let list = Setter.ordered(list)
+        var done: [(clip: ID, changes: [String])] = []
+        for (title, named) in Titles.each(clips, f.comp) {
+            let whole = title.isEmpty ? [] : list.filter { Carrier.moves($0.name, title, named[0]) }, own = list.filter { x in !whole.contains { $0.name == x.name } }
+            if !own.isEmpty { done += try key(own, at: j, each: named, f, call, in: &p) }
+            if whole.isEmpty { continue }
+            let spots = whole.contains { $0.value.text.flatMap(ParamSpec.namedSpot) != nil }
+            let said = try Carrier.change(title, seen: named.count == 1 && !spots ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try key(whole, at: j, each: [k], f, call, in: &p) }
+            if said.isEmpty { continue }
+            done += all(title, named).map { ($0, said[0].changes) }
+            Titles.tell(title, named.map(\.id), "moves", call)
+        }
+        return done
+    }
+
+    private static func key(_ list: [(name: String, value: JSON)], at j: JSON, each clips: [Clip], _ f: Finder, _ call: Call, in p: inout Project) throws -> [(clip: ID, changes: [String])] {
         var done: [(clip: ID, changes: [String])] = []
         for k in clips {
             let t = try time(j, "at", k, f, note: call.warn)
             var said: [String] = []
-            for x in Setter.ordered(list) {
+            for x in list {
                 guard let now = p.comp(f.comp.id)?.clip(k.id) else { continue }
                 guard let s = Finder.slot(x.name, now, value: x.value, note: call.warn), s.spec.animatable else {
                     // Names, times and flags have no keyframes.
-                    if let r = try Setter(call: call, comp: f.comp.id).set(k.id, x.name, x.value, in: &p) { said.append(r); call.warn("“\(x.name)” can't be animated, so it was set for the whole clip.") }
+                    let r = try Setter(call: call, comp: f.comp.id).apply([x], to: [k.id], in: &p)
+                    if let r = r.first(where: { $0.clip == k.id }) { said += r.changes; call.warn("“\(x.name)” can't be animated, so it was set for the whole clip.") }
                     continue
                 }
                 let old = Motion.now(s, now, at: t), v = s.merged(try Read.value(x.value, s.reading, old: s.reading(old), name: s.name, f.scene(now), note: call.warn), over: old)
@@ -216,15 +250,42 @@ enum Motion {
         return out
     }
 
-    /// The animated properties an argument names; all of them without it.
-    private static func chosen(_ k: Clip, _ f: Finder, _ call: Call) throws -> [Slot] {
+    /// The animated properties with these names; all of them without any.
+    private static func chosen(_ k: Clip, _ names: [String], _ f: Finder) throws -> [Slot] {
         let all = moving(k)
-        let names = try call.names("property")
         if names.isEmpty || names.contains(where: { ["all", "everything"].contains(Easing.key($0)) }) { return all }
         return try names.map { n in
             let s = try f.slot(n, k)
             guard s.prop(k).isAnimated else { throw CommandError("\(s.name) of \(k.label) has no keyframes.\(all.isEmpty ? " Nothing on it moves." : " These have: \(all.map(\.name).joined(separator: ", ")).")") }
             return s
+        }
+    }
+
+    /// The clips whose keyframes are meant, each with the names of its properties; none are all of them. A title moves with one clip and fades with
+    /// each of its own. What its design does on its own stays, unless that is asked for by name.
+    private static func meant(_ clips: [Clip], _ names: [String], _ c: Comp) -> [(clip: Clip, names: [String])] {
+        let all = names.isEmpty || names.contains { ["all", "everything"].contains(Easing.key($0)) }
+        return Titles.each(clips, c).flatMap { title, named -> [(clip: Clip, names: [String])] in
+            let carrier = Carrier.of(title)
+            if all { return (carrier.map { [$0] } ?? named).map { ($0, []) } }
+            var out: [(clip: Clip, names: [String])] = []
+            for n in names {
+                var to = named
+                if let h = carrier, let s = Finder.slot(n, h, note: { _ in }), s.prop(h).isAnimated { to = [h] } else if Carrier.moves(n, title, named[0]), Finder.slot(n, named[0], note: { _ in })?.spec.id == "opacity" {
+                    let fading = title.filter { $0.prop("opacity").isAnimated }
+                    if !title.isEmpty, !fading.isEmpty { to = fading }
+                }
+                for k in to { if let i = out.firstIndex(where: { $0.clip.id == k.id }) { out[i].names.append(n) } else { out.append((k, [n])) } }
+            }
+            return out
+        }
+    }
+
+    /// What was done to the clip that moves a title was done to the title.
+    private static func spread(_ done: [(clip: ID, changes: [String])], _ c: Comp) -> [(clip: ID, changes: [String])] {
+        done.flatMap { d -> [(clip: ID, changes: [String])] in
+            guard let k = c.clip(d.clip), Carrier.isOne(k) else { return [d] }
+            return Titles.parts(k.id, c).filter { !Carrier.isOne($0) }.map { ($0.id, d.changes) }
         }
     }
 
@@ -235,8 +296,8 @@ enum Motion {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], still: [Clip] = []
-            for k in clips {
-                let list = try chosen(k, f, call).filter { $0.prop(k).keys.count > 1 }
+            for (k, names) in meant(clips, try call.names("property"), f.comp) {
+                let list = try chosen(k, names, f).filter { $0.prop(k).keys.count > 1 }
                 if list.isEmpty { still.append(k); continue }
                 for s in list {
                     var q = s.prop(k)
@@ -263,6 +324,7 @@ enum Motion {
             }
             if done.isEmpty { throw CommandError("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no movement to ease. Make some with animate or apply_motion.") }
             if !still.isEmpty { call.warn("\(Finder.some(still)) \(still.count == 1 ? "has" : "have") no keyframes and stayed as before.") }
+            done = spread(done, f.comp)
             return ((done, done.map(\.clip), f.comp.id, p), "Change easing")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(ids))
@@ -271,11 +333,9 @@ enum Motion {
     static func clear(_ call: Call) throws -> CommandResult {
         let (done, ids, comp, old, p): ([(clip: ID, changes: [String])], [ID], ID, Double, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
-            var done: [(clip: ID, changes: [String])] = []
-            for k in clips {
-                let list = try chosen(k, f, call)
+            func stop(_ k: Clip, _ names: [String], in p: inout Project) throws -> [String] {
                 var said: [String] = []
-                for s in list {
+                for s in try chosen(k, names, f) {
                     if s.spec.id == "timeRemap", s.owner == .clip {
                         // Without its ramp the clip plays on from where it started, as long as there is footage.
                         let from = s.prop(k).keys.first?.v.number ?? k.sourceIn, room = (Timeline.sourceLength(k, in: p) ?? .infinity) - from
@@ -291,8 +351,15 @@ enum Motion {
                     Edits.change(k.id, f.comp.id, in: &p) { s.set(Prop(v), in: &$0) }
                     said.append("\(s.name) stays at \(s.show(v))")
                 }
+                return said
+            }
+            var done: [(clip: ID, changes: [String])] = []
+            for (k, names) in meant(clips, try call.names("property"), f.comp) {
+                let title = Carrier.isOne(k) ? Titles.parts(k.id, f.comp) : [], named = clips.filter { x in title.contains { $0.id == x.id } }
+                let said = title.isEmpty ? try stop(k, names, in: &p) : try Carrier.change(title, seen: named.count == 1 ? named[0] : nil, f.comp.id, call, in: &p) { k, p in try stop(k, names, in: &p) }
                 if !said.isEmpty { done.append((k.id, said)) }
             }
+            done = spread(done, f.comp)
             return ((done, clips.map(\.id), f.comp.id, f.comp.duration, p), "Clear animation")
         }
         if done.isEmpty { return CommandResult("Nothing moves there, so nothing was changed.", data: Editing.data(ids)) }
@@ -338,17 +405,23 @@ enum Motion {
         let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable(), long = try f.length("duration")
             var done: [(clip: ID, changes: [String])] = [], odd: [Clip] = []
-            for k in clips {
+            func move(_ list: [String], _ k: Clip, in p: inout Project) throws -> [String] {
                 let at = try call["at"].map { try time($0, "at", k, f, note: call.warn) }
-                var said: [String] = []
-                for n in names {
-                    if clips.count > 1, try !preset(n).kinds.contains(k.kind) { odd.append(k); continue }
-                    said.append(try apply(n, to: k.id, f.comp.id, duration: long, amount: amount > 5 ? amount / 100 : amount, at: at, call, in: &p))
-                }
-                if !said.isEmpty { done.append((k.id, said)) }
+                return try list.map { try apply($0, to: k.id, f.comp.id, duration: long, amount: amount > 5 ? amount / 100 : amount, at: at, call, in: &p) }
             }
-            // (Letters that come one by one are the text's own business.)
-            if try names.contains(where: { try preset($0).kinds != [.text] }) { Titles.alone(clips, f.comp, call) }
+            for (title, named) in Titles.each(clips, f.comp) {
+                // (Letters that come one by one are the text's own business.)
+                let whole = title.isEmpty ? [] : try names.filter { let m = try preset($0); return m.kinds != [.text] && m.kinds.contains(.shape) }, own = names.filter { !whole.contains($0) }
+                for k in named where !own.isEmpty {
+                    let list = clips.count > 1 ? try own.filter { try preset($0).kinds.contains(k.kind) } : own
+                    if list.count < own.count { odd.append(k) }
+                    if !list.isEmpty { done.append((k.id, try move(list, k, in: &p))) }
+                }
+                if whole.isEmpty { continue }
+                let said = try Carrier.change(title, f.comp.id, call, in: &p) { k, p in try move(whole, k, in: &p) }
+                done += all(title, named).map { ($0, said) }
+                Titles.tell(title, named.map(\.id), "moves", call)
+            }
             if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't move like that and stayed as \(odd.count == 1 ? "it was" : "they were").") }
             if done.isEmpty { throw CommandError("None of these clips can move like that. \(try preset(names[0]).name) is for \(Read.list(try preset(names[0]).kinds.map(\.rawValue).sorted(), "or")) clips.") }
             return ((done, f.comp.id, p), "\(names.joined(separator: ", ").prefix(1).uppercased() + names.joined(separator: ", ").dropFirst()) on \(clips.count == 1 ? "“\(clips[0].name)”" : "\(clips.count) clips")")
@@ -365,22 +438,28 @@ enum Motion {
         }
         let (list, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
-            var done: [(clip: ID, changes: [String])] = []
-            for k in clips {
+            func put(_ k: Clip, in p: inout Project) throws -> String {
                 let s = try slot(name, k, f)
                 if s.part != nil { throw CommandError("An expression works on all of “\(s.spec.id)”: return both numbers, like [value[0] + 10, value[1]].") }
                 var q = s.prop(k)
                 q.expression = code.isEmpty ? nil : code
                 Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
-                if code.isEmpty { done.append((k.id, ["\(s.name) has no expression now"])); continue }
-                guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { continue }
+                if code.isEmpty { return "\(s.name) has no expression now" }
+                guard let c = p.comp(f.comp.id), let n = c.clip(k.id) else { return "" }
                 // Tried out at once, so a mistake is found here and not in the export.
                 let e = Evaluator(project: p, comp: c), v = tried(s, n, e, [0, k.duration / 2, max(0, k.duration - c.frame)])
                 if let bad = e.errors[s.key(k.id)] ?? e.errors.first?.value { throw CommandError("The expression doesn't work: \(bad). It knows time, value, wiggle(freq, amp), loopOut(\"cycle\"), linear(t, t1, t2, v1, v2), ease(…), random(), clamp(v, lo, hi), valueAtTime(t), thisComp.layer(\"name\"), audio(), beat(), and all of JavaScript's Math.") }
                 if abs(q.ahead) > 1e-6, code.contains("time") {
                     call.warn("“time” begins at \(Show.seconds(q.ahead)) on \(k.id): it was cut off a longer clip, and expressions run on through a cut. time - inPoint begins at 0.")
                 }
-                done.append((k.id, ["\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"]))
+                return "\(s.name) is \(v.map(s.show).joined(separator: ", ")) at start, middle and end"
+            }
+            var done: [(clip: ID, changes: [String])] = []
+            for (title, named) in Titles.each(clips, f.comp) {
+                guard !title.isEmpty, Carrier.moves(name, title, named[0]), Finder.slot(name, named[0], note: { _ in })?.spec.id != "opacity" else { for k in named { done.append((k.id, [try put(k, in: &p)])) }; continue }
+                let said = try Carrier.change(title, f.comp.id, call, in: &p) { k, p in try put(k, in: &p) }
+                done += all(title, named).map { ($0, [said]) }
+                Titles.tell(title, named.map(\.id), "moves", call)
             }
             return ((done, f.comp.id, p), code.isEmpty ? "Remove an expression" : "Expression on \(name)")
         }
@@ -391,7 +470,8 @@ enum Motion {
             let mixer = call.engine.tools.mixer, f = try call.finder(p), e = Evaluator(project: p, comp: c) { mixer.loudness(p, comp: comp, at: $0) }
             func size(_ v: Value) -> Double { (v.components ?? []).reduce(0, +) }
             for i in done.indices {
-                guard let k = c.clip(done[i].clip) else { continue }
+                guard let named = c.clip(done[i].clip) else { continue }
+                let carrier = Carrier.of(Titles.parts(named.id, c)).flatMap { h in Finder.slot(name, h, note: { _ in })?.prop(h).expression == nil ? nil : h }, k = carrier ?? named
                 let s = try slot(name, k, f), times = (0..<60).map { k.duration * Double($0) / 60 }, v = tried(s, k, e, times).sorted { size($0) < size($1) }
                 if let low = v.first, let high = v.last, low != high { done[i].changes = ["\(s.name) goes from \(s.show(low)) to \(s.show(high)) with the sound"] }
                 if !times.contains(where: { mixer.loudness(p, comp: comp, at: k.start + $0) > 0 }) { call.warn("Nothing can be heard while \(k.id) shows, so audio() is 0.") }

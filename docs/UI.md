@@ -10,7 +10,7 @@ Everything a person can do here, an agent can do through commands (`docs/AGENTS.
 Sources/ChimeraVFXApp/
   Shared/     Theme (colors, fonts, clip tints), Controls (buttons, segments, chips, wells…), Fields (numbers, sliders, menus, switches), Dragging
   Model/      AppModel (project, selection, undo, saving) + Editing + Adding, States (timeline, viewer, panels), Player, Screen, PropRef, AppHost
-  Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar
+  Window/     AppDelegate, MainWindow, MainMenu, Shortcuts, TopBar, Overlay (what lies over the window), CommandPalette, ShortcutSheet, Toasts
   Timeline/  Graph/  Viewer/  Inspector/  Library/  Start/  Export/  Agents/  Studio/
   Debug/      Driver: works the app from a script, for tests
 ```
@@ -31,6 +31,8 @@ Sources/ChimeraVFXApp/
 - `Editing.swift` and `Adding.swift` hold what menus, shortcuts and panels share: `set(ref, value)`, `toggleKey`, `easyEase`, `setCurve`,
   `split`, `trimToPlayhead`, `use(item, at: place)`, `addEffect`, `importFiles`… Look there before writing a change yourself; put new ones
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
+- A command belongs in `MainMenu`: from there it is in the command palette (⌘K) as well, and with a key in the shortcut sheet (⌘/). What it
+  is called in After Effects, Final Cut Pro or Premiere goes into `CommandWords`, so that people find it by the word they know.
 - A setting is named by a `PropRef(clip, id, owner)`; its `ParamSpec` (name, kind, range, slider range, unit, help, options, group,
   `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
   are `KeyRef(prop, t)`, `t` in seconds of the clip.

@@ -128,7 +128,7 @@ struct TimelineMenus {
         let sides = [("Centered on the Cut", Transition.Align.center), ("Starts at the Cut", .start), ("Ends at the Cut", .end)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Position") { $0.align = a } } }
         let others = transitions { c in
             let type = c.item.def?.id ?? ""
-            return ActionItem(c.name, on: { now()?.type == type }) { m.editTransition(r, "Change Transition") { $0 = Transition(type: type, duration: $0.duration, align: $0.align, ease: $0.ease) } }
+            return ActionItem(c.name, on: { now()?.type == type }) { m.addTransition(type, at: [r]) }
         }
         // The shelf of the present one is marked too.
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }

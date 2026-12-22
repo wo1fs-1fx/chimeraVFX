@@ -112,12 +112,15 @@ final class LivePreview {
         guard let item, !drawing else { again = true; return }
         let turn = turn, painter = painter, b = backdrop, x = Double(x)
         // Only what plays goes on in time: the rest stays at the moment of its still.
-        var sweep: ParamSpec?, t = 0.0
-        if case .sweeps(let p) = manner { sweep = p }
-        if case .plays = manner { t = CACurrentMediaTime() - began }
+        let setting: ParamSpec?, t: Double, stands: Bool
+        switch manner {
+        case .plays: (setting, t, stands) = (nil, CACurrentMediaTime() - began, false)
+        case .sweeps(let p): (setting, t, stands) = (p, 0, false)
+        case .compares: (setting, t, stands) = (nil, 0, false)
+        case .stands: (setting, t, stands) = (nil, 0, true)
+        }
         drawing = true
         again = false
-        let setting = sweep
         // (The painter is only touched here, on its queue.)
         queue.async {
             var over: [String: Value] = [:], words: String?
@@ -126,7 +129,7 @@ final class LivePreview {
                 over[p.id] = v
                 words = "\(p.name) \(p.describe(v))"
             }
-            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: over) }, note = words
+            let i = autoreleasepool { try? stands ? painter.still(item, on: b) : painter.frame(item, on: b, at: t, over: over) }, note = words
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.drawing = false
@@ -247,14 +250,10 @@ enum CardTrial {
                 show = { $0.peek(from + $1) }
             case .transition(let id, let preset):
                 guard let def = EffectRegistry.shared[id], let r = m.transitionPlaces.first, let k = c.clip(r.clip), !m.isLocked(k) else { return nil }
-                let d = min(0.8, k.duration), cut = r.atStart ? k.start : k.end, from = max(0, cut - d / 2 - 0.35), to = min(cut + d / 2 + 0.35, c.duration - c.frame)
+                let t = Timeline.newTransition(id, on: k, atStart: r.atStart, params: def.presets.first { $0.id == preset }?.values.mapValues { Prop($0) } ?? [:], in: c), d = t.duration
+                let cut = r.atStart ? k.start : k.end, from = max(0, cut - d / 2 - 0.35), to = min(cut + d / 2 + 0.35, c.duration - c.frame)
                 guard to > from else { return nil }
-                let params = def.presets.first { $0.id == preset }?.values.mapValues { Prop($0) } ?? [:]
-                m.player.tryOut { c in
-                    guard let i = c.index(r.clip) else { return }
-                    let t = Transition(type: id, duration: d, params: params)
-                    if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
-                }
+                m.player.tryOut { c in if let i = c.index(r.clip) { if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t } } }
                 length = to - from
                 show = { $0.peek(from + $1) }
             case .title(let id):

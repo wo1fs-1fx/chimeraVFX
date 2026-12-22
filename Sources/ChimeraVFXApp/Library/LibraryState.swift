@@ -77,7 +77,7 @@ final class LibraryState {
     private func build() {
         _ = stores
         let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
-        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
+        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = wanted
         if made != page { page = made }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
@@ -89,8 +89,9 @@ final class LibraryState {
         following = w
         DispatchQueue.main.asyncAfter(deadline: .now() + (searching ? 0.15 : 0), execute: w)
     }
-    /// The search the grid shows.
+    /// The search the grid shows, and the one that was typed.
     @ObservationIgnored private var asked = ""
+    private var wanted: String { SearchWords(query).isEmpty ? "" : "\(model.panels.library) \(query)" }
     @ObservationIgnored private var following: DispatchWorkItem?
 
     /// The hit that was selected by itself, and what was selected before the search.
@@ -100,6 +101,8 @@ final class LibraryState {
     /// The best hit is selected, so Return uses it. Back in the shelves, a hit that was picked or used is shown where it belongs; otherwise
     /// everything is as it was before the search.
     func follow() {
+        // Return can come before what was typed last is looked for.
+        if asked != wanted { build() }
         guard let w = following else { return }
         w.cancel()
         following = nil
@@ -207,8 +210,10 @@ final class LibraryState {
         let all = Dictionary(shelves.flatMap(\.cards).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return picked.compactMap { all[$0] }
     }
-    // Set by the grid: puts the keys on it, the same and selects something, scrolls to a card.
+    // Set by the grid: puts the keys on it (so ⌘Z means the project and not the letters of a search), the same and selects something, scrolls to a card.
     @ObservationIgnored var takeKeys: () -> Void = {}
+    /// The search field has the keys.
+    @ObservationIgnored var typing = false
     @ObservationIgnored var focusGrid: () -> Void = {}
     @ObservationIgnored var reveal: (String) -> Void = { _ in }
 
@@ -233,6 +238,20 @@ final class LibraryState {
     var paces: [ID: Pace] = [:]
     struct Pace: Equatable { var duration: Double; var amount = 1.0 }
     func pace(_ m: MotionPreset) -> Pace { paces[m.id] ?? Pace(duration: m.duration) }
+
+    /// The beats or the sound an effect waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
+    func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
+        guard let d = item.def else { return [] }
+        let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
+        guard !d.needs(d.values(values)).isSubset(of: [.subject]), let p = model.project else { return [] }
+        return p.missing(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }), in: model.comp)
+    }
+
+    /// The file on the timeline to find beats in: music rather than the sound of a video.
+    var music: ID? {
+        let heard = model.comp.clips.filter { k in k.enabled && !k.muted && model.project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
+        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+    }
 
     // MARK: Using
 
