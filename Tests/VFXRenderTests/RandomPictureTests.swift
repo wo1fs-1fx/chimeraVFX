@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Metal
 import Testing
@@ -331,6 +332,37 @@ import Testing
                 p.comps[0].clips = [k]
                 let a = try numbers(p, 0.5, engine), alpha = stride(from: 3, to: a.count, by: 4).map { a[$0] }
                 #expect(a.allSatisfy { $0.isFinite && $0 > -0.5 && $0 < 16 } && alpha.allSatisfy { $0 > -0.01 && $0 < 1.1 }, "\(def.id) \(e.params.mapValues(\.value.text)): \(a.min()!)…\(a.max()!), alpha up to \(alpha.max()!)")
+            }
+        }
+    }
+
+    /// A preview at half the resolution has to look like the export: the same things in the same places, only less sharp.
+    @Test func halfTheSizeLooksTheSame() throws {
+        /// Average colors, 32 across and 18 down. Halved step by step, so that every pixel counts.
+        func tiles(_ full: CGImage) throws -> [Double] {
+            var i = full
+            for (w, h) in [(960, 540), (480, 270), (240, 135), (32, 18)] where i.width > w {
+                let c = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+                c.interpolationQuality = .high
+                c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+                i = try #require(c.makeImage())
+            }
+            let d = try #require(i.dataProvider?.data as Data?)
+            return (0..<32 * 18 * 4).filter { $0 % 4 != 3 }.map { Double(d[$0]) }
+        }
+        let engine = RenderEngine(), rounds = RandomPictureTests.more
+        var d = Dice(3)
+        for def in RandomPictureTests.effects(rounds > 0) {
+            for n in 0..<max(2, rounds) {
+                var p = Project(id: "h", name: "H", width: 1920, height: 1080, fps: 30), a = Clip(id: "a", kind: .shape, duration: 4), b = Clip(id: "b", kind: .text, lane: 1, duration: 4), x = Clip(id: "x", kind: .adjustment, lane: 2, duration: 4)
+                a.props = ["shapeSize": Prop(.point(Vec2(1500, 700))), "fill": "#E08040", "rotation": 12]
+                b.props = ["text": "Hey you", "size": 400, "color": "#F0F0FF"]
+                var e = Effect(id: "e", type: def.id, params: (n == 0 ? def.showcase : [:]).mapValues { Prop($0) })
+                for s in def.allParams where n > 0 && d.chance(0.6) { if let v = RandomPictureTests.value(s, &d) { e.params[s.id] = Prop(v) } }
+                x.effects = [e]
+                p.edit("main") { $0.clips = [a, b, x]; $0.background = RGBA(0.1, 0.2, 0.35) }
+                let far = try zip(tiles(engine.image(p, at: 1.5).image), tiles(engine.image(p, at: 1.5, scale: 0.5).image)).map { abs($0 - $1) }
+                #expect(far.reduce(0, +) / Double(far.count) < 4, "\(def.id) \(e.params.mapValues(\.value.text)): \(far.max()!) at most")
             }
         }
     }
