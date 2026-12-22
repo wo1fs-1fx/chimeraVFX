@@ -34,12 +34,14 @@ extension Op {
             Arg("threshold", .number, "What counts as silence, in dB, like -38 (-30 cuts more); what suits each recording without it", aliases: ["level", "db"]), Arg("minimum", .time, "Shortest pause to cut; 0.5 seconds without it", aliases: ["min", "min_duration", "min_silence"]),
             Arg("padding", .time, "Quiet that stays around the words; 0.12 seconds without it", aliases: ["margin", "pad"]), Arg("keep", .clips, "Clips that stay whole, like the music"), .comp,
         ], aliases: ["cut_silence", "jump_cut", "jump_cuts", "delete_silence", "tighten"], order: ["clip"], example: ["clip": "c1"], run: Structure.silence),
-        Op("cut_to_beat", .structure, .changes, "Makes a whole montage in one go: photos and videos cut to the beat of a song, short where it is loud, with their best moments and gentle movement", [
+        Op("cut_to_beat", .structure, .changes, "Makes a whole montage: photos and videos cut to the beat of a song, short where it is loud, with their best moments and gentle movement", [
             Arg("media", .media, "What it shows, in this order; all videos and pictures of the project without it", aliases: ["clips", "files", "videos", "images", "items", "sources"]),
             Arg("music", .media, "The song: media id, name or path; the one in the project without it", aliases: ["song", "audio", "track", "soundtrack"]),
             Arg("duration", .time, "Seconds; fitting the material without it", aliases: ["length"]), Arg("every", .text, "\"energy\" (default), or cut every so many beats, like 2", aliases: ["beats", "beats_per_cut", "rhythm", "cuts", "cut_every", "cut_on", "beats_per_shot", "beat_interval", "interval", "pace"]),
             Arg("music_start", .text, "Second of the song to start at; the best part without it", aliases: ["from", "music_from", "music_in"]), Arg("transition", .text, "Between the shots; plain cuts on the beat without it", aliases: ["transitions"]),
             Arg("motion", .text, "Movement of every shot (list_motions); slow zooms and small hits without it, \"none\" for still", aliases: ["animation"]), Arg("look", .value, "A ChimeraFX look over all of it", aliases: ["grade"]),
+            Arg("fit", .choice(["crop", "blur"]), "Shots of another shape than the frame: crop fills it, blur shows all of the shot over a blurred copy. Without it they are cropped when little is lost", aliases: ["fill"]),
+            Arg("speed", .value, "How fast the videos play, like 0.5 for slow motion", aliases: ["rate"]),
             Arg("keep_sound", .flag, "Keeps the sound of the videos under the music", aliases: ["original_audio", "keep_audio"]), Arg("replace", .flag, "Clears the timeline first", aliases: ["clear", "overwrite"]),
         ], aliases: ["montage", "beat_montage", "make_montage", "beat_sync", "sync_to_beat", "beat_cut"], order: ["music"], example: ["music": "song.mp3", "duration": 30], run: Montage.make),
         Op("fit_media", .structure, .changes, "Fills the bars around clips of another shape: with a blurred copy behind them, or by cropping", [
@@ -376,13 +378,41 @@ enum Structure {
         return b.id
     }
 
+    /// Where the eye goes first in some clips, by their media. One that can't be looked at isn't in it.
+    static func focus(_ clips: [Clip], _ p: Project, _ tools: Tools) -> [ID: [Double]] {
+        let until = Date().addingTimeInterval(10), id = p.id
+        let list = clips.compactMap { k in p.item(k.media).map { (k.id, $0, k.sourceIn + k.sourceDuration / 2) } }
+        let seen = Tools.parallel(list, width: 3) { k, m, t in Date() < until ? (try? tools.picture(of: m, project: id, at: m.kind == .image ? 0 : t)).map { (k, Analysis.focus($0)) } : nil }
+        return Dictionary(seen.compactMap { $0 }) { a, _ in a }
+    }
+
+    /// Shifts a picture that is cropped, so that a point of it comes as near to the middle of the frame as its edges allow.
+    static func aim(_ k: inout Clip, at focus: [Double], _ p: Project, _ c: Comp) {
+        // At its smallest, and never counting on more than its own size: movements need what they have beyond that.
+        let scale = k.prop("scale"), least = ([scale.value] + scale.keys.map(\.v)).map(\.point).min { abs($0.x) < abs($1.x) } ?? Vec2(100, 100)
+        let n = Sizing.natural(k, p, c), s = Vec2(least.x.clamped(-100, 100), least.y.clamped(-100, 100)) * 0.01, a = k.prop("rotation").value.number * .pi / 180, way = Vec2(cos(a), sin(a))
+        // Corners of a picture that lies askew would show.
+        guard focus.count == 2, abs(way.x * way.y) < 1e-6 else { return }
+        func turned(_ v: Vec2) -> Vec2 { Vec2(v.x * way.x - v.y * way.y, v.x * way.y + v.y * way.x) }
+        let at = turned(Vec2((focus[0] - 0.5) * n.x * s.x, (focus[1] - 0.5) * n.y * s.y)), size = turned(Vec2(n.x * s.x, n.y * s.y))
+        func by(_ at: Double, _ size: Double, _ frame: Double) -> Double { let room = max(0, (abs(size) - frame) / 2); return (-at).clamped(-room, room).rounded() }
+        let shift = Vec2(by(at.x, size.x, c.size.x), by(at.y, size.y, c.size.y))
+        if shift != .zero { k.props["position"] = k.prop("position").grown(1, shift) }
+    }
+
     static func fit(_ call: Call) throws -> CommandResult {
         let style = try call.choice("style", ["blur", "crop"], also: ["fill": "crop", "cover": "crop", "blurred": "blur", "background": "blur", "zoom": "crop"]) ?? "blur", blur = try call.number("blur")
+        func wanted(_ f: Finder) throws -> (all: [Clip], list: [Clip]) {
+            // (The clips first: those inside a group are found there.)
+            let named = try call.has("clip") ? f.editable() : nil, c = f.comp, all = named ?? c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
+            return (all, all.filter { hasBars($0, f.project, c) || style == "crop" && isCropped($0, f.project, c) && $0.props["position"] == nil })
+        }
+        // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
+        let before = try call.project(), focus = style == "crop" ? try self.focus(wanted(call.finder(before)).list, before, call.engine.tools) : [:]
         var idle = ""
         let (done, made, comp, new): ([ID], [ID], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), asked = call.has("clip"), named = try asked ? f.editable() : [], c = f.comp
-            let all = asked ? named : c.clips.filter { $0.lane == 0 && !$0.locked && !c.lane(0).locked }
-            var list = all.filter { hasBars($0, p, c) }
+            let f = try call.finder(p), asked = call.has("clip"), w = try wanted(f), all = w.all, c = f.comp
+            var list = w.list
             // Who wants a blurred copy behind clips that were cropped before wants to see all of them again.
             if call.has("style"), style == "blur", list.isEmpty {
                 list = all.filter { isCropped($0, p, c) }
@@ -391,7 +421,11 @@ enum Structure {
             idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
             var made: [ID] = [], fresh: [ID] = []
             for k in list {
-                if style == "crop" { Edits.change(k.id, c.id, in: &p) { $0.fit = .fill }; continue }
+                if style == "crop" {
+                    let q = p
+                    Edits.change(k.id, c.id, in: &p) { $0.fit = .fill; if let at = focus[k.id], $0.props["position"] == nil { aim(&$0, at: at, q, c) } }
+                    continue
+                }
                 // Once is enough.
                 if let l = k.link, c.clips.contains(where: { $0.link == l && $0.id != k.id && $0.media == k.media && $0.fit == .fill && $0.lane < k.lane }) { call.warn("\(k.label) has a background already."); continue }
                 if let b = backdrop(k.id, blur: blur, c.id, in: &p) { made.append(b); fresh.append(k.id) }
@@ -400,6 +434,6 @@ enum Structure {
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
         if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.\(style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : "")") }
-        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
+        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
     }
 }

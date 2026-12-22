@@ -31,6 +31,7 @@ sed "s/@VERSION@/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp Resources/AppIcon.icns Resources/Archivo.ttf Resources/Archivo-OFL.txt "$APP/Contents/Resources/"
 cp -R Resources/chimerafx "$APP/Contents/Resources/chimerafx"
+cp -R Resources/chimera-head "$APP/Contents/Resources/chimera-head"
 for doc in README.md AGENTS.md; do [ -f "$doc" ] && cp "$doc" "$APP/Contents/Resources/"; done
 [ "$CONFIG" = release ] && strip -x "$APP/Contents/MacOS/chimeraVFX" "$APP/Contents/Helpers/chimeravfx"
 

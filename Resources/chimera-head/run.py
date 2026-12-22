@@ -1,0 +1,1780 @@
+#!/usr/bin/env python3
+"""The chimeraVFX Head for Chimera: videos from what somebody says in a chat.
+
+One run is one message: its words, options a small model has filled in from them, perhaps a picture. The words count. An
+option counts only when the words say it, too, because small models fill in things nobody asked for.
+
+The words become a plan, a small dictionary: which pictures, clips and song, which looks and movements, which title. The plan
+becomes one list of commands for chimeravfx, which makes and exports the video. Plans are kept in the cache, so "now in black
+and white" changes the plan of the message before and makes the video again.
+
+chimeravfx works with a home folder of its own in the cache: the person's own projects are read when one is asked for by name,
+and never written. Nothing but Python's standard library (3.9 and newer).
+"""
+import base64
+import collections
+import difflib
+import fcntl
+import glob
+import hashlib
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+import unicodedata
+
+HOME = os.path.expanduser("~")
+HEAD = os.path.dirname(os.path.abspath(__file__))
+PROJECTS = os.path.join(os.environ.get("CHIMERAVFX_HOME") or os.path.join(HOME, "Library/Application Support/chimeraVFX"), "Projects")
+FILE_MB, JOB_MB = 31, 62       # Chimera carries files up to 32 MB, and 64 MB in one answer
+LONGEST = 180.0                # seconds; more than that looks bad in 31 MB
+KEPT_PLANS, KEPT_BYTES = 20, 1000000000
+FRESH = 12 * 3600              # "make it faster" means the last video for so many seconds
+LOG = []
+
+
+class JobError(Exception):
+    """What went wrong, in words that tell the person what to do."""
+    def __init__(self, text, code=1, retryable=False):
+        Exception.__init__(self, text)
+        self.code, self.retryable = code, retryable
+
+
+class Stopped(BaseException):
+    """Chimera wants an end. (No “except Exception” may swallow it.)"""
+
+
+def note(text):
+    LOG.append("%s %s" % (time.strftime("%H:%M:%S"), text))
+
+
+def progress(fraction, message):
+    note("%3d %% %s" % (fraction * 100, message))
+    sys.stderr.write(json.dumps({"event": "progress", "fraction": round(min(1.0, max(0.0, fraction)), 3), "message": message}) + "\n")
+    sys.stderr.flush()
+
+
+def tilde(path):
+    return "~" + path[len(HOME):] if path.startswith(HOME + os.sep) else path
+
+
+def listed(names, last="and"):
+    names = list(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " " + last + " " + names[-1] if names else ""
+
+
+def short(seconds):
+    return "%g" % round(seconds, 1)
+
+
+# ---------------------------------------------------------------------------------------------- the words of the request
+
+NUMBERS = {"half a": 0.5, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "twelve": 12, "fifteen": 15,
+           "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "fifty": 50, "sixty": 60, "ninety": 90}
+NUM = r"(?:\d+(?:[.,]\d+)?|half\s+an?|" + "|".join(sorted((n for n in NUMBERS if n != "half a"), key=len, reverse=True)) + ")"
+UNIT = r"(?:seconds?|secs?|s|minutes?|mins?)\b"
+CLOCK = r"(?:\d{1,2}:)?\d{1,3}:\d{2}(?:\.\d+)?"
+COLORS = "white black red orange yellow green lime blue navy purple violet pink magenta cyan teal turquoise gold silver brown beige cream gray grey".split()
+
+# Where a name or a title in the middle of a sentence ends.
+STOP = r"""(?ix)(?:\s*(?:[,;|\n]|[.!?](?=\s|$)|$)
+ |\s+(?:in\s+(?:[\w'-]+\s+){0,4}?(?:letters?|lettering|text|type|font|style|writing|handwriting|script|colou?rs?|caps|capitals|""" + "|".join(COLORS) + r"""|neon|chrome|middle|cent(?:er|re)|corner|beginning|end|slow\s*-?\s*mo(?:tion)?|reverse|vertical|square|landscape|4k|hd)\b
+ |(?:over|onto|across|under(?:neath)?|below|above|behind|against)\s+\w
+ |on\s+(?:it|top|this|that|these|the|a|an|my|each|every|black|white|one|both|screen)\b
+ |at\s+(?:the|\d)
+ |with\s+(?:a|an|the|some|my|no|lots|quick|fast|slow|music|sound|[\w'-]+\s+(?:letters|text|background|music|effects?|look|cuts?|transitions?))\b
+ |for\s+(?:the\s+)?(?:first|last|\d|a\s+few|a\s+couple|two|three|four|five|six|ten|tiktok|instagram|youtube|my)\b
+ |and\s+(?:make|add|put|then|have|animate|export|zoom|use|give|turn|set|slow|play|cut|apply|keep|crop|show|let|with|fade|pan|write|a|the|it)\b
+ |as\s+(?:a|an|the)\b|(?:while|then|please|during|instead|that|which)\b|set\s+to\b|to\s+(?:the\s+)?(?:beat|music|song|rhythm)\b
+ |to\s+(?:my|the|this|that|our)\s+(?:[\w'-]+\s+){0,4}?(?:clips?|videos?|photos?|pictures?|images?|footage)\b
+ |(?:into|like|using|from|until|vertical|vertically|backwards?|reversed?|slowed|sped|faster|slower|looks?|should)\b))"""
+
+# Words that name nothing: a file called “video” is not meant by “make a video”.
+FILLER = set("""a an the my mine our your his her their this that these those it its new newest latest last recent old best nice good cool favorite favourite all some any few every each other more own
+of for from with and or in on at to by as is are be into over under using use take make made create cut edit put turn give show me us i you we please can could want need just now then
+video videos vid vids clip clips movie movies film films footage shot shots recording recordings photo photos picture pictures pic pics image images snap snaps snapshot snapshots file files folder album media stuff
+song songs track tracks music tune audio sound soundtrack montage slideshow reel recap compilation supercut trailer intro outro title titles text words caption second seconds minute minutes min sec long
+vertical square landscape portrait short quick fast slow motion faster slower backwards look looks style effect effects black white start end first up down out off loop looping looped""".split())
+ACRONYMS = set("VHS CRT TV MP4 GIF PNG JPG JPEG HD UHD FPS BPM DJ RGB LED LCD LEGO AI MOV POV ASCII HDR DSLR LSD DIY OK USB FX VFX SD IG YT 3D 2D 4K 8K Y2K HEIC".split())
+
+
+def words_of(text):
+    """Small letters without accents, so “Ísland” is found as “island”; “IMG_2034” is two words."""
+    text = unicodedata.normalize("NFKD", str(text))
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return [w.lower() for w in re.findall(r"[A-Z]?[^\W\d_A-Z]+|[A-Z]+(?![a-z])|\d+", text)]
+
+
+def number(text):
+    text = " ".join(str(text).lower().replace(",", ".").split())
+    text = re.sub(r"^half an?$", "half a", text)
+    return float(NUMBERS[text]) if text in NUMBERS else float(text)
+
+
+def seconds_of(text, unit=""):
+    """“0:10”, “1:02:03”, “10 seconds”, “half a minute”"""
+    if ":" in text:
+        out = 0.0
+        for part in text.split(":"):
+            out = out * 60 + float(part)
+        return out
+    m = re.match(r"\s*(%s)\s*-?\s*(\w*)" % NUM, text, re.I)
+    return number(m.group(1)) * (60 if (m.group(2) or unit).lower().startswith("m") else 1)
+
+
+class Request:
+    """What a message says. What one reader has understood is cut out, so that the next can't take it for something else."""
+
+    def __init__(self, text, options=None):
+        self.options = {k: v for k, v in options.items() if v not in (None, "", [])} if isinstance(options, dict) else {}
+        text = str(text or "")[:3000].replace("’", "'").replace("‘", "'").replace("\n", " | ")
+        if not text.strip():
+            # Filled in by hand, without a word: said as somebody would say it.
+            ways = [("shape", "%s video"), ("clips", "my %s clip"), ("project", "my project %s"), ("seconds", "%s seconds"), ("title", 'write "%s"'), ("title_style", "in %s letters"), ("look", "%s look"),
+                    ("movement", "%s"), ("speed", "%s"), ("music", "to the song %s")]
+            text = ", ".join(way % self.options[k] for k, way in ways if k in self.options)
+        self.text = self.left = " ".join(text.split())
+
+    def has(self, pattern):
+        return re.search(pattern, self.left, re.I) is not None
+
+    def take(self, pattern, flags=re.I):
+        m = re.search(pattern, self.left, flags)
+        if m:
+            self.cut(*m.span())
+        return m
+
+    def cut(self, start, end):
+        self.left = self.left[:start] + " | " + self.left[end:]
+
+    def option(self, name):
+        """What the small model has filled in, when the words say it, too."""
+        v = self.options.get(name)
+        said = words_of(self.text)
+        own = [w for w in words_of(v) if w not in ("a", "an", "the", "of", "in", "with", "look", "style", "effect")] if isinstance(v, str) else []
+        near = lambda w: any(w == s or (min(len(w), len(s)) > 3 and (s.startswith(w[:-1]) or w.startswith(s[:-1]))) for s in said)
+        return v.strip() if own and all(near(w) for w in own) else None
+
+
+def phrase(text):
+    """The beginning of a text up to where its phrase ends, with the end."""
+    m = re.search(STOP, " " + text)
+    end = max(0, m.start() - 1) if m else len(text)
+    return text[:end].strip(" '\"“”"), end
+
+
+# Each reader takes something out of the words and writes it into the wish.
+
+SHAPES = [
+    ("vertical", r"\b(?:9\s?[:x/]\s?16|vertical(?:ly)?|tik\s?tok|(?:insta(?:gram)?|ig|facebook)\s+(?:reels?|stor(?:y|ies))|for\s+(?:my\s+|a\s+)?(?:reels|story|stories)|(?:youtube\s+)?shorts|(?:for\s+)?(?:my\s+|a\s+)?phone\s+(?:format|size|screen))\b"),
+    ("vertical", r"\bportrait(?=\s+(?:video|clip|format|mode(?!\s+(?:look|effect|blur|photo|shot))|orientation|version|shape|movie)|\s*(?:[,.;!?|]|$))"),
+    ("portrait", r"\b4\s?[:x/]\s?5\b"),
+    ("square", r"(?<!times )(?<!red )(?<!union )\b(?:1\s?[:x/]\s?1|square)\b"),
+    ("landscape", r"\b(?:16\s?[:x/]\s?9|wide\s?screen|horizontal(?:ly)?|for\s+youtube|landscape(?=\s+(?:video|clip|format|mode|orientation|version|shape|movie)|\s*(?:[,.;!?|]|$)))"),
+    ("1440x1080", r"\b4\s?[:x/]\s?3\b"), ("2560x1080", r"\b21\s?[:x/]\s?9\b"),
+]
+
+
+def read_shape(req, wish):
+    m = req.take(r"\b(\d{3,4})\s?[x×]\s?(\d{3,4})\b")
+    if m:
+        wish["shape"] = "%dx%d" % tuple(max(64, min(3840, int(v))) for v in m.groups())
+    for name, pattern in SHAPES:
+        m = req.take(pattern)
+        if m:
+            wish.setdefault("shape", name)
+            if re.search(r"(?i)tik|reel|stor|short", m.group(0)):
+                wish["output"] = "video"
+            break
+    m = req.take(r"\b(?:in\s+)?(4k|uhd|2160p|1080p|full\s?hd|720p)\b")
+    if m:
+        wish["size"] = {"4k": "4k", "uhd": "4k", "2160p": "4k", "720p": "720p"}.get(m.group(1).lower(), "1080p")
+    if req.take(r"\b(?:(?:the\s+)?whole\s+(?:picture|image|photo|frame)|do(?:n't| not)\s+crop(?:\s+(?:it|anything))?|without\s+cropping|uncropped|blurr?(?:ed|y)\s+(?:sides|bars|edges)|letterbox(?:ed)?)\b"):
+        wish["whole"] = True
+    elif "shape" in wish and req.take(r"\bblurr?(?:ed|y)\s+background\b"):
+        wish["whole"] = True
+    elif req.take(r"\b(?:fill\s+the\s+(?:frame|screen)|crop(?:ped)?(?:\s+(?:it|to\s+fill|in))?)\b"):
+        wish["whole"] = False
+
+
+def read_times(req, wish):
+    one = r"(?:%s|%s(?:\s*-?\s*%s)?)" % (CLOCK, NUM, UNIT)
+    m = re.search(r"\b(from|between|seconds?|cut|trim(?:\s+it)?(?:\s+to)?)?\s*\b(%s)\s*(?:to|until|till|and|-|–|—|through)\s*(%s)(?!\w)" % (one, one), req.left, re.I)
+    if m and (":" in m.group(0) or (re.search(r"\d", m.group(2)) and re.search(UNIT, m.group(0), re.I) and m.group(1))):
+        unit = "m" if re.search(r"\bmin", m.group(3), re.I) else ""
+        a, b = seconds_of(m.group(2), unit), seconds_of(m.group(3), unit)
+        if b > a:
+            wish["part"] = [a, b]
+            req.cut(*m.span())
+    m = None if "part" in wish else req.take(r"\b(?:(?:cut|trim|chop)\s+(?:off|out|away)|remove|skip|drop|delete|without|lose)\s+the\s+(first|last)\s+(%s)?\s*-?\s*(%s)(?:\s+of\b)?" % (NUM, UNIT))
+    if m:
+        n = seconds_of((m.group(2) or "1") + " " + m.group(3))
+        wish["part"] = [n, None] if m.group(1).lower() == "first" else [0, -n]
+    m = None if "part" in wish else req.take(r"\b(?:only\s+)?(?:the\s+)?(first|last|final|opening)\s+(%s)?\s*-?\s*(%s)(?:\s+of\b)?" % (NUM, UNIT))
+    if m:
+        n = seconds_of((m.group(2) or "1") + " " + m.group(3))
+        wish["part"] = [0, n] if m.group(1).lower() in ("first", "opening") else [-n, None]
+    m = None if "part" in wish else req.take(r"\b(?:start(?:s|ing)?\s+(?:at|from)|from|after)\s+(%s|%s\s*%s)(?:\s+on(?:wards?)?)?" % (CLOCK, NUM, UNIT))
+    if m:
+        wish["part"] = [seconds_of(m.group(1)), None]
+    # “90s” is a time to look like, “30s” is a length, and so is “90 s”.
+    for m in re.finditer(r"\b(%s)\s*-?\s*(%s)(?:\s*(?:and\s+)?(\d+|a\s+half)\s*(?:%s)?)?(\s+(?:each|per\s+\w+|a\s+(?:photo|picture|clip|shot)))?" % (NUM, UNIT, UNIT), req.left, re.I):
+        era = re.match(r"(?:19|20)?[0-9]0s$", m.group(1) + m.group(2)) and (m.group(1)[-2:] in ("70", "80", "90", "00") or len(m.group(1)) == 4 or re.search(r"\b(?:the|early|late|like)\s*$", req.left[:m.start()], re.I)
+                                                               or re.match(r"\s+(?:look|style|vibe|aesthetic|feel|film|movie|tv|home|retro|camcorder)", req.left[m.end():], re.I))
+        if era or m.group(1).lower() in ("a", "an") and m.group(2).lower().startswith("s"):
+            continue
+        n = seconds_of(m.group(1) + " " + m.group(2))
+        if m.group(3) and m.group(2).lower().startswith("m"):
+            n += 30 if "half" in m.group(3) else float(m.group(3))
+        wish["each" if m.group(4) else "seconds"] = n
+        req.cut(*m.span())
+        break
+    else:
+        n = req.options.get("seconds")
+        if isinstance(n, (int, float)) and "part" not in wish and re.search(r"(?<![\d:.])%g(?![\d:.])" % n, req.left):
+            wish["seconds"] = float(n)
+
+
+SPEEDS = [
+    (r"\b(?:super|very|really|extreme(?:ly)?|ultra)[\s-]+slow[\s-]?(?:motion|mo)?\b", 0.25),
+    (r"\b(?:in\s+)?slow[\s-]?(?:motion|mo)\b(?!\s+camera)|\bslowed(?:\s+down)?\b|\b(?:at\s+)?half\s+(?:the\s+|its\s+|as\s+)?(?:speed|fast)\b|\bslow\s+(?:it|this|that|them|the\s+\w+|my\s+\w+|everything)\s+down\b|\bslow\s+down\b", 0.5),
+    (r"\b(?:time|hyper)[\s-]?lapse\b", 8.0),
+    (r"\b(?:twice|two\s+times)\s+(?:as\s+fast|the\s+speed|its\s+speed|faster)\b|\bdouble\s+(?:the\s+|its\s+)?speed\b", 2.0),
+    (r"\b(?:three\s+times|triple)\s+(?:as\s+fast|the\s+speed|faster|speed)\b", 3.0),
+]
+
+
+def read_speed(req, wish):
+    m = req.take(r"\b(\d+(?:\.\d+)?)\s?(?:x|times)\b(?:\s*(?:the\s+)?(?:speed|faster|as\s+fast|slower))?(?!\s*zoom)") or req.take(r"\b(?:at\s+)?(\d{1,3})\s?%\s*(?:of\s+(?:the\s+|its\s+)?(?:original\s+)?)?speed\b")
+    if m:
+        v = float(m.group(1)) / (100 if "%" in m.group(0) else 1)
+        wish["speed"] = 1 / v if "slower" in m.group(0).lower() and v > 1 else v
+    for pattern, v in SPEEDS:
+        if req.take(pattern):
+            wish.setdefault("speed", v)
+            break
+    if req.take(r"\bspeed[\s-]?ramp\w*\b"):
+        wish["ramp"] = True
+    if req.take(r"\b(?:quick|fast|rapid|snappy|hectic|punchy|energetic|hype)\s+(?:cuts?|cutting|pac(?:e|ing)|editing|edits?)\b|\bfast[\s-]paced\b|\b(?:cuts?\s+)?on\s+every\s+beat\b|\bevery\s+beat\b"):
+        wish["pace"] = "quick"
+    elif req.take(r"\b(?:slow|calm|relaxed|long|gentle)\s+(?:cuts?|cutting|pac(?:e|ing)|editing|edits?|shots?)\b|\bslow[\s-]paced\b"):
+        wish["pace"] = "slow"
+    if "speed" in wish:
+        req.take(r"\b(?:sped\s+up|speed(?:ed)?\s+(?:(?:it|this|that|them)\s+)?up|faster|slower)\b")
+    elif req.take(r"\b(?:sped\s+up|speed(?:ed)?\s+(?:(?:it|this|that|them|the\s+\w+|my\s+\w+)\s+)?up|fast[\s-]?(?:motion|forward)|faster|quicker)\b"):
+        wish["change"] = wish.get("change", []) + ["faster"]
+    elif req.take(r"\bslower\b"):
+        wish["change"] = wish.get("change", []) + ["slower"]
+    if req.take(r"\b(?:play(?:ed|ing|s)?\s+)?(?:backwards?|in\s+reverse|reversed?|rewinding)\b"):
+        wish["reverse"] = True
+    m = re.search(r"\b(?:rotate|turn)d?\b([^|,.;]{0,40}?)\b(?:by\s+)?(?:(90|180|270)\s*(?:°|deg\w*|clockwise|to\b|$)|(?:to\s+the\s+)?(left|right|clockwise|sideways)\b)(?:[^|,.;]{0,12}?\b(left|counter\S*|anti\S*))?", req.left, re.I)
+    if m:
+        wish["turn"] = (-1 if "left" in (m.group(3) or "").lower() or m.group(4) else 1) * int(m.group(2) or 90)
+        req.left = req.left[:m.start()] + " | " + m.group(1) + " | " + req.left[m.end():]
+
+
+def read_transition(req, wish):
+    m = req.take(r"\b(?:with|and|using|add)\s+(?:some\s+|a\s+)?((?:(?!(?:with|and|the|my)\b)[\w-]+\s+){0,3}?)transitions?(?:\s+between\s+(?:them|the\s+\w+|every\s+\w+|each\s+\w+))?\b") \
+        or req.take(r"\b(?:with|and|using|add)\s+(?:some\s+|a\s+)?(cross\s?-?(?:fad|dissolv)\w*|dissolves?|whip\s+pans?|wipes?|fades?)(?:\s+between\s+(?:them|the\s+\w+|every\s+\w+|each\s+\w+))?\b(?!\s+(?:in|out|to)\b)")
+    if m:
+        wish["transition"] = m.group(1).strip() or "crossfade"
+
+
+def read_sound(req, wish):
+    if req.take(r"\bkeep(?:ing)?\s+(?:the\s+|its\s+|their\s+)?(?:original\s+|own\s+)?(?:sounds?|audio)\b|\bwith\s+(?:the\s+|its\s+|their\s+)(?:original\s+|own\s+)?(?:sounds?|audio)\b"):
+        wish["mute"] = False
+    if req.take(r"\b(?:no|without|remove|drop|delete)\s+(?:the\s+|any\s+)?(?:music|song|soundtrack)\b"):
+        wish["music"] = None
+    if req.take(r"\b(?:no|without|remove|kill|drop|mute|cut)\s+(?:the\s+|any\s+|its\s+|all\s+|original\s+)*(?:sounds?|audio|noise)\b|\bmuted?\b|\bsilent(?:ly)?\b(?!\s+(?:film|movie))"):
+        wish["mute"] = True
+    m = req.take(r"\b(?:music|song|sound)\s+(?:a\s+(?:bit|little)\s+)?(louder|quieter|softer|lower)\b|\b(louder|quieter|softer|lower)\s+(?:music|song|sound)\b|\b(?:louder|quieter)\b")
+    if m:
+        wish["change"] = wish.get("change", []) + ["louder" if "louder" in m.group(0).lower() else "quieter"]
+
+
+QUOTES = r"\"([^\"|]{1,200})\"|“([^”|]{1,200})”|„([^“”|]{1,200})[“”]|«([^»|]{1,200})»|(?<!\w)'([^'|]{1,200})'(?!\w)"
+SAYS = r"""(?ix)\b(?:(?:that\s+|which\s+)?(?:says|saying|reads|reading|spells|spelling)|(?:(?:make|let|have)\s+it|should|must|to|now)\s+say
+ |(?:write|put|add|place|show|overlay|with|have|include|type|and)\s+(?:the\s+|a\s+|an\s+|some\s+)?(?:big\s+|large\s+|bold\s+|animated\s+)?(?:words?|text|titles?|captions?|headline|letters)(?:\s+(?:of|saying|reading|that\s+(?:says|reads)))?
+ |(?:change|set|switch)\s+(?:the\s+)?(?:title|text|words?|caption|headline)\s+to|titled|captioned|entitled|(?:title|text|caption|headline)(?:\s*[:=]|\s+is)|(?:title|call|caption)\s+it|write)\s*:?\s+"""
+INTRO = r"""(?ix)\b(?:intro|outro|opener|opening|title(?:\s+card)?|end\s?card|logo|bumper)\s+(?:video\s+|card\s+|animation\s+|sequence\s+|clip\s+|screen\s+)?for\s+(?:my\s+|our\s+|the\s+|a\s+)?(?:new\s+)?
+ (?:(?:you\s?tube\s+)?(?:channel|show|podcast|series|video|band|company|brand|business|shop|store|game|app|stream|blog|film|movie|project)\s+)?(?:called\s+|named\s+)?"""
+NAMES_BEFORE = r"(?i)\b(?:clips?|videos?|photos?|pictures?|footage|folder|file|songs?|track|music|projects?|montage|slideshow)\s+(?:of\s+|from\s+|to\s+|with\s+|called\s+|named\s+)?(?:my\s+|the\s+)?$|\b(?:of|from|to|by|use|using)\s+(?:my\s+|the\s+)?$"
+SHOUT = r"[A-Z0-9][A-Z0-9'&!?.:%$€£+-]*(?:\s+[A-Z0-9&!?+-][A-Z0-9'&!?.:%$€£+-]*)*(?=\s|[,;|)]|$)"
+
+
+def shouted(text):
+    """Capitals at the beginning of a text: SALE 50% OFF"""
+    m = re.match(SHOUT, text)
+    return m if m and re.search(r"[A-Z]{2}", m.group(0)) and m.group(0) not in ACRONYMS else None
+
+
+def read_title(req, wish, alone, follow):
+    """The words to write: in quotes, after “says” or “write”, in capitals, or what the small model found. `alone`: nothing else is there to
+    make a video of. `follow`: it is about the last video, where “make the title bigger” names no new words."""
+    lines = []
+    for m in re.finditer(QUOTES, req.left):
+        before = req.left[:m.start()]
+        if re.search(NAMES_BEFORE, before) and not re.search(r"(?i)\b(?:titles?|text|words?|captions?|headline|says?)\b[^|]{0,12}\bto\s*$", before):
+            continue
+        lines.append((m.start(), m.end(), next(g for g in m.groups() if g)))
+    for a, b, _ in reversed(lines):
+        # “that says” goes with it.
+        lead = re.search(SAYS + r"$", req.left[:a])
+        req.cut(lead.start() if lead else a, b)
+    lines = [t for _, _, t in lines]
+    m = None if lines else re.search(r"(?i)\b(?:lower\s+third|name\s?tag)\b(?:\s+(?:with|for|that\s+says|saying))?\s*:?\s+(?:the\s+name\s+)?(?=[A-Z])", req.left)
+    if m:
+        # “lower third: Ada Lovelace, Mathematician”
+        name, a = phrase(req.left[m.end():])
+        role = re.match(r"\s*(?:,|and|as)\s+(?:an?\s+|the\s+)?(?:(?:role|job|title)\s+)?(?=[A-Z])", req.left[m.end() + a:])
+        text, b = phrase(req.left[m.end() + a + role.end():]) if role else ("", 0)
+        lines, wish["design"] = [name] + ([text] if text else []), "lower third"
+        req.cut(m.start(), m.end() + a + (role.end() if role else 0) + b)
+    loud = len(re.findall("[A-Z]", req.text)) > 0.6 * max(1, len(re.findall("[A-Za-z]", req.text)))
+    if not lines:
+        for pattern in (SAYS, INTRO):
+            for m in re.finditer(pattern, req.left):
+                rest = req.left[m.end():]
+                if not rest or re.match(STOP, " " + rest) or re.search(r"(?i)\b(?:text|titles?|words?|captions?|headline|letters)\s*$", m.group(0)) and re.match(r"(?i)(?:to|on|in|at|over|for|with|from|under|and)\b", rest):
+                    continue
+                big = None if loud else shouted(rest)
+                text, end = (big.group(0), big.end()) if big else phrase(rest)
+                if len(text.strip(" .")) > 0 and not re.fullmatch(r"(?i)(?:something|it|this|that|text|a title|title|words|music|clips?|videos?)", text):
+                    lines.append(text.rstrip(" .,"))
+                    req.cut(m.start(), m.end() + end)
+                    break
+            if lines:
+                break
+    cued = req.has(r"\b(?:titles?|text|words?|captions?|headline|write|intro|outro|opener|logo|sign|letters|says?|banner|lower\s+third|credits)\b")
+    if not lines:
+        # “put Happy Birthday on it”
+        m = re.search(r"\b(?:[Pp]ut|[Aa]dd|[Ww]ith|[Pp]lace)\s+(?:an?\s+|the\s+)?((?:(?:big|large|huge|small|bold|glowing|shiny|neon|chrome|" + "|".join(COLORS) + r")\s+)*)((?:[A-Z][\w'&!?.-]*)(?:\s+(?:[A-Z0-9&][\w'&!?.-]*|of|the|and|in|to|for|a|an|at|you|me))*)\s+(?:on|over|across|onto|in\s+the)\s+(?:it|top|the|this|that)\b", req.left)
+        if m and m.group(2) not in ACRONYMS and not loud:
+            lines.append(m.group(2))
+            req.left = req.left[:m.start()] + " | " + ("in " + m.group(1) + "letters | " if m.group(1) else "") + req.left[m.end():]
+    if not lines and not loud and (cued or alone):
+        for m in re.finditer(r"(?<![\w'])" + SHOUT, req.left):
+            t = " ".join(w for w in m.group(0).split() if w not in ACRONYMS)
+            if re.search(r"[A-Z]{3}", t):
+                lines.append(t)
+                req.cut(*m.span())
+                break
+    if not lines and cued and not follow:
+        lines = suggested_title(req)
+    if lines:
+        wish["title"] = [" ".join(t.split())[:160] for t in lines[:3]]
+
+
+def suggested_title(req):
+    """What the small model takes for the title, if the words have it."""
+    said = str(req.options.get("title") or "").strip()
+    at = req.left.lower().find(said.lower())
+    if len(said) < 2 or at < 0 or all(w in FILLER or w in COLORS or re.fullmatch("(?:bigg|small|larg|loud|quiet|long|short)er", w) for w in words_of(said)):
+        return []
+    text = req.left[at:at + len(said)]
+    req.cut(at, at + len(said))
+    return [text]
+
+
+DESIGNS = r"(?:lower\s+third|news\s+banner|name\s?tag|end\s?card|(?:rolling\s+|movie\s+)?credits|speech\s+bubble|countdown|neon\s+sign|typewriter|word\s+slam|retro\s+sunset|paper\s+label|quote\s+card)"
+PLAIN = set("a an the some animated big large huge small tiny bold nice cool short simple title text letters words in with as and its big, my this that new says saying other different better".split())
+
+
+def read_title_style(req, wish, has_title):
+    """How the title looks, where and when it is there."""
+    kinds, about = [], r"(?:titles?|text|words?|letters?|captions?|headline|it)"
+    # “make the letters neon”
+    changed = r"\b(?:make|turn|set|change)\s+(?:the\s+)?%s\s+(?:to\s+|into\s+)?((?:(?!(?:to|the|an?|at|on|in|and|with|bigger|larger|smaller|say|says|read|come|appear|go|stay|last|longer|shorter|start|end|move|fade|slide|a)\b)[\w'-]+\s*){1,3})(?=[,.;!|]|\band\b|$)" % about.replace("|it", "")
+    for pattern in (changed if has_title else r"(?!)", r"\|\s*in\s+(?:an?\s+|the\s+)?((?:[\w'-]+\s+){1,3}?)(?:style|look)\b",
+                    r"\b(?:in|with|as|using)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,4}?)(?:letters?|lettering|text|type|font|typeface|writing|script|handwriting|titles?|captions?|headline)\b",
+                    r"\b(?:an?|the|with|some)\s+((?:(?!(?:with|the|that|of|and|for|to|in|on|at|my|an?)\b)[\w'-]+\s+){1,3}?)(?:letters?|lettering|font|typeface|titles?|text|captions?|headline)\b"):
+        m = re.search(pattern, req.left, re.I)
+        if m and not re.search(r"\|", m.group(1)):
+            own = [w for w in m.group(1).split() if w.lower() not in PLAIN]
+            size = re.search(r"(?i)\b(?:(big|large|huge|giant)|(small|tiny|little))\b", m.group(1))
+            if own or size:
+                kinds += own
+                if size and size.group(1) and all(w.lower() in COLORS for w in own):
+                    wish["design"] = "big headline"
+                elif size:
+                    wish["title_scale"] = 1.35 if size.group(1) else 0.7
+                req.cut(*m.span())
+                break
+    m = req.take(r"\b(?:as\s+|in\s+)?(?:an?\s+|the\s+)?(" + DESIGNS + r")(?:\s+style)?\b") if has_title else None
+    if m:
+        kinds.append(m.group(1))
+    m = req.take(r"\|\s*in\s+(%s)\b(?!\s+and\s+white)" % "|".join(COLORS))
+    if m:
+        kinds.append(m.group(1))
+    colors = [k.lower() for k in kinds if k.lower() in COLORS]
+    if colors:
+        wish["title_color"] = colors[0]
+    kinds = [k for k in kinds if k.lower() not in COLORS]
+    if not kinds and req.option("title_style"):
+        # (Not the words that say how the picture looks.)
+        kinds = [w for w in req.option("title_style").split() if w.lower() not in PLAIN and w.lower() not in COLORS and re.search(r"\b%s\w*\s+(?:letters|text|title|font|writing)" % re.escape(w), req.text, re.I)]
+    if kinds:
+        wish["design"] = " ".join(kinds)
+    if not has_title:
+        return
+    m = req.take(r"\b(?:at|near|in|to|until|towards?)\s+the\s+(?:very\s+)?(end|start|beginning|finish)\b(?:\s+of\s+(?:it|the\s+(?:video|clip|montage)))?")
+    if m:
+        wish["title_when"] = "end" if m.group(1).lower() in ("end", "finish") else "start"
+    elif req.take(r"\b(?:the\s+whole\s+time|all\s+the\s+time|throughout|the\s+entire\s+time|from\s+start\s+to\s+(?:end|finish)|for\s+the\s+whole\s+(?:video|clip))\b"):
+        wish["title_when"] = "all"
+    m = req.take(r"\b(?:at|on|in|to|near)\s+the\s+(top|bottom|middle|cent(?:er|re)|upper|lower)(?:\s+(left|right))?(?:\s+(?:corner|third|half))?(?:\s+of\s+(?:it|the\s+(?:video|picture|clip|frame|screen)))?\b")
+    if m:
+        up = {"upper": "top", "lower": "bottom", "middle": "center", "centre": "center"}.get(m.group(1).lower(), m.group(1).lower())
+        wish["title_where"] = up + (" " + m.group(2).lower() if m.group(2) else "")
+    m = req.take(r"\b(?:bigger|larger|smaller)(?:\s+%s)?\b" % about)
+    if m:
+        wish["change"] = wish.get("change", []) + ["title smaller" if "smaller" in m.group(0).lower() else "title bigger"]
+
+
+def read_output(req, wish):
+    if req.has(r"(?<!like an )(?<!like a )(?<!animated )\bgifs?\b") or req.has(r"\bas\s+an?\s+(?:animated\s+)?gif\b"):
+        wish["output"] = "gif"
+        req.take(r"\b(?:as\s+)?(?:an?\s+)?(?:animated\s+)?gifs?\b")
+    elif req.take(r"\b(?:as|into|make\s+(?:me\s+)?|give\s+me|export|save|want|just)\s+(?:it\s+)?(?:as\s+)?(?:an?\s+|the\s+)?(?:new\s+)?(?:still(?:\s+(?:image|picture|frame|photo))?|picture|image|photo|png|jpe?g|thumbnail|wallpaper)\b(?!\s+(?:move|come|into|look|to\s+life|slideshow|montage))|\bstill\s+(?:image|picture|frame)\b|\bthumbnail\b"):
+        wish["output"] = "picture"
+
+
+def read_backdrop(req, wish):
+    """What a title stands on: “over something 2000s”, “on a starfield”, “with a red background”"""
+    m = re.search(r"\b(?:over|on|in\s+front\s+of|against|with)\s+(?:an?\s+|the\s+|some\s+)?((?:[\w'-]+\s+){1,5}?)(?:background|backdrop)\b|\b(?:over|on\s+top\s+of|in\s+front\s+of|against|on)\s+(?:an?\s+|the\s+|some\s+)?(?!it\b|this\b|top\b|my\b|youtube\b)", req.left, re.I)
+    if not m:
+        return
+    if m.group(1):
+        text, end = m.group(1), m.end()
+    else:
+        text, more = phrase(req.left[m.end():])
+        end = m.end() + more
+    text = re.sub(r"(?i)^(?:something|anything)\b\s*(?:like\s+)?(?:an?\s+)?", "", text.strip())
+    if text:
+        wish["backdrop"] = text
+        req.cut(m.start(), end)
+
+
+# ------------------------------------------------------------------------------------------------ clips, photos and songs
+
+KINDS = {}
+for kind, endings in (("video", "mp4 mov m4v 3gp 3g2 qt mts m2ts avi mpg mpeg"), ("image", "jpg jpeg png heic heif tif tiff webp bmp"), ("audio", "mp3 m4a wav aif aiff aifc flac aac caf")):
+    KINDS.update((e, kind) for e in endings.split())
+Item = collections.namedtuple("Item", "path kind name words key folders size time")
+
+
+def media_folders():
+    try:
+        with open(os.path.join(HEAD, "media-folders.txt"), encoding="utf-8") as f:
+            lines = [ln.strip() for ln in f.read(100000).splitlines()]
+    except (OSError, ValueError):
+        lines = ["~/Movies", "~/Music", "~/Pictures"]
+    return [os.path.abspath(os.path.expanduser(ln)) for ln in lines if ln and not ln.startswith("#")]
+
+
+class Library:
+    """The person's own files, found by what people call them."""
+
+    def __init__(self, folders):
+        self.folders = [f for f in folders if os.path.isdir(f)]
+        self.found = None
+
+    @property
+    def items(self):
+        if self.found is None:
+            self.found, self.budget, self.until = [], 60000, time.time() + 15
+            for f in self.folders:
+                self.walk(f, 6, [])
+            note("%d files in %d folders" % (len(self.found), len(self.folders)))
+        return self.found
+
+    def walk(self, folder, depth, inside):
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            return
+        for e in entries:
+            self.budget -= 1
+            if self.budget < 0 or time.time() > self.until:
+                return
+            # Bundles such as the Photos library are not for others to look into, and macOS would ask.
+            if e.name.startswith(".") or re.search(r"\.\w*(?:library|bundle|app|theater|band|logicx?)$|^photo booth", e.name, re.I):
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if depth:
+                        self.walk(e.path, depth - 1, inside + ["".join(words_of(e.name))])
+                    continue
+                stem, dot, ending = e.name.rpartition(".")
+                kind = KINDS.get(ending.lower())
+                if not kind or not stem or not e.is_file():
+                    continue
+                s = e.stat()
+            except OSError:
+                continue
+            # A file that is only in iCloud would have to be downloaded first.
+            if getattr(s, "st_flags", 0) & 0x40000000 or s.st_size < 200:
+                continue
+            words = words_of(stem)
+            self.found.append(Item(e.path, kind, stem, tuple(words), "".join(words), tuple(inside), s.st_size, s.st_mtime))
+
+    def find(self, name, kinds):
+        """The files a name may stand for, by the surest way that finds any; the newest first. Spaces, “-”, “_”, accents and a missing
+        ending don't matter."""
+        ending = re.search(r"\.(\w{2,4})$", name.strip())
+        if ending and ending.group(1).lower() in KINDS:
+            name = name.strip()[:ending.start()]
+        full = words_of(name)
+        want = [w for w in full if w not in FILLER]
+        items = [i for i in self.items if i.kind in kinds]
+        if not want:
+            return self.newest(i for i in items if i.key == "".join(full)) if full else []
+        whole, key = "".join(full), "".join(want)
+        def like(w, x):
+            return w == x or len(w) > 3 and x.startswith(w) or len(w) > 4 and w.endswith("s") and x == w[:-1]
+        def has(words):
+            return all(any(like(w, x) for x in words) for w in want)
+        same = [i for i in items if i.key in (whole, key)]
+        inside = [i for i in items if any(f in (whole, key) for f in i.folders)]
+        if same or inside:
+            return self.newest(set(same + inside) if "audio" not in kinds else same or inside)
+        part = [i for i in items if has(i.words) or (len(key) > 3 and key in i.key)] or [i for i in items if len(key) > 3 and any(key in f for f in i.folders)]
+        if part:
+            return self.newest(part)
+        # Typed in a hurry
+        near = difflib.get_close_matches(key, {i.key for i in items} | {w for i in items for w in i.words if len(w) > 4}, 1, 0.8) if len(key) > 4 else []
+        return self.newest(i for i in items if near and (i.key == near[0] or near[0] in i.words))
+
+    def newest(self, items):
+        # (A sound effect of a few kilobytes is no song.)
+        return sorted(items, key=lambda i: (i.kind != "audio" or i.size > 300000, i.time), reverse=True)
+
+    def spoken(self, req, kinds):
+        """The longest name of a file or folder that stands in the words as it is, with its place."""
+        spots = list(re.finditer(r"[^\W_]+(?:'[^\W_]+)?", req.left))
+        names = {i.key for i in self.items if i.kind in kinds} | {f for i in self.items if i.kind in kinds for f in i.folders}
+        for n in range(min(9, len(spots)), 0, -1):
+            for a in range(len(spots) - n + 1):
+                start, end = spots[a].start(), spots[a + n - 1].end()
+                text = req.left[start:end]
+                own = words_of(text)
+                if "|" not in text and "".join(own) in names and any(w not in FILLER and len(w) > 2 for w in own):
+                    yield text, start, end
+
+
+NOUN = r"(?:clips?|videos?|vids?|photos?|pictures?|pics?|images?|footage|shots?|recordings?|movies?|files?|folder|album|snaps?)"
+MONTAGE = r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|mash\s?ups?|highlights?(?:\s+reel)?|reel|edit\s+(?:of|from)|all\s+(?:of\s+)?(?:my|the))\b"
+
+
+def read_media(req, wish, library, follow, picture):
+    """Which clips, photos and song are meant. A name that nothing answers to goes to wish["lost"]."""
+    lost = []
+
+    # The song
+    strong = r"\b(?:(?:set|cut|synced?|timed|edited)\s+to|(?:to|with|over|using|use|add|and|put)\s+(?:the\s+|my\s+)?(?:song|music|track|tune|soundtrack|audio|beat)(?:\s+(?:of|from|by|called|named|to))?|(?:song|music|soundtrack|track)\s*(?::|is|by|from|called|named|to))\s+(?:the\s+(?:song|track|beat|music)\s+(?:of\s+)?|my\s+(?:song\s+)?)?"
+    weak = r"\b(?:to|with|over|under|use|using|add|put|play)\s+(?:my\s+)?"
+    for pattern, sure in ((strong, True), (weak, False)):
+        for m in re.finditer(pattern, req.left, re.I):
+            text, end = phrase(req.left[m.end():])
+            text = re.sub(r"(?i)\s+(?:as|for)\s+(?:the\s+)?(?:music|song|soundtrack|sound)$", "", text)
+            if not text or not any(w not in FILLER for w in words_of(text)):
+                continue
+            hits = library.find(text, ("audio",)) if len(text) < 90 else []
+            # “to a cartoon” is no song called “Cartoon stings”, unless somebody says it is one.
+            hits = hits if sure or hits and (hits[0].key == "".join(words_of(text)) or not re.match(r"(?i)an?\s", text) and len("".join(words_of(text))) > 4) else []
+            if hits:
+                wish["music"] = {"path": hits[0].path, "name": hits[0].name}
+                req.cut(m.start(), m.end() + end)
+                break
+            if sure and not re.match(r"(?i)(?:the\s+)?(?:beat|rhythm|music)\b", text):
+                lost.append(("song", text))
+                req.cut(m.start(), m.end() + end)
+                break
+        if "music" in wish or lost:
+            break
+    if "music" not in wish and not lost:
+        for text, a, b in library.spoken(req, ("audio",)):
+            if re.search(r"(?i)\b(?:to|with|over|under|music|song|track|by|and|use|add|play)\s*(?:the\s+)?$", req.left[:a]):
+                wish["music"] = (lambda i: {"path": i.path, "name": i.name})(library.find(text, ("audio",))[0])
+                req.cut(a, b)
+                break
+    if "music" not in wish and not lost:
+        name = req.option("music")
+        if name and any(w not in FILLER for w in words_of(name)):
+            hits = library.find(name, ("audio",))
+            if hits:
+                wish["music"] = {"path": hits[0].path, "name": hits[0].name}
+            elif req.has(r"\b(?:song|music|track)\b"):
+                lost.append(("song", name))
+        elif req.take(r"\b(?:with|and|add|put|to)\s+(?:some\s+|a\s+|my\s+|the\s+)?(?:nice\s+|good\s+|cool\s+)?(?:background\s+)?(?:music|song|soundtrack|beat)\b"):
+            wish["any_music"] = True
+
+    # The clips
+    many = req.has(MONTAGE)
+    kinds = ("image",) if req.has(r"\b(?:photos?|pictures?|pics?|images?|slide\s?show)\b") and not req.has(r"\b(?:clips?|videos?|footage)\s+(?:of|from|in)\b|\b(?:my|the)\s+[\w\s]{0,30}(?:clips?|videos?|footage)\b") else ("video", "image")
+    # A clip called “parrot” rather than a photo of that name, when it says clip.
+    moving = req.has(r"\b(?:clips?|videos?|footage|recordings?|movies?)\b")
+    search = lambda name: (library.find(name, ("video",)) if moving and "video" in kinds else []) or library.find(name, kinds)
+    names = []
+    for pattern in (r"\b(?:my|our|the|all|these|of|from|with|using|use|in)\s+((?:(?!(?:clips?|videos?|photos?|from|into|with|like|make|that|which)\b)[\w'&.-]+\s+){1,6}?)" + NOUN + r"\b",
+                    r"\b" + NOUN + r"\s+(?:of|from|in|called|named|about)\s+(?:my\s+|the\s+|our\s+)?(?!it\b|this\b|slow|reverse|black)",
+                    r"\b(?:montages?|slide\s?shows?|compilations?|recaps?|super\s?cuts?|mash\s?ups?|highlights?|reel|edit|trailer)\s+(?:of|from|with)\s+(?:my\s+|the\s+|our\s+|all\s+)*",
+                    r"\b(?:clip|video|photo|picture|folder|file|recording)\s+(?!of\b|from\b|in\b|with\b|that\b|and\b|to\b|look|clip|into\b|which\b)",
+                    r"\b(?:trim|crop|cut|take|use|play|slow\s+down|speed\s+up|reverse|make|turn|put|show|loop|export|give)\s+(?:my\s+|the\s+|our\s+)?"):
+        for m in list(re.finditer(pattern, req.left, re.I)):
+            if m.groups():
+                # (From the last “my” on: “in and out on my waterfall clip”)
+                skip = max([0] + [x.end() for x in re.finditer(r"(?i)\b(?:my|our|the|these|those|all|of)\s+", m.group(1))])
+                text, a, b = m.group(1)[skip:].strip(), m.start(1) + skip, m.end()
+            else:
+                text, more = phrase(req.left[m.end():])
+                a, b = m.end(), m.end() + more
+            if "|" in text or not any(w not in FILLER for w in words_of(text)):
+                continue
+            names.append((text, a, b, pattern.startswith(r"\b(?:trim") or pattern.startswith(r"\b(?:clip|")))
+    found, spans = [], []
+    if not (picture and not names):
+        for text, a, b in library.spoken(req, kinds) if not picture else ():
+            if not any(a < y and x < b for x, y in spans):
+                hits = search(text)
+                if len(text) > 3 and (re.search(r"(?i)\b(?:my|the|of|from|clips?|videos?|called|named|folder|trim|take|use|play|cut|crop|make|and|put|show|with|reverse|export)\s*[\"“']?\s*$|(?:^|\|)\s*$", req.left[:a]) or re.match(r"(?i)[\"”']?\s*(?:\.\w{3,4}\b|" + NOUN + ")", req.left[b:])):
+                    found.append(hits)
+                    spans.append((a, b))
+        for text, a, b, guess in names:
+            if any(a < y and x < b for x, y in spans):
+                continue
+            hits = search(text)
+            # “make this warmer” is about no file; a name has to be all of a file's there.
+            if guess and hits and hits[0].key != "".join(words_of(text)):
+                hits = []
+            if hits:
+                found.append(hits)
+                spans.append((a, b))
+            elif not guess and not picture and not follow:
+                lost.append(("clip", text))
+        if not found and not picture and req.option("clips") and any(w not in FILLER for w in words_of(req.option("clips"))):
+            hits = library.find(req.option("clips"), kinds)
+            if hits:
+                found.append(hits)
+                lost = [x for x in lost if x[0] != "clip"]
+    for a, b in sorted(spans, reverse=True):
+        req.cut(a, b)
+    if found:
+        lost = [x for x in lost if x[0] != "clip" or not any(set(words_of(x[1])) & {*h[0].words, *h[0].folders} for h in found)]
+    elif not picture and not [x for x in lost if x[0] == "clip"] and (many or req.has(r"\b(?:my|the)\s+(?:(?:latest|newest|last|recent|own|new|best|favou?rite|\w+)\s+){0,2}" + NOUN)) and not (follow and not many):
+        # “a montage of my latest clips”
+        hits = library.newest(i for i in library.items if i.kind in kinds and "chimeravfx" not in i.folders)
+        hits = [i for i in hits if moving and i.kind == "video"] or hits
+        if hits:
+            found.append(hits)
+            wish["picked"] = True
+    if found:
+        plural = many or len(found) > 1 or re.search(r"(?i)\b(?:clips|videos|vids|photos|pictures|pics|images|footage|shots|recordings|snaps|folder|album)\b", req.text) is not None
+        wish["fits"] = sum(len(h) for h in found)
+        if plural and wish["fits"] > 1:
+            # So many that each is seen, the newest ones, in the order they were taken.
+            share = max(2, 24 // len(found))
+            clips = []
+            for h in found:
+                clips += [i for i in sorted(h[:share], key=lambda i: i.time) if i not in clips]
+            wish["clips"], wish["many"] = [{"path": i.path, "name": i.name, "kind": i.kind} for i in clips], True
+        else:
+            wish["clips"] = [{"path": i.path, "name": i.name, "kind": i.kind} for i in (h[0] for h in found[:1])]
+    if many:
+        wish["many"] = True
+    if lost:
+        wish["lost"] = lost
+
+
+def read_project(req, wish):
+    m = req.take(r"\b(?:my\s+|the\s+)?(?:chimera\s?vfx\s+)?projects?\b\s*(?:called\s+|named\s+)?[\"“']?") if req.has(r"\bprojects?\b") else None
+    if not m:
+        return
+    text, end = phrase(req.left[m.start() + 3:])
+    before = re.search(r"([\w' -]+?)\s*$", req.left[:m.start()])
+    if not text and req.option("project"):
+        text = req.option("project")
+    elif text:
+        req.cut(m.start() + 3, m.start() + 3 + end)
+    elif before:
+        # “my Rome project”
+        text = re.sub(r"(?i)^.*\b(?:my|the|export|show|me|of|render)\s+", "", before.group(1))
+    wish["project"] = text.strip(" \"“”'")
+
+
+FOLLOW = r"""(?ix)^\W*(?:now|and|also|but|again|then|ok(?:ay)?|instead|same|great|nice|cool|perfect|good|love\s+it|almost|hm+|can\s+you\s+(?:also|now)|could\s+you\s+(?:also|now))\b
+ |\b(?:it|that|this|them|the\s+(?:last|previous|same|whole)\s+\w+|the\s+(?:video|clip|title|titles|text|letters|caption|music|song|sound|montage|intro|slideshow|picture|animation|snow|rain|effect|effects|look|zoom|movement|end|start|beginning|cuts|gif|words|background))\b
+ |\b(?:faster|slower|longer|shorter|bigger|smaller|brighter|darker|warmer|cooler|louder|quieter|instead|undo|revert|less|more|another|different|without|remove|no)\b"""
+
+
+# ---------------------------------------------------------------------------------------------------- the picture
+
+def size_of(data):
+    """The kind and size of a picture, from its first bytes. (None, 0, 0) when it is none."""
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            return ("png",) + struct.unpack(">II", data[16:24])
+        if data[:2] == b"\xff\xd8":
+            at = 2
+            while at + 9 < len(data):
+                if data[at] != 0xFF:
+                    at += 1
+                    continue
+                mark = data[at + 1]
+                if 0xC0 <= mark <= 0xCF and mark not in (0xC4, 0xC8, 0xCC):
+                    h, w = struct.unpack(">HH", data[at + 5:at + 9])
+                    return "jpg", w, h
+                at += 2 + (0 if mark in (0xFF, 0x01) or 0xD0 <= mark <= 0xD9 else struct.unpack(">H", data[at + 2:at + 4])[0])
+            return "jpg", 1, 1
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            if data[12:16] == b"VP8X":
+                return "webp", 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+            if data[12:16] == b"VP8L":
+                b = int.from_bytes(data[21:25], "little")
+                return "webp", 1 + (b & 0x3FFF), 1 + (b >> 14 & 0x3FFF)
+            return "webp", struct.unpack("<H", data[26:28])[0] & 0x3FFF, struct.unpack("<H", data[28:30])[0] & 0x3FFF
+        if data[:6] in (b"GIF87a", b"GIF89a"):
+            return ("gif",) + struct.unpack("<HH", data[6:10])
+        if data[4:8] == b"ftyp":
+            return ("heic" if data[8:12] in (b"heic", b"heix", b"mif1", b"msf1", b"avif") else "mp4"), 1, 1
+    except (struct.error, IndexError):
+        pass
+    return None, 0, 0
+
+
+def save_picture(att, cache):
+    """The attached picture as a file, named by its contents: the same picture is there once."""
+    try:
+        data = base64.b64decode(att.get("data_base64") or "", validate=False)
+    except (ValueError, TypeError):
+        data = b""
+    if not data:
+        raise JobError("The attached file didn't arrive in one piece. Attach it again.", 2)
+    kind, w, h = size_of(data)
+    if not kind or w < 1 or h < 1:
+        raise JobError("The attached file is no picture chimeraVFX can open: attach a PNG, JPEG or WebP.", 2)
+    if w * h > 130000000 or max(w, h) > 24000:
+        raise JobError("The attached picture is %d × %d pixels, which is too large. Attach one of at most 12000 pixels a side." % (w, h), 2)
+    digest = hashlib.sha256(data).hexdigest()
+    path = os.path.join(cache, "pictures", digest[:24] + "." + kind)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.isfile(path) or os.path.getsize(path) != len(data):
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    os.utime(path)
+    name = os.path.splitext(os.path.basename(str(att.get("name") or "")))[0]
+    if re.fullmatch(r"(?i)(?:image|img|photo|picture|pic|attachment|screenshot|clipboard|untitled|file|dsc|dscf|pxl)?[\W_\d]*(?:at[\W\d]*)?", name) or len(name) > 40:
+        name = ""
+    return {"path": path, "name": name, "kind": "video" if kind == "mp4" else "image", "attached": True, "digest": digest}
+
+
+# ------------------------------------------------------------------------------------------------------- chimeravfx
+
+def tool_path():
+    """The command inside the app, or the one tests name."""
+    own = os.environ.get("CHIMERAVFX_TOOL")
+    for p in [own] if own else ["/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", os.path.join(HOME, "Applications/chimeraVFX.app/Contents/Helpers/chimeravfx")]:
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+class Tool:
+    """chimeravfx with a home folder of its own."""
+
+    def __init__(self, cache, work):
+        self.path, self.home, self.work, self.process = tool_path(), os.path.join(cache, "home"), work, None
+        os.makedirs(self.home, exist_ok=True)
+
+    def run(self, ops, low, high, message):
+        """Runs commands as one step and gives back its answer. Its progress is the part from `low` to `high` of ours."""
+        with open(os.path.join(self.work, "ops.json"), "w", encoding="utf-8") as f:
+            json.dump(ops, f, ensure_ascii=False)
+        note("ops " + json.dumps(ops, ensure_ascii=False)[:6000])
+        progress(low, message)
+        answer = os.path.join(self.work, "answer.json")
+        said, last, began, errors, rest = "", time.time(), time.time(), [], b""
+        with open(answer, "wb") as out:
+            self.process = p = subprocess.Popen([self.path, "--offline", "--json", "--progress", "--agent", "Chimera", "--home", self.home, "apply", f.name], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE)
+            try:
+                while True:
+                    ready = select.select([p.stderr], [], [], 5)[0]
+                    data = os.read(p.stderr.fileno(), 65536) if ready else None
+                    if data == b"":
+                        break
+                    lines = (rest + (data or b"")).split(b"\n")
+                    rest = lines.pop()
+                    for ln in lines:
+                        try:
+                            j = json.loads(ln)
+                            far, said = low + (high - low) * float(j["fraction"]), str(j.get("message", ""))
+                        except (ValueError, KeyError, TypeError):
+                            errors.append(ln.decode("utf-8", "replace"))
+                            continue
+                        if time.time() - last > 0.5:
+                            last = time.time()
+                            progress(far, "Making the video: %d %%" % (100 * float(j["fraction"])) if said.startswith("Exporting") else message)
+                    if time.time() - last > 12:
+                        last = time.time()
+                        progress(low, message)
+                p.wait()
+            finally:
+                self.stop()
+        note("took %.1f s" % (time.time() - began))
+        try:
+            with open(answer, encoding="utf-8") as g:
+                j = json.load(g)
+        except ValueError:
+            note("no answer: " + " ".join(errors)[-1500:])
+            raise JobError("chimeraVFX gave up in the middle of it. Try again; if it happens again, last-job.log in this Head's cache says more.", retryable=True)
+        note("answer " + str(j.get("message"))[:3000] + " " + " / ".join(j.get("warnings") or [])[:2000])
+        if not j.get("ok"):
+            raise JobError(plain_error(str(j.get("message") or "")), 1)
+        return j
+
+    def stop(self):
+        p = self.process
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(4)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+
+
+def plain_error(text):
+    """An error of the tool without what only a program needs."""
+    if re.search(r"“[0-9a-f]{24}\.\w+” can't be read", text):
+        return "The attached picture can't be read: it is damaged or incomplete. Attach it again, or another one."
+    text = re.sub(r"^.*Export \w+ \(“[^”]*”\) failed: ", "", text.strip(), flags=re.S)
+    return "chimeraVFX couldn't do it: " + re.sub(r"^Step \d+ \(\w+\) failed: ", "", text).split("\n")[0][:400]
+
+
+# ------------------------------------------------------------------------------------------------------- plans
+
+class History:
+    """The last plans, newest last, with the files that came of them."""
+
+    def __init__(self, cache):
+        self.path = os.path.join(cache, "history.json")
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.entries = [e for e in json.load(f) if isinstance(e.get("plan"), dict)]
+        except (OSError, ValueError, AttributeError, TypeError):
+            self.entries = []
+
+    def newest(self):
+        return self.entries[-1] if self.entries and time.time() - self.entries[-1].get("time", 0) < FRESH else None
+
+    def of_file(self, digest):
+        return next((e for e in reversed(self.entries) if digest in e.get("files", [])), None)
+
+    def before(self, entry):
+        return next((e for e in self.entries if e["id"] == entry.get("parent")), None)
+
+    def add(self, plan, files, parent):
+        self.entries.append({"id": "%x" % int(time.time() * 1000), "time": time.time(), "plan": plan, "files": files, "parent": parent})
+        self.entries = self.entries[-KEPT_PLANS:]
+        with open(self.path + ".part", "w", encoding="utf-8") as f:
+            json.dump(self.entries, f, ensure_ascii=False)
+        os.replace(self.path + ".part", self.path)
+
+
+def read_wish(req, library, picture=None, last=None):
+    """What the words ask for, before chimeravfx has been asked what the looks are. `last`: the plan of the video they are about."""
+    wish, follow = {}, last is not None
+    read_project(req, wish)
+    read_shape(req, wish)
+    alone = not picture and not follow and not req.has(MONTAGE) and not req.has(r"\bmy\s+(?:\w+\s+){0,4}" + NOUN)
+    read_title(req, wish, alone, follow)
+    read_title_style(req, wish, "title" in wish or follow and bool(req.has(r"\b(?:titles?|text|words?|captions?|headline|letters)\b")))
+    read_times(req, wish)
+    read_speed(req, wish)
+    read_sound(req, wish)
+    read_transition(req, wish)
+    read_output(req, wish)
+    if "project" not in wish:
+        read_media(req, wish, library, follow, picture)
+    if "clips" not in wish and not picture and not follow and "project" not in wish and not wish.get("lost"):
+        read_backdrop(req, wish)
+    if req.take(r"\b(?:undo(?:\s+(?:that|it|this))?|revert|go\s+back(?:\s+to\s+\w+(?:\s+\w+){0,3})?|(?:back\s+to\s+)?(?:the\s+)?(?:previous|earlier)\s+(?:version|one))\b"):
+        wish["undo"] = True
+    if req.take(r"\b(?:no|without|remove|delete|drop|lose|take\s+(?:away|off|out))\s+(?:the\s+|any\s+)?(?:titles?|text|words|captions?|headline|writing)\b"):
+        wish["title"] = None
+    if req.take(r"\b(?:no|without|remove|delete|drop)\s+(?:the\s+|any\s+|all\s+)?(?:effects?|looks?|filters?)\b|\b(?:original|normal)\s+(?:look|colou?rs)\b"):
+        wish["plain"] = True
+    if req.take(r"\b(?:hold|keep)\s+(?:it\s+)?still\b|\b(?:no|without)\s+(?:the\s+|any\s+)?(?:movement|motion|zoom|camera\s+move\w*)\b|\bdon't\s+move\b|\bstatic\b"):
+        wish["still"] = True
+    if req.take(r"\blonger\b"):
+        wish["change"] = wish.get("change", []) + ["longer"]
+    elif req.take(r"\bshorter\b"):
+        wish["change"] = wish.get("change", []) + ["shorter"]
+    if req.take(r"\binstead\b"):
+        wish["instead"] = True
+    m = req.take(r"^\W*(?:now\s+|and\s+|but\s+)*in\s+(%s)\W*$" % "|".join(COLORS)) if follow and last.get("title") else None
+    if m:
+        wish["title_color"] = m.group(1).lower()
+    # Words for a look that is no name in the library: “like a page from an old diary”
+    likes = [m.group(1) or m.group(2) for m in re.finditer(r"\b(?:look(?:s|ing)?\s+like|in\s+the\s+style\s+of|as\s+if\s+(?:it\s+(?:was|were)\s+)?|inspired\s+by)\s+(?:it's\s+|it\s+was\s+)?(?:an?\s+|the\s+)?([^|,.;!?]{3,60})|\b((?:[\w'&-]+\s+){1,3}?)(?:look|effect|style|vibes?|aesthetic|filter|feel|colou?rs|grade)\b", req.left, re.I)]
+    wish["ask"] = [t.strip() for t in likes if any(w not in FILLER for w in words_of(t))][:3]
+    for name in ("look", "movement"):
+        own = [w for w in words_of(req.option(name) or "") if w not in FILLER]
+        if own and all(w in words_of(req.left) for w in own):
+            wish["ask"].append(req.option(name))
+    wish["words"] = req.left
+    return wish
+
+
+def look_ups(wish):
+    """The questions for chimeravfx about the words of a wish."""
+    ops = [{"op": "style", "style": wish["words"].strip() or "as it is", "exact": True}] + [{"op": "style", "style": t} for t in wish["ask"]]
+    if wish.get("design"):
+        ops.append({"op": "list_titles", "query": wish["design"]})
+    if wish.get("transition"):
+        ops.append({"op": "list_transitions", "query": wish["transition"]})
+    if wish.get("backdrop"):
+        ops += [{"op": "list_effects", "kind": "generators", "query": wish["backdrop"]}, {"op": "style", "style": wish["backdrop"], "exact": True}]
+    return ops
+
+
+REDRAWN = {"paint", "print", "stylize", "retro", "glitch", "y2k", "trippy", "stack"}     # looks of which one is enough
+OVER = {"snow", "rain", "confetti", "petals", "hearts", "fire", "sparks", "fog", "dust", "bokehLights", "lightning", "fireworks", "burstShapes", "laserBeams", "speedLines", "discoLights", "codeRain", "scribbles", "vignetteLight"}
+
+
+def background(found):
+    """The best generator an answer has. Those one can see through get a dark ground."""
+    first, name = found["results"][0], found["names"][0]
+    return {"generator": "smokeBackdrop", "over": first, "name": name} if first in OVER else {"generator": first, "name": name}
+
+
+def understand(wish, steps):
+    """Puts what chimeravfx has answered into the wish: parts of a look, the title's design, the background."""
+    steps = list(steps)
+    found = steps.pop(0)
+    parts, without = found.get("parts", []), found.get("without", [])
+    looks = lambda ps: [p for p in ps if p["kind"] != "motion"]
+    for asked in wish["ask"]:
+        more = steps.pop(0).get("parts", [])
+        # Only when no name was in the words. (One wish for a look is enough of a guess.)
+        parts += [p for p in more if p["kind"] == "motion" and not any(q["kind"] == "motion" for q in parts)] + (looks(more)[:1] if not looks(parts) else [])
+        if not more and not parts:
+            wish.setdefault("unknown", []).append(asked)
+    wish["parts"], wish["without"] = parts, without
+    if wish.get("design"):
+        r = steps.pop(0).get("results", [])
+        if r:
+            wish["design"] = r[0]
+        else:
+            name = wish.pop("design")
+            if name.lower() not in COLORS:
+                wish["no_design"] = name
+    if wish.get("transition"):
+        r = steps.pop(0).get("results", [])
+        wish["transition"] = r[0] if r else "crossfade"
+    if wish.get("backdrop"):
+        words, found, more = wish["backdrop"], steps.pop(0), steps.pop(0).get("parts", [])
+        r = found.get("results", [])
+        color = next((c for c in words_of(words) if c in COLORS), None)
+        if color and not [w for w in words_of(words) if w not in COLORS and w not in ("plain", "solid", "simple", "flat", "bright", "dark", "light", "deep")]:
+            wish["backdrop"] = {"color": color}
+        elif r:
+            wish["backdrop"] = background(found)
+        elif color:
+            wish["backdrop"] = {"color": color}
+        else:
+            wish["no_backdrop"] = wish.pop("backdrop")
+            # “over something VHS”: no picture, but a look
+            wish["parts"] += [p for p in more if p not in parts]
+
+
+def scene_plan(wish, picture):
+    """A plan for something new."""
+    plan = {"kind": "scene", "looks": [], "motions": [], "overlays": []}
+    if wish.get("project"):
+        plan["kind"], plan["project"] = "project", wish["project"]
+    elif picture:
+        plan["clips"] = [picture]
+    elif wish.get("clips"):
+        plan["clips"] = wish["clips"]
+        if wish.get("many"):
+            plan["kind"] = "montage"
+    elif wish.get("title") or wish.get("backdrop"):
+        plan["kind"] = "title"
+    else:
+        return None
+    return plan
+
+
+SETTINGS = ("shape", "size", "whole", "part", "each", "pace", "transition", "mute", "reverse", "ramp", "turn", "backdrop", "output")
+
+
+def apply_wish(plan, wish, follow):
+    """Changes a plan by a wish. True when there was anything to change."""
+    before = json.dumps(plan, sort_keys=True)
+    if wish.get("plain"):
+        plan["looks"], plan["overlays"] = [], []
+    for p in wish.get("without", []):
+        for key in ("looks", "motions", "overlays"):
+            plan[key] = [q for q in plan[key] if q["name"] != p["name"]]
+    motions = [p for p in wish["parts"] if p["kind"] == "motion"]
+    looks = [p for p in wish["parts"] if p["kind"] not in ("motion", "overlay")]
+    if motions:
+        plan["motions"], plan["still"] = motions, False
+    if wish.get("still"):
+        plan["motions"], plan["still"] = [], True
+    if looks and wish.get("instead"):
+        plan["looks"] = []
+    for p in looks:
+        # A picture that was a tape becomes an oil painting, not an oil painting of a tape; a color grade joins what is there.
+        if follow and p["category"] in REDRAWN:
+            plan["looks"] = [q for q in plan["looks"] if q["category"] not in REDRAWN]
+        plan["looks"] = [q for q in plan["looks"] if q["name"] != p["name"]] + [p]
+    for p in wish["parts"]:
+        if p["kind"] == "overlay" and p["name"] not in [q["name"] for q in plan["overlays"]]:
+            plan["overlays"].append(p)
+    if "title" in wish:
+        plan["title"] = {**(plan.get("title") or {}), "lines": wish["title"]} if wish["title"] else None
+    if plan.get("title"):
+        for key in ("when", "where", "color", "scale"):
+            if "title_" + key in wish:
+                plan["title"][key] = wish["title_" + key]
+        if "design" in wish:
+            plan["title"]["design"] = wish["design"]
+    for key in SETTINGS:
+        if key in wish:
+            plan[key] = wish[key]
+    if follow and "reverse" in wish and re.search(r'"reverse": true', before):
+        plan["reverse"] = False
+    if "seconds" in wish:
+        plan["seconds"] = min(LONGEST, max(1.0, wish["seconds"]))
+    if "speed" in wish:
+        plan["speed"] = min(16.0, max(0.1, wish["speed"]))
+    if "music" in wish:
+        plan["music"] = {**wish["music"], "loud": (plan.get("music") or {}).get("loud", 1)} if wish["music"] else None
+    if wish.get("clips") and follow:
+        plan["clips"] = wish["clips"]
+    for c in wish.get("change", []):
+        change(plan, c, follow)
+    return json.dumps(plan, sort_keys=True) != before
+
+
+def change(plan, what, follow):
+    """“faster”, “longer”, “title bigger”: more or less of what is there."""
+    video = plan["kind"] == "scene" and plan["clips"][0]["kind"] == "video"
+    if what in ("faster", "slower"):
+        k = (2.0 if not follow else 1.5) if what == "faster" else (0.5 if not follow else 1 / 1.5)
+        if plan["kind"] == "montage":
+            order = ["slow", "usual", "quick", "every"]
+            plan["pace"] = order[max(0, min(3, order.index(plan.get("pace") or "usual") + (1 if what == "faster" else -1)))]
+        elif video or plan["kind"] == "project":
+            plan["speed"] = min(16.0, max(0.1, (plan.get("speed") or 1) * k))
+        else:
+            plan["seconds"] = min(LONGEST, max(1.5, plan.get("length", 5) / k))
+    elif what in ("longer", "shorter"):
+        plan["seconds"] = min(LONGEST, max(1.5, plan.get("length", 5) * (1.5 if what == "longer" else 0.6)))
+    elif what in ("louder", "quieter") and plan.get("music"):
+        plan["music"]["loud"] = min(3.0, max(0.1, plan["music"].get("loud", 1) * (1.6 if what == "louder" else 0.55)))
+    elif what.startswith("title") and plan.get("title"):
+        plan["title"]["scale"] = min(3.0, max(0.3, plan["title"].get("scale", 1) * (1.35 if what.endswith("bigger") else 0.75)))
+
+
+# ------------------------------------------------------------------------------------------------- from plan to video
+
+DESIGN_FOR = [   # a title that suits the look, when none was asked for
+    (r"Mall Photo Booth|Digicam|Flip Phone|Bubblegum|After School", "Chrome Y2K"), (r"Glitch|Signal|Datamosh|Corrupt|RGB", "Glitch Title"), (r"Neon|Cyber", "Neon Sign"),
+    (r"Matinee|Golden Reel|Hard Shadow|Midnight|Flicker", "Cinematic"), (r"Silent|Old Film|Typew", "Typewriter"), (r"Pocket Console|Home Computer|Dither|Pixel", "Arcade"), (r"Blush|Dream|Soft", "Thin and Wide"),
+]
+BACKDROP_FOR = {"Chrome Y2K": "bubblesY2K", "Cinematic": "smokeBackdrop", "Neon Sign": "smokeBackdrop", "Retro Sunset": "synthHorizon", "Arcade": "starfield", "Typewriter": "paperTexture",
+                "Paper Label": "paperTexture", "Glitch Title": "tvStatic", "Thin and Wide": "silk", "News Banner": "network"}
+LOW = {"Big Headline", "Clean Title", "Cinematic", "Thin and Wide", "Chrome Y2K", "Neon Sign", "Glitch Title", "Typewriter", "Arcade", "Boxed Title", "Paper Label", "Line Reveal", "Outline Stack"}
+PACES = {"slow": 8, "quick": 2, "every": 1}
+
+
+class Maker:
+    """Turns a plan into commands."""
+
+    def __init__(self, plan, out):
+        self.plan, self.out = plan, out
+        self.notes, self.files = [], []
+
+    def start(self):
+        """The project with its media. Asks for their sizes and lengths on the way."""
+        plan, clips = self.plan, self.plan.get("clips") or []
+        self.label = self.name()
+        shape = plan.get("shape") or (clips[0]["path"] if clips and plan["kind"] == "scene" else None)
+        ops = [{"op": "create_project", "name": self.label, "format": shape or "landscape"}]
+        paths = [c["path"] for c in clips] + ([plan["music"]["path"]] if plan.get("music") else [])
+        if paths:
+            ops.append({"op": "import_media", "files": paths, "describe": False})
+        return ops
+
+    def name(self):
+        """What the video is called, in the chat and as a file."""
+        plan, clips = self.plan, self.plan.get("clips") or []
+        title = " ".join((plan.get("title") or {}).get("lines") or [])
+        own = {"montage": plan.get("topic") or "Montage", "project": plan.get("project")}.get(plan["kind"]) or (clips[0]["name"] if clips else (plan.get("backdrop") or {}).get("name", ""))
+        look = (plan["looks"] or plan["motions"] or [{"name": ""}])[0]["name"].split(" + ")[0]
+        text = title[:40] or " ".join(t for t in (own, look) if t) or "Clip"
+        return re.sub(r"\s+", " ", re.sub(r"[^\w\s'&!-]", " ", text)).strip()[:60] or "Clip"
+
+    def file(self, ending):
+        base = re.sub(r"[^\w-]+", "-", unicodedata.normalize("NFC", self.label.lower())).strip("-_") or "clip"
+        n = 1
+        while os.path.exists(os.path.join(self.out, "%s%s.%s" % (base, "-%d" % n if n > 1 else "", ending))):
+            n += 1
+        path = os.path.join(self.out, "%s%s.%s" % (base, "-%d" % n if n > 1 else "", ending))
+        return path
+
+    # ---- the pieces
+
+    def put(self, parts, clip):
+        ops = [dict(o, clip=clip) for p in parts for o in p["ops"]]
+        titled = self.plan["kind"] == "scene" and self.plan.get("title") and (self.plan["title"].get("where") or "bottom") != "center"
+        if any(o.get("stack") in ("Matinee", "Neon Noir") for o in ops) and (titled or self.width * 2 < self.height * 3):
+            # The bars of the cinema would hide the title, or leave little of a picture that isn't wide.
+            ops.append({"op": "remove_effect", "clip": clip, "effect": "cinemaBars"})
+        return ops
+
+    def build(self, info):
+        """The commands that build the video in its project; `info` is what is known about the files."""
+        plan, kind = self.plan, self.plan["kind"]
+        self.width, self.height = self.frame(info)
+        ops = [{"op": "update_project", "width": self.width, "height": self.height}] if (self.width, self.height) != (info["width"], info["height"]) else []
+        ops += {"scene": self.scene, "montage": self.montage, "title": self.backdrop, "project": self.project}[kind](info)
+        # What a screen or a tape does to the picture it does to the title, too. Other looks leave the title clean: paint is on the picture
+        # itself, colors are on all that lies under the title.
+        screens = [p for p in plan["looks"] if p["screen"] or kind in ("title", "project")]
+        rest = [p for p in plan["looks"] if p not in screens and p["kind"] != "turn"]
+        colors = [p for p in rest if kind == "montage" or plan["overlays"] and p["category"] in ("color", "look", "grade")]
+        ops += self.put([p for p in rest if p not in colors], "$main.clip")
+        for p in plan["overlays"]:
+            ops += [dict(o, at=0, duration=self.length, how="connect") for o in p["ops"]]
+        ops += self.over(colors, "grade") + self.title() + self.over(screens, "screen")
+        if kind != "montage":
+            ops += self.music(info)
+        return ops
+
+    def frame(self, info):
+        """The size of the frame. A picture comes back as large as it was, up to what screens show. One that is turned lies on its side."""
+        w, h = info["width"], info["height"]
+        if self.plan["kind"] == "scene" and not self.plan.get("shape"):
+            wide, high = info["media"][0]["width"], info["media"][0]["height"]
+            if self.is_picture and max(wide, high) > max(w, h):
+                k = min(1, 2560 / max(wide, high))
+                w, h = max(64, round(wide * k / 2) * 2), max(64, round(high * k / 2) * 2)
+            if (self.plan.get("turn") or 0) % 180:
+                w, h = h, w
+        return w, h
+
+    def over(self, parts, name):
+        """Looks on everything that is there so far."""
+        if not parts:
+            return []
+        return [{"op": "add_adjustment", "at": 0, "duration": self.length, "as": name}] + self.put(parts, "$%s.clip" % name)
+
+    def played(self, name, whole):
+        """Where something of so many seconds starts and ends, and how fast it plays. It sets how long the video is."""
+        plan, (a, b) = self.plan, self.plan.get("part") or (0, None)
+        a, b = max(0.0, whole + a) if a < 0 else a, whole + b if b and b < 0 else b
+        if a >= whole:
+            raise JobError("“%s” is only %s seconds long, so there is nothing at %s seconds. Name a part inside it." % (name, short(whole), short(a)), 2)
+        if b and b > whole + 0.1:
+            self.notes.append("It ends at %s seconds, so this does, too." % short(whole))
+        b, speed, most = min(b or whole, whole), plan.get("speed") or 1, plan.get("seconds") or LONGEST
+        self.length = (b - a) / speed
+        if self.length > most:
+            if not plan.get("seconds"):
+                self.notes.append("It is the first %d seconds; name a part, like “from 3:00 to 5:00”, for another." % LONGEST)
+            elif not plan.get("part"):
+                self.notes.append("It is the beginning; for another part say, for example, “from %d:%02d on”." % divmod(whole / 2, 60))
+            b, self.length = a + most * speed, most
+        elif most > self.length + 0.5 and plan.get("seconds"):
+            self.notes.append("There are no more than %s seconds of it." % short(self.length))
+        return round(a, 3), round(b, 3), speed
+
+    def way(self):
+        return ([{"op": "reverse", "clip": "$main.clip", "on": True}] if self.plan.get("reverse") else []) + ([{"op": "speed_ramp", "clip": "$main.clip", "style": "hero"}] if self.plan.get("ramp") else [])
+
+    def scene(self, info):
+        """One picture or clip."""
+        plan, m = self.plan, info["media"][0]
+        op = {"op": "add_clip", "media": m["id"], "fit": "fit" if plan.get("whole") else "fill", "as": "main"}
+        ops, moves = [op], plan["motions"]
+        if m["kind"] == "image":
+            self.length = plan.get("seconds") or (6.0 if plan.get("title") else 5.0)
+            op["duration"] = self.length
+            if not moves and not plan.get("still") and not self.is_picture and not any(p["name"].startswith("Animated") for p in plan["looks"]):
+                moves = [{"ops": [{"op": "apply_motion", "motion": "Slow Push In"}], "name": "Slow Push In", "assumed": True}]
+                self.notes.append("I let it slowly push in; name another movement to change that.")
+        else:
+            start, end, speed = self.played(plan["clips"][0]["name"], m["duration"])
+            op.update({"in": start, "out": end, "speed": speed})
+            if plan.get("mute"):
+                op["volume"] = 0
+            elif plan.get("music") and m["sound"]:
+                op["volume"] = 60
+            ops += self.way()
+        ops += self.put([p for p in plan["looks"] if p["kind"] == "turn"], "$main.clip")
+        wide, high, turn = m["width"], max(1, m["height"]), plan.get("turn")
+        if turn:
+            ops.append({"op": "set", "clip": "$main.clip", "set": {"rotation": turn}})
+        if turn and turn % 180:
+            # chimeravfx sizes it for the frame as it was before it was turned.
+            choose = min if plan.get("whole") else max
+            now = choose(self.width / wide, self.height / high)
+            ops[-1]["set"]["scale"] = round(100 * choose(self.width / high / now, self.height / wide / now), 2)
+            wide, high = high, wide
+        own, frame = wide / high, self.width / self.height
+        if abs(own / frame - 1) > 0.03:
+            if plan.get("whole") and not turn:
+                ops.append({"op": "fit_media", "clip": "$main.clip", "style": "blur"})
+            else:
+                # What the eye goes to stays in the frame.
+                ops.append({"op": "fit_media", "clip": "$main.clip", "style": "crop"})
+                if abs(own / frame - 1) > 0.25:
+                    self.notes.append("It is cropped to fill the frame; say “the whole picture” to see all of it.")
+        return ops + self.put(moves, "$main.clip")
+
+    def montage(self, info):
+        plan = self.plan
+        clips = [m for m in info["media"] if m["kind"] != "audio"]
+        songs = [m for m in info["media"] if m["kind"] == "audio"]
+        op = {"op": "cut_to_beat", "media": [m["id"] for m in clips], "as": "main"}
+        self.length = plan.get("seconds") or (plan["each"] * len(clips) if plan.get("each") else None) or min(30.0, max(6.0, 2.5 * len(clips)))
+        self.length = min(self.length, LONGEST)
+        if songs:
+            op["music"] = songs[0]["id"]
+            if songs[0]["duration"] < self.length:
+                self.length = songs[0]["duration"]
+                self.notes.append("It is as long as the song.")
+        op["duration"] = round(self.length, 2)
+        if plan.get("each"):
+            op["every"] = plan["each"] * 2      # (without a song a beat is half a second)
+        elif plan.get("pace") in PACES:
+            op["every"] = PACES[plan["pace"]]
+        if plan["motions"]:
+            op["motion"] = plan["motions"][0]["name"]
+        if plan.get("speed"):
+            op["speed"] = plan["speed"]
+        if plan.get("transition"):
+            op["transition"] = plan["transition"]
+        if plan.get("mute") is False:
+            op["keep_sound"] = True
+        op["fit"] = "blur" if plan.get("whole") else "crop"
+        if not plan.get("whole") and any(abs(m["width"] / max(1, m["height"]) / (self.width / self.height) - 1) > 0.5 for m in clips):
+            self.notes.append("They are cropped to fill the frame; say “the whole picture” to see all of them.")
+        return [op]
+
+    def backdrop(self, info):
+        """What stands behind a title that has no picture."""
+        plan = self.plan
+        self.length = plan.get("seconds") or (6.0 if plan.get("title") else 8.0)
+        b = plan.get("backdrop") or {"generator": BACKDROP_FOR.get(self.design(), "meshGradient")}
+        if b.get("color"):
+            return [{"op": "add_solid", "color": b["color"], "duration": self.length, "as": "main"}]
+        ops = [{"op": "add_generator", "generator": b["generator"], "duration": self.length, "as": "main"}]
+        if b.get("over"):
+            ops.append({"op": "add_generator", "generator": b["over"], "at": 0, "duration": self.length, "how": "connect"})
+        return ops
+
+    def project(self, info):
+        """One of the person's own projects, in our home folder. For a part of it, another speed or a movement it becomes one clip."""
+        plan, start, end, speed = self.plan, *self.played(self.plan["project"], info["duration"])
+        ops = [{"op": "trim", "clip": "$main.clip", "in": start, "out": end}] if end - start < info["duration"] - 0.05 else []
+        if speed != 1 or plan.get("mute"):
+            ops.append({"op": "set", "clip": "$main.clip", "set": {"speed": speed, "volume": 0 if plan.get("mute") else 100}})
+        ops += self.way() + self.put(plan["motions"], "$main.clip")
+        return [{"op": "group", "clip": "all", "name": self.label, "as": "main"}] + ops if ops else []
+
+    def design(self):
+        """The title's design: the one asked for, or one that suits the rest."""
+        t = self.plan.get("title")
+        if not t:
+            return None
+        if t.get("design"):
+            return t["design"]
+        text = " ".join(p["name"] for p in self.plan["looks"]) + " " + str((self.plan.get("backdrop") or {}).get("generator") or "")
+        fits = next((d for pattern, d in DESIGN_FOR if re.search(pattern, text, re.I)), None)
+        if (self.plan.get("backdrop") or {}).get("generator") in BACKDROP_FOR.values() and not fits:
+            fits = next(d for d, g in BACKDROP_FOR.items() if g == self.plan["backdrop"]["generator"])
+        long = max(len(x) for x in t["lines"])
+        if long > 40 or fits in ("Neon Sign", "Chrome Y2K", "Glitch Title", "Retro Sunset", "Arcade") and long > 22:
+            fits = "Clean Title"
+        # (Three words and more would be a tower of three lines.)
+        return fits or ("Big Headline" if long <= 16 and len(t["lines"]) == 1 and len(t["lines"][0].split()) < 3 else "Cinematic" if self.plan["kind"] == "title" else "Clean Title")
+
+    def title(self):
+        t = self.plan.get("title")
+        if not t:
+            return []
+        when, total = t.get("when") or ("all" if self.length <= 8 else "start"), self.length
+        if when == "end":
+            long = min(4.0, total * 0.6)
+            at = total - long
+        elif when == "start":
+            at, long = min(0.4, total * 0.05), min(5.0, total * 0.8)
+        else:
+            at = min(0.3, total * 0.05)
+            long = total - at
+        op = {"op": "add_title", "title": self.design(), "texts": t["lines"], "at": round(at, 2), "duration": round(long, 2)}
+        if t.get("where"):
+            op["position"] = t["where"]
+        elif self.plan["kind"] == "scene" and op["title"] in LOW:
+            # What a picture is about is in its middle.
+            op["position"] = "bottom"
+        if t.get("color"):
+            op["color"] = t["color"]
+        if t.get("scale"):
+            op["scale"] = round(100 * t["scale"])
+        self.titled = at + long * 0.55
+        return [op]
+
+    def music(self, info):
+        if not self.plan.get("music"):
+            return []
+        song = next(m for m in info["media"] if m["kind"] == "audio")
+        others = self.plan["kind"] == "scene" and info["media"][0].get("sound") and not self.plan.get("mute")
+        long = min(self.length, song["duration"])
+        return [{"op": "add_clip", "media": song["id"], "lane": -1, "at": 0, "duration": round(long, 2), "volume": round(min(200, (55 if others else 100) * self.plan["music"].get("loud", 1))), "fadeOut": min(1.5, long / 4)}]
+
+    # ---- what comes out
+
+    @property
+    def is_picture(self):
+        return self.plan.get("output") == "picture"
+
+    def exports(self):
+        plan, ops = self.plan, []
+        still = plan.get("output") in ("picture", "both")
+        if still:
+            moments = [p["moment"] for p in plan["looks"]] + ([self.titled] if plan.get("title") else [])
+            clear = any("cutout" in str(p["ops"]) for p in plan["looks"]) and not plan["overlays"]
+            path = self.file("png")
+            ops.append({"op": "render_frame", "at": round(min(self.length * 0.95, max(moments or [self.length / 2])), 2), "file": path, "width": 320, **({"transparent": True} if clear else {})})
+            self.files.append(path)
+        if plan.get("output") == "gif":
+            path = self.file("gif")
+            long, wide = min(self.length, 8.0), 480 if self.length <= 4 else 400
+            if self.length > 8:
+                self.notes.append("A GIF gets large fast, so it has the first 8 seconds.")
+            k = wide / max(self.width, self.height)
+            ops.append({"op": "export_video", "file": path, "format": "gif", "size": "%dx%d" % (round(self.width * k), round(self.height * k)), "fps": 15 if long <= 4 else 12, "to": long, "quality": "good"})
+            self.files.append(path)
+        elif plan.get("output") != "picture":
+            path = self.file("mp4")
+            op = {"op": "export_video", "file": path, "max_mb": FILE_MB * 0.98, "quality": "good", "to": round(self.length, 3)}
+            if plan.get("size"):
+                op["size"] = plan["size"]
+            ops.append(op)
+            self.files.append(path)
+        return ops
+
+
+def find_project(name):
+    """One of the person's own projects, by its name: (its id, its data)."""
+    want = "".join(words_of(name))
+    found = []
+    for path in glob.glob(os.path.join(PROJECTS, "*.json")):
+        try:
+            if os.path.getsize(path) > 100000000:
+                continue
+            with open(path, encoding="utf-8") as f:
+                j = json.load(f)
+            key = "".join(words_of(j.get("name", "")))
+        except (OSError, ValueError, AttributeError):
+            continue
+        fit = 3 if key == want else 2 if want and want in key else difflib.SequenceMatcher(None, want, key).ratio() if want else 0
+        found.append((fit, os.path.getmtime(path), path, j))
+    if not found:
+        raise JobError("There are no chimeraVFX projects on this Mac yet.", 2)
+    best = max(found, key=lambda x: x[:2])
+    if best[0] < 0.75:
+        raise JobError("There is no chimeraVFX project called “%s”. Write its name as it stands in chimeraVFX's list of projects." % name[:60], 2)
+    return best[2], best[3]
+
+
+def prune(cache, history):
+    """Keeps the cache small: what no plan of the last ones uses goes, and when it is still too large, everything old."""
+    used = {c["path"] for e in history.entries for c in e["plan"].get("clips") or []}
+    projects = os.path.join(cache, "home", "Projects")
+    kept = [os.path.basename(p)[:-5] for p in sorted(glob.glob(os.path.join(projects, "*.json")), key=os.path.getmtime)[-4:]]
+    for name in os.listdir(projects) if os.path.isdir(projects) else []:
+        if os.path.splitext(name)[0] not in kept:
+            path = os.path.join(projects, name)
+            shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
+    for path in glob.glob(os.path.join(cache, "pictures", "*")):
+        if path not in used and time.time() - os.path.getmtime(path) > 3600:
+            os.remove(path)
+    files = []
+    for folder, _, names in os.walk(cache):
+        for n in names:
+            try:
+                s = os.lstat(os.path.join(folder, n))
+                files.append((s.st_mtime, s.st_size, os.path.join(folder, n)))
+            except OSError:
+                pass
+    total = sum(f[1] for f in files)
+    for when, size, path in sorted(files):
+        if total <= KEPT_BYTES:
+            break
+        if os.path.basename(path) not in ("history.json", "lock"):
+            os.remove(path)
+            total -= size
+
+
+# ------------------------------------------------------------------------------------------------------- one job
+
+def lost_text(what, name, folders):
+    where = listed([tilde(f) for f in folders]) or "any of the folders in media-folders.txt"
+    hint = "Write its name as the file is called, or add its folder to media-folders.txt in this Head's folder"
+    return "There is no %s called “%s” in %s. %s." % (what, name[:60], where, hint)
+
+
+HELP = "Attach a picture and say what should happen with it (“make this a 6 second vertical clip with a slow push in”), name a clip or folder of yours (“a 20 second montage of my Iceland clips”), or ask for a title (“an intro that says CHIMERA in chrome letters”)."
+
+
+def make_plan(req, picture, library, history, ask):
+    """The plan for a message, and the entry it changes. `ask` sends questions to chimeravfx."""
+    base = history.of_file(picture["digest"]) if picture else history.newest()
+    same = not base and picture and req.has(r"\b(?:the\s+)?same\b|\blikewise\b|\bthis\s+one\s+too\b") and history.newest()
+    text = req.left
+    if same or base and (picture or re.search(FOLLOW, text)) and not re.search(r"(?i)\b(?:make|create|give\s+me|i\s+want|i\s+need|an?)\s+(?:[\w-]+\s+){0,6}(?:intro|outro|montage|slideshow|title\s+card|opener)\b", text):
+        plan = json.loads(json.dumps((same or base)["plan"]))
+        wish = read_wish(req, library, picture if same else None, plan)
+        # A clip or project of its own makes it something new, even when it says “it”.
+        if same or not wish.get("project") and not (wish.get("clips") and (wish.get("many") or not re.search(r"(?i)^\W*(?:now|and|also|use|with)\b|\binstead\b", text))):
+            return changed(plan, same or base, wish, picture if same else None, library, history, ask)
+        req.left = text
+    wish = read_wish(req, library, picture)
+    plan = scene_plan(wish, picture)
+    if not plan and base and not wish.get("lost"):
+        # “add snow”, “vertical”: there is nothing it could be about but the last video.
+        req.left = text
+        plan = json.loads(json.dumps(base["plan"]))
+        return changed(plan, base, read_wish(req, library, None, plan), None, library, history, ask)
+    understand(wish, ask(look_ups(wish)))
+    if not plan:
+        plan = nothing(req, wish, library, ask)
+    if wish.get("lost") and plan["kind"] == "montage" and not wish.get("clips"):
+        raise JobError(lost_text("clip", wish["lost"][0][1], library.folders), 2)
+    apply_wish(plan, wish, False)
+    if wish.get("any_music") and not plan.get("music"):
+        songs = [i for i in library.newest(i for i in library.items if i.kind == "audio") if i.size > 300000]
+        if songs:
+            plan["music"], wish["took"] = {"path": songs[0].path, "name": songs[0].name}, songs[0].name
+        else:
+            wish["silent"] = True
+    return plan, None, wish
+
+
+def changed(plan, base, wish, picture, library, history, ask):
+    """The plan of an earlier video, changed. `picture`: the same once more with another picture."""
+    if wish.get("undo"):
+        base = history.before(base)
+        if not base:
+            raise JobError("There is no earlier version to go back to. Say what should be different instead.", 2)
+        plan = json.loads(json.dumps(base["plan"]))
+    understand(wish, ask(look_ups(wish)))
+    if picture:
+        plan["clips"], plan["kind"] = [picture], "scene"
+    if not apply_wish(plan, wish, True) and not picture and not wish.get("undo"):
+        if wish.get("lost"):
+            raise JobError(lost_text(*wish["lost"][0], library.folders), 2)
+        change = wish.get("change", [])
+        if not plan.get("title") and not wish["parts"] and (any(c.startswith("title") for c in change) or any(k == "design" or k.startswith("title_") for k in wish)):
+            raise JobError("There is no title in the last video yet. Say what to write, like “write SALE on it”.", 2)
+        if not plan.get("music") and ("louder" in change or "quieter" in change):
+            raise JobError("There is no music in the last video yet. Name a song of yours, like “with Wraith under it”.", 2)
+        if not wish["parts"] and not any(k in wish for k in SETTINGS + ("title", "seconds", "speed", "music", "clips")):
+            raise JobError("I couldn't tell what to change about the last video. Say it like “make it faster”, “now in black and white”, “add snow”, “put the title at the end” or “make it vertical”.", 2)
+        wish["same"] = True
+    return plan, base, wish
+
+
+def nothing(req, wish, library, ask):
+    """What to do when no picture, clip or title is there: a moving background, if the words name one, else say what is missing."""
+    own = [w for w in words_of(req.left) if w not in FILLER and len(w) > 3]
+    if own and not wish.get("lost") and req.has(r"\b(?:videos?|clip|loop\w*|background|backdrop|animat\w+|wallpaper|make|create|show|give)\b"):
+        found = ask([{"op": "list_effects", "kind": "generators", "query": " ".join(own)}])[0]
+        r = found.get("results", [])
+        if r and any(w[:5] in r[0].lower() for w in own):
+            wish["backdrop"] = background(found)
+            wish["parts"] = [p for p in wish["parts"] if p["kind"] != "overlay" and not any(w[:5] in r[0].lower() for w in words_of(p["words"]))]
+            return {"kind": "title", "looks": [], "motions": [], "overlays": []}
+    missing = [x for x in wish.get("lost", []) if x[0] == "clip"] or wish.get("lost")
+    if missing:
+        raise JobError(lost_text(*missing[0], library.folders), 2)
+    wish["title"] = suggested_title(req)
+    if wish["title"]:
+        return {"kind": "title", "looks": [], "motions": [], "overlays": []}
+    if req.has(r"\b(?:intro|outro|title|text|logo|opener)\b"):
+        raise JobError("What should it say? Write the words, like “an intro that says CHIMERA in chrome letters over something 2000s”.", 2)
+    raise JobError("There is no picture, clip or earlier video to work with. " + HELP, 2)
+
+
+def output_of(plan, req, wish):
+    """Whether a picture or a video comes back, when nobody has said it outright."""
+    if "output" in wish or plan.get("output") in ("video", "gif"):
+        return plan["output"]
+    text = wish["words"]
+    for p in wish.get("parts", []):
+        text = re.sub(r"(?i)\b%s\b" % re.escape(p["words"]).replace(r"\ ", r"\W+"), " ", text)
+    if plan["kind"] != "scene" or plan["clips"][0]["kind"] == "video":
+        return "video"
+    motion = plan["motions"] or "seconds" in wish or plan.get("music") or plan.get("seconds") or plan.get("title_when") or (plan.get("title") or {}).get("when")
+    if motion or re.search(r"(?i)\b(?:videos?|clips?|animat\w*|mp4|loop\w*|moving|move|alive|to\s+life|reel|montage|slideshow|intro|outro|motion)\b|\ban?\s+(?:[\w-]+\s+){0,3}edit\b", text):
+        return "video"
+    if any(p["moves"] for p in plan["looks"] + plan["overlays"]):
+        return "both"
+    if not (plan["looks"] or plan["overlays"] or plan.get("title") or any(k in plan for k in SETTINGS + ("still",))):
+        # The words don't say what to do with the picture (or there are none): it comes to life.
+        wish["vague"] = True
+        return "video"
+    return "picture"
+
+
+def summary_of(plan, maker, wish):
+    """One or two sentences: what it is, and what was assumed."""
+    kind, clips, title, speed = plan["kind"], plan.get("clips") or [], plan.get("title"), plan.get("speed") or 1
+    shape = {"vertical": "vertical ", "square": "square ", "landscape": "landscape ", "portrait": "4:5 "}.get(plan.get("shape") or "", "")
+    long, pace = short(maker.length), {1: "", 0.5: " at half speed", 0.25: " at a quarter of the speed", 2: " at twice the speed"}.get(speed, " at %g times the speed" % round(speed, 2))
+    a = "%s %s-second %s" % ("an" if re.match(r"8|11$|18$", long) else "a", long, shape)
+    if kind == "montage":
+        text = "%smontage of %d %s%s" % (a, len(clips), "clips" if any(c["kind"] == "video" for c in clips) else "photos", " from “%s”" % plan["topic"] if plan.get("topic") else "")
+        text += pace + (", cut to “%s”" % plan["music"]["name"] if plan.get("music") else "")
+    elif kind == "title":
+        text = a + ("title" if title else "video")
+    else:
+        text = "your picture" if clips and clips[0].get("attached") else "“%s”" % (clips[0]["name"] if clips else plan["project"])
+        if kind == "project":
+            text = "your project " + text
+        if plan.get("part"):
+            x, y = plan["part"]
+            text = "the last %s seconds of %s" % (short(-x), text) if x < 0 else "%s without its last %s seconds" % (text, short(-y)) if y and y < 0 else "%s from %d:%02d%s" % (text, x // 60, x % 60, " to %d:%02d" % (y // 60, y % 60) if y else " on")
+        if plan["output"] != "picture":
+            text += " as %s%s" % (a, "GIF" if plan["output"] == "gif" else "video")
+        text += pace + (", backwards" if plan.get("reverse") else "")
+    changed_by = lambda *names: next((", " + c.split()[-1] for c in wish.get("change", []) if c in names), "")
+    how = [p["name"] for p in plan["looks"] + plan["overlays"] + plan["motions"]] + (["turned by %d°" % abs(plan["turn"])] if plan.get("turn") else [])
+    if title:
+        color = title["color"] + " " if title.get("color") else ""
+        how.insert(0 if kind == "title" else len(how), "“%s” in %s%s%s%s" % (" / ".join(title["lines"]), color, maker.design(), changed_by("title bigger", "title smaller"), {"end": " at the end", "start": " at the start"}.get(title.get("when"), "")))
+    if kind == "title" and plan.get("backdrop"):
+        b = plan["backdrop"]
+        how.append("on " + b["color"] if b.get("color") else ("“%s” behind it" if title else "“%s”") % b["name"])
+    if plan.get("music") and kind != "montage":
+        how.append("“%s” under it%s" % (plan["music"]["name"], changed_by("louder", "quieter")))
+    if plan.get("mute"):
+        how.append("no sound")
+    # What was said about the version before isn't said again.
+    said = [text[0].upper() + text[1:] + (": " + ", ".join(how) if how else "") + (", and a still of it." if plan["output"] == "both" else ".")] + [n for n in maker.notes if n not in plan.get("told", [])]
+    plan["told"] = maker.notes
+    if wish.get("same"):
+        said.append("The last one was like that already.")
+    if wish.get("vague"):
+        said.append("I couldn't tell what to do with it; say it like “VHS look”, “write SALE on it” or “vertical, 8 seconds, zoom out”.")
+    if wish.get("picked") and kind == "montage":
+        said.append("No clips were named, so I took the newest ones.")
+    elif wish.get("clips") and wish.get("fits", 1) > len(clips):
+        said.append("%d files fit that name; I took the newest%s." % (wish["fits"], "" if len(clips) == 1 else " %d" % len(clips)))
+    if wish.get("took"):
+        said.append("No song was named, so I took your newest, “%s”." % wish["took"])
+    if wish.get("silent"):
+        said.append("I found no song, so there is no music.")
+    for what, name in wish.get("lost", []):
+        said.append("I found no %s called “%s”: write its name as the file is called, or add its folder to media-folders.txt in this Head's folder." % (what, name[:60]))
+    if wish.get("unknown"):
+        said.append("I know no look like “%s”." % wish["unknown"][0])
+    if wish.get("no_design"):
+        said.append("I have no letters like “%s”." % wish["no_design"])
+    if wish.get("no_backdrop"):
+        said.append("I have no background like “%s”." % wish["no_backdrop"])
+    return " ".join(said[:4])
+
+
+def run(message, out):
+    request = Request(message.get("request"), message.get("options"))
+    if not tool_path():
+        raise JobError("chimeraVFX isn't on this computer: put chimeraVFX.app into Applications.", 3)
+    cache = os.environ.get("CHIMERA_CACHE") or os.path.join(out, ".cache")
+    work = os.path.join(out, ".work")
+    os.makedirs(cache, exist_ok=True)
+    os.makedirs(work, exist_ok=True)
+    note("request %r options %r" % (request.text, request.options))
+    with open(os.path.join(cache, "lock"), "w") as lock:
+        # Two at a time would share the cache and the graphics chip.
+        waited = time.time()
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() - waited > 1500:
+                    raise JobError("Another video is still being made. Try again in a while.", retryable=True)
+                progress(0.01, "Waiting for the video before this one")
+                time.sleep(3)
+        try:
+            return work_on(request, message.get("image"), out, cache, work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def work_on(request, attachment, out, cache, work):
+    progress(0.02, "Reading what you want")
+    tool, history, library = Tool(cache, work), History(cache), Library(media_folders())
+    picture = save_picture(attachment, cache) if isinstance(attachment, dict) and (attachment.get("data_base64") or attachment.get("name")) else None
+    ask = lambda ops: tool.run(ops, 0.04, 0.08, "Looking up looks and titles")["data"]["steps"]
+    plan, base, wish = make_plan(request, picture, library, history, ask)
+    for c in plan.get("clips") or []:
+        if not os.path.isfile(c["path"]):
+            raise JobError("“%s” isn't there any more. Attach it again or name another one." % (c["name"] or "The picture"), 2)
+    if wish.get("clips") and plan["kind"] == "montage":
+        plan["topic"] = topic(plan["clips"])
+    plan["output"] = output_of(plan, request, wish)
+    note("plan " + json.dumps(plan, ensure_ascii=False)[:4000])
+    maker = Maker(plan, out)
+    info = open_project(tool, maker, plan) if plan["kind"] == "project" else media_info(tool, maker, plan)
+    ops = maker.build(info) + maker.exports()
+    plan["length"] = maker.length
+    answer = tool.run([dict(o, project=info["project"]) for o in ops], 0.12, 0.97, "Building the video" if plan["output"] != "picture" else "Making the picture")
+    files = finish(maker, answer, out)
+    summary = summary_of(plan, maker, wish)
+    history.add(plan, [hashlib.sha256(open(f, "rb").read()).hexdigest() for f in files], base["id"] if base else None)
+    prune(cache, history)
+    progress(1.0, "Done")
+    return {"ok": True, "summary": summary, "files": [{"path": os.path.basename(f)} for f in files]}
+
+
+def topic(clips):
+    """What the clips of a montage have in common: their folder, or the beginning of their names."""
+    folders = {os.path.basename(os.path.dirname(c["path"])) for c in clips}
+    if len(folders) == 1 and len(clips) > 1 and not {os.path.dirname(c["path"]) for c in clips} & set(media_folders()):
+        return folders.pop()
+    start = os.path.commonprefix([c["name"] for c in clips]).strip(" _-0123456789")
+    return start if len(start) > 3 and len(clips) > 1 else ""
+
+
+def media_info(tool, maker, plan):
+    answer = tool.run(maker.start(), 0.09, 0.12, "Opening the files" if plan.get("clips") or plan.get("music") else "Starting")
+    first, *rest = answer["data"]["steps"]
+    return {"project": first["project"], "width": first["width"], "height": first["height"], "media": rest[0]["items"] if rest else []}
+
+
+def open_project(tool, maker, plan):
+    """Copies a project of the person's into our home folder. Its media stays where it is."""
+    path, j = find_project(plan["project"])
+    plan["project"] = str(j.get("name") or plan["project"])
+    maker.label = maker.name()
+    home = os.path.join(tool.home, "Projects")
+    os.makedirs(home, exist_ok=True)
+    name = os.path.basename(path)
+    shutil.copyfile(path, os.path.join(home, name))
+    if os.path.isdir(path[:-5] + ".assets"):
+        shutil.copytree(path[:-5] + ".assets", os.path.join(home, name[:-5] + ".assets"), dirs_exist_ok=True)
+    ops = [{"op": "read_project", "project": name[:-5]}]
+    if plan.get("shape"):
+        ops.insert(0, {"op": "update_project", "project": name[:-5], "format": plan["shape"]})
+    data = tool.run(ops, 0.09, 0.12, "Opening your project")["data"]["steps"][-1]
+    if plan.get("shape"):
+        try:
+            tool.run([{"op": "fit_media", "project": name[:-5], "style": "blur" if plan.get("whole") else "crop"}], 0.12, 0.13, "Fitting your project into the new shape")
+            maker.notes += [] if plan.get("whole") else ["The clips are cropped to fill the frame; say “the whole picture” to see all of them."]
+        except JobError:
+            pass     # (All of them fill it already.)
+    return {"project": name[:-5], "width": data.get("width", 1920), "height": data.get("height", 1080), "duration": float(data.get("duration", 0)), "media": []}
+
+
+def finish(maker, answer, out):
+    """The files that go back, each and all together small enough."""
+    files = []
+    for path in maker.files:
+        if not os.path.isfile(path):
+            raise JobError("chimeraVFX made no file. " + plain_error(str(answer.get("message", "")).splitlines()[-1]), 1)
+        files.append(path)
+    if any("bars above and below" in w or "isn't readable" in w for w in answer.get("warnings") or []):
+        note("warnings that may matter: %s" % answer["warnings"])
+    for i, path in enumerate(files):
+        if path.endswith(".png") and os.path.getsize(path) > 12000000:
+            # A photo as PNG is large for no gain; one with a clear background has to stay.
+            small = path[:-4] + ".jpg"
+            done = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "92", path, "--out", small], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if done.returncode == 0 and os.path.isfile(small):
+                os.remove(path)
+                files[i] = small
+    if any(os.path.getsize(f) > FILE_MB * 1048576 for f in files) or sum(os.path.getsize(f) for f in files) > JOB_MB * 1048576:
+        raise JobError("It got too large for a chat. Ask for a shorter one.", 1)
+    return files
+
+
+# --------------------------------------------------------------------------------------------------------- Chimera
+
+def probe():
+    """Whether this computer has what it takes, and which folders the sandbox has to let us read. What is missing goes to every
+    computer in the network, so there is no home folder's name in it."""
+    missing, tool = [], tool_path()
+    if not tool:
+        missing.append("chimeraVFX isn't here: put chimeraVFX.app into Applications")
+    else:
+        try:
+            r = subprocess.run([tool, "help", "style"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=40)
+            if r.returncode or b"exact" not in r.stdout:
+                missing.append("this chimeraVFX is too old for the Head: install the newest version")
+        except (OSError, subprocess.TimeoutExpired):
+            missing.append("chimeraVFX doesn't start")
+    app = tool.split("/Contents/")[0] if tool and "/Contents/" in tool else tool and os.path.dirname(tool)
+    read = []
+    for p in [app, os.environ.get("CHIMERAVFX_RESOURCES"), PROJECTS] + media_folders():
+        if p and os.path.isdir(p):
+            read += [os.path.abspath(p), os.path.realpath(p)]
+    return {"have": not missing, "caps": [] if missing else ["video-editing", "image-to-video", "montage", "titles", "picture-effects"], "missing": missing, "sandbox": {"read": list(dict.fromkeys(read))}}
+
+
+def main():
+    if sys.argv[1:2] == ["--probe"]:
+        print(json.dumps(probe()))
+        return 0
+    out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("CHIMERA_OUT") or ".")
+
+    def stop(*_):
+        raise Stopped()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    code = 0
+    try:
+        try:
+            message = json.load(sys.stdin)
+            if not isinstance(message, dict):
+                raise ValueError("no object")
+        except ValueError as e:
+            raise JobError("The request couldn't be read: %s" % e, 2)
+        result = run(message, out)
+    except Stopped:
+        result, code = {"ok": False, "error": "Stopped.", "retryable": False}, 1
+    except JobError as e:
+        result, code = {"ok": False, "error": str(e), "retryable": e.retryable}, e.code
+    except Exception as e:
+        import traceback
+        note(traceback.format_exc())
+        result, code = {"ok": False, "error": "Something went wrong that shouldn't have (%s: %s). last-job.log in this Head's cache says more." % (type(e).__name__, str(e)[:200]), "retryable": False}, 1
+    note("result " + json.dumps(result, ensure_ascii=False))
+    cache = os.environ.get("CHIMERA_CACHE")
+    if cache and os.path.isdir(cache):
+        try:
+            with open(os.path.join(cache, "last-job.log"), "w", encoding="utf-8") as f:
+                f.write("\n".join(LOG) + "\n")
+        except OSError:
+            pass
+    print(json.dumps(result, ensure_ascii=False))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

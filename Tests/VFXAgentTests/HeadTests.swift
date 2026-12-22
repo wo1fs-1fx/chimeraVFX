@@ -1,0 +1,204 @@
+import Foundation
+import Testing
+@testable import VFXAgent
+import VFXCore
+import VFXRender
+
+/// The Head for Chimera, run the way Chimera runs it: the request as JSON on its input, a folder for its files, the answer as its last line.
+@Lane4 final class HeadTests {
+    /// The one of the system first: it is the oldest that a Head may meet.
+    nonisolated static let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    private let home = Bench.home.appendingPathComponent("head-\(UUID().uuidString)", isDirectory: true)
+    private let head: ChimeraHead
+
+    init() throws {
+        let fm = FileManager.default, media = home.appendingPathComponent("Movies/Harbour", isDirectory: true)
+        head = ChimeraHead(chimera: home.appendingPathComponent("Chimera", isDirectory: true))
+        try fm.createDirectory(at: media, withIntermediateDirectories: true)
+        try fm.createDirectory(at: home.appendingPathComponent("Chimera"), withIntermediateDirectories: true)
+        try head.add()
+        for (u, name) in [(Material.beach, "Old_Lighthouse.mov"), (Material.street, "fish-market 02.mov"), (Material.song, "Blue Train.wav")] { try fm.copyItem(at: u, to: media.appendingPathComponent(name)) }
+        try "# Clips and songs\n\(home.path)/Movies\n~/nowhere\n".write(to: head.mediaFolders, atomically: true, encoding: .utf8)
+    }
+    deinit { try? FileManager.default.removeItem(at: home) }
+
+    private struct Answer {
+        let code: Int32, answer: JSON, files: [URL], progress: [Double]
+        var ok: Bool { code == 0 && answer["ok"]?.bool == true }
+        var said: String { answer["summary"]?.text ?? answer["error"]?.text ?? "" }
+    }
+
+    private func start(_ words: [String], input: String, into out: URL, tool: String? = nil) throws -> Process {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: try #require(Self.python))
+        p.arguments = ["-E", "-s", head.folder.appendingPathComponent("run.py").path] + words
+        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(), "PYTHONDONTWRITEBYTECODE": "1", "CHIMERA_OUT": out.path, "CHIMERA_CACHE": home.appendingPathComponent("cache").path,
+                         "CHIMERAVFX_TOOL": tool ?? Bundle(for: Bench.self).bundleURL.deletingLastPathComponent().appendingPathComponent("chimeravfx").path, "CHIMERAVFX_HOME": home.appendingPathComponent("app").path]
+        p.currentDirectoryURL = out
+        // Files, not pipes: nothing has to be read while it runs.
+        for (name, text) in [("in", input), ("said", ""), ("steps", "")] { try text.write(to: out.appendingPathExtension(name), atomically: true, encoding: .utf8) }
+        p.standardInput = try FileHandle(forReadingFrom: out.appendingPathExtension("in"))
+        p.standardOutput = try FileHandle(forWritingTo: out.appendingPathExtension("said"))
+        p.standardError = try FileHandle(forWritingTo: out.appendingPathExtension("steps"))
+        try p.run()
+        return p
+    }
+
+    private func folder() throws -> URL {
+        let out = home.appendingPathComponent("out-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("cache"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        return out
+    }
+
+    private func answer(_ p: Process, _ out: URL) throws -> Answer {
+        p.waitUntilExit()
+        let said = try String(contentsOf: out.appendingPathExtension("said"), encoding: .utf8), steps = try String(contentsOf: out.appendingPathExtension("steps"), encoding: .utf8)
+        let j = try JSON.parse(Data((said.split(separator: "\n").last.map(String.init) ?? "").utf8))
+        let files = (j["files"]?.array ?? []).compactMap { $0["path"]?.text }
+        // What isn't in the answer isn't left behind.
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: out.path)) == Set(files), "\(steps)")
+        return Answer(code: p.terminationStatus, answer: j, files: files.map(out.appendingPathComponent), progress: steps.split(separator: "\n").compactMap { (try? JSON.parse(Data($0.utf8)))?["fraction"]?.double })
+    }
+
+    private func ask(_ words: String, picture: URL? = nil, options: JSON = [:]) throws -> Answer {
+        let out = try folder()
+        var j: [String: JSON] = ["request": .string(words), "options": options, "return": "files"]
+        if let picture { j["image"] = ["name": .string(picture.lastPathComponent), "data_base64": .string(try Data(contentsOf: picture).base64EncodedString())] }
+        return try answer(start([out.path], input: JSON.object(j).string(), into: out), out)
+    }
+
+    private func probe(_ u: URL?) throws -> MediaItem { try Bench().engine.tools.probe(try #require(u).path) }
+
+    // MARK: Whether it can run
+
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func sayingWhatIsThere() throws {
+        func probe(_ tool: String? = nil) throws -> JSON {
+            let out = try folder(), p = try start(["--probe"], input: "", into: out, tool: tool)
+            p.waitUntilExit()
+            return try JSON.parse(Data(contentsOf: out.appendingPathExtension("said")))
+        }
+        let here = try probe()
+        #expect(here["have"]?.bool == true && here["missing"]?.array?.isEmpty == true)
+        // Only folders that are there, and nothing of a home folder but them.
+        let read = here["sandbox"]?["read"]?.strings ?? []
+        #expect(read.contains(home.path + "/Movies") && !read.contains { $0.hasSuffix("nowhere") || $0 == home.path } && Set(read).count == read.count)
+        let gone = try probe("/nowhere/chimeravfx")
+        #expect(gone["have"]?.bool == false && gone["missing"]?.strings?.joined().contains("Applications") == true)
+    }
+
+    // MARK: Jobs
+
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aPictureComesToLifeAndChanges() throws {
+        // The small model that fills in the options has made up a song and a length.
+        let first = try ask("make this a 2 second vertical clip, slow push in, VHS look, and write SALE on it", picture: Material.sunset, options: ["title": "SALE", "music": "Happy Song", "seconds": 30, "look": "VHS"])
+        #expect(first.ok && first.files.map(\.lastPathComponent) == ["sale.mp4"], "\(first.said)")
+        let film = try probe(first.files.first)
+        #expect(film.kind == .video && film.width == 1080 && film.height == 1920 && abs(film.duration - 2) < 0.1)
+        for w in ["vertical", "VHS Tape", "Slow Push In", "“SALE”"] { #expect(first.said.contains(w), "\(w) is missing in: \(first.said)") }
+        #expect(!first.said.contains("Happy") && first.progress.last == 1 && first.progress == first.progress.sorted())
+        // The next message is about the same video.
+        let second = try ask("now in black and white, and 1 second long"), long = try probe(second.files.first).duration
+        #expect(second.ok && second.said.contains("Black & White") && second.said.contains("“SALE”") && abs(long - 1) < 0.1, "\(second.said)")
+        // A look alone makes a picture.
+        let third = try ask("oil painting", picture: Material.tower)
+        #expect(third.ok && third.files.map(\.pathExtension) == ["png"] && third.said.contains("Oil Paint"), "\(third.said)")
+    }
+
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aTitleFromWordsAlone() throws {
+        let r = try ask("a 2 second intro that says HARBOUR in chrome letters over a starfield", options: ["title": "HARBOUR", "clips": "harbour.mp4"])
+        #expect(r.ok && r.files.map(\.lastPathComponent) == ["harbour.mp4"] && r.said.contains("“HARBOUR” in Chrome Y2K") && r.said.contains("Starfield"), "\(r.said)")
+        let film = try probe(r.files.first)
+        #expect(film.width == 1920 && film.height == 1080 && abs(film.duration - 2) < 0.1)
+    }
+
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func aMontageOfClipsNamedInTheWords() throws {
+        let r = try ask("a 4 second square montage of my old lighthouse and fish market clips to blue train")
+        #expect(r.ok && r.said.contains("montage of 2 clips") && r.said.contains("cut to “Blue Train”"), "\(r.said)")
+        let film = try probe(r.files.first)
+        #expect(film.width == 1080 && film.height == 1080 && film.hasAudio && abs(film.duration - 4) < 1)
+        // A song that isn't there: made without it, and said so.
+        let no = try ask("the first second of my old lighthouse clip with the song Red Bus under it")
+        #expect(no.ok && no.said.contains("“Red Bus”") && no.said.contains("media-folders.txt"), "\(no.said)")
+        // A clip that isn't there: nothing sensible is left.
+        let lost = try ask("make my windmill clip vertical")
+        #expect(lost.code == 2 && lost.said.contains("windmill") && lost.said.contains("Movies") && lost.said.contains("media-folders.txt"), "\(lost.said)")
+    }
+
+    @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func whatCanBeWrong() throws {
+        let out = try folder(), noJSON = try answer(start([out.path], input: "{", into: out), out)
+        #expect(noJSON.code == 2 && noJSON.answer["ok"]?.bool == false)
+        let text = home.appendingPathComponent("notes.txt")
+        try "no picture".write(to: text, atomically: true, encoding: .utf8)
+        #expect(try ask("make it black and white", picture: text).said.contains("no picture"))
+        // Chimera stops a job: it ends at once and leaves nothing.
+        let long = try folder(), p = try start([long.path], input: #"{"request": "a 60 second intro that says WAIT", "options": {}}"#, into: long)
+        Thread.sleep(forTimeInterval: 1.5)
+        let since = Date()
+        p.terminate()
+        let stopped = try answer(p, long)
+        #expect(stopped.code == 1 && stopped.said == "Stopped." && Date().timeIntervalSince(since) < 6)
+    }
+}
+
+/// The Head on its way into Chimera's folder, and out of it.
+struct ChimeraHeadTests {
+    private let fm = FileManager.default
+    private let chimera = Bench.home.appendingPathComponent("chimera-\(UUID().uuidString)", isDirectory: true), source = Bench.home.appendingPathComponent("source-\(UUID().uuidString)", isDirectory: true)
+    private var head: ChimeraHead { ChimeraHead(chimera: chimera, source: source) }
+
+    init() throws {
+        try fm.createDirectory(at: chimera, withIntermediateDirectories: true)
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try offer("1.9.0", "print('new')")
+    }
+
+    private func offer(_ version: String, _ code: String) throws {
+        for (name, text) in [("plugin.json", #"{"id": "chimeravfx", "version": "\#(version)"}"#), ("run.py", code), ("README.md", "Say what you want"), ("media-folders.txt", "~/Movies")] { try text.write(to: source.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+    }
+    private func there(_ name: String) -> String? { try? String(contentsOf: head.folder.appendingPathComponent(name), encoding: .utf8) }
+
+    @Test func addedUpdatedAndRemoved() throws {
+        #expect(head.state == .missing && head.hasChimera)
+        try head.add()
+        #expect(head.state == .ready && there("run.py") == "print('new')" && there("media-folders.txt") == "~/Movies")
+        // An update brings all that is ours and keeps what is the person's.
+        try "/Volumes/Clips".write(to: head.mediaFolders, atomically: true, encoding: .utf8)
+        #expect(head.state == .ready)
+        try offer("1.10.0", "print('newer')")
+        #expect(head.state == .older)
+        try head.add()
+        #expect(head.state == .ready && there("run.py") == "print('newer')" && there("media-folders.txt") == "/Volumes/Clips")
+        // Nothing is left beside it, not even under a name Chimera skips.
+        #expect(try fm.contentsOfDirectory(atPath: chimera.appendingPathComponent("plugins").path) == ["chimeravfx"])
+        // The same number with other contents is no longer the same; one from a newer app is fine.
+        try offer("1.10.0", "print('fixed')")
+        #expect(head.state == .older)
+        try offer("1.2.0", "print('old')")
+        #expect(head.state == .ready)
+        let cache = chimera.appendingPathComponent("plugin-cache/chimeravfx/home", isDirectory: true)
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        try head.remove()
+        #expect(head.state == .missing && !fm.fileExists(atPath: cache.path) && fm.fileExists(atPath: chimera.path))
+        try head.remove()
+    }
+
+    @Test func allOrNothing() throws {
+        try head.add()
+        // What it is copied from is gone: the one that is there stays as it was.
+        try fm.removeItem(at: source)
+        #expect(throws: (any Error).self) { try head.add() }
+        #expect(there("run.py") == "print('new')")
+        #expect(try fm.contentsOfDirectory(atPath: chimera.appendingPathComponent("plugins").path) == ["chimeravfx"])
+        // Without Chimera nothing is made up.
+        try fm.removeItem(at: chimera)
+        #expect(!head.hasChimera && head.state == .missing)
+        #expect(throws: CommandError.self) { try head.add() }
+        #expect(!fm.fileExists(atPath: chimera.path))
+    }
+
+    /// Tests, and the driver of the app, have a home of their own: then Chimera is looked for in there, never in the person's own folder.
+    @Test func neverTheRealOneInTests() {
+        #expect(Places.chimera.path.hasPrefix(Bench.home.path) && ChimeraHead().folder.path.hasPrefix(Bench.home.path))
+    }
+}

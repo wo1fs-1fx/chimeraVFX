@@ -18,6 +18,9 @@ public enum Places {
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("engineering.chimera.vfx", isDirectory: true)
     }
 
+    /// The folder of the Chimera app, the family's chats with AI models. With a home of its own this one keeps away from it.
+    public static var chimera: URL { ProcessInfo.processInfo.environment["CHIMERAVFX_HOME"] == nil ? home.deletingLastPathComponent().appendingPathComponent("Chimera", isDirectory: true) : home.appendingPathComponent("Chimera", isDirectory: true) }
+
     /// How a project writes down where a file is: its full path, or "asset:<name>" for one in the project's own folder, which goes wherever
     /// the project goes. The reverse of `file`.
     public static func path(_ file: URL, project: ID) -> String {
