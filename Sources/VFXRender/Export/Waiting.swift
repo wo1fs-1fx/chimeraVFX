@@ -18,6 +18,7 @@ final class Gate: @unchecked Sendable {
     /// Everyone who waits gets the first error reported.
     func fail(_ e: Error) { change { failure = failure ?? e } }
     var hasFailed: Bool { look { failure != nil } }
+    func check() throws { if let e = look({ failure }) { throw e } }
 
     /// Returns what `get` finds (or takes). `tick` is called ten times a second while there is nothing.
     func wait<R>(_ tick: () throws -> Void, for get: () -> R?) throws -> R {

@@ -16,7 +16,7 @@ enum TextBox {
         let out = CGMutablePath()
         guard perLine else {
             let r = list.reduce(CGRect.null) { $0.union(rect(t.lines[$1], t)) }
-            if !r.isNull { out.addPath(RoundedPath.rectangle(r, round)) }
+            if !r.isNull { out.addPath(joined([r], round)) }
             return out
         }
         var group: [CGRect] = [], last = -2
@@ -35,12 +35,11 @@ enum TextBox {
     /// The outline around boxes below each other, with rounded corners on the outside and in the steps between them.
     private static func joined(_ boxes: [CGRect], _ round: Double) -> CGPath {
         guard let top = boxes.first, let bottom = boxes.last else { return CGMutablePath() }
-        if boxes.count == 1 { return RoundedPath.rectangle(top, round) }
         var left = boxes.map { Double($0.minX) }, right = boxes.map { Double($0.maxX) }
         // Steps too small for their round corners look like mistakes: such lines get the same width.
         let snap = max(1, round)
         for _ in boxes {
-            for i in 1..<boxes.count {
+            for i in boxes.indices.dropFirst() {
                 if abs(left[i] - left[i - 1]) < snap { let x = min(left[i], left[i - 1]); left[i] = x; left[i - 1] = x }
                 if abs(right[i] - right[i - 1]) < snap { let x = max(right[i], right[i - 1]); right[i] = x; right[i - 1] = x }
             }
@@ -51,12 +50,12 @@ enum TextBox {
             return b > a ? (a + b) / 2 : (widens ? b : a)
         }
         var down: [Vec2] = [Vec2(right[0], Double(top.minY))], up: [Vec2] = [Vec2(left[0], Double(top.minY))]
-        for i in 0..<boxes.count - 1 {
+        for i in boxes.indices.dropLast() {
             if right[i + 1] != right[i] { let y = step(i, widens: right[i + 1] > right[i]); down += [Vec2(right[i], y), Vec2(right[i + 1], y)] }
             if left[i + 1] != left[i] { let y = step(i, widens: left[i + 1] < left[i]); up += [Vec2(left[i], y), Vec2(left[i + 1], y)] }
         }
         down.append(Vec2(right[right.count - 1], Double(bottom.maxY)))
         up.append(Vec2(left[left.count - 1], Double(bottom.maxY)))
-        return RoundedPath.rounded(down + up.reversed(), round)
+        return PathMeter(polygon: down + up.reversed()).rounded(round).path
     }
 }

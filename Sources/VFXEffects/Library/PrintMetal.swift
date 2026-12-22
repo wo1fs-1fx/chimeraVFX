@@ -15,7 +15,9 @@ enum PrintMetal {
     static bool isCell(Cells g, int2 t) { return all(t < g.count); }
     static int2 cellAt(FX fx, Cells g) { return int2(floor(fx.pos / g.size)) - g.first; }
     static float2 cellMiddle(FX fx, Cells g, int2 t) { return (float2(t + g.first) + 0.5) * g.size / fx.size; }
-    static float4 cellRead(texture2d<float> t, Cells g, int2 c) { return t.read(uint2(clamp(c, int2(0), min(g.count, int2(t.get_width(), t.get_height())) - 1))); }
+    static float4 cellRead(texture2d<float> t, Cells g, int2 c) {
+      return t.read(uint2(clamp(c, int2(0), min(g.count, int2(t.get_width(), t.get_height())) - 1)));
+    }
     // The picture averaged over a cell, so nothing flickers when it moves.
     static float4 cellColor(FX fx, Cells g, int2 t) {
       int2 n = clamp(int2(ceil(g.size * 0.5)), 1, 16); float2 at = float2(t + g.first) * g.size; float4 c = 0.0;
@@ -30,19 +32,28 @@ enum PrintMetal {
     static float3 evened(float3 c, float wide, float middle, float amount) {
       return pow(clamp(c, 0.0, 1.0), mix(1.0, clamp(log(middle) / log(clamp(wide, 0.03, 0.97)), 0.35, 2.6), amount));
     }
-    static float3 evened(FX fx, float2 uv, int wide, float middle, float amount) { return evened(plain(fx.src(uv)), luma(plain(fx.pass(wide, uv))), middle, amount); }
+    static float3 evened(FX fx, float2 uv, int wide, float middle, float amount) {
+      return evened(plain(fx.src(uv)), luma(plain(fx.pass(wide, uv))), middle, amount);
+    }
 
-    // The way shapes run, in three steps: `slopes2` (products of the slopes of the step before), a blur of it, then `flow` keeps the direction as a double
-    // angle in xy, which can be blended without flipping, and how sure it is in z. Where nothing happens it follows `calm`, a direction of its own.
+    // The way shapes run, in three steps: `slopes2` (products of the slopes of the step before), a blur of it, then `flow` keeps the direction
+    // as a double angle in xy, which can be blended without flipping, and how sure it is in z. Where nothing happens it follows `calm`, a
+    // direction of its own.
     static float4 slopes2(FX fx) {
-      float2 e = max(fx.unit() * 1.5, fx.texel() * 2.0); float a = luma(fx.prev(fx.uv - e).rgb), b = luma(fx.prev(fx.uv + float2(e.x, -e.y)).rgb), c = luma(fx.prev(fx.uv + float2(-e.x, e.y)).rgb), d = luma(fx.prev(fx.uv + e).rgb);
+      float2 e = max(fx.unit() * 1.5, fx.texel() * 2.0);
+      float a = luma(fx.prev(fx.uv - e).rgb), b = luma(fx.prev(fx.uv + float2(e.x, -e.y)).rgb), c = luma(fx.prev(fx.uv + float2(-e.x, e.y)).rgb),
+          d = luma(fx.prev(fx.uv + e).rgb);
       float2 g = float2(b + d - a - c, c + d - a - b) * 0.5; return float4(g.x * g.x, g.x * g.y, g.y * g.y, 1.0);
     }
     static float4 flow(float4 t, float2 calm) {
-      float2 n = float2(-calm.y, calm.x) * 0.02; t.xyz += float3(n.x * n.x, n.x * n.y, n.y * n.y); float2 d = -float2(t.x - t.z, 2.0 * t.y); float l = length(d);
+      float2 n = float2(-calm.y, calm.x) * 0.02; t.xyz += float3(n.x * n.x, n.x * n.y, n.y * n.y); float2 d = -float2(t.x - t.z, 2.0 * t.y);
+      float l = length(d);
       return float4(d / max(l, 1e-8), l / max(t.x + t.z, 1e-8), 1.0);
     }
-    static float2 along(float2 twice) { twice = normalize(twice + 1e-6); float c = sqrt(max(0.5 + 0.5 * twice.x, 0.0)); return c > 1e-3 ? float2(c, twice.y / (2.0 * c)) : float2(0.0, 1.0); }
+    static float2 along(float2 twice) {
+      twice = normalize(twice + 1e-6); float c = sqrt(max(0.5 + 0.5 * twice.x, 0.0));
+      return c > 1e-3 ? float2(c, twice.y / (2.0 * c)) : float2(0.0, 1.0);
+    }
     // Noise smeared along the flow (step `i`): long streaks about `cell` wide and `reach` long, in reference pixels, with tapered ends. Around 0.5.
     static float streaks(FX fx, int i, float cell, float reach, float seed) {
       float sum = vnoise(fx.pos / fx.px / cell + seed) , all = 1.0; float2 first = along(fx.pass(i, fx.uv).xy);
@@ -67,10 +78,12 @@ enum PrintMetal {
     // The error that arrives at a cell. `crisp` drops a quarter of it: cleaner blacks and whites.
     static float3 arriving(FX fx, int2 t, float3 start, bool crisp) {
       if (fx.iter == 0) return start;
-      if (crisp) return (from(fx, t, -1, 0) + from(fx, t, -2, 0) + from(fx, t, 1, -1) + from(fx, t, 0, -1) + from(fx, t, -1, -1) + from(fx, t, 0, -2)) * 0.125;
+      if (crisp)
+        return (from(fx, t, -1, 0) + from(fx, t, -2, 0) + from(fx, t, 1, -1) + from(fx, t, 0, -1) + from(fx, t, -1, -1) + from(fx, t, 0, -2)) * 0.125;
       return from(fx, t, -1, 0) * 0.4375 + from(fx, t, 1, -1) * 0.1875 + from(fx, t, 0, -1) * 0.3125 + from(fx, t, -1, -1) * 0.0625;
     }
-    // A likely error for a value between two levels (0..1): just above the lower one it has mostly been piling up, just below the upper one the other way.
+    // A likely error for a value between two levels (0..1): just above the lower one it has mostly been piling up, just below the upper one
+    // it is the other way round.
     static float likely(float between, float noise) { return (0.5 - between) * 0.5 + (noise - 0.5) * (0.5 + min(between, 1.0 - between)); }
     """
 

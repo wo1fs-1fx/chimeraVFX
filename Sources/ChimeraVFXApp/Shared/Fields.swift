@@ -52,8 +52,120 @@ enum Calc {
     }
 }
 
+/// The fields of a panel in their order, so Tab goes on from one to the next. A panel puts it into the environment as `fieldRing`.
+@MainActor @Observable
+final class FieldRing {
+    /// The field that is to start typing.
+    var wanted: String?
+    @ObservationIgnored var order: () -> [String] = { [] }
+
+    func go(from place: String, back: Bool = false) {
+        let all = order()
+        guard let i = all.firstIndex(of: place) else { return }
+        wanted = all[(i + (back ? all.count - 1 : 1)) % all.count]
+    }
+}
+
+private struct RingKey: EnvironmentKey { static let defaultValue: FieldRing? = nil }
+extension EnvironmentValues { var fieldRing: FieldRing? { get { self[RingKey.self] } set { self[RingKey.self] = newValue } } }
+
+/// Starts typing in a field when the ring comes to it.
+struct RingPlace: ViewModifier {
+    let place: String?
+    let begin: () -> Void
+    @Environment(\.fieldRing) private var ring
+    func body(content: Content) -> some View {
+        content.onChange(of: ring?.wanted, initial: true) { if let place, ring?.wanted == place { ring?.wanted = nil; begin() } }
+    }
+}
+
+/// The text field behind a value while it is typed: it takes the focus and selects everything as it appears, and says how typing ended.
+struct TypeLine: NSViewRepresentable {
+    enum End { case enter, escape, tab, backtab, away }
+    @Binding var text: String
+    var font = Theme.digits(11, .medium)
+    var align = NSTextAlignment.right
+    /// The up and down keys: 1 or -1, ten times that with Shift, a tenth with Option.
+    var step: ((Double) -> Void)?
+    let end: (End) -> Void
+
+    func makeCoordinator() -> Keeper { Keeper(self) }
+
+    func makeNSView(context: Context) -> Field {
+        let f = Field()
+        f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
+        f.font = font; f.textColor = Theme.text; f.alignment = align; f.stringValue = text
+        f.usesSingleLineMode = true; f.lineBreakMode = .byClipping; f.cell?.isScrollable = true
+        f.setContentHuggingPriority(.init(1), for: .horizontal); f.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        f.delegate = context.coordinator
+        f.leave = { [weak k = context.coordinator] in k?.finish(.away) }
+        return f
+    }
+
+    func updateNSView(_ f: Field, context: Context) {
+        context.coordinator.line = self
+        guard f.stringValue != text else { return }
+        f.stringValue = text
+        if let e = f.currentEditor() { e.string = text; e.selectAll(nil) }
+    }
+
+    final class Field: NSTextField {
+        var leave: () -> Void = {}
+        private var outside: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let outside { NSEvent.removeMonitor(outside); self.outside = nil }
+            guard window != nil else { return }
+            // A click anywhere else ends typing before it does what it does, so the value goes where it belongs.
+            outside = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+                if let self, e.window !== self.window || !self.bounds.insetBy(dx: -7, dy: -5).contains(self.convert(e.locationInWindow, from: nil)) { self.leave() }
+                return e
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let w = self.window else { return }
+                w.makeFirstResponder(self)
+                (self.currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent
+            }
+        }
+    }
+
+    @MainActor final class Keeper: NSObject, NSTextFieldDelegate {
+        var line: TypeLine
+        private var over = false
+        init(_ l: TypeLine) { line = l }
+
+        func finish(_ how: End) { if !over { over = true; line.end(how) } }
+        func controlTextDidChange(_ n: Notification) { if let f = n.object as? NSTextField { line.text = f.stringValue } }
+        func controlTextDidEndEditing(_ n: Notification) { finish(.away) }
+
+        func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+            let e = NSApp.currentEvent.flatMap { $0.type == .keyDown ? $0 : nil }
+            if let step = line.step, s == #selector(NSResponder.moveUp(_:)) || s == #selector(NSResponder.moveDown(_:)) || e?.keyCode == 125 || e?.keyCode == 126 {
+                let up = s == #selector(NSResponder.moveUp(_:)) || e?.keyCode == 126, f = e?.modifierFlags ?? []
+                step((up ? 1 : -1) * (f.contains(.shift) ? 10 : (f.contains(.option) ? 0.1 : 1)))
+                return true
+            }
+            switch s {
+            case #selector(NSResponder.insertNewline(_:)): finish(.enter)
+            case #selector(NSResponder.cancelOperation(_:)): finish(.escape)
+            case #selector(NSResponder.insertTab(_:)): finish(.tab)
+            case #selector(NSResponder.insertBacktab(_:)): finish(.backtab)
+            default: return false
+            }
+            return true
+        }
+    }
+}
+
 /// A number: drag it sideways to change it (Shift for bigger steps, Option for finer ones), click it to type. Takes arithmetic.
 struct NumberField: View {
+    /// How a value is written and read when it isn't a plain number: a time, for example.
+    struct Words {
+        let show: (Double) -> String
+        let read: (String, Double) -> Double?
+    }
+
     let value: Double
     var range: ClosedRange<Double>?
     /// How much a point of dragging changes. nil works it out from the range.
@@ -64,6 +176,13 @@ struct NumberField: View {
     var width: CGFloat? = 58
     /// Lit, for values that have keyframes.
     var lit = false
+    /// A quiet letter at its left edge: x, y.
+    var mark = ""
+    /// Several things are selected and they differ: a dash instead of a number.
+    var mixed = false
+    var words: Words?
+    /// Its name in the panel's `FieldRing`.
+    var place: String?
     let change: (Double, Bool) -> Void
 
     @State private var typing = false
@@ -72,11 +191,15 @@ struct NumberField: View {
     @State private var travelled: CGFloat = 0
     @State private var sum = 0.0
     @State private var over = false
-    @FocusState private var focused: Bool
+    /// What was shown, and what is changed, when typing began: something else may be selected by the time it ends.
+    @State private var began: (value: Double, change: (Double, Bool) -> Void)?
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.fieldRing) private var ring
 
-    init(_ value: Double, range: ClosedRange<Double>? = nil, step: Double? = nil, unit: String = "", digits: Int = 1, integer: Bool = false, width: CGFloat? = 58, lit: Bool = false, change: @escaping (Double, Bool) -> Void) {
-        self.value = value; self.range = range; self.step = step; self.unit = unit; self.digits = digits; self.integer = integer; self.width = width; self.lit = lit; self.change = change
+    init(_ value: Double, range: ClosedRange<Double>? = nil, step: Double? = nil, unit: String = "", digits: Int = 1, integer: Bool = false, width: CGFloat? = 58, lit: Bool = false,
+         mark: String = "", mixed: Bool = false, words: Words? = nil, place: String? = nil, change: @escaping (Double, Bool) -> Void) {
+        self.value = value; self.range = range; self.step = step; self.unit = unit; self.digits = digits; self.integer = integer; self.width = width; self.lit = lit
+        self.mark = mark; self.mixed = mixed; self.words = words; self.place = place; self.change = change
     }
 
     private var perPoint: Double {
@@ -89,31 +212,26 @@ struct NumberField: View {
         if let r = range { x = min(max(x, r.lowerBound), r.upperBound) }
         return x
     }
+    /// Dragging gives numbers as round as the ones shown.
+    private func round(_ v: Double, fine: Bool) -> Double {
+        guard words == nil else { return v }
+        let k = pow(10, Double(digits + (fine ? 1 : 0)))
+        return (v * k).rounded() / k
+    }
+    private var shown: String { mixed ? "–" : (words?.show(value) ?? Calc.text(value, digits: integer ? 0 : digits)) }
 
     var body: some View {
         ZStack {
             if typing {
-                TextField("", text: $text)
-                    .textFieldStyle(.plain).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text.ui).multilineTextAlignment(.trailing).tint(Theme.accent.ui)
-                    .focused($focused)
-                    .onSubmit { commit(); typing = false }
-                    .onExitCommand { typing = false }
-                    .onChange(of: focused) { if !focused, typing { commit(); typing = false } }
-                    .onKeyPress(keys: [.upArrow, .downArrow]) { k in
-                        let big = k.modifiers.contains(.shift) ? 10.0 : (k.modifiers.contains(.option) ? 0.1 : 1)
-                        let v = fit((Calc.value(text, now: value) ?? value) + (k.key == .upArrow ? 1 : -1) * big)
-                        text = Calc.text(v, digits: 3)
-                        change(v, true)
-                        return .handled
-                    }
-                    .padding(.horizontal, 6)
+                TypeLine(text: $text, step: { nudge($0) }) { finish($0) }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             } else {
                 HStack(spacing: 1.5) {
+                    if !mark.isEmpty { Text(mark).font(Theme.font(10, 550).ui).foregroundStyle(Theme.text3.ui) }
                     Spacer(minLength: 0)
-                    Text(Calc.text(value, digits: integer ? 0 : digits)).font(Theme.digits(11, .medium).ui).foregroundStyle((lit ? Theme.accentBright : Theme.text).ui)
-                    if !unit.isEmpty { Text(unit).font(Theme.font(9.5, 500).ui).foregroundStyle(Theme.text3.ui) }
+                    Text(shown).font(Theme.digits(11, .medium).ui).foregroundStyle((mixed ? Theme.text2 : (lit ? Theme.accentBright : Theme.text)).ui)
+                    if !unit.isEmpty, !mixed { Text(unit).font(Theme.font(9.5, 500).ui).foregroundStyle(Theme.text3.ui) }
                 }
-                .lineLimit(1).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
             }
         }
@@ -121,22 +239,57 @@ struct NumberField: View {
         .background(RoundedRectangle(cornerRadius: 5).fill((typing || over || from != nil ? Theme.well : Theme.well.faded(0.55)).ui))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : (over || from != nil ? Theme.edgeHover : Theme.edgeSoft)).ui, lineWidth: typing ? 1.2 : 1))
         .contentShape(Rectangle())
-        .onHover { h in over = h; if enabled { if h, !typing { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } } }
+        .onHover { over = $0 }
+        .cursor(enabled && !typing ? .resizeLeftRight : nil)
         .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { g in
             guard !typing, enabled else { return }
             if from == nil { from = value; travelled = 0; sum = value }
             let f = NSEvent.modifierFlags, k = f.contains(.shift) ? 10.0 : (f.contains(.option) ? 0.1 : 1)
             sum += Double(g.translation.width - travelled) * perPoint * k
             travelled = g.translation.width
-            let v = fit(sum)
+            let v = fit(round(sum, fine: f.contains(.option)))
             if v != value { change(v, false) }
-        }.onEnded { _ in if from != nil { from = nil; change(fit(sum), true) } })
-        .simultaneousGesture(TapGesture().onEnded { if !typing, enabled { text = Calc.text(value, digits: 4); typing = true; DispatchQueue.main.async { focused = true; DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) } } } })
+        }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: NSEvent.modifierFlags.contains(.option))), true) } })
+        .simultaneousGesture(TapGesture().onEnded { begin() })
+        .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.4)
-        .accessibilityElement().accessibilityValue(Calc.text(value, digits: digits) + unit)
+        .accessibilityElement().accessibilityValue(shown + unit)
     }
 
-    private func commit() { if let v = Calc.value(text, now: value).map(fit), v != value { change(v, true) } }
+    private func begin() {
+        guard !typing, enabled else { return }
+        text = mixed ? "" : (words?.show(value) ?? Calc.text(value, digits: 4))
+        began = (value, change)
+        typing = true
+    }
+
+    private func read(_ now: Double) -> Double? {
+        if let words { return words.read(text, now).map(fit) }
+        // In a field of percents "50%" is fifty, elsewhere it is half of what is there.
+        return Calc.value(unit == "%" ? text.replacingOccurrences(of: "%", with: "") : text, now: now).map(fit)
+    }
+
+    private func nudge(_ by: Double) {
+        guard let b = began else { return }
+        let v = fit((read(b.value) ?? b.value) + by * (words == nil ? 1 : (step ?? 1)))
+        text = words?.show(v) ?? Calc.text(v, digits: 3)
+        b.change(v, true)
+    }
+
+    private func finish(_ how: TypeLine.End) {
+        guard typing else { return }
+        typing = false
+        if how != .escape, let b = began, let v = read(b.value), v != b.value || mixed { b.change(v, true) }
+        began = nil
+        if let place, how == .tab || how == .backtab { ring?.go(from: place, back: how == .backtab) }
+    }
+}
+
+extension View {
+    /// The pointer's look over a view; nil leaves it as it is.
+    @ViewBuilder func cursor(_ c: NSCursor?) -> some View {
+        if #available(macOS 15, *) { pointerStyle(c.map { $0 == .resizeLeftRight ? .columnResize : ($0 == .iBeam ? .horizontalText : .link) }) } else { onHover { ($0 ? c ?? .arrow : .arrow).set() } }
+    }
 }
 
 /// A slider: a thin line that fills from where "nothing" is. Double-click it to go back to the default.
@@ -146,13 +299,15 @@ struct SlideBar: View {
     /// Where the fill starts, and what a double-click brings back.
     var origin: Double?
     var integer = false
+    /// Filled in purple. A panel full of sliders lights only the ones that were changed.
+    var lit = true
     let change: (Double, Bool) -> Void
     @State private var over = false
     @State private var dragging = false
     @Environment(\.isEnabled) private var enabled
 
-    init(_ value: Double, in range: ClosedRange<Double>, origin: Double? = nil, integer: Bool = false, change: @escaping (Double, Bool) -> Void) {
-        self.value = value; self.range = range; self.origin = origin; self.integer = integer; self.change = change
+    init(_ value: Double, in range: ClosedRange<Double>, origin: Double? = nil, integer: Bool = false, lit: Bool = true, change: @escaping (Double, Bool) -> Void) {
+        self.value = value; self.range = range; self.origin = origin; self.integer = integer; self.lit = lit; self.change = change
     }
 
     var body: some View {
@@ -160,9 +315,16 @@ struct SlideBar: View {
             let w = max(1, g.size.width - 10), len = max(1e-9, range.upperBound - range.lowerBound)
             let at = { (v: Double) -> CGFloat in 5 + w * CGFloat(min(max((v - range.lowerBound) / len, 0), 1)) }
             let x = at(value), o = at(range.contains(origin ?? 0) && (range.lowerBound < 0) ? (origin ?? 0) : range.lowerBound)
+            let fill = dragging || over ? (lit || dragging ? Theme.accentBright : Theme.text2) : (lit ? Theme.accent : Theme.text3)
+            let spot = { (x: CGFloat) -> Double in
+                let v = range.lowerBound + Double((x - 5) / w).clamped(0, 1) * len
+                if integer { return v.rounded() }
+                if let o = origin, abs(at(o) - x) < 3, !NSEvent.modifierFlags.contains(.command) { return o }
+                return v
+            }
             ZStack(alignment: .topLeading) {
                 Capsule().fill(Theme.edge.ui).frame(width: w, height: 3).offset(x: 5, y: g.size.height / 2 - 1.5)
-                Capsule().fill((dragging || over ? Theme.accentBright : Theme.accent).ui).frame(width: max(0, abs(x - o)), height: 3).offset(x: min(x, o), y: g.size.height / 2 - 1.5)
+                Capsule().fill(fill.ui).frame(width: max(0, abs(x - o)), height: 3).offset(x: min(x, o), y: g.size.height / 2 - 1.5)
                 if let d = origin, range.contains(d), abs(at(d) - x) > 7 { Capsule().fill(Theme.text3.ui).frame(width: 1.5, height: 7).offset(x: at(d) - 0.75, y: g.size.height / 2 - 3.5) }
                 Circle().fill((dragging ? Theme.accentBright : Theme.text).ui).frame(width: dragging || over ? 11 : 9, height: dragging || over ? 11 : 9)
                     .shadow(color: .black.opacity(0.4), radius: 1.5, y: 0.5)
@@ -171,10 +333,9 @@ struct SlideBar: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { d in
                 dragging = true
-                var v = range.lowerBound + Double((d.location.x - 5) / w).clamped(0, 1) * len
-                if integer { v = v.rounded() } else if let o = origin, abs(at(o) - d.location.x) < 3, !NSEvent.modifierFlags.contains(.command) { v = o }
+                let v = spot(d.location.x)
                 if v != value { change(v, false) }
-            }.onEnded { _ in dragging = false; change(value, true) })
+            }.onEnded { d in dragging = false; change(spot(d.location.x), true) })
             .simultaneousGesture(TapGesture(count: 2).onEnded { if let o = origin { change(o, true) } })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)

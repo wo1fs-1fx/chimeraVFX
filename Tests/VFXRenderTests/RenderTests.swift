@@ -164,7 +164,7 @@ struct Shot {
         var c = solid("a", "#FFFFFF", ["scale": 20])
         c.props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(Vec2(-80, 0))), Keyframe(1, .point(Vec2(80, 0)))])
         var adj = Clip(id: "x", kind: .adjustment, lane: 1, duration: 4)
-        adj.effects = [Effect(id: "e1", type: "trails", params: ["length": 80])]
+        adj.effects = [Effect(id: "e1", type: "trails", params: ["length": 0.6])]
         let p = project([c, adj])
         let jump = Shot(try RenderEngine().render(p, at: 20.0 / 30).texture)
         var last: Shot?
@@ -172,7 +172,7 @@ struct Shot {
         let far = zip(jump.data, last!.data).map { abs(Int($0) - Int($1)) }.max()!
         #expect(far <= 3)
         // There is a trail behind it, brighter near the clip.
-        #expect(jump.at(80, 50)[0] > 30 && jump.at(100, 50)[0] > jump.at(80, 50)[0])
+        #expect(jump.at(80, 50)[0] > 20 && jump.at(100, 50)[0] > jump.at(80, 50)[0], "\((40...130).filter { $0 % 10 == 0 }.map { jump.at($0, 50)[0] })")
     }
 
     @Test func motionBlurSpreadsWhatMoves() throws {

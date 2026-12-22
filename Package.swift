@@ -42,6 +42,7 @@ let package = Package(
         .testTarget(name: "VFXCoreTests", dependencies: ["VFXCore", "VFXEffects"]),
         .testTarget(name: "VFXRenderTests", dependencies: ["VFXCore", "VFXEffects", "VFXRender"]),
         .testTarget(name: "VFXAgentTests", dependencies: ["VFXCore", "VFXEffects", "VFXRender", "VFXAgent"]),
+        .testTarget(name: "ChimeraVFXAppTests", dependencies: ["VFXCore", "VFXEffects", "VFXRender", "ChimeraVFXApp"]),
     ],
     cxxLanguageStandard: .cxx17
 )
