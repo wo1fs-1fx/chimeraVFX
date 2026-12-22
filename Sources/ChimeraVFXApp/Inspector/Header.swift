@@ -168,7 +168,7 @@ struct NameField: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: size + 10)
         .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && enabled ? Theme.hover.faded(0.5) : .clear)).ui))
-        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1.2))
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { over = $0 }
         .onTapGesture { if !typing, enabled { text = name; began = change; typing = true } }
