@@ -30,6 +30,30 @@ import VFXCore
         #expect(point("a") == Vec2(1, 2) && point("b") == Vec2(1, 2))
     }
 
+    /// With a clip selected, drawing makes a new shape over it. The mask tools of the inspector cut into it, once; a shape without points is drawn itself.
+    @Test func drawingMakesAShapeOrAMask() throws {
+        let m = try model([.plain("a", 0, 4), .plain("s", 0, 4, .shape, lane: 1) { $0.props["shape"] = Prop(.text("path")) }])
+        m.player.seek(1)
+        func target() -> ID? { StageSheet(StageScene(m, StageMap())).rig?.id }
+        m.select(["a"])
+        m.viewer.tool = .rectangle
+        #expect(target() == nil)
+        m.viewer.arm(.ellipse, cutting: true)
+        #expect(target() == "a")
+        m.viewer.tool = .select
+        m.viewer.tool = .pen
+        #expect(target() == nil)
+        m.select(["s"])
+        #expect(target() == "s")
+    }
+
+    /// Another shape gets another name: lists and expressions know clips by it.
+    @Test func newShapesAreNumbered() throws {
+        let m = try model([.plain("a", 0, 4)])
+        for _ in 0..<3 { m.insert([m.element("rectangle")], at: .playhead, name: "Add Shape") }
+        #expect(m.comp.clips.filter { $0.kind == .shape }.map(\.name).sorted() == ["Rectangle", "Rectangle 2", "Rectangle 3"])
+    }
+
     /// K goes through the keyframes of all selected clips.
     @Test func fromKeyframeToKeyframe() throws {
         let m = try model([.plain("a", 0, 4) { $0.props["opacity"] = at(0, 0.5, 2) }, .plain("b", 1, 5, lane: 1) { $0.props["rotation"] = at(0, 0.2, 1) }])

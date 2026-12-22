@@ -177,7 +177,7 @@ enum Driver {
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let c = s["run"] {
             let e = engine ?? CommandEngine(host: AppHost(model))
-            engine = e
+            if engine == nil { engine = e; model.exports.follow(e) }
             let r = await Task.detached { e.run(c, who: "Test") }.value
             print("driver: \(r.ok ? "" : "failed: ")\(r.message)")
             await pause(0.2)

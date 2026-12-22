@@ -91,7 +91,9 @@ final class Finder {
 
     func clips(_ j: JSON, strict: Bool = false) throws -> [Clip] {
         var out: [Clip] = [], seen: Set<ID> = []
-        for w in try words(j) {
+        let named = try words(j)
+        // "all, lane 1": more than all there isn't.
+        for w in named.first(where: { Easing.key($0) == "all" }).map({ [$0] }) ?? named {
             let r = try find(w)
             if r.clips.isEmpty { throw CommandError(missing(w)) }
             if r.clips.count > 1 && !r.group {

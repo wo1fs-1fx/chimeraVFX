@@ -105,7 +105,8 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
-            let frames = FrameMaker(project, plan, engine)
+            let frames = FrameMaker(project, plan, engine), stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
+            defer { stop() }
             // The last bit is for closing the file.
             let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
             switch plan.format {
@@ -255,7 +256,7 @@ public struct ExportPlan: Sendable {
         let pixels = Double(width * height * frames)
         switch format {
         // Between flat graphics (a fifth of it) and photos in motion (half as much again).
-        case .gif: return Int(pixels * quality.pick(0.25, 0.32, 0.4, 0.4))
+        case .gif: return Int(pixels * quality.pick(0.3, 0.38, 0.48, 0.48))
         case .png: return Int(pixels * (quality == .best ? 2.8 : 1.2))
         case .m4a: return Int(seconds * Double(MovieExport.soundRate(quality)) / 8)
         case .wav: return Int(seconds * Mixer.rate) * 6

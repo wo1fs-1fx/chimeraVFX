@@ -115,8 +115,8 @@ enum CommandWords {
         Delete Range: extract ripple cut out remove in out
         Next Marker: jump beat
         Previous Marker: jump beat
-        Next Edit: jump cut
-        Previous Edit: jump cut
+        Next Edit: cut jump
+        Previous Edit: cut jump
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
