@@ -81,21 +81,24 @@ final class CurveState {
 
     /// More properties than this can't be told apart, and nobody scrolls through them.
     static let most = 60
+    /// So many selected clips show their curves together. Of more than that it is only the one that is worked on.
+    static let together = 8
 
-    /// The properties in the list: the chosen ones, or the animated ones of the clip that is worked on and those of the selected keyframes.
+    /// The properties in the list: the chosen ones, or the animated ones of the selected clips and those of the selected keyframes.
     var shown: [PropRef] { listed.shown }
 
     /// All that the list follows from.
-    private struct Origin: Equatable { let revision: Int, project: ID?, comp: ID, lead: ID?, keys: Set<KeyRef>, chosen: Set<PropRef> }
+    private struct Origin: Equatable { let revision: Int, project: ID?, comp: ID, lead: ID?, selection: Set<ID>, keys: Set<KeyRef>, chosen: Set<PropRef> }
     @ObservationIgnored private var kept: (from: Origin, shown: [PropRef], picked: Set<PropRef>)?
 
     /// The properties in the list, and which of all properties have selected keyframes. Everything here asks for it after a change, so it is
     /// only worked out once.
     private var listed: (shown: [PropRef], picked: Set<PropRef>) {
-        let o = Origin(revision: model.revision, project: model.project?.id, comp: model.compID, lead: model.lead, keys: model.keys, chosen: model.timeline.curves)
+        let o = Origin(revision: model.revision, project: model.project?.id, comp: model.compID, lead: model.lead, selection: model.selection, keys: model.keys, chosen: model.timeline.curves)
         if let k = kept, k.from == o { return (k.shown, k.picked) }
         let c = model.comp, picked = Set(o.keys.map(\.prop)), chosen = o.chosen.filter { c.clip($0.clip)?.spec($0) != nil }
-        let list = sorted(chosen.isEmpty ? picked.union(model.clip?.animated ?? []) : chosen, c)
+        let clips = 2...CurveState.together ~= o.selection.count ? model.clips : [model.clip].compactMap { $0 }
+        let list = sorted(chosen.isEmpty ? picked.union(clips.flatMap(\.animated)) : chosen, c)
         kept = (o, list, picked)
         return (list, picked)
     }
