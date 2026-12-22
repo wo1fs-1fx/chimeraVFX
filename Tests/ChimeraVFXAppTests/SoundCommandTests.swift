@@ -245,13 +245,15 @@ struct SoundCommandTests {
         }
         await find("bass boost", "equalizer", "bass-boost")
         await find("chipmunk", "pitch", "chipmunk")
+        // Captions are called that, too. With a sound selected it is something to hear.
+        await find("karaoke", "captionKaraoke", nil)
+        m.select("song")
         await find("karaoke", "voiceIsolation", "without-the-voice")
         // The default can be chosen all the same, until something else is looked for.
         let c = try #require(s.shelves.first?.cards.first)
-        m.select("song")
         s.use(c, preset: nil)
         #expect(s.preset(c) == nil && m.comp.clip("song")?.effects.first?.params.isEmpty == true)
-        // Words both kinds of effects have: with a sound selected it is something to hear.
+        // Words both kinds of effects have.
         await find("underwater", "muffled", "underwater")
         m.select("a")
         await find("underwater", "underwater", nil)
