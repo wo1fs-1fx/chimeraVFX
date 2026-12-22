@@ -447,6 +447,16 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(GPU.shared.isReady(now))
     }
 
+    @Test func dissolvedClipsDontHideEachOther() throws {
+        // Half of the points of each: a quarter of the frame is left for the lower one, a quarter for the background.
+        var low = solid("a", "#FF0000", ["opacity": 50]), top = solid("b", "#00FF00", lane: 1, ["opacity": 50])
+        low.blend = .dissolve; top.blend = .dissolve
+        let s = try shot(project([low, top]))
+        var red = 0.0, green = 0.0
+        for y in 0..<100 { for x in 0..<200 { let c = s.at(x, y); if c[1] > 128 { green += 1 } else if c[0] > 128 { red += 1 } } }
+        #expect(abs(green / 20000 - 0.5) < 0.03 && abs(red / 20000 - 0.25) < 0.03, "\(green / 200) % and \(red / 200) %")
+    }
+
     @Test func effectsKnowHowLongTheirClipIs() throws {
         EffectRegistry.shared.register([EffectDef("t3", "T3", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return float4(float3(fx.duration / 8.0), 1.0); }")])
         var k = solid("a", "#FFFFFF")

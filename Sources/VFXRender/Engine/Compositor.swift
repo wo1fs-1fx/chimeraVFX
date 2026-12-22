@@ -87,7 +87,7 @@ extension FrameContext {
                 if clips.allSatisfy({ $0.kind != .adjustment && $0.blend == clips[0].blend }) {
                     // Mixed on their own, then blended like each of them.
                     let p = try run(chain, comp, at: time, scale: scale, nothing: nil) { try flatten($0, comp, at: time, scale: scale) }
-                    placeFlat(p, onto: canvas, comp, scale: scale, blend: clips[0].blend)
+                    placeFlat(p, like: clips[0], onto: canvas, comp, scale: scale)
                 } else {
                     // Adjustment clips, and clips that are blended differently: from the frame with the one to the frame with the other.
                     let below = canvas
@@ -489,6 +489,7 @@ extension FrameContext {
         u.look.y = Float(BlendMode.allCases.firstIndex(of: blend) ?? 0)
         let matte = useMatte ? try self.matte(of: clip, comp, at: time, scale: scale) : nil
         u.look.z = matte?.kind ?? 0
+        u.frame.w = grain(clip)
         // Motion blur: where it is at several moments while the shutter is open.
         var inverse: [simd_float3x3] = []
         if clip.motionBlur, comp.shutter > 0, !Geometry.isStill(clip, e) {
@@ -509,11 +510,15 @@ extension FrameContext {
         return far
     }
 
-    /// A picture the size of the frame, put straight onto it.
-    private func placeFlat(_ p: Picture, onto canvas: Picture, _ comp: Comp, scale: Double, blend: BlendMode) {
+    /// Which of its points a clip loses first when it dissolves. Not the same ones as others: a clip below would never show.
+    private func grain(_ c: Clip) -> Float { Float(c.id.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 997 }) }
+
+    /// A picture the size of the frame, put straight onto it, blended like a clip.
+    private func placeFlat(_ p: Picture, like clip: Clip, onto canvas: Picture, _ comp: Comp, scale: Double) {
         var u = LayerUniforms()
         u.look.x = 1
-        u.look.y = Float(BlendMode.allCases.firstIndex(of: blend) ?? 0)
+        u.look.y = Float(BlendMode.allCases.firstIndex(of: clip.blend) ?? 0)
+        u.frame.w = grain(clip)
         try? stamp(p, size: comp.size, Placement3D(matrix: matrix_identity_double4x4, size: comp.size), &u, [], matte: nil, onto: canvas, comp, scale: scale)
     }
 
@@ -524,7 +529,7 @@ extension FrameContext {
         if shown * scale < pic.scale * 0.6 { pic = withMips(pic) }
         u.m = Geometry.float(where_.matrix)
         u.size = SIMD4(Float(size.x), Float(size.y), Float(Double(pic.margin) / pic.scale), Float(max(1, inverse.count)))
-        u.frame = SIMD4(Float(comp.width), Float(comp.height), Float(scale), 0)
+        u.frame = SIMD4(Float(comp.width), Float(comp.height), Float(scale), u.frame.w)
         u.pad = pic.pad
         let d = MTLRenderPassDescriptor()
         d.colorAttachments[0].texture = canvas.tex.mtl
