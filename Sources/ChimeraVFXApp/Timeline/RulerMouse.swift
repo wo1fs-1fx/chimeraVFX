@@ -22,7 +22,8 @@ extension RulerView {
         }
         if p.y > bounds.height - 10 {
             let reach = 3.5 / t.perSecond, at = t.time(Double(p.x))
-            if let b = comp.markers.filter({ $0.kind == .beat && abs($0.t - at) < reach }).min(by: { abs($0.t - at) < abs($1.t - at) }) { return .beat(b.id) }
+            if let near = pane.scene.beats(per: t.perSecond).min(by: { abs($0 - at) < abs($1 - at) }), abs(near - at) < reach,
+               let b = comp.markers.first(where: { $0.kind == .beat && $0.t == near }) { return .beat(b.id) }
         }
         return .time
     }
