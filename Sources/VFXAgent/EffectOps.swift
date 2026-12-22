@@ -99,8 +99,8 @@ enum Effects {
     /// The effect a word stands for. `over` is the clip it is for.
     static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, over k: Clip? = nil, note: ((String) -> Void)? = nil) throws -> EffectDef {
         let key = Easing.key(name), all = known(kinds), cuts = kinds == [.transition]
-        // Rain and stars are pictures of their own and a lower third is a title, whatever is tagged with them.
-        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown"].contains(key))
+        // Rain and stars are pictures of their own, a lower third is a title and a fade a movement, whatever is tagged with them.
+        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade"].contains(key))
         // (Who asks for something cinematic wants to see it, and not a tool for it.)
         func tagged(_ kinds: Set<EffectDef.Kind>?) -> EffectDef? { own ? nil : known(kinds).first { !idle.contains($0.id) && $0.tags.contains { Easing.key($0) == key } } }
         // An echo on a clip without sound is one of its picture.

@@ -44,6 +44,8 @@ enum Transitions {
     @Sendable static func pair(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         // "position": 6 is a time.
         if given["at"] == nil, let v = given["side"], v.text?.contains(where: \.isNumber) ?? true, Read.number(v) != nil || TimeText.read(v, rate: FrameRate(30), length: 0) != nil { (given["at"], given["side"]) = (v, nil) }
+        // How long it takes is no setting of it.
+        if given["duration"] == nil, var s = given["settings"]?.object, let d = s.removeValue(forKey: "duration") { (given["duration"], given["settings"]) = (d, .object(s)) }
         if given["clip"] == nil, let k = rest.keys.first(where: { ["all", "allcuts", "allclips", "everycut"].contains(Easing.key($0)) }), rest[k]?.bool == true { (given["clip"], rest[k]) = ("all", nil); return }
         let firsts: Set<String> = ["from", "first", "1", "a", "left", "outgoing", "start", "before", "previous", "prev", "source"], seconds: Set<String> = ["to", "second", "2", "b", "right", "incoming", "end", "after", "next", "target"]
         var ends: [JSON?] = [nil, nil]

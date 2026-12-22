@@ -125,6 +125,10 @@ import VFXCore
         let b = try Bench.colors()
         #expect(b.ok(["op": "set_effect", "clip": "c6", "effect": "fadeOut"]).message.contains("leaves with Fade Out"))
         #expect(try b.clip("c6").transitionIn == nil)
+        #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "fade", "settings": ["duration": 0.4]]).message.contains("Fade In (its first 0.4 s)"))
+        // How long a transition takes can stand among its settings. Without any it says so.
+        let long = b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade", "settings": ["duration": 0.6, "amount": 5]])
+        #expect(try b.clip("c2").transitionIn?.duration == 0.6 && long.warnings.contains("“Cross Dissolve” has no settings, so “amount” was ignored."), "\(long.all)")
     }
 
     @Test func everySecondCut() throws {
@@ -173,6 +177,11 @@ import VFXCore
         // From one value to what it is now stays what it was.
         b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "end": 1])
         #expect(try b.clip("c3").prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 0], [1, 100]])
+        // Nothing ends at 0, so that is the value.
+        for (end, id) in [(0, "c4"), ("0%", "c5")] as [(JSON, ID)] {
+            #expect(b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": "100%", "end": end, "duration": 1]).warnings.contains { $0.contains("nothing ends at 0") })
+            #expect(try b.clip(id).prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 100], [1, 0]])
+        }
     }
 
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.

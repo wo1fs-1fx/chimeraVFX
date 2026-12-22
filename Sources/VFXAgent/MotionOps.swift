@@ -228,9 +228,9 @@ enum Motion {
             return hit
         }
         let start = mine(call["from"])
-        // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value.
+        // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value. "end": 0 is one, too.
         var late: JSON?
-        if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], let n = Double(j.text ?? ""), n > k.duration + 1 { late = j }
+        if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], Double(j.text ?? "").map({ $0 > k.duration + 1 }) ?? false || Read.number(j)?.value == 0 { late = j }
         let goal = mine(call["to"]) ?? late, s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
         func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
@@ -250,7 +250,7 @@ enum Motion {
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             list = [(a, from, usual), (b, to, usual)]
-            if let j = late { call.warn("“end” is a time, and \(k.id) is only \(Show.seconds(k.duration)) long, so \(j.text ?? "") was taken as “to”.") }
+            if let j = late { call.warn("“end” is a time, and \(Read.number(j)?.value == 0 ? "nothing ends at 0" : "\(k.id) is only \(Show.seconds(k.duration)) long"), so \(j.text ?? "") was taken as “to”.") }
             if from == to { call.warn("\(s.name) of \(k.id) is \(s.show(from)) at both ends, so nothing moves.") }
         }
         guard let last = list.map(\.t).max(), let first = list.map(\.t).min() else { throw CommandError("“keyframes” is empty.") }
