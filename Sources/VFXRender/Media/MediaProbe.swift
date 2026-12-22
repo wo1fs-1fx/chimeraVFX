@@ -145,10 +145,10 @@ public enum MediaProbe {
     private static func isFolder(_ url: URL) -> Bool { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: url.path, isDirectory: &d) && d.boolValue }
 
     private static func contents(_ folder: URL, _ depth: Int) -> [URL] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
-        let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
-        return all.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }.flatMap { u -> [URL] in
-            let v = try? u.resourceValues(forKeys: Set(keys)), ext = u.pathExtension.lowercased()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.flatMap { name -> [URL] in
+            let u = folder.appendingPathComponent(name), v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey]), ext = u.pathExtension.lowercased()
+            if name.hasPrefix(".") || v?.isHidden == true { return [] }
             if v?.isDirectory == true {
                 // Cameras keep their files in a package that looks like one file in Finder.
                 let skip = v?.isPackage == true && !["avchd", "bdmv"].contains(ext) && !["AVCHD", "BDMV"].contains(u.lastPathComponent)

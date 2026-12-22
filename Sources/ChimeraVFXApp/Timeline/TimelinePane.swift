@@ -143,7 +143,7 @@ final class TimelinePane: NSView {
 
     /// The main lane in the middle of the view, when not everything fits.
     private func center() {
-        let l = scene.layout, h = lanes.bounds.height
+        let l = scene.goal, h = lanes.bounds.height
         guard let m = l.band(0) else { return }
         state.top = Double((m.y + m.height / 2 - h * 0.6).clamped(0, max(0, l.height - h)))
     }
@@ -207,7 +207,7 @@ final class TimelinePane: NSView {
         let grew = abs(state.width - Double(w - side)) > 0.5
         if grew { state.width = max(100, Double(w - side)) }
         if let s = window?.backingScaleFactor { Ink.scale = s }
-        scene.arrange(state, room: lanes.bounds.height, soft: false)
+        scene.arrange(model, room: lanes.bounds.height, soft: false)
         state.top = clampTop(state.top)
         redraw()
         moved()
@@ -233,7 +233,7 @@ final class TimelinePane: NSView {
     // MARK: Scrolling and zooming
 
     func clampLeft(_ l: Double) -> Double { l.clamped(state.leftmost, max(state.leftmost, scene.comp.duration - state.width * 0.35 / state.perSecond)) }
-    func clampTop(_ t: Double) -> Double { t.clamped(0, max(0, Double(scene.layout.height - lanes.bounds.height))) }
+    func clampTop(_ t: Double) -> Double { t.clamped(0, max(0, Double(scene.goal.height - lanes.bounds.height))) }
 
     func zoom(by k: Double, at x: Double) {
         let z = model.zooms
@@ -395,7 +395,7 @@ final class TimelinePane: NSView {
         sync()
         scene.release()
         scene.frozen = false
-        scene.arrange(state, room: lanes.bounds.height, soft: true)
+        scene.arrange(model, room: lanes.bounds.height, soft: true)
         redraw()
         animate()
     }

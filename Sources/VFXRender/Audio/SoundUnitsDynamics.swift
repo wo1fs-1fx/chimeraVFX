@@ -232,40 +232,39 @@ final class DuckingUnit: SoundUnit {
 
     override func run(_ l: Samples, _ r: Samples, _ m: Moment) -> Bool {
         guard !others.isEmpty else { return true }
-        let step = Double(Envelope.step) / Mixer.rate, p = m.to, now = [p["down"], p["hold"], p["up"]]
-        let before = Int((now[1] + now[2]) / step) + 1, after = Int(now[0] / step) + 1
-        if now != timing {
-            timing = now
-            weights = (-before...after).map { i in
-                let t = Double(i) * step
-                return Float(t > 0 ? 1 - t / now[0] : 1 - (-t - now[1]) / now[2]).clamped(0, 1)
-            }
-        }
         var whole = true
-        func depth(_ at: Int) -> Double {
-            let first = at.floored(by: Envelope.step) - before, count = weights.count
-            var most: Float = 0
-            for o in others {
-                let (row, isWhole) = o.levels(first, count, wait: waits)
-                whole = whole && isWhole
-                // Counts half when it is just as loud as the sensitivity says.
-                var x = [Float](repeating: 0, count: count), k: Float = 1.0 / 6, b = Float(0.5 - p["sensitivity"] / 6), low: Float = 0, high: Float = 1, top: Float = 0
-                vDSP_vsmsa(row, 1, &k, &b, &x, 1, vDSP_Length(count))
-                vDSP_vclip(x, 1, &low, &high, &x, 1, vDSP_Length(count))
-                vDSP_vmul(x, 1, weights, 1, &x, 1, vDSP_Length(count))
-                vDSP_maxv(x, 1, &top, vDSP_Length(count))
-                most = max(most, top)
-            }
-            let d = Double(most)
-            return d * d * (3 - 2 * d) * p["amount"]
-        }
-        let from = last ?? depth(m.time), to = depth(m.time + SoundUnit.size)
+        let from = last ?? depth(m.time, m.from, &whole), to = depth(m.time + SoundUnit.size, m.to, &whole)
         last = to
         SoundUnit.scale(l, r, SoundUnit.gain(-from), SoundUnit.gain(-to))
         return whole
     }
-}
 
-private extension Float {
-    func clamped(_ a: Float, _ b: Float) -> Float { Swift.min(Swift.max(self, a), b) }
+    /// How many decibels it is turned down at a moment.
+    private func depth(_ at: Int, _ p: ParamValues, _ whole: inout Bool) -> Double {
+        let step = Double(Envelope.step) / Mixer.rate, down = p["down"], hold = p["hold"], up = p["up"]
+        // It begins to go down before the other sound comes, and comes up again some time after it.
+        let before = Int((hold + up) / step) + 1, after = Int(down / step) + 1
+        if timing != [down, hold, up] {
+            timing = [down, hold, up]
+            weights = (-before...after).map { (i: Int) -> Float in
+                let t = Double(i) * step, off: Double = t > 0 ? t / down : (-t - hold) / up
+                return Float(min(1, max(0, 1 - off)))
+            }
+        }
+        let first = at.floored(by: Envelope.step) - before, n = vDSP_Length(weights.count)
+        // Counts half when it is just as loud as the sensitivity says.
+        var most: Float = 0, slope: Float = 1.0 / 6, offset = Float(0.5 - p["sensitivity"] / 6), low: Float = 0, high: Float = 1
+        for o in others {
+            let (row, isWhole) = o.levels(first, weights.count, wait: waits)
+            whole = whole && isWhole
+            var x = row, top: Float = 0
+            vDSP_vsmsa(row, 1, &slope, &offset, &x, 1, n)
+            vDSP_vclip(x, 1, &low, &high, &x, 1, n)
+            vDSP_vmul(x, 1, weights, 1, &x, 1, n)
+            vDSP_maxv(x, 1, &top, n)
+            most = max(most, top)
+        }
+        let d = Double(most)
+        return d * d * (3 - 2 * d) * p["amount"]
+    }
 }

@@ -291,5 +291,5 @@ enum CurveColor {
         }
     }
 
-    static func names(_ dims: Int) -> [String] { dims == 4 ? ["r", "g", "b", "a"] : (dims == 2 ? ["x", "y"] : [""]) }
+    static func names(_ dims: Int) -> [String] { dims == 4 ? ["R", "G", "B", "A"] : (dims == 2 ? ["X", "Y"] : [""]) }
 }

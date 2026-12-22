@@ -303,7 +303,7 @@ extension CurveGraph {
     override func mouseExited(with e: NSEvent) { if gesture == nil { pointer = nil; under = .nothing; note = nil; needsDisplay = true; NSCursor.arrow.set() } }
 
     /// Shows what a press would take hold of.
-    private func look(_ p: NSPoint) {
+    func look(_ p: NSPoint) {
         guard gesture == nil else { return }
         pointer = p
         let h = bounds.contains(p) ? hit(p) : .nothing
