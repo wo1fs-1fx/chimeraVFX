@@ -196,7 +196,7 @@ struct TopRight: View {
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
                 IconButton("sidebar.right", "Inspector (⌥⌘2)", on: panels.showInspector) { panels.showInspector.toggle() }.rests(dim)
                 ExportButton(model: model).rests(dim)
-            } else if model.exports.running != nil { ExportButton(model: model).rests(dim) }
+            } else if !model.exports.running.isEmpty { ExportButton(model: model).rests(dim) }
         }
         .padding(.horizontal, 4)
     }
@@ -229,7 +229,7 @@ private struct ExportButton: View {
     var body: some View {
         let q = model.exports
         ZStack {
-            if let j = q.running {
+            if let j = q.running.first {
                 Button { model.panels.toggle(.exports) } label: {
                     HStack(spacing: 7) {
                         Ring(value: j.progress, size: 13)

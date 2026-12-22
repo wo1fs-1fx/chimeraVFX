@@ -147,7 +147,7 @@ enum Driver {
         }
         if let m = s["menu"]?.text { menu(m); await pause(0.2) }
         if s["close"] != nil { front.close(); await pause(0.2) }
-        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(CommandEngine(host: AppHost(model))) } else { model.agents.pretend(a == "on" ? nil : a) } }
+        if let a = s["agents"]?.text { if a == "listen" { model.agents.start(model) } else { model.agents.pretend(a == "on" ? nil : a) } }
         if let who = s["agent"]?.text { agent(who, s); await pause(0.2) }
         if let what = s["start"]?.text, let id = s["project"]?.text {
             switch what {
