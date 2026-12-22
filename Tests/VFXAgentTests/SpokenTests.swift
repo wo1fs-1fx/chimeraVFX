@@ -96,6 +96,73 @@ import VFXCore
         #expect(try b.comp.clips[0].prop("position").value.point == Vec2(0, 120))
     }
 
+    // MARK: What jobs in different styles showed
+
+    @Test func croppedToAShape() throws {
+        let b = try Bench.trip(), k = JSON.string(b.ok(["op": "add_clip", "media": .string(Material.tower.path), "lane": 1]).clip)
+        // 240 × 480: the square in its middle leaves out a quarter above and below.
+        b.ok(["op": "set", "clip": k, "crop": "square"])
+        #expect(try number(b, k, "cropTop") == 25 && number(b, k, "cropBottom") == 25 && number(b, k, "cropLeft") == 0)
+        b.ok(["op": "set", "clip": k, "crop": "circle"])
+        #expect(try number(b, k, "cropTop") == 25 && number(b, k, "cropRound") == 100)
+        b.ok(["op": "set", "clip": k, "crop": "none"])
+        #expect(try number(b, k, "cropTop") == 0 && number(b, k, "cropRound") == 0)
+        b.no(["op": "set", "clip": k, "crop": "heart"], "square")
+    }
+
+    @Test func clipsChangePlaces() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "swap_clips", "clip1": "c1", "clip2": "c3"])
+        #expect(try b.comp.clips.filter { $0.lane == 0 }.sorted { $0.start < $1.start }.map(\.id).prefix(3) == ["c3", "c2", "c1"])
+        b.no(["op": "swap_clips", "clip1": "c1", "clip2": "c1"], "Two different clips")
+        // One piece of a title has no place of its own.
+        let t = b.ok(["op": "add_title", "title": "Clean Line", "texts": ["Anna", "Diver"], "at": 1])
+        b.no(["op": "swap_clips", "clip1": .string(t.clip), "clip2": "c1"], "as a whole")
+    }
+
+    @Test func aNameAndARole() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_lower_third", "name": "Dr. Anna Berg", "title": "Marine Biologist", "at": 1, "duration": 3])
+        #expect(try Set(["Dr. Anna Berg", "Marine Biologist"]).isSubset(of: b.comp.clips.map(\.says)))
+        // Two colors on a “solid” are a gradient.
+        let g = b.ok(["op": "add_solid", "type": "gradient", "colors": ["#FF0000", "#0000FF"], "duration": 2]).clip
+        #expect(try b.clip(g).effects.first.flatMap { EffectRegistry.shared[$0.type]?.kind } == .generator)
+    }
+
+    @Test func barsOnceOverEverything() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "add_text", "text": "Hi", "at": 0, "duration": 2])
+        b.ok(["op": "add_effect", "clip": "all", "effect": "letterbox"])
+        let c = try b.comp, over = c.clips.filter { $0.kind == .adjustment }
+        #expect(over.count == 1 && over[0].effects.map(\.type) == ["cinemaBars"] && over[0].start == 0 && over[0].end == c.duration)
+        #expect(c.clips.allSatisfy { $0.kind == .adjustment || $0.effects.isEmpty })
+        // "all" is what lies under it, or the vignette would show twice.
+        b.ok(["op": "add_effect", "clip": "all", "effect": "vignette"])
+        #expect(try b.comp.clips.first { $0.kind == .adjustment }?.effects.count == 1 && b.clip("c1").effects.map(\.type) == ["vignette"])
+    }
+
+    @Test func otherUnitsAndShapes() throws {
+        let b = try Bench.colors()
+        b.ok(["op": "split", "clip": "c2", "parts": 4])
+        #expect(try b.comp.clips.filter { $0.lane == 0 && $0.start >= 2 && $0.end <= 4 }.map(\.duration) == [0.5, 0.5, 0.5, 0.5])
+        b.ok(["op": "add_text", "text": "Hi", "at": "00:00:02,500", "duration": 1])
+        #expect(try b.comp.clips.first { $0.says == "Hi" }?.start == 2.5)
+        let film = b.ok(["op": "add_clip", "media": .string(Material.beach.path)]).clip
+        b.ok(["op": "speed_up", "clip": .string(film), "factor": 2])
+        #expect(try b.clip(film).speed == 2)
+        // A single caption.
+        let r = b.ok(["op": "add_subtitle", "text": "Good morning", "start_time": 1, "end_time": 2.5])
+        let k = try #require(try b.comp.clips.first { $0.says == "Good morning" })
+        #expect((k.start, k.end) == (1, 2.5), "\(r.all)")
+    }
+
+    @Test func looksByOtherNames() {
+        for (word, name) in ["warm film": "Golden Reel", "Portra": "Soft Negative", "teal and orange": "Teal Punch", "moody": "Midnight Blue"] { #expect(Words.look(word)?.name == name, "\(word)") }
+        #expect(Words.look("chocolate factory") == nil)
+    }
+
+    private func number(_ b: Bench, _ id: JSON, _ p: String) throws -> Double { try b.clip(id.text ?? "").prop(p).value.number }
+
     // MARK: Answers
 
     @Test func wordsForTheShell() throws {

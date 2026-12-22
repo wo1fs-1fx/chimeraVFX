@@ -90,7 +90,7 @@ extension Op {
         Op("add_adjustment", .clips, .changes, "Puts an adjustment clip on top: its effects change everything below it", [
             .effect, .at, .duration, .end, .lane, .comp,
         ], aliases: ["add_adjustment_layer", "adjustment_layer", "adjustment"], order: ["effect"], example: ["effect": "filmGrain"], reading: Adding.timed, run: Adding.adjustment),
-        Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects with kind generator)", [
+        Op("add_generator", .clips, .changes, "Puts a moving picture on the timeline that needs no file: gradient, clouds, aurora, starfield, synthHorizon, neonTunnel, confetti, audioBars, countdown… (list_effects, kind generator)", [
             .need("generator", .text, "Which one, like \"aurora\"", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
