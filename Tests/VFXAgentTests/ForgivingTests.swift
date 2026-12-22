@@ -110,6 +110,32 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// The name of a fade says at which end of a clip it is.
+    @Test func fadesAreAtTheEndTheyAreNamedFor() throws {
+        func got(_ name: String, _ clip: ID) throws -> String {
+            let b = try Bench.colors(), r = b.ok(["op": "add_transition", "clip": .string(clip), "transition": .string(name), "duration": 0.5])
+            return try b.comp.clips.flatMap { k in [k.transitionIn.map { "\($0.type) at the start of \(k.id)" }, k.transitionOut.map { "\($0.type) at the end of \(k.id)" }].compactMap { $0 } }.joined(separator: ", ") + (r.warnings.isEmpty ? "" : " \(r.warnings)")
+        }
+        for (name, clip, place) in [("fade to black", "c5", "dipToColor at the end of c5"), ("fade out", "c5", "dipToColor at the end of c5"), ("fade from black", "c1", "dipToColor at the start of c1"), ("fadeIn", "c1", "dipToColor at the start of c1"),
+                                 // Between two clips it is the cut at that side.
+                                 ("fade out", "c2", "dipToColor at the start of c3"), ("fade to black", "c2", "dipToColor at the start of c2"), ("fade from black", "c2", "dipToColor at the start of c2"), ("dip to black", "c2", "dipToColor at the start of c2"),
+                                 // Words over a picture just go.
+                                 ("fade out", "c6", "crossfade at the end of c6"), ("fade to black", "c6", "crossfade at the end of c6"), ("fade_in", "c6", "crossfade at the start of c6")] { #expect(try got(name, clip) == place, "\(name) on \(clip)") }
+        // As an effect it is the movement of that name.
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "set_effect", "clip": "c6", "effect": "fadeOut"]).message.contains("leaves with Fade Out"))
+        #expect(try b.clip("c6").transitionIn == nil)
+        #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "fade", "settings": ["duration": 0.4]]).message.contains("Fade In (its first 0.4 s)"))
+        // Of a song it is the sound that fades.
+        b.ok(["op": "add_clip", "media": .string(Material.song.path)])
+        let song = try #require(try b.comp.clips.first { $0.kind == .audio }?.id)
+        b.ok(["op": "set_effect", "clip": .string(song), "effect": "fadeOut", "settings": ["duration": 2]])
+        #expect(try b.clip(song).prop("fadeOut").value == .number(2) && b.clip(song).transitionIn == nil)
+        // How long a transition takes can stand among its settings. Without any it says so.
+        let long = b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade", "settings": ["duration": 0.6, "amount": 5]])
+        #expect(try b.clip("c2").transitionIn?.duration == 0.6 && long.warnings.contains("“Cross Dissolve” has no settings, so “amount” was ignored."), "\(long.all)")
+    }
+
     @Test func everySecondCut() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "every": 2, "transition": "glitch cut"])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
@@ -160,6 +186,11 @@ import VFXCore
         // From one value to what it is now stays what it was.
         b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "end": 1])
         #expect(try b.clip("c3").prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 0], [1, 100]])
+        // Nothing ends at 0, so that is the value.
+        for (end, id) in [(0, "c4"), ("0%", "c5")] as [(JSON, ID)] {
+            #expect(b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": "100%", "end": end, "duration": 1]).warnings.contains { $0.contains("nothing ends at 0") })
+            #expect(try b.clip(id).prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 100], [1, 0]])
+        }
     }
 
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
