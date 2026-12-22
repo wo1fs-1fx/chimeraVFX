@@ -26,6 +26,17 @@ import VFXRender
         #expect(try b.comp.clips.count == 7)
     }
 
+    /// Whoever took back more than one step reads how to get them again.
+    @Test func undoNamesTheWayForward() throws {
+        let b = try Bench.trip()
+        for t in ["One", "Two", "Three"] { b.ok(["op": "add_text", "text": .string(t)]) }
+        #expect(!b.ok(["op": "undo"]).message.contains("redo"))
+        let all = b.ok(["op": "undo", "steps": 9]).message
+        #expect(all.contains("There was no more.") && all.contains(#"To bring all of that back: redo {"project": "trip", "steps": 2}"#), "\(all)")
+        b.ok(["op": "redo", "steps": 2])
+        #expect(try b.comp.clips.count == 2)
+    }
+
     /// The numbers of ids that were taken back stay taken. That isn't a change by someone else, which would keep the batch from being saved.
     @Test func aBatchAfterAnUndoIsSavedWithNewIDs() throws {
         let b = try Bench.colors(), steps: JSON = [["op": "add_text", "text": "Rome"], ["op": "set", "clip": "$1.clip", "set": ["opacity": 50]]]
@@ -38,6 +49,33 @@ import VFXRender
             b.ok(["op": "undo"])
             #expect(b.c.clip(id) == nil)
         }
+    }
+
+    /// What lies in a folder for temporary things is copied into the project. When nothing comes of it the copy goes again, and with it the
+    /// folder of a project that never came to be: the next one of that name would be called something else.
+    @Test func whatFailsLeavesNoFilesBehind() throws {
+        let b = Bench(), fm = FileManager.default, there = fm.temporaryDirectory.appendingPathComponent("leaving-\(UUID().uuidString)"), own = Places.assets("leaving")
+        defer { for u in [there, own] { try? fm.removeItem(at: u) } }
+        try fm.createDirectory(at: there, withIntermediateDirectories: true)
+        for (i, n) in ["one", "two", "three"].enumerated() { try Material.picture(there.appendingPathComponent(n + ".png"), 320, 180, hue: 0.2 + 0.3 * Double(i)) }
+        func add(_ n: String, at: String? = nil) -> JSON { .object(["op": "add_clip", "media": .string(there.appendingPathComponent(n + ".png").path), "at": at.map { .string($0) } ?? .null]) }
+        func files() -> Set<String> { Set((try? fm.contentsOfDirectory(atPath: own.path)) ?? []) }
+        let make: JSON = ["op": "create_project", "name": "Leaving"], wrong: JSON = ["op": "set", "clip": "c99", "set": ["opacity": 3]]
+        #expect(!b.engine.run(.array([make, add("one"), wrong]), who: "tester").ok)
+        #expect(!fm.fileExists(atPath: own.path))
+        let made = b.engine.run(.array([make, add("one")]), who: "tester")
+        #expect(made.ok && made.project == "leaving" && files() == ["one.png"], "\(made.message)")
+        // What the project uses stays, also when a batch that has it once more fails.
+        b.id = "leaving"
+        b.no(["op": "batch", "ops": .array([add("one"), add("two"), wrong])], "Step 3")
+        #expect(files() == ["one.png"])
+        // A command on its own.
+        b.no(add("two", at: "end of c99"), "c99")
+        #expect(files() == ["one.png"])
+        // Steps that worked are kept with their files, and those that failed aren't.
+        b.ok(["op": "batch", "atomic": false, "ops": .array([add("two", at: "end of c99"), add("three")])])
+        #expect(files() == ["one.png", "three.png"])
+        #expect(try b.project.media.allSatisfy { Places.file($0, project: "leaving") != nil })
     }
 
     @Test func allOrNothing() throws {
@@ -97,7 +135,7 @@ import VFXRender
         // fit_media took care of the bars, so nobody has to hear about them.
         #expect(!r.warnings.contains { $0.contains("bars") }, "\(r.warnings)")
         let p = try b.store.load("short")
-        #expect(p.mainComp.width == 1080 && p.mainComp.clips.count == 3)
+        #expect(p.mainComp.width == 1080 && p.mainComp.clips.count == 2)
         // One that fails leaves no project behind.
         #expect(!b.engine.run(["op": "batch", "ops": [["op": "create_project", "name": "Other"], ["op": "add_clip", "media": "/nowhere.mov"]]], who: "tester").ok)
         #expect(!b.store.exists("other"))

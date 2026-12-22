@@ -297,7 +297,7 @@ import VFXRender
         #expect(music.start == 0 && abs(music.end - (row.last?.end ?? 0)) < 0.05 && row.allSatisfy(\.muted))
         #expect(c.clips.contains { $0.kind == .adjustment && $0.effects.first?.type == ChimeraFX.effect })
         // Upright and narrow material doesn't leave bars.
-        for k in row { if Structure.hasBars(k, try b.project, c) { #expect(c.clips.contains { $0.link != nil && $0.link == k.link && $0.fit == .fill }) } }
+        for k in row { if Structure.hasBars(k, try b.project, c) { #expect(k.blursBars) } }
         if !r.warnings.contains(where: { $0.contains("cuts evenly") }) {
             // Found the beat: all cuts lie on it (120 a minute).
             let from = music.sourceIn
@@ -323,9 +323,14 @@ import VFXRender
         let r = b.ok(["op": "fit_media"])
         // Only the narrow picture on the main lane has bars.
         #expect(r.message.contains("c5 “tower”"))
-        let c = try b.comp, back = try #require(c.clips.first { $0.name.contains("(background)") })
-        #expect(back.lane < 0 && back.fit == .fill && back.muted && back.start == 13 && back.duration == 4 && back.effects.first?.type == "gaussianBlur" && back.link == c.clip("c5")?.link)
+        // The copy is part of the clip, so it goes along with everything that happens to it, transitions included.
+        let count = try Bench.full().comp.clips.count
+        #expect(try b.clip("c5").blursBars && b.clip("c5").fit == .fit && b.comp.clips.count == count && b.comp.clips.filter(\.blursBars).count == 1)
         #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do"))
+        // Another softness is for the copy that is there.
+        b.ok(["op": "fit_media", "blur": 30])
+        #expect(try b.clip("c5").effects.map(\.type) == ["fillBars"] && b.clip("c5").effects[0].params["blur"]?.value == .number(30))
+        #expect(!b.ok(["op": "check"]).message.contains("leaves the frame black"))
         // A sound doesn't “fill the frame already”.
         b.ok(["op": "add_clip", "media": .string(Material.song.path), "as": "song", "lane": -1])
         let song = try #require(try b.comp.clips.first { $0.kind == .audio }).id
@@ -333,7 +338,7 @@ import VFXRender
         #expect(b.ok(["op": "fit_media", "clip": "c1"]).message.contains("c1 “beach” fills the frame already"))
         // Cropped it fills the frame, so the copy behind it goes, too.
         b.ok(["op": "fit_media", "clip": "c5", "style": "crop"])
-        #expect(try b.clip("c5").fit == .fill && !b.comp.clips.contains { $0.name.contains("(background)") })
+        #expect(try b.clip("c5").fit == .fill && !b.comp.clips.contains(where: \.blursBars))
         #expect(b.ok(["op": "fit_media"]).message.contains("Nothing to do: all clips on the main lane fill the frame"))
     }
 

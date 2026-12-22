@@ -97,7 +97,10 @@ enum Output {
         let p = try call.project(), f = try call.finder(p), c = f.comp
         guard !c.clips.isEmpty else { throw CommandError("“\(p.name)” is empty: there is nothing to see yet. Add something with add_clip or add_text.") }
         let times = call["at"].map(Read.several) ?? []
-        if times.count > 1 { return try sheet(p, c, try times.prefix(36).map { try f.time($0, "at") }, call) }
+        if times.count > 1 {
+            if times.count > 36 { call.warn("Only the first 36 of the \(times.count) moments.") }
+            return try sheet(p, c, try times.prefix(36).map { try f.time($0, "at") }, call, width: call.integer("width", 64...1920), saves: true)
+        }
         var t = try times.first.map { try f.time($0, "at") } ?? f.open?.playhead ?? c.duration / 2
         guard t > -1e-6 else { throw CommandError("“at” is before the start. For a moment before the end write \"end-\((-t).short)\".") }
         if t > c.duration { call.warn("The video is only \(Show.time(c.duration)) long; this is its last frame.") }
@@ -112,19 +115,27 @@ enum Output {
         let there = scene(p, c, at: t), seen = there.contains("nothing is on screen") ? "" : " What can be made out in it: \(Media.words(Analysis.see(r.image)))."
         var text = "“\(p.name)” at \(Show.time(t)) of \(Show.time(c.duration)), shown \(r.image.width)×\(r.image.height) (the frame is \(c.width)×\(c.height)). \(there)\(seen)"
         var data: [String: JSON] = ["time": .number(t.tidy)]
-        // "file": "trip.mp4" means the video, and this would be written over it.
-        if let path = try call.text("file"), case let ending = (path as NSString).pathExtension.lowercased(), !["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains(ending) {
-            call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”; export_video makes the video.")
-        } else if let path = try call.text("file") {
-            var url = try file(path, "png", call)
-            if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }
-            let full = try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear), wanted = url.lastPathComponent
-            url = try Exporter.picture(url) { try RenderEngine.write(full.image, to: $0) }
-            if url.lastPathComponent != wanted { call.warn("There already is a “\(wanted)”, so this one is “\(url.lastPathComponent)”.") }
+        if let url = try save(call, { try tools.frame(p, c.id, at: t, side: max(c.width, c.height), transparent: clear).image }) {
             text += " Saved in full size to \(url.path)."
             data["file"] = .string(url.path)
         }
         return CommandResult(text, project: p.id, data: .object(data), picture: try Tools.encode(r.image, png: clear))
+    }
+
+    /// Writes a picture to where “file” says, if it does.
+    private static func save(_ call: Call, _ picture: () throws -> CGImage) throws -> URL? {
+        guard let path = try call.text("file") else { return nil }
+        // "file": "trip.mp4" means the video, and this would be written over it.
+        guard ["", "png", "jpg", "jpeg", "heic", "tif", "tiff"].contains((path as NSString).pathExtension.lowercased()) else {
+            call.warn("“file” is where this one picture is saved, so it ends in .png or .jpg. Nothing was written to “\((path as NSString).lastPathComponent)”; export_video makes the video.")
+            return nil
+        }
+        var url = try file(path, "png", call)
+        if !["png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("png") }
+        let i = try picture(), wanted = url.lastPathComponent
+        url = try Exporter.picture(url) { try RenderEngine.write(i, to: $0) }
+        if url.lastPathComponent != wanted { call.warn("There already is a “\(wanted)”, so this one is “\(url.lastPathComponent)”.") }
+        return url
     }
 
     static func sheet(_ call: Call) throws -> CommandResult {
@@ -149,11 +160,12 @@ enum Output {
         return try sheet(p, c, even(shots.count > 40 ? 40 : 12), call)
     }
 
-    private static func sheet(_ p: Project, _ c: Comp, _ at: [Double], _ call: Call) throws -> CommandResult {
+    /// - Parameter saves: “file” was understood as the place for this picture.
+    private static func sheet(_ p: Project, _ c: Comp, _ at: [Double], _ call: Call, width: Int? = nil, saves: Bool = false) throws -> CommandResult {
         let times = at.map { $0.clamped(0, max(0, c.duration - c.frame)) }, wide = c.width >= c.height
         let columns = min(times.count, times.count <= 4 ? (wide ? 2 : 4) : (wide ? 4 : 7))
         call.progress(0.05, "Drawing \(Read.count(times.count, "picture"))")
-        let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: wide ? 1280 : 1120, engine: call.engine.tools.engine)
+        let i = try Exporter.contactSheet(p, comp: c.id, times: times, columns: columns, width: width ?? (wide ? 1280 : 1120), engine: call.engine.tools.engine)
         // The lines and boxes of a title go without saying.
         let extras = Set(Titles.all(c).joined().filter { $0.kind != .text }.map(\.id))
         func seen(_ t: Double) -> String { c.clips.filter { $0.contains(t) && $0.kind.isVisual && $0.enabled && $0.kind != .adjustment && !extras.contains($0.id) }.sorted { $0.lane < $1.lane }.map(\.label).joined(separator: " + ") }
@@ -161,7 +173,12 @@ enum Output {
         var what: [(from: Int, to: Int, what: String)] = []
         for (n, t) in times.enumerated() { let s = seen(t); if let l = what.last, l.what == s { what[what.count - 1].to = n } else { what.append((n, n, s)) } }
         let lines = what.map { w -> String in "\(w.from + 1)\(w.to > w.from ? "–\(w.to + 1)" : ""). \(Show.time(times[w.from]))\(w.to > w.from ? "–\(Show.time(times[w.to]))" : "") \(w.what.isEmpty ? "nothing" : w.what)" }
-        return CommandResult("“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))", project: p.id, data: ["times": .array(times.map { .number($0.tidy) })], picture: try Tools.encode(i))
+        var data: [String: JSON] = ["times": .array(times.map { .number($0.tidy) })], text = "“\(p.name)” (\(Show.time(c.duration))) in \(times.count) pictures, from left to right and top to bottom:\n\(lines.joined(separator: "\n"))"
+        if saves, let url = try save(call, { i }) {
+            text += "\nSaved side by side as one picture: \(url.path). For one in full size name one moment."
+            data["file"] = .string(url.path)
+        }
+        return CommandResult(text, project: p.id, data: .object(data), picture: try Tools.encode(i))
     }
 
     // MARK: check

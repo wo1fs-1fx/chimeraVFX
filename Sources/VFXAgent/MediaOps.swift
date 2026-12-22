@@ -5,6 +5,8 @@ import VFXRender
 
 extension Arg {
     static let media = Arg.need("media", .media, "Media id or name, or the full path of a file", aliases: ["file", "path", "source", "src", "item", "id", "media_id", "asset", "filename"])
+    /// For looking: where there is only one, it needs no name.
+    static func media(orElse what: String) -> Arg { Arg("media", .media, "\(media.help). \(what)", aliases: media.aliases) }
 }
 
 extension Op {
@@ -18,12 +20,12 @@ extension Op {
             Arg("query", .text, "Only those with this in their name or in what they show, or a kind: video, image, audio", aliases: ["search", "filter", "kind", "type"]),
         ], aliases: ["get_media", "media", "media_pool"], order: ["query"], run: Media.list),
         Op("look_at_media", .media, .reads, "A picture of a media file: frames from all of a video side by side, or one moment; of several files (\"all\") a row each. Look before you cut", [
-            .media,
+            .media(orElse: "All of them without it"),
             Arg("time", .time, "One moment of a video, in its own seconds", aliases: ["at", "second"]),
             Arg("count", .integer, "How many frames of a video side by side; 12 without it", aliases: ["frames", "n"]),
         ], aliases: ["view_media", "preview_media", "inspect_media", "see_media"], order: ["media", "time"], example: ["media": "beach.mov"], run: Media.look),
         Op("analyze_media", .media, .changes, "Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said", [
-            .media,
+            .media(orElse: "Not needed when there is only one song"),
             Arg("find", .text, "beats, energy (calm and loud parts), scenes (cuts), content (what shots show, best moments), silence, sounds (speech, music…), words (what is said) or all; what fits the file without it", aliases: ["what", "type", "analysis", "kind"]),
             Arg("language", .text, "Of the words, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("markers", .flag, "Puts the beats on the timeline as markers, where the file plays", aliases: ["add_markers", "beat_markers"]),
@@ -71,7 +73,7 @@ enum Media {
         let p = try call.project(), stock = Dictionary(p.media.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         var copied = false
         let out = try list.map { m -> MediaItem in
-            guard m.path.hasPrefix("/"), case let u = URL(fileURLWithPath: m.path), case let own = try Places.kept(u, project: p.id), own != u else { return m }
+            guard m.path.hasPrefix("/"), case let u = URL(fileURLWithPath: m.path), case let own = try call.copies.kept(u, project: p.id), own != u else { return m }
             var n = try call.engine.tools.probe(own.path)
             n.path = Places.path(own, project: p.id)
             n.bookmark = nil
@@ -87,7 +89,7 @@ enum Media {
     }
 
     /// Copies that work, in the project's folder, in place of files macOS can't open.
-    /// - Parameter made: gets those that are ready, also when a later one fails.
+    /// - Parameter made: gets those that are ready. When the program is stopped before they are in the project, they go away with it.
     private static func converted(_ paths: [String], _ call: Call, project: ID, _ made: inout [URL]) throws -> [String] {
         let odd = paths.filter { MediaProbe.needsConversion(URL(fileURLWithPath: $0)) }, folder = Places.assets(project)
         guard !odd.isEmpty else { return paths }
@@ -98,6 +100,7 @@ enum Media {
             let new = try MediaProbe.convert(u, to: folder) { call.progress((Double(i) + $0) / Double(odd.count), "Converting \(u.lastPathComponent)"); return true }
             Exporter.note(new, isLoose: true)
             made.append(new)
+            call.copies.add(new, project, isNew: true)
             call.warn("“\(u.lastPathComponent)” was converted: the project uses a copy in its own folder.")
             return new.path
         }
@@ -164,9 +167,8 @@ enum Media {
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
         let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
-        // Copies would lie in the project's folder for ever, and nobody would know, when this fails or is stopped.
-        var made: [URL] = [], isIn = false
-        defer { for u in made where !isIn { Exporter.note(u, isLoose: false); try? FileManager.default.removeItem(at: u) } }
+        var made: [URL] = []
+        defer { for u in made { Exporter.note(u, isLoose: false) } }
         var items = try probe(try call.flag("convert") ?? false ? converted(found.files, call, project: id, &made) : found.files, call)
         // What lies in the project's own folder goes wherever the project goes.
         for i in items.indices { items[i].path = Places.path(URL(fileURLWithPath: items[i].path), project: id) }
@@ -182,7 +184,6 @@ enum Media {
             let all = items.map { Edits.media($0, in: &p) }
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
-        isIn = true
         let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
         return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : "") + (Show.next(try call.project(), idle: true).map { "\n\($0)" } ?? ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy), "width": .num($0.width), "height": .num($0.height), "sound": .bool($0.kind == .audio || $0.hasAudio)] })])
@@ -199,11 +200,22 @@ enum Media {
 
     /// One media item for commands that look at a file. It doesn't have to be in the project.
     private static func one(_ call: Call, _ p: Project, looks: Bool) throws -> MediaItem {
-        guard let j = call["media"] else { throw CommandError("Say which media.") }
-        let m = try sources(j, call, try call.finder(p), looks: looks)
+        let f = try call.finder(p), j = try wanted(call, p, f), m = try sources(j, call, f, looks: looks)
         guard m.count == 1 else { throw CommandError("One at a time: \(Read.quoted(j)) is \(m.count) media items: \(m.prefix(12).map(\.label).joined(separator: ", ")).") }
         guard Places.file(m[0], project: p.id) != nil else { throw CommandError("The file of \(m[0].label) is gone: \(m[0].path). Say where it is now with relink_media.") }
         return m[0]
+    }
+
+    /// What to look at. Where there is only one thing it can be, it needs no name.
+    private static func wanted(_ call: Call, _ p: Project, _ f: Finder) throws -> JSON {
+        if let j = call["media"] { return j }
+        if p.media.count == 1 { return .string(p.media[0].id) }
+        guard !p.media.isEmpty else { throw CommandError("Say which media. \(f.stock())") }
+        if call.op.name != "analyze_media" { return "all" }
+        let asked = try Set(call.names("find").compactMap(finding)), songs = p.media.filter { $0.kind == .audio }
+        let fit = !asked.isDisjoint(with: ["scenes", "content"]) ? p.media.filter { $0.kind == .video } : !songs.isEmpty && asked.isDisjoint(with: ["silence", "sounds", "words"]) ? songs : p.media.filter { $0.kind == .audio || $0.hasAudio }
+        guard fit.count == 1 else { throw CommandError("Say which media. \(f.stock())") }
+        return .string(fit[0].id)
     }
 
     // MARK: Looking
@@ -256,8 +268,7 @@ enum Media {
 
     /// The media a command names, when there are several.
     private static func several(_ call: Call, _ p: Project) throws -> [MediaItem]? {
-        guard let j = call["media"] else { return nil }
-        let all = try sources(j, call, try call.finder(p), looks: true)
+        let f = try call.finder(p), all = try sources(try wanted(call, p, f), call, f, looks: true)
         return all.count > 1 ? all : nil
     }
 
@@ -299,6 +310,8 @@ enum Media {
         ("sounds", ["sound", "speech", "voice", "noise", "applause"]), ("words", ["word", "trans", "said", "say", "spoken", "text", "caption", "subtitle", "talk"]), ("all", ["all", "every"]),
     ]
 
+    private static func finding(_ word: String) -> String? { let k = Easing.key(word); return findings.first { $0.words.contains { k.hasPrefix($0) } }?.name }
+
     static func analyze(_ call: Call) throws -> CommandResult {
         let p = try call.project()
         if let all = try several(call, p) {
@@ -317,9 +330,8 @@ enum Media {
         }
         let m = try one(call, p, looks: false), wantMarkers = try call.flag("markers") ?? call.names("find").contains { Easing.key($0).contains("marker") }
         let asked = Set(try call.names("find").map { w -> String in
-            let k = Easing.key(w)
-            guard let f = findings.first(where: { $0.words.contains { k.hasPrefix($0) } }) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }
-            return f.name
+            guard let f = finding(w) else { throw CommandError("“find” can be \(Read.list(findings.map(\.name), "or")), not “\(w)”.") }
+            return f
         })
         let sound = m.kind == .audio || m.hasAudio
         let heard = ["beats", "energy", "silence", "sounds", "words"]

@@ -15,7 +15,7 @@ import Vision
     private final class Finder: SubjectSource, @unchecked Sendable {
         var list: [FacePlace] = [], fails = false
         func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? { nil }
-        func faces(of frame: SourceFrame, device: MTLDevice) throws -> [FacePlace] { if fails { throw CommandError("Not now.") }; return list }
+        func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) throws -> (list: [FacePlace], isSure: Bool) { if fails { throw CommandError("Not now.") }; return (list, true) }
     }
     /// Thin lines, so that everything that is blurred looks different.
     private static func film(_ look: [String: Prop] = [:]) -> Project {
@@ -78,26 +78,63 @@ import Vision
         #expect(again.problems.isEmpty && changed(Shot(again.texture), main) > 0.97)
     }
 
-    /// Who trembles is held still, who moves is followed, and who isn't found for half a second is still there.
-    @Test func staysOnThem() throws {
-        func at(_ x: Double, _ y: Double = 0.5, _ size: Double = 0.1) -> FacePlace { FacePlace(x: x, y: y, across: size, down: size * 1.6) }
-        func follow(_ a: [FacePlace], _ b: [FacePlace], _ n: Int = 1) -> [FacePlace] { FaceFinder.follow(a, b, frames: n, aspect: 16.0 / 9) }
-        let calm = follow([at(0.5)], [at(0.504, 0.5, 0.11)])
-        #expect(calm.count == 1 && calm[0].x > 0.5005 && calm[0].x < 0.503 && calm[0].across < 0.105)
-        #expect(abs(follow([at(0.5)], [at(0.56)])[0].x - 0.56) < 0.012)
-        // Two who pass each other keep apart, and a third one comes in.
-        #expect(follow([at(0.3), at(0.7)], [at(0.68), at(0.32), at(0.5, 0.2)]).map { ($0.x * 10).rounded() } == [3, 7, 5])
-        // Gone for a moment, then for good.
-        var list = [at(0.3), at(0.7, 0.5, 0.08)]
-        for _ in 0..<15 { list = follow(list, [at(0.3)]) }
-        #expect(list.count == 2 && abs(list[1].x - 0.7) < 1e-9)
-        #expect(follow(list, [at(0.3)]).count == 1)
-        #expect(follow(list, [at(0.3), at(0.72, 0.5, 0.08)]).allSatisfy { $0.missing == 0 })
-        // Somebody new in the place of the lost one takes over from it.
-        #expect(follow(list, [at(0.3), at(0.7, 0.5, 0.2)]).count == 2)
-        // The largest is the first, and doesn't take turns with one that is about as large.
-        #expect(follow([at(0.3, 0.5, 0.1), at(0.7, 0.5, 0.1)], [at(0.3, 0.5, 0.1), at(0.7, 0.5, 0.11)])[0].x < 0.5)
-        #expect(follow([at(0.3, 0.5, 0.1), at(0.7, 0.5, 0.16)], [at(0.3, 0.5, 0.1), at(0.7, 0.5, 0.16)])[0].x > 0.5)
+    /// A film in which something with a pattern stands at `x(n)` before a plain wall, or nothing. `found` is what Vision would say.
+    private static func tracks(_ count: Int = 60, x: (Int) -> Double, y: Double = 0.5, wall: (Int) -> UInt8 = { _ in 90 }, found: (Int) -> [FacePlace]) -> FaceTracks {
+        let t = FaceTracks(.init(film: 1, number: 0, count: count, rate: 30), aspect: 16.0 / 9), w = 480, h = 270
+        for n in 0..<count {
+            var gray = [UInt8](repeating: wall(n), count: w * h)
+            let left = Int((x(n) * Double(w)).rounded()) - 30, top = Int(y * Double(h)) - 40
+            for j in 0..<80 { for i in 0..<60 where (0..<w).contains(left + i) && (0..<h).contains(top + j) { gray[(top + j) * w + left + i] = UInt8(100 + (i / 6 * 37 + j / 8 * 61 + i * j / 40) % 120) } }
+            t.sights[n] = .init(faces: found(n), small: SmallPicture(width: w, height: h, gray: gray, points: [UInt8](repeating: wall(n), count: 300)))
+        }
+        return t
+    }
+    private static func at(_ x: Double, _ y: Double = 0.5, _ size: Double = 0.06) -> FacePlace { FacePlace(x: x, y: y, across: size, down: size * 2.2) }
+
+    /// Who trembles is held still, and who moves is followed at once.
+    @Test func calmAndQuick() {
+        let calm = Self.tracks(x: { _ in 0.5 }) { [Self.at(0.5 + ($0 % 2 == 0 ? 0.002 : -0.002), 0.5, $0 % 3 == 0 ? 0.054 : 0.06)] }
+        for n in 10..<50 {
+            let f = calm.faces(n), g = calm.faces(n + 1)
+            #expect(f.count == 1 && abs(f[0].x - g[0].x) < 0.0012 && abs(f[0].across - g[0].across) < 0.001, "\(n): \(f) \(g)")
+        }
+        // To the right, and then all at once to the left.
+        func way(_ n: Int) -> Double { n < 30 ? 0.2 + Double(n) * 0.015 : 0.65 - Double(n - 30) * 0.015 }
+        let quick = Self.tracks(x: way) { [Self.at(way($0))] }
+        for n in 0..<60 { #expect(quick.faces(n).count == 1 && abs(quick.faces(n)[0].x - way(n)) < 0.012, "\(n): \(quick.faces(n))") }
+        // Two who pass each other stay two.
+        let two = Self.tracks(x: { _ in 0.9 }) { [Self.at(0.2 + Double($0) * 0.01), Self.at(0.8 - Double($0) * 0.01, 0.52)] }
+        for n in 0..<60 { #expect(two.faces(n).count == 2, "\(n)") }
+        // The largest is the first, and two that are about as large don't take turns.
+        let pair = Self.tracks(x: { _ in 0.9 }) { [Self.at(0.3, 0.5, 0.06), Self.at(0.7, 0.5, 0.06 + 0.0015 * sin(Double($0) / 5))] }
+        for n in 0..<60 { #expect(pair.faces(n)[0].x < 0.5, "\(n)") }
+        #expect(Self.tracks(x: { _ in 0.9 }) { _ in [Self.at(0.3, 0.5, 0.06), Self.at(0.7, 0.5, 0.08)] }.faces(20)[0].x > 0.5)
+    }
+
+    /// Who isn't found in between is where the picture shows them, before they are found and after it, but not for long and not in another shot.
+    @Test func lostFaces() {
+        func way(_ n: Int) -> Double { 0.3 + 0.12 * sin(Double(n) / 9) }
+        let film = Self.tracks(x: way) { [20, 21, 22, 40].contains($0) ? [Self.at(way($0))] : [] }
+        for n in 0..<60 {
+            let f = film.faces(n)
+            #expect(f.count == 1 && abs(f[0].x - way(n)) < 0.01, "\(n): \(f), \(way(n))")
+        }
+        // Gone from the picture: some frames more, to be safe, then nothing.
+        let gone = Self.tracks(x: { $0 < 30 ? 0.5 : -1 }) { $0 < 30 ? [Self.at(0.5)] : [] }
+        #expect(gone.faces(33).count == 1 && gone.faces(40).isEmpty && gone.faces(59).isEmpty)
+        // Out at the side, it goes on out.
+        func out(_ n: Int) -> Double { 0.85 + Double(n) * 0.01 }
+        let side = Self.tracks(x: out) { $0 < 8 ? [Self.at(out($0))] : [] }
+        #expect(side.faces(14).count == 1 && side.faces(14)[0].x > 0.98 && side.faces(28).isEmpty, "\(side.faces(14)) \(side.faces(28))")
+        // Another shot begins with the 30th, and a flash is none.
+        let cut = Self.tracks(x: { _ in 0.5 }, wall: { $0 < 30 ? 90 : 200 }) { $0 < 28 ? [Self.at(0.5)] : [] }
+        #expect(cut.faces(29).count == 1 && cut.faces(30).isEmpty)
+        let flash = Self.tracks(x: { _ in 0.5 }, wall: { $0 == 30 ? 250 : 90 }) { $0 < 28 ? [Self.at(0.5)] : [] }
+        #expect(flash.faces(30).count == 1 && flash.faces(33).count == 1)
+        // At the edge only a part of it is seen: it doesn't get smaller there.
+        func edge(_ n: Int) -> Double { max(0.03, 0.2 - Double(n) * 0.01) }
+        let part = Self.tracks(x: edge) { [Self.at(edge($0), 0.5, edge($0) < 0.06 ? 0.035 : 0.06)] }
+        #expect(part.faces(20).count == 1 && part.faces(20)[0].across > 0.055, "\(part.faces(20))")
     }
 
     /// Where the joints of a body say its face is.
@@ -141,59 +178,73 @@ import Vision
         }
         return b
     }
-    private static func frame(_ n: Int, at x: Double?, leaves: Int? = nil) throws -> SourceFrame {
+    /// Frame `n` of a film of 70, or a photo.
+    private static func frame(_ n: Int, at x: Double?, leaves: Int? = nil, isPhoto: Bool = false) throws -> SourceFrame {
         let b = try scene(at: x, leaves: leaves), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 960, height: 540, mipmapped: false)
         d.storageMode = .shared
         let t = try #require(GPU.shared.device.makeTexture(descriptor: d))
         CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
         t.replace(region: MTLRegionMake2D(0, 0, 960, 540), mipmapLevel: 0, withBytes: try #require(CVPixelBufferGetBaseAddress(b)), bytesPerRow: CVPixelBufferGetBytesPerRow(b))
         var f = SourceFrame(planes: .rgba(t), width: 960, height: 540, identity: 7000 + n)
-        f.place = (1, n)
+        if !isPhoto { f.place = .init(film: 1, number: n, count: 70, rate: 30) }
         return f
     }
 
     /// Vision doesn't always work. Nobody it didn't look for counts as not there: a face would stay visible, in a photo for good.
     @Test func whatVisionMissesIsLookedForAgain() throws {
-        let finder = FaceFinder(), points = [UInt8](repeating: 90, count: 64)
+        final class Eyes: @unchecked Sendable { var isOpen = false, pixels: [CVPixelBuffer] = [] }
+        let finder = FaceFinder(), eyes = Eyes(), small = SmallPicture(width: 480, height: 270, gray: [UInt8](repeating: 90, count: 480 * 270), points: [UInt8](repeating: 90, count: 300))
         var made: CVPixelBuffer?
         CVPixelBufferCreate(nil, 960, 540, kCVPixelFormatType_14Bayer_BGGR, nil, &made)
-        let odd = try #require(made), there = try Self.scene(at: 300)
-        var photo = try Self.frame(400, at: 300)
-        photo.place = nil
-        #expect(throws: (any Error).self) { try finder.faces(of: photo) { (odd, points) } }
-        #expect(try finder.faces(of: photo) { (there, points) }.count == 1)
-        // In a film they are where they were, for as long as it takes.
-        #expect(try finder.faces(of: Self.frame(0, at: 300)) { (there, points) }.count == 1)
-        for n in 1...40 { #expect(try finder.faces(of: Self.frame(n, at: 300)) { (odd, points) }.count == 1, "\(n)") }
-        #expect(try finder.faces(of: Self.frame(20, at: nil)) { (there, points) }.count == 1)
+        eyes.pixels = [try #require(made), try Self.scene(at: 300)]
+        let photo = try Self.frame(400, at: 300, isPhoto: true)
+        func inPhoto() throws -> (list: [FacePlace], isSure: Bool) { try finder.faces(of: photo, film: nil, quick: false) { _ in (eyes.pixels[eyes.isOpen ? 1 : 0], small) } }
+        #expect(throws: (any Error).self) { try inPhoto() }
+        eyes.isOpen = true
+        #expect(try inPhoto().list.count == 1)
+        // In a film they are where they were, for as long as it takes, and that isn't taken for certain.
+        let frames = try (0..<70).map { try Self.frame($0, at: nil) }
+        func inFilm(_ n: Int) throws -> (list: [FacePlace], isSure: Bool) { try finder.faces(of: frames[n], film: { frames[$0] }, quick: false) { f in (eyes.pixels[eyes.isOpen || f.place!.number < 3 ? 1 : 0], small) } }
+        eyes.isOpen = false
+        for n in [0, 2, 3, 20, 69] { #expect(try inFilm(n).list.count == 1 && !inFilm(n).isSure, "\(n)") }
+        eyes.isOpen = true
+        #expect(try inFilm(69).isSure && inFilm(20).list.count == 1)
+        // When nobody was seen before either, it is said.
+        eyes.isOpen = false
+        #expect(throws: (any Error).self) { try FaceFinder().faces(of: frames[9], film: { frames[$0] }, quick: true) { _ in (eyes.pixels[0], small) } }
     }
 
     /// A camera that shakes in front of leaves still shows the same shot: who isn't found for a moment stays hidden there, too.
     @Test func shakesInFrontOfLeaves() throws {
-        let finder = SubjectFinder(), device = GPU.shared.device
-        for n in 0..<8 {
-            let there = n != 3 && n != 6
-            #expect(try finder.faces(of: Self.frame(n, at: there ? 300 : nil, leaves: n * 5), device: device).count == 1, "\(n)")
-        }
-        // A cut isn't taken for that.
-        #expect(try finder.faces(of: Self.frame(8, at: nil), device: device).isEmpty)
+        // (A cut comes with the 8th.)
+        @Sendable func frame(_ n: Int) -> SourceFrame? { try? Self.frame(n, at: n == 3 || n == 6 || n > 7 ? nil : 300, leaves: n > 7 ? nil : n * 5) }
+        let finder = SubjectFinder()
+        for n in 0...8 { #expect(try finder.faces(of: try #require(frame(n)), film: frame, quick: false, device: GPU.shared.device).list.count == (n < 8 ? 1 : 0), "\(n)") }
     }
 
-    /// The whole way: somebody walks through a film.
+    /// The whole way: somebody walks through a film. Every frame has its faces in the same places, whichever comes first.
     @Test func somebodyWalksThrough() throws {
-        let finder = SubjectFinder(), device = GPU.shared.device
-        let first = try #require(try finder.faces(of: Self.frame(0, at: 300), device: device).first)
-        #expect(first.x > 0.42 && first.x < 0.58 && first.y > 0.45 && first.y < 0.75 && first.across > 0.08, "\(first)")
-        for n in 1...5 {
-            let f = try #require(try finder.faces(of: Self.frame(n, at: 300 + Double(n) * 20), device: device).first)
-            #expect(abs(f.x - first.x - Double(n) * 20 / 960) < 0.02, "\(n): \(f)")
+        /// Hidden in the 20th to the 22nd, gone from the 40th on.
+        @Sendable func frame(_ n: Int) -> SourceFrame? { try? Self.frame(n, at: (20...22).contains(n) || n >= 40 ? nil : 100 + Double(n) * 12) }
+        func look(_ order: [Int], quick: Bool = false) throws -> [Int: [FacePlace]] {
+            let finder = SubjectFinder()
+            return try Dictionary(uniqueKeysWithValues: order.map { n in
+                let r = try finder.faces(of: try #require(frame(n)), film: frame, quick: quick, device: GPU.shared.device)
+                #expect(r.isSure || quick)
+                return (n, r.list)
+            })
         }
-        // Hidden for a moment they are where they were; a jump in the film shows what is there.
-        #expect(try finder.faces(of: Self.frame(6, at: nil), device: device).count == 1)
-        #expect(try finder.faces(of: Self.frame(300, at: nil), device: device).isEmpty)
+        let all = try look([2, 10, 19, 21, 24, 41, 69]), first = try #require(all[2]?.first)
+        #expect(first.x > 0.23 && first.x < 0.39 && first.y > 0.45 && first.y < 0.75 && first.across > 0.08, "\(first)")
+        for n in [10, 19, 21, 24] {
+            #expect(all[n]?.count == 1 && abs(all[n]![0].x - first.x - Double(n - 2) * 12 / 960) < 0.02, "\(n): \(all[n] ?? [])")
+        }
+        #expect(all[41]?.count == 1 && all[69]?.isEmpty == true, "\(all)")
+        #expect(try look([69, 41, 24, 21, 19, 10, 2]) == all)
+        #expect(try look([24]) == [24: all[24]!])
+        // While it plays nobody waits: a frame shows its own faces at least.
+        #expect(try look([10], quick: true)[10]?.count == 1)
         // A photo has nothing before it.
-        var photo = try Self.frame(301, at: nil)
-        photo.place = nil
-        #expect(try finder.faces(of: photo, device: device).isEmpty)
+        #expect(try SubjectFinder().faces(of: Self.frame(41, at: nil, isPhoto: true), film: nil, quick: false, device: GPU.shared.device).list.isEmpty)
     }
 }

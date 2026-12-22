@@ -137,7 +137,7 @@ enum Check {
             if let i = found.firstIndex(where: { $0.sides == sides && abs($0.share - share) < 0.08 }) { found[i].clips.append(k) } else { found.append((share, sides, [k])) }
         }
         return found.prefix(4).map { share, sides, list in
-            let own = list.filter { Structure.hasBars($0, p, c) && $0.lane == 0 }, fix: JSON? = own.isEmpty ? nil : ["op": "fit_media", "project": .string(p.id), "clip": .list(own.map(\.id))]
+            let own = list.filter { Structure.showsBars($0, p, c) && $0.lane == 0 }, fix: JSON? = own.isEmpty ? nil : ["op": "fit_media", "project": .string(p.id), "clip": .list(own.map(\.id))]
             let text = "\(Finder.some(list, 5)) \(list.count == 1 ? "leaves" : "leave") the frame black \(sides): only \(Int((share * 100).rounded())) % of it is picture."
             return Item(level: own.isEmpty || share > 0.7 ? .hint : .problem, text: text + (own.isEmpty ? "" : " Fill it with a blurred copy behind, or crop with \"style\": \"crop\":"), clips: list.map(\.id), time: settled(list[0]), fix: fix)
         }
@@ -145,7 +145,8 @@ enum Check {
 
     /// How much of the frame is covered while a clip shows, and on which sides it isn't. Nil when it is full, or when another clip is the largest there.
     private static func open(beside k: Clip, _ others: [Clip], _ p: Project, _ c: Comp) -> (share: Double, sides: String)? {
-        let boxes = others.compactMap { o in Sizing.box(o, p, c, at: settled(k)).map { (id: o.id, a: $0.min, b: $0.max) } }
+        // (A soft copy of itself reaches as far as the frame.)
+        let boxes = others.compactMap { o in o.blursBars ? (id: o.id, a: c.size * -0.5, b: c.size * 0.5) : Sizing.box(o, p, c, at: settled(k)).map { (id: o.id, a: $0.min, b: $0.max) } }
         guard boxes.max(by: { ($0.b.x - $0.a.x) * ($0.b.y - $0.a.y) < ($1.b.x - $1.a.x) * ($1.b.y - $1.a.y) })?.id == k.id else { return nil }
         func free(_ x: Double, _ y: Double) -> Bool { !boxes.contains { $0.a.x <= x * c.size.x && $0.b.x >= x * c.size.x && $0.a.y <= y * c.size.y && $0.b.y >= y * c.size.y } }
         let steps = (0..<24).map { (Double($0) + 0.5) / 24 - 0.5 }, holes = steps.reduce(0) { n, x in n + steps.filter { free(x, $0) }.count }, share = 1 - Double(holes) / 576
@@ -161,7 +162,7 @@ enum Check {
     private static func clips(_ p: Project, _ c: Comp) -> [Item] {
         var out: [Item] = []
         for k in c.clips where k.enabled {
-            if let m = p.item(k.media), m.width > 0, k.kind.isVisual, k.effects.isEmpty {
+            if let m = p.item(k.media), m.width > 0, k.kind.isVisual, k.realEffects.isEmpty {
                 let s = Sizing.shown(k, p, c, at: k.duration / 2), by = min(s.x / Double(m.width), s.y / Double(m.height))
                 if by > 2.6 { out.append(Item(level: .hint, text: "\(k.label) is only \(m.width)×\(m.height) px and is shown \(((by * 10).rounded() / 10).short) times as large, so it looks soft. Show it smaller, or use a larger file.", clips: [k.id], time: k.start)) }
             }

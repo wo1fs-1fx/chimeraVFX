@@ -15,8 +15,15 @@ public final class AgentServer: @unchecked Sendable {
     public var activity: (@MainActor @Sendable (_ who: String, _ op: String, _ result: CommandResult) -> Void)?
 
     private let queue = DispatchQueue(label: "chimeravfx.server")
-    /// Commands run side by side, so a long one doesn't hold up the others.
-    private let work = DispatchQueue(label: "chimeravfx.commands", qos: .userInitiated, attributes: .concurrent)
+    /// Commands run side by side, so a long one doesn't hold up the others. Not without a limit: macOS has some sixty threads for a program,
+    /// and when commands hold them all, what they wait for (looking at a picture needs threads, too) never gets one.
+    private let work: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "chimeravfx.commands"
+        q.qualityOfService = .userInitiated
+        q.maxConcurrentOperationCount = 24
+        return q
+    }()
     private var listener: NWListener?
     private var token = ""
     private var lines: [ObjectIdentifier: Line] = [:]
@@ -146,7 +153,7 @@ public final class AgentServer: @unchecked Sendable {
         guard r.method == method else { return no(405, "Use \(method) for \(path).") }
         if path == "/v1/health" { return done(.json(200, ["ok": true, "app": "chimeraVFX", "version": .string(About.version), "pid": .num(Int(getpid()))])) }
         guard knows(r) else { return no(AgentServer.stranger.status, AgentServer.stranger.message) }
-        work.async { [self] in
+        work.addOperation { [self] in
             switch path {
             case "/v1/ops": done(.json(200, ["ok": true, "ops": Op.table]))
             case "/v1/projects":
@@ -281,7 +288,7 @@ public final class AgentServer: @unchecked Sendable {
             case .raw(let status, let type, let body, let more): send(HTTP.head(status, type: type, length: body.count, keepAlive: keep, more: more) + body, next)
             case .news(let run):
                 send(HTTP.head(200, type: "application/x-ndjson; charset=utf-8", length: nil, keepAlive: keep))
-                server?.work.async { [self] in
+                server?.work.addOperation { [self] in
                     run { j in let line = HTTP.chunk(j.data(pretty: false) + Data("\n".utf8)); self.queue.async { self.send(line) } }
                     queue.async { self.send(HTTP.chunk(Data()), next) }
                 }

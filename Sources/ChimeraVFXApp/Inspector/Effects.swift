@@ -224,6 +224,7 @@ struct EffectNote: View {
                 // (The renderer says the same of an effect it doesn't know.)
                 if d != nil, let p = desk.model.problems[id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
                 if let n = desk.model.notes[id] { Note(symbol: "person.fill.questionmark", text: n) }
+                if desk.hasNoRoom(e, k) { Note(symbol: "rectangle.dashed", text: "This clip fills the frame, so there is no room around it for this. Make it smaller, or cut something out of it first.") }
                 let lacks = desk.lacks(e), song = lacks.contains(.beats) ? desk.model.music : nil, listens = song.map { desk.model.searching[$0] != nil } ?? false
                 if !lacks.isEmpty { Note(symbol: lacks.contains(.beats) ? "metronome" : "waveform", text: EffectNeed.tell(lacks), action: song == nil ? "" : listens ? "Listening…" : "Find Beats") { desk.model.findBeats(selected: false) } }
                 if e.type == "reverb", let s = Timeline.slowedSpeed(k) { Note(symbol: "tortoise.fill", text: "It is deeper, but as fast as before.", action: "Slow to \(Int((s * 100).rounded())) %") { desk.model.setSpeed(s) } }

@@ -193,7 +193,7 @@ extension Op {
                     Reframe.change(p.main, s.w, s.h, in: &p)
                     Titles.settle(from: before, p.main, call, in: &p)
                     said.append("frame \(Int(old.x))×\(Int(old.y)) → \(s.w)×\(s.h)")
-                    let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
+                    let bars = p.mainComp.clips.filter { k in p.item(k.media).map { m in m.width > 0 && k.fit == .fit && !k.blursBars && Swift.abs(Double(m.width) / Double(m.height) - old.x / old.y) < 0.05 } ?? false }
                     if !bars.isEmpty, Swift.abs(old.x / old.y - Double(s.w) / Double(s.h)) > 0.05 { call.warn("\(Read.count(bars.count, "clip")) no longer fill\(bars.count == 1 ? "s" : "") the frame. Use fit_media for a blurred background, or set \"fit\": \"fill\" to crop.") }
                 }
                 var c = p.mainComp
@@ -321,7 +321,7 @@ extension Op {
         }
         if said.isEmpty { return CommandResult(ok: false, redo ? "There is nothing to bring back." : "There is nothing to undo.") }
         let c = try call.project().mainComp
-        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.")
+        return CommandResult("\(redo ? "Brought back" : "Undid"): \(said.prefix(8).joined(separator: "; "))\(said.count > 8 ? " and \(said.count - 8) more" : "").\(said.count < n ? " There was no more." : "") The timeline has \(Read.count(c.clips.count, "clip")) and is \(Show.time(c.duration)) long.\(redo || said.count == 1 && !c.clips.isEmpty ? "" : " To bring \(said.count == 1 ? "it" : "all of that") back: \(Show.call("redo", ["project": .string(id), "steps": .num(said.count)]))")")
     }
 
     private static func versions(_ call: Call) throws -> CommandResult {

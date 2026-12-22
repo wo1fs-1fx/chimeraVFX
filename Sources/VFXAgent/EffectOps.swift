@@ -88,19 +88,19 @@ extension Op {
 }
 
 /// Commands about effects, looks, masks and mattes.
-enum Effects {
+public enum Effects {
     static func known(_ kinds: Set<EffectDef.Kind>?) -> [EffectDef] { EffectRegistry.shared.all.filter { kinds?.contains($0.kind) ?? true } }
 
     /// Tools that change nothing until something is set.
     static let idle: Set<String> = ["colorAdjust", "colorWheels", "curves", "levels", "hueSaturation", "channelMixer", "lut"]
-    /// What these draw lies around a picture: on one that fills the frame it can't be seen.
-    static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
+    /// What these draw lies around a picture.
+    private static let around: Set<String> = ["dropShadow", "longShadow", "outline"]
 
     /// The effect a word stands for. `over` is the clip it is for.
     static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, over k: Clip? = nil, note: ((String) -> Void)? = nil) throws -> EffectDef {
         let key = Easing.key(name), all = known(kinds), cuts = kinds == [.transition]
-        // Rain and stars are pictures of their own and a lower third is a title, whatever is tagged with them.
-        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown"].contains(key))
+        // Rain and stars are pictures of their own, a lower third is a title and a fade a movement, whatever is tagged with them.
+        let own = !cuts && (Words.known(name, [.generator]) != nil || ["lowerthird", "lowerthirds", "caption", "title", "headline", "words", "label", "countdown", "fade"].contains(key))
         // (Who asks for something cinematic wants to see it, and not a tool for it.)
         func tagged(_ kinds: Set<EffectDef.Kind>?) -> EffectDef? { own ? nil : known(kinds).first { !idle.contains($0.id) && $0.tags.contains { Easing.key($0) == key } } }
         // An echo on a clip without sound is one of its picture.
@@ -133,6 +133,11 @@ enum Effects {
         if d.presets.isEmpty {
             let own = d.allParams.map(\.id)
             note("“\(d.name)” has no presets, so “\(name)” was left out.\(own.isEmpty ? "" : " It has settings: \(own.joined(separator: ", ")).")")
+            return EffectPreset("Default", [:])
+        }
+        // Its own name again: it as it comes.
+        if k.count > 2, [d.id, d.name].contains(where: { Easing.key($0).contains(k) || k.contains(Easing.key($0)) }) {
+            note("“\(d.name)” has no preset “\(name)”, so it is as it comes. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
             return EffectPreset("Default", [:])
         }
         throw CommandError("“\(d.name)” has no preset “\(name)”. Presets: \(d.presets.map(\.name).joined(separator: ", ")).")
@@ -241,7 +246,7 @@ enum Effects {
             let some = Words.about(name, d).flatMap { d.param($0.setting) }.map { ", like {\"\($0.id)\": \($0.unit == .percent ? "20" : $0.unit == .degrees ? "90" : "0.5")}" } ?? ""
             call.warn("\(d.name) changes nothing until something is set\(some): with set_effect, or a preset.")
         }
-        if around.contains(d.id), bare(k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
+        if hasNoRoom(e, on: k, p, c) { call.warn("\(k.id) fills the frame, so there is no room for \(d.name) around it. It shows on a smaller picture (set “scale”), a text, or somebody cut out (add_effect “cutout”).") }
         // Somebody relies on it, so what it can't do is said.
         if d.id == "hideFaces" { call.warn("A face that is half hidden, turned away or far off can be missed. Look at some frames before it goes out; “censor” covers what is left.") }
         let ready = said.first { $0.id == "preset" }?.text, own = said.filter { $0.id != "preset" }.map(\.text)
@@ -277,6 +282,14 @@ enum Effects {
         for x in Settings.wake(&e.params, for: said.map(\.id), d, note: call.warn) { put(x.spec, x.value) }
         e.params = e.params.filter { k, q in d.param(k).map { Prop($0.def) != q } ?? false }
         return said
+    }
+
+    /// Nothing of an effect can be seen: it draws around the picture, and this one fills the frame.
+    public static func hasNoRoom(_ e: Effect, on k: Clip, _ p: Project, _ c: Comp) -> Bool {
+        guard around.contains(e.type), e.params["place"].map({ $0.value.text == "outside" }) ?? true else { return false }
+        var before = k
+        before.effects = Array(k.effects.prefix { $0.id != e.id })
+        return bare(before, p, c)
     }
 
     /// A picture that fills the frame and has no edges in it either.
@@ -347,7 +360,8 @@ enum Effects {
             return ((done, ids, f.comp.id, p), "Add \(used(ids, p.comp(f.comp.id)).map(\.name).joined(separator: ", "))")
         }
         let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = used(ids, c)
-        let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(given.isEmpty || d.count > 1 ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
+        // (The same one on several clips has an id on each of them, so none is named.)
+        let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : d.count > 1 ? d.map(\.name).joined(separator: ", ") : done[0].changes[0].replacingOccurrences(of: " (\(ids[0]))", with: "")
         look(for: ids, p, comp, call)
         if let k = k.first(where: { k in k.effects.contains { ids.contains($0.id) && $0.type == "reverb" } }), let s = Timeline.slowedSpeed(k) {
             call.warn("It is deeper, but as fast as before. For the slowed sound: \(Show.call("set", ["project": .string(p.id), "clip": .string(k.id), "speed": .number(s)])).")
@@ -485,7 +499,7 @@ enum Effects {
         if let off { settings[off] = nil }
         if let name, case let f = try call.finder(call.project()), case let clips = try f.editable(), clips.allSatisfy({ Finder.effect(name, $0) == nil }) {
             if let d = try property(name, settings, call) { throw d }
-            if let d = Words.known(name, [.transition]), Words.known(name, [.filter, .audio]) == nil, let x = call.handed(to: "add_transition", without: "effect", ["transition": .string(d.id)], "“\(d.name)” is a transition for a cut, so add_transition was used.") { throw x }
+            if Words.known(name, [.filter, .audio]) == nil, let to = Words.place(name, except: "set_effect", onto: true), ["add_transition", "apply_motion"].contains(to.command), let x = call.detour("effect", to) { throw x }
             // It gets there with these settings: that is what was asked for.
             if on != false, mask == nil, let d = Words.known(name, [.filter, .audio]), let x = call.handed(to: "add_effect", without: "settings", settings.isEmpty ? [:] : ["settings": .object(settings)], "\(Finder.some(clips, 4)) had no \(d.name) yet, so it was added.") { throw x }
             if let k = f.comp.clips.first(where: { k in k.effects.contains { $0.id == name } }) { throw CommandError("“\(name)” is on \(k.label), not on \(Finder.some(clips, 4)).") }

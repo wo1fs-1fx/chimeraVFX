@@ -228,9 +228,9 @@ enum Motion {
             return hit
         }
         let start = mine(call["from"])
-        // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value.
+        // "from": 100, "end": 120: a clip of six seconds has no second 120, so that is the value. "end": 0 is one, too.
         var late: JSON?
-        if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], let n = Double(j.text ?? ""), n > k.duration + 1 { late = j }
+        if !call.has("to"), start != nil, !call.has("keyframes"), let j = call["end"], Double(j.text ?? "").map({ $0 > k.duration + 1 }) ?? false || Read.number(j)?.value == 0 { late = j }
         let goal = mine(call["to"]) ?? late, s = try slot(name, k, f, value: goal ?? start), scene = f.scene(k)
         func value(_ j: JSON, at t: Double) throws -> Value { s.merged(try Read.value(j, s.reading, old: s.reading(now(s, k, at: t)), name: s.name, scene, note: call.warn), over: now(s, k, at: t)) }
         var list: [(t: Double, v: Value, ease: EaseCurve)] = []
@@ -250,7 +250,7 @@ enum Motion {
             guard b > a + 1e-6 else { throw CommandError("The movement has to end after it starts: \(Show.seconds(a)) to \(Show.seconds(b)) doesn't.") }
             let from = try start.map { try value($0, at: a) } ?? now(s, k, at: goal != nil ? a : b), to = try goal.map { try value($0, at: b) } ?? now(s, k, at: b)
             list = [(a, from, usual), (b, to, usual)]
-            if let j = late { call.warn("“end” is a time, and \(k.id) is only \(Show.seconds(k.duration)) long, so \(j.text ?? "") was taken as “to”.") }
+            if let j = late { call.warn("“end” is a time, and \(Read.number(j)?.value == 0 ? "nothing ends at 0" : "\(k.id) is only \(Show.seconds(k.duration)) long"), so \(j.text ?? "") was taken as “to”.") }
             if from == to { call.warn("\(s.name) of \(k.id) is \(s.show(from)) at both ends, so nothing moves.") }
         }
         guard let last = list.map(\.t).max(), let first = list.map(\.t).min() else { throw CommandError("“keyframes” is empty.") }
@@ -263,10 +263,15 @@ enum Motion {
         Edits.change(k.id, f.comp.id, in: &p) { s.set(q, in: &$0) }
         let path = q.followsPath(s.spec), row = list.sorted { $0.t < $1.t }
         var text = "\(s.name) "
-        if row.count > 2 { text += row.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") }
+        if row.count == 1 { text += "\(s.show(q.keyed(at: first, path: path))) at \(Show.time(first)) of the clip" }
+        else if row.count > 2 { text += row.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ") }
         else { text += "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.time(first))–\(Show.time(last)) of the clip" }
         let ways = row.dropLast().map { said($0.ease) }, same = Set(ways).count < 2
-        text += ", \(same ? ways.first ?? said(usual) : ways.joined(separator: ", then "))" + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
+        text += (row.count == 1 ? "" : ", \(same ? ways.first ?? said(usual) : ways.joined(separator: ", then "))") + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
+        if q.keys.count == 1 {
+            let note = "One keyframe alone moves nothing: \(s.name) of \(k.id) is \(s.show(q.keyed(at: first, path: path))) all the time. A second one, at another time, makes it move."
+            if let d = call.draft { d.lone.append((f.comp.id, k.id, { s.prop($0).keys.count }, note)) } else { call.warn(note) }
+        }
         if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
         return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
     }

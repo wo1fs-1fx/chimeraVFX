@@ -341,6 +341,17 @@ extension FrameContext {
         do { return try look() } catch { guesses += 1; throw CommandError("macOS couldn't look for people in this picture, so it stays as it is here: \(error.localizedDescription)") }
     }
 
+    /// The faces of a frame. While it plays or is scrubbed through nobody waits for the frames around it: those ahead are looked at meanwhile.
+    private func faces(_ frame: SourceFrame, _ m: EffectMoment) throws -> [FacePlace] {
+        guard let finder = engine.subjects else { return [] }
+        var film: FilmPictures?
+        // (With a decoder of its own, which runs ahead of the one that shows the clip.)
+        if let media = engine.media, let item = project.item(m.clip.media) { film = { [id = project.id, viewer = "\(m.comp.id).\(m.clip.id).faces"] in media.frame(item, project: id, number: $0, viewer: viewer) } }
+        let r = try seen { try finder.faces(of: frame, film: film, quick: draft, device: engine.gpu.device) }
+        if !r.isSure { guesses += 1 }
+        return r.list
+    }
+
     private func asset(_ a: EffectAsset, _ v: ParamValues, _ pic: Picture, _ moment: EffectMoment, at t: Double, _ source: SourceFrame?, px: Double) throws -> Tex? {
         switch a {
         case .blueNoise: return Tex(engine.blueNoise)
@@ -364,9 +375,8 @@ extension FrameContext {
             guard let b = source.between else { return try mask(source) }
             return try between(mask(source), mask(b.next), b)
         case .faces:
-            func faces(_ f: SourceFrame) throws -> [FacePlace] { try seen { try engine.subjects?.faces(of: f, device: engine.gpu.device) } ?? [] }
-            var list = try samples?.faces ?? source.map(faces) ?? []
-            if samples == nil, let f = source, let b = f.between { list = try FrameContext.between(list, faces(b.next), part: b.part, aspect: Double(f.uprightWidth) / Double(max(1, f.uprightHeight))) }
+            var list = try samples?.faces ?? source.map { try faces($0, moment) } ?? []
+            if samples == nil, let f = source, let b = f.between { list = try FrameContext.between(list, faces(b.next, moment), part: b.part, aspect: Double(f.uprightWidth) / Double(max(1, f.uprightHeight))) }
             guard !list.isEmpty else { return nil }
             var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
             for (i, f) in list.prefix(FaceFinder.most).enumerated() {

@@ -110,6 +110,32 @@ import VFXCore
         #expect(c.no(["op": "add_transition", "clip": "all", "transition": "dipToColor"]).message.contains("add_transition {\"project\": \"trip\", \"transition\": \"dipToColor\", \"clip\": \"all\", \"side\": \"end\"}"))
     }
 
+    /// The name of a fade says at which end of a clip it is.
+    @Test func fadesAreAtTheEndTheyAreNamedFor() throws {
+        func got(_ name: String, _ clip: ID) throws -> String {
+            let b = try Bench.colors(), r = b.ok(["op": "add_transition", "clip": .string(clip), "transition": .string(name), "duration": 0.5])
+            return try b.comp.clips.flatMap { k in [k.transitionIn.map { "\($0.type) at the start of \(k.id)" }, k.transitionOut.map { "\($0.type) at the end of \(k.id)" }].compactMap { $0 } }.joined(separator: ", ") + (r.warnings.isEmpty ? "" : " \(r.warnings)")
+        }
+        for (name, clip, place) in [("fade to black", "c5", "dipToColor at the end of c5"), ("fade out", "c5", "dipToColor at the end of c5"), ("fade from black", "c1", "dipToColor at the start of c1"), ("fadeIn", "c1", "dipToColor at the start of c1"),
+                                 // Between two clips it is the cut at that side.
+                                 ("fade out", "c2", "dipToColor at the start of c3"), ("fade to black", "c2", "dipToColor at the start of c2"), ("fade from black", "c2", "dipToColor at the start of c2"), ("dip to black", "c2", "dipToColor at the start of c2"),
+                                 // Words over a picture just go.
+                                 ("fade out", "c6", "crossfade at the end of c6"), ("fade to black", "c6", "crossfade at the end of c6"), ("fade_in", "c6", "crossfade at the start of c6")] { #expect(try got(name, clip) == place, "\(name) on \(clip)") }
+        // As an effect it is the movement of that name.
+        let b = try Bench.colors()
+        #expect(b.ok(["op": "set_effect", "clip": "c6", "effect": "fadeOut"]).message.contains("leaves with Fade Out"))
+        #expect(try b.clip("c6").transitionIn == nil)
+        #expect(b.ok(["op": "add_effect", "clip": "c6", "effect": "fade", "settings": ["duration": 0.4]]).message.contains("Fade In (its first 0.4 s)"))
+        // Of a song it is the sound that fades.
+        b.ok(["op": "add_clip", "media": .string(Material.song.path)])
+        let song = try #require(try b.comp.clips.first { $0.kind == .audio }?.id)
+        b.ok(["op": "set_effect", "clip": .string(song), "effect": "fadeOut", "settings": ["duration": 2]])
+        #expect(try b.clip(song).prop("fadeOut").value == .number(2) && b.clip(song).transitionIn == nil)
+        // How long a transition takes can stand among its settings. Without any it says so.
+        let long = b.ok(["op": "add_transition", "clip": "c2", "transition": "crossfade", "settings": ["duration": 0.6, "amount": 5]])
+        #expect(try b.clip("c2").transitionIn?.duration == 0.6 && long.warnings.contains("“Cross Dissolve” has no settings, so “amount” was ignored."), "\(long.all)")
+    }
+
     @Test func everySecondCut() throws {
         let b = try Bench.colors(), r = b.ok(["op": "add_transition", "every": 2, "transition": "glitch cut"])
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
@@ -160,6 +186,11 @@ import VFXCore
         // From one value to what it is now stays what it was.
         b.ok(["op": "animate", "clip": "c3", "property": "opacity", "from": 0, "end": 1])
         #expect(try b.clip("c3").prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 0], [1, 100]])
+        // Nothing ends at 0, so that is the value.
+        for (end, id) in [(0, "c4"), ("0%", "c5")] as [(JSON, ID)] {
+            #expect(b.ok(["op": "animate", "clip": .string(id), "property": "opacity", "from": "100%", "end": end, "duration": 1]).warnings.contains { $0.contains("nothing ends at 0") })
+            #expect(try b.clip(id).prop("opacity").keys.map { [$0.t, $0.v.number] } == [[0, 100], [1, 0]])
+        }
     }
 
     /// Settings for an effect that isn't there yet put it there; one that is somewhere else is told.
@@ -264,7 +295,7 @@ import VFXCore
         b.ok(["op": "cut_to_beat", "media": .list(ids), "music": .string(Material.song.path), "duration": 4])
         #expect(try b.comp.clips.allSatisfy { !ids.contains($0.id) } && b.comp.duration < 4.2)
         b.ok(["op": "cut_to_beat", "duration": 4, "fit": "cover"])
-        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill } && Set(b.comp.clips.map(\.lane)) == [0, -1])
+        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill && !$0.blursBars } && Set(b.comp.clips.map(\.lane)) == [0, -1])
         b.ok(["op": "cut_to_beat", "duration": 5])
         #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.fit == .fill })
     }
@@ -318,8 +349,66 @@ import VFXCore
         #expect(b.ok(["op": "fit_media", "style": "crop"]).message.contains("Nothing to do"))
         // Another wish: all of it shows again, with a copy behind it.
         b.ok(["op": "fit_media", "clip": .string(k), "style": "blur"])
-        #expect(try b.clip(k).fit == .fit && b.comp.clips.count == 2)
-        #expect(b.no(["op": "set", "clip": .string(k), "fit": "blur"]).message.contains("fit_media {"))
+        #expect(try b.clip(k).fit == .fit && b.clip(k).blursBars && b.comp.clips.count == 1)
+        // One more way to fit, for those who only know “set”.
+        #expect(b.ok(["op": "set", "clip": .string(k), "fit": "fill"]).message.contains("fit blur → fill"))
+        #expect(try b.clip(k).fit == .fill && !b.clip(k).blursBars)
+        b.ok(["op": "set", "clip": .string(k), "fit": "blur"])
+        #expect(try b.clip(k).fit == .fit && b.clip(k).blursBars)
+        #expect(b.no(["op": "set", "clip": .string(k), "fit": "tight"]).message.contains("none or blur"))
+        // The next one of another shape is like those that are there.
+        let r = b.ok(["op": "add_clip", "media": .string(Material.street.path)])
+        #expect(try b.clip(r.clip).blursBars && r.warnings.contains { $0.contains("“fit”: “blur”") }, "\(r.warnings)")
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.street.path), "fit": "fit"]).clip).blursBars == false)
+        #expect(try b.clip(b.ok(["op": "add_clip", "media": .string(Material.street.path), "fit": "blur"]).clip).blursBars)
+    }
+
+    /// Answers for what was meant differently: everything a second time, one keyframe alone, more seconds than a file has.
+    @Test func answersThatHelpOn() throws {
+        let b = try Bench.trip()
+        for u in [Material.beach, Material.street] { b.ok(["op": "import_media", "files": [.string(u.path)]]) }
+        b.ok(["op": "add_clip", "media": "beach"])
+        // Only what isn't there yet, and then nothing more.
+        let rest = b.ok(["op": "add_clip", "media": "all"])
+        #expect(try b.comp.clips.map(\.name) == ["beach", "street"] && rest.warnings.contains { $0.contains("on the timeline already") }, "\(rest.warnings)")
+        #expect(b.ok(["op": "concat", "clips": "all"]).message.contains("Nothing to add"))
+        #expect(try b.comp.clips.count == 2)
+        let one = b.ok(["op": "animate", "clip": "beach", "property": "opacity", "keyframes": [["time": 1, "value": 0]]])
+        #expect(one.message.contains("opacity 0% at 0:01.00") && !one.message.contains("→") && one.warnings.contains { $0.contains("moves nothing") }, "\(one.message)")
+        // Set one after the other in a batch, nothing is missing at its end.
+        func batch(_ times: Double...) -> [String] { b.run(["op": "batch", "ops": .array(times.map { ["op": "add_keyframe", "clip": "street", "property": "scale", "time": .number($0), "value": .number(100 + $0 * 20)] })]).warnings }
+        #expect(batch(0).contains { $0.contains("moves nothing") })
+        #expect(batch(0, 1).isEmpty)
+        // The same effect on several clips is named once, with its preset.
+        #expect(b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "settings": ["amount": 40]]).message.hasPrefix("Added VHS Tape with wear 40% to c"))
+        let m = try #require(try b.project.media.first { $0.name == "beach" }), long = b.ok(["op": "add_clip", "media": "beach", "duration": .number(m.duration * 1.5)])
+        #expect(long.warnings.contains { $0.contains("“speed”: 0.66") }, "\(long.warnings)")
+    }
+
+    /// Everything on a clip looks like a property of it to somebody who only knows “set”. (Heard from a small local model.)
+    @Test func setLeadsToTheOtherCommands() throws {
+        let b = try Bench.trip()
+        for u in [Material.beach, Material.street] { b.ok(["op": "add_clip", "media": .string(u.path)]) }
+        let ids = try b.comp.clips.map(\.id), one = ids[0], two = ids[1]
+        let tape = b.ok(["op": "set", "clip": .string(two), "set": ["effect": "VHS", "preset": "Tracking Trouble", "settings": ["wear": 80]]])
+        #expect(try b.clip(two).effects.map(\.type) == ["vhs"] && tape.warnings.contains { $0.contains("isn't a property") }, "\(tape.message) \(tape.warnings)")
+        #expect(try b.clip(two).effects.first?.params["wear"]?.value.number == 80)
+        // What is one stays one.
+        b.ok(["op": "set", "clip": .string(one), "scale": 120, "effect": "glow", "strength": 70, "transition": "crossfade", "duration": 0.5])
+        let k = try b.clip(one), to = try b.clip(two)
+        #expect(k.prop("scale").value.point.x == 120 && k.effects.first?.type == "glow" && k.effects.first?.params["amount"]?.value.number == 70, "\(k.effects)")
+        #expect((k.transitionOut ?? to.transitionIn)?.duration == 0.5 && k.duration == 6, "\(k.duration)")
+        b.ok(["op": "set", "clip": .string(two), "effect": "none"])
+        #expect(try b.clip(two).effects.isEmpty)
+        b.ok(["op": "set", "clip": .string(one), "set": ["look": "Noir", "motion": "fade in"]])
+        #expect(try b.clip(one).effects.contains { $0.type == "chimeraFX" } && b.clip(one).prop("opacity").isAnimated)
+        // The effect's own name instead of a preset.
+        let own = b.ok(["op": "add_effect", "clip": .string(two), "effect": "vhs", "preset": "VHS"])
+        #expect(own.warnings.contains { $0.contains("Home Recording") })
+        // The same clip once more, as if nothing were there yet.
+        let again = b.ok(["op": "add_clip", "media": .string(Material.beach.path)])
+        #expect(again.warnings.contains { $0.contains(one) && $0.contains("delete_clips") }, "\(again.warnings)")
+        #expect(b.ok(["op": "add_clip", "media": .string(Material.beach.path), "in": 1, "out": 2]).warnings.isEmpty)
     }
 
     @Test func oneSpeedIsNoRamp() throws {
