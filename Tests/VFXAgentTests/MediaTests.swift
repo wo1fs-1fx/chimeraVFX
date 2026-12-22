@@ -116,6 +116,26 @@ import VFXRender
         #expect(try b.project.media.count == 1 && m.id == "m1" && m.width == 200 && m.height == 400)
     }
 
+    /// What an agent has just made often lies in a folder that is emptied after a few days. The project keeps it.
+    @Test func passingFilesAreKept() throws {
+        let b = try Bench.trip(), fm = FileManager.default, there = fm.temporaryDirectory.appendingPathComponent("passing-\(UUID().uuidString)"), one = there.appendingPathComponent("a/shot.png"), other = there.appendingPathComponent("b/shot.png")
+        defer { try? fm.removeItem(at: there) }
+        for (u, w) in [(one, 320), (other, 200)] { try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try Material.picture(u, w, 180, hue: 0.2) }
+        // Only looked at, it isn't kept.
+        b.ok(["op": "look_at_media", "media": .string(one.path)])
+        #expect(try b.project.media.isEmpty && !fm.fileExists(atPath: Places.assets(b.id).path))
+        #expect(b.ok(["op": "import_media", "files": .list([one.path]), "describe": false]).warnings.contains { $0.contains("“shot.png” is in a folder for temporary things") })
+        #expect(b.ok(["op": "add_clip", "media": .string(one.path)]).warnings.isEmpty)
+        #expect(try b.project.media.map(\.path) == ["asset:shot.png"])
+        // Another one with its name doesn't take its place, unless that is wanted.
+        let r = b.ok(["op": "add_clip", "media": .string(other.path)])
+        #expect(try b.project.media.map(\.path) == ["asset:shot.png", "asset:shot 2.png"] && r.warnings.contains { $0.contains("relink_media") && $0.contains("\"m1\"") }, "\(r.warnings)")
+        b.ok(["op": "relink_media", "media": "m1", "file": .string(other.path)])
+        try fm.removeItem(at: there)
+        let m = try b.project.media
+        #expect(m.map(\.path) == ["asset:shot 2.png", "asset:shot 2.png"] && m.map(\.width) == [200, 200] && m.allSatisfy { Places.file($0, project: b.id) != nil })
+    }
+
     /// Folders in folders, a list of what stayed out, and copies of what macOS can't open.
     @Test(.enabled(if: MediaProbe.converter != nil, "needs ffmpeg")) func foreignFilesAreConvertedOnRequest() throws {
         let b = try Bench.trip(), day = b.folder.appendingPathComponent("Trip/Day 1"), mkv = day.appendingPathComponent("beach.mkv")

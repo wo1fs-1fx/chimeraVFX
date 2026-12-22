@@ -197,19 +197,20 @@ final class LaneScene {
     private(set) var transitions: [TransitionWindow] = []
     /// Nothing lay in the composition the last time, apart from what was held over it.
     private var wasEmpty = false
-    struct Beat { let t: Double, bar: Bool }
-    /// All beats, and those that begin a bar. The other markers. Each in order.
-    private var beats: [Beat] = [], bars: [Beat] = []
+    struct Beat { let t: Double, strong: Bool }
+    /// The beats in three densities, each in order: all of them, where those stand out that begin a bar; only these, where every fourth stands
+    /// out; and only every fourth.
+    private var beats: [[Beat]] = []
+    /// The other markers, in order.
     private(set) var flags: [Marker] = []
-    /// The beats between two times that lie at least so many points apart at a zoom: all of them, those that begin a bar, those of every fourth
-    /// bar, or none. And how far apart these are.
-    func beats(from t0: Double, to t1: Double, per: Double, apart: Double = 5) -> (list: [Beat], room: Double) {
-        for (all, step) in [(beats, 1), (bars, 1), (bars, 4)] where !all.isEmpty {
-            let room = all.count < 2 ? Double.infinity : (all[all.count - 1].t - all[0].t) / Double(all.count - 1) * Double(step) * per
+    /// The beats between two times, as many of them as lie at least so many points apart at a zoom, and how far apart these are.
+    func beats(from t0: Double, to t1: Double, per: Double, apart: Double = 5) -> (list: ArraySlice<Beat>, room: Double) {
+        for all in beats where !all.isEmpty {
+            let room = all.count < 2 ? Double.infinity : (all[all.count - 1].t - all[0].t) / Double(all.count - 1) * per
             guard room >= apart else { continue }
             var lo = 0, hi = all.count
             while lo < hi { let m = (lo + hi) / 2; if all[m].t < t0 { lo = m + 1 } else { hi = m } }
-            return (stride(from: (lo + step - 1) / step * step, to: all.count, by: step).lazy.map { all[$0] }.prefix { $0.t <= t1 }.map { $0 }, room)
+            return (all[lo...].prefix { $0.t <= t1 }, room)
         }
         return ([], 0)
     }
@@ -362,9 +363,9 @@ final class LaneScene {
             changed?.append(b)
         }
         if marked {
-            let all = c.markers.sorted { $0.t < $1.t }, some = all.filter { $0.kind == .beat }, ones = Set(Timeline.bars(some))
-            beats = some.map { Beat(t: $0.t, bar: ones.contains($0.t)) }
-            bars = beats.filter(\.bar)
+            let all = c.markers.sorted { $0.t < $1.t }, some = all.filter { $0.kind == .beat }, bars = Timeline.bars(some), ones = Set(bars)
+            let few = bars.enumerated().map { Beat(t: $0.element, strong: $0.offset % 4 == 0) }
+            beats = [some.map { Beat(t: $0.t, strong: ones.contains($0.t)) }, few, few.filter(\.strong).map { Beat(t: $0.t, strong: false) }]
             flags = all.filter { $0.kind != .beat }
         }
         // The first ones of all come into view as a whole.
