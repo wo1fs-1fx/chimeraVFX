@@ -177,10 +177,17 @@ struct LibraryChips: View {
     @State private var tall: CGFloat = 0
 
     var body: some View {
-        if state.searching { hits } else if state.allChips, !state.foldedChips, state.tab != .media { all } else { row }
+        if state.searching { hits } else if state.allChips, !state.foldedChips, folds { all } else { row }
     }
 
     private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
+    /// Whether there are more of them than one row holds.
+    private var folds: Bool { state.tab == .media ? !filters.isEmpty : titled.count > 3 }
+    /// The kinds of files there are, when that is more than one.
+    private var filters: [MediaKind] {
+        let found = Set(state.model.gist.media.map(\.kind))
+        return found.count > 1 || state.kind != nil ? MediaKind.allCases.filter { found.contains($0) || $0 == state.kind } : []
+    }
 
     /// When all of them are shown, only their names: they take a row less, and the symbols stand in front of the shelves. A clock and a star say it all.
     @ViewBuilder private var shelves: some View {
@@ -195,7 +202,10 @@ struct LibraryChips: View {
             following {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        if state.tab == .media { kinds }
+                        if state.tab == .media, folds {
+                            kinds
+                            Line(vertical: true).frame(height: 13).padding(.horizontal, 3)
+                        }
                         shelves
                     }
                     .padding(.horizontal, 10)
@@ -206,7 +216,7 @@ struct LibraryChips: View {
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
                 })
             }
-            if state.tab != .media, titled.count > 3 { more }
+            if folds { more }
         }
         .padding(.bottom, 8)
     }
@@ -215,8 +225,12 @@ struct LibraryChips: View {
         ZStack(alignment: .topTrailing) {
             following {
                 ScrollView(.vertical, showsIndicators: false) {
-                    // Only the first row makes room for the button.
-                    ChipFlow(gap: 4, corner: 22) { shelves }.padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if state.tab == .media { HStack(spacing: 4) { kinds } }
+                        // Only the first row makes room for the button.
+                        ChipFlow(gap: 4, corner: state.tab == .media ? 0 : 22) { shelves }
+                    }
+                    .padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { tall = g.size.height; state.chipRoom = min(tall, most) - 21 } })
                 }
                 .scrollBounceBehavior(.basedOnSize).frame(height: min(tall, most))
@@ -240,13 +254,9 @@ struct LibraryChips: View {
     }
 
     /// Only files of one kind.
-    @ViewBuilder private var kinds: some View {
-        let found = Set(state.model.gist.media.map(\.kind))
-        if found.count > 1 || state.kind != nil {
-            ForEach(MediaKind.allCases.filter { found.contains($0) || $0 == state.kind }, id: \.self) { k in
-                Chip(MediaWords.plural(k), on: state.kind == k) { state.kind = state.kind == k ? nil : k }.help(state.kind == k ? "Show all files" : "Show only \(MediaWords.plural(k).lowercased())")
-            }
-            Line(vertical: true).frame(height: 13).padding(.horizontal, 3)
+    private var kinds: some View {
+        ForEach(filters, id: \.self) { k in
+            Chip(MediaWords.plural(k), on: state.kind == k) { state.kind = state.kind == k ? nil : k }.help(state.kind == k ? "Show all files" : "Show only \(MediaWords.plural(k).lowercased())")
         }
     }
 

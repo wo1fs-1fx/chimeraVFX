@@ -326,7 +326,7 @@ extension LibraryState {
     // MARK: One's own effects
 
     func delete(_ def: EffectDef) {
-        let word = ["generator": "Generator", "transition": "Transition"][def.kind.rawValue] ?? "Effect"
+        let word = def.kind == .generator ? (Adding.filling.contains(def.id) ? "Background" : "Overlay") : def.kind == .transition ? "Transition" : "Effect"
         model.panels.question = Question(title: "Delete “\(def.name)”?", text: "Clips that use it lose it when the app is started again. The file goes to the Trash.", button: "Delete \(word)", danger: true) { [weak self] in
             self?.model.attempt { try CustomEffects.delete(def.id) }
         }
