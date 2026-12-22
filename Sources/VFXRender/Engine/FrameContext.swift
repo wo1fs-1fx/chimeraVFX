@@ -35,7 +35,7 @@ public final class FrameContext {
     /// Clips whose subject was already looked for in the frames to come.
     var lookedAhead: Set<String> = []
     /// Stand-ins for previews, where there is no project to take media and subjects from.
-    var samples: (media: Tex?, subject: Tex?)?
+    var samples: (media: Tex?, subject: Tex?, faces: [FacePlace])?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
     private var held: [Any] = []
     /// How many clips and effects were drawn for it, and since when.

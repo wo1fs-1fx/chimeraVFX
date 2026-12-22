@@ -43,6 +43,11 @@ enum Check {
     /// A few files that nobody sees were forgotten; of many somebody chose.
     static func unused(_ p: Project) -> Item? {
         let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), idle = p.media.filter { !used.contains($0.id) }
+        // A video that shows nothing of all that was brought in for it: its clips were forgotten.
+        let seen = p.media.filter { $0.kind != .audio }
+        if !seen.isEmpty, !p.mainComp.clips.isEmpty, !seen.contains(where: { used.contains($0.id) }) {
+            return Item(text: "The video shows none of the files that were brought in: \(Read.list(seen.prefix(12).map(\.label))).", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(seen.prefix(12).map(\.id).joined(separator: ", "))])
+        }
         guard (1...3).contains(idle.count), used.count >= idle.count else { return nil }
         return Item(level: .hint, text: "\(Read.list(idle.map(\.label))) \(idle.count == 1 ? "is" : "are") in the project, but not in the video.", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(idle.map(\.id).joined(separator: ", "))])
     }
@@ -267,7 +272,7 @@ enum Check {
             }
         }
         let main = c.clips.filter { $0.enabled && $0.kind.isVisual && $0.kind != .null && $0.kind != .adjustment && !c.lane($0.lane).hidden }.sorted { $0.start < $1.start }
-        let step = max(1, main.count / 28), looking = main.filter { k in k.effects.contains { Effects.needs($0).contains(.subject) } }.prefix(20)
+        let step = max(1, main.count / 28), looking = main.filter { k in k.effects.contains { !Effects.needs($0).isDisjoint(with: [.subject, .face]) } }.prefix(20)
         let times = Set(stride(from: 0, to: main.count, by: step).map { settled(main[$0]) } + looking.map(settled)).sorted(), end = Date() + 25
         for (i, t) in times.enumerated() {
             // Whoever asked waits for an answer.

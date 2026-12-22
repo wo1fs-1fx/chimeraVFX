@@ -331,6 +331,20 @@ struct ClipEditTests {
         #expect(starts(m)["c"] == 0 && !m.hasGaps(0))
     }
 
+    /// The transition of a locked clip stays as it is, whatever way it is chosen, and that is said.
+    @Test func lockedTransitions() throws {
+        let r = TransitionRef("c", atStart: true)
+        let ways: [(AppModel) -> Void] = [{ $0.removeTransition(r) }, { $0.editTransition(r, "Transition Length") { $0.duration = 1 } }, { $0.select(transition: r); $0.deleteSelection() }]
+        for change in ways {
+            let m = try film { $0.mainComp.clips[2].transitionIn = Transition(type: "dissolve", duration: 0.5); $0.mainComp.clips[2].locked = true }, was = m.comp
+            change(m)
+            #expect(m.comp == was && m.toast?.text.contains("is locked") ?? false)
+            m.editClip("c", "Unlock") { $0.locked = false }
+            change(m)
+            #expect(m.comp.clip("c")?.transitionIn?.duration != 0.5)
+        }
+    }
+
     /// Locked clips keep the links they have.
     @Test func linkingLeavesLockedClips() throws {
         let m = try film(magnetic: false) { $0.mainComp.clips[0].locked = true }

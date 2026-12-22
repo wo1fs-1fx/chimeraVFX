@@ -316,7 +316,7 @@ final class LibraryState {
         if case .motion(let id) = item { return PresetRegistry.shared.motion(id).flatMap { m in m.needs.isEmpty ? nil : model.project?.missing(m.needs, in: model.comp) } ?? [] }
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
-        return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
+        return d.needs(d.values(values)).isSubset(of: [.subject, .face]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
     }
 
     // MARK: Using

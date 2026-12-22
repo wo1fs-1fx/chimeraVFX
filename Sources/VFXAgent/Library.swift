@@ -160,6 +160,7 @@ enum Library {
         let needs = d.needs(d.values()), sound = needs.contains(.sound), beats = needs.contains(.beats)
         if sound || beats { out.append("needs: \(beats ? "beats on the timeline (analyze_media with “find”: “beats” and “markers”: true)" : "")\(beats && sound ? " or " : "")\(sound ? "something that can be heard" : "")") }
         if needs.contains(.subject) { out.append("needs: a person or a thing that stands out in the picture") }
+        if needs.contains(.face) { out.append("needs: a face in the picture") }
         if Effects.idle.contains(d.id) { out.append("It changes nothing until something is set.") }
         out.append("example: \(example(d))")
         return out.joined(separator: "\n")

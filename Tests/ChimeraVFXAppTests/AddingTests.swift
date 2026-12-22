@@ -204,6 +204,12 @@ struct AddingTests {
         #expect(m.transitionPlaces == start("b", "c"))
         m.select("t")
         #expect(m.transitionPlaces == [TransitionRef("t", atStart: true), TransitionRef("t", atStart: false)])
+        // A ready-made title comes and goes by itself. It is still selected when somebody wants the clips under it to blend.
+        m.player.seek(1)
+        m.addTitle(try #require(PresetRegistry.shared.title("cleanTitle")))
+        #expect(m.clips.allSatisfy { $0.kind == .text } && !m.clips.isEmpty && m.transitionPlaces == start("b"))
+        m.undo()
+        m.player.seek(7)
         m.clearSelection()
         m.use(.transition("crossfade", preset: nil))
         #expect(m.transition == start("c")[0] && m.player.time == 8)

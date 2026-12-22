@@ -127,7 +127,7 @@ import VideoToolbox
             let c = try #require(CGContext(data: CVPixelBufferGetBaseAddress(b), width: size.w, height: size.h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
             draw(i, c)
             CVPixelBufferUnlockBaseAddress(b, [])
-            while !v.isReadyForMoreMediaData { usleep(500) }
+            while !v.isReadyForMoreMediaData, w.status == .writing { usleep(500) }
             #expect(to.append(b, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: fps)))
         }
         v.markAsFinished()

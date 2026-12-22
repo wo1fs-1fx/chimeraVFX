@@ -119,6 +119,9 @@ public enum EffectAsset: Sendable {
     case media(String)
     /// The person or main subject of the picture, white on black, found by Vision. `fx.has(i)` is false when there is none.
     case subject
+    /// Where faces are: 24 columns, of which the first ones are used. Upper row: the middle of a face and half of its size, in parts of the
+    /// picture. Lower row: how far it is tilted, in radians. The largest comes first; `fx.has(i)` is false when there is none.
+    case faces
     /// An asset that is only needed with some settings. Without them it is clear and `fx.has(i)` is false.
     indirect case when(@Sendable (ParamValues) -> Bool, EffectAsset)
     /// The sound playing now: 64 columns from low to high frequencies (0…1) in the top row, the waveform (0.5 is silence) in the bottom row.

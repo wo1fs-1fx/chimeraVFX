@@ -9,7 +9,7 @@ import VFXEffects
     /// What people type, and what has to be among the first three.
     @Test func everydayWordsFindTheRightEffect() {
         let cases: [(String, String)] = [
-            ("foggy video", "haze"), ("posterized", "posterize"), ("a street poster", "streetPoster"), ("speed up", "velocity"), ("speed ramp", "velocity"), ("x-ray", "invert"), ("neon outline", "neonEdges"), ("censor", "censor"), ("blur face", "censor"),
+            ("foggy video", "haze"), ("posterized", "posterize"), ("a street poster", "streetPoster"), ("speed up", "velocity"), ("speed ramp", "velocity"), ("x-ray", "invert"), ("neon outline", "neonEdges"), ("censor", "censor"), ("blur face", "hideFaces"), ("hide faces", "hideFaces"), ("license plate", "censor"),
             ("motion blur", "realMotionBlur"), ("match colors", "colorMatch"), ("remove flicker", "deflicker"), ("remove noise", "reduceNoise"), ("old tv", "crt"), ("old film scratches", "dustScratches"), ("vhs", "vhs"),
             ("make it look like an old video tape", "vhs"), ("glitchy", "digitalGlitch"), ("grainy", "filmGrain"), ("grungy", "grunge"), ("blurry background", "backgroundBlur"), ("oil painting", "oilPaint"), ("water color", "watercolor"),
             ("chroma key", "greenScreen"), ("black and white", "blackWhite"), ("rounded corners", "roundCorners"), ("fade to black", "dipToColor"), ("film burn", "filmBurn"), ("fish eye", "fisheye"), ("fisheye", "fisheye"), ("tilt shift", "tiltShift"),
