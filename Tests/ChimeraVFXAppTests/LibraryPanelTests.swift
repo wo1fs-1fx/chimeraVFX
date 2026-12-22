@@ -118,6 +118,25 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { s.shelves.map(\.title).starts(with: ["Effects", "Media"]) })
     }
 
+    /// The command that a search offers goes when the words go, although its line is still there at that moment.
+    @Test func commandsGoWithTheWords() async throws {
+        let s = try await library(clips: [.plain("a", 0, 1)]), before = NSApp.mainMenu, app = AppDelegate(), bar = MainMenu.build(s.model, app)
+        NSApp.mainMenu = bar
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 320, height: 480), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = LibraryBox(s)
+        defer { w.contentView = nil; NSApp.mainMenu = before }
+        s.model.select("a")
+        for words in ["slow", "split"] {
+            s.query = words
+            #expect(await ModelBench.until { !s.commands.isEmpty })
+            w.contentView?.layoutSubtreeIfNeeded()
+            s.query = ""
+            #expect(await ModelBench.until { s.commands.isEmpty })
+            w.contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
     /// What somebody types who has never seen the app, and what comes first then: a card, or a command where that is what they mean. Where there
     /// are several, it depends on the tab that is open.
     @Test func everydayWords() async throws {
@@ -159,7 +178,7 @@ struct LibraryPanelTests {
             export: Export…
             black and white: Black & White, Silver
             blur: Gaussian Blur, Blur In, Blur Dissolve
-            blur face: Censor
+            blur face: Hide Faces
             censor: Censor
             zoom: Zoom In, Zoom Through, Zoom Blur
             zoom in: Zoom In

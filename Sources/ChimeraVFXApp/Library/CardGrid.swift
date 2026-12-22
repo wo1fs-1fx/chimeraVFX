@@ -166,13 +166,19 @@ final class CardSheet: NSView, KeyTaker {
     private func show(_ p: LibraryState.Page) {
         guard p != shown || starts.isEmpty else { return }
         let same = p.tab == shown.tab && p.searching == shown.searching && !starts.isEmpty
-        if same, !p.searching { keepingPlace(hand: p.shelves.map(\.id) != shown.shelves.map(\.id)) { shown = p; arrange() }; noteShelf(); return }
+        if same, !p.searching {
+            let others = p.shelves.map(\.id) != shown.shelves.map(\.id)
+            if others { room = state.chipRoom }
+            keepingPlace(hand: others) { shown = p; arrange() }
+            return noteShelf()
+        }
         if !shown.searching { spots[shown.tab] = view.minY }
         rest()
         if !same { for (_, f) in faces { put(away: f) }; faces = [:] }
         shown = p
         folded = false
         state.foldedChips = false
+        room = nil
         arrange()
         // Where it was left, or at the shelf it was left at the last time the app was open. A search starts at the top with every letter.
         let saved = Saved.text("shelf." + p.tab.rawValue, ""), y = p.searching ? 0 : (spots[p.tab] ?? starts.first { $0.id == saved }?.y ?? 0)
@@ -395,10 +401,14 @@ final class CardSheet: NSView, KeyTaker {
         if state.foldedChips ? view.minY < 2 : view.height < 420 && view.minY > state.chipRoom + 8 { state.foldedChips.toggle() }
     }
 
+    /// How much room the chips had before there were others. (The one for “Recent” may begin another row.)
+    private var room: CGFloat?
+
     /// The grid grew or shrank at its upper edge because the chips did: the cards stay where they are.
     fileprivate func grew(by d: CGFloat) {
-        guard folded != state.foldedChips else { return }
-        folded.toggle()
+        guard d != 0, folded != state.foldedChips || room ?? state.chipRoom != state.chipRoom else { return }
+        folded = state.foldedChips
+        room = nil
         if view.minY > 2 { scroll(NSPoint(x: 0, y: max(0, view.minY - d))) }
     }
 

@@ -25,6 +25,20 @@ struct MontageTests {
         b.no(["op": "cut_to_beat", "speed": 0], "speed")
     }
 
+    /// Without a song there are no beats to go by, but it is cut as often as was asked for, and every file has its turn.
+    @Test func withoutASong() throws {
+        func shots(_ more: JSON...) throws -> [Clip] {
+            let b = try Bench.trip()
+            b.ok(.object(["op": "cut_to_beat", "media": [.string(Material.beach.path), .string(Material.street.path), .string(Material.sunset.path), .string(Material.tower.path)]].merging(more.reduce(into: [:]) { $0.merge($1.object ?? [:]) { $1 } }) { $1 }))
+            return try b.comp.clips.filter { $0.lane == 0 }
+        }
+        #expect(try shots(["duration": 8, "every": 2]).count == 8 && shots(["duration": 8, "every": 4]).count == 4)
+        #expect(try Set(shots(["duration": 2]).compactMap(\.media)).count == 4)
+        // One that is a little short for its shot is slowed down, not left out.
+        let long = try shots(["duration": 16, "every": 8])
+        #expect(Set(long.compactMap(\.media)).count == 4 && long.contains { $0.kind == .video && $0.speed < 1 && $0.speed > 0.5 })
+    }
+
     // MARK: Pictures of other shapes
 
     /// Gray, with something red at the right that the eye goes to.

@@ -171,7 +171,8 @@ extension Op {
             if let s = f.open { text += "\nopen in the app at \(Show.time(s.playhead))\(s.selection.isEmpty ? "" : ", selected: \(s.selection.joined(separator: ", "))")" }
             if !p.log.isEmpty, full { text += "\nlast changes: " + p.log.suffix(5).map { "\($0.who): \($0.what)" }.joined(separator: "; ") }
             if let n = Show.next(p) { text += "\n\(n)" }
-            return CommandResult(text, project: p.id, data: ["next": .str(Show.next(p, idle: true)), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
+            let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), missing = p.media.filter { used.contains($0.id) && Places.file($0, project: p.id) == nil }
+            return CommandResult(text, project: p.id, data: ["missing": .list(missing.map(\.name)), "next": .str(Show.next(p, idle: true)), "duration": .number(f.comp.duration.tidy), "clips": .num(f.comp.clips.count), "width": .num(f.comp.width), "height": .num(f.comp.height), "fps": .number(f.comp.fps)], warnings: Array(bad))
         },
         Op("update_project", .projects, .changes, "Changes the name, frame size, frame rate, background, export range or notes of a project", [
             Arg("name", .text, "A new name", aliases: ["title", "rename"]), format, width, height,

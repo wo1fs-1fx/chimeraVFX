@@ -141,6 +141,23 @@ struct SoundCommandTests {
         }
     }
 
+    /// A beat that was taken off doesn't come back when the end of the song is dragged over it and out again, in one go.
+    @Test func dragsLeaveBeatsOffThatWereTakenOff() throws {
+        let m = try film { p in
+            p.media[1].beats = (0..<32).map { Double($0) / 2 }
+            Timeline.markBeats(p.media[1].beats!, of: "m2", in: &p)
+            p.mainComp.markers.removeAll { $0.t == 14 }
+        }
+        let before = try #require(m.project), beats = { m.comp.markers.filter { $0.kind == .beat }.map(\.t) }
+        for end in [15.0, 13, 12.2, 14.3, 16] { m.drag("Trim End", "trim") { Timeline.trim("song", atStart: false, to: end, comp: before.mainComp.id, in: &$0) } }
+        #expect(beats().count == 31 && !beats().contains(14), "\(beats())")
+        #expect(m.comp.markers == before.mainComp.markers && m.comp.clips == before.mainComp.clips)
+        m.endGesture()
+        // In several goes it is the same: what is off is known by the song's own beats.
+        for end in [14.2, 16] { m.edit("Trim End") { Timeline.trim("song", atStart: false, to: end, comp: before.mainComp.id, in: &$0) } }
+        #expect(!beats().contains(14), "\(beats())")
+    }
+
     /// They are listened to first, and go only where there is something to hear.
     @Test func soundEffectsAreHeardOnTheClip() throws {
         let m = try film(), s = LibraryState(m)

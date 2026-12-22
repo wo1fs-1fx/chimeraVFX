@@ -12,7 +12,9 @@ enum Dragged {
     static func start(_ list: [LibraryItem]) -> NSItemProvider {
         items = list
         let data = try? JSONEncoder().encode(list), p = NSItemProvider()
-        p.registerDataRepresentation(forTypeIdentifier: LibraryItem.pasteboard, visibility: .ownProcess) { @Sendable done in done(data, nil); return nil }
+        // (Not a closure: in a release build the compiler thinks that what is given to one belongs to the main thread, and warns.)
+        @Sendable func give(_ done: @Sendable (Data?, (any Error)?) -> Void) -> Progress? { done(data, nil); return nil }
+        p.registerDataRepresentation(forTypeIdentifier: LibraryItem.pasteboard, visibility: .ownProcess, loadHandler: give)
         return p
     }
 

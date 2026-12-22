@@ -209,16 +209,23 @@ public struct TitleUse: Sendable {
                     if !b.prop("text").keys.isEmpty, old.prop("text").isLike(b.prop("text")) { k.props["text"] = n.props["text"] }
                 }
                 for x in c.clips where x.lane == k.lane && !mine.contains(x.id) && x.start < k.end - .sameTime && x.end > k.start + .sameTime {
-                    if x.start >= old.end - .sameTime { over = max(over, k.end - x.start) } else { under = max(under, x.end - k.start) }
+                    if x.start < old.end - .sameTime { under = max(under, x.end - k.start) } else if !(c.magnetic && k.lane == 0) { over = max(over, k.end - x.start) }
                 }
                 return k
             }
             fits = over == 0 && under == 0
             more -= over; late += under
         }
+        // On the magnetic lane clips begin where the one before them ends. Only the end of the last one can move, and what comes after it goes along.
+        let main = c.magnetic ? new.filter { $0.lane == 0 }.sorted { $0.start < $1.start } : []
+        let stays = main.allSatisfy { k in c.clip(k.id).map { abs($0.start - k.start) < .sameTime && (k.id == main.last?.id || abs($0.end - k.end) < .sameTime) } ?? false }
         // (There may be no such place when it was cut in pieces or some of them are gone: then only the clip that was dragged changes.)
-        guard fits, TitleUse.isSound(new) else { return [] }
-        p.edit(id) { c in for k in new { if let i = c.index(k.id) { c.clips[i] = k } } }
+        guard fits, stays, TitleUse.isSound(new) else { return [] }
+        if let k = main.last { Timeline.trim(k.id, atStart: false, to: k.end, comp: id, in: &p) }
+        p.edit(id) { c in
+            for k in new { if let i = c.index(k.id) { c.clips[i] = k } }
+            if !main.isEmpty { Timeline.pack(&c) }
+        }
         return new.filter { c.clip($0.id) != $0 }.map(\.id)
     }
 
