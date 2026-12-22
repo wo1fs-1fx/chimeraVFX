@@ -22,7 +22,7 @@ struct Header: View, Equatable {
                 if others.isEmpty {
                     NameField(clip.name, prompt: Theme.word(clip.kind)) { n in m.editClip(clip.id, "Rename Clip") { $0.name = n } }.disabled(locked)
                 } else {
-                    Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
+                    Text(desk.title?.preset.name ?? "\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
                     flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
@@ -122,7 +122,7 @@ struct Note: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
+            Image(systemName: symbol).accessibilityHidden(true).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(tint.ui)
             Text(text.typeset).font(Theme.font(11, 480).ui).foregroundStyle((tint == Theme.text2 ? Theme.text2 : Theme.text).ui).lineLimit(5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: 4)
             if !action.isEmpty { Button(action, action: run).ownButton().font(Theme.font(11, 600).ui).foregroundStyle(Theme.accentBright.ui).fixedSize() }
@@ -162,7 +162,7 @@ struct KindTile: View {
                 Image(systemName: many ? "square.on.square" : Theme.symbol(clip.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(t.ink.ui)
                     .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(t.bar.ui)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(t.edge.faded(over ? 1 : 0.45).ui))
             }
-            .ownButton().onHover { over = $0 }
+            .ownButton().onHover { over = $0 }.accessibilityLabel("Clip color")
         }
         .frame(width: 26, height: 26).help(about)
     }

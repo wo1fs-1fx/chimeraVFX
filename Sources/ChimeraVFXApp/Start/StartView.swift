@@ -158,7 +158,7 @@ private struct NewProject: View {
                 Heading("New Project")
                 Spacer(minLength: 8)
                 Segments($state.lines, [(1080, "1080p"), (2160, "4K")]).help("How large the frame is").environment(\.controlName, "Resolution")
-                Segments($state.fps, state.rates).help("Frames a second").environment(\.controlName, "Frame rate")
+                Segments($state.fps, state.rates).help("Frames a second").environment(\.controlName, "Frame Rate")
                 Text("fps").font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).padding(.leading, -3).accessibilityHidden(true)
             }
             HStack(alignment: .bottom, spacing: 0) {
@@ -254,7 +254,7 @@ struct CustomFormat: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
-                NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }.environment(\.controlName, "Frame rate")
+                NumberField(s.fps, range: 1...240, step: 0.25, unit: "fps", digits: 2, width: 66) { v, _ in s.fps = FrameRate(v).value }.environment(\.controlName, "Frame Rate")
                 MenuField(width: 118) {
                     [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120].map { f in .act("\(FrameRate(f).name) fps", on: FrameRate(f) == FrameRate(s.fps)) { s.fps = FrameRate(f).value } }
                 } label: { Text("Common Rates").font(Theme.font(11, 520).ui).foregroundStyle(Theme.text.ui) }

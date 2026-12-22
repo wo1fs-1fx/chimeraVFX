@@ -155,6 +155,9 @@ public enum MediaProbe {
 
     // MARK: Folders
 
+    /// What cameras and phones write beside a picture or a video: a tiny picture of it, a small copy, how it was edited.
+    public static let sidecars: Set<String> = ["thm", "lrv", "lrf", "aae", "xmp", "xml"]
+
     /// The files themselves, and for folders the media files in them, sorted the way Finder sorts names.
     /// - Parameter depth: how many folders deep to look.
     public static func expand(_ urls: [URL], depth: Int = 5) -> [URL] {
@@ -170,6 +173,8 @@ public enum MediaProbe {
             let u = folder.appendingPathComponent(name), v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey]), ext = u.pathExtension.lowercased()
             if name.hasPrefix(".") || v?.isHidden == true { return [] }
             if v?.isDirectory == true {
+                // Some cameras put a small picture and a small copy of every video into folders beside it.
+                if ["THMBNL", "SUB"].contains(name.uppercased()), folder.lastPathComponent.uppercased().hasSuffix("ROOT") { return [] }
                 // Cameras keep their files in a package that looks like one file in Finder.
                 let skip = v?.isPackage == true && !["avchd", "bdmv"].contains(ext) && !["AVCHD", "BDMV"].contains(u.lastPathComponent)
                 return depth > 0 && !skip ? contents(u, depth - 1) : []
