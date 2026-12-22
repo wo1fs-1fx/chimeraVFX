@@ -1085,14 +1085,15 @@ public enum Timeline {
         p.edit(comp) { $0 = c }
     }
 
-    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are.
-    public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], comp: ID, in p: inout Project) {
+    /// Takes a stretch of time out of everything and closes the gap. Clips in `keep` (music under it all) stay as they are. Those in `whole`
+    /// aren't cut in two: they begin with what they began with, and get shorter at their end.
+    public static func cutOut(_ from: Double, _ to: Double, keep: Set<ID> = [], whole: Set<ID> = [], comp: ID, in p: inout Project) {
         guard let c = p.comp(comp) else { return }
-        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51
+        let a = c.snapToFrame(max(0, from)), b = c.snapToFrame(to), d = b - a, e = c.frame * 0.51, spared = keep.union(whole)
         guard d > e else { return }
         // Where both ends stay all lanes are cut at once: on each side linked clips are linked to each other then, not across the cut.
         var shapes = mattes(c)
-        let middle = blade(Set(c.clips.filter { !keep.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
+        let middle = blade(Set(c.clips.filter { !spared.contains($0.id) && $0.start < a - e && $0.end > b + e }.map(\.id)), at: a, comp: comp, in: &p)
         shapes.formUnion(p.comp(comp).map(mattes) ?? [])
         blade(Set(middle), at: b, comp: comp, in: &p)
         guard var now = p.comp(comp) else { return }
@@ -1103,7 +1104,17 @@ public enum Timeline {
             rest[k.id] = now.clips.first { $0.lane == k.lane && $0.name == k.name && (abs(k.start - a) < e && abs($0.end - a) < e || abs(k.end - b) < e && abs($0.start - b) < e) }?.id
         }
         now.clips.removeAll { gone.contains($0.id) }
-        for l in Set(c.clips.map(\.lane)).sorted() { gone.formUnion(emptied(l, a, b, keep: keep, in: &now) { p.newID("c") }) }
+        for l in Set(c.clips.map(\.lane)).sorted() { gone.formUnion(emptied(l, a, b, keep: spared, in: &now) { p.newID("c") }) }
+        func moved(_ t: Double) -> Double { t < b - e ? min(t, a) : max(0, c.snapToFrame(t - d)) }
+        for i in now.clips.indices where !keep.contains(now.clips[i].id) && now.clips[i].end > a + e {
+            let k = now.clips[i], length = c.snapToFrame(moved(k.end) - moved(k.start))
+            if whole.contains(k.id), length < k.duration - e {
+                if length < e { gone.insert(k.id); continue }
+                now.clips[i] = trimmed(k, start: k.start, end: k.start + length)
+            }
+            now.clips[i].start = moved(k.start)
+        }
+        now.clips.removeAll { gone.contains($0.id) }
         // What isn't there any more to be shown through, or to show through others, leaves nothing to be seen that wasn't before.
         for i in now.clips.indices {
             guard let m = now.clips[i].matte?.clip, gone.contains(m) else { continue }
@@ -1113,7 +1124,6 @@ public enum Timeline {
         hideUnused(shapes, in: &now)
         p.edit(comp) { c in
             c = now
-            for i in c.clips.indices where !keep.contains(c.clips[i].id) && c.clips[i].start >= b - e { c.clips[i].start = max(0, c.snapToFrame(c.clips[i].start - d)) }
             c.markers.removeAll { $0.t > a + e && $0.t < b - e }
             for i in c.markers.indices where c.markers[i].t >= b - e { c.markers[i].t = max(0, c.markers[i].t - d) }
             pack(&c)
