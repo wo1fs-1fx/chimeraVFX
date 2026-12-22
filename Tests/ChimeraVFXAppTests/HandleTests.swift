@@ -152,8 +152,42 @@ struct HandleTests {
         }
     }
 
-    /// A clip that follows another one from now on, or a new null, or nothing any more, stays where it is: turned, stretched, skewed and
-    /// tilted ones inside parents like that. What is animated stays at all times when the parent only turns and scales it.
+    /// Lined up by what can be seen of them, a turned one by the box around it. What follows another selected one goes along with it.
+    @MainActor @Test func liningUp() throws {
+        let m = try ModelBench.open { p in
+            p.mainComp.clips = [("a", -300.0, 40.0, 100.0), ("b", 10, -90, 60), ("c", 400, 10, 200), ("d", 0, 0, 30)].enumerated().map { i, x in
+                .plain(x.0, 0, 6, .shape, lane: i + 1) { $0.props = ["position": Prop(.point(Vec2(x.1, x.2))), "shapeSize": Prop(.point(Vec2(x.3, 50)))] }
+            }
+            p.mainComp.clips[1].props["rotation"] = Prop(30)
+            p.mainComp.clips[2].props["position"] = Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(800, 20)))])
+            p.mainComp.clips[3].parent = "a"
+        }
+        m.player.seek(1)
+        m.select(["a", "b", "c", "d"])
+        func boxes() throws -> [StageBox] {
+            try ["a", "b", "c"].map { id in
+                let k = try #require(m.comp.clip(id)), r = try #require(Rig(k, m.evaluator, time: 1))
+                return try #require(r.visible(m.evaluator, 1))
+            }
+        }
+        let was = try boxes()
+        m.lineUp(.left)
+        let left = try boxes()
+        #expect(left.allSatisfy { abs($0.low.x - was[0].low.x) < 0.01 } && zip(left, was).allSatisfy { abs($0.low.y - $1.low.y) < 0.01 && abs($0.size.x - $1.size.x) < 0.01 })
+        #expect(m.comp.clip("d")?.prop("position").value.point == .zero && m.comp.clip("c")?.prop("position").keys.count == 3 && m.done.count == 1)
+        m.lineUp(.middle)
+        let level = try boxes()
+        #expect(level.allSatisfy { abs($0.middle.y - level[0].middle.y) < 0.01 })
+        m.undo(); m.undo()
+        m.lineUp(.across)
+        let b = try boxes()
+        #expect(abs((b[1].low.x - b[0].high.x) - (b[2].low.x - b[1].high.x)) < 0.01 && apart(b[0].low, was[0].low) < 0.01 && apart(b[2].high, was[2].high) < 0.01)
+        // Between two there is only one gap.
+        m.select(["a", "b"])
+        m.lineUp(.down)
+        #expect(m.done.count == 1)
+    }
+
     /// Back in the middle, with all keyframes of the position along.
     @MainActor @Test func centeringTheAnchorLeavesThePicture() throws {
         let m = try ModelBench.open { $0.mainComp.clips = [.plain("a", 0, 6), .plain("s", 0, 6, .shape, lane: 1) { k in
@@ -172,6 +206,8 @@ struct HandleTests {
         for (t, was) in zip(times, before) { #expect(zip(try corners(t), was).allSatisfy { apart($0, $1) < 0.5 }, "\(t)") }
     }
 
+    /// A clip that follows another one from now on, or a new null, or nothing any more, stays where it is: turned, stretched, skewed and
+    /// tilted ones inside parents like that. What is animated stays at all times when the parent only turns and scales it.
     @MainActor @Test func followingLeavesThePicture() throws {
         for n in 0..<60 {
             let (c, id, _) = scene(n), m = try ModelBench.open { $0.mainComp = c }, t = HandleTests.time

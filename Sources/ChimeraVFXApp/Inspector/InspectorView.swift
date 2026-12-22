@@ -207,6 +207,7 @@ struct LineView: View {
         case .words(let n): TitleWordsRow(desk: desk, columns: columns, field: n)
         case .text(let id): TextOfRow(desk: desk, columns: columns, id: id)
         case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
+        case .lineUp: LineupRow(desk: desk, columns: columns)
         case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
         case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)
         case .effectEnd(let id): EffectEnd(desk: desk, id: id)
