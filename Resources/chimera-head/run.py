@@ -1397,10 +1397,11 @@ def prune(cache, history):
     """Keeps the cache small: what no plan of the last ones uses goes, and when it is still too large, everything old."""
     used = {c["path"] for e in history.entries for c in e["plan"].get("clips") or []}
     projects = os.path.join(cache, "home", "Projects")
-    old = sorted(glob.glob(os.path.join(projects, "*.json")), key=os.path.getmtime, reverse=True)
-    for path in old[4:]:
-        os.remove(path)
-        shutil.rmtree(path[:-5] + ".assets", ignore_errors=True)
+    kept = [os.path.basename(p)[:-5] for p in sorted(glob.glob(os.path.join(projects, "*.json")), key=os.path.getmtime)[-4:]]
+    for name in os.listdir(projects) if os.path.isdir(projects) else []:
+        if os.path.splitext(name)[0] not in kept:
+            path = os.path.join(projects, name)
+            shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) else os.remove(path)
     for path in glob.glob(os.path.join(cache, "pictures", "*")):
         if path not in used and time.time() - os.path.getmtime(path) > 3600:
             os.remove(path)
@@ -1724,8 +1725,8 @@ def probe():
     read = []
     for p in [app, os.environ.get("CHIMERAVFX_RESOURCES"), PROJECTS] + media_folders():
         if p and os.path.isdir(p):
-            read += [q for q in (os.path.abspath(p), os.path.realpath(p)) if q not in read]
-    return {"have": not missing, "caps": [] if missing else ["video-editing", "image-to-video", "montage", "titles", "picture-effects"], "missing": missing, "sandbox": {"read": read}}
+            read += [os.path.abspath(p), os.path.realpath(p)]
+    return {"have": not missing, "caps": [] if missing else ["video-editing", "image-to-video", "montage", "titles", "picture-effects"], "missing": missing, "sandbox": {"read": list(dict.fromkeys(read))}}
 
 
 def main():
