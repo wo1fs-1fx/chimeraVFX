@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import VFXAgent
@@ -154,6 +155,65 @@ import VFXRender
         #expect(r.ok && r.message.contains("Cut 4 pauses out"), "\(r.message)")
         let end = try v.comp.duration
         #expect(abs(end - 4.7) < 0.25, "\(end)")
+    }
+
+    /// −38 decibels are not silence everywhere: in a noisy room nothing is that quiet, and in a faint recording everything is.
+    @Test func pausesOfOtherRecordings() {
+        typealias S = Speech.Span
+        let talk: [S] = [1...4, 6...9, 12...20], between: [S] = [0...1, 4...6, 9...12]
+        func pick(_ usual: [S], _ talk: [S], _ own: [S] = [], line: Double = -24) -> Speech.Pauses { Speech.pick(usual, talk: talk, length: 20, minimum: 0.5) { (line, own) } }
+        // It fits: that is the answer, with short pauses inside of what counts as talking.
+        #expect(pick([0...0.9, 4.1...5.9, 9.2...12, 15...15.8], talk, between).silent == [0...0.9, 4.1...5.9, 9.2...12, 15...15.8])
+        // Nothing is quiet, or a bit of silence at the start is all: the threshold of the recording decides, and it is said.
+        for usual in [[], [0...0.6]] as [[S]] {
+            let r = pick(usual, talk, [0...1.1, 4...5.9, 9...12])
+            #expect(r.silent == [0...1.1, 4...5.9, 9...12] && r.note?.contains("noisy place") == true && r.note?.contains("-24 dB") == true)
+        }
+        // Everything is quiet, also the words.
+        #expect(pick([0...20], talk, between, line: -52).note?.contains("very quietly") == true)
+        // No level tells them apart.
+        let r = pick([0...20], talk, [2...3.5, 7...9, 13...19])
+        #expect(r.silent == between && r.note?.contains("nobody is heard") == true)
+        // Somebody who talks without a pause, music, and pictures without a sound worth hearing lose nothing.
+        #expect(pick([], [0...20], [3...4]).silent.isEmpty && pick([], [], [3...4]).silent.isEmpty && pick([0...20], []).silent.isEmpty && pick([0...20], []).talk == false)
+        // Sounds of another kind have pauses, too.
+        #expect(pick([3...9], []).silent == [3...9])
+    }
+
+    /// Voices of macOS: a clear one, one in a noisy room, one from far away; and pictures that are only quiet.
+    @Test func realWords() throws {
+        let u = Material.folder.appendingPathComponent("words.wav"), say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", u.path, "--file-format=WAVE", "--data-format=LEI16@48000", "We came to Rome in the summer of that year. [[slnc 1500]] The streets were empty, and it was very hot."]
+        guard (try? say.run()) != nil else { return }
+        say.waitUntilExit()
+        guard let file = try? AVAudioFile(forReading: u), let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)), (try? file.read(into: b)) != nil, let x = b.floatChannelData?[0], b.frameLength > 96_000 else { return }
+        let n = Int(b.frameLength), length = Double(n) / 48000
+        var g = SystemRandomNumberGenerator()
+        func made(_ name: String, _ loud: Double, noise: Double) throws -> JSON {
+            let u = Material.folder.appendingPathComponent(name + ".wav")
+            try Material.wav(u, seconds: length) { t in loud * Double(x[min(n - 1, Int(t * 48000))]) + noise * Double.random(in: -1...1, using: &g) }
+            return .string(u.path)
+        }
+        for (name, loud, noise, word) in [("clear", 0.8, 0.0, "Cut 1 pause"), ("noisy", 0.6, 0.06, "noisy place"), ("faint", 0.02, 0.0, "Cut 1 pause")] {
+            let v = try Bench.trip()
+            v.ok(["op": "add_clip", "media": try made(name, loud, noise: noise)])
+            let r = v.ok(["op": "remove_silence"]), end = try v.comp.duration
+            // (With noise, the short pause at the comma counts, too: the soft end of the word before it can't be heard.)
+            #expect(r.message.hasPrefix("Cut ") && r.message.contains(word) && end < length - 0.9 && end > length - 2.6, "\(name): \(r.message)")
+        }
+        let v = try Bench.trip()
+        v.ok(["op": "add_clip", "media": try made("clear", 0.8, noise: 0)])
+        v.ok(["op": "add_clip", "media": try made("hiss", 0, noise: 0.002), "after": "clear"])
+        v.ok(["op": "add_clip", "media": .string(Material.song.path), "at": 0, "duration": .number(length * 2)])
+        let r = v.ok(["op": "remove_silence"])
+        #expect(r.message.contains("Cut 1 pause") && r.message.contains("“hiss” stayed whole: nobody talks in it"), "\(r.message)")
+        // It moves along, and the music under both ends with them.
+        let hiss = try #require(try v.comp.clips.last { $0.name == "hiss" }), song = try #require(try v.comp.clips.first { $0.name == "song" })
+        #expect(abs(hiss.duration - length) < 0.1 && hiss.end < length * 2 - 0.9 && song.start == 0 && abs(song.end - hiss.end) < 0.05, "\(hiss.start)–\(hiss.end), song to \(song.end)")
+        #expect(v.ok(["op": "remove_silence", "clip": "hiss"]).message.contains("nobody talks in it"))
+        #expect(v.ok(["op": "remove_silence", "clip": "hiss", "threshold": -20]).message.contains("nothing of it was cut: try -30"))
+        #expect(try v.comp.clips.last { $0.name == "hiss" }.map { abs($0.duration - length) < 0.1 } == true)
     }
 
     // MARK: Montage
