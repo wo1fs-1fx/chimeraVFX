@@ -118,7 +118,8 @@ import VFXRender
         #expect(abs(Int(d[0]) - 204) <= 2, "\(d[0])")
         // Without an end.
         for endless in ["for (;;) { s = fract(s * 1.1 + 0.1); }", "while (true) s = fract(s * 1.1 + 0.1);", "for (float a = 1; a > 0; a += 1) { s = fract(s + 0.1); }"] { b.ok(make(effect(endless))) }
-        b.no(make(effect("for (;;) for (;;) for (;;) { s = fract(s * 1.1 + 0.1); }")), "takes too long")
+        // Found out before it stops the graphics processor: it would be off then, and the second answer another one.
+        for deep in [3, 4, 3, 4] { b.no(make(effect(String(repeating: "for (;;) ", count: deep) + "{ s = fract(s * 1.1 + 0.1); }")), "takes too long") }
         b.no(make("#define L for (;;)\n#define M L L L L\n" + effect("M M M { s = fract(s * 1.1 + 0.1); }")), "takes too long")
         for (shader, says) in [(effect("do { s += 0.1; } while (s < 1);"), "do { … } while"), ("#include \"/etc/hosts\"\n" + effect(""), "#include can't be used"), ("%:inc\\\nlude </etc/hosts>\n" + effect(""), "#include can't be used"),
                                ("#undef for\n" + effect(""), "another meaning"), ("float f(float x) { return x > 1e9 ? x : f(x + 1); }\n" + effect("s = f(s);"), "calls itself"),

@@ -101,6 +101,18 @@ struct LibraryPanelTests {
         #expect(await ModelBench.until { !s.searching && s.picked.count == 1 && s.lead?.item.key == "effect:vhs" && !s.picked[0].hasPrefix("recent") })
     }
 
+    /// Nobody has to know in which tab something is: what only the others have is shown as well, the tab with the best hit first.
+    @Test func searchesShowWhatOtherTabsHave() async throws {
+        let s = try await library(.media)
+        s.query = "ken burns"
+        #expect(await ModelBench.until { s.lead?.name == "Ken Burns" })
+        #expect(s.shelves.first?.title == "Motion" && s.shelves.count > 1 && s.shelves.allSatisfy { !$0.cards.isEmpty })
+        s.model.browse(.motion)
+        #expect(await ModelBench.until { s.tab == .motion && s.shelves.map(\.title) == [""] && s.lead?.name == "Ken Burns" })
+        s.query = "xyzzy"
+        #expect(await ModelBench.until { s.shelves.isEmpty && s.picked.isEmpty })
+    }
+
     /// The best hit is selected by itself. Back in the shelves everything is as before, or what was picked is shown where it belongs.
     @Test func selectionAfterASearch() async throws {
         let s = try await library()
@@ -286,6 +298,16 @@ struct LibraryPanelTests {
         s.look("m2", nil)
         m.player.seek(1)
         #expect(try press("q") && m.clip?.media == "m2" && m.clip?.start == 1)
+        // Files that came in together are selected together, but the pointer means one of them. Those that somebody chose stay together.
+        let all = s.shelves[0].cards.filter(\.isFile).map(\.id)
+        func added(_ k: String) throws -> Int { let n = m.comp.clips.count; _ = try press(k); return m.comp.clips.count - n }
+        s.show(files: ["m1", "m2"])
+        #expect(await ModelBench.until { s.picked.count == 2 })
+        s.look("m1", 0)
+        #expect(try s.together("m1") == 1 && added("e") == 1 && m.clip?.media == "m1")
+        s.pick(all)
+        #expect(try s.together("m1") == all.count && added("e") == all.count)
+        #expect(try added("i") == 0 && s.picked.count == 1 && added("e") == 1)
     }
 
     /// Keys over a card that is only pointed at don't open the strip below, which would push the cards away from under the pointer. A click does.
@@ -401,7 +423,7 @@ struct LibraryPanelTests {
         m.place(files: [film], at: .playhead)
         #expect(await ModelBench.until { m.panels.question?.title == "Convert “Talk.mkv”?" })
         m.panels.question?.action()
-        #expect(await ModelBench.until { !m.comp.clips.isEmpty })
+        #expect(await ModelBench.until { !m.comp.clips.isEmpty }, "\(m.toast?.text ?? "nothing said"), \(m.panels.question?.title ?? "nothing asked"), \(m.importing) being looked at, \(m.conversions.count) being converted")
         #expect(left() == ["Talk.mp4"])
         #expect(m.done.map(\.name) == ["Add Talk"] && m.conversions.isEmpty)
         #expect(m.project?.media.first?.path == "asset:Talk.mp4" && abs((m.comp.clips.first?.duration ?? 0) - 2) < 0.11)

@@ -484,7 +484,7 @@ enum Driver {
         // While text is typed, editing keys go through the input system, which only works in the active app: they are given to the text directly.
         if let v = front.firstResponder as? NSTextView, f.intersection([.command, .control]).isEmpty {
             let editing: [String: Selector] = [
-                "return": #selector(NSResponder.insertNewline(_:)), "tab": #selector(NSResponder.insertTab(_:)), "escape": #selector(NSResponder.cancelOperation(_:)), "delete": #selector(NSResponder.deleteBackward(_:)),
+                "return": #selector(NSResponder.insertNewline(_:)), "tab": f.contains(.shift) ? #selector(NSResponder.insertBacktab(_:)) : #selector(NSResponder.insertTab(_:)), "escape": #selector(NSResponder.cancelOperation(_:)), "delete": #selector(NSResponder.deleteBackward(_:)),
                 "left": #selector(NSResponder.moveLeft(_:)), "right": #selector(NSResponder.moveRight(_:)), "up": #selector(NSResponder.moveUp(_:)), "down": #selector(NSResponder.moveDown(_:)),
                 "home": #selector(NSResponder.moveToBeginningOfLine(_:)), "end": #selector(NSResponder.moveToEndOfLine(_:)), "space": #selector(NSResponder.insertText(_:)),
             ]

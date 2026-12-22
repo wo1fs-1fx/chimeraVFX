@@ -210,11 +210,16 @@ final class LivePreview {
     }
 
     private func roll(_ length: Double, _ show: @escaping @MainActor (Player, Double) -> Void) {
-        let start = CACurrentMediaTime()
+        let start = CACurrentMediaTime(), rate = state.model.comp.rate
+        var last = 0
         show(player, 0)
-        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+        // Every picture of the composition once: how smooth it is belongs to what somebody wants to see.
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self, self.trying, !self.player.playing else { return }
-            show(self.player, (CACurrentMediaTime() - start).truncatingRemainder(dividingBy: length + 0.4))
+            let n = rate.nearestFrame((CACurrentMediaTime() - start).truncatingRemainder(dividingBy: length + 0.4))
+            guard n != last else { return }
+            last = n
+            show(self.player, rate.time(ofFrame: n))
         } }
         RunLoop.main.add(t, forMode: .common)
         film = t

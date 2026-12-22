@@ -96,7 +96,8 @@ struct EffectHead: View {
     var body: some View {
         if let k = desk.clip, let i = k.effects.firstIndex(where: { $0.id == id }) {
             let e = k.effects[i], limit = e.mask.map { m in k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone" }
-            HeadBody(desk: desk, columns: columns, effect: e, place: i, limit: limit, open: !desk.folded.contains(id)).equatable()
+            let all = desk.others.count + 1, own = all - desk.others.filter { $0.twin(of: e) == nil }.count
+            HeadBody(desk: desk, columns: columns, effect: e, place: i, limit: limit, share: own < all && desk.title == nil ? "\(own) of \(all) clips" : "", open: !desk.folded.contains(id)).equatable()
         }
     }
 }
@@ -109,13 +110,15 @@ struct HeadBody: View, Equatable {
     let place: Int
     /// What is said about the mask it is limited to.
     let limit: String?
+    /// How many of the selected clips have it, when not all do.
+    let share: String
     let open: Bool
     @State private var over = false
     /// Goes back by itself when the press ends, whatever ended it.
     @GestureState private var held = false
     private var id: ID { effect.id }
 
-    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.place == b.place && a.limit == b.limit && a.open == b.open && a.columns == b.columns }
+    nonisolated static func == (a: HeadBody, b: HeadBody) -> Bool { a.effect == b.effect && a.place == b.place && a.limit == b.limit && a.share == b.share && a.open == b.open && a.columns == b.columns }
 
     var body: some View {
         let d = EffectRegistry.shared[effect.type]
@@ -150,6 +153,7 @@ struct HeadBody: View, Equatable {
             Text(d?.name ?? e.type).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
                 .help(d?.about.typeset ?? "This version doesn’t know this effect")
             if let p = d.flatMap({ desk.preset(of: e, $0) }) { Text(p).font(Theme.font(11, 480).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6) }
+            if !share.isEmpty { Text(share).font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).padding(.leading, 6).layoutPriority(0.5) }
             Spacer(minLength: 4)
             if let m = e.mask, let limit {
                 IconButton("circle.dashed.inset.filled", limit, size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }

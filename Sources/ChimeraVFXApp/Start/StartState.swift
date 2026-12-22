@@ -309,6 +309,8 @@ final class StartState {
                     }
                     if converted, p.media.allSatisfy({ $0.path.hasPrefix("asset:") }) { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
                     m.open(p)
+                    let bars = { [weak m, p] in if let m, m.project?.id == p.id { m.tellBars(Set(p.mainComp.clips.map(\.id))) } }
+                    if m.tour.isKnown { bars() } else { m.tour.then = bars }
                     if let c = Intake.captions(in: urls) { m.writeCaptions(from: c) }
                 }
                 m.tell(looked)

@@ -158,7 +158,6 @@ extension AppModel {
                 m.apply(&c.clips[i], .init(comp: c, size: size, duration: duration ?? m.duration, amount: amount, at: t))
             }
         }
-        for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
         visit(list)
         if let lacks = project?.missing(m.needs, in: comp), !lacks.isEmpty { say(EffectNeed.tell(lacks)) }
@@ -214,6 +213,7 @@ extension AppModel {
     func insert(_ list: [Clip], at place: Place, name: String, gesture: String? = nil) {
         select(Set(edit(name, gesture: gesture) { add(list, at: place, in: &$0) } ?? []))
         visit(clips.filter { $0.kind.isVisual })
+        tellBars(selection)
     }
 
     private func add(_ list: [Clip], at place: Place, in p: inout Project) -> [ID] {
@@ -223,7 +223,9 @@ extension AppModel {
             for i in n.effects.indices { n.effects[i].id = p.newID("e") }
             return n
         }
-        return (p.edit(compID) { lineUp(new, at: place, in: &$0) } ?? []).map(\.id)
+        let made = (p.edit(compID) { lineUp(new, at: place, in: &$0) } ?? []).map(\.id)
+        Reframe.seat(Set(made), compID, in: &p)
+        return made
     }
 
     /// Puts clips one after another where a drop says, or where commands act, and gives them back as they lie then. The timeline does the
@@ -363,6 +365,7 @@ extension AppModel {
             if made.isEmpty { self.say("The files are in the library now, but not on the timeline: it shows another composition.") }
             // (Someone who is dragging or typing goes on with that.)
             if !made.isEmpty, self.gesture == nil { self.select(Set(made)); self.visit(self.clips.filter { $0.kind.isVisual }) }
+            self.tellBars(Set(made))
         } also: { [weak self] p, ids in
             guard let self, self.compID == there else { return }
             made = self.add(self.placed(ids.compactMap { p.item($0) }.map { self.clip(for: $0) }, place), at: place, in: &p)
@@ -561,13 +564,23 @@ extension AppModel {
         // What was offered for the shape before is out of place now.
         if toast?.busy == false { endToast() }
         let ids = r.cut.isEmpty ? r.barred : r.cut, clips = ids.count == 1 ? "One clip" : "\(ids.count) clips"
-        func instead(_ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button { .init(title: name) { [weak self] in self?.seat(ids, fit, blurred: blurred, name) } }
-        let blurred = instead("Blurred Bars", .fit, blurred: true)
         if !r.cut.isEmpty {
-            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [instead(comp.bars, .fit), blurred])
+            say("\(clips) \(ids.count == 1 ? "was" : "were") cropped to fill the new frame.", [seating(ids, comp.bars, .fit), seating(ids, "Blurred Bars", .fit, blurred: true)])
         } else if !ids.isEmpty {
-            say("\(clips) \(ids.count == 1 ? "has" : "have") bars at the sides now.", [instead("Fill the Frame", .fill), blurred])
+            say("\(clips) \(ids.count == 1 ? "has" : "have") bars at the sides now.", [seating(ids, "Fill the Frame", .fill), seating(ids, "Blurred Bars", .fit, blurred: true)])
         }
+    }
+    /// Offered as long as one of them is there and sits otherwise.
+    private func seating(_ ids: [ID], _ name: String, _ fit: FitMode, blurred: Bool = false) -> Toast.Button {
+        let fits = { [weak self] in self?.comp.clips.contains { ids.contains($0.id) && ($0.fit != fit || $0.blursBars != blurred) } ?? false }
+        return .init(title: name, fits: fits) { [weak self] in self?.seat(ids, fit, blurred: blurred, name) }
+    }
+
+    /// New clips of another shape than the frame: what there is to do about it. (Those that come after them follow their example.)
+    /// What went wrong is more important and stays.
+    func tellBars(_ new: Set<ID>) {
+        guard let p = project, toast?.bad != true, case let (list, place) = Reframe.barred(new, comp, p), !list.isEmpty, case let ids = list.map(\.id) else { return }
+        say("\(list.count == 1 ? "“\(list[0].title)” has" : "\(list.count) clips have") bars \(place).", [seating(ids, "Fill the Frame", .fill), seating(ids, "Blurred Bars", .fit, blurred: true)])
     }
 
     /// How clips of another shape than the frame sit in it: cut to fill it, or with bars that are black or a blurred copy of the clip.
@@ -579,6 +592,7 @@ extension AppModel {
                 p.edit(comp) { c in if let i = c.index(k) { if let fit { c.clips[i].fit = fit }; c.clips[i].blurBars(blurred, new) } }
             }
         }
+        visit(ids.compactMap { self.comp.clip($0) })
     }
 
     /// Whether a clip leaves bars in the frame, or has its blurred copy there. (Above other clips it is those that show beside it.)
@@ -592,16 +606,6 @@ extension AppModel {
 extension Comp {
     /// The background beside a clip of another shape, as people call it.
     var bars: String { background == .black ? "Black Bars" : "Plain Bars" }
-}
-
-extension Clip {
-    private static let bars = "fillBars"
-    /// Whether what it leaves free in the frame is filled with a soft copy of it.
-    var blursBars: Bool { effects.contains { $0.type == Clip.bars } }
-    /// `new`: an id for the effect that does it.
-    mutating func blurBars(_ on: Bool, _ new: ID) {
-        if !on { effects.removeAll { $0.type == Clip.bars } } else if !blursBars { effects.append(Effect(id: new, type: Clip.bars)) }
-    }
 }
 
 extension Project {

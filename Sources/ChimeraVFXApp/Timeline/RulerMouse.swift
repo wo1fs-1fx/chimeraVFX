@@ -14,7 +14,7 @@ extension RulerView {
             if abs(p.x - b) < near { return .end }
             if p.y < 6, p.x > a, p.x < b { return .range }
         }
-        let flags = comp.markers.filter { $0.kind != .beat }.sorted { $0.t < $1.t }
+        let flags = pane.scene.flags
         // A later flag lies over the one before it.
         for i in flags.indices.reversed() {
             let x = CGFloat(t.x(flags[i].t)), room = i + 1 < flags.count ? CGFloat(t.x(flags[i + 1].t)) - x - 3 : .infinity
@@ -22,8 +22,8 @@ extension RulerView {
         }
         if p.y > bounds.height - 10 {
             let reach = 3.5 / t.perSecond, at = t.time(Double(p.x))
-            if let near = pane.scene.beats(per: t.perSecond).min(by: { abs($0 - at) < abs($1 - at) }), abs(near - at) < reach,
-               let b = comp.markers.first(where: { $0.kind == .beat && $0.t == near }) { return .beat(b.id) }
+            if let near = pane.scene.beats(from: at - reach, to: at + reach, per: t.perSecond).list.min(by: { abs($0.t - at) < abs($1.t - at) }),
+               let b = comp.markers.first(where: { $0.kind == .beat && $0.t == near.t }) { return .beat(b.id) }
         }
         return .time
     }
@@ -96,7 +96,8 @@ struct MarkerCard: View {
     let id: ID
     let close: () -> Void
     @State private var name = ""
-    @FocusState private var focused: Bool
+    /// How often typing ended and the card stayed.
+    @State private var turn = 0
     static let size = CGSize(width: 292, height: 112)
 
     private var marker: Marker? { model.comp.markers.first { $0.id == id } }
@@ -110,11 +111,12 @@ struct MarkerCard: View {
         if let m = marker {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
-                    TextField("Name", text: $name).textFieldStyle(.plain).font(Theme.font(12, 500).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui)
-                        .focused($focused)
-                        .onSubmit { keep(); close() }
-                        .onExitCommand { close() }
-                        .padding(.horizontal, 7).frame(height: 24).well(focused, radius: 6)
+                    TypeLine(text: $name, font: Theme.font(12, 500), align: .left, prompt: "Name") { how in
+                        if how == .escape { name = m.name } else { keep() }
+                        if how == .enter || how == .escape { close() } else { turn += 1 }
+                    }
+                    .id(turn).fixedSize(horizontal: false, vertical: true).accessibilityLabel("Name")
+                    .padding(.horizontal, 7).frame(height: 24).well(true, radius: 6)
                     Text(model.comp.clock(m.t)).font(Theme.digits(11).ui).foregroundStyle(Theme.text2.ui)
                 }
                 Segments(Binding(get: { m.kind }, set: { k in edit("Marker Kind") { $0.kind = k } }), [(.marker, "Marker"), (.beat, "Beat"), (.chapter, "Chapter"), (.todo, "To Do")], height: 22, fills: true)
@@ -132,8 +134,7 @@ struct MarkerCard: View {
             .padding(11).frame(width: MarkerCard.size.width, height: MarkerCard.size.height)
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.panel.ui))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.edgeHover.faded(0.8).ui, lineWidth: 1))
-            .onAppear { name = m.name; DispatchQueue.main.async { focused = true } }
-            .onDisappear { keep() }
+            .onAppear { name = m.name }
         }
     }
 

@@ -159,7 +159,12 @@ extension AppModel {
     func select(after t: Double) { select(Set(clips(after: t).map(\.id))) }
     func clips(after t: Double) -> [Clip] { comp.clips.filter { $0.start >= t - 1e-6 && !isLocked($0) } }
 
-    func rangeAroundClips() { if let a = clips.map(\.start).min(), let b = clips.map(\.end).max() { setRange(start: .some(a), end: .some(b)) } }
+    /// Around the selected clips, or around the one where commands act.
+    func rangeAroundClips() {
+        let list = clips.isEmpty ? under(now) : clips
+        guard let a = list.map(\.start).min(), let b = list.map(\.end).max() else { say("Put the playhead on a clip first."); return }
+        setRange(start: .some(a), end: .some(b))
+    }
 
     /// Every cut of the main lane goes to the nearest beat, or those of several selected clips. Beats that aren't marked yet are found first.
     func fitCuts() {

@@ -63,7 +63,8 @@ public enum Leash {
 
 extension GPU {
     /// Tries an effect from outside before anybody uses it: first on a tiny picture with loops that end early, then with longer loops and on larger
-    /// pictures, each only when the one before was quick. What would stop the whole screen is found out while it is still small.
+    /// pictures, each only when the one before was quick. What would stop the whole screen is found out while it is still small: macOS starts the
+    /// graphics processor anew when something keeps it for about 100 ms, and then all programs lose what it was drawing for them.
     /// Returns how long one picture in HD takes, in milliseconds.
     public func trial(_ def: EffectDef) throws -> Double {
         let preview = EffectPreview(), tooLong = CommandError("The shader takes too long: a second or more for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)")
@@ -93,7 +94,7 @@ extension GPU {
                 rounds = min(1024, max(rounds + 1, Int(Double(rounds) * pow(20 / ms, 1 / deep))))
             }
         }
-        for side in [8, 32, 128] { _ = try time(side, side, 20) }
+        for side in [8, 16, 32, 64, 128] { _ = try time(side, side, 12) }
         return try time(480, 270, 50) * 16
     }
 }

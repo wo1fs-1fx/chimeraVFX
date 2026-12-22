@@ -128,6 +128,8 @@ struct TypeLine: NSViewRepresentable {
     @Binding var text: String
     var font = Theme.digits(11, .medium)
     var align = NSTextAlignment.right
+    /// What it asks for while it is empty.
+    var prompt = ""
     /// The up and down keys: 1 or -1, ten times that with Shift, a tenth with Option.
     var step: ((Double) -> Void)?
     let end: (End) -> Void
@@ -140,6 +142,8 @@ struct TypeLine: NSViewRepresentable {
         f.font = font; f.textColor = Theme.text; f.alignment = align; f.stringValue = text
         f.usesSingleLineMode = true; f.lineBreakMode = .byClipping; f.cell?.isScrollable = true
         f.setContentHuggingPriority(.init(1), for: .horizontal); f.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        // (AppKit sets it a little lower than what is typed.)
+        if !prompt.isEmpty { f.placeholderAttributedString = NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: Theme.text3, .baselineOffset: font.pointSize / 9]) }
         f.delegate = context.coordinator
         f.leave = { [weak k = context.coordinator] in k?.finish(.away) }
         return f
@@ -455,36 +459,6 @@ extension View {
                 .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
                 .accessibilityAction { press?() }
         }
-    }
-}
-
-/// A field that opens a menu of choices.
-struct PickMenu<Content: View>: View {
-    let title: String
-    var symbol: String?
-    var width: CGFloat?
-    var lit = false
-    @ViewBuilder let content: () -> Content
-    @State private var over = false
-    @Environment(\.controlName) private var name
-
-    init(_ title: String, symbol: String? = nil, width: CGFloat? = nil, lit: Bool = false, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.symbol = symbol; self.width = width; self.lit = lit; self.content = content }
-
-    var body: some View {
-        Menu(content: content) {
-            HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.text2.ui) }
-                Text(title).font(Theme.font(11, 520).ui).foregroundStyle((lit ? Theme.accentBright : Theme.text).ui).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 2)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
-            }
-            .padding(.horizontal, 7).frame(height: 21)
-            .background(RoundedRectangle(cornerRadius: 5).fill((over ? Theme.well : Theme.well.faded(0.55)).ui))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((over ? Theme.edgeHover : Theme.edgeSoft).ui, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .plainMenu().frame(width: width).onHover { over = $0 }
-        .accessibilityLabel(name.isEmpty ? title : name).accessibilityValue(name.isEmpty ? "" : title)
     }
 }
 

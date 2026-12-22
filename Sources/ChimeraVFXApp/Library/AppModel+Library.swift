@@ -48,8 +48,10 @@ extension AppModel {
                 next[n.lane] = put.end
                 made.insert(put.id)
             }
+            Reframe.seat(made, compID, in: &p)
         }
         select(made)
+        tellBars(made)
     }
 
     /// Goes to a clip that plays a file, and from there to the next one.
@@ -254,12 +256,12 @@ extension LibraryState {
     /// Selects files that were just added.
     func show(files ids: [ID]) {
         if let k = kind, ids.contains(where: { model.project?.item($0)?.kind != k }) { kind = nil }
-        show(cards: ids.map { "files/media:\($0)" })
+        show(cards: ids.map { "files/media:\($0)" }, fresh: true)
     }
-    func show(cards list: [String]) {
+    func show(cards list: [String], fresh: Bool = false) {
         // The grid gets the new cards first, and the strip below its room.
         DispatchQueue.main.async { [weak self] in
-            self?.pick(list)
+            self?.pick(list, fresh: fresh)
             DispatchQueue.main.async { if let first = list.first { self?.reveal(first) } }
         }
     }

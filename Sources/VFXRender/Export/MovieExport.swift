@@ -25,7 +25,7 @@ class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame($0, "frame \(n + 1)") }) }
+            c.addCompletedHandler { done(LostFrame(o.sent + [$0], "frame \(n + 1)")) }
             c.commit()
         }
     }

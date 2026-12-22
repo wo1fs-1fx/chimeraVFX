@@ -331,12 +331,16 @@ enum Structure {
             for r in out.reversed() { Timeline.cutOut(r.0, r.1, keep: keep, whole: whole, comp: c.id, in: &p) }
             let now = p.comp(c.id) ?? c, seen = Edits.pictureEnd(now), end = seen > 0 ? seen : now.clips.filter { !keep.contains($0.id) }.map(\.end).max() ?? 0
             for k in beds where k.start < end && k.end > end + c.frame && k.end <= c.duration + c.frame { Timeline.trim(k.id, atStart: false, to: end, ripple: false, comp: c.id, in: &p) }
+            // A picture that lay over little more than a pause would only flash now.
+            Timeline.remove(Set(now.clips.filter { k in whole.contains(k.id) && k.lane != 0 && k.duration < min(0.4, (c.clip(k.id)?.duration ?? 0) * 0.4) }.map(\.id)), comp: c.id, in: &p)
             return ((out.count, out.reduce(0) { $0 + $1.1 - $1.0 }, c.duration, c.id, p), "Cut out \(Read.count(out.count, "pause"))")
         }
         let c = new.comp(comp), less = f.comp.clips.filter { k in c?.clip(k.id).map { $0.duration < k.duration - f.comp.frame / 2 } ?? true }.map(\.id)
-        let rest = still.filter { !keep.contains($0.id) && !less.contains($0.id) }, shorter = f.comp.clips.filter { whole.contains($0.id) && less.contains($0.id) }
+        let rest = still.filter { !keep.contains($0.id) && !less.contains($0.id) }, over = f.comp.clips.filter { whole.contains($0.id) && less.contains($0.id) }
+        let shorter = over.filter { c?.clip($0.id) != nil }, lost = over.filter { c?.clip($0.id) == nil }
         if !rest.isEmpty { notes.append(" \(Finder.some(rest)) stayed whole: nobody talks in \(rest.count == 1 ? "it" : "them").") }
         if !shorter.isEmpty { notes.append(" \(Finder.some(shorter)) \(shorter.count == 1 ? "was" : "were") put over it and got shorter, in one piece.") }
+        if !lost.isEmpty { notes.append(" \(Finder.some(lost)) lay over a pause and went with it.") }
         if cuts == 0 { return CommandResult("No pause of \(Show.seconds(minimum)) or more was found in \(Finder.some(voices))\(voices.allSatisfy(silent) ? ": nobody talks in \(voices.count == 1 ? "it" : "them")." : (below.isEmpty ? ". “threshold” -30 finds more, “minimum” 0.3 shorter ones." : "."))\(notes.joined())", data: ["cuts": 0]) }
         return CommandResult("Cut \(Read.count(cuts, "pause")) out (\(Show.seconds(gone))): the timeline went from \(Show.time(old)) to \(Show.time(c?.duration ?? 0)).\(beds.isEmpty ? "" : " \(Finder.some(beds)) stayed whole.")\(notes.joined())", data: ["cuts": .num(cuts), "seconds": .number(gone.tidy), "duration": .number((c?.duration ?? 0).tidy)])
     }
