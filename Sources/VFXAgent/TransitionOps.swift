@@ -130,7 +130,11 @@ enum Transitions {
                     let t = try f.time(x, "at")
                     if t < c.frame || t > end - c.frame { try outer(t < c.frame); continue }
                     guard let near = ends.min(by: { abs($0.1 - t) < abs($1.1 - t) }), let k = c.clip(near.0.clip) else { throw CommandError("There is no cut near \(Show.time(t)).") }
-                    if abs(near.1 - t) > 1 { throw CommandError("There is no cut near \(Show.time(t)); the nearest is at \(Show.time(near.1)).") }
+                    if abs(near.1 - t) > 1 {
+                        // (The start of the video is no cut: whoever is sent there makes a fade nobody asked for.)
+                        guard let next = cuts(c).map(\.clip).min(by: { abs($0.start - t) < abs($1.start - t) }) else { throw CommandError("There is no cut near \(Show.time(t)); the nearest edge of a clip is at \(Show.time(near.1)).") }
+                        throw CommandError("There is no cut near \(Show.time(t)). The nearest one is at \(Show.time(next.start)), where \(next.id) begins: \(Show.call("add_transition", .object((["project": .string(p.id), "clip": .string(next.id), "transition": .string(d.id), "duration": given.map { .number($0) }] as [String: JSON?]).compactMapValues { $0 }))).")
+                    }
                     cut(k, start: near.0.start)
                 }
             } else if all, let asked {
