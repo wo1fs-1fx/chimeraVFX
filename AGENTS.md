@@ -364,7 +364,7 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 | `clear_animation` | `clip`, `property?` | Removes keyframes and expressions; the clip stays as it is in its middle |
 | `apply_motion` | `clip`, `motion`, `duration?`, `amount?`, `at?` | Gives clips a ready-made movement: how they arrive, leave, an accent, a slow camera move (list_motions) |
 | `list_motions` | `query?` | The ready-made movements |
-| `set_expression` | `clip`, `property`, `expression` | Lets a property be worked out by JavaScript, as in After Effects: wiggle(2, 30), time * 90, value + Math.sin(time * 6) * 10, loopOut("cycle"), 100 + audio() * 40, beat() |
+| `set_expression` | `clip`, `property`, `expression` | Lets a property be worked out by JavaScript, as in After Effects: wiggle(2, 30), time * 90, value + Math.sin(time * 6) * 10, loopOut("cycle"), 100 + audio() * 40, beat(); value + pathAngle() on rotation turns a clip along its path |
 | `list_easings` |  | The named curves between keyframes, and what they feel like |
 
 ### Effects and looks

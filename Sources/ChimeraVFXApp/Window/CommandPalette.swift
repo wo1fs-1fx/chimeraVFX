@@ -85,7 +85,7 @@ final class CommandList {
         var out: [Entry] = []
         let none = model?.selection.isEmpty ?? true, closed = model?.project == nil
         // By the item, or else by its menu.
-        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first",
+        let missing = ["Clip": none ? "Select a clip first" : "Not possible with this clip", "Animate": none ? "Select a clip or keyframes first" : "Select keyframes first, or put the playhead on one", "Reverse Keyframes": "Select keyframes first",
                        "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Save Effects as Stack…": none ? "Select a clip first" : "The clip needs two effects or more", "Paste Effects and Motion": "Copy a clip first",
                        "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
