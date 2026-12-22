@@ -9,7 +9,7 @@ import VFXRender
 
 extension AppModel {
     /// The clips a change to a property applies to: the one shown, and the other selected ones that have the same property and aren't locked.
-    private func targets(_ r: PropRef) -> [PropRef] {
+    func targets(_ r: PropRef) -> [PropRef] {
         guard selection.count > 1, selection.contains(r.clip), let from = comp.clip(r.clip) else { return [r] }
         var out = [r]
         for k in clips where k.id != r.clip && !isLocked(k) {
@@ -718,10 +718,6 @@ extension AppModel {
                 c.clips[i].effects.insert(x, at: j + 1)
             }
         }
-    }
-
-    func applyPreset(_ preset: EffectPreset?, to e: ID, on clip: ID) {
-        editEffect(e, on: clip, preset.map { "\($0.name) Preset" } ?? "Reset Effect") { $0.params = preset?.values.mapValues { Prop($0) } ?? [:] }
     }
 
     @discardableResult

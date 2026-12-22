@@ -343,9 +343,9 @@ struct ClipPainter {
     ]
 
     private func figure(_ b: Block, _ r: CGRect) {
-        guard r.width > 22 else { return }
-        let s = b.figure((r.height * 0.5).clamped(9, 24))
-        let x = max(r.minX, min(view.minX, r.maxX - 24)) + 7 + (s?.size.width ?? 12) / 2
+        guard r.width > 14, let s = b.figure((r.height * 0.5).clamped(9, 24)), r.width >= s.size.width + 5 else { return }
+        // At the left edge of what can be seen of the clip, or in its middle when that is all the room there is.
+        let w = s.size.width + 14, x = r.width < w + 4 ? r.midX : max(r.minX, min(view.minX, r.maxX - w)) + w / 2
         Ink.draw(s, around: CGPoint(x: x, y: r.midY - (b.hasKeys ? 1 : 0)), in: c)
     }
 
@@ -500,7 +500,7 @@ struct ClipPainter {
             peaks.addLine(to: CGPoint(x: to, y: base))
             body.addLine(to: CGPoint(x: to, y: base))
         } }
-        c.setFillColor(pictures ? b.tones.veil : (size == .small ? b.tones.quiet : b.tones.peaks))
+        c.setFillColor(pictures ? b.tones.shade : size == .small ? b.tones.quiet : b.tones.peaks)
         c.addPath(peaks)
         c.fillPath()
         c.setFillColor(size == .small ? b.tones.quiet : b.tones.lit)

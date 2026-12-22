@@ -8,6 +8,21 @@ import VFXCore
 @Lane3 @Suite(.serialized) struct CheckTests {
     private func lines(_ b: Bench, quick: Bool = true) -> String { b.ok(["op": "check", "quick": .bool(quick)]).message }
 
+    /// A picture of a moment never takes the place of somebody's file; of its own earlier ones only the newest stays.
+    @Test func picturesLeaveFilesAlone() throws {
+        let b = try Bench.colors(), folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("frames-\(UUID().uuidString)", isDirectory: true), u = folder.appendingPathComponent("a.png")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func names() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
+        func draw(_ file: String = "a.png", at t: Double = 1) -> CommandResult { b.ok(["op": "render_frame", "at": .number(t), "width": 64, "file": .string(folder.appendingPathComponent(file).path)]) }
+        #expect(draw().warnings.isEmpty && draw(at: 2).warnings.isEmpty && names() == ["a.png"])
+        // Somebody has drawn on it since.
+        try Data("mine".utf8).write(to: u)
+        #expect(draw().warnings.contains { $0.contains("“a 2.png”") } && draw(at: 2).message.contains("a 2.png") && names() == ["a 2.png", "a.png"])
+        #expect(try Data(contentsOf: u) == Data("mine".utf8))
+        // It is a picture, whatever it is called.
+        #expect(draw("notes.txt").message.contains("notes.txt.png"))
+    }
+
     @Test func blackBehindWhatIsNoPicture() throws {
         let b = try Bench.trip()
         b.ok(["op": "add_solid", "color": "teal", "duration": 4])

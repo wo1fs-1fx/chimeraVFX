@@ -111,31 +111,36 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
-            var frames = FrameMaker(project, plan, engine)
             let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.
-            let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
-            switch plan.format {
-            case .gif: try GIFExport.run(frames, to: target.temp, tick)
-            case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
-            default:
-                try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
-                // Encoders don't promise the rate they are given. A file that got too large is written again with less, and with fewer
-                // pixels when it was far too large: snow and noise take what they need.
-                var less: ExportPlan.Less?
-                while let most = settings.most, target.written > most, less?.tries ?? 0 < 4 {
-                    let k = Double(most) / Double(target.written) * 0.94
-                    less = ExportPlan.Less(room: Double(plan.bitRate) * k, pixels: (less?.pixels ?? 1) * (less != nil || k < 0.88 ? k : 1), tries: (less?.tries ?? 0) + 1)
-                    plan = try ExportPlan(project, comp: comp, settings, less: less)
+            func tick(_ x: Double) throws { guard progress(min(x, 0.99)) else { throw stopped } }
+            // Frames that need the one before them can't be drawn again alone, so after a loss the whole file is. (Movies go back to that frame.)
+            func write() throws -> [ID: String] {
+                try LostFrame.again {
                     try? FileManager.default.removeItem(at: target.temp)
-                    frames = FrameMaker(project, plan, engine)
-                    try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                    let frames = FrameMaker(project, plan, engine)
+                    switch plan.format {
+                    case .gif: try GIFExport.run(frames, to: target.temp, tick)
+                    case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
+                    default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, tick)
+                    }
+                    return frames.problems
                 }
+            }
+            var problems = try write()
+            // Encoders don't promise the rate they are given. A file that got too large is written again with less, and with fewer pixels
+            // when it was far too large: snow and noise take what they need.
+            var less: ExportPlan.Less?
+            while let most = settings.most, plan.room != nil, target.written > most, less?.tries ?? 0 < 4 {
+                let k = Double(most) / Double(target.written) * 0.94
+                less = ExportPlan.Less(room: Double(plan.bitRate) * k, pixels: (less?.pixels ?? 1) * (less != nil || k < 0.88 ? k : 1), tries: (less?.tries ?? 0) + 1)
+                plan = try ExportPlan(project, comp: comp, settings, less: less)
+                problems = try write()
             }
             try target.finish()
             _ = progress(1)
-            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: frames.problems, notes: plan.notes, took: Date().timeIntervalSince(began))
+            return Result(url: target.final, bytes: target.bytes, seconds: plan.seconds, problems: problems, notes: plan.notes, took: Date().timeIntervalSince(began))
         } catch {
             target.discard()
             throw ExportTarget.explain(error, target.final)
@@ -222,11 +227,11 @@ public struct ExportPlan: Sendable {
         if let most = s.most, [.h264, .hevc].contains(s.format) {
             let all = Double(most) * 8 * 0.95 / seconds
             if audio { bits = [192_000, 128_000, 96_000].first { Double($0) < all * 0.12 } ?? 64_000 }
-            let r = less?.room ?? all - (audio ? Double(bits) : 0)
+            let r = all - (audio ? Double(bits) : 0)
             guard r > 60_000 else { throw CommandError("\(seconds.short) seconds don't fit into a file of \(ByteCountFormatter.string(fromByteCount: Int64(most), countStyle: .file)). Allow a larger one, or export a shorter part.") }
             left = r
         }
-        soundRate = bits; room = left
+        soundRate = bits; room = less?.room ?? left
 
         // How large
         let even = [.h264, .hevc, .prores422].contains(s.format)

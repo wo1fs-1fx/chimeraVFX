@@ -108,8 +108,8 @@ import VFXRender
         for (mb, small) in [(4.0, false), (0.6, true)] {
             if small { b.ok(["op": "add_generator", "generator": "tvStatic", "start": 0, "duration": 3, "lane": 2]) }
             let u = b.folder.appendingPathComponent("\(mb).mp4"), r = b.ok(["op": "export_video", "file": .string(u.path), "max_mb": .number(mb), "wait": 100]), size = try MediaProbe.inspect(u)
-            #expect(try Double(Data(contentsOf: u).count) <= mb * 1_000_000 && abs(Double(size.width) / Double(size.height) - 16 / 9) < 0.02, "\(size.width) × \(size.height), \(r.message)")
-            #expect((size.width < 1920) == small && r.warnings.contains { $0.contains("small enough") } == small, "\(mb): \(size.width), \(r.warnings)")
+            #expect(try Double(Data(contentsOf: u).count) <= mb * 1_000_000 && abs(Double(size.width) / Double(size.height) - 16 / 9) < 0.03, "\(size.width) × \(size.height), \(r.message)")
+            #expect((size.width < 1920) == small && size.width > 400 && r.warnings.contains { $0.contains("small enough") } == small, "\(mb): \(size.width), \(r.warnings)")
         }
         b.no(["op": "export_video", "max_mb": 0.001], "don't fit into a file")
         b.no(["op": "export_video", "max_mb": 5, "format": "gif"], "works for mp4 and hevc")

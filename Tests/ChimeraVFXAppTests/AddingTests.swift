@@ -267,9 +267,9 @@ struct AddingTests {
         #expect(desk.title?.preset.name == "Word Slam")
         desk.type("One two three four five six", field: 0, true)
         #expect(m.clips.map { $0.prop("text").value.text }.joined(separator: " ").lowercased() == "one two three four five six")
-        // Also one whose lowest clip is a line.
+        // Also one whose lowest clip is a line. Its words are at the top.
         m.addTitle(PresetRegistry.shared.titles.first { $0.name == "Clean Line" }!)
-        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"])
+        #expect(desk.title?.texts == ["Ada Holm", "Ceramic artist"] && desk.clip.map { desk.lines($0) }?.prefix(2) == [.title(.text), .words(0)])
         m.select(m.comp.clips[0].id)
         #expect(desk.title == nil)
     }
@@ -300,6 +300,17 @@ struct AddingTests {
         #expect(try lines().first == .title(.transform) && lines().contains(.title(.shape)))
         m.select(["s"])
         #expect(try lines().first == .title(.shape))
+    }
+
+    /// A preset reaches the same effect of all selected clips, as a single setting does.
+    @Test func presetsReachAllSelected() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = ["glow", "glow", "invert", "glow"].enumerated().map { i, t in .plain("c\(i)", 0, 4, lane: i) { $0.effects = [Effect(id: "e\(i)", type: t)] } } }
+        func plain() -> [Bool] { m.comp.clips.map { $0.effects[0].params.isEmpty } }
+        m.select(["c0", "c1", "c2"], lead: "c0")
+        m.apply(preset: EffectPreset("Soft", ["amount": 30]), to: "e0")
+        #expect(plain() == [false, false, true, true] && m.done.count == 1)
+        m.apply(preset: nil, to: "e0")
+        #expect(plain() == [true, true, true, true])
     }
 
     /// A length typed for a title is the length of all of it.

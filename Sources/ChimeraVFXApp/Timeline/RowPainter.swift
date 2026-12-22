@@ -106,7 +106,8 @@ struct RowPainter {
         defer { c.restoreGState() }
         c.clip(to: area)
         let y0 = b.rowsTop - top, count = max(1, b.rows.count)
-        let t0 = left + Double(dirty.minX) / per, t1 = left + Double(dirty.maxX) / per
+        // Keyframes at a clip's ends reach over them.
+        let t0 = left + Double(dirty.minX - KeyGlyph.size) / per, t1 = left + Double(dirty.maxX + KeyGlyph.size) / per
         for k in scene.lanes[b.lane] ?? [] where opened.contains(k.clip.id) && k.clip.end > t0 && k.clip.start < t1 {
             let a = Ink.snap(x(k.clip.start)), e = Ink.snap(x(k.clip.end)) - 1
             let r = CGRect(x: a, y: y0 - 2, width: max(1, e - a), height: CGFloat(count) * LaneLayout.row + 3)
@@ -151,7 +152,8 @@ struct RowPainter {
             c.setFillColor(Theme.edgeHover.cgColor)
             c.fill(CGRect(x: max(first, dirty.minX), y: Ink.snap(y - 0.5), width: max(0, min(last, dirty.maxX) - max(first, dirty.minX)), height: 1))
         }
-        let on = picked.of(r), m = KeyGlyph.size, list = p.keys
+        // From far enough outside: whether many are drawn as one must not depend on the part that is drawn.
+        let on = picked.of(r), m = KeyGlyph.size * 2, list = p.keys
         func at(_ i: Int) -> CGFloat { x0 + CGFloat(list[i].t * per) }
         func one(_ i: Int, _ on: Bool, _ hot: Bool) {
             let into: Keyframe.Side = i > 0 && list[i - 1].out == .hold ? .hold : list[i].into

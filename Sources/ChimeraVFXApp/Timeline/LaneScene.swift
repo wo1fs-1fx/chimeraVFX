@@ -31,8 +31,8 @@ final class Block {
     /// A tint, ready to draw with. (Asked for a color, AppKit makes a new one each time, and that takes longer than filling with it.)
     struct Tones {
         let bar, body, ink: CGColor
-        /// The outline, as it is and under the pointer; the peaks of a sound, its wave in the smallest lanes, and what lies under a wave over pictures.
-        let line, lit, peaks, quiet, veil: CGColor
+        /// The outline, as it is and under the pointer; the peaks of a sound, its wave in the smallest lanes, and what is behind it over pictures.
+        let line, lit, peaks, quiet, shade: CGColor
         /// For a clip too narrow for a shape: with the light in them that the outline would add.
         let slimBar, slimBody: CGColor
 
@@ -40,7 +40,7 @@ final class Block {
             func edge(_ a: CGFloat) -> CGColor { t.edge.withAlphaComponent(a).cgColor }
             func slim(_ c: NSColor) -> CGColor { (c.blended(withFraction: 0.32, of: t.edge) ?? c).cgColor }
             bar = t.bar.cgColor; body = t.body.cgColor; ink = t.ink.cgColor
-            line = edge(0.32); lit = edge(0.95); peaks = edge(0.5); quiet = edge(0.35); veil = t.body.withAlphaComponent(0.8).cgColor
+            line = edge(0.32); lit = edge(0.95); peaks = edge(0.5); quiet = edge(0.35); shade = t.body.withAlphaComponent(0.8).cgColor
             slimBar = slim(t.bar); slimBody = slim(t.body)
         }
     }
