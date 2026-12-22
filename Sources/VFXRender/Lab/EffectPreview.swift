@@ -15,6 +15,8 @@ public final class EffectPreview: @unchecked Sendable {
     public var small = false
     /// What effects are shown on, whatever they ask for.
     public var stage: EffectDef.Stage?
+    /// Quick rather than exact. Looks take a second otherwise; at this size nobody sees a difference.
+    public var draft = false
     private var pictureTexture: MTLTexture?
     private let project = Project(id: "preview", name: "Preview")
 
@@ -57,7 +59,7 @@ public final class EffectPreview: @unchecked Sendable {
         let w = target.width, h = target.height
         var last: MTLCommandBuffer?
         cost = 0
-        try engine.draw(project) { ctx in
+        try engine.draw(project, draft: draft) { ctx in
             let scale = Double(min(w, h)) / 1080
             var comp = Comp(id: "preview", name: "Preview", width: Int((Double(w) / scale).rounded()), height: Int((Double(h) / scale).rounded()))
             comp.fixedDuration = 10
