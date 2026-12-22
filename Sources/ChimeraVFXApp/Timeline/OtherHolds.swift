@@ -3,7 +3,7 @@ import VFXCore
 
 /// Moves the selected keyframes. With Option the first or last one stretches the whole group.
 @MainActor
-final class KeyPress: Press {
+final class KeyHold: Hold {
     private let key: KeyRef
     private let onClick: () -> Void
     private var start: Set<KeyRef> = []
@@ -64,7 +64,7 @@ final class KeyPress: Press {
 
 /// A rectangle from an empty place: everything it touches is selected. From a keyframe row it takes keyframes, else clips.
 @MainActor
-final class MarqueePress: Press {
+final class MarqueeHold: Hold {
     private let inRows: Bool
     private var clips: Set<ID> = [], keys: Set<KeyRef> = [], lead: ID?
     init(_ pane: TimelinePane, _ from: Pointer, inRows: Bool) { self.inRows = inRows; super.init(pane, from) }
@@ -111,7 +111,7 @@ final class MarqueePress: Press {
 
 /// The hand: the timeline goes with the pointer.
 @MainActor
-final class PanPress: Press {
+final class PanHold: Hold {
     private var left = 0.0, top = 0.0
     override var threshold: CGFloat { 1 }
     override func down() { left = state.left; top = state.top; NSCursor.closedHand.set() }
@@ -125,7 +125,7 @@ final class PanPress: Press {
 
 /// The magnifier: a click comes closer, with Option it goes away, a drag shows just that span.
 @MainActor
-final class ZoomPress: Press {
+final class ZoomHold: Hold {
     override func move(_ p: Pointer) {
         let a = min(from.p.x, p.p.x), b = max(from.p.x, p.p.x)
         overlay.show(band: CGRect(x: a, y: -1, width: b - a, height: pane.lanes.bounds.height + 2))
@@ -140,7 +140,7 @@ final class ZoomPress: Press {
 
 /// Drags the playhead along the ruler. It sticks lightly to cuts and markers.
 @MainActor
-final class ScrubPress: Press {
+final class ScrubHold: Hold {
     private var snapper = Snapper([])
     private var last: Double?
     override var scrolls: Ways { .across }
@@ -164,7 +164,7 @@ final class ScrubPress: Press {
 
 /// The marked range: its ends, all of it, or a new one from where the button went down.
 @MainActor
-final class RangePress: Press {
+final class RangeHold: Hold {
     enum Part { case start, end, all, new }
     private let part: Part
     private var snapper = Snapper([]), a = 0.0, b = 0.0
@@ -208,7 +208,7 @@ final class RangePress: Press {
 
 /// Moves a marker.
 @MainActor
-final class MarkerPress: Press {
+final class MarkerHold: Hold {
     private let id: ID
     private var snapper = Snapper([]), at = 0.0
     init(_ pane: TimelinePane, _ from: Pointer, _ id: ID) { self.id = id; super.init(pane, from) }
