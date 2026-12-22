@@ -284,6 +284,10 @@ enum MainMenu {
             ActionItem("Curve Editor", "g", [], if: open, on: { m.panels.showCurves }) { m.panels.showCurves.toggle() },
             line,
             ActionItem("Add Keyframe", "k", .option, if: some) { m.addKeys() },
+            // (⌥S is Solo, on the sound's side of the Clip menu.)
+            sub("Set Keyframe", [("Position", "position", "p"), ("Scale", "scale", ""), ("Rotation", "rotation", "r"), ("Opacity", "opacity", "t"), ("Anchor", "anchor", "a")].map { name, id, key in
+                ActionItem("\(name) Keyframe", key, .option, if: some, on: { m.hasKeys(id) }) { m.toggleKeys(id) }
+            }),
             ActionItem("Easy Ease", f(9), [], if: eased) { m.easyEase() },
             ActionItem("Easy Ease In", f(9), .shift, if: eased) { m.easyEase(out: false) },
             ActionItem("Easy Ease Out", f(9), [.command, .shift], if: eased) { m.easyEase(into: false) },

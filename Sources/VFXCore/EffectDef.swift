@@ -253,7 +253,7 @@ public struct EffectDef: Sendable, Identifiable {
     public func param(_ id: String) -> ParamSpec? { params.first { $0.id == id } ?? (id == "mix" && hasMix ? ClipProps.mix : nil) }
     /// Its settings and, for effects and generators, how much of it shows.
     public var allParams: [ParamSpec] { hasMix ? params + [ClipProps.mix] : params }
-    private var hasMix: Bool { kind == .filter || kind == .generator }
+    private var hasMix: Bool { kind == .generator || kind == .filter && !onlyHolds }
 
     /// Its default settings, with some replaced.
     public func values(_ over: [String: Value] = [:]) -> ParamValues {

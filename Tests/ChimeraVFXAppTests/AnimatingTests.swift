@@ -90,6 +90,39 @@ import VFXCore
         #expect(times(m, "a", "opacity") == [0, 2])
     }
 
+    /// ⌥P, ⌥R, ⌥T and ⌥A: one setting of all selected clips gets a keyframe at the playhead, or loses it again. Each is one step.
+    @Test func keyframeForOneSetting() throws {
+        let m = try model([.plain("a", 0, 4) { $0.props["rotation"] = at(0, 1, 2) }, .plain("b", 0, 4, lane: 1), .plain("c", 2, 2, lane: 2)])
+        m.player.seek(1)
+        m.timeline.shown = ["scale"]
+        #expect(!m.hasKeys("rotation"))
+        m.toggleKeys("rotation")
+        // Where one is it stays, the clip that isn't there yet gets none, and the row comes into view.
+        #expect(times(m, "a", "rotation") == [1, 2] && times(m, "b", "rotation") == [1] && times(m, "c", "rotation").isEmpty && m.hasKeys("rotation"))
+        #expect(m.timeline.shown == ["scale", "rotation"] && m.timeline.opened == ["a", "b"])
+        m.toggleKeys("rotation")
+        #expect(times(m, "a", "rotation") == [2] && times(m, "b", "rotation").isEmpty && !m.hasKeys("rotation"))
+        m.undo()
+        #expect(times(m, "a", "rotation") == [1, 2] && times(m, "b", "rotation") == [1])
+        m.undo()
+        #expect(times(m, "a", "rotation") == [1, 2] && times(m, "b", "rotation").isEmpty && m.done.isEmpty)
+        m.player.seek(4.5)
+        m.toggleKeys("position")
+        #expect(m.done.isEmpty)
+    }
+
+    /// E goes from one effect of the clip to the next.
+    @Test func throughTheEffects() throws {
+        let m = try model([.plain("a", 0, 4) { $0.effects = [Effect(id: "x", type: "glow"), Effect(id: "y", type: "vignette")] }])
+        m.panels.showInspector = true
+        var seen: [String?] = []
+        for _ in 0..<3 { m.showEffects(); seen.append(m.effect) }
+        #expect(seen == ["x", "y", "x"])
+        m.panels.showInspector = false
+        m.showEffects()
+        #expect(m.panels.showInspector)
+    }
+
     /// Only the selected keyframes are turned around, each property for itself.
     @Test func turnsOnlySelectedKeyframesAround() throws {
         let m = try model([.plain("a", 0, 4) { $0.props["opacity"] = at(0, 0, 1, 3); $0.props["rotation"] = at(0, 0, 1, 3) }]), r = PropRef("a", "opacity")

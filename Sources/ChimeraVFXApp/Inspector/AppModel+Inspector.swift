@@ -102,6 +102,19 @@ extension AppModel {
 
     // MARK: Effects
 
+    /// E: brings the effects of the clip into view in the inspector, one after the other.
+    func showEffects() {
+        guard let k = clip else { say("Select a clip first."); return }
+        guard !k.effects.isEmpty else { say("There are no effects on \(k.name.isEmpty ? "this clip" : "“\(k.name)”")."); return }
+        let i = k.effects.firstIndex { $0.id == effect }.map { ($0 + 1) % k.effects.count } ?? 0, next = k.effects[i].id
+        if effect != next, panels.showInspector { effect = next; return }
+        // The only one is chosen already, and may have been scrolled away: chosen anew it comes back. A panel that was closed has to be there first.
+        let wait = panels.showInspector ? 0 : 0.3
+        panels.showInspector = true
+        effect = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in if self?.clip?.id == k.id { self?.effect = next } }
+    }
+
     /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
     func twins(_ e: ID) -> [(clip: ID, effect: ID)] {
         guard let k = clip, let mine = k.effect(e) else { return [] }

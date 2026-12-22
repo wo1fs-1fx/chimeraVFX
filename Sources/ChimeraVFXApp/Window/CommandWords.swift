@@ -136,6 +136,11 @@ enum CommandWords {
         Show Keyframes: reveal animated properties
         Curve Editor: graph speed value velocity bezier keyframe interpolation
         Add Keyframe: set stopwatch record
+        Position Keyframe: move location place
+        Scale Keyframe: size zoom
+        Rotation Keyframe: rotate turn angle
+        Opacity Keyframe: transparency fade alpha
+        Anchor Keyframe: anchor point pivot
         Easy Ease: smooth bezier keyframe assistant
         Smooth: bezier auto continuous keyframe interpolation
         Linear: straight keyframe interpolation

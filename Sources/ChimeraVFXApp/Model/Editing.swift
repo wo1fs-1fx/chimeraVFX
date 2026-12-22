@@ -98,9 +98,8 @@ extension AppModel {
     /// ⌥K: a keyframe at the playhead for the settings whose rows show under the selected clips, or for all that have some. A clip that doesn't
     /// move yet gets them for its place, size, turn and opacity.
     func addKeys() {
-        let list = changeable(clips, hint: "Select a clip first.").filter { $0.contains(player.time) }, near = tolerance
-        guard !list.isEmpty else { if !clips.isEmpty, clips.contains(where: { !isLocked($0) }) { say("Move the playhead onto the clip first.") }; return }
-        let shown = timeline.shown
+        let list = keyable(), near = tolerance, shown = timeline.shown
+        guard !list.isEmpty else { return }
         editComp("Add Keyframes") { c in
             for k in list {
                 guard let i = c.index(k.id) else { continue }
@@ -115,6 +114,37 @@ extension AppModel {
             }
         }
         timeline.opened.formUnion(list.map(\.id))
+    }
+
+    /// The selected clips that can get a keyframe at the playhead. When there are none it says why.
+    private func keyable() -> [Clip] {
+        let list = changeable(clips, hint: "Select a clip first.").filter { $0.contains(player.time) }
+        if list.isEmpty, clips.contains(where: { !isLocked($0) }) { say("Move the playhead onto the clip first.") }
+        return list
+    }
+
+    /// ⌥P, ⌥R, ⌥T, ⌥A: a keyframe of one setting at the playhead for all selected clips. Where each of them has one there already, it goes.
+    func toggleKeys(_ id: String) {
+        let all = keyable(), list = all.filter { $0.spec(id) != nil }, there = hasKeys(id), near = tolerance
+        guard !list.isEmpty else { if !all.isEmpty { say("A sound has no \(ClipProps.transform.first { $0.id == id }?.name.lowercased() ?? id).") }; return }
+        editComp(there ? "Remove Keyframe" : "Add Keyframe") { c in
+            for k in list {
+                guard let i = c.index(k.id) else { continue }
+                let r = PropRef(k.id, id), t = localTime(k)
+                var p = c.clips[i].prop(r)
+                if !there { p.insertKey(t, path: k.followsPath(r), tolerance: near) } else if let n = p.keyIndex(at: t, tolerance: near) { p.removeKey(n) }
+                c.clips[i].store(r, p)
+            }
+        }
+        timeline.opened.formUnion(list.map(\.id))
+        // (While only some rows show, its row comes to them.)
+        timeline.shown?.insert(id)
+    }
+
+    /// True when all selected clips under the playhead have a keyframe of a setting there.
+    func hasKeys(_ id: String) -> Bool {
+        let list = clips.filter { $0.spec(id) != nil && $0.contains(player.time) && !isLocked($0) }
+        return !list.isEmpty && list.allSatisfy { key(PropRef($0.id, id)) != nil }
     }
 
     /// Goes to the next or previous keyframe: of one property, or of all that show of the selected clips. (With nothing selected, of the clips
