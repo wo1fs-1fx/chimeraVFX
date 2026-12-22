@@ -43,7 +43,7 @@ Other clients (`mcpServers` JSON):
 { "mcpServers": { "chimeravfx": { "command": "/Applications/chimeraVFX.app/Contents/Helpers/chimeravfx", "args": ["mcp"] } } }
 ```
 
-Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
+Tools: `guide`, `help`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `analyze_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_shape`, `add_generator`, `get_clip`, `set`, `trim`, `split`, `move`, `duplicate`, `delete_clips`, `delete_range`, `fit_media`, `speed_ramp`, `freeze_frame`, `animate`, `apply_motion`, `list_effects`, `describe_effect`, `add_effect`, `set_effect`, `remove_effect`, `apply_look`, `add_transition`, `add_captions`, `remove_silence`, `match_loudness`, `duck_music`, `render_frame`, `contact_sheet`, `check`, `export_video`, `export_status`, `batch`.
 
 Every other command can be called by its name too, or inside `batch`. For small models `"args": ["mcp", "--tools", "basic"]` shows
 only `guide`, `list_projects`, `create_project`, `read_project`, `undo`, `import_media`, `look_at_media`, `cut_to_beat`, `add_clip`, `add_title`, `add_text`, `add_generator`, `set`, `trim`, `split`, `move`, `delete_clips`, `delete_range`, `fit_media`, `animate`, `apply_motion`, `list_effects`, `add_effect`, `apply_look`, `add_transition`, `render_frame`, `contact_sheet`, `check`, `export_video`, `batch`. `--tools all` shows every command, `--tools add_clip,set,render_frame` just these. Pictures come back as images. The
@@ -158,8 +158,9 @@ batch runs commands as one step: all of them, or none when one fails. "as" gives
 
 ### Sound
 - Music makes half of the effect. It starts at 0, and ends with the picture ("end": "end", "fadeOut": 1.5).
-- Under a voice it is quiet: the effect ducking on the music, or "volume": 30.
-- voiceBoost makes speech clear, lowCut takes rumble out.
+- match_loudness makes voices and music as loud as they should be; duck_music then turns the music down while somebody speaks.
+- voiceBoost makes speech clear, voiceIsolation takes noise and rooms away, lowCut takes rumble out.
+- Music that is longer than the video: end_with_picture.
 - Mute what disturbs: set with "muted": true, or detach_audio to keep only the sound.
 
 ### Is it done?
@@ -205,7 +206,9 @@ Pauses out, a name, music that steps back while someone speaks.
   {"op": "remove_silence"},
   {"op": "add_effect", "clip": "main lane", "effect": "voiceBoost"},
   {"op": "add_title", "title": "Clean Line", "texts": ["Ada Lovelace", "Mathematician"], "at": 1, "duration": 3},
-  {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "volume": 60, "fadeOut": 2, "effect": "ducking"},
+  {"op": "add_clip", "media": "/Users/me/music/song.mp3", "end": "end", "fadeOut": 2},
+  {"op": "match_loudness", "clip": "main lane"},
+  {"op": "duck_music"},
   {"op": "render_frame", "at": 2}
 ]}
 ```
@@ -399,8 +402,9 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, and so 
 | `remove_silence` | `clip?`, `threshold?`, `minimum?`, `padding?`, `keep?`, `comp?` | Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole |
 | `cut_to_beat` | `media?`, `music?`, `duration?`, `every?`, `music_start?`, `transition?`, `motion?`, `look?`, `keep_sound?`, `replace?` | Makes a whole montage in one go: cuts photos and videos to the beat of a song, short where it is loud, long where it is calm, with their best moments and gentle movement |
 | `fit_media` | `clip?`, `style?`, `blur?`, `comp?` | Fills the bars around clips with another shape than the frame: with a blurred copy behind them, or by cropping |
-| `match_loudness` | `clip?`, `loudness?`, `comp?` | Makes clips equally loud, as loud as videos on the web play: it listens to each and sets its volume. Do this before mixing a voice with music |
+| `match_loudness` | `clip?`, `loudness?`, `comp?` | Makes clips equally loud, as loud as videos on the web play: listens to each and sets its volume |
 | `duck_music` | `clip?`, `under?`, `amount?`, `comp?` | Turns music down while somebody speaks, as far as every word needs it, and up again in the pauses |
+| `end_with_picture` | `comp?` | Ends music with the last picture, fading out over two seconds |
 
 ### Seeing and exporting
 

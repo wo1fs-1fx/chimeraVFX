@@ -480,6 +480,10 @@ public enum Timeline {
         return n
     }
 
+    /// A clip that a main clip takes along, when the one that says where it belongs (`h`) gets to `at`. All of a group go by the same number of
+    /// frames, also when that one has to wait at the start of the timeline.
+    private static func led(_ k: Clip, by h: Clip, to at: Double, cut: Bool, wait: Bool, _ c: Comp) -> Clip { moved(k, to: (wait ? max(0, at) : at) + k.start - h.start, cut: cut, c) }
+
     /// Puts the clips of the magnetic main lane end to end. (On the exact times of frames, like every edit: with sums a clip would be at
     /// another time in the last digit, and that counts as a change.)
     private static func layOut(_ c: inout Comp) {
@@ -503,9 +507,7 @@ public enum Timeline {
             let k = c.clips[i], h = row.head(k)
             if let m = row.owner(k) {
                 guard let start = now[m.id], !away.contains(m.id), h.start > e || row.hangs(k, on: m) else { continue }
-                // (All of a group by the same number of frames, also when the first of them has to wait at the start.)
-                let at = c.snapToFrame(start + moment(m, h, h.start - m.start))
-                c.clips[i] = moved(k, to: (row.groups.keepsStep(h, with: m) ? at : max(0, at)) + k.start - h.start, cut: row.groups.keepsStep(k, with: m), c)
+                c.clips[i] = led(k, by: h, to: c.snapToFrame(start + moment(m, h, h.start - m.start)), cut: row.groups.keepsStep(k, with: m), wait: !row.groups.keepsStep(h, with: m), c)
             } else if h.start > end - e, let stop = new.map(\.end).max() {
                 c.clips[i] = moved(k, to: k.start + stop - last.end, cut: row.groups.pictures[k.id] != nil, c)
             }
@@ -921,7 +923,11 @@ public enum Timeline {
         // (Not to before the start of the timeline: they keep their arrangement there.)
         let loose = moving.filter { !inMain.contains($0.id) && taker($0) == nil }, first: Double = loose.map(\.start).min() ?? 0
         let far: Double = max(shift ?? main.first.map(went) ?? 0, -first)
-        func there(_ k: Clip) -> Clip { let m = taker(k); return moved(k, to: k.start + (m.map(went) ?? far), cut: m.map { row.groups.keepsStep(picture(k) ?? k, with: $0) } ?? false, c) }
+        func there(_ k: Clip) -> Clip {
+            guard let m = taker(k) else { return moved(k, to: k.start + far, cut: false, c) }
+            let p = picture(k) ?? k, h = row.head(p)
+            return led(k, by: h, to: h.start + went(m), cut: row.groups.keepsStep(p, with: m), wait: !row.groups.keepsStep(h, with: m), c)
+        }
         // What is taken along keeps its lanes, and `untangle` makes room. What was asked for goes where there is room.
         c.clips += along.map(there)
         lay(moving.filter { !inMain.contains($0.id) }.map { k in var n = there(k); n.lane = landing(k, dl, with: moving); return n }, in: &c)

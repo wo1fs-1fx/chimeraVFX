@@ -68,6 +68,9 @@ final class Screen: @unchecked Sendable {
     private var shown: Slot?
     private var wanted: Shot?
     private var busy = false
+    /// The still frame on screen, when one of its looks isn't ready yet.
+    private var unfinished: Shot?
+    private var watch: NSObjectProtocol?
     private var plan: Plan?
     private var filling = false
     private var link: CVDisplayLink?
@@ -111,7 +114,10 @@ final class Screen: @unchecked Sendable {
         layer.framebufferOnly = true
         layer.isOpaque = true
         layer.maximumDrawableCount = 3
+        watch = NotificationCenter.default.addObserver(forName: ChimeraFX.ready, object: nil, queue: nil) { [weak self] _ in self?.finish() }
     }
+
+    deinit { if let watch { NotificationCenter.default.removeObserver(watch) } }
 
     // MARK: The view
 
@@ -150,11 +156,20 @@ final class Screen: @unchecked Sendable {
         if start { work.async { self.drain() } }
     }
 
+    /// A look is ready: the still frame that didn't have it is drawn again.
+    private func finish() {
+        lock.lock()
+        let s = plan == nil && wanted == nil ? unfinished : nil
+        lock.unlock()
+        if var s { s.asked = CACurrentMediaTime(); show(s) }
+    }
+
     private func drain() {
         while true {
             lock.lock()
             guard let s = wanted, plan == nil else { busy = false; lock.unlock(); return }
             wanted = nil
+            unfinished = nil
             let slot = slots.first { $0 !== shown }!
             slot.ready = false
             lock.unlock()
@@ -188,7 +203,8 @@ final class Screen: @unchecked Sendable {
         slot.time = s.time
         slot.failed = false
         do {
-            let out = try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, into: slot.texture, transparent: checker)
+            let out = try engine.render(s.project, comp: s.comp, at: s.time, scale: s.scale, draft: s.draft, hurry: true, into: slot.texture, transparent: checker)
+            if out.unfinished { lock.lock(); unfinished = s; lock.unlock() }
             return (out.problems, out.notes)
         } catch { slot.failed = true; return ([s.comp: "\(error)"], [:]) }
     }

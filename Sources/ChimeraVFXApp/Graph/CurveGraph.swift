@@ -609,9 +609,13 @@ final class CurveGraph: NSView {
         }
     }
 
+    /// What the other graph's scale shows, from before the drag.
+    private var behind: (lo: Double, hi: Double)?
+
     /// The other graph of what is in front, faint and in a scale of its own: how fast it changes behind the value, the value behind the speed.
     private func drawOther(_ g: CGContext) {
-        let front = lines.filter { $0.front && $0.track.nature == .numbers && $0.track.prop.keys.count > 1 }
+        // With an ease that is tried out it is what that would make of it.
+        let front = lines.filter { $0.front && $0.track.nature == .numbers && $0.track.prop.keys.count > 1 }.map { l in trial[l.ref].map(l.with) ?? l }
         guard let f = front.first else { return }
         let t = f.track, a = space.time(0) - f.start, b = space.time(bounds.width) - f.start, seen = t.around(a, b)
         guard seen.count > 1, seen.count < 200 else { return }
@@ -620,6 +624,8 @@ final class CurveGraph: NSView {
         var lo = speed ? Double.infinity : 0, hi = speed ? -Double.infinity : 0
         for l in list { for i in seen.dropLast() { let r = t.reach(i, l.dim, a, b, speed: !speed); lo = min(lo, r.lowerBound); hi = max(hi, r.upperBound) } }
         guard hi - lo > 1e-9 else { return }
+        // During a drag it rests like the graph itself, unless a curve needs more room: what isn't touched doesn't move.
+        if gesture == nil { behind = (lo, hi) } else if let r = behind { lo = min(lo, r.lo); hi = max(hi, r.hi) }
         // Within the graph's height, whatever its scale is.
         let air = 24 * space.perPoint, k = (space.hi - space.lo - 2 * air) / (hi - lo)
         g.setLineWidth(1)

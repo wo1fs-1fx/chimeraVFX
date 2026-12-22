@@ -84,14 +84,14 @@ final class MarqueeHold: Hold {
         lead = model.lead
         clips = model.selection
         keys = model.keys
-        if !from.shift { if inRows { model.keys = [] } else { model.clearSelection() } }
+        if !from.adds { if inRows { model.keys = [] } else { model.clearSelection() } }
     }
 
     override func move(_ p: Pointer) {
         let t0 = min(from.time, p.time), t1 = max(from.time, p.time), y0 = min(from.y, p.y), y1 = max(from.y, p.y), top = CGFloat(state.top)
         overlay.show(band: CGRect(x: CGFloat(state.x(t0)), y: y0 - top, width: CGFloat((t1 - t0) * state.perSecond), height: y1 - y0))
         if inRows {
-            var found = from.shift ? keys : []
+            var found = from.adds ? keys : []
             for b in scene.layout.bands { for (i, row) in b.rows.enumerated() {
                 let mid = b.rowsTop + (CGFloat(i) + 0.5) * LaneLayout.row
                 guard mid + 4 > y0, mid - 4 < y1 else { continue }
@@ -103,7 +103,7 @@ final class MarqueeHold: Hold {
             if found != model.keys { model.keys = found }
             return
         }
-        var found = from.shift ? clips : []
+        var found = from.adds ? clips : []
         for b in scene.layout.bands where b.y < y1 && b.y + b.height > y0 { for k in scene.blocks(b.lane, t0, t1) { found.formUnion(pane.lanes.family(k.clip.id, p.flags)) } }
         if found != model.selection { model.select(found, lead: found.contains(model.lead ?? "") ? model.lead : nil) }
     }
@@ -112,7 +112,7 @@ final class MarqueeHold: Hold {
     /// A click on nothing: nothing is selected, and the playhead comes here. Between keyframes it only lets go of them.
     override func click(_ p: Pointer) {
         if inRows { model.keys = []; return }
-        if !p.shift { model.clearSelection() }
+        if !p.adds { model.clearSelection() }
         model.player.seek(p.time)
     }
     override func cancel() { if inRows { model.keys = keys } else { model.select(clips, lead: lead) } }

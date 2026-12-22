@@ -130,6 +130,7 @@ private struct PlaybackSettings: View {
                 Segments($p.quality, Player.Quality.allCases.map { ($0, $0.name) })
             }
             Setting("Loop", "Starts over at the end, or plays the marked range again and again.") { Switch(p.loop) { p.loop = $0 } }
+            Setting("Sound while scrubbing", "A short piece of it is heard wherever the playhead is dragged, to find a word or a beat.") { Switch(p.hearsScrubbing) { p.hearsScrubbing = $0 } }
             Setting("Memory for frames", "Frames of videos that were just shown, or come next, are kept ready. More makes going back and forth smoother.") {
                 MenuField(FrameMemory.name(memory), width: 148) {
                     [.act(FrameMemory.name(0), on: memory == 0) { set(0) }, .line] + FrameMemory.choices.map { m in .act(FrameMemory.name(m), on: memory == m) { set(m) } }

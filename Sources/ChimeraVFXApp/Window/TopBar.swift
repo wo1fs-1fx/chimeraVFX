@@ -277,10 +277,13 @@ struct Ring: View {
 /// step. Below them, how the project was before it was opened, and at times since then.
 struct HistoryView: View {
     let model: AppModel
-    @State private var versions: [Version] = []
+    /// nil until they have been read.
+    @State private var versions: [Version]?
 
     var body: some View {
         let back = Array(model.done.suffix(40)), ahead = model.undone, first = model.done.count - back.count, steps = ahead.count + back.count + (first == 0 ? 1 : 0)
+        // Who asked for them reads when there will be some.
+        let old = versions ?? [], none = versions == [] && model.panels.toVersions
         VStack(alignment: .leading, spacing: 0) {
             Label10("History").padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 7)
             ScrollViewReader { scroll in
@@ -289,16 +292,17 @@ struct HistoryView: View {
                         ForEach(ahead.indices, id: \.self) { i in HistoryRow(name: ahead[i].name, who: ahead[i].who, state: .ahead) { model.travel(-(ahead.count - i)) } }
                         ForEach(back.indices.reversed(), id: \.self) { i in HistoryRow(name: back[i].name, who: back[i].who, state: i == back.count - 1 ? .here : .back) { model.travel(back.count - 1 - i) }.id(i == back.count - 1 ? "here" : "\(i)") }
                         if first == 0 { HistoryRow(name: "Opened", who: nil, state: back.isEmpty ? .here : .back) { model.travel(back.count) } }
-                        if !versions.isEmpty {
+                        if !old.isEmpty || none {
                             Label10("Earlier Versions").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 5).id("versions")
-                            ForEach(versions) { v in VersionRow(version: v) { model.goBack(to: v) } }
+                            ForEach(old) { v in VersionRow(version: v) { model.goBack(to: v) } }
+                            if none { Text("None yet. One is kept every ten minutes while you work.").font(Theme.font(12, 450).ui).foregroundStyle(Theme.text3.ui).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).frame(height: 25) }
                         }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 6)
                 }
-                .frame(height: min(364, CGFloat(steps + versions.count) * 26 + (versions.isEmpty ? 6 : 36)))
+                .frame(height: min(364, CGFloat(steps + old.count + (none ? 1 : 0)) * 26 + (old.isEmpty && !none ? 6 : 36)))
                 .onAppear { if ahead.count > 6 { scroll.scrollTo("here", anchor: .center) } }
-                .onChange(of: versions) { was, _ in if was.isEmpty, model.panels.toVersions { scroll.scrollTo("versions", anchor: .top) } }
+                .onChange(of: versions) { was, _ in if was?.isEmpty ?? true, model.panels.toVersions { scroll.scrollTo("versions", anchor: .top) } }
             }
         }
         // (Again after every step: going back keeps what was there as a version, too.)

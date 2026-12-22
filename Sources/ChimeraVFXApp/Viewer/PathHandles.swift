@@ -136,10 +136,13 @@ final class PathHandles: StageHandles {
             }
             if let k = t.keys.filter({ ($0.at - p).length < 8 }).min(by: { ($0.at - p).length < ($1.at - p).length }) {
                 let i = k.index, bends = flags.contains(.option) && t.path
-                // A selected clip's middle lies on the keyframe the playhead is at: there a drag moves the clip, which moves the keyframe.
-                if !bends, !t.spot, !isPicked(t, i), abs(t.prop.keys[i].t - s.local(t.rig.clip)) < s.comp.frame * 0.5, s.movable.count == 1 { return keyHere(t, i, s) }
+                // What moves is there itself: a drag means it, now, and not the keyframe below it, which may be of another time.
+                if !bends, !(isPicked(t, i) && model.keys.count > 1), let now = t.ground.seen(t.prop.keyed(at: s.local(t.rig.clip), path: t.path).point), (s.map.view(now) - k.at).length < 4 {
+                    if t.spot { continue }
+                    if s.movable.count == 1 { return keyHere(t, i, s) }
+                }
                 return StageGrip(id: "key \(t.ref) \(i)", cursor: bends ? StageCursor.pen(.bend) : .arrow, drag: { [weak self] in bends ? self?.pull(t, i, $0, s) : self?.move(t, i, $0, s) },
-                                 click: { [weak self] in if bends { self?.convert(t, [i]) } else { self?.pick(t, i, adding: $0.flags.contains(.shift)) } }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
+                                 click: { [weak self] in if bends { self?.convert(t, [i]) } else { self?.pick(t, i, adding: $0.flags.adds) } }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
             }
             if t.path, flags.isDisjoint(with: [.shift, .command]), place(t, p, s) != nil {
                 // Where the path crosses a selected clip, a drag means the clip.
@@ -154,9 +157,9 @@ final class PathHandles: StageHandles {
         return nil
     }
 
-    /// The keyframe at the playhead: a click selects it, a drag moves the clip.
+    /// The keyframe under the middle of the clip: a click selects it, a drag moves the clip.
     private func keyHere(_ t: Track, _ i: Int, _ s: StageScene) -> StageGrip {
-        StageGrip(id: "key \(t.ref) \(i)", cursor: .arrow, drag: { [weak self] in self?.view.box.move($0, s) }, click: { [weak self] in self?.pick(t, i, adding: $0.flags.contains(.shift)) }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
+        StageGrip(id: "key \(t.ref) \(i)", cursor: .arrow, drag: { [weak self] in self?.view.box.move($0, s) }, click: { [weak self] in self?.pick(t, i, adding: $0.flags.adds) }, menu: { [weak self] in self?.menu(t, i) ?? NSMenu() })
     }
 
     private func pick(_ t: Track, _ i: Int, adding: Bool) {

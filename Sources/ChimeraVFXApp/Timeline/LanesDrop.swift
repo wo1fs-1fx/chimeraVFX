@@ -77,6 +77,9 @@ final class Incoming {
 
 // Drops from the library and the Finder.
 extension LanesView {
+    /// Keys that a test holds down while it drags.
+    static var held: NSEvent.ModifierFlags?
+
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
         guard scene.project != nil, let load = Dragged.load(info) else { return [] }
         incoming = Incoming(load, model) { [weak self] in
@@ -90,9 +93,10 @@ extension LanesView {
 
     override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
         guard incoming != nil else { return [] }
-        let f = NSEvent.modifierFlags.intersection([.command, .option, .shift]), at = info.draggingLocation
+        let f = (LanesView.held ?? NSEvent.modifierFlags).intersection([.command, .option, .shift]), at = info.draggingLocation
         pane.rollForDrop(convert(at, from: nil))
-        return aim(at, f) ? .copy : []
+        // (Files from the Finder: with Command held a plain copy isn't among what it allows.)
+        return aim(at, f) ? [.copy, .generic, .link].first(where: info.draggingSourceOperationMask.contains) ?? [] : []
     }
 
     override func draggingExited(_ info: NSDraggingInfo?) { endDrop() }
