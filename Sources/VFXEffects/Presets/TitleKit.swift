@@ -82,9 +82,16 @@ struct Ruler {
         let font = Ruler.font(f), high = Double(CTFontGetCapHeight(font)) / 100
         capital = high > 0.2 && high < 1.5 ? high : 0.7
         kern = f.tracking
-        let type: [NSAttributedString.Key: Any] = [.init(kCTFontAttributeName as String): font, .init(kCTKernAttributeName as String): f.tracking]
+        var type: [NSAttributedString.Key: Any] = [.init(kCTFontAttributeName as String): font]
+        // (A kern of 0 would switch off the font's own.)
+        if f.tracking != 0 { type[.init(kCTKernAttributeName as String)] = f.tracking }
         self.type = type
-        parts = (f.upper ? text.uppercased() : text).components(separatedBy: "\n").map { ($0, CTTypesetterCreateWithAttributedString(NSAttributedString(string: $0, attributes: type)), ($0 as NSString).length) }
+        let gap = ClipProps.wordSpace(ours: f.font == "Archivo", weight: f.weight, width: f.width, tracking: f.tracking)
+        parts = (f.upper ? text.uppercased() : text).components(separatedBy: "\n").map { row in
+            let line = NSMutableAttributedString(string: row, attributes: type)
+            for (i, unit) in row.utf16.enumerated() where unit == 0x20 || unit == 0xA0 { line.addAttribute(.init(kCTKernAttributeName as String), value: gap, range: NSRange(location: i, length: 1)) }
+            return (row, CTTypesetterCreateWithAttributedString(line), line.length)
+        }
     }
 
     private func width(_ l: CTLine) -> Double { max(0, CTLineGetTypographicBounds(l, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(l) - kern) }
@@ -289,14 +296,16 @@ struct Board {
 
     enum Edge { case left, middle, right }
 
-    /// Puts a text on the board. `x` is where its left edge, middle or right edge goes, `y` the middle of its capitals.
+    /// Puts a text on the board. `x` is where its left edge, middle or right edge goes, `y` the middle of its capitals. `free`: it stands
+    /// right on the picture and gets a soft shadow, too soft to be seen as one, that keeps it readable over snow, sky and faces.
     @discardableResult
-    mutating func type(_ name: String, _ c: Copy?, x: Double = 0, y: Double, edge: Edge = .middle, _ color: RGBA = .white, _ more: [String: Value] = [:],
+    mutating func type(_ name: String, _ c: Copy?, x: Double = 0, y: Double, edge: Edge = .middle, _ color: RGBA = .white, _ more: [String: Value] = [:], free: Bool = false,
                        from: Double = 0, until: Double = 0, in enter: Cue? = nil, out leave: Cue? = nil) -> Int? {
         guard let c else { return nil }
         var p = c.face.settings
         p["text"] = .text(c.text); p["size"] = .number((c.size * 100).rounded() / 100); p["wrap"] = .number(c.room.rounded(.up)); p["color"] = .color(color)
         p["align"] = .text(edge == .left ? "left" : (edge == .right ? "right" : "center"))
+        if free { p["shadow"] = 50 }
         p.merge(more) { $1 }
         let pad = (p["boxColor"]?.color.a ?? 0) > 0 ? p["boxPadding"]?.number ?? 24 : 0
         let shift = edge == .middle ? 0 : (edge == .left ? c.room / 2 : -c.room / 2)

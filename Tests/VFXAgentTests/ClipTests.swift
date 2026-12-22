@@ -84,7 +84,7 @@ import VFXCore
         #expect(k.props["size"]?.value == .number(72))
         #expect(k.props["color"]?.value.color == RGBA("gold"))
         #expect(k.props["position"]?.isAnimated == true || k.props["opacity"]?.isAnimated == true)
-        #expect(k.effects.map(\.type) == ["dropShadow"])
+        #expect(k.props["shadow"]?.value == .number(50) && k.effects.isEmpty)
         #expect(t.warnings.isEmpty, "\(t.warnings)")
         b.no(["op": "add_text", "text": "  "], "what should it say")
         b.no(["op": "add_text", "text": "Hi", "motion": "teleport"], "no motion “teleport”")
