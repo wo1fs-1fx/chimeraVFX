@@ -266,6 +266,7 @@ public enum Timeline {
     /// Removes what a lane shows between two times, trimming or splitting clips at the edges.
     public static func clear(_ lane: Int, _ a: Double, _ b: Double, in c: inout Comp, newID: () -> ID = { "c" + String(Int.random(in: 100_000...999_999)) }) {
         let a = c.snapToFrame(a), b = c.snapToFrame(b), e = c.frame * 0.51
+        var gone: Set<ID> = []
         for k in c.clips where k.lane == lane && k.start < b - e && k.end > a + e {
             guard let i = c.index(k.id) else { continue }
             let left = k.start < a - e ? split(k, at: a, id: k.id, c)?.0 : nil
@@ -277,8 +278,10 @@ public enum Timeline {
                 right?.id = id
             }
             c.clips.replaceSubrange(i...i, with: [left, right].compactMap { $0 })
-            if left == nil, right == nil { forget([k.id], in: &c) }
+            if left == nil, right == nil { gone.insert(k.id) }
         }
+        // (At the end: others on this lane can have hung on them.)
+        if !gone.isEmpty { forget(gone, in: &c) }
     }
 
     /// A second clip made from another one: the effects and masks on it need ids of their own.

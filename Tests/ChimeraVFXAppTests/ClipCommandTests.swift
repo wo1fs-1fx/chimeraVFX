@@ -98,6 +98,31 @@ struct ClipCommandTests {
         #expect(m.toast?.text.contains("locked") ?? false)
     }
 
+    /// The keys E and D of the library: a locked clip isn't cut and not written over; one that is cut stays whole on both sides.
+    @Test func overwritingAndInserting() throws {
+        let m = try ModelBench.open { p in
+            p.media = [MediaItem(id: "m1", name: "Walk", kind: .video, path: "/nowhere/walk.mov", duration: 2)]
+            p.mainComp.clips = [.plain("a", 0, 8) { $0.effects = [Effect(id: "e1", type: ModelBench.effect)]; $0.locked = true }, .plain("b", 8, 9) { $0.parent = "c" }, .plain("c", 9, 10),
+                                .plain("t", 0, 8, .text, lane: 1) { $0.matte = Matte(clip: "a") }]
+        }
+        let was = m.project!
+        m.player.seek(3)
+        m.place(media: ["m1"], .overwrite)
+        m.place(media: ["m1"], .insert)
+        #expect(m.project!.same(as: was) && m.toast?.text == "“A” is locked.")
+        m.editClip("a", "Unlock") { $0.locked = false }
+        m.place(media: ["m1"], .overwrite)
+        let row = Timeline.lane(0, of: m.comp), right = m.comp.clips.first { $0.lane == 1 && $0.id != "t" }
+        #expect(row.map(\.start) == [0, 3, 5, 8, 9] && row[2].effects.count == 1 && row[2].effects[0].id != "e1")
+        #expect(right?.start == 5 && right?.matte?.clip == row[2].id)
+        // The last two go together, and one hung on the other.
+        m.player.seek(8)
+        m.edit("Longer") { $0.media[0].duration = 1 }
+        m.place(media: ["m1", "m1"], .overwrite)
+        #expect(m.comp.clip("b") == nil && m.comp.clip("c") == nil)
+        #expect(try remarks(m) == [])
+    }
+
     /// Keyframes less than a frame apart come along as they are, and all of them are selected.
     @Test func keyframesThatAreCloseTogether() throws {
         let m = try ModelBench.open { p in
