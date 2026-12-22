@@ -151,7 +151,6 @@ import VFXRender
         let v = try Bench.trip()
         v.ok(["op": "add_clip", "media": .string(Material.voice.path), "lane": -1])
         let r = v.run(["op": "remove_silence", "clip": "all", "padding": 0.1])
-        if r.message.contains("not built yet") { return }
         #expect(r.ok && r.message.contains("Cut 4 pauses out"), "\(r.message)")
         let end = try v.comp.duration
         #expect(abs(end - 4.7) < 0.25, "\(end)")
