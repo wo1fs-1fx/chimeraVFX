@@ -73,6 +73,88 @@ import Testing
         #expect(starts(p)["t1"] == 1)
     }
 
+    @Test func aMainClipThatHasntMovedStays() {
+        for id in ["c1", "c2", "c3"] {
+            var p = project()
+            let before = starts(p)
+            Timeline.move([id], by: 0, lanes: 0, comp: "main", in: &p)
+            #expect(starts(p) == before)
+            Timeline.move([id], by: 0.4, lanes: 0, comp: "main", in: &p)
+            #expect(starts(p) == before)
+        }
+        var p = project()
+        let before = starts(p)
+        Timeline.move(["c1", "c3"], by: 0.4, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p) == before)
+    }
+
+    @Test func aLongClipGoesBeforeAShortOne() {
+        var p = project()
+        p.comps[0].clips[0].duration = 1
+        p.comps[0].clips[1].start = 1
+        p.comps[0].clips[1].duration = 15
+        p.comps[0].clips[2].start = 16
+        // It can't go further left than the start: that has to be enough.
+        Timeline.move(["c2"], by: -1, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c2"] == 0 && starts(p)["c1"] == 15 && starts(p)["c3"] == 16)
+    }
+
+    @Test func whatLiesOverAMainClipGoesAlong() {
+        var p = project()
+        // Its sound is linked, a title lies over it, another title stands where that one will land.
+        p.comps[0].clips[1].link = "l1"
+        var a = Clip(id: "a1", kind: .audio, name: "Take 2", lane: -1, start: 4, duration: 4)
+        a.link = "l1"
+        p.comps[0].clips.append(a)
+        p.comps[0].clips.append(Clip(id: "t2", kind: .text, name: "Over 3", lane: 1, start: 8.5, duration: 3))
+        Timeline.move(["c2", "a1"], by: 4.2, lanes: 0, comp: "main", in: &p)
+        let s = starts(p)
+        #expect(s["c3"] == 4 && s["c2"] == 8 && s["a1"] == 8 && s["t1"] == 9 && s["t2"] == 4.5)
+        #expect(p.comps[0].clip("a1")!.lane == -1)
+        // Out of the main lane it goes where it is put, and the sound with it, on its own lane.
+        Timeline.move(["c2", "a1"], by: 2, lanes: 3, comp: "main", in: &p)
+        #expect(p.comps[0].clip("c2")!.lane == 3 && p.comps[0].clip("c2")!.start == 10)
+        #expect(p.comps[0].clip("a1")!.lane == -1 && p.comps[0].clip("a1")!.start == 10)
+    }
+
+    @Test func musicFromTheStartStaysThere() {
+        var p = project()
+        p.comps[0].clips.append(Clip(id: "a1", kind: .audio, lane: -1, start: 0, duration: 12))
+        p.comps[0].clips.append(Clip(id: "t0", kind: .text, lane: 1, start: 0, duration: 2))
+        Timeline.move(["c3"], by: -20, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c3"] == 0 && starts(p)["c1"] == 4 && starts(p)["a1"] == 0 && starts(p)["t0"] == 4)
+        Timeline.move(["c3"], by: 20, lanes: 0, comp: "main", in: &p)
+        #expect(starts(p)["c3"] == 8 && starts(p)["c1"] == 0 && starts(p)["a1"] == 0 && starts(p)["t0"] == 0)
+    }
+
+    @Test func soundStaysBelow() {
+        var p = project()
+        p.comps[0].clips.append(Clip(id: "a1", kind: .audio, lane: -2, start: 1, duration: 4))
+        Timeline.move(["a1"], by: 0, lanes: 5, comp: "main", in: &p)
+        #expect(p.comps[0].clip("a1")!.lane == -1)
+    }
+
+    @Test func trimmingAStartKeepsTitlesOnTheirMoment() {
+        var p = project()
+        Timeline.trim("c2", atStart: true, to: 4.5, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 4.5 && starts(p)["c3"] == 7.5)
+        Timeline.trim("c2", atStart: true, to: 3, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 5.5)
+        // Its moment is gone: it waits at the start.
+        Timeline.trim("c2", atStart: true, to: 7, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 4)
+    }
+
+    @Test func clipsNeverLieOverEachOther() {
+        var p = project()
+        p.comps[0].clips[3].start = 3.5
+        p.comps[0].clips[3].duration = 1
+        p.comps[0].clips.append(Clip(id: "t2", kind: .text, lane: 1, start: 4.6, duration: 2))
+        Timeline.trim("c1", atStart: false, to: 3, comp: "main", in: &p)
+        #expect(starts(p)["t1"] == 3.5 && starts(p)["t2"] == 3.6)
+        #expect(p.comps[0].clip("t1")!.lane == 1 && p.comps[0].clip("t2")!.lane == 2)
+    }
+
     @Test func movingFloatsToAFreeLane() {
         var p = project()
         p.comps[0].clips.append(Clip(id: "s1", kind: .shape, name: "Box", lane: 1, start: 0, duration: 2))
