@@ -385,11 +385,11 @@ enum Effects {
 
         /// Beats are marked in the song that plays; otherwise a song has to come first, or the sound of a video has some.
         private func supply(_ p: Project) -> JSON? {
-            let songs = p.media.filter { $0.kind == .audio }, heard = comp.clips.filter { k in k.enabled && !k.muted && (p.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false) }
-            func mark(_ m: ID) -> JSON { ["op": "analyze_media", "project": .string(p.id), "media": .string(m), "find": "beats", "markers": true] }
-            if needs.contains(.beats), let s = songs.first(where: { s in heard.contains { $0.media == s.id } }) { return mark(s.id) }
-            if let s = songs.first { return ["op": "add_clip", "project": .string(p.id), "media": .string(s.id), "at": 0, "end": "end", "fadeOut": 2] }
-            return needs.contains(.sound) ? nil : heard.max { $0.duration < $1.duration }?.media.map(mark)
+            let heard = p.music(for: comp)
+            func mark(_ m: MediaItem) -> JSON { ["op": "analyze_media", "project": .string(p.id), "media": .string(m.id), "find": "beats", "markers": true] }
+            if needs.contains(.beats), let s = heard.first(where: { $0.kind == .audio }) { return mark(s) }
+            if let s = p.media.first(where: { $0.kind == .audio }) { return ["op": "add_clip", "project": .string(p.id), "media": .string(s.id), "at": 0, "end": "end", "fadeOut": 2] }
+            return needs.contains(.sound) ? nil : heard.first.map(mark)
         }
     }
 
@@ -413,7 +413,7 @@ enum Effects {
                 }
                 for (n, q) in k.props.sorted(by: { $0.key < $1.key }) {
                     guard let x = q.expression, x.contains("eat("), !formulas.contains(x), !c.markers.contains(where: { $0.kind == .beat }) else { continue }
-                    if case let hears = x.contains("audio("), !hears || !p.isHeard(c) { add(hears ? [.beats, .sound] : [.beats], "The \(n) of \(k.id)", k) }
+                    if case let hears = x.contains("audio("), !hears || !p.hears(c) { add(hears ? [.beats, .sound] : [.beats], "The \(n) of \(k.id)", k) }
                 }
             }
         }

@@ -81,8 +81,7 @@ final class Call {
     func listen() {
         func asks(_ j: JSON) -> Bool { j.text.map { Easing.key($0).range(of: #"^(every)?(beat|bar)s?(\d.*)?$"#, options: .regularExpression) != nil } ?? j.array?.contains(where: asks) ?? j.object?.values.contains(where: asks) ?? false }
         guard op.use == .changes, given.values.contains(where: asks) || rest.values.contains(where: asks), var p = try? project(), !p.comps.contains(where: { $0.markers.contains { $0.kind == .beat } }) else { return }
-        let files = p.heardFiles(p.mainComp.clips, in: p.mainComp).compactMap { p.item($0) }.sorted { ($0.kind == .audio ? 0 : 1, -$0.duration, $0.id) < ($1.kind == .audio ? 0 : 1, -$1.duration, $1.id) }
-        guard let (m, b) = try? Analysis.music(files, project: p.id) else { return }
+        guard let (m, b) = try? Analysis.music(p.music(for: p.mainComp), project: p.id) else { return }
         Timeline.markBeats(b.beats, bars: b.bars, of: m.id, in: &p)
         for c in p.comps { beats[c.id] = c.markers.filter { $0.kind == .beat } }
     }
@@ -280,6 +279,7 @@ final class Call {
             let old = p, r = try change(&p)
             // The boxes and lines of a title are as wide as its words. (For another frame Reframe has laid them out.)
             if !p.comps.contains(where: { c in old.comp(c.id).map { $0.size != c.size } ?? false }) { Carrier.attach(TitleUse.follow(from: old, to: &p), in: &p) }
+            Timeline.beatsFollow(from: old, to: &p)
             edited = p
             // (A batch looks at the end: what is missing may still come.)
             if draft == nil { Effects.waiting(p, since: old).forEach { warn($0.item(p).line) } }

@@ -444,6 +444,8 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
     public var bytes: Int?
     /// What analysis found, kept so it isn't done twice.
     public var beats: [Double]?
+    /// Those of them that begin a bar.
+    public var bars: [Double]?
     public var bpm: Double?
     public var scenes: [Double]?
     /// Whether somebody talks in it.
@@ -457,16 +459,19 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         self.hasAudio = hasAudio; hdr = false
     }
 
+    /// A sound file in which nobody is known to talk.
+    public var isMusic: Bool { kind == .audio && spoken != true }
+
     /// This item with another file, or with its own after that was changed. What was found out about the old one (beats, cuts, what it shows)
     /// only stays when the new one is as large and as long.
     public func playing(_ file: MediaItem) -> MediaItem {
         var m = file
         m.id = id; m.name = name; m.notes = notes
-        if file.bytes == bytes, abs(file.duration - duration) < 1e-3 { m.beats = beats; m.bpm = bpm; m.scenes = scenes; m.spoken = spoken; m.labels = labels }
+        if file.bytes == bytes, abs(file.duration - duration) < 1e-3 { m.beats = beats; m.bars = bars; m.bpm = bpm; m.scenes = scenes; m.spoken = spoken; m.labels = labels }
         return m
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, spoken, labels, notes }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bars, bpm, scenes, spoken, labels, notes }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder)
         func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
@@ -478,6 +483,7 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         codec = opt(String.self, .codec)
         bytes = opt(Int.self, .bytes)
         beats = opt([Double].self, .beats)
+        bars = opt([Double].self, .bars)
         bpm = opt(Double.self, .bpm)
         scenes = opt([Double].self, .scenes)
         spoken = opt(Bool.self, .spoken)
