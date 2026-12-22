@@ -447,7 +447,7 @@ enum Motion {
         let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
             var done: [(clip: ID, changes: [String])] = [], without: [Clip] = [], still: [String] = []
-            for k in clips {
+            for (k, _) in meant(clips, ["position"], f.comp) {
                 var q = k.prop("position")
                 let last = q.keys.count - 1, some = (numbers.isEmpty ? Array(q.keys.indices) : Set(numbers.map { $0 - 1 }).sorted()).filter { $0 > 0 && $0 < last }
                 if last < 2 || !q.followsPath(k.spec("position")) {
@@ -464,6 +464,7 @@ enum Motion {
             if !without.isEmpty { still.append("\(Finder.some(without)) \(without.count == 1 ? "has" : "have") no path with three keyframes or more; animate with property position makes one.") }
             if done.isEmpty { throw CommandError(still.joined(separator: " ")) }
             still.forEach(call.warn)
+            done = spread(done, f.comp)
             return ((done, done.map(\.clip), f.comp.id, p), "Rove Across Time")
         }
         return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(ids))
