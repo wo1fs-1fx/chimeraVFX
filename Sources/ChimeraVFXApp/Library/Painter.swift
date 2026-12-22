@@ -1,0 +1,443 @@
+import CoreGraphics
+import Foundation
+import Metal
+import VFXCore
+import VFXRender
+
+/// What effects are shown on: the clip they would go on, as it looks at the playhead, or the built-in scene.
+struct Backdrop: @unchecked Sendable {
+    /// Goes into the names of the thumbnails, so each picture has its own.
+    let key: String
+    let picture: CGImage?
+    static let scene = Backdrop(key: "scene", picture: nil)
+}
+
+/// How a card explains itself while the pointer is over it.
+enum Manner {
+    /// It moves by itself.
+    case plays
+    /// Without it to the left of the pointer, with it to the right.
+    case compares
+    /// The pointer turns its main setting up and down.
+    case sweeps(ParamSpec)
+    /// Just the result, for as long as the pointer is there.
+    case stands
+
+    static func of(_ item: LibraryItem) -> Manner {
+        switch item {
+        case .transition, .title, .motion, .generator: return .plays
+        case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.contains { EffectRegistry.shared[$0.type]?.plays ?? false } ?? false ? .plays : .compares
+        case .effect(let id, _):
+            guard let def = EffectRegistry.shared[id] else { return .compares }
+            if def.plays { return .plays }
+            // Where the picture itself is moved around, half and half would only look broken.
+            if [.distort, .blur, .trippy, .frame].contains(def.category), let main = def.main { return .sweeps(main) }
+            return .compares
+        case .look, .element, .media: return .compares
+        }
+    }
+}
+
+extension EffectDef {
+    /// Its result changes with time.
+    var plays: Bool {
+        if animated { return true }
+        if case .none = memory { return assets.contains { if case .sound = $0 { return true }; return false } }
+        return true
+    }
+
+    /// Needs a picture that moves to show what it does (trails, echoes, held frames).
+    var needsMovement: Bool { if case .none = memory { return false }; return true }
+
+    /// The setting that says most about it: the one named like a main setting, or the first number.
+    var main: ParamSpec? {
+        let numbers = params.filter { ($0.kind == .number || $0.kind == .angle) && $0.slider != nil && $0.id != "seed" }
+        for id in ["amount", "radius", "length", "turn", "angle", "strength", "bend", "size", "zoom", "sides"] { if let p = numbers.first(where: { $0.id == id }) { return p } }
+        return numbers.first
+    }
+
+    /// The value of its main setting with the pointer at `x`, 0…1 across the picture: from nothing to twice what it starts with.
+    func swept(_ p: ParamSpec, _ x: Double, from now: Double) -> Double {
+        let s = p.slider ?? 0...100, reach = abs(now) > 1e-6 ? abs(now) * 2 : (s.upperBound - s.lowerBound) * 0.6
+        let low = s.lowerBound < 0 ? max(s.lowerBound, -reach) : s.lowerBound
+        let v = low + (min(s.upperBound, max(reach, low + 1)) - low) * x.clamped(0, 1)
+        return p.integer ? v.rounded() : v
+    }
+}
+
+/// Draws the library's pictures with a render engine of its own, so the viewer never waits for it. Each painter is used on one background queue.
+final class Painter: @unchecked Sendable {
+    /// Pixels of a thumbnail: sharp on the widest cards.
+    static let width = 352, height = 198
+    /// Where the scene and moving effects are when they stand still.
+    private static let moment = 1.0
+    private static let ease = CubicEase(1.0 / 3, 0, 2.0 / 3, 1)
+
+    /// Hands our own pictures to the engine as if they were files, and real files too.
+    private final class Easel: MediaSource {
+        nonisolated(unsafe) var pictures: [ID: SourceFrame] = [:]
+        let files = MediaPool()
+        func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? {
+            pictures[item.id] ?? files.frame(item, project: project, at: time, viewer: viewer, longSide: longSide)
+        }
+    }
+
+    private let easel = Easel()
+    private let engine: RenderEngine
+    private let scene: EffectPreview
+    private var own: (key: String, preview: EffectPreview, texture: MTLTexture?)?
+    /// Settings that show what an effect does, by its id.
+    private var told: [String: [String: Value]] = [:]
+    /// The little project behind the title or motion that is playing.
+    private var staged: (key: String, project: Project)?
+
+    init() {
+        engine = RenderEngine(media: easel)
+        scene = EffectPreview(engine: engine)
+    }
+
+    private func preview(_ b: Backdrop) -> EffectPreview {
+        guard let p = b.picture else { return scene }
+        if let o = own, o.key == b.key { return o.preview }
+        let made = EffectPreview(engine: engine, picture: p)
+        own = (b.key, made, nil)
+        return made
+    }
+
+    // MARK: Stills
+
+    /// An item as a picture, at the moment that says most about it.
+    func still(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
+        switch item {
+        case .effect, .generator, .transition, .look:
+            let (def, values) = try settings(item)
+            var progress: Double?
+            if def.kind == .transition {
+                // Halfway through; a little earlier for those that show nothing but a color there.
+                progress = [0.5, 0.36, 0.25].first { p in tiny(def, values, p).map { !Painter.plain($0) } ?? true } ?? 0.5
+            }
+            return try preview(b).image(def, values: values, width: Painter.width, height: Painter.height, at: Painter.moment, progress: progress)
+        case .stack(let id): return try stack(id, on: b, at: Painter.moment)
+        case .title(let id):
+            guard let t = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
+            return try draw(project(t), at: t.duration * 0.5)
+        case .motion(let id):
+            guard let m = PresetRegistry.shared.motions.first(where: { $0.id == id }) else { throw CommandError("There is no motion “\(id)”.") }
+            return try trace(m, on: b)
+        case .element, .media: throw CommandError("This has no picture to draw.")
+        }
+    }
+
+    /// The picture without anything on it.
+    func plain(_ b: Backdrop) throws -> CGImage {
+        guard let i = RenderEngine.image(try texture(b, at: Painter.moment, scale: 1)) else { throw CommandError("The picture could not be read back.") }
+        return i
+    }
+
+    /// The picture an item changes, for comparing.
+    func without(_ item: LibraryItem, on b: Backdrop) throws -> CGImage {
+        guard let def = try? settings(item).0, def.kind == .filter else { return try plain(b) }
+        // The same way through the engine with nothing of the effect: cut out where the effect works on cutouts.
+        return try preview(b).image(def, values: ["mix": .number(0)], width: Painter.width, height: Painter.height, at: Painter.moment)
+    }
+
+    // MARK: Moving
+
+    /// How an item looks `t` seconds after the pointer came to it. `over` replaces settings.
+    func frame(_ item: LibraryItem, on b: Backdrop, at t: Double, over: [String: Value] = [:]) throws -> CGImage {
+        switch item {
+        case .effect, .generator, .transition, .look:
+            let (def, values) = try settings(item)
+            var progress: Double?
+            if def.kind == .transition {
+                // One picture, the change, the other picture, and again.
+                let run = 0.9, rest = 0.45, u = t.truncatingRemainder(dividingBy: run + rest * 2)
+                progress = Painter.ease(((u - rest * 0.6) / run).clamped(0, 1))
+            }
+            return try preview(b).image(def, values: values.merging(over) { $1 }, width: Painter.width, height: Painter.height, at: Painter.moment + t, progress: progress)
+        case .stack(let id): return try stack(id, on: b, at: Painter.moment + t)
+        case .title(let id):
+            guard let t2 = PresetRegistry.shared.titles.first(where: { $0.id == id }) else { throw CommandError("There is no title “\(id)”.") }
+            return try draw(project(t2), at: t.truncatingRemainder(dividingBy: t2.duration + 0.4))
+        case .motion(let id):
+            guard let m = PresetRegistry.shared.motions.first(where: { $0.id == id }) else { throw CommandError("There is no motion “\(id)”.") }
+            let p = try project(m, on: b), long = p.mainComp.clip("sample")?.duration ?? 1
+            return try draw(p, at: (t * (m.group == .camera ? 1.6 : 1)).truncatingRemainder(dividingBy: long + 0.5))
+        case .element, .media: throw CommandError("This doesn't move.")
+        }
+    }
+
+    // MARK: Effects
+
+    /// The definition behind an item, and the settings to show it with.
+    func settings(_ item: LibraryItem) throws -> (EffectDef, [String: Value]) {
+        if case .look(let id) = item {
+            guard let look = LookStore.shared.find(id), let def = EffectRegistry.shared[ChimeraFX.effect] else { throw CommandError("There is no look “\(id)”.") }
+            return (def, ["look": .text(look.json)])
+        }
+        guard let def = item.def else { throw CommandError("There is no effect “\(item.name)”.") }
+        if let p = item.preset, let preset = def.presets.first(where: { $0.id == p || $0.name == p }) { return (def, preset.values) }
+        return (def, telling(def))
+    }
+
+    /// Many effects start out changing nothing (levels, curves). The first preset that changes something stands for those.
+    private func telling(_ def: EffectDef) -> [String: Value] {
+        if let t = told[def.id] { return t }
+        var out: [String: Value] = [:]
+        if def.kind == .filter, !def.presets.isEmpty, let plain = tiny(nil, [:]), let start = tiny(def, [:]), Painter.difference(plain, start) < 2 {
+            out = def.presets.first { p in tiny(def, p.values).map { Painter.difference(plain, $0) >= 2 } ?? false }?.values ?? [:]
+        }
+        told[def.id] = out
+        return out
+    }
+
+    private func tiny(_ def: EffectDef?, _ values: [String: Value], _ progress: Double? = nil) -> [UInt8]? {
+        let w = 64, h = 36, t = Painter.target(w, h)
+        guard (try? scene.draw(def, values: values, into: t, at: Painter.moment, progress: progress)) != nil else { return nil }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        t.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        return bytes
+    }
+
+    /// How far two pictures are apart on average, 0…255.
+    static func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return 255 }
+        var sum = 0
+        for i in a.indices { sum += abs(Int(a[i]) - Int(b[i])) }
+        return Double(sum) / Double(a.count)
+    }
+
+    /// Black, or one color all over: nothing to see. (Four bytes for each pixel, the last one is alpha.)
+    static func plain(_ t: [UInt8]) -> Bool {
+        guard t.count > 3 else { return true }
+        var lo = [255, 255, 255], hi = [0, 0, 0]
+        for i in stride(from: 0, to: t.count - 3, by: 4) { for k in 0..<3 { let v = Int(t[i + k]); lo[k] = min(lo[k], v); hi[k] = max(hi[k], v) } }
+        return (0..<3).allSatisfy { hi[$0] - lo[$0] < 28 }
+    }
+
+    // MARK: Little projects
+
+    private static func target(_ w: Int, _ h: Int) -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .shared
+        return GPU.shared.device.makeTexture(descriptor: d)!
+    }
+
+    /// The backdrop as a texture, `scale` times as large as a thumbnail.
+    private func texture(_ b: Backdrop, at t: Double, scale: Int) throws -> MTLTexture {
+        if scale > 1, b.picture != nil, let o = own, o.key == b.key, let kept = o.texture { return kept }
+        let out = Painter.target(Painter.width * scale, Painter.height * scale), p = preview(b)
+        try p.draw(nil, into: out, at: t)
+        if scale > 1, own?.key == b.key { own?.texture = out }
+        return out
+    }
+
+    /// Makes the backdrop available as the media item "sample".
+    private func pose(_ b: Backdrop, at t: Double) throws -> MediaItem {
+        let step = b.picture == nil ? Int((t * 24).rounded()) : 0
+        var h = Hasher()
+        h.combine(b.key); h.combine(step)
+        let texture = try texture(b, at: Double(step) / 24, scale: 2)
+        easel.pictures["sample"] = SourceFrame(planes: .rgba(texture), width: texture.width, height: texture.height, identity: h.finalize())
+        return MediaItem(id: "sample", name: "Sample", kind: .image, path: "", width: 1920, height: 1080)
+    }
+
+    private func draw(_ p: Project, at t: Double, transparent: Bool = false) throws -> CGImage {
+        try engine.image(p, at: t, scale: Double(Painter.width) / Double(p.mainComp.width), transparent: transparent).image
+    }
+
+    private func stack(_ id: String, on b: Backdrop, at t: Double) throws -> CGImage {
+        guard let s = PresetRegistry.shared.stacks.first(where: { $0.id == id }) else { throw CommandError("There is no stack “\(id)”.") }
+        var p = Project(id: "stack", name: "Stack"), c = p.mainComp, k = Clip(id: "sample", kind: .image, duration: 600)
+        p.media = [try pose(b, at: t)]
+        k.media = "sample"
+        k.effects = s.effects.enumerated().map { Effect(id: "e\($0)", type: $1.type, params: $1.params.mapValues { Prop($0) }) }
+        c.clips = [k]
+        p.mainComp = c
+        return try draw(p, at: t)
+    }
+
+    /// Titles and motions stand on something dark and quiet.
+    private static let ground = RGBA(hex: 0x3A3549)
+
+    private func project(_ t: TitlePreset) -> Project {
+        if let s = staged, s.key == "title:" + t.id { return s.project }
+        var p = Project(id: "title", name: "Title"), c = p.mainComp
+        c.background = Painter.ground
+        c.clips = t.build(t.fields.map(\.example), .init(comp: c, start: 0, duration: t.duration))
+        p.mainComp = c
+        staged = ("title:" + t.id, p)
+        return p
+    }
+
+    private func project(_ m: MotionPreset, on b: Backdrop) throws -> Project {
+        let key = "motion:\(m.id):\(b.key)"
+        if let s = staged, s.key == key { return s.project }
+        var p = Project(id: "motion", name: "Motion"), c = p.mainComp, k: Clip
+        c.background = Painter.ground
+        if m.kinds.contains(.image) {
+            p.media = [try pose(b, at: Painter.moment)]
+            k = Clip(id: "sample", kind: .image)
+            k.media = "sample"
+            // A card in the frame; camera moves work on the whole frame.
+            if m.group != .camera { k.props = ["scale": Prop(.point(Vec2(56, 56))), "cropRound": Prop(.number(10))] }
+        } else if m.kinds.contains(.text) {
+            k = Clip(id: "sample", kind: .text)
+            k.props = ["text": Prop(.text("Make It\nMove")), "size": Prop(.number(300)), "weight": Prop(.number(800)), "leading": Prop(.number(90))]
+        } else {
+            k = Clip(id: "sample", kind: .shape)
+            k.props = ["shape": Prop(.text("star")), "shapeSize": Prop(.point(Vec2(620, 620))), "stroke": Prop(.color(RGBA(hex: 0xC9A8FF))), "strokeWidth": Prop(.number(34)), "fill": Prop(.color(.clear))]
+        }
+        k.duration = m.duration
+        switch m.group {
+        case .enter: k.duration += 0.9
+        case .leave: k.duration += 0.5
+        case .emphasis: k.duration += 0.6
+        case .camera: k.duration = max(4, m.duration)
+        case .loop: k.duration = max(3, m.duration * 2)
+        }
+        c.clips = [k]
+        p.mainComp = c
+        let e = Evaluator(project: p, comp: c), size = Stage.size(k, e, at: 0) ?? c.size
+        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.group == .camera ? k.duration : m.duration, at: m.group == .emphasis ? 0.3 : 0))
+        p.mainComp = c
+        staged = (key, p)
+        return p
+    }
+
+    // MARK: Motion as a still
+
+    /// A movement in one picture: where the card was before, fainter the longer ago, with its outlines over it. Camera moves show how the view travels.
+    private func trace(_ m: MotionPreset, on b: Backdrop) throws -> CGImage {
+        let p = try project(m, on: b)
+        guard let k = p.mainComp.clip("sample") else { throw CommandError("Nothing to move.") }
+        if m.group == .camera { return try travel(p, k) }
+        let d = m.duration, last = k.duration - 0.02
+        let begin = m.group == .leave ? last - d : (m.group == .emphasis ? 0.3 : 0), length = m.group == .loop ? k.duration : d
+        // Letters that arrive one after the other, and lines that draw themselves, show it halfway.
+        if !m.kinds.contains(.image) { return try draw(p, at: middle(p, from: begin, to: begin + length)) }
+        // Where the card hardly moves (fades, blurs), time runs across it: the start at its left edge, the end at its right.
+        if travelled(p, k, from: begin, to: begin + length) < 0.09 { return try sweep(p, k, from: begin, to: begin + length, rest: m.group == .leave ? 0 : last) }
+        let steps: [(t: Double, alpha: Double)]
+        switch m.group {
+        case .leave: steps = [(last, 0.1), (last - d * 0.2, 0.16), (last - d * 0.4, 0.26), (last - d * 0.6, 0.42), (0, 1)]
+        case .emphasis: steps = [(0.3 + d * 0.15, 0.2), (0.3 + d * 0.35, 0.3), (0.3 + d * 0.6, 0.4), (0, 1)]
+        case .loop: steps = [(k.duration * 0.62, 0.18), (k.duration * 0.44, 0.24), (k.duration * 0.26, 0.34), (k.duration * 0.1, 1)]
+        default: steps = [(0.001, 0.1), (d * 0.1, 0.16), (d * 0.2, 0.26), (d * 0.32, 0.42), (last, 1)]
+        }
+        let g = try Painter.canvas(), frame = CGRect(x: 0, y: 0, width: Painter.width, height: Painter.height), e = Evaluator(project: p, comp: p.mainComp)
+        for s in steps {
+            g.setAlpha(s.alpha)
+            g.draw(try draw(p, at: s.t, transparent: true), in: frame)
+        }
+        g.setAlpha(1)
+        for s in steps.dropLast() { outline(Stage.placement(k, e, time: s.t)?.corners ?? [], in: g, alpha: 0.12 + s.alpha * 1.4, width: 1.5) }
+        return try Painter.finished(g)
+    }
+
+    /// Lines around a clip. Corners at the very edge of the picture stay visible.
+    private func outline(_ corners: [Vec2], in g: CGContext, alpha: Double, width: Double, inset: Double = -40) {
+        guard corners.count > 2 else { return }
+        let s = Double(Painter.width) / 1920, w = Double(Painter.width), h = Double(Painter.height)
+        let points = corners.map { c -> CGPoint in
+            let x: Double = w / 2 + c.x * s, y: Double = h / 2 - c.y * s
+            return CGPoint(x: x.clamped(inset, w - inset), y: y.clamped(inset, h - inset))
+        }
+        g.addLines(between: points)
+        g.closePath()
+        g.setLineJoin(.round)
+        g.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: alpha))
+        g.setLineWidth(width)
+        g.strokePath()
+    }
+
+    /// The moment in the middle of a change: as far from how it starts as from how it ends.
+    private func middle(_ p: Project, from a: Double, to b: Double) -> Double {
+        let times = (0...12).map { a + (b - a) * Double($0) / 12 }
+        let looks = times.map { t in (try? engine.image(p, at: t, scale: 48 / Double(p.mainComp.width)).image).map(Painter.sample) ?? [] }
+        guard let first = looks.first, let last = looks.last else { return (a + b) / 2 }
+        let apart = looks.map { min(Painter.difference($0, first), Painter.difference($0, last)) }
+        return apart.indices.max { apart[$0] < apart[$1] }.map { times[$0] } ?? (a + b) / 2
+    }
+
+    /// How far the corners of a clip get from where they are at the end, in parts of the frame's width.
+    private func travelled(_ p: Project, _ k: Clip, from a: Double, to b: Double) -> Double {
+        let e = Evaluator(project: p, comp: p.mainComp)
+        guard let home = Stage.placement(k, e, time: b)?.corners else { return 0 }
+        var far = 0.0
+        for i in 0..<8 {
+            guard let c = Stage.placement(k, e, time: a + (b - a) * Double(i) / 8)?.corners else { continue }
+            for (x, y) in zip(c, home) { far = max(far, hypot(x.x - y.x, x.y - y.y)) }
+        }
+        return far / Double(p.mainComp.width)
+    }
+
+    private func sweep(_ p: Project, _ k: Clip, from a: Double, to b: Double, rest: Double) throws -> CGImage {
+        let g = try Painter.canvas(), frame = CGRect(x: 0, y: 0, width: Painter.width, height: Painter.height), e = Evaluator(project: p, comp: p.mainComp)
+        let half = Double(Painter.width) / 2, s = Double(Painter.width) / Double(p.mainComp.width), n = 12
+        let xs: [Double] = (Stage.placement(k, e, time: rest)?.corners ?? []).map { half + $0.x * s }
+        let left = (xs.min() ?? 0).clamped(0, frame.width), right = (xs.max() ?? 0).clamped(left + 1, frame.width)
+        for i in 0..<n {
+            let step: Double = (right - left) / Double(n), from: Double = left + step * Double(i)
+            let x0: Double = i == 0 ? 0 : from.rounded(), x1: Double = i == n - 1 ? frame.width : (from + step).rounded()
+            let t: Double = a + (b - a) * (Double(i) + 0.5) / Double(n)
+            g.saveGState()
+            g.clip(to: CGRect(x: x0, y: 0, width: x1 - x0, height: frame.height))
+            g.draw(try draw(p, at: t, transparent: true), in: frame)
+            g.restoreGState()
+        }
+        return try Painter.finished(g)
+    }
+
+    /// The picture as the camera sees it when it sees the most, with frames for the way it takes: the last one is the brightest.
+    private func travel(_ p: Project, _ k: Clip) throws -> CGImage {
+        let g = try Painter.canvas(), e = Evaluator(project: p, comp: p.mainComp), frame = CGRect(x: 0, y: 0, width: Painter.width, height: Painter.height)
+        let times = [0.0, 0.33, 0.66, 0.99].map { $0 * k.duration }, edges = [Vec2(-960, -540), Vec2(960, -540), Vec2(960, 540), Vec2(-960, 540)]
+        func spot(_ t: Double) -> Placement3D? { Stage.placement(k, e, time: t) }
+        // Shown from the moment that sees the most, so every other view fits inside.
+        func reach(_ t: Double) -> Double {
+            guard let q = spot(t), let a = q.unproject(edges[0]), let z = q.unproject(edges[2]) else { return 0 }
+            return abs((z.x - a.x) * (z.y - a.y))
+        }
+        let widest = times.max { reach($0) < reach($1) } ?? 0
+        g.draw(try draw(p, at: widest), in: frame)
+        guard let home = spot(widest) else { return try Painter.finished(g) }
+        for (i, t) in times.enumerated() {
+            guard let q = spot(t) else { continue }
+            let seen = edges.compactMap { q.unproject($0).flatMap { home.project($0) } }
+            if seen.count == 4 { outline(seen, in: g, alpha: 0.25 + 0.25 * Double(i), width: i == times.count - 1 ? 3.5 : 2, inset: 3) }
+        }
+        return try Painter.finished(g)
+    }
+
+    private static func canvas() throws -> CGContext {
+        guard let g = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { throw CommandError("No room for a picture.") }
+        g.setFillColor(CGColor(colorSpace: RenderEngine.colorSpace, components: [ground.r, ground.g, ground.b, 1]) ?? CGColor(gray: 0, alpha: 1))
+        g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return g
+    }
+    private static func finished(_ g: CGContext) throws -> CGImage {
+        guard let i = g.makeImage() else { throw CommandError("No room for a picture.") }
+        return i
+    }
+
+    /// A few pixels of a picture, for comparing.
+    static func sample(_ i: CGImage) -> [UInt8] {
+        let w = 32, h = 18
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        guard let c = CGContext(data: &out, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: RenderEngine.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+        c.interpolationQuality = .medium
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return out
+    }
+
+    // MARK: The clip's own picture
+
+    /// The clip a `Shot` was made of, as large as thumbnails need it.
+    func picture(_ shot: Shot) throws -> CGImage {
+        try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, Double(Painter.width * 2) / Double(max(1, shot.width))), transparent: shot.clear).image
+    }
+
+    func forget() { engine.forget(); own = nil; staged = nil; easel.pictures = [:] }
+}

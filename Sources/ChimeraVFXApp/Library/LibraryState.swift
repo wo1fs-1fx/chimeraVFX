@@ -1,0 +1,269 @@
+import AppKit
+import Observation
+import VFXCore
+import VFXRender
+
+/// What the library shows: the tab, the words being searched, the shelves, what is selected in it. Favorites and small choices last between launches.
+@MainActor @Observable
+final class LibraryState {
+    typealias Tab = PanelState.Library
+    enum Sort: String, CaseIterable {
+        case added, name, length, kind
+        var title: String { ["added": "Date Added", "name": "Name", "length": "Length", "kind": "Kind"][rawValue] ?? rawValue }
+    }
+
+    @ObservationIgnored let model: AppModel
+    @ObservationIgnored let thumbs = Thumbs()
+    @ObservationIgnored private var watchers: [Watcher] = []
+
+    var query = ""
+
+    /// What the grid shows. The tab and its shelves change together, so nothing flashes in between.
+    struct Page: Equatable { var tab: Tab; var searching = false; var shelves: [Shelf] = [] }
+    private(set) var page: Page
+    var tab: Tab { page.tab }
+    var searching: Bool { page.searching }
+    var shelves: [Shelf] { page.shelves }
+    /// How many hits each tab has while searching.
+    private(set) var hits: [Tab: Int] = [:]
+    /// The shelf at the top of the grid: its chip is lit.
+    var current: String?
+    /// A click on a chip: the grid goes there.
+    private(set) var jump: (shelf: String, count: Int)?
+    func go(to shelf: String) { jump = (shelf, (jump?.count ?? 0) + 1); current = shelf }
+
+    // MARK: Remembered
+
+    private(set) var favorites = Saved.list("favorites") { didSet { Saved.set("favorites", favorites) } }
+    private(set) var recents = Saved.list("recents") { didSet { Saved.set("recents", recents) } }
+    /// Effects are shown on the selected clip instead of the built-in scene.
+    var own = Saved.bool("ownPicture", true) { didSet { Saved.set("ownPicture", own) } }
+    /// What the pointer rests on is tried on the selected clip in the viewer.
+    var trying = Saved.bool("tryOut", true) { didSet { Saved.set("tryOut", trying) } }
+    var allChips = Saved.bool("allChips", false) { didSet { Saved.set("allChips", allChips) } }
+    var asList = Saved.bool("mediaList", false) { didSet { Saved.set("mediaList", asList) } }
+    var sort = Sort(rawValue: Saved.text("mediaSort", "added")) ?? .added { didSet { Saved.set("mediaSort", sort.rawValue) } }
+    var backwards = Saved.bool("mediaBackwards", false) { didSet { Saved.set("mediaBackwards", backwards) } }
+    /// Only files of this kind.
+    var kind = MediaKind(rawValue: Saved.text("mediaKind", "")) { didSet { Saved.set("mediaKind", kind?.rawValue) } }
+
+    init(_ model: AppModel) {
+        self.model = model
+        page = Page(tab: model.panels.library)
+        watchers = [
+            Watcher { [weak self] in self?.build() },
+            Watcher { [weak self] in self?.lookForMissing() },
+        ]
+    }
+
+    // MARK: Shelves
+
+    /// Goes up when looks were added or deleted: the store can't be observed.
+    private var looks = 0
+    func looksChanged() { looks += 1 }
+
+    private func build() {
+        _ = looks
+        let tab = model.panels.library, words = Finder.words(query), searching = !words.isEmpty
+        let made = Page(tab: tab, searching: searching, shelves: searching ? found(tab, words) : filed(tab)), now = searching ? "\(tab) \(query)" : ""
+        if made != page { page = made }
+        let counts = searching ? Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, count($0)) }) : [:]
+        if counts != hits { hits = counts }
+        guard now != asked else { return }
+        asked = now
+        // Later: reading the selection here would build everything again with every click.
+        DispatchQueue.main.async { [weak self] in self?.follow() }
+    }
+    /// The search the grid shows.
+    @ObservationIgnored private var asked = ""
+
+    /// The best hit is selected, so Return uses it. Back in the shelves, the selection stays on the same thing.
+    private func follow() {
+        if searching { pick(shelves.first?.cards.first.map { [$0.id] } ?? []); return }
+        for t in Tab.allCases {
+            guard let last = chosen[t]?.last, last.hasPrefix("found/") else { continue }
+            let key = last.dropFirst("found/".count)
+            chosen[t] = t == tab ? shelves.lazy.flatMap(\.cards).first { $0.item.key == key }.map { [$0.id] } : nil
+        }
+    }
+
+    /// The tab's shelves, with favorites and recently used things first.
+    private func filed(_ tab: Tab) -> [Shelf] {
+        var out = Catalog.shelves(tab)
+        let here = Set(out.flatMap(\.cards).map(\.item.key))
+        func shelf(_ id: String, _ title: String, _ symbol: String, _ keys: [String]) -> Shelf? {
+            let cards = keys.filter(here.contains).compactMap { LibraryItem(key: $0) }.compactMap { Catalog.card($0, on: id) }
+            return cards.isEmpty ? nil : Shelf(id: id, title: title, symbol: symbol, cards: cards)
+        }
+        if tab != .media, let s = shelf("recent", "Recent", "clock", recents) { out.insert(s, at: 0) }
+        if let s = shelf("favorites", "Favorites", "star.fill", favorites) { out.insert(s, at: 0) }
+        if tab == .media {
+            let files = files
+            if !files.isEmpty { out.insert(Shelf(id: "files", title: "", symbol: "folder", shape: asList ? .rows : .cards, cards: files), at: 0) }
+        }
+        return out
+    }
+
+    private func found(_ tab: Tab, _ words: [String]) -> [Shelf] {
+        var cards = Catalog.search(query, tab).compactMap { Catalog.card($0, on: "found") }
+        if tab == .media { cards = matching(words).map { fileCard($0, on: "found") } + cards }
+        return cards.isEmpty ? [] : [Shelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
+    }
+
+    private func count(_ t: Tab) -> Int { Catalog.search(query, t).count + (t == .media ? matching(Finder.words(query)).count : 0) }
+
+    // MARK: Files
+
+    /// Files that aren't where they were.
+    private(set) var missing: Set<ID> = []
+    /// Files being analyzed, and for what.
+    var busy: [ID: String] = [:]
+
+    private var files: [Card] {
+        var list = (model.project?.media ?? []).filter { kind == nil || $0.kind == kind }
+        switch sort {
+        case .added: break
+        case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .length: list.sort { $0.duration < $1.duration }
+        case .kind: list = MediaKind.allCases.flatMap { k in list.filter { $0.kind == k } }
+        }
+        if backwards { list.reverse() }
+        return list.map { fileCard($0, on: "files") }
+    }
+
+    private func matching(_ words: [String]) -> [MediaItem] {
+        Finder.rank(model.project?.media ?? [], words) { ($0.name, $0.labels ?? [], $0.notes ?? "", $0.kind == .image ? "pictures photo image" : ($0.kind == .audio ? "sound audio music" : "video movie")) }
+    }
+
+    private func fileCard(_ m: MediaItem, on shelf: String) -> Card {
+        var h = Hasher()
+        h.combine(m)
+        return Card(id: "\(shelf)/media:\(m.id)", item: .media(m.id), name: m.name, about: MediaWords.about(m), symbol: MediaWords.symbol(m.kind), badge: m.duration > 0 ? MediaWords.length(m.duration) : "", stamp: h.finalize())
+    }
+
+    func file(_ item: LibraryItem) -> MediaItem? { if case .media(let id) = item { return model.project?.item(id) }; return nil }
+
+    /// Looks on disk, in the background: at the start, when files change and when the app comes back to the front.
+    func lookForMissing() {
+        guard let p = model.project else { return }
+        let media = p.media, id = p.id
+        guard media != looked else { return }
+        looked = media
+        DispatchQueue.global(qos: .utility).async {
+            let gone = Set(media.filter { Places.file($0, project: id) == nil }.map(\.id))
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in if self?.missing != gone { self?.missing = gone } } }
+        }
+    }
+    @ObservationIgnored private var looked: [MediaItem]?
+    func lookAgain() { looked = nil; lookForMissing() }
+
+    // MARK: Selecting
+
+    /// The selected cards of each tab; the last one clicked is the one the strip below shows.
+    private(set) var chosen: [Tab: [String]] = [:]
+    var picked: [String] { chosen[tab] ?? [] }
+    var lead: Card? { picked.last.flatMap { id in card(id) } }
+    var pickedCards: [Card] { picked.compactMap { card($0) } }
+    /// Puts the keys on the grid. Set by the grid.
+    @ObservationIgnored var focusGrid: () -> Void = {}
+
+    func card(_ id: String) -> Card? { shelves.lazy.flatMap(\.cards).first { $0.id == id } }
+
+    func pick(_ ids: [String]) {
+        guard ids != picked else { return }
+        chosen[tab] = ids
+        added = nil
+    }
+
+    /// The preset a card shows, by item: clicking one in the strip below changes the picture too.
+    private(set) var presets: [String: String] = [:]
+    /// What a card stands for with the preset that was picked for it.
+    func item(_ c: Card) -> LibraryItem { c.item.with(preset: presets[c.item.key]) }
+    /// A preset under the pointer in the strip below: the card and the clip show it.
+    struct Glance: Equatable { let card: String; let preset: String? }
+    var glance: Glance?
+
+    /// How long movements take and how strong they are, where someone changed it.
+    var paces: [ID: Pace] = [:]
+    struct Pace: Equatable { var duration: Double; var amount = 1.0 }
+    func pace(_ m: MotionPreset) -> Pace { paces[m.id] ?? Pace(duration: m.duration) }
+
+    // MARK: Using
+
+    /// The effect that was just added from here. Going through its presets changes it instead of adding one after the other.
+    @ObservationIgnored private var added: (key: String, effects: [(clip: ID, effect: ID)])?
+
+    /// Puts a card where it belongs: on the selected clips, at the playhead, at the nearest cut.
+    func use(_ c: Card) {
+        let before = model.revision
+        if case .motion(let id) = c.item, let m = PresetRegistry.shared.motion(id) { let p = pace(m); model.apply(motion: m, duration: p.duration, amount: p.amount) } else { model.use(item(c)) }
+        guard model.revision != before else { return }
+        note(c.item)
+        added = nil
+        if case .effect(let type, _) = c.item {
+            let new = model.aimed.compactMap { k in k.effects.last.flatMap { $0.type == type ? (clip: k.id, effect: $0.id) : nil } }
+            if !new.isEmpty { added = (c.item.key, new) }
+        }
+        used += 1
+    }
+    /// Goes up when something was used, so the card can say so.
+    private(set) var used = 0
+
+    /// The effects on the timeline that this card just added, while they are there.
+    func fresh(_ key: String) -> [(clip: ID, effect: ID)]? {
+        guard let a = added, a.key == key, a.effects.allSatisfy({ x in model.comp.clip(x.clip)?.effect(x.effect) != nil }) else { return nil }
+        return a.effects
+    }
+
+    /// Shows a preset on the card and puts it on the clip: on the effect that was just added from here, or on a new one.
+    func use(_ c: Card, preset p: EffectPreset?) {
+        presets[c.item.key] = p?.id
+        if let list = fresh(c.item.key) {
+            model.edit(p.map { "\($0.name) Preset" } ?? "Reset Effect") { project in
+                _ = project.edit(model.compID) { comp in
+                    for x in list { if let i = comp.index(x.clip), let j = comp.clips[i].effects.firstIndex(where: { $0.id == x.effect }) { comp.clips[i].effects[j].params = p?.values.mapValues { Prop($0) } ?? [:] } }
+                }
+            }
+            used += 1
+        } else { use(c) }
+    }
+
+    /// The selected files.
+    var pickedFiles: [ID] { pickedCards.compactMap { c in if case .media(let id) = c.item { return id }; return nil } }
+
+    /// Puts the selected files on the timeline.
+    func place(_ how: Timeline.Placement) {
+        let before = model.revision
+        model.place(media: pickedFiles, how)
+        if model.revision != before { used += 1 }
+    }
+
+    /// How many clips use a file.
+    func uses(_ id: ID) -> Int { model.project?.comps.reduce(0) { $0 + $1.clips.reduce(0) { $0 + ($1.media == id ? 1 : 0) } } ?? 0 }
+
+    /// Remembers something as recently used.
+    func note(_ item: LibraryItem) {
+        if case .media = item { return }
+        recents = Array(([item.key] + recents.filter { $0 != item.key }).prefix(40))
+    }
+
+    /// Something got another id: it stays a favorite, and selected.
+    func replace(_ old: LibraryItem, by new: LibraryItem) {
+        favorites = favorites.map { $0 == old.key ? new.key : $0 }
+        recents = recents.map { $0 == old.key ? new.key : $0 }
+        chosen[tab] = picked.map { $0.hasSuffix("/" + old.key) ? String($0.dropLast(old.key.count)) + new.key : $0 }
+    }
+
+    func isFavorite(_ item: LibraryItem) -> Bool { favorites.contains(item.key) }
+    func favor(_ item: LibraryItem) {
+        if let i = favorites.firstIndex(of: item.key) { favorites.remove(at: i) } else { favorites.append(item.key) }
+    }
+
+    /// Puts a description on the clipboard that an agent can work with: the id, the settings and their ranges.
+    func copyForAgents(_ item: LibraryItem) {
+        let b = AppModel.clipboard
+        b.clearContents()
+        b.setString(AgentWords.describe(item, file: file(item)), forType: .string)
+        model.say("Copied for agents")
+    }
+}
