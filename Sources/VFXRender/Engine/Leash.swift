@@ -69,19 +69,21 @@ extension GPU {
         let preview = EffectPreview()
         preview.measures = true
         func time(_ w: Int, _ h: Int, _ most: Double) throws -> Double {
-            let target = RenderEngine.target(device, w, h)
+            let target = RenderEngine.target(device, w, h), slow = CommandError("The shader takes too long: seconds for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)")
             var best = Double.infinity
             // The graphics processor has other work as well: the shortest of a few counts.
             for _ in 0..<4 where best > most / 4 {
-                try preview.draw(def, into: target, at: 1, progress: 0.4)
+                // What stops the graphics processor with a picture this small is this shader, whoever gets the blame.
+                do { try preview.draw(def, into: target, at: 1, progress: 0.4) } catch where LostFrame.tells(error) { throw slow }
                 best = min(best, preview.cost)
                 if best > most * 8 { break }
             }
-            guard best <= most else { throw CommandError("The shader takes too long: seconds for one picture in HD, and nothing else on the screen moves meanwhile. Fewer and shorter loops help. (A loop ends by itself after \(Leash.most) rounds.)") }
+            guard best <= most else { throw slow }
             return best
         }
         if def.shader.range(of: "\\b(for|while)\\b", options: .regularExpression) != nil {
-            for rounds in [16, 64, 256, 1024] { try trying(def, rounds: rounds) { _ = try time(8, 8, 4) } }
+            // (Three loops in one another take eight times as long with twice the rounds. In larger steps the first one that is too slow stops everything.)
+            for rounds in [16, 32, 64, 128, 256, 512, 1024] { try trying(def, rounds: rounds) { _ = try time(8, 8, 4) } }
         }
         for side in [8, 32, 128] { _ = try time(side, side, 40) }
         return try time(480, 270, 100) * 16
