@@ -38,7 +38,7 @@ struct ExpressionLine: View {
             if case .failure(let e) = outcome {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 8.5))
-                    Text(e.text).font(Theme.font(10.5, 480).ui).fixedSize(horizontal: false, vertical: true)
+                    Text(e.text.typeset).font(Theme.font(10.5, 480).ui).fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(Theme.bad.ui).textSelection(.enabled)
             } else if typing {
