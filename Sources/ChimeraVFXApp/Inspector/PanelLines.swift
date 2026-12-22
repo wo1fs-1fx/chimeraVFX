@@ -37,7 +37,7 @@ extension Desk {
     /// where the controls are the same: changing what a row shows is much less work than making one.
     func place(_ lines: [PanelLine], of k: Clip) -> [PlacedLine] {
         if k.id == placed.clip, lines == placed.lines.map(\.line) { return placed.lines }
-        let old = Dictionary(placed.lines.map { ($0.line, $0.id) }, uniquingKeysWith: { a, _ in a })
+        var old = Dictionary(placed.lines.map { ($0.line, $0.id) }, uniquingKeysWith: { a, _ in a })
         var free: [String: [Int]] = [:]
         if k.id != placed.clip {
             let stay = Set(lines)
@@ -46,7 +46,7 @@ extension Desk {
         }
         let now = lines.map { l in
             let s = shape(l, k)
-            if let r = old[l] ?? s.flatMap({ free[$0]?.popLast() }) { return PlacedLine(id: r, line: l, shape: s) }
+            if let r = old.removeValue(forKey: l) ?? s.flatMap({ free[$0]?.popLast() }) { return PlacedLine(id: r, line: l, shape: s) }
             placed.made += 1
             return PlacedLine(id: placed.made, line: l, shape: s)
         }
@@ -147,7 +147,7 @@ extension Desk {
         guard !folded.contains(e.id) else { return }
         guard let d = EffectRegistry.shared[e.type] else { out += [.effectNote(e.id), .effectEnd(e.id)]; return }
         let owner = PropRef.Owner.effect(e.id)
-        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !model.lacks(e).isEmpty || explained.contains(e.id) { out.append(.effectNote(e.id)) }
+        if d.id == ChimeraFX.effect || model.problems[e.id] != nil || model.notes[e.id] != nil || !lacks(e).isEmpty || explained.contains(e.id) { out.append(.effectNote(e.id)) }
         var group = ""
         for s in d.allParams where s.kind != .look && holds(s.condition, owner, k) {
             // A look has a strength of its own: its mix would be the same again.
@@ -159,6 +159,9 @@ extension Desk {
         }
         out.append(.effectEnd(e.id))
     }
+
+    /// The beats or the sound an effect waits for that the timeline doesn't have yet.
+    func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
     func hasSound(_ k: Clip) -> Bool { k.kind == .audio || (model.project?.item(k.media)?.hasAudio ?? false) || k.kind == .comp }
 
