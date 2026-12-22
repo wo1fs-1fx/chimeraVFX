@@ -6,7 +6,7 @@ extension PrintEffects {
         about: "Rebuilds the picture from two or three bright inks on paper, with grainy tints, slipped layers and uneven ink, like a zine from a stencil duplicator.",
         tags: ["riso", "risograph", "spot color", "duotone", "zine", "stencil", "poster", "grain"],
         params: [
-            .percent("ink", "Ink", 100, 0...200, "How much ink is laid down"),
+            .percent("ink", "Ink", 100, 20...200, "How much ink is laid down"),
             .color("first", "First ink", "#1F4FA3"),
             .color("second", "Second ink", "#FF4F86"),
             .toggle("three", "Third ink", false),
@@ -65,6 +65,140 @@ extension PrintEffects {
           if (p.three) c *= mix(float3(1.0), p.third.rgb, layer(fx, p, 2, float2(0.5, 0.8) * p.shift, 0.2618));
           c *= mix(float3(1.0), p.first.rgb, one);
           return premul(clamp(c, 0.0, 1.0), a);
+        }
+        """)
+
+    static let screenPrint = EffectDef(
+        "screenPrint", "Screen Print", .print,
+        about: "Turns the picture into a flat poster of a few solid inks, with halftone dots where one shade runs into the next and slightly slipped layers.",
+        tags: ["silkscreen", "serigraph", "poster", "posterize", "pop art", "flat", "gig poster"],
+        params: [
+            .integer("inks", "Inks", 4, 1...4, "How many layers are printed on the paper"),
+            .choice("colors", "Colors", "beach", [("beach", "Beach"), ("night", "Night"), ("alarm", "Red alarm"), ("forest", "Forest"), ("candy", "Candy"), ("own", "Own colors")]),
+            .color("ink1", "Darkest ink", "#1B1340").when("colors", "own"),
+            .color("ink2", "Dark ink", "#7A3BD1").when("colors", "own"),
+            .color("ink3", "Middle ink", "#FF5C93").when("colors", "own"),
+            .color("ink4", "Light ink", "#FFC27A").when("colors", "own"),
+            .color("paper", "Paper", "#FFF3DE").when("colors", "own"),
+            .percent("balance", "Light and dark", 0, -100...100, "Gives more room to the dark inks or to the paper"),
+            .percent("halftone", "Halftone", 55, 0...100, "How far dots carry one shade into the next; 0 keeps hard edges"),
+            .px("size", "Dot size", 9, 2...80, "From one dot to the next", slider: 4...30),
+            .px("smooth", "Smoothness", 3, 0...40, "Rounds the shapes and drops small detail", slider: 0...16),
+            .px("shift", "Misregistration", 4, 0...80, "How far the layers slip apart", slider: 0...20),
+            .percent("wear", "Uneven ink", 30, 0...100, "Specks and thin patches"),
+        ],
+        presets: [
+            EffectPreset("Beach", ["colors": "beach"]),
+            EffectPreset("Night Show", ["colors": "night", "halftone": 80, "size": 12]),
+            EffectPreset("Red Alarm", ["colors": "alarm", "inks": 3, "halftone": 30, "smooth": 5]),
+            EffectPreset("Hard Cut", ["colors": "own", "halftone": 0, "smooth": 7, "shift": 2]),
+            EffectPreset("Candy Shop", ["colors": "candy", "size": 16, "halftone": 90, "shift": 7]),
+        ],
+        passes: [.blur { $0["smooth"] }, .blur(scale: 0.25, input: -1) { _ in 90 }, .run("effect")],
+        shader: PrintMetal.screens + PrintMetal.paper + """
+
+        // From the paper to the darkest ink.
+        constant uint sets[] = { 0xFDF1D8, 0xFFCB6B, 0xF26B4E, 0x2E7F8F, 0x14233F,  0xFFE8C9, 0xFF9A76, 0xE23E80, 0x57309A, 0x191238,
+                                 0xF7ECDD, 0xF3A58C, 0xDD3A2E, 0x861C22, 0x1B1215,  0xF6F0D8, 0xE9C65B, 0x7FAE5A, 0x2C6B50, 0x10271F,  0xFFF7EC, 0x7FE3DC, 0xFF9CC4, 0xF2478A, 0x3A1B60 };
+        static float3 ink(P p, int i) {
+          if (p.colors == 5) return i == 0 ? p.paper.rgb : (i == 1 ? p.ink4.rgb : (i == 2 ? p.ink3.rgb : (i == 3 ? p.ink2.rgb : p.ink1.rgb)));
+          uint v = sets[p.colors * 5 + i]; return float3((v >> 16) & 255, (v >> 8) & 255, v & 255) / 255.0;
+        }
+        // Brightness, evened out against its surroundings so that every ink gets a share.
+        static float tone(FX fx, P p, float2 uv) {
+          float v = luma(plain(fx.pass(0, uv))), wide = clamp(luma(plain(fx.pass(1, uv))), 0.04, 0.96);
+          v = pow(clamp(v, 0.0, 1.0), mix(1.0, clamp(log(0.48) / log(wide), 0.4, 2.2), 0.55));
+          return clamp((v - 0.5) * 1.25 + 0.5 + p.balance * 0.35, 0.0, 1.0);
+        }
+
+        float4 effect(FX fx, P p) {
+          float2 q = fx.pos / fx.px; int n = p.inks;
+          float3 c = ink(p, 0) * (1.0 + 0.07 * paperGrain(q) - 0.05 * fibers(q, 50.0, 2.0));
+          const float2 slips[4] = { float2(-0.7, 0.5), float2(0.6, 0.4), float2(0.3, -0.8), float2(0.0) };
+          const float angles[4] = { 0.2618, 1.309, 0.0, 0.7854 };
+          for (int i = 0; i < n; i++) { // the lightest ink first, each darker one over it
+            int which = i + 1 + (4 - n) * (i + 1) / n; float2 slip = slips[which - 1] * p.shift, at = fx.uv - slip / fx.size;
+            float v = tone(fx, p, at), limit = 1.0 - (float(i) + 0.75) / (float(n) + 0.5), steep = max(fwidth(v), 1e-5);
+            // Dots fill the ink in where the shade changes slowly; steep changes come out as clean edges by themselves.
+            float room = p.halftone * 0.62 / (float(n) + 0.5), cell = max(p.size, 2.0), hard = smoothstep(-0.7, 0.7, (limit - v) / steep), k = hard;
+            if (room > 0.002) {
+              float share = clamp((limit + room - v) / (2.0 * room), 0.0, 1.0);
+              float2 d = fract(turn(fx.pos - slip, angles[which - 1]) / cell) - 0.5; k = share > 0.985 ? 1.0 : smoothstep(0.7, -0.7, dotDistance(d, share, 0) * cell);
+              k = mix(k, hard, smoothstep(room * 0.25, room, steep));
+            }
+            // Ink is a little thicker along its edge.
+            float rim = k * smoothstep(3.5, 0.5, (limit - v) / steep / fx.px) * step(room * 0.05, steep);
+            float3 coat = ink(p, which) * (1.0 - 0.10 * rim + 0.05 * paperGrain(q * 0.8 + float(i) * 31.0));
+            c = mix(c, coat, k * 0.97 * (1.0 - thinInk(q + float(which) * 233.0, p.wear)));
+          }
+          return premul(clamp(c, 0.0, 1.0), fx.src().a);
+        }
+        """)
+
+    static let newsprint = EffectDef(
+        "newsprint", "Newsprint", .print,
+        about: "Prints the picture like a daily paper: coarse black dots on thin gray paper, with the text of the page behind it showing through.",
+        tags: ["newspaper", "halftone", "press", "old paper", "clipping", "vintage"],
+        params: [
+            .percent("ink", "Ink", 92, 0...100, "How black the print is"),
+            .px("size", "Dot size", 7, 2...80, "From one dot to the next", slider: 3...24),
+            .toggle("color", "Color page", false, "Prints in four inks, like a Sunday supplement"),
+            .percent("through", "Show-through", 55, 0...100, "How much of the back page can be seen"),
+            .percent("rough", "Rough print", 50, 0...100, "Frayed dots, specks and dry patches"),
+            .percent("age", "Age", 25, 0...100, "Yellows the paper and pales the ink"),
+            .percent("fold", "Fold", 30, 0...100, "The crease in the middle of the page"),
+        ],
+        presets: [
+            EffectPreset("Morning Edition", [:]),
+            EffectPreset("Old Clipping", ["age": 90, "rough": 80, "ink": 88, "through": 30]),
+            EffectPreset("Color Supplement", ["color": true, "size": 6, "through": 25, "fold": 0]),
+            EffectPreset("Coarse Photo", ["size": 14, "ink": 95, "rough": 30]),
+        ],
+        passes: [.blur { $0["size"] * 0.45 }, .blur(scale: 0.25, input: -1) { _ in 120 }, .run("effect")],
+        shader: PrintMetal.screens + PrintMetal.paper + """
+
+        // Lines of made-up words in columns, seen from behind: 0..1.
+        static float backPage(float2 q, float2 size) {
+          q.x = size.x - q.x; float wide = 268.0, line = 15.0; float2 c = float2(q.x / wide, q.y / line); float col = floor(c.x), x = fract(c.x) * wide - 14.0, row = floor(c.y), y = fract(c.y);
+          float block = floor((row + hash11(col + 3.0) * 30.0) / 34.0), into = fract((row + hash11(col + 3.0) * 30.0) / 34.0) * 34.0;
+          if (into < 4.0) { // a headline
+            float hy = into / 4.0 + y / 4.0, hx = x / 25.0, word = hash12(float2(floor(hx), block + col * 7.0));
+            return smoothstep(0.16, 0.26, hy) * smoothstep(0.86, 0.76, hy) * step(0.2, word) * smoothstep(0.02, 0.12, fract(hx)) * smoothstep(0.98, 0.88, fract(hx)) * step(0.0, x) * step(x, wide - 40.0);
+          }
+          float end = wide - 28.0 - (hash12(float2(row, col)) > 0.85 ? 120.0 * hash12(float2(col, row)) : 0.0), at = x / 6.0;
+          float word = vnoise(float2(at * 0.42 + row * 37.0, col)), letters = 0.65 + 0.35 * hash12(float2(floor(at), row + col * 91.0));
+          return smoothstep(0.24, 0.34, word) * letters * smoothstep(0.18, 0.34, y) * smoothstep(0.80, 0.64, y) * step(0.0, x) * step(x, end);
+        }
+        static float dot_(FX fx, P p, float share, float angle, float2 q, float seed) {
+          float cell = max(p.size, 2.0); float2 d = fract(turn(fx.pos, angle) / cell) - 0.5;
+          float e = dotDistance(d, clamp(share, 0.0, 1.0), 0) * cell + (vnoise(q * 0.9 + seed) - 0.5) * p.rough * 2.2 * fx.px, soft = max(0.7, 0.5 * fx.px);
+          return share > 0.99 ? 1.0 : smoothstep(soft, -soft, e);
+        }
+
+        float4 effect(FX fx, P p) {
+          float2 q = fx.pos / fx.px, size = fx.size / fx.px; float3 v = clamp(plain(fx.pass(0, fx.uv)), 0.0, 1.0);
+          // Press photos are lightened and hardened first, or they would drown in the ink.
+          float wide = clamp(luma(plain(fx.pass(1, fx.uv))), 0.04, 0.96); v = pow(v, mix(1.0, clamp(log(0.56) / log(wide), 0.4, 1.8), 0.7));
+          v = clamp((v - 0.5) * 1.35 + 0.52, 0.0, 1.0);
+          // Thin gray stock with flecks of pulp.
+          float3 paper = mix(float3(0.885, 0.868, 0.825), float3(0.86, 0.75, 0.55), p.age * 0.85);
+          float flecks = smoothstep(0.73, 0.86, fbm(q * 0.33 + 40.0, 2)); paper *= 1.0 + 0.16 * paperGrain(q) - 0.10 * fibers(q, 30.0, 5.0) - 0.07 * flecks;
+          paper *= 1.0 - 0.10 * p.age * smoothstep(0.45, 0.75, fbm(q * 0.004, 4)) - 0.22 * p.age * smoothstep(0.20, 0.0, min(min(fx.uv.x, 1.0 - fx.uv.x) * fx.aspect, min(fx.uv.y, 1.0 - fx.uv.y)) + 0.08 * (vnoise(q * 0.01) - 0.5));
+          float2 soak = float2(vnoise(q * 0.5), vnoise(q * 0.5 + 77.0)) * 3.0; paper *= 1.0 - 0.24 * p.through * backPage(q + soak, size);
+
+          float thin = thinInk(q, p.rough), full = 0.3 + 0.7 * p.ink, black = full * (1.0 - 0.18 * p.age) * (1.0 - 0.75 * thin); float3 c = paper;
+          if (p.color) {
+            float3 t = pow(v, 0.9), cmy = 1.0 - t; float k = min3(cmy.x, cmy.y, cmy.z); k *= k; cmy = (cmy - k) / max(1.0 - k, 0.05); cmy = clamp((cmy - 0.04) * 1.05 - float3(0.0, 0.0, 0.25 * cmy.y), 0.0, 1.0);
+            c *= mix(float3(1.0), float3(1.0, 0.89, 0.25), dot_(fx, p, cmy.z, 0.0, q, 3.0) * full); c *= mix(float3(1.0), float3(0.86, 0.22, 0.46), dot_(fx, p, cmy.y, 1.309, q, 9.0) * full * (1.0 - 0.5 * thin));
+            c *= mix(float3(1.0), float3(0.13, 0.55, 0.76), dot_(fx, p, cmy.x, 0.2618, q, 17.0) * full * (1.0 - 0.5 * thin)); c *= mix(float3(1.0), float3(0.17, 0.165, 0.17), dot_(fx, p, k, 0.7854, q, 23.0) * black);
+          } else {
+            float d = clamp((1.0 - luma(v)) * 0.96 + 0.03, 0.0, 1.0);
+            c *= mix(float3(1.0), float3(0.10, 0.095, 0.10), dot_(fx, p, d, 0.7854, q, 0.0) * black);
+          }
+          // The page was folded once: a dark line, a light one beside it, and the lower half catches less light.
+          float y = (fx.uv.y - 0.5) * size.y + (vnoise(float2(q.x * 0.03, 1.0)) - 0.5) * 3.0;
+          c *= 1.0 + p.fold * (-0.30 * exp(-abs(y) / 2.2) + 0.12 * exp(-abs(y + 5.0) / 3.0) - 0.10 * step(0.0, y) * exp(-y / 160.0) + 0.05 * step(y, 0.0) * exp(y / 90.0));
+          return premul(clamp(c, 0.0, 1.0), fx.src().a);
         }
         """)
 }

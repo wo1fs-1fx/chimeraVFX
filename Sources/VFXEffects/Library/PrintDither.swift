@@ -32,7 +32,7 @@ extension PrintEffects {
         presets: [
             EffectPreset("1-Bit", ["pattern": "crisp", "size": 3, "palette": "bw", "contrast": 20, "even": 50]),
             EffectPreset("Pocket Green", ["pattern": "ordered4", "size": 6, "palette": "pocket", "gap": 14, "even": 40, "brightness": 8]),
-            EffectPreset("Zine", ["pattern": "diffused", "size": 3, "palette": "two", "dark": "#1D1A2B", "light": "#FF9FC6", "contrast": 45, "boil": 6]),
+            EffectPreset("Zine", ["pattern": "diffused", "size": 3, "palette": "two", "dark": "#1D1A2B", "light": "#FF9FC6", "contrast": 35, "brightness": 12, "boil": 6]),
             EffectPreset("Old Terminal", ["pattern": "lines", "size": 4, "palette": "amber", "contrast": 30]),
             EffectPreset("Early Computer", ["pattern": "ordered4", "size": 6, "palette": "computer"]),
             EffectPreset("Candy", ["pattern": "ordered8", "size": 5, "palette": "candy"]),
@@ -40,7 +40,7 @@ extension PrintEffects {
         ],
         passes: [.blur(scale: 0.25) { _ in 110 }, .run("shrink"), .run("pick", times: { ["diffused", "crisp"].contains($0.text("pattern")) ? 64 : 1 }), .run("show")],
         assets: [.blueNoise], animated: true,
-        shader: PrintMetal.cells + """
+        shader: PrintMetal.cells + PrintMetal.diffusion + """
 
         // Built-in palettes from dark to light, one after the other, and where each starts and how many colors it has.
         constant uint inks[] = {
@@ -87,10 +87,7 @@ extension PrintEffects {
         float4 shrink(FX fx, P p) {
           Cells g = cellGrid(fx, p.size); int2 t = texelOf(fx);
           if (!isCell(g, t)) return 0.0;
-          float4 c = cellColor(fx, g, t); float3 v = clamp(plain(c), 0.0, 1.0);
-          // Even light: a gamma that brings the light around here to the middle.
-          float around_ = clamp(luma(plain(fx.pass(0, (float2(t + g.first) + 0.5) * g.size / fx.size))), 0.03, 0.97);
-          v = pow(v, mix(1.0, clamp(log(0.45) / log(around_), 0.35, 2.6), p.even));
+          float4 c = cellColor(fx, g, t); float3 v = evened(plain(c), luma(plain(fx.pass(0, cellMiddle(fx, g, t)))), 0.45, p.even);
           float k = p.contrast < 0.0 ? 1.0 + p.contrast : 1.0 + p.contrast * p.contrast * 3.0 + p.contrast;
           return premul(clamp((v - 0.5) * k + 0.5 + p.brightness * 0.6, 0.0, 1.0), c.a);
         }
@@ -126,8 +123,6 @@ extension PrintEffects {
           return n - 1;
         }
 
-        static float3 passed(FX fx, int2 t, int x, int y) { return t.x + x < 0 || t.y + y < 0 ? float3(0.0) : fx.prevT.read(uint2(t + int2(x, y))).rgb; }
-
         // One texel for each cell: which color it gets, and what that got wrong. Palettes of one hue follow the brightness of the picture
         // and always use their whole range (`x` is a place between the first and the last color); the others look for the closest color.
         float4 pick(FX fx, P p) {
@@ -141,21 +136,12 @@ extension PrintEffects {
             if (own) { int3 q = int3(min(floor(v * float(levels - 1) + 1.0 - k), float(levels - 1))); return float4(0.0, 0.0, 0.0, float(q.x + levels * (q.y + levels * q.z))); }
             return float4(0.0, 0.0, 0.0, float(mixed(p, n, v, dark)));
           }
-          // What a color got wrong is passed on to the cells to the right and below. A cell can be settled once those to its left and above are,
-          // so this goes diagonal by diagonal, in strips of 64 that run side by side and start from a little noise.
-          int turn = around(t.x + 2 * t.y, 64);
-          float noise = fx.auxTile(0, (float2(c) + 0.5) / 128.0).r - 0.5, rough = (fx.auxTile(0, (float2(c.yx) + 0.5) / 128.0).r - 0.5) * 0.12 * p.amount;
-          if (turn != fx.iter) return fx.iter == 0 ? float4(noise * (tonal ? 0.5 : 0.2)) : fx.prevT.read(uint2(t));
-          float3 e = noise * (tonal ? 0.5 : 0.2);
-          if (fx.iter > 0) {
-            e = p.pattern == 4 ? passed(fx, t, -1, 0) * 0.4375 + passed(fx, t, 1, -1) * 0.1875 + passed(fx, t, 0, -1) * 0.3125 + passed(fx, t, -1, -1) * 0.0625
-                               : (passed(fx, t, -1, 0) + passed(fx, t, -2, 0) + passed(fx, t, 1, -1) + passed(fx, t, 0, -1) + passed(fx, t, -1, -1) + passed(fx, t, 0, -2)) * 0.125;
-          }
-          float3 v = wanted(fx, p, g, t);
-          if (tonal) {
-            float x = luma(v) * float(n - 1) + e.x * p.amount, i = clamp(floor(x + rough + 0.5), 0.0, float(n - 1));
-            return float4(float3(x - i), i);
-          }
+          bool mine = isTurn(fx, t); if (!mine && fx.iter > 0) return waiting(fx, t, 0.0);
+          float noise = fx.auxTile(0, (float2(c) + 0.5) / 128.0).r, rough = (fx.auxTile(0, (float2(c.yx) + 0.5) / 128.0).r - 0.5) * 0.16 * p.amount;
+          float3 v = wanted(fx, p, g, t); float x = luma(v) * float(n - 1);
+          float3 start = tonal ? likely(fract(x), noise) : (noise - 0.5) * 0.2; if (!mine) return waiting(fx, t, start);
+          float3 e = arriving(fx, t, start, p.pattern == 5);
+          if (tonal) { x += e.x * p.amount; float i = clamp(floor(x + rough + 0.5), 0.0, float(n - 1)); return float4(float3(x - i), i); }
           // Colors the palette can't reach would pile up errors without end: a little is let go at each step.
           v = clamp(v + clamp(e * p.amount * 0.9, -0.35, 0.35), -0.4, 1.4);
           if (own) {
@@ -173,8 +159,8 @@ extension PrintEffects {
           float a = cellRead(fx.passT[1], g, t).a;
           if (a < 0.999) a = step(0.5 + (threshold(fx, p, shuffled(p, fx, t + g.first)) - 0.5) * p.amount, a);
           // Gaps are whole pixels wide too; a gap thinner than one is drawn fainter, and pixels too small to have one lose it.
-          float2 in = fx.pos - floor(fx.pos / g.size) * g.size; float wide = p.gap * g.size, line = max(1.0, floor(wide + 0.25));
-          float k = step(g.size - line, max(in.x, in.y)) * min(1.0, wide) * step(2.5, g.size);
+          float2 in = fx.pos - floor(fx.pos / g.size) * g.size; float wide = p.gap * g.size.x, line = max(1.0, floor(wide + 0.25));
+          float k = step(g.size.x - line, max(in.x, in.y)) * min(1.0, wide) * step(2.5, g.size.x);
           c = mix(c, p.palette == 4 ? ink(p, 3) : (p.palette == 14 ? c * 0.3 : ink(p, 0)), k * 0.8);
           return premul(c, a);
         }

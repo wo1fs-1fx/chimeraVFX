@@ -1,25 +1,48 @@
 /// Metal code the print effects share. Each effect puts the parts it needs in front of its own.
 enum PrintMetal {
-    /// Square cells that sit on whole pixels, so their edges stay crisp at every render size. Steps before the last keep one
-    /// texel for each cell in the corner of their picture, which makes heavy work per cell cheap.
+    /// Cells that sit on whole pixels, so their edges stay crisp at every render size. Steps before the last keep one texel for
+    /// each cell in the corner of their picture, which makes heavy work per cell cheap.
     static let cells = """
-    struct Cells { float size; int2 first, count; };
+    struct Cells { float2 size; int2 first, count; };
     static float2 whole(FX fx) { return float2(fx.srcT.get_width(), fx.srcT.get_height()); }
-    static Cells cellGrid(FX fx, float size) {
-      Cells g; g.size = max(1.0, round(size)); float2 room = fx.padO * whole(fx);
+    // `smallest` is 2 for effects whose steps run at half size: there is room for that many cells only.
+    static Cells cellGrid(FX fx, float2 size, float smallest = 1.0) {
+      Cells g; g.size = max(smallest, round(size)); float2 room = fx.padO * whole(fx);
       g.first = int2(floor(-room / g.size)); g.count = int2(ceil((fx.size + room) / g.size)) - g.first; return g;
     }
     // The cell a texel of such a step stands for, and whether there is one.
-    static int2 texelOf(FX fx) { return int2(floor((fx.padO + fx.uv * fx.padS) * whole(fx))); }
+    static int2 texelOf(FX fx, float scale = 1.0) { return int2(floor((fx.padO + fx.uv * fx.padS) * floor(whole(fx) * scale + 0.5))); }
     static bool isCell(Cells g, int2 t) { return all(t < g.count); }
     static int2 cellAt(FX fx, Cells g) { return int2(floor(fx.pos / g.size)) - g.first; }
-    static float4 cellRead(texture2d<float> t, Cells g, int2 c) { return t.read(uint2(clamp(c, int2(0), g.count - 1))); }
+    static float2 cellMiddle(FX fx, Cells g, int2 t) { return (float2(t + g.first) + 0.5) * g.size / fx.size; }
+    static float4 cellRead(texture2d<float> t, Cells g, int2 c) { return t.read(uint2(clamp(c, int2(0), min(g.count, int2(t.get_width(), t.get_height())) - 1))); }
     // The picture averaged over a cell, so nothing flickers when it moves.
     static float4 cellColor(FX fx, Cells g, int2 t) {
-      int n = clamp(int(ceil(g.size * 0.5)), 1, 16); float2 at = float2(t + g.first) * g.size; float4 c = 0.0;
-      for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) c += fx.src((at + (float2(x, y) + 0.5) / float(n) * g.size) / fx.size);
-      return c / float(n * n);
+      int2 n = clamp(int2(ceil(g.size * 0.5)), 1, 16); float2 at = float2(t + g.first) * g.size; float4 c = 0.0;
+      for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) c += fx.src((at + (float2(x, y) + 0.5) / float2(n) * g.size) / fx.size);
+      return c / float(n.x * n.y);
     }
+    // Brings the light around a place (`wide`) to the middle with a gamma, so that shapes show in dark and in bright parts.
+    static float3 evened(float3 c, float wide, float middle, float amount) {
+      return pow(clamp(c, 0.0, 1.0), mix(1.0, clamp(log(middle) / log(clamp(wide, 0.03, 0.97)), 0.35, 2.6), amount));
+    }
+    """
+
+    /// Error diffusion: what a cell's color got wrong is passed on to the cells to its right and below. A cell can be settled once those to its
+    /// left and above are, so this goes diagonal by diagonal in 64 steps, in strips that run side by side. Each strip starts from errors made
+    /// up to look as if they had been passed on for a while. A step keeps the error in rgb and the outcome in alpha.
+    static let diffusion = """
+    static bool isTurn(FX fx, int2 t) { return ((t.x + 2 * t.y) & 63) == fx.iter; }
+    static float4 waiting(FX fx, int2 t, float3 start) { return fx.iter == 0 ? float4(start, 0.0) : fx.prevT.read(uint2(t)); }
+    static float3 from(FX fx, int2 t, int x, int y) { return t.x + x < 0 || t.y + y < 0 ? float3(0.0) : fx.prevT.read(uint2(t + int2(x, y))).rgb; }
+    // The error that arrives at a cell. `crisp` drops a quarter of it: cleaner blacks and whites.
+    static float3 arriving(FX fx, int2 t, float3 start, bool crisp) {
+      if (fx.iter == 0) return start;
+      if (crisp) return (from(fx, t, -1, 0) + from(fx, t, -2, 0) + from(fx, t, 1, -1) + from(fx, t, 0, -1) + from(fx, t, -1, -1) + from(fx, t, 0, -2)) * 0.125;
+      return from(fx, t, -1, 0) * 0.4375 + from(fx, t, 1, -1) * 0.1875 + from(fx, t, 0, -1) * 0.3125 + from(fx, t, -1, -1) * 0.0625;
+    }
+    // A likely error for a value between two levels (0..1): just above the lower one it has mostly been piling up, just below the upper one the other way.
+    static float likely(float between, float noise) { return (0.5 - between) * 0.5 + (noise - 0.5) * (0.5 + min(between, 1.0 - between)); }
     """
 
     /// Halftone screens: how much ink lies on a point, for dots or lines whose size follows the tone.
