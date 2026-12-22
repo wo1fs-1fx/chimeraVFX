@@ -194,6 +194,14 @@ enum Studio {
         return f + off / (2 * .pi) * 48_000 / Double(half)
     }
 
+    /// The loudest 10 ms of what is above 3 kHz, in decibels: where a low tone crackles.
+    static func crackle(_ x: ArraySlice<Float>) -> Double {
+        let a = exp(-2 * Double.pi * 3000 / 48_000), section = [a, -a, 0, -a, 0]
+        guard var high = vDSP.Biquad(coefficients: section + section + section + section, channelCount: 1, sectionCount: 4, ofType: Float.self) else { return .infinity }
+        let y = high.apply(input: Array(x))
+        return dB(stride(from: 480, to: y.count - 480, by: 240).map { rms(y[$0..<($0 + 480)]) }.max() ?? 0)
+    }
+
     /// Every second sample: the left ones (0) or the right ones (1) of pairs.
     static func side(_ k: Int, of x: [Float]) -> [Float] {
         let n = x.count / 2
@@ -685,6 +693,25 @@ extension SoundTests {
         #expect(S.peak(loud[...]) <= 0.891 && S.level(loud[9600..<57_600], 440) > 0.86)
         // Turned down as a whole, not cut off.
         for k in [2.0, 3, 5] { #expect(S.level(loud[9600..<57_600], 440 * k) < 0.003) }
+        // This tone swings 3 dB higher between the samples than on them.
+        let high = (0..<96_000).map { ($0 / 2) % 2 == 0 ? Float(0.48) : -0.48 }, file = try S.wav("quarter", [high])
+        let y = mix(try project((0..<2).map { clip("c\($0)", file, 0, 2, lane: $0) }), 0, 2).l, top = Double(S.rms(y[9600..<86_400])) * 2.0.squareRoot()
+        #expect(top < 0.891 && top > 0.8, "\(top)")
+    }
+
+    /// Against the numbers of the standard: a tone of 997 Hz at full level on one side is -3.01 LUFS.
+    @Test func loudnessIsMeasuredAsEverybodyDoes() throws {
+        let x = S.tone(997, 5), none = [Float](repeating: 0, count: 5 * 48_000), one = try S.wav("left", [x, none]), both = try S.wav("sides", [x, x]), level = 20 * log10(0.3)
+        func hear(_ k: Clip...) throws -> Loudness { mixer.measure(try project(k), comp: "main") }
+        let left = try hear(clip("a", one, 0, 4)), two = try hear(clip("a", both, 0, 4)), paused = try hear(clip("a", both, 0, 5), clip("b", both, 11, 5))
+        #expect(abs((left.overall ?? 0) - level + 3.01) < 0.05 && abs((two.overall ?? 0) - level) < 0.05 && abs(two.peak - level) < 0.05, "\(left) \(two)")
+        // Pauses don't count, nor what is muted, and the limiter's work shows.
+        #expect(abs((paused.overall ?? 0) - level) < 0.3 && paused.raw == paused.overall && abs((paused.loudest ?? 0) - level) < 0.05, "\(paused)")
+        #expect(try hear(clip("a", both, 0, 4) { $0.muted = true }).overall == nil)
+        let much = try hear(clip("a", both, 0, 4) { $0.props["volume"] = 400 }, clip("b", both, 0, 4))
+        #expect(abs((much.raw ?? 0) - level - 20 * log10(5)) < 0.05 && (much.overall ?? 0) < -1 && much.squashed > 2, "\(much)")
+        // One clip alone is measured as if the others weren't there.
+        #expect(abs((mixer.measure(try project([clip("a", one, 0, 4), clip("b", both, 0, 4)]), comp: "main", clip: "a").overall ?? 0) - level + 3.01) < 0.05)
     }
 }
 
@@ -746,6 +773,12 @@ extension SoundTests {
         let z = try through(try effect("voiceBoost"), try S.wav("words", [words]), 6).l
         let loud = S.dB(S.rms(z[48_000..<90_000])), quiet = S.dB(S.rms(z[150_000..<186_000])), pause = S.dB(S.rms(z[250_000..<285_000]) / S.rms(words[250_000..<285_000]))
         #expect(loud - quiet < 12 && loud > -20 && loud < -10 && pause < 8, "\(loud) \(quiet) \(pause)")
+        // However faint or loud it was recorded, it is as loud as videos on the web.
+        for g in [0.01, 0.1, 0.8] {
+            let words = (0..<8).flatMap { S.tone(300 + 60 * Double($0 % 3), 0.5, g) + [Float](repeating: 0, count: 9600) }, boost = try effect("voiceBoost")
+            let p = try project([clip("a", try S.wav("voice \(g)", [words]), 0, 5.6) { $0.effects = [boost] }]), found = mixer.measure(p, comp: "main")
+            #expect(abs((found.overall ?? -99) + 14) < 2.5, "\(g): \(found)")
+        }
     }
 
     @Test func musicMakesRoomForAVoice() throws {
@@ -837,10 +870,15 @@ extension SoundTests {
         #expect(S.level(body, 1320) > 0.03 && S.level(body, 2200) > 0.01 && S.level(body, 880) < 0.001)
         let high = try through(try effect("distortion", ["kind": "hard", "drive": 70, "tone": 20_000]), try S.wav("eleven", [S.tone(11_000, 2)]), 2).l
         #expect(S.level(high[24_000..<90_000], 15_000) < S.level(high[24_000..<90_000], 11_000) / 1000)
-        // Three bits are steps of a quarter, and at 8 kHz each value stays for six samples.
-        let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), tone, 1).l[4800..<43_200]
-        #expect(Set(crushed) == [-0.25, 0, 0.25])
-        #expect(zip(crushed, crushed.dropFirst()).filter { $0 != $1 }.count <= 38_400 / 6)
+        // Three bits are steps of a quarter of the loudest, and at 8 kHz each value stays for six samples. What is quiet isn't gone.
+        for (file, loud) in [(tone, Float(0.3)), (try S.wav("faint tone", [S.tone(440, 2, 0.02)]), 0.06)] {
+            let crushed = try through(try effect("bitCrusher", ["bits": 3, "rate": 8000]), file, 1).l[4800..<43_200], steps = Set(crushed.map { ($0 / loud * 40).rounded() / 10 })
+            #expect(steps.count > 2 && steps.allSatisfy { $0 == $0.rounded() }, "\(steps)")
+            #expect(zip(crushed, crushed.dropFirst()).filter { abs($0 - $1) > 1e-3 }.count <= 38_400 / 6)
+        }
+        // From muffled to clear in one step, as when the beat drops: nothing cracks. (Above 5 kHz is nothing in this tone.)
+        let drop = Prop(0, keys: [Keyframe(0, 100, out: .hold), Keyframe(0.5, 0, out: .hold), Keyframe(1, 100)]), x = try through(try effect("muffled", ["amount": drop]), tone, 1.5).l
+        for f in [5000.0, 9000] { for at in [24_000, 48_000] { #expect(S.dB(S.level(x[(at - 480)..<(at + 2400)], f)) < -75, "\(f) \(at)") } }
         // The pitch of a tape strays, but not far, and comes back.
         let tape = try through(try effect("tapeWobble", ["wow": 60, "flutter": 30, "age": 0, "hiss": 0]), tone, 6).l
         let pitches = stride(from: 4800, to: 280_000, by: 2400).map { S.frequency(tape[$0..<($0 + 2400)], near: 440) / 440 - 1 }
@@ -873,6 +911,21 @@ extension SoundTests {
         // Copies that waver, different on both sides.
         let choir = try through(try effect("chorus", preset: "Eighties"), one, 2)
         #expect(S.apart(choir.l[...], choir.r[...]) > 0.05 && abs(S.dB(S.rms(choir.l[...]) / S.rms(S.noise(4)[...]))) < 3)
+    }
+
+    /// Every slider of every sound effect can be animated from one end to the other: nothing crackles, whistles or breaks.
+    @Test func everySettingCanBeSwept() throws {
+        let tone = try S.wav("low", [S.tone(220, 2)])
+        // (Not of those that add noise or overtones themselves, and isolation takes a tone away.)
+        for d in EffectRegistry.shared.all where d.kind == .audio && !["voiceIsolation", "telephone", "distortion", "bitCrusher", "tapeWobble", "vinyl", "robot"].contains(d.id) {
+            for p in d.params where p.kind == .number || p.kind == .angle {
+                let ends = try #require(p.slider ?? p.range), there = Prop(.number(ends.lowerBound), keys: [Keyframe(0.15, .number(ends.lowerBound)), Keyframe(0.5, .number(ends.upperBound))])
+                var all = [p.id: there]
+                if ["threshold", "ratio"].contains(p.id), d.id == "compressor" { all["manual"] = Prop(true) }
+                let y = try through(try effect(d.id, all), tone, 0.6), noise = max(S.crackle(y.l[4800..<28_000]), S.crackle(y.r[4800..<28_000]))
+                #expect(noise < -76 && S.peak(y.l[...]) < 0.98, "\(d.id) \(p.id): \(noise) dB, \(S.peak(y.l[...]))")
+            }
+        }
     }
 
     /// Each effect with each of its presets, on something like music.

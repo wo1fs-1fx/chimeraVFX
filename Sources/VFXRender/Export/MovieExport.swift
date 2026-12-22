@@ -89,6 +89,9 @@ enum MovieExport {
                 // The best picture for the size, however long it takes. (See `expectsMediaDataInRealTime`.)
                 kVTCompressionPropertyKey_RealTime as String: false,
             ]
+            // An average alone is only an aim: grain and noise take a third more. (With the average itself as the limit for each second the
+            // encoder is so careful that a third of the room stays empty.)
+            if p.room != nil { c[kVTCompressionPropertyKey_DataRateLimits as String] = [Double(p.bitRate) / 8 * 1.4, 1] }
             if hevc {
                 c[AVVideoProfileLevelKey] = (p.quality == .best ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_HEVC_Main_AutoLevel) as String
             } else {
@@ -125,7 +128,7 @@ enum MovieExport {
             s[AVLinearPCMIsNonInterleaved] = false
         default:
             s[AVFormatIDKey] = kAudioFormatMPEG4AAC
-            s[AVEncoderBitRateKey] = p.format == .m4a ? soundRate(p.quality) : ExportPlan.soundRate
+            s[AVEncoderBitRateKey] = p.format == .m4a ? soundRate(p.quality) : p.soundRate
         }
         return s
     }

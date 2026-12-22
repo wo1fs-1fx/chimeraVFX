@@ -27,6 +27,19 @@ extension Clip {
     }
 }
 
+extension Clip {
+    /// What a text clip is called: what it says, in one line.
+    public static func title(saying text: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? "Text" : (line.count > 40 ? line.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : line)
+    }
+
+    /// It says something else now, and its name follows, until someone has given it one of its own.
+    public mutating func says(_ new: String, before old: String) {
+        if ["", "Text", Clip.title(saying: old)].contains(name) { name = Clip.title(saying: new) }
+    }
+}
+
 extension Prop {
     /// Other times for all keyframes; the curves between them keep their shape.
     public mutating func retime(_ to: [Double], path: Bool) {

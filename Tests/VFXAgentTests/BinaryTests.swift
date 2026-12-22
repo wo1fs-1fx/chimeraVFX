@@ -110,6 +110,22 @@ import VFXRender
         // A picture goes into a file, and the answer says which.
         let to = home.appendingPathComponent("frame.jpg").path, f = try JSON.parse(tool("render_frame", "trip", "at=0.5", "--json", "--picture", to).out)
         #expect(f["picture"]?.text == to && FileManager.default.contents(atPath: to)?.starts(with: [0xFF, 0xD8]) == true)
+        // A list of commands tells how far it is, and in the end which files it made.
+        let film = home.appendingPathComponent("a.mp4").path, all = try tool("apply", "-", "trip", "--json", "--progress", input: "[{\"op\": \"export_video\", \"file\": \"\(film)\", \"size\": \"25%\"}]")
+        let steps = all.err.split(separator: "\n").compactMap { try? JSON.parse(String($0)) }
+        #expect(all.code == 0 && steps.count > 1 && steps.allSatisfy { $0["event"] == "progress" && $0["message"]?.text?.isEmpty == false } && steps.compactMap { $0["fraction"]?.double }.allSatisfy { (0...1).contains($0) }, "\(all.err)")
+        #expect(try JSON.parse(all.out)["exports"]?.array?.first?["file"]?.text == film && FileManager.default.fileExists(atPath: film))
+    }
+
+    /// The Head for the Chimera app, in the Chimera of this test's home.
+    @Test func theHeadForChimera() throws {
+        #expect(try tool("chimera").out.contains("isn't on this Mac") && tool("chimera", "add").code == 1)
+        let there = home.appendingPathComponent("Chimera", isDirectory: true), head = there.appendingPathComponent("plugins/chimeravfx/run.py").path
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        let more = ["CHIMERAVFX_RESOURCES": Places.resources.path]
+        #expect(try tool("chimera", more: more).out.contains("isn't in Chimera") && tool("chimera", "add", more: more).out.contains("Settings → Heads") && FileManager.default.fileExists(atPath: head))
+        #expect(try tool("chimera", "remove", more: more).code == 0 && !FileManager.default.fileExists(atPath: head))
+        #expect(try tool("chimera", "destroy").err.contains("add or remove"))
     }
 
     @Test func listsOfCommands() throws {

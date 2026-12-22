@@ -31,7 +31,7 @@ final class Exports: @unchecked Sendable {
         var ended: Date?
         var bytes = 0
         var seconds = 0.0
-        /// What could not be drawn as it should, or why it failed.
+        /// What could not be drawn as it should and where the file differs from what was asked for, or why it failed.
         var problems: [String] = []
         var isOver: Bool { state != .waiting && state != .running }
 
@@ -85,7 +85,7 @@ final class Exports: @unchecked Sendable {
                     return !self.isStopped(id)
                 }
                 tell(.done(r))
-                change(id) { $0.state = .done; $0.progress = 1; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() }
+                change(id) { $0.state = .done; $0.progress = 1; $0.bytes = r.bytes; $0.seconds = r.seconds; $0.problems = Set(r.problems.values).sorted() + r.notes }
             } catch {
                 let why = Show.error(error)
                 tell(isStopped(id) ? .stopped : .failed(why))

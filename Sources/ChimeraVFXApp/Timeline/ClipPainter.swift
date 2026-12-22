@@ -27,7 +27,8 @@ struct ClipPainter {
     static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
     static let brightest = Theme.hex(0xF1E8FF)
-    private static let shade = Theme.hex(0x0F0E13, 0.55)
+    private static let shade = Theme.hex(0x0F0E13, 0.55), dark = shade.cgColor
+    private static let chosen = Theme.accentBright.cgColor, chosenFirst = brightest.cgColor
 
     func x(_ t: Double) -> CGFloat { CGFloat((t - left) * per) }
 
@@ -57,11 +58,11 @@ struct ClipPainter {
         c.saveGState()
         c.addPath(shape)
         c.clip()
-        c.setFillColor((size == .small ? b.tint.bar : b.tint.body).cgColor)
+        c.setFillColor(size == .small ? b.tones.bar : b.tones.body)
         c.fill(r)
         if r.width >= 6 { content(b, inner, r, look, grid: grid ?? r.minX) }
         if size != .small {
-            c.setFillColor(b.tint.bar.cgColor)
+            c.setFillColor(b.tones.bar)
             c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar))
         }
         if r.width >= 8, !look.contains(.open), b.hasKeys { diamonds(b, r) }
@@ -75,7 +76,7 @@ struct ClipPainter {
         }
         title(b, r, look)
         c.restoreGState()
-        outline(r, round, b.tint, look)
+        outline(r, round, b.tones, look)
     }
 
     /// A gap that somebody wants: nothing, with a dashed line around it.
@@ -97,15 +98,15 @@ struct ClipPainter {
     private func sliver(_ b: Block, _ r: CGRect, _ look: Look) {
         let r = CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height)
         guard !look.contains(.selected) else {
-            c.setFillColor(Theme.accentBright.cgColor)
+            c.setFillColor(ClipPainter.chosen)
             c.fill(r)
             return
         }
-        let bar = size == .small ? r.height : size.bar, tones = b.narrow
+        let bar = size == .small ? r.height : size.bar
         if look.contains(.off) { c.setAlpha(0.45) }
-        c.setFillColor(tones.bar)
+        c.setFillColor(b.tones.slimBar)
         c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bar))
-        c.setFillColor(tones.body)
+        c.setFillColor(b.tones.slimBody)
         c.fill(CGRect(x: r.minX, y: r.minY + bar, width: r.width, height: r.height - bar))
         if r.width > 1 {
             c.setFillColor(Theme.canvas.withAlphaComponent((r.width - 1) * 0.3).cgColor)
@@ -114,13 +115,12 @@ struct ClipPainter {
         if look.contains(.off) { c.setAlpha(1) }
     }
 
-    private func outline(_ r: CGRect, _ round: CGFloat, _ tint: Theme.Tint, _ look: Look) {
+    private func outline(_ r: CGRect, _ round: CGFloat, _ tones: Block.Tones, _ look: Look) {
         let selected = look.contains(.selected)
         let line: CGFloat = selected ? 2 : 1
-        let color = selected ? (look.contains(.lead) ? ClipPainter.brightest : Theme.accentBright) : tint.edge.withAlphaComponent(look.contains(.hovered) ? 0.95 : 0.32)
         let i = line / 2
         guard r.width > line * 2 else { return }
-        c.setStrokeColor(color.cgColor)
+        c.setStrokeColor(selected ? (look.contains(.lead) ? ClipPainter.chosenFirst : ClipPainter.chosen) : (look.contains(.hovered) ? tones.lit : tones.line))
         c.setLineWidth(line)
         c.addPath(CGPath(roundedRect: r.insetBy(dx: i, dy: i), cornerWidth: max(0, min(round - i, (r.width - line) / 2)), cornerHeight: max(0, round - i), transform: nil))
         c.strokePath()
@@ -146,7 +146,7 @@ struct ClipPainter {
         let badges = (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
         let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view), symbol = b.symbol != nil && end - start > 40
         guard !badges.isEmpty else { return ([], symbol) }
-        let name = Ink.line(b.name, nameFont, b.tint.ink).width
+        let name = b.title.width
         func fit(after start: CGFloat) -> [Sign] {
             var x = end, out: [Sign] = []
             for g in badges {
@@ -187,7 +187,7 @@ struct ClipPainter {
             right = g.x - 6
         }
         // A single letter, cut off, says nothing.
-        let name = Ink.line(b.name, ClipPainter.nameFont, ink)
+        let name = b.title
         guard right - x >= min(name.width, 22) else { return }
         c.setAlpha(light)
         let plain = !off && !(size == .small && look.contains(.silent))
@@ -216,8 +216,8 @@ struct ClipPainter {
             c.addLine(to: CGPoint(x: x - h, y: y))
             c.closePath()
         }
-        c.setFillColor(b.tint.ink.cgColor)
-        c.setStrokeColor(ClipPainter.shade.cgColor)
+        c.setFillColor(b.tones.ink)
+        c.setStrokeColor(ClipPainter.dark)
         c.setLineWidth(1)
         c.drawPath(using: .fillStroke)
     }
@@ -320,7 +320,7 @@ struct ClipPainter {
             let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, b.clip.duration)
             if let i = picture(t, step) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
-                c.setFillColor(ClipPainter.shade.cgColor)
+                c.setFillColor(ClipPainter.dark)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))
             }
             n += 1
@@ -328,19 +328,12 @@ struct ClipPainter {
     }
 
     private func words(_ b: Block, _ r: CGRect) {
-        let k = b.clip
-        func text(_ id: String) -> String { k.prop(id).keyed(at: 0, path: false).text }
-        func number(_ id: String) -> Double { k.prop(id).keyed(at: 0, path: false).number }
-        var s = text("text").replacingOccurrences(of: "\n", with: " ")
-        guard !s.isEmpty else { return }
-        if text("case") == "upper" { s = s.uppercased() } else if text("case") == "lower" { s = s.lowercased() }
         let high = (r.height * 0.56).clamped(9, 30)
-        let f = Fonts.font(text("font"), size: Double(high), weight: number("weight"), width: number("width"), italic: k.prop("italic").value.bool) as NSFont
-        let l = Ink.line(String(s.prefix(200)), f, b.tint.ink.withAlphaComponent(0.92))
+        guard let (l, up) = b.words(high) else { return }
         let x = max(r.minX, min(view.minX, r.maxX - 40)) + 7
         guard r.maxX - x - 3 >= min(l.width, high * 1.3) else { return }
         // Centered between the name and the keyframes at the bottom.
-        let y = r.midY + f.capHeight / 2 - (b.hasKeys ? 2 : 0.5)
+        let y = r.midY + up / 2 - (b.hasKeys ? 2 : 0.5)
         Ink.draw(l, at: CGPoint(x: x, y: Ink.snap(y)), width: r.maxX - x - 3, ground: b.tint.body, in: c)
     }
 
@@ -351,10 +344,7 @@ struct ClipPainter {
 
     private func figure(_ b: Block, _ r: CGRect) {
         guard r.width > 22 else { return }
-        let k = b.clip, id = k.prop("shape").value.text
-        let fill = k.prop("fill").keyed(at: 0, path: false).color, line = k.prop("stroke").keyed(at: 0, path: false).color
-        let color = (id == "line" || id == "arrow" || fill.a < 0.05 ? line : fill).ns.withAlphaComponent(1)
-        let s = Ink.symbol(ClipPainter.figures[id] ?? "square.fill", (r.height * 0.5).clamped(9, 24), color)
+        let s = b.figure((r.height * 0.5).clamped(9, 24))
         let x = max(r.minX, min(view.minX, r.maxX - 24)) + 7 + (s?.size.width ?? 12) / 2
         Ink.draw(s, around: CGPoint(x: x, y: r.midY - (b.hasKeys ? 1 : 0)), in: c)
     }
@@ -427,7 +417,8 @@ struct ClipPainter {
             c.strokePath()
         }
         guard r.width >= ClipPainter.slit, r.height > 14 else { return }
-        let q = k.prop("volume"), from = max(r.minX, dirty.minX - 2), to = min(r.maxX, dirty.maxX + 2)
+        // (Steps count from the clip's edge, so that a curve is the same whichever part of it is drawn.)
+        let q = k.prop("volume"), step: CGFloat = 3, from = r.minX + (max(0, dirty.minX - 2 - r.minX) / step).rounded(.down) * step, to = min(r.maxX, dirty.maxX + 2)
         guard to > from else { return }
         c.setStrokeColor((active ? ClipPainter.brightest : ink).withAlphaComponent(active ? 0.95 : 0.55).cgColor)
         c.setLineWidth(active ? 1.5 : 1)
@@ -437,7 +428,7 @@ struct ClipPainter {
             c.move(to: CGPoint(x: from, y: y))
             c.addLine(to: CGPoint(x: to, y: y))
         } else {
-            for (i, x) in stride(from: from, through: to, by: 3).enumerated() {
+            for (i, x) in stride(from: from, through: to, by: step).enumerated() {
                 let p = CGPoint(x: x, y: ClipPainter.height(ofVolume: q.keyed(at: Double(x - r.minX) / per, path: false).number, in: r))
                 if i == 0 { c.move(to: p) } else { c.addLine(to: p) }
             }
@@ -466,11 +457,11 @@ struct ClipPainter {
         let from = max(r.minX, dirty.minX - 2).rounded(.down), to = min(r.maxX, dirty.maxX + 2)
         guard to > from else { return }
         if k.kind == .video, !pictures {
-            c.setFillColor(b.tint.body.cgColor)
+            c.setFillColor(b.tones.body)
             c.fill(r)
         }
         guard let m = b.item, let p = scene.project, let w = strips.wave(m, p.id), !w.peaks.isEmpty else {
-            c.setFillColor(b.tint.edge.withAlphaComponent(0.35).cgColor)
+            c.setFillColor(b.tones.quiet)
             c.fill(CGRect(x: from, y: r.maxY - 3, width: to - from, height: 1))
             return
         }
@@ -509,10 +500,10 @@ struct ClipPainter {
             peaks.addLine(to: CGPoint(x: to, y: base))
             body.addLine(to: CGPoint(x: to, y: base))
         } }
-        c.setFillColor((pictures ? b.tint.body.withAlphaComponent(0.8) : b.tint.edge.withAlphaComponent(size == .small ? 0.35 : 0.5)).cgColor)
+        c.setFillColor(pictures ? b.tones.veil : (size == .small ? b.tones.quiet : b.tones.peaks))
         c.addPath(peaks)
         c.fillPath()
-        c.setFillColor(b.tint.edge.withAlphaComponent(size == .small ? 0.35 : 0.95).cgColor)
+        c.setFillColor(size == .small ? b.tones.quiet : b.tones.lit)
         c.addPath(body)
         c.fillPath()
         if !clipped.isEmpty {

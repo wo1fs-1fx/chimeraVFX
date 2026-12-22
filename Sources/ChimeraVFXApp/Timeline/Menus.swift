@@ -31,6 +31,7 @@ struct TimelineMenus {
         if heard { list.append(bar("Clip/Sound")) }
         if heard, k.kind != .comp { list.append(bar("Mark/Find Beats")) }
         if k.kind.isVisual { list.append(sub("Add Transition", [bar("Insert/Cross Dissolve"), line] + transitions { c in ActionItem(c.name) { m.use(c.item) } })) }
+        if k.kind == .audio, [true, false].contains(where: { Timeline.neighbor(k, after: $0, in: m.comp) != nil }) { list.append(bar("Insert/Cross Dissolve", "Crossfade")) }
         if m.selection.count > 1 { list += [bar("Clip/Stagger"), bar("Clip/Link Clips")] }
         if m.clips.contains(where: { $0.link != nil }) { list.append(bar("Clip/Unlink Clips")) }
         list.append(bar("Clip/Nest Clips"))
@@ -127,16 +128,15 @@ struct TimelineMenus {
         func now() -> Transition? { m.comp.clip(r.clip).flatMap { r.atStart ? $0.transitionIn : $0.transitionOut } }
         let w = pane.lanes.window(r), cut = w?.from != nil && w?.to != nil
         let lengths = [0.25, 0.5, 1, 1.5, 2].map { d in ActionItem("\(Calc.text(d, digits: 2)) s", on: { now().map { abs($0.duration - d) < 1e-3 } ?? false }) { m.editTransition(r, "Transition Length") { $0.duration = d } } }
-        let sides = [("Centered on the Cut", Transition.Align.center), ("Starts at the Cut", .start), ("Ends at the Cut", .end)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Position") { $0.align = a } } }
+        let sides = [("Before the Cut", Transition.Align.end), ("In the Middle", .center), ("After the Cut", .start)].map { name, a in ActionItem(name, if: { cut }, on: { cut && now()?.align == a }) { m.editTransition(r, "Transition Place") { $0.align = a } } }
         let others = transitions { c in
             let type = c.item.def?.id ?? ""
             return ActionItem(c.name, on: { now()?.type == type }) { m.addTransition(type, at: [r]) }
         }
         // The shelf of the present one is marked too.
         for i in others where i.submenu?.items.contains(where: { ($0 as? ActionItem)?.isOn ?? false }) ?? false { i.state = .on }
-        return menu([
-            sub("Change To", others),
-            sub("Length", lengths), sub("Position", sides), ActionItem("Use on All Cuts", if: { !m.cutsBeside(r).isEmpty }) { m.useOnAllCuts(r) }, line,
+        return menu((m.isCrossfade(r) ? [] : [sub("Change To", others)]) + [
+            sub("Length", lengths), sub("Place", sides), ActionItem("Use on All Cuts", if: { !m.cutsBeside(r).isEmpty }) { m.useOnAllCuts(r) }, line,
             ActionItem("Remove Transition") { m.removeTransition(r) },
         ])
     }

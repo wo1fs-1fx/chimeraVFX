@@ -79,9 +79,22 @@ A still frame doesn't wait for a look that is new: it is drawn with a coarse one
 What takes longer than a frame is begun before it is needed: files (`MediaPool.prepare`), shaders (`GPU.prepare`), looks (`ChimeraFX.prepare`; finished
 tables stay in the caches folder), somebody to be cut out (`SubjectSource.expect`). Anything new that is slow needs the same.
 
+### Hearing
+
+`SoundPlayer` mixes 0.15 s ahead on a thread of its own; `player.time` comes from the clock of the sound device while it plays. What changes is heard
+0.2 s later, without a gap: the project's edits by themselves, and what is only tried out through `player.tryOut { comp in … }`. Dragging the playhead
+plays short pieces (`hear`). Whatever adds sound goes through `Mixer`, so that playing, exports, the meters and `mixer.measure` agree.
+The commands about sound (`Sound/AppModel+Sound.swift`: Duck Under Voice, Match Loudness, End with the Picture, Cut Out Pauses, captions) are the agents'
+commands, run by `Helper` as an edit of the person; so are their words. Speech recognition is only started from the sheet that explains it first.
+
 What sticks sticks to the same things everywhere, in the lanes, the ruler and the curve editor: `Timeline.snapTargets` lists them with what they are,
 and a `Snapper` picks one (a cut or the playhead before a beat or a keyframe that is hardly nearer) and holds on to it a little. ⌘ held switches it off.
 Commands act at `model.now`, the skimmer while skimming and the playhead otherwise, and on `model.edge`, the edge that was clicked last.
+
+The lanes draw only what changed: `LaneScene.altered` says which clips a change was about, and `LanesView.redraw(_:)` clears where they were and
+where they are now. So a clip looks the same whichever part of it is drawn (`dirty` is only for leaving things out), and what its look depends on
+has to redraw it when it changes. With `CHIMERAVFX_SEAMS=<folder>` in front of a script every drawing is compared with one of everything: what
+should have been drawn again and wasn't is printed as "seam", and both pictures go into the folder.
 
 ## The look
 
@@ -92,6 +105,7 @@ blue, default push buttons, default sliders, default pop-up buttons, group boxes
 - Surfaces get darker the deeper they lie: `panel` for panels, `well` for fields, `canvas` for the timeline, `void` around the picture.
 - Text: Archivo (`Theme.font`), 10 for quiet capitals (`Label10`), 11 for rows, 12 for text, 13 for titles. Numbers that change: `Theme.digits`.
   `text`, `text2` and `text3` can all be read on every surface (4.5 : 1 and more); `faint` is for ticks, tracks and dots, never for words.
+  With Increase Contrast in the system's settings the theme makes edges and quiet words brighter: use its colors, and that comes for free.
 - Corners 7 (fields, buttons), 6 (icon buttons), 5 (clips). Lines one point. Rows 22–26 high. Panels have 10–12 around the edge.
 - Every control has a hover state and a tooltip; tooltips name the shortcut. The pointer's shape says what a drag would do. VoiceOver takes the tooltip of a
   small button as its name; what goes up and down is a slider to it (`spokenSlider`).

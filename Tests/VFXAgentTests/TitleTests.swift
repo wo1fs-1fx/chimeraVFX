@@ -362,6 +362,23 @@ import VFXEffects
         let r = try box(["c1"], b)
         #expect(near(r.max.x, 960 - 1920 * 0.06, 3), "\(r)")
     }
+
+    /// Every design takes a color, also those that have none of their own: then the words get it.
+    @Test func anyTitleInAnyColor() throws {
+        for t in PresetRegistry.shared.titles {
+            let b = try Bench.trip(width: 1920, height: 1080), r = b.ok(["op": "add_title", "title": .string(t.name), "texts": .array(t.fields.map { _ in "Words" }), "at": 0, "duration": 4, "color": "#D01020"])
+            let red = RGBA("#D01020"), clips = try r.clips.map(b.clip)
+            #expect(clips.contains { k in k.props.values.contains { $0.value == red.map(Value.color) } || k.effects.contains { $0.params.values.contains { $0.value == red.map(Value.color) } } }, "\(t.name)")
+        }
+    }
+
+    /// One that would stick out of the frame is only as large as fits.
+    @Test func titlesDontGrowOutOfTheFrame() throws {
+        let b = try Bench.trip(width: 1920, height: 1080)
+        let r = b.ok(["op": "add_title", "title": "Clean Title", "texts": ["A long line of words that is wide"], "at": 0, "scale": 900]), size = try box(r.clips, b)
+        #expect(r.warnings.contains { $0.contains("as large as fits") } && size.max.x - size.min.x <= 1921 && size.max.x - size.min.x > 1700, "\(size)")
+        #expect(b.ok(["op": "add_title", "title": "Clean Title", "texts": ["Hi"], "at": 5, "scale": 130]).warnings.isEmpty)
+    }
 }
 
 extension Bench {

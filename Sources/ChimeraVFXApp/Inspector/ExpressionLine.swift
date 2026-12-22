@@ -78,7 +78,7 @@ extension ParamSpec {
         func n(_ d: Double) -> String { Calc.text(d, digits: digits) }
         switch kind {
         case .point: return "\(n(v.point.x)), \(n(v.point.y))"
-        case .number, .angle: return n(v.number) + (unit == .none ? "" : unit.rawValue)
+        case .number, .angle: return n(v.number) + (unit.rawValue.first?.isLetter ?? false ? " " : "") + unit.rawValue
         case .text: return "“\(v.text.prefix(12))”"
         default: return describe(v)
         }

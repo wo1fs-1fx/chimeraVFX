@@ -11,6 +11,8 @@ enum PanelLine: Hashable {
     case setting(PropRef.Owner, String)
     /// A line of a ready-made title, by its number.
     case words(Int)
+    /// What one of several texts says.
+    case text(ID)
     /// What clips have besides their settings.
     case extra(Extra)
     case effect(ID), effectNote(ID), effectEnd(ID), addEffect
@@ -35,7 +37,7 @@ extension PanelLine {
         case .heading(_, let t): return t.isEmpty ? 11 : 26
         case .effect, .mask: return 30
         case .addEffect: return 26
-        case .setting, .words, .extra: return Columns.row
+        case .setting, .words, .text, .extra: return Columns.row
         // (Words, whose height nobody knows, and ends, which don't wait.)
         case .effectNote, .noMasks, .end, .effectEnd, .maskEnd: return 0
         }
@@ -96,13 +98,14 @@ extension Desk {
         switch l {
         case .setting(let o, let id): return k.spec(PropRef(k.id, id, o))?.kind.rawValue
         case .heading: return "heading"
+        case .text: return "text"
         case .effect: return "effect"
         case .effectEnd: return "effectEnd"
         default: return nil
         }
     }
 
-    func isOpen(_ p: Part, _ k: Clip) -> Bool { folds[p.rawValue] ?? (!p.rare || used(p, k)) }
+    func isOpen(_ p: Part, _ k: Clip) -> Bool { folds[p.rawValue] ?? (p == .texts ? texts.count < 9 : !p.rare || used(p, k)) }
 
     /// Something in a part isn't as it comes.
     func used(_ p: Part, _ k: Clip) -> Bool {
@@ -124,7 +127,9 @@ extension Desk {
     func lines(_ k: Clip) -> [PanelLine] {
         var out: [PanelLine] = []
         // A gap only has a length, and a color when it should be one.
-        for p in Timeline.isGap(k) ? [.solid] : Part.of(k.kind) {
+        var parts = Timeline.isGap(k) ? [.solid] : Part.of(k.kind, mixed: others.contains { $0.kind != k.kind })
+        if texts.count > 1, let i = parts.firstIndex(of: .text) { parts.insert(.texts, at: i) }
+        for p in parts {
             out.append(.title(p))
             if isOpen(p, k) { fill(&out, p, k) }
             out.append(.end(p))
@@ -134,6 +139,7 @@ extension Desk {
 
     private func fill(_ out: inout [PanelLine], _ p: Part, _ k: Clip) {
         switch p {
+        case .texts: out += texts.map { .text($0.id) }
         case .effects:
             for e in k.effects { fill(&out, e, k) }
             out.append(.addEffect)
@@ -162,7 +168,7 @@ extension Desk {
             var group = p.settings(k.kind).first?.group
             for s in p.settings(k.kind) where !idle(s.id, k) {
                 if s.group != group { group = s.group; out.append(.heading(.clip, s.group)) }
-                if s.id == "text", let t = title { out += t.preset.fields.indices.map { .words($0) } } else { out.append(.setting(.clip, s.id)) }
+                if s.id == "text", let t = title { out += t.preset.fields.indices.map { .words($0) } } else if s.id != "text" || texts.count < 2 { out.append(.setting(.clip, s.id)) }
             }
             if p == .transform {
                 if k.kind == .video || k.kind == .image || k.kind == .comp { out.append(.extra(.fit)) }
@@ -244,6 +250,7 @@ extension Desk {
     func places(_ lines: [PanelLine], _ k: Clip) -> [String] {
         lines.flatMap { l -> [String] in
             if case .words(let n) = l { return ["words \(n)"] }
+            if case .text(let id) = l { return ["text \(id)"] }
             guard case .setting(let o, let id) = l, let s = k.spec(PropRef(k.id, id, o)) else { return [] }
             let n = "\(o) \(id)"
             switch s.kind {

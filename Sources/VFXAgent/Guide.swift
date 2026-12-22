@@ -35,7 +35,7 @@ enum Guide {
     1. START: create_project with a name and a format (landscape, vertical, square). To go on with an old one: list_projects, read_project.
     2. LOOK: import_media with full paths of files or folders, then look_at_media at what matters: it shows the file, and says what is in every shot and where it is best.
     3. CUT: cut_to_beat makes a whole montage from music and media. Or tell it shot by shot: add_clip ("in" and "duration" pick the good part), then trim, split, move, delete_clips.
-    4. ADD what it needs: titles (add_title, add_text), movement (apply_motion, animate), one look (apply_look), effects (list_effects finds them: "old tape", "glow"), transitions, music, captions.
+    4. ADD what it needs: titles (add_title, add_text), transitions, music, captions. style gives clips a look and a movement in plain words: "old camcorder, slow push in". More exactly: apply_look, add_effect (list_effects finds them: "old tape", "glow"), apply_motion, animate.
     5. CHECK: contact_sheet shows the whole video, render_frame one moment. Look at every title and every effect you made. check finds black gaps, unreadable text and distorted sound. Repair, then look again.
     6. EXPORT: export_video. "format": "srt" writes the captions as a file.
 

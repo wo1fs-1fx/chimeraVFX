@@ -141,7 +141,7 @@ enum TitleScreens {
         let a = b.fit(0, Face(900, width: 125, italic: true, tracking: -3, leading: 94), 260, lines: 2, height: b.h * 0.56), c = b.fit(1, Face(750, width: 125, tracking: 24, leading: 130, upper: true), 44, lines: 2)
         let y = b.stack([a, c], gaps: [64])
         let i = b.type("Title", a, y: y[0], RGBA(hex: 0xFFFFFF), ["fill2": .color(RGBA(hex: 0x66769B)), "strokeColor": .color(RGBA(hex: 0xE9EEFF)), "strokeWidth": .number(max(1, (a?.size ?? 0) * 0.02))], in: .move("zoomIn", 1), out: .move("zoomPast", 0.6))
-        b.effect(i, "liquidChrome")
+        b.effect(i, "liquidChrome", b.wanted.map { ["metal": "own", "color": .color($0)] } ?? [:])
         b.effect(i, "bling")
         // (Its own shadow would turn into chrome as well.)
         b.effect(i, "dropShadow", ["distance": 6, "angle": 90, "soft": 34, "opacity": 55, "spread": 20, "color": .color(RGBA(hex: 0x000000))])

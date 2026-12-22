@@ -42,6 +42,8 @@ public struct ExportSettings: Sendable, Codable, Hashable {
     public var audio = true
     /// Leaves out the background (ProRes 4444, PNG, GIF).
     public var transparent = false
+    /// Bytes the file may have at most (H.264 and HEVC). It gets fewer bits for that, and a smaller picture when they would be too few for this one.
+    public var most: Int?
     public init() {}
 }
 
@@ -96,7 +98,8 @@ public final class Exporter: @unchecked Sendable {
     /// Give it a media source of its own, so it doesn't fight the viewer over the decoders.
     public static func export(_ project: Project, comp: ID? = nil, to url: URL, _ settings: ExportSettings, media: MediaSource, sound: SoundMixing & SoundSource, subjects: SubjectSource?,
                               progress: (Double) -> Bool = { _ in true }) throws -> Result {
-        let plan = try ExportPlan(project, comp: comp, settings), began = Date()
+        var plan = try ExportPlan(project, comp: comp, settings)
+        let began = Date()
         let target = try ExportTarget(url, name: fileName(project, comp: comp, settings), plan.format, bytes: plan.bytes)
         if let used = project.media.first(where: { i in Places.file(i, project: project.id).map { target.replaces($0) } ?? false }) {
             target.discard()
@@ -108,14 +111,22 @@ public final class Exporter: @unchecked Sendable {
         do {
             guard progress(0) else { throw stopped }
             let engine = RenderEngine(media: media, sound: sound, subjects: subjects)
-            let frames = FrameMaker(project, plan, engine), stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
+            var frames = FrameMaker(project, plan, engine)
+            let stop = plan.frames > 0 ? ChimeraFX.workAhead(project, plan.comp.id, from: plan.start) : {}
             defer { stop() }
             // The last bit is for closing the file.
             let tick = { (x: Double) in guard progress(min(x, 0.99)) else { throw stopped } }
             switch plan.format {
             case .gif: try GIFExport.run(frames, to: target.temp, tick)
             case .png: try PNGExport.run(frames, to: target.temp, name: target.final.lastPathComponent, tick)
-            default: try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+            default:
+                try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                // Encoders don't promise the rate they are given. A file that got too large is written again with less.
+                while let most = settings.most, target.written > most, plan.tighten(Double(most) / Double(target.written)) {
+                    try? FileManager.default.removeItem(at: target.temp)
+                    frames = FrameMaker(project, plan, engine)
+                    try MovieExport.run(frames, to: target.temp, target.type, sound: sound, title: project.name, tick)
+                }
             }
             try target.finish()
             _ = progress(1)
@@ -156,6 +167,10 @@ public struct ExportPlan: Sendable {
     let y: Int
     /// The picture misses the frame by a pixel or two (odd sizes): its edge is repeated, so no line shows.
     let snug: Bool
+    /// Bits a second there is room for, when the file has to stay small.
+    private(set) var room: Double?
+    private var tries = 0
+    let soundRate: Int
     private let first: Int
 
     public init(_ project: Project, comp id: ID? = nil, _ s: ExportSettings) throws {
@@ -191,12 +206,33 @@ public struct ExportPlan: Sendable {
             first = 0; start = from; frames = 0; seconds = to - from
         }
 
+        audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || project.isHeard(c))
+
+        // What a limit for the file leaves for sound and pictures
+        var bits = ExportPlan.soundRate
+        if let most = s.most, [.h264, .hevc].contains(s.format) {
+            let all = Double(most) * 8 * 0.95 / seconds
+            if audio { bits = [192_000, 128_000, 96_000].first { Double($0) < all * 0.12 } ?? 64_000 }
+            room = all - (audio ? Double(bits) : 0)
+            guard let r = room, r > 60_000 else { throw CommandError("\(seconds.short) seconds don't fit into a file of \(ByteCountFormatter.string(fromByteCount: Int64(most), countStyle: .file)). Allow a larger one, or export a shorter part.") }
+        }
+        soundRate = bits
+
         // How large
         let even = [.h264, .hevc, .prores422].contains(s.format)
         func given(_ v: Int?) -> Double? { v.flatMap { $0 > 0 ? Double(even ? max(2, $0 / 2 * 2) : $0) : nil } }
         var w = given(s.width), h = given(s.height)
         let cw = Double(max(1, c.width)), ch = Double(max(1, c.height))
         if s.format == .gif, w == nil, h == nil { if cw >= ch { w = min(640, cw) } else { h = min(640, ch) } }
+        if let room {
+            // Few pixels that are clean look better than many that are not.
+            let fit = min(w.map { $0 / cw } ?? .infinity, h.map { $0 / ch } ?? .infinity), f = fit.isFinite ? fit : 1
+            let k = sqrt(pow(room / ExportPlan.rate(s.format == .h264 ? 4.5 : 2.8, pixels: cw * ch * f * f, fps: rate.value), 1.25))
+            if k < 1 {
+                if w == nil, h == nil { if cw >= ch { w = cw * k } else { h = ch * k } } else { w = w.map { $0 * k }; h = h.map { $0 * k } }
+                w = w.map { max(64, ($0 / 8).rounded() * 8) }; h = h.map { max(64, ($0 / 8).rounded() * 8) }
+            }
+        }
         let fit = min(w.map { $0 / cw } ?? .infinity, h.map { $0 / ch } ?? .infinity)
         scale = fit.isFinite ? fit : 1
         let pw = max(1, Int((cw * scale).rounded())), ph = max(1, Int((ch * scale).rounded()))
@@ -205,7 +241,8 @@ public struct ExportPlan: Sendable {
         snug = width - pw <= 2 && height - ph <= 2
         x = (width - pw) / 2; y = (height - ph) / 2
         let asked = (s.width ?? (s.height == nil ? c.width : width), s.height ?? (s.width == nil ? c.height : height))
-        if s.format.hasPicture, even, asked != (width, height) { said.append("The size is \(width) × \(height) instead of \(asked.0) × \(asked.1): this format needs even numbers.") }
+        if room != nil, width < asked.0 - 1 || height < asked.1 - 1 { said.append("The picture is \(width) × \(height), so that the file stays small enough.") }
+        else if s.format.hasPicture, even, asked != (width, height) { said.append("The size is \(width) × \(height) instead of \(asked.0) × \(asked.1): this format needs even numbers.") }
         if s.format.hasPicture {
             let long = max(width, height), short = min(width, height)
             let most = s.format == .png ? (16384, 16384) : (s.format == .gif ? (4096, 4096) : (8192, 4320))
@@ -215,7 +252,6 @@ public struct ExportPlan: Sendable {
 
         transparent = s.transparent && s.format.canBeTransparent
         if s.transparent, s.format.hasPicture, !transparent { said.append("This format has no transparency, so the background is in the picture. Use prores4444, png or gif for a see-through one.") }
-        audio = s.format.hasSound && (s.audio || !s.format.hasPicture) && (!s.format.hasPicture || project.isHeard(c))
         let rest = to - max(start, Timeline.pictureEnd(c))
         empty = s.format.hasPicture && rest > c.frame * 1.5 ? rest : 0
         notes = said
@@ -239,6 +275,18 @@ public struct ExportPlan: Sendable {
 
     static let soundRate = 256_000
 
+    /// Bits a second that keep the quality of so many megabits for 1080p at 30 frames: four times the pixels need about three times the
+    /// bits, twice the frames half as many again.
+    private static func rate(_ mega: Double, pixels: Double, fps: Double) -> Double { mega * 1_000_000 * pow(pixels / 2_073_600, 0.8) * pow(fps / 30, 0.6) }
+
+    /// Less room, because the file got larger than planned. False when that has been tried often enough.
+    mutating func tighten(_ k: Double) -> Bool {
+        guard tries < 3 else { return false }
+        tries += 1
+        room = Double(bitRate) * min(k, 1) * 0.94
+        return true
+    }
+
     /// Bits a second for the pictures.
     var bitRate: Int {
         let pixels = Double(width * height), perSecond = pixels * rate.value
@@ -247,10 +295,8 @@ public struct ExportPlan: Sendable {
         // Apple's figures for Proxy, LT, 422 and HQ.
         case .prores422: return Int(perSecond * quality.pick(0.73, 1.65, 2.37, 3.55))
         case .h264, .hevc:
-            // Megabits for 1080p at 30 frames. Four times the pixels need about three times the bits, twice the frames half as many again.
             let mega = format == .h264 ? quality.pick(4, 9, 16, 36) : quality.pick(2.5, 5.5, 10, 24)
-            let size = pow(pixels / 2_073_600, 0.8), speed = pow(rate.value / 30, 0.6)
-            return max(800_000, Int(mega * 1_000_000 * size * speed))
+            return Int(min(max(800_000, ExportPlan.rate(mega, pixels: pixels, fps: rate.value)), room ?? .infinity))
         default: return 0
         }
     }
@@ -265,7 +311,7 @@ public struct ExportPlan: Sendable {
         case .m4a: return Int(seconds * Double(MovieExport.soundRate(quality)) / 8)
         case .wav: return Int(seconds * Mixer.rate) * 6
         default:
-            let sound = audio ? (format == .h264 || format == .hevc ? Double(ExportPlan.soundRate) / 8 : Mixer.rate * 6) : 0
+            let sound = audio ? (format == .h264 || format == .hevc ? Double(soundRate) / 8 : Mixer.rate * 6) : 0
             return Int(filled * Double(bitRate) / 8 + seconds * sound)
         }
     }

@@ -204,6 +204,7 @@ struct LineView: View {
         case .heading(_, let t): heading(t)
         case .setting(let o, let id): SettingRow(desk: desk, columns: columns, owner: o, id: id)
         case .words(let n): TitleWordsRow(desk: desk, columns: columns, field: n)
+        case .text(let id): TextOfRow(desk: desk, columns: columns, id: id)
         case .extra(let e): ExtraRow(desk: desk, columns: columns, what: e)
         case .effect(let id): EffectHead(desk: desk, columns: columns, id: id)
         case .effectNote(let id): EffectNote(desk: desk, columns: columns, id: id)
@@ -258,8 +259,9 @@ struct TitleRow: View {
     let part: Part
     var body: some View {
         if let k = desk.clip {
+            let all = desk.others.count + 1, own = part == .texts ? all : all - desk.others.filter { !Part.of($0.kind).contains(part) }.count
             TitleBody(desk: desk, columns: columns, part: part, kind: k.kind, open: desk.isOpen(part, k), used: desk.used(part, k),
-                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0), blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
+                      count: part == .effects ? k.effects.count : (part == .masks ? k.masks.count : (part == .texts ? desk.texts.count : 0)), share: own < all ? "\(own) of \(all) clips" : "", blurs: k.motionBlur, locked: desk.isLocked(k)).equatable()
         }
     }
 }
@@ -274,12 +276,14 @@ struct TitleBody: View, Equatable {
     /// Something in it isn't as it comes.
     let used: Bool
     let count: Int
+    /// How many of the selected clips have it, when not all do.
+    let share: String
     let blurs: Bool
     let locked: Bool
     @State private var over = false
 
     nonisolated static func == (a: TitleBody, b: TitleBody) -> Bool {
-        a.part == b.part && a.kind == b.kind && a.open == b.open && a.used == b.used && a.count == b.count && a.blurs == b.blurs && a.locked == b.locked && a.columns == b.columns
+        a.part == b.part && a.kind == b.kind && a.open == b.open && a.used == b.used && a.count == b.count && a.share == b.share && a.blurs == b.blurs && a.locked == b.locked && a.columns == b.columns
     }
 
     private func turn() {
@@ -293,7 +297,8 @@ struct TitleBody: View, Equatable {
                 .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start).accessibilityHidden(true)
             Label10(part.title, color: over ? Theme.text : Theme.text2)
                 .accessibilityLabel(part.title).accessibilityValue(open ? "Open" : "Folded").accessibilityAddTraits([.isHeader, .isButton]).accessibilityAction { turn() }
-            if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed").accessibilityElement().accessibilityLabel("Changed") }
+            if count > 0 { note("\(count)") } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed").accessibilityElement().accessibilityLabel("Changed") }
+            if !share.isEmpty { note(share) }
             Spacer(minLength: 4)
             tools.disabled(locked)
         }
@@ -305,6 +310,8 @@ struct TitleBody: View, Equatable {
         .contextMenu { MenuItems { desk.clip.map { menu($0) } ?? [] } }
         .help("⌥-click to \(open ? "fold" : "open") all")
     }
+
+    private func note(_ t: String) -> some View { Text(t).font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) }
 
     @ViewBuilder private var tools: some View {
         switch part {
@@ -329,7 +336,7 @@ struct TitleBody: View, Equatable {
 
     private func menu(_ k: Clip) -> [Menus.Item] {
         var out: [Menus.Item] = []
-        if ![.effects, .masks].contains(part) { out += [.act("Reset \(part.title)", enabled: used) { desk.reset(part, k) }, .line] }
+        if ![.texts, .effects, .masks].contains(part) { out += [.act("Reset \(part.title)", enabled: used) { desk.reset(part, k) }, .line] }
         if part == .effects, !k.effects.isEmpty {
             out += [.act("Turn All Off", on: false) { desk.model.editClips("Turn Effects Off") { for i in $0.effects.indices { $0.effects[i].enabled = false } } },
                     .act("Turn All On") { desk.model.editClips("Turn Effects On") { for i in $0.effects.indices { $0.effects[i].enabled = true } } },
