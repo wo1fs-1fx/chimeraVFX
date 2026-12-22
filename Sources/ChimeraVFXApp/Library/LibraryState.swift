@@ -91,9 +91,9 @@ final class LibraryState {
     private func build() {
         _ = stores
         let tab = model.panels.library, words = SearchWords(query), searching = !words.isEmpty, found = searching ? search(words) : [:]
-        let made = Page(tab: tab, searching: searching, shelves: searching ? shelf(found: found[tab] ?? []) : filed(tab)), now = wanted
+        let made = Page(tab: tab, searching: searching, shelves: searching ? shelves(found, tab) : filed(tab)), now = wanted
         if made != page { page = made }
-        named = found.values.compactMap(\.first).contains { Catalog.card($0, on: "found")?.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        named = found.values.compactMap(\.first).contains { Catalog.card($0.item, on: "found")?.name.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         let counts = found.mapValues(\.count)
         if counts != hits { hits = counts }
         guard now != asked else { return }
@@ -131,7 +131,8 @@ final class LibraryState {
         following = nil
         if searching {
             if let old = chosen[tab], !(old.last?.hasPrefix("found/") ?? false) { before[tab] = old }
-            let best = shelves.first?.cards.first?.id
+            // (What comes from another tab waits for a click when a command is what was meant.)
+            let best = shelves.first.flatMap { $0.id == "found" || commands.isEmpty ? $0.cards.first?.id : nil }
             pick(best.map { [$0] } ?? [])
             guess = best
             return
@@ -165,7 +166,7 @@ final class LibraryState {
 
     /// What the words find in each tab: what has the most of them in it, and what has one of them in its name. "Soft glow" brings the glow,
     /// but not everything that is soft.
-    private func search(_ words: SearchWords) -> [Tab: [LibraryItem]] {
+    private func search(_ words: SearchWords) -> [Tab: [LibraryIndex.Hit]] {
         var all = Dictionary(uniqueKeysWithValues: Tab.allCases.map { ($0, LibraryIndex.hits(words, $0)) })
         let files = model.gist.media.map { m -> (item: LibraryItem, text: SearchText) in
             let kind = [MediaKind.image: "pictures photo image", .audio: "sound audio music", .video: "video movie"][m.kind] ?? ""
@@ -174,12 +175,17 @@ final class LibraryState {
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
         if ears, let l = all[.effects] { all[.effects] = l.filter { $0.item.def?.kind == .audio } + l.filter { $0.item.def?.kind != .audio } }
         let most = all.values.joined().map(\.found).max() ?? 0
-        return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 }.map(\.item) }
+        return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 } }
     }
 
-    private func shelf(found list: [LibraryItem]) -> [CardShelf] {
-        let cards = list.compactMap { i in file(i).map { fileCard($0, on: "found") } ?? Catalog.card(i, on: "found") }
-        return cards.isEmpty ? [] : [CardShelf(id: "found", title: "", symbol: "magnifyingglass", cards: cards)]
+    /// What was found in this tab. When that is nothing, what the others have: the one with the best hit first.
+    private func shelves(_ found: [Tab: [LibraryIndex.Hit]], _ tab: Tab) -> [CardShelf] {
+        func shelf(_ t: Tab, _ id: String, _ title: String) -> CardShelf? {
+            let cards = (found[t] ?? []).compactMap { h in file(h.item).map { fileCard($0, on: "found") } ?? Catalog.card(h.item, on: "found") }
+            return cards.isEmpty ? nil : CardShelf(id: id, title: title, symbol: t.symbol, cards: cards)
+        }
+        if let here = shelf(tab, "found", "") { return [here] }
+        return Tab.allCases.sorted { found[$0]?.first?.score ?? 0 > found[$1]?.first?.score ?? 0 }.compactMap { shelf($0, "found in \($0)", $0.name) }
     }
 
     // MARK: Files

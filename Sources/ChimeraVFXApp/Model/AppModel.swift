@@ -596,7 +596,9 @@ final class AppModel {
         leaving()
         letGo()
         change(\.selection, ids)
-        change(\.lead, l ?? lead.flatMap { ids.contains($0) ? $0 : nil } ?? comp.clips.first { ids.contains($0.id) }?.id)
+        // Of pictures and sounds together a picture leads: there is more to set.
+        let all = comp.clips.lazy.filter { ids.contains($0.id) }
+        change(\.lead, l ?? lead.flatMap { ids.contains($0) ? $0 : nil } ?? (all.first { $0.kind.isVisual } ?? all.first)?.id)
         prune()
     }
 
