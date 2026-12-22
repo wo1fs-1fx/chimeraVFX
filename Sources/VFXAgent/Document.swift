@@ -48,7 +48,7 @@ extension Guide {
     chimeravfx create_project "Trip to Rome" format=vertical
     chimeravfx add_clip trip-to-rome ~/Movies/rome/forum.mov in=2 duration=4
     chimeravfx add_text trip-to-rome "Rome" at=0.5 duration=3 motion="Rise, Fade Out"
-    chimeravfx set trip-to-rome c1 scale=110 opacity=80%
+    chimeravfx set trip-to-rome c2 scale=110 opacity=80%        # the ids of clips are in the answers and in read_project
     chimeravfx render_frame trip-to-rome at=1 --picture frame.jpg
     chimeravfx apply edit.json trip-to-rome      # a list of commands as one step; "-" reads standard input
     chimeravfx export_video trip-to-rome file=~/Desktop/rome.mp4
@@ -103,8 +103,8 @@ extension Guide {
     ## What comes back
 
     ```json
-    {"ok": true, "message": "Added c1 “forum” at 0:00.00–0:04.00 on the main lane. The timeline is 0:04.00 long.",
-     "project": "trip-to-rome", "data": {"clip": "c1", "clips": ["c1"], "start": 0, "end": 4, "lane": 0}, "warnings": []}
+    {"ok": true, "message": "Added c2 “forum” at 0:00.00–0:04.00 on the main lane. The timeline is 0:04.00 long.",
+     "project": "trip-to-rome", "data": {"clip": "c2", "clips": ["c2"], "media": "m1", "start": 0, "end": 4, "lane": 0}, "warnings": []}
     ```
 
     `message` is written to be read: it names what was made or changed, and an error (`"ok": false`) says what to do instead

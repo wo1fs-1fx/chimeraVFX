@@ -13,9 +13,9 @@ import Vision
 
     /// Knows where the faces are.
     private final class Finder: SubjectSource, @unchecked Sendable {
-        var list: [FacePlace] = []
+        var list: [FacePlace] = [], fails = false
         func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? { nil }
-        func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) -> (list: [FacePlace], isSure: Bool) { (list, true) }
+        func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) throws -> (list: [FacePlace], isSure: Bool) { if fails { throw CommandError("Not now.") }; return (list, true) }
     }
     /// Thin lines, so that everything that is blurred looks different.
     private static func film(_ look: [String: Prop] = [:]) -> Project {
@@ -68,6 +68,14 @@ import Vision
         who.list = []
         let none = try engine.render(Self.film(), at: 1)
         #expect(Shot(none.texture).data == before.data && none.notes["e"]?.contains("No face") == true, "\(none.notes)")
+
+        // When they can't be looked for, that is said, and the picture isn't kept: as soon as it works again they are hidden.
+        who.fails = true
+        let lost = try engine.render(Self.film(), at: 2)
+        #expect(lost.problems["e"]?.contains("Not now") == true && lost.notes.isEmpty, "\(lost.problems) \(lost.notes)")
+        who.fails = false; who.list = [main]
+        let again = try engine.render(Self.film(), at: 2)
+        #expect(again.problems.isEmpty && changed(Shot(again.texture), main) > 0.97)
     }
 
     /// A film in which something with a pattern stands at `x(n)` before a plain wall, or nothing. `found` is what Vision would say.
@@ -147,33 +155,67 @@ import Vision
         #expect(try #require(head([.leftEye: Vec2(520, 220), .rightEye: Vec2(480, 180)])?.tilt) > 0.7)
     }
 
-    /// The whole way: somebody (of the system's emoji, which Vision takes for a person) walks through a film. Every frame has its faces in the same
-    /// places, whichever comes first.
-    @Test func somebodyWalksThrough() throws {
-        let device = GPU.shared.device, w = 960, h = 540
-        /// Hidden in the 20th to the 22nd, gone from the 40th on.
-        @Sendable func x(_ n: Int) -> Double? { (20...22).contains(n) || n >= 40 ? nil : 100 + Double(n) * 12 }
-        @Sendable func frame(_ n: Int) -> SourceFrame? {
-            guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.itur_709)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            c.setFillColor(CGColor(red: 0.45, green: 0.6, blue: 0.5, alpha: 1))
-            c.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            if let x = x(n) {
-                NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
-                ("\u{1F469}\u{1F3FD}" as NSString).draw(at: NSPoint(x: x, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 330)])
-                NSGraphicsContext.current = nil
-            }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
-            d.storageMode = .shared
-            guard let t = device.makeTexture(descriptor: d), let data = c.data else { return nil }
-            t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
-            var f = SourceFrame(planes: .rgba(t), width: w, height: h, identity: 7000 + n)
-            f.place = .init(film: 1, number: n, count: 70, rate: 30)
-            return f
+    /// Somebody (of the system's emoji, which Vision takes for a person), or nobody.
+    private static func scene(at x: Double?) throws -> CVPixelBuffer {
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 960, 540, kCVPixelFormatType_32BGRA, [kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary, &made)
+        let b = try #require(made)
+        CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
+        let c = try #require(CGContext(data: CVPixelBufferGetBaseAddress(b), width: 960, height: 540, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpace(name: CGColorSpace.itur_709)!,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        c.setFillColor(CGColor(red: 0.45, green: 0.6, blue: 0.5, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: 960, height: 540))
+        if let x {
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+            ("\u{1F469}\u{1F3FD}" as NSString).draw(at: NSPoint(x: x, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 330)])
+            NSGraphicsContext.current = nil
         }
+        return b
+    }
+    /// Frame `n` of a film of 70, or a photo.
+    private static func frame(_ n: Int, at x: Double?, isPhoto: Bool = false) throws -> SourceFrame {
+        let b = try scene(at: x), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 960, height: 540, mipmapped: false)
+        d.storageMode = .shared
+        let t = try #require(GPU.shared.device.makeTexture(descriptor: d))
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        t.replace(region: MTLRegionMake2D(0, 0, 960, 540), mipmapLevel: 0, withBytes: try #require(CVPixelBufferGetBaseAddress(b)), bytesPerRow: CVPixelBufferGetBytesPerRow(b))
+        var f = SourceFrame(planes: .rgba(t), width: 960, height: 540, identity: 7000 + n)
+        if !isPhoto { f.place = .init(film: 1, number: n, count: 70, rate: 30) }
+        return f
+    }
+
+    /// Vision doesn't always work. Nobody it didn't look for counts as not there: a face would stay visible, in a photo for good.
+    @Test func whatVisionMissesIsLookedForAgain() throws {
+        final class Eyes: @unchecked Sendable { var isOpen = false, pixels: [CVPixelBuffer] = [] }
+        let finder = FaceFinder(), eyes = Eyes(), small = SmallPicture(width: 480, height: 270, gray: [UInt8](repeating: 90, count: 480 * 270), points: [UInt8](repeating: 90, count: 300))
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 960, 540, kCVPixelFormatType_14Bayer_BGGR, nil, &made)
+        eyes.pixels = [try #require(made), try Self.scene(at: 300)]
+        let photo = try Self.frame(400, at: 300, isPhoto: true)
+        func inPhoto() throws -> (list: [FacePlace], isSure: Bool) { try finder.faces(of: photo, film: nil, quick: false) { _ in (eyes.pixels[eyes.isOpen ? 1 : 0], small) } }
+        #expect(throws: (any Error).self) { try inPhoto() }
+        eyes.isOpen = true
+        #expect(try inPhoto().list.count == 1)
+        // In a film they are where they were, for as long as it takes, and that isn't taken for certain.
+        let frames = try (0..<70).map { try Self.frame($0, at: nil) }
+        func inFilm(_ n: Int) throws -> (list: [FacePlace], isSure: Bool) { try finder.faces(of: frames[n], film: { frames[$0] }, quick: false) { f in (eyes.pixels[eyes.isOpen || f.place!.number < 3 ? 1 : 0], small) } }
+        eyes.isOpen = false
+        for n in [0, 2, 3, 20, 69] { #expect(try inFilm(n).list.count == 1 && !inFilm(n).isSure, "\(n)") }
+        eyes.isOpen = true
+        #expect(try inFilm(69).isSure && inFilm(20).list.count == 1)
+        // When nobody was seen before either, it is said.
+        eyes.isOpen = false
+        #expect(throws: (any Error).self) { try FaceFinder().faces(of: frames[9], film: { frames[$0] }, quick: true) { _ in (eyes.pixels[0], small) } }
+    }
+
+    /// The whole way: somebody walks through a film. Every frame has its faces in the same places, whichever comes first.
+    @Test func somebodyWalksThrough() throws {
+        /// Hidden in the 20th to the 22nd, gone from the 40th on.
+        @Sendable func frame(_ n: Int) -> SourceFrame? { try? Self.frame(n, at: (20...22).contains(n) || n >= 40 ? nil : 100 + Double(n) * 12) }
         func look(_ order: [Int], quick: Bool = false) throws -> [Int: [FacePlace]] {
             let finder = SubjectFinder()
             return try Dictionary(uniqueKeysWithValues: order.map { n in
-                let r = finder.faces(of: try #require(frame(n)), film: frame, quick: quick, device: device)
+                let r = try finder.faces(of: try #require(frame(n)), film: frame, quick: quick, device: GPU.shared.device)
                 #expect(r.isSure || quick)
                 return (n, r.list)
             })
@@ -181,7 +223,7 @@ import Vision
         let all = try look([2, 10, 19, 21, 24, 41, 69]), first = try #require(all[2]?.first)
         #expect(first.x > 0.23 && first.x < 0.39 && first.y > 0.45 && first.y < 0.75 && first.across > 0.08, "\(first)")
         for n in [10, 19, 21, 24] {
-            #expect(all[n]?.count == 1 && abs(all[n]![0].x - first.x - Double(n - 2) * 12 / Double(w)) < 0.02, "\(n): \(all[n] ?? [])")
+            #expect(all[n]?.count == 1 && abs(all[n]![0].x - first.x - Double(n - 2) * 12 / 960) < 0.02, "\(n): \(all[n] ?? [])")
         }
         #expect(all[41]?.count == 1 && all[69]?.isEmpty == true, "\(all)")
         #expect(try look([69, 41, 24, 21, 19, 10, 2]) == all)
@@ -189,8 +231,6 @@ import Vision
         // While it plays nobody waits: a frame shows its own faces at least.
         #expect(try look([10], quick: true)[10]?.count == 1)
         // A photo has nothing before it.
-        var photo = try #require(frame(41))
-        photo.place = nil
-        #expect(SubjectFinder().faces(of: photo, film: nil, quick: false, device: device).list.isEmpty)
+        #expect(try SubjectFinder().faces(of: Self.frame(41, at: nil, isPhoto: true), film: nil, quick: false, device: GPU.shared.device).list.isEmpty)
     }
 }

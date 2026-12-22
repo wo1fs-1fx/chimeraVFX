@@ -42,12 +42,15 @@ extension CurveGraph {
     func hit(_ p: NSPoint) -> Hit {
         if p.y < CurveGraph.ruler { return .ruler }
         var best = 8.0, found = Hit.nothing
-        // Of two in the same place it is the later one, which lies on top.
+        // Of two in the same place it is the one that moves, else the later one, which lies on top.
         func offer(_ at: CGPoint, _ h: Hit, _ liked: Double) { let d = hypot(at.x - p.x, at.y - p.y) - liked; if d <= best { best = d; found = h } }
         for l in lines where !l.locked {
             let a = l.track.first(from: space.time(p.x - 9) - l.start), b = l.track.first(from: space.time(p.x + 9) - l.start)
             // In a crowd too dense to aim at, the line is hit instead.
-            for i in a..<min(b, a + 12) { for s in spots(l, i) { offer(s.at, .key(l.id, i, s.into), (l.front ? 1.5 : 0) + (isChosen(l, i) ? 0.5 : 0)) } }
+            for i in a..<min(b, a + 12) {
+                let moves = [i - 1, i].contains { $0 >= 0 && $0 < l.track.prop.keys.count - 1 && !rests(l, $0) }
+                for s in spots(l, i) { offer(s.at, .key(l.id, i, s.into), (l.front ? 1.5 : 0) + (isChosen(l, i) ? 0.5 : 0) + (moves ? 0.25 : 0)) }
+            }
         }
         for k in knobs { offer(k.at, .knob(k.line, k.key, k.into), hypot(k.at.x - k.from.x, k.at.y - k.from.y) > 9 ? 1.5 : -1) }
         if found != .nothing { return found }
@@ -351,7 +354,7 @@ extension CurveGraph {
         case .key(let id, let i, let side):
             if let l = line(id), let s = spots(l, i).first(where: { $0.into == side }) { t = Tag(text: [speed ? words(l, l.down(space.value(s.at.y))) : words(l, i, l.track.prop.keys[i].t), model.comp.clock(l.start + l.track.prop.keys[i].t), title(l)], at: s.at) }
         case .knob(let id, let i, let into):
-            if let l = line(id), let k = knobs.first(where: { $0.line == id && $0.key == i && $0.into == into }) { t = Tag(text: [ease(l, i, into)], at: k.at) }
+            if let l = line(id), let k = knobs.first(where: { $0.line == id && $0.key == i && $0.into == into }) { t = Tag(text: [ease(l, i, into), title(l)], at: k.at) }
         default: break
         }
         let same = h == under && t == nil && note == nil

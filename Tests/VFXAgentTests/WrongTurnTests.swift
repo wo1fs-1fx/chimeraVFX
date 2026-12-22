@@ -107,7 +107,7 @@ import VFXRender
         #expect(three.project == one.project && three.message.contains("c1"), "\(three.message)")
         // Somebody else's of the same name stays theirs.
         #expect(make("other").project != one.project)
-        #expect(try b.store.list().count == 2)
+        #expect(b.store.list().count == 2)
         // Asked again it says the same: "was there already" makes a small model want a fresh one, for ever. Then it says what comes next.
         let t = Talk(Bench()), new: JSON = ["name": "Dreams"], answers = (0..<3).map { _ in t.call("create_project", new) }
         #expect(!answers.contains(where: \.bad) && answers[0].text == answers[1].text && answers[2].text.contains("add_generator with {\"project\": \"dreams\""), "\(answers.map(\.text))")
@@ -156,6 +156,20 @@ import VFXRender
         b.ok(["op": "set", "clip": "c1", "opacity": 30])
         #expect(!t.call("delete_range", range).text.contains("taken back"))
         #expect(try b.clip("c1").prop("opacity").value.number == 30)
+        // Even when it was the same kind of thing.
+        _ = t.call("trim", ["project": "trip", "clip": "c3", "start": 2.5, "end": 3.5])
+        b.ok(["op": "trim", "clip": "c1", "duration": 1])
+        #expect(!t.call("delete_range", range).text.contains("taken back"))
+        #expect(try b.clip("c1").duration == 1)
+    }
+
+    /// The only project there is, or the one of the last call, isn't deleted because its name was forgotten.
+    @Test func whatIsDeletedHasToBeNamed() throws {
+        let b = try Bench.colors(), t = Talk(b, tools: .all)
+        _ = t.call("read_project", ["project": "trip"])
+        #expect(t.call("delete_project", [:]).bad && !b.engine.run(["op": "delete_project"], who: "t").ok)
+        #expect(try b.comp.clips.count == 6)
+        #expect(!t.call("delete_project", ["project": "trip"]).bad)
     }
 
     @Test func aSongWithoutItsBeginning() throws {

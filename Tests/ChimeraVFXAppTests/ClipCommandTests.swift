@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import VFXAgent
 import VFXCore
+import VFXRender
 @testable import ChimeraVFXApp
 
 /// Commands on clips. Most of these were found by `ModelFuzzTests`.
@@ -111,6 +112,49 @@ struct ClipCommandTests {
         #expect(Set(m.comp.clips.filter { !$0.enabled }.map(\.id)) == ["through", "shape"])
         m.undo()
         #expect(m.comp.clips.map(\.id) == ["n"] && m.project?.comp("inner")?.clips.count == 7)
+    }
+
+    /// What a clip follows can lie outside of the part that was shown. The clip still goes where that takes it, by a null in its place.
+    @Test func unnestingKeepsWhatLeads() throws {
+        func nested(_ p: inout Project) {
+            var inner = Comp(id: "inner", name: "Inner", width: 1280, height: 720, fps: 30)
+            inner.clips = [.plain("title", 0, 8, .text) { $0.parent = "still" },
+                           // (Nothing moves with this one, but it follows the next.)
+                           .plain("still", 0, 1, .shape, lane: 1) { $0.parent = "mover" },
+                           .plain("mover", 1, 2, .solid, lane: 2) { $0.parent = "base"; $0.props = ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(4, .point(Vec2(300, 40)))]), "opacity": 0] },
+                           .plain("base", 7, 8, .null, lane: 1) { $0.props = ["scale": Prop(.point(Vec2(50, 50))), "rotation": Prop(0, expression: "wiggle(2, 30) + time * 5")] }]
+            inner.markers = [Marker(id: "early", t: 1), Marker(id: "chapter", t: 4, name: "Two", kind: .chapter)]
+            p.comps.append(inner)
+            p.mainComp.clips = [.plain("a", 0, 1), .plain("n", 1, 4, .comp) { $0.comp = "inner"; $0.sourceIn = 3 }]
+        }
+        func place(_ id: ID, _ comp: ID, _ p: Project, _ t: Double) throws -> [Double] {
+            let c = try #require(p.comp(comp)), m = Geometry.world(try #require(c.clip(id)), Evaluator(project: p, comp: c), time: t)
+            return (0..<4).flatMap { i in (0..<4).map { m[i][$0] } }
+        }
+        func same(_ m: AppModel, _ id: ID, _ was: Project) throws {
+            for t in [1, 1.7, 2.5, 3.9] {
+                let a = try place("title", "inner", was, t + 2), b = try place(id, "main", m.project!, t)
+                #expect(zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 }, "at \(t): \(a) and \(b)")
+            }
+        }
+        let m = try ModelBench.open { nested(&$0) }, was = try #require(m.project)
+        m.select("n"); m.unnest()
+        try same(m, "title", was)
+        #expect(Set(m.comp.clips.map(\.id)) == ["a", "title", "mover", "base"] && m.comp.clip("title")?.parent == "mover" && m.comp.clip("mover")?.parent == "base")
+        #expect(m.comp.clips.filter { $0.kind == .null }.allSatisfy { $0.start == 1 && $0.end == 4 && $0.lane > 0 && $0.props["opacity"] == nil } && m.selection == ["title", "mover", "base"])
+        #expect(m.comp.markers.map(\.t) == [2] && m.comp.markers.first?.name == "Two")
+        #expect(try remarks(m) == [])
+        // It is said that something is gone.
+        #expect(m.toast?.text.contains("“STILL”") ?? false)
+        // While it still plays somewhere else, its clips get ids of their own. A movement by chance stays the same.
+        let o = try ModelBench.open { nested(&$0); $0.mainComp.clips.append(.plain("n2", 4, 6, .comp) { $0.comp = "inner" }) }, before = try #require(o.project)
+        o.select("n"); o.unnest()
+        try same(o, try #require(o.comp.clips.first { $0.kind == .text }?.id), before)
+        #expect(o.comp.markers.isEmpty && o.project!.comp("inner") == before.comp("inner"))
+        // One whose time is a formula can't be taken apart: it plays something else than is in it.
+        o.editClip("n2", "Test") { $0.props["timeRemap"] = Prop(0, expression: "time * 2") }
+        o.select("n2")
+        #expect(o.unnestable.isEmpty)
     }
 
     /// At 23.976 frames a second two seconds aren't a number of frames.

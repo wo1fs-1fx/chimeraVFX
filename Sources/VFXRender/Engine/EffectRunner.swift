@@ -332,13 +332,18 @@ extension FrameContext {
         }
     }
 
+    /// What has to be looked for in a picture. When that fails it is said, and what is made without it isn't kept: the next time it may work.
+    private func seen<R>(_ look: () throws -> R) throws -> R {
+        do { return try look() } catch { guesses += 1; throw CommandError("macOS couldn't look for people in this picture, so it stays as it is here: \(error.localizedDescription)") }
+    }
+
     /// The faces of a frame. While it plays or is scrubbed through nobody waits for the frames around it: those ahead are looked at meanwhile.
-    private func faces(_ frame: SourceFrame, _ m: EffectMoment) -> [FacePlace] {
+    private func faces(_ frame: SourceFrame, _ m: EffectMoment) throws -> [FacePlace] {
         guard let finder = engine.subjects else { return [] }
         var film: FilmPictures?
         // (With a decoder of its own, which runs ahead of the one that shows the clip.)
         if let media = engine.media, let item = project.item(m.clip.media) { film = { [id = project.id, viewer = "\(m.comp.id).\(m.clip.id).faces"] in media.frame(item, project: id, number: $0, viewer: viewer) } }
-        let r = finder.faces(of: frame, film: film, quick: draft, device: engine.gpu.device)
+        let r = try seen { try finder.faces(of: frame, film: film, quick: draft, device: engine.gpu.device) }
         if !r.isSure { guesses += 1 }
         return r.list
     }
@@ -362,9 +367,9 @@ extension FrameContext {
             if let s = samples?.subject { return s }
             guard let source, let finder = engine.subjects else { return nil }
             expectSubjects(moment, finder)
-            return finder.subject(of: source, device: engine.gpu.device).map { Tex($0) }
+            return try seen { try finder.subject(of: source, device: engine.gpu.device) }.map { Tex($0) }
         case .faces:
-            let list = samples?.faces ?? source.map { faces($0, moment) } ?? []
+            let list = try samples?.faces ?? source.map { try faces($0, moment) } ?? []
             guard !list.isEmpty else { return nil }
             var data = [Float16](repeating: 0, count: FaceFinder.most * 8)
             for (i, f) in list.prefix(FaceFinder.most).enumerated() {

@@ -136,7 +136,7 @@ private struct ProjectName: View {
                     Text(name).font(Theme.font(13, 640).ui).foregroundStyle((inside && !over ? Theme.text2 : Theme.text).ui).truncationMode(.middle).frame(maxWidth: 250).fixedSize(horizontal: name.count < 28, vertical: false)
                         .padding(.leading, 7).frame(height: 24).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
+                .buttonStyle(.plain).help(inside ? "Back to the main timeline" : "Click to rename")
                 Button { Anchor.open(menu, under: "project") } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("Project Menu")
             }

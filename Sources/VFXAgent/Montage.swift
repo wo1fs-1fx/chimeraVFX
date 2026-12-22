@@ -73,7 +73,8 @@ enum Montage {
             let i = Int(a * 4).clamped(0, e.curve.count - 1), j = Int(b * 4).clamped(i, e.curve.count - 1), part = e.curve[i...j]
             return part.reduce(0, +) / Double(part.count)
         }
-        let places = starts.filter { $0 + length <= total + 0.05 }
+        // (All of the length that was asked for has to be there from it.)
+        let places = starts.filter { $0 + length <= total + 0.001 }
         guard !places.isEmpty else { return 0 }
         func worth(_ t: Double) -> Double {
             let third = length / 3, rise = (mean(t + third, t + length) - mean(t, t + third)).clamped(-0.4, 0.4)

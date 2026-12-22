@@ -641,8 +641,7 @@ public enum Timeline {
         guard t > clip.start + 1e-6, t < clip.end - 1e-6 else { return nil }
         // Movements by chance go on in the right part as they were, in copies of the two as well.
         var k = clip
-        k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
-        for i in k.effects.indices where k.effects[i].seed == nil { k.effects[i].seed = k.effects[i].id }
+        fixChance(&k)
         var a = trimmed(k, start: clip.start, end: t), b = trimmed(k, start: t, end: clip.end)
         for i in b.effects.indices { b.effects[i].ahead = (b.effects[i].ahead + t - clip.start).tidyTime }
         a.transitionOut = nil
@@ -651,6 +650,12 @@ public enum Timeline {
         if a.props["fadeOut"] != nil { a.props["fadeOut"] = nil }
         if b.props["fadeIn"] != nil { b.props["fadeIn"] = nil }
         return (a, b)
+    }
+
+    /// Movements by chance stay the ones they are when the clip or its effects get other ids.
+    static func fixChance(_ k: inout Clip) {
+        k.eachProp { if $1.expression != nil, $1.seed == nil { $1.seed = $0 } }
+        for i in k.effects.indices where k.effects[i].seed == nil { k.effects[i].seed = k.effects[i].id }
     }
 
     /// The same with lengths of whole frames.
@@ -1162,6 +1167,8 @@ public enum Timeline {
             c = now
             c.markers.removeAll { $0.t > a + e && $0.t < b - e }
             for i in c.markers.indices where c.markers[i].t >= b - e { c.markers[i].t = max(0, c.markers[i].t - d) }
+            (c.rangeIn, c.rangeOut) = (c.rangeIn.map(moved), c.rangeOut.map(moved))
+            if let from = c.rangeIn, let to = c.rangeOut, to - from < e { (c.rangeIn, c.rangeOut) = (nil, nil) }
             pack(&c)
             // (What stays can be in the way of what comes after it.)
             untangle(&c)

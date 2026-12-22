@@ -29,9 +29,9 @@ public final class EffectPreview: @unchecked Sendable {
         return f
     }()
     /// Where the person or main thing in `picture` is, in white. nil when there is none, or when the engine has nobody to ask (`subjects`).
-    private lazy var subject: MTLTexture? = frame.flatMap { engine.subjects?.subject(of: $0, device: engine.gpu.device) }
+    private lazy var subject: MTLTexture? = frame.flatMap { try? engine.subjects?.subject(of: $0, device: engine.gpu.device) }
     /// The faces in `picture`.
-    private lazy var faces: [FacePlace] = frame.flatMap { engine.subjects?.faces(of: $0, film: nil, quick: false, device: engine.gpu.device).list } ?? []
+    private lazy var faces: [FacePlace] = frame.flatMap { try? engine.subjects?.faces(of: $0, film: nil, quick: false, device: engine.gpu.device).list } ?? []
     /// Where they are in what `base` draws. (The one that is drawn fills the frame.)
     private func faces(_ w: Int, _ h: Int) -> [FacePlace] {
         guard let f = frame else { return [EffectPreview.drawn(aspect: Double(w) / Double(max(1, h)))] }

@@ -45,7 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         model.agents.start(model)
         window.show()
-        NSApp.activate(ignoringOtherApps: true)
+        // macOS brings an app to the front that is opened as usual, and leaves one alone that is opened in the background (`open -g`, hidden login items).
+        // Only a program that was started from a terminal has to ask.
+        if getppid() != 1 { NSApp.activate(ignoringOtherApps: true) }
         DispatchQueue.global(qos: .background).async { [store = model.store] in store.emptyTrash() }
     }
 

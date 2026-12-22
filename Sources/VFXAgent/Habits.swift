@@ -7,7 +7,7 @@ import VFXRender
 enum Habits {
     /// The command a word stands for; what goes with it is added to the arguments, unless something else was said.
     static func command(_ word: String, _ given: inout [String: JSON]) -> (op: Op, note: String)? {
-        guard let (name, more) = known(Easing.key(word), &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
+        guard let (name, more) = known(Easing.key(word), &given) ?? several(word, &given) ?? library(word, given) ?? built(word, &given), let op = Op.find(name) else { return nil }
         for (k, v) in more where !given.contains(where: { op.arg(k)?.answers(to: Easing.key($0.key)) ?? (Easing.key($0.key) == Easing.key(k)) }) { given[k] = v }
         let with = more.sorted { $0.key < $1.key }.map { "\"\($0.key)\": \($0.value.string())" }.joined(separator: ", ")
         return (op, "“\(word)” is called \(name) here\(with.isEmpty ? "" : ", with \(with)").")
@@ -77,12 +77,31 @@ enum Habits {
             return r
         case "panandzoom", "panzoom": return ("apply_motion", ["motion": "Ken Burns"])
         case "lift", "liftclip": return ("delete_clips", ["ripple": false])
+        // Of a clip, or of a stretch of time.
+        case "rippledelete", "rippledeleteclip": return has("clip", "clips", "clipid", "clipids", "id", "ids") && !has("from", "start", "starttime") ? ("delete_clips", ["ripple": true]) : ("delete_range", [:])
         case "subclip", "subclipped":
             // Seconds of the file.
             for (a, b) in [("start", "in"), ("starttime", "in"), ("tstart", "in"), ("end", "out"), ("endtime", "out"), ("tend", "out")] { if let k = given.keys.first(where: { Easing.key($0) == a }) { given[b] = given.removeValue(forKey: k) } }
             return ("trim", [:])
         default: return nil
         }
+    }
+
+    /// "trim_clips", "delete_items", "scale_layer": the same as for one clip, whatever clips are called elsewhere. (A layer can be a lane as well,
+    /// and a segment a stretch of time.)
+    private static func several(_ word: String, _ given: inout [String: JSON]) -> (String, [String: JSON])? {
+        var w = Op.words(word)
+        let named = given.keys.contains { Op.find("get_clip")?.arg($0)?.name == "clip" }, timed = given.keys.contains { ["from", "start", "starttime"].contains(Easing.key($0)) }
+        guard w.count > 1, let last = w.popLast(), ["clip", "clips", "item", "items", "element", "elements"].contains(last)
+                || named && (["layer", "layers"].contains(last) || !timed && ["segment", "segments"].contains(last)) else { return nil }
+        let verb = w.joined()
+        // "get_items" without one of them means the whole timeline.
+        if ["get", "list", "read", "show", "describe", "inspect", "view"].contains(verb), !named { return built(w.joined(separator: "_") + "_clips", &given) }
+        if let op = Op.find(verb + "clip") ?? Op.find(verb + "clips") { return (op.name, [:]) }
+        if let r = known(verb + "clip", &given) ?? known(verb, &given) { return r }
+        // What can be done without naming a clip is something else: "list", "extract".
+        if let op = Op.find(verb), op.args.contains(where: { $0.name == "clip" && $0.required }) || op.name == "show" { return (op.name, [:]) }
+        return built(w.joined(separator: "_") + "_clip", &given)
     }
 
     /// A lower third has two lines: who somebody is and what they do. The second is a "title" for many.
@@ -148,7 +167,8 @@ enum Habits {
     replace_media | replace swap change | audio music footage media video image photo source song | clip file
     duck_music | duck ducking sidechain | - | audio music auto under voice
     set_lane | mute solo hide lock unmute show unlock rename | track lane layer | -
-    show | select seek focus set move go jump | clip clips playhead cursor | to the time
+    show | select seek focus go jump | clip clips playhead cursor | to the time
+    show | set move | playhead cursor | to the time
     add_markers | add set create | chapter chapters cue marker | point at
     update_project | set change update | background resolution format fps ratio project size | aspect frame rate color video canvas settings the of
     speed_ramp | ramp ramping | - | speed velocity create add apply
@@ -200,8 +220,8 @@ enum Habits {
         var kind = w.count > 1 ? kinds[w[w.count - 1]] : nil
         if kind != nil { w.removeLast() } else if given.keys.contains(where: { ["fromclip", "toclip", "between", "side"].contains(Easing.key($0)) }) { kind = "transition" }
         let name = w.joined(separator: " "), k = Easing.key(name)
-        // (A sticker to add is a picture, not the effect that makes a sticker of one.)
-        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip) else { return nil }
+        // (A sticker to add is a picture, not the effect that makes a sticker of one. A clip that is stretched gets slower, and no transition.)
+        guard k.count > 1, k != "sticker" || given.keys.contains(where: Finder.isClip), k != "stretch" || kind != nil || w.count == Op.words(word).count else { return nil }
         func want(_ s: String) -> Bool { kind == nil || kind == s }
         func same(_ id: String, _ n: String) -> Bool { Easing.key(id) == k || Easing.key(n) == k }
         // What is put on a clip, and what makes a new one.
@@ -230,12 +250,13 @@ enum Habits {
         case "zoom", "zoomeffect", "slowzoom", "zoomin", "zoomout": return what.map { _ in "A slow zoom is a movement: apply_motion with “motion”: “Slow Push In” or “Slow Pull Out”. Any other is animate with “property”: “scale”." }
         case "opacity", "transparency", "scale", "position", "rotation", "rotate", "resize", "volume", "blendmode": return what.map { _ in "“\(word)” is a property of a clip: set changes it, animate moves it." }
         case "speed", "slowmotion", "slowmo", "fastforward", "timelapse", "timeremap", "timeremapping": return what.map { _ in "Speed is a property of a clip: set with “speed”: 0.5 for half as fast. speed_ramp changes it on the way." }
+        case "stretchclip", "stretchclips", "stretchvideo", "stretchlayer", "timestretch", "ratestretch": return "A clip gets longer or shorter in time by its speed: set with “speed”: 0.5 makes it twice as long, 2 half as long."
         case "crop", "cropclip", "cropvideo": return "Cropping is a property of a clip: set with cropLeft, cropRight, cropTop and cropBottom in percent."
         case "caption", "captions", "subtitle", "subtitles", "autocaptions", "closedcaptions": return what.map { _ in "Captions are texts on a lane of their own: add_captions makes them from a list of {start, end, text} or from SRT." }
         case "play", "playvideo", "previewvideo", "watch", "watchvideo", "playback", "pause", "stop": return "A video can't be played for you: contact_sheet shows all of it at a glance, render_frame one moment, and show puts it on the screen of the person."
         case "addtrack", "createtrack", "newtrack", "addlane", "createlane", "addlayer", "createlayer", "addvideotrack": return "Lanes need not be made: give a clip “lane”: 1 (or 2, -1…) and it is there."
         case "addwatermark", "watermark", "addlogo": return "Use add_text for words or add_clip for a picture, with \"position\": \"bottom right\", “opacity” and, for a picture, “scale”."
-        case "faceblur", "blurface", "blurfaces", "hideface", "hidefaces", "facetracking", "trackface", "anonymize": return "add_effect with “effect”: “hideFaces” finds every face by itself and stays on it."
+        case "faceblur", "blurface", "blurfaces", "hideface", "hidefaces", "facetracking", "trackface", "anonymize": return "add_effect with “effect”: “hideFaces” finds the faces by itself and stays on them."
         case "trackmotion", "motiontracking", "track", "tracker", "rotoscope": return "Things aren't tracked by themselves here, only faces (add_effect hideFaces) and the main person (add_effect cutout). add_mask with an effect (blur, mosaic) covers a place, and animate moves clips along by hand."
         case "addnullobject", "addnull", "nullobject", "createnull", "addcamera": return "It isn't needed: “parent” in set lets clips follow another one, and group makes one clip of several."
         case "voiceover", "texttospeech", "tts", "generatevoice", "speak", "generatemusic", "generateaudio", "generateimage", "generatevideo", "createimage": return "That can't be made here: bring it as a file with import_media or add_clip. add_generator makes backgrounds, add_text writes."

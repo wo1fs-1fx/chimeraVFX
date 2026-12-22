@@ -333,10 +333,20 @@ final class Draft {
     private struct Entry { let base: Project?; var now: Project; var what: [String] = [] }
     private var entries: [ID: Entry] = [:]
     private var made: [ID] = []
-    /// Things that can't be taken back (exports), for after the changes are safe.
-    private(set) var after: [() -> Void] = []
+    /// Things that can't be taken back (exports), for after the changes are safe. They say what went wrong with them.
+    private(set) var after: [() -> String?] = []
 
-    func afterwards(_ work: @escaping () -> Void) { after.append(work) }
+    func afterwards(_ work: @escaping () -> String?) { after.append(work) }
+
+    /// The same for work that throws.
+    func afterwards(_ what: String, _ work: @escaping () throws -> Void) { afterwards { do { try work(); return nil } catch { return "\(what): \(Show.error(error))" } } }
+
+    /// A step that fails halfway leaves nothing of itself behind.
+    func trying(_ step: () -> CommandResult) -> CommandResult {
+        let old = (entries, made, after, bars), r = step()
+        if !r.ok { (entries, made, after, bars) = old }
+        return r
+    }
 
     /// Clips that left bars in the frame when they were added.
     var bars: [(comp: ID, clip: ID)] = []

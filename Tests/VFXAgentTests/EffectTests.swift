@@ -439,7 +439,9 @@ import VFXRender
         #expect(try b.clip("c5").transitionOut?.type == "crossfade")
         let long = b.ok(["op": "add_transition", "clip": "c4", "duration": 9])
         #expect(try (b.clip("c4").transitionIn?.duration ?? 9) <= 2 && long.warnings.contains { $0.contains("can't be longer") })
-        b.ok(["op": "remove_transition", "clip": "all"])
+        // Each is counted once, though it lies between two clips.
+        let n = try b.comp.clips.reduce(0) { $0 + ($1.transitionIn == nil ? 0 : 1) + ($1.transitionOut == nil ? 0 : 1) }
+        #expect(b.ok(["op": "remove_transition", "clip": "all"]).message == "Removed \(n) transitions.")
         #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
         // Clips that begin with their file: both pictures move when it lies after the cut. Those that have footage on both sides get it over the cut.
         let v = try Bench.trip()

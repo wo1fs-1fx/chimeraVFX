@@ -71,20 +71,18 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
 
     public init() {}
 
-    public func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? {
+    public func subject(of frame: SourceFrame, device: MTLDevice) throws -> MTLTexture? {
         let key = Key(frame)
         if let m = remembered(key, device) { return m }
         work.lock()
         defer { work.unlock() }
         if let m = remembered(key, device) { return m }
-        do {
-            let m = try autoreleasepool {
-                let t = try tools(device), c = take(key) ?? Coming(key)
-                return try mask(c.sight { try look(frame, t) }, t)
-            }
-            remember(m, key)
-            return m
-        } catch { return nil } // Not remembered: the next time it may work.
+        let m = try autoreleasepool {
+            let t = try tools(device), c = take(key) ?? Coming(key)
+            return try mask(c.sight { try look(frame, t) }, t)
+        }
+        remember(m, key)
+        return m
     }
 
     public func expect(_ frame: SourceFrame, device: MTLDevice) {
@@ -105,8 +103,8 @@ public final class SubjectFinder: SubjectSource, @unchecked Sendable {
     }
 
     private let heads = FaceFinder()
-    public func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) -> (list: [FacePlace], isSure: Bool) {
-        heads.faces(of: frame, film: film, quick: quick) { [self] f in
+    public func faces(of frame: SourceFrame, film: FilmPictures?, quick: Bool, device: MTLDevice) throws -> (list: [FacePlace], isSure: Bool) {
+        try heads.faces(of: frame, film: film, quick: quick) { [self] f in
             let (w, h) = Self.size(f), (pixels, small) = try tools(device).upright(f, w, h)
             return (pixels, Self.small(small))
         }

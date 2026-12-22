@@ -32,7 +32,7 @@ final class FaceTracks {
     /// All that have to be known for a frame. (One more than count for it, to tell a cut from a flash and how somebody moves.)
     func around(_ n: Int) -> [Int] { numbers(from: n, -1, reach + 1) + numbers(from: n, 1, reach + 1) }
     /// Nothing that isn't known yet can change what a frame has.
-    func isSure(_ n: Int) -> Bool { around(n).allSatisfy { sights[$0] != nil } }
+    func isSure(_ n: Int) -> Bool { sights[n] != nil && around(n).allSatisfy { sights[$0] != nil } }
 
     /// Small pictures of some seconds are kept.
     func tidy() {
@@ -55,11 +55,13 @@ final class FaceTracks {
     private typealias Found = (number: Int, face: FacePlace)
 
     /// Every face in a frame, the main one first.
-    func faces(_ n: Int) -> [FacePlace] {
-        guard let now = sights[n] else { return [] }
+    /// - Parameter passing: what it shows when it couldn't be looked at properly. That counts for now.
+    func faces(_ n: Int, passing: Sight? = nil) -> [FacePlace] {
         // (What follows from half of it isn't remembered.)
-        let kept = known, isSure = isSure(n)
-        defer { if !isSure { known = kept } }
+        let kept = known, isSure = isSure(n), isPassing = sights[n] == nil
+        if isPassing { sights[n] = passing }
+        defer { if !isSure { known = kept }; if isPassing { sights[n] = nil } }
+        guard let now = sights[n] else { return [] }
         let before = shot(n, -1), after = shot(n, 1)
         var out = now.faces.indices.map { steadied(now.faces[$0], n, chain($0, n, before), chain($0, n, after)) }
         // Who isn't found here, but before or after it.
@@ -81,6 +83,8 @@ final class FaceTracks {
             out.append(f)
         }
         out += next.map(\.place)
+        // While it can't be looked at nobody counts as gone: they are where they were in the nearest frame that is known, however long it takes.
+        if isPassing, out.isEmpty, let o = sights.keys.filter({ $0 != n }).min(by: { (abs($0 - n), $0) < (abs($1 - n), $1) }), !isCut(o, n) { return faces(o) }
         return out.sorted(by: FacePlace.isBefore)
     }
 

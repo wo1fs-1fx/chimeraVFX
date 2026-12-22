@@ -44,15 +44,17 @@ final class FaceFinder: @unchecked Sendable {
     ///   - film: gets other pictures of the same film. Without it, only this one counts.
     ///   - quick: doesn't wait for the frames around it. `isSure` says whether all of them were known.
     ///   - look: gets the picture upright, and a small copy of it.
-    func faces(of frame: SourceFrame, film picture: FilmPictures?, quick: Bool, _ look: @escaping @Sendable (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) -> (list: [FacePlace], isSure: Bool) {
-        guard let p = frame.place, let picture else { return (alone(frame, look), true) }
+    /// - Throws: when Vision couldn't look at it, and nothing around it says who is there. The next time it may work.
+    func faces(of frame: SourceFrame, film picture: FilmPictures?, quick: Bool, _ look: @escaping @Sendable (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) throws -> (list: [FacePlace], isSure: Bool) {
+        guard let p = frame.place, let picture else { return try alone(frame, look) }
         let film = tracks(p, frame)
         lock.lock()
         let done = film.settled[p.number], before = film.last
         film.last = p.number
         lock.unlock()
         if let done { expect(film, after: p.number, before, picture, look); return (done, true) }
-        guard sight(film, p.number, { frame }, look) != nil else { return ([], false) }
+        let (own, trouble) = sight(film, p.number, { frame }, look)
+        if own == nil, let trouble { throw trouble }
         lock.lock()
         let missing = quick ? [] : film.around(p.number).filter { film.sights[$0] == nil }
         lock.unlock()
@@ -61,11 +63,12 @@ final class FaceFinder: @unchecked Sendable {
             helpers.addOperations(missing.map { n in let o = BlockOperation { [self] in _ = sight(film, n, { picture(n) }, look) }; o.queuePriority = .high; return o }, waitUntilFinished: true)
         }
         lock.lock()
-        let isSure = film.isSure(p.number), list = Array(film.faces(p.number).prefix(Self.most))
+        let isSure = film.isSure(p.number), list = Array(film.faces(p.number, passing: own).prefix(Self.most))
         if isSure { film.settled[p.number] = list }
         film.tidy()
         lock.unlock()
         expect(film, after: p.number, before, picture, look)
+        if list.isEmpty, !isSure, let trouble { throw trouble }
         return (list, isSure)
     }
 
@@ -98,46 +101,58 @@ final class FaceFinder: @unchecked Sendable {
         return films.last!
     }
 
-    /// What a frame shows by itself. Whoever comes first looks at it, others wait. Not remembered when it fails: the next time it may work.
-    private func sight(_ film: FaceTracks, _ n: Int, _ frame: () -> SourceFrame?, _ look: (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) -> FaceTracks.Sight? {
+    /// What a frame shows by itself. Whoever comes first looks at it, others wait. When Vision fails it is only what was found nevertheless, and that isn't
+    /// remembered: the next time it may work.
+    private func sight(_ film: FaceTracks, _ n: Int, _ frame: () -> SourceFrame?, _ look: (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) -> (FaceTracks.Sight?, trouble: Error?) {
         lock.lock()
         while film.busy.contains(n) { lock.wait() }
-        if let s = film.sights[n] { lock.unlock(); return s }
+        if let s = film.sights[n] { lock.unlock(); return (s, nil) }
         film.busy.insert(n)
         lock.unlock()
-        let s = autoreleasepool { frame().flatMap { try? look($0) }.map { FaceTracks.Sight(faces: Self.find($0.0, closer: [Self.quarters[n / film.step % 4]]), small: $0.1) } }
+        var s: FaceTracks.Sight?, trouble: Error?
+        autoreleasepool {
+            do {
+                guard let (pixels, small) = try frame().map(look) else { return }
+                let found = Self.find(pixels, closer: [Self.quarters[n / film.step % 4]])
+                s = FaceTracks.Sight(faces: found.faces, small: small); trouble = found.trouble
+            } catch { trouble = error }
+        }
         lock.lock()
         film.busy.remove(n)
-        film.sights[n] = s
+        if trouble == nil { film.sights[n] = s }
         lock.broadcast()
         lock.unlock()
-        return s
+        return (s, trouble)
     }
 
-    private func alone(_ frame: SourceFrame, _ look: (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) -> [FacePlace] {
+    private func alone(_ frame: SourceFrame, _ look: (SourceFrame) throws -> (CVPixelBuffer, SmallPicture)) throws -> (list: [FacePlace], isSure: Bool) {
         let key = Key(identity: frame.identity, width: frame.width, height: frame.height)
         lock.lock()
         let there = photos[key]
         lock.unlock()
-        if let there { return there }
-        guard let pixels = try? autoreleasepool(invoking: { try look(frame).0 }) else { return [] }
-        let all = Array(autoreleasepool { Self.find(pixels, closer: Self.quarters) }.sorted(by: FacePlace.isBefore).prefix(Self.most))
+        if let there { return (there, true) }
+        let found = try autoreleasepool { Self.find(try look(frame).0, closer: Self.quarters) }, all = Array(found.faces.sorted(by: FacePlace.isBefore).prefix(Self.most))
+        if let trouble = found.trouble {
+            if all.isEmpty { throw trouble }
+            return (all, false)
+        }
         lock.lock()
         if photos.count > 5000 { photos = [:] }
         photos[key] = all
         lock.unlock()
-        return all
+        return (all, true)
     }
 
     /// In the whole picture only faces that are higher than a sixteenth of it are found, in a part of it also those of half that height. In a film each
     /// frame takes a closer look at another one of these: whoever is found in it is followed through the frames between.
     private static let quarters = [(0, 0), (0.44, 0.44), (0.44, 0), (0, 0.44)].map { CGRect(x: $0.0, y: $0.1, width: 0.56, height: 0.56) }
 
-    private static func find(_ b: CVPixelBuffer, closer parts: [CGRect]) -> [FacePlace] {
+    private static func find(_ b: CVPixelBuffer, closer parts: [CGRect]) -> (faces: [FacePlace], trouble: Error?) {
         let w = Double(CVPixelBufferGetWidth(b)), h = Double(CVPixelBufferGetHeight(b)), bodies = VNDetectHumanBodyPoseRequest(), handler = VNImageRequestHandler(cvPixelBuffer: b)
         let faces = ([CGRect(x: 0, y: 0, width: 1, height: 1)] + parts).map { r in let f = VNDetectFaceRectanglesRequest(); f.regionOfInterest = r; return f }
         // (One that fails doesn't keep the others from answering.)
-        for r in faces + [bodies] as [VNRequest] { try? handler.perform([r]) }
+        var trouble: Error?
+        for r in faces + [bodies] as [VNRequest] { do { try handler.perform([r]) } catch { trouble = error } }
         var out: [FacePlace] = []
         for o in faces.flatMap({ $0.results ?? [] }) where o.confidence > 0.4 {
             // Vision's boxes reach from the forehead to below the mouth.
@@ -153,7 +168,7 @@ final class FaceFinder: @unchecked Sendable {
             // (Both eyes tell better how it is tilted.)
             if let tilt { out[i].tilt = tilt }
         }
-        return out
+        return (out, trouble)
     }
 
     /// Where the face of a body is, how large, and how it is tilted when both eyes tell. Nil for a head seen from behind.

@@ -46,7 +46,9 @@ struct FontList: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .onAppear { DispatchQueue.main.async { scroll.scrollTo(now, anchor: .center) } }
+                .onAppear { show(scroll) }
+                // (The first time, the fonts come a moment later.)
+                .onChange(of: all) { show(scroll) }
                 .onChange(of: at) { if let at { scroll.scrollTo(at) } }
             }
             .overlay { if found.isEmpty { Text(all.isEmpty ? "Looking at your fonts…" : "No font is called that").font(Theme.font(11.5, 480).ui).foregroundStyle(Theme.text3.ui) } }
@@ -54,6 +56,9 @@ struct FontList: View {
         .task { all = await FontPictures.shared.load() }
         .onChange(of: query) { at = nil }
     }
+
+    /// The font there is now, in the middle of the list.
+    private func show(_ scroll: ScrollViewProxy) { DispatchQueue.main.async { scroll.scrollTo(now, anchor: .center) } }
 
     private func row(_ n: String, _ id: String, _ here: String?) -> some View {
         Button { choose(n) } label: {

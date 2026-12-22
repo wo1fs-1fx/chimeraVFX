@@ -72,7 +72,7 @@ extension Op {
         Op("delete_range", .clips, .changes, "Cuts a piece out of the video, like a mistake in the middle: from one time to another, on all lanes. What comes after closes up", [
             .need("from", .time, "Start of the stretch", aliases: ["start", "a"]), .need("to", .time, "End of the stretch", aliases: ["end", "b", "until"]),
             Arg("keep", .clips, "Clips that stay as they are, like the music", aliases: ["except"]), .comp,
-        ], aliases: ["cut_out", "remove_range", "extract", "ripple_delete"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
+        ], aliases: ["cut_out", "remove_range", "extract"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
             .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it when “lane” is another one", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
         ], aliases: ["duplicate_clip", "duplicate_clips", "copy_clip", "copy_clips", "clone"], order: ["clip", "to"], example: ["clip": "c4", "to": 12], run: Editing.duplicate),
