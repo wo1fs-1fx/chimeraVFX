@@ -41,7 +41,7 @@ struct IconButton: View {
         .opacity(enabled ? 1 : 0.35)
         .onHover { over = $0 }
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(help).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -119,7 +119,7 @@ struct Segments<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .help(it.help)
-                .accessibilityLabel(it.help.isEmpty ? (it.title ?? "") : it.help)
+                .accessibilityLabel(it.help.isEmpty ? (it.title ?? "") : it.help).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(2)
