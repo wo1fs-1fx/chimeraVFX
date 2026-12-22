@@ -68,7 +68,7 @@ struct Tick: View {
 }
 
 /// A button that does something only while it is held.
-struct HoldButton: View {
+struct CompareButton: View {
     let symbol: String
     let help: String
     let hold: (Bool) -> Void
@@ -130,7 +130,7 @@ struct EffectHead: View {
                 IconButton("circle.dashed.inset.filled", k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone", size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
             }
             if d != nil {
-                HoldButton(symbol: "circle.lefthalf.filled", help: "Hold to see the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
+                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to see the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
                 MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(e, k) }
             }
             MenuButton("ellipsis", "More", size: 20, glyph: 11, tint: Theme.text3) { desk.menu(e, d, k) }

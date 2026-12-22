@@ -32,7 +32,7 @@ private struct Words: View {
 }
 
 /// A title inside a panel.
-private struct Quiet: View {
+private struct SmallTitle: View {
     let text: String
     init(_ t: String) { text = t }
     var body: some View { Label10(text).padding(.leading, Columns.start).frame(height: 28) }
@@ -99,7 +99,7 @@ struct TransitionPanel: View {
 
     @ViewBuilder private func settings(_ k: Clip, _ t: VFXCore.Transition, _ d: EffectDef) -> some View {
         let owner: PropRef.Owner = ref.atStart ? .transitionIn : .transitionOut
-        HStack { Quiet(d.name); Spacer(); if !t.params.isEmpty { IconButton("arrow.uturn.backward", "Reset its settings", size: 22, glyph: 10) { edit("Reset Transition") { $0.params = [:] } }.padding(.trailing, 7) } }.padding(.top, 6)
+        HStack { SmallTitle(d.name); Spacer(); if !t.params.isEmpty { IconButton("arrow.uturn.backward", "Reset its settings", size: 22, glyph: 10) { edit("Reset Transition") { $0.params = [:] } }.padding(.trailing, 7) } }.padding(.top, 6)
         let list = d.params.filter { holds($0.condition, k, owner) }
         ForEach(list, id: \.id) { s in if let r = read(k, owner, s) { SettingBody(desk: desk, columns: columns, spec: s, r: r).equatable() } }
     }
@@ -229,17 +229,17 @@ struct CompPanel: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Quiet("Format")
+                    SmallTitle("Format")
                     HStack(spacing: 6) { ForEach(CompPanel.formats) { f in FormatTile(format: f, on: fits(f, c)) { use(f, c) } } }.padding(.horizontal, Columns.edge).padding(.bottom, 7)
                     size(c)
                     PartEnd(open: true)
-                    Quiet("Picture")
+                    SmallTitle("Picture")
                     picture(c)
                     PartEnd(open: true)
-                    Quiet("Timeline")
+                    SmallTitle("Timeline")
                     timeline(c)
                     PartEnd(open: true)
-                    Quiet("In This Project")
+                    SmallTitle("In This Project")
                     holds()
                 }
                 .padding(.bottom, 24).background(QuietScroller())
