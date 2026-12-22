@@ -64,7 +64,7 @@ struct PanelRoot: View {
             let c = Columns(width: g.size.width)
             Group {
                 let m = desk.model
-                if let k = desk.clip { ClipPanel(desk: desk, columns: c, clip: k) } else if let t = m.transition { TransitionPanel(desk: desk, columns: c, ref: t) } else if let i = m.marker { MarkerPanel(desk: desk, columns: c, id: i) } else if !m.keys.isEmpty { KeysPart(desk: desk, columns: c) } else if m.project != nil { CompPanel(desk: desk, columns: c) }
+                if let t = desk.transition { TransitionPanel(desk: desk, columns: c, ref: t) } else if let k = desk.clip { ClipPanel(desk: desk, columns: c, clip: k) } else if let i = m.marker { MarkerPanel(desk: desk, columns: c, id: i) } else if !m.keys.isEmpty { KeysPart(desk: desk, columns: c) } else if m.project != nil { CompPanel(desk: desk, columns: c) }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
         }
@@ -96,8 +96,8 @@ struct ClipPanel: View {
                     .disabled(locked)
                 }
                 // What was added or chosen elsewhere comes into view; what was clicked here is in view already.
-                .onChange(of: desk.model.effect) { _, e in if let e, !desk.quiet { reveal(.effect(e), scroll) } }
-                .onChange(of: desk.model.mask) { _, m in if let m, !desk.quiet { reveal(.mask(m), scroll) } }
+                .onChange(of: desk.model.effect) { _, e in if let e, !desk.quiet { desk.fold(Part.effects.rawValue, true); desk.folded.remove(e); reveal(.effect(e), scroll) } }
+                .onChange(of: desk.model.mask) { _, m in if let m, !desk.quiet { desk.fold(Part.masks.rawValue, true); reveal(.mask(m), scroll) } }
                 .onChange(of: desk.ring.wanted) { _, w in if let w, let l = desk.line(of: w, in: lines) { scroll.scrollTo(l) } }
             }
             .overlay { if desk.landing == .clip { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent.ui, lineWidth: 1.5).background(RoundedRectangle(cornerRadius: 8).fill(Theme.wash.ui)).padding(3).allowsHitTesting(false) } }
@@ -131,7 +131,9 @@ struct LineView: View {
     let columns: Columns
     let line: PanelLine
 
-    var body: some View {
+    var body: some View { content.simultaneousGesture(TapGesture().onEnded { desk.touched(line) }) }
+
+    @ViewBuilder private var content: some View {
         switch line {
         case .title(let p): TitleRow(desk: desk, columns: columns, part: p)
         case .end(let p): PartEnd(open: desk.clip.map { desk.isOpen(p, $0) } ?? false)
@@ -144,12 +146,13 @@ struct LineView: View {
         case .addEffect: AddEffectRow(desk: desk, columns: columns)
         case .mask(let id): MaskHead(desk: desk, columns: columns, id: id)
         case .maskEnd(let id): CardPiece(place: .bottom, on: desk.model.mask == id).frame(height: 7).padding(.bottom, 5)
+        case .noMasks: Sentence("Masks show only a part of the clip, or limit an effect to it. Draw one with the tools above.", columns)
         }
     }
 
     @ViewBuilder private func surface(_ o: PropRef.Owner) -> some View {
         switch o {
-        case .effect(let e): CardPiece(place: .middle, on: desk.model.effect == e).onTapGesture { desk.pick(effect: e) }
+        case .effect(let e): CardPiece(place: .middle, on: desk.model.effect == e)
         case .mask: CardPiece(place: .middle, on: true)
         default: EmptyView()
         }
@@ -163,6 +166,17 @@ struct LineView: View {
         .padding(.leading, Columns.start).padding(.trailing, Columns.edge)
         .frame(width: columns.width, height: t.isEmpty ? 11 : 26)
         .background { surface(o) }
+    }
+}
+
+/// What a part is for, while nothing is in it.
+struct Sentence: View {
+    let text: String
+    let columns: Columns
+    init(_ t: String, _ c: Columns) { text = t; columns = c }
+    var body: some View {
+        Text(text).font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+            .frame(width: columns.full, alignment: .leading).padding(.leading, Columns.start).padding(.bottom, 1)
     }
 }
 
@@ -184,7 +198,7 @@ struct TitleRow: View {
             let open = desk.isOpen(part, k), used = desk.used(part, k), count = part == .effects ? k.effects.count : (part == .masks ? k.masks.count : 0)
             HStack(spacing: 0) {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui)
-                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: Columns.start)
+                    .rotationEffect(.degrees(open ? 90 : 0)).offset(x: 1.5).frame(width: Columns.start)
                 Label10(part.title, color: over ? Theme.text : Theme.text2)
                 if count > 0 { Text("\(count)").font(Theme.digits(10, .medium).ui).foregroundStyle(Theme.text3.ui).padding(.leading, 6) } else if used { Circle().fill(Theme.accent.ui).frame(width: 5, height: 5).padding(.leading, 7).help("Something here was changed") }
                 Spacer(minLength: 4)
@@ -194,7 +208,7 @@ struct TitleRow: View {
             .frame(width: columns.width, height: 28)
             .contentShape(Rectangle())
             .onTapGesture {
-                let all = NSEvent.modifierFlags.contains(.option)
+                let all = Held.keys.contains(.option)
                 withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
             }
             .onHover { over = $0 }
@@ -220,7 +234,7 @@ struct TitleRow: View {
     private func tool(_ symbol: String, _ t: ViewerState.Tool, _ shape: Mask.Shape, _ help: String) -> some View {
         IconButton(symbol, help, on: desk.arms(t), size: 22, glyph: 11) {
             guard let k = desk.clip else { return }
-            if NSEvent.modifierFlags.contains(.option) { desk.model.addMask(shape, on: k.id) } else { desk.arm(t, k) }
+            if Held.keys.contains(.option) { desk.model.addMask(shape, on: k.id) } else { desk.arm(t, k) }
         }
     }
 

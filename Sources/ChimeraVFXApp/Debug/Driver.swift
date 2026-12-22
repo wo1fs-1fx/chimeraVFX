@@ -26,7 +26,8 @@ final class DriverApplication: NSApplication {
 ///                                              or one from a file: "/path/project.json"
 ///   {"open": "project-id"}                     opens a saved project
 ///   {"click": [x, y], "count": 2, "flags": ["shift"], "right": true, "who": true}   ("who" prints the views under the pointer)
-///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png"}   ("snap": a picture just before letting go)
+///   {"drag": [[x, y], [x, y], …], "steps": 12, "flags": ["option"], "hold": true, "snap": "file.png", "escape": true}
+///                                              ("snap": a picture just before letting go; "escape": gives up before the end, and goes on moving)
 ///   {"context": [x, y], "choose": "Rename"}    the right-click menu there, without opening it: prints it, and does one of its items ("Sort By/Name" in a submenu)
 ///   {"move": [x, y]}   {"scroll": [x, y, dx, dy], "flags": ["command"]}   {"pinch": [x, y, 0.2]}
 ///   {"key": "b", "flags": []}                  also "left", "right", "up", "down", "space", "delete", "escape", "return", "tab", "f9"
@@ -158,6 +159,11 @@ enum Driver {
                 await pause(0.012)
             } }
             if let file = s["snap"]?.text { await pause(0.25); snap(file) }
+            if s["escape"]?.bool ?? false {
+                key("escape", [])
+                await pause(0.1)
+                for i in 1...3 { mouse(.leftMouseDragged, NSPoint(x: pts[pts.count - 1].x + CGFloat(i), y: pts[pts.count - 1].y), f); await pause(0.012) }
+            }
             if !(s["hold"]?.bool ?? false) { mouse(.leftMouseUp, pts[pts.count - 1], f) }
             await pause(0.2)
             return
@@ -386,6 +392,7 @@ enum Driver {
         o["exports"] = .array(model.exports.jobs.map { .string("\($0.url.path) \($0.state) \(Int($0.progress * 100)) %") })
         o["found"] = .array(model.panels.over == .palette ? model.palette.hits.prefix(12).enumerated().map { i, h in .string("\(i == model.palette.picked ? "> " : "")\(h.entry.title) | \(h.entry.detail) | \(h.entry.kind)") } : [])
         o["problems"] = .object(model.problems.mapValues { .string($0) })
+        o["clipboard"] = AppModel.clipboard.string(forType: .string).map { .string($0) } ?? .null
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
         o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
         let s = model.player.screen.stats

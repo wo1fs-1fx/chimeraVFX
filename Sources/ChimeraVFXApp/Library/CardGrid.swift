@@ -58,7 +58,7 @@ final class CardSheet: NSView, KeyTaker {
     let files: FilePictures
     private var watchers: [Watcher] = []
     private var shown: LibraryState.Page
-    var shelves: [Shelf] { shown.shelves }
+    var shelves: [CardShelf] { shown.shelves }
     private(set) var slots: [Slot] = []
     private var starts: [(id: String, y: CGFloat)] = []
     private var places: [String: Int] = [:]
@@ -187,8 +187,8 @@ final class CardSheet: NSView, KeyTaker {
         if frame.size != NSSize(width: width, height: height) { setFrameSize(NSSize(width: width, height: height)) }
     }
 
-    private func title(_ s: Shelf, _ y: CGFloat) -> CALayer {
-        let row = Quiet(), icon = Quiet(), words = Words()
+    private func title(_ s: CardShelf, _ y: CGFloat) -> CALayer {
+        let row = QuietLayer(), icon = QuietLayer(), words = Words()
         row.frame = CGRect(x: CardSheet.edge, y: y, width: width - CardSheet.edge * 2, height: CardSheet.head)
         icon.contentsScale = density
         icon.contentsGravity = .left

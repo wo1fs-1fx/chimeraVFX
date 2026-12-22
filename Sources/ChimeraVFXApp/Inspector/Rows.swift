@@ -46,18 +46,19 @@ struct KeyMark: View {
     var body: some View {
         if r.mark != .fixed {
             ZStack {
-                Button { if NSEvent.modifierFlags.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
+                Button { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
                     Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
-                        .frame(width: 8, height: 8).frame(width: 13, height: 20).contentShape(Rectangle())
+                        .frame(width: 8, height: 8).frame(width: 15, height: 20).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).onHover { hot = $0 }
                 .help(r.mark == .here ? "Remove the keyframe here" : "Set a keyframe here. ⌥-click for an expression")
                 .accessibilityLabel(r.mark == .here ? "Remove Keyframe" : "Add Keyframe")
                 if over, r.before || r.after {
-                    arrow("chevron.compact.left", -1, "Previous keyframe").offset(x: -9.5).opacity(r.before ? 1 : 0.25).disabled(!r.before)
-                    arrow("chevron.compact.right", 1, "Next keyframe").offset(x: 9.5).opacity(r.after ? 1 : 0.25).disabled(!r.after)
+                    arrow("chevron.compact.left", -1, "Previous keyframe").offset(x: -8).opacity(r.before ? 1 : 0.25).disabled(!r.before)
+                    arrow("chevron.compact.right", 1, "Next keyframe").offset(x: 8).opacity(r.after ? 1 : 0.25).disabled(!r.after)
                 }
             }
+            .offset(x: 1.5)
         }
     }
 
@@ -68,7 +69,7 @@ struct KeyMark: View {
         }
     }
     private func arrow(_ s: String, _ by: Int, _ help: String) -> some View {
-        Button { desk.model.jumpKey(r.ref, by) } label: { Image(systemName: s).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text2.ui).frame(width: 8, height: 20).contentShape(Rectangle()) }
+        Button { desk.model.jumpKey(r.ref, by) } label: { Image(systemName: s).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.text2.ui).frame(width: 6, height: 20).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 
@@ -116,7 +117,7 @@ struct SettingBody: View, Equatable {
             }
             if spec.kind == .curve {
                 ToneField(points: r.value.curve, lit: r.changed) { v, done in desk.set(r.ref, .curve(v), done) }
-                    .frame(width: columns.full - 14, height: 128).padding(7).well().padding(.leading, Columns.start).padding(.bottom, 6)
+                    .frame(width: columns.full, height: 142).well().padding(.leading, Columns.start).padding(.bottom, 6)
             }
             if r.open || r.code != nil { ExpressionLine(desk: desk, columns: columns, spec: spec, r: r) }
         }
@@ -141,7 +142,7 @@ struct SettingControl: View {
         case .number: number
         case .angle:
             HStack(spacing: Columns.gap) {
-                Dial(value: r.value.number, lit: r.changed) { set(.number(spec.fit($0)), $1) }
+                Dial(value: r.value.number, up: ["rotation", "rotationX", "rotationY"].contains(spec.id), lit: r.changed) { set(.number(spec.fit($0)), $1) }
                 field(r.value.number, "") { set(.number($0), $1) }
             }
         case .point: if spec.isLinked || PointRow.sizes.contains(spec.id) { PointRow(desk: desk, columns: columns, spec: spec, r: r) } else { pair }

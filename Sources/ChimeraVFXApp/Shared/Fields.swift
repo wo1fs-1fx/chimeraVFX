@@ -52,6 +52,10 @@ enum Calc {
     }
 }
 
+/// The modifier keys that go with what is happening now: every click and every step of a drag brings them along.
+@MainActor
+enum Held { static var keys: NSEvent.ModifierFlags { NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags } }
+
 /// The fields of a panel in their order, so Tab goes on from one to the next. A panel puts it into the environment as `fieldRing`.
 @MainActor @Observable
 final class FieldRing {
@@ -76,6 +80,14 @@ struct RingPlace: ViewModifier {
     @Environment(\.fieldRing) private var ring
     func body(content: Content) -> some View {
         content.onChange(of: ring?.wanted, initial: true) { if let place, ring?.wanted == place { ring?.wanted = nil; begin() } }
+    }
+}
+
+extension NSTextView {
+    /// The cursor and what is selected, in the app's purple.
+    func inOurColors() {
+        insertionPointColor = Theme.accent
+        selectedTextAttributes = [.backgroundColor: Theme.accentDeep.faded(0.7)]
     }
 }
 
@@ -125,7 +137,7 @@ struct TypeLine: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let w = self.window else { return }
                 w.makeFirstResponder(self)
-                (self.currentEditor() as? NSTextView)?.insertionPointColor = Theme.accent
+                (self.currentEditor() as? NSTextView)?.inOurColors()
             }
         }
     }
@@ -244,12 +256,12 @@ struct NumberField: View {
         .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { g in
             guard !typing, enabled else { return }
             if from == nil { from = value; travelled = 0; sum = value }
-            let f = NSEvent.modifierFlags, k = f.contains(.shift) ? 10.0 : (f.contains(.option) ? 0.1 : 1)
+            let f = Held.keys, k = f.contains(.shift) ? 10.0 : (f.contains(.option) ? 0.1 : 1)
             sum += Double(g.translation.width - travelled) * perPoint * k
             travelled = g.translation.width
             let v = fit(round(sum, fine: f.contains(.option)))
             if v != value { change(v, false) }
-        }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: NSEvent.modifierFlags.contains(.option))), true) } })
+        }.onEnded { _ in if from != nil { from = nil; change(fit(round(sum, fine: Held.keys.contains(.option))), true) } })
         .simultaneousGesture(TapGesture().onEnded { begin() })
         .modifier(RingPlace(place: place) { begin() })
         .opacity(enabled ? 1 : 0.4)
@@ -304,6 +316,8 @@ struct SlideBar: View {
     let change: (Double, Bool) -> Void
     @State private var over = false
     @State private var dragging = false
+    /// The second click of a double-click brought the default back: the rest of it changes nothing.
+    @State private var done = false
     @Environment(\.isEnabled) private var enabled
 
     init(_ value: Double, in range: ClosedRange<Double>, origin: Double? = nil, integer: Bool = false, lit: Bool = true, change: @escaping (Double, Bool) -> Void) {
@@ -319,7 +333,7 @@ struct SlideBar: View {
             let spot = { (x: CGFloat) -> Double in
                 let v = range.lowerBound + Double((x - 5) / w).clamped(0, 1) * len
                 if integer { return v.rounded() }
-                if let o = origin, abs(at(o) - x) < 3, !NSEvent.modifierFlags.contains(.command) { return o }
+                if let o = origin, abs(at(o) - x) < 3, !Held.keys.contains(.command) { return o }
                 return v
             }
             ZStack(alignment: .topLeading) {
@@ -332,11 +346,15 @@ struct SlideBar: View {
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                if !dragging, let o = origin, let e = NSApp.currentEvent, e.type == .leftMouseDown, e.clickCount == 2 { done = true; change(o, true) }
                 dragging = true
+                guard !done else { return }
                 let v = spot(d.location.x)
                 if v != value { change(v, false) }
-            }.onEnded { d in dragging = false; change(spot(d.location.x), true) })
-            .simultaneousGesture(TapGesture(count: 2).onEnded { if let o = origin { change(o, true) } })
+            }.onEnded { d in
+                dragging = false
+                if done { done = false } else { change(spot(d.location.x), true) }
+            })
         }
         .frame(height: 20).onHover { over = $0 }.opacity(enabled ? 1 : 0.4)
         .accessibilityElement().accessibilityValue(Calc.text(value))
