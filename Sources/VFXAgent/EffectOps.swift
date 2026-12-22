@@ -385,11 +385,11 @@ enum Effects {
 
         /// Beats are marked in the song that plays; otherwise a song has to come first, or the sound of a video has some.
         private func supply(_ p: Project) -> JSON? {
-            let songs = p.media.filter { $0.kind == .audio }, heard = comp.clips.filter { k in k.enabled && !k.muted && (p.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false) }
-            func mark(_ m: ID) -> JSON { ["op": "analyze_media", "project": .string(p.id), "media": .string(m), "find": "beats", "markers": true] }
-            if needs.contains(.beats), let s = songs.first(where: { s in heard.contains { $0.media == s.id } }) { return mark(s.id) }
-            if let s = songs.first { return ["op": "add_clip", "project": .string(p.id), "media": .string(s.id), "at": 0, "end": "end", "fadeOut": 2] }
-            return needs.contains(.sound) ? nil : heard.max { $0.duration < $1.duration }?.media.map(mark)
+            let heard = p.music(for: comp)
+            func mark(_ m: MediaItem) -> JSON { ["op": "analyze_media", "project": .string(p.id), "media": .string(m.id), "find": "beats", "markers": true] }
+            if needs.contains(.beats), let s = heard.first(where: { $0.kind == .audio }) { return mark(s) }
+            if let s = p.media.first(where: { $0.kind == .audio }) { return ["op": "add_clip", "project": .string(p.id), "media": .string(s.id), "at": 0, "end": "end", "fadeOut": 2] }
+            return needs.contains(.sound) ? nil : heard.first.map(mark)
         }
     }
 
@@ -413,7 +413,7 @@ enum Effects {
                 }
                 for (n, q) in k.props.sorted(by: { $0.key < $1.key }) {
                     guard let x = q.expression, x.contains("eat("), !formulas.contains(x), !c.markers.contains(where: { $0.kind == .beat }) else { continue }
-                    if case let hears = x.contains("audio("), !hears || !p.isHeard(c) { add(hears ? [.beats, .sound] : [.beats], "The \(n) of \(k.id)", k) }
+                    if case let hears = x.contains("audio("), !hears || !p.hears(c) { add(hears ? [.beats, .sound] : [.beats], "The \(n) of \(k.id)", k) }
                 }
             }
         }
@@ -532,8 +532,8 @@ enum Effects {
 
     static func remove(_ call: Call) throws -> CommandResult {
         let names = try call.names("effect"), all = names.contains { ["all", "everything", "*"].contains($0.lowercased()) }
-        let (done, comp, p): ([(clip: ID, changes: [String])], ID, Project) = try call.edit { p in
-            let f = try call.finder(p), clips = try f.editable()
+        let (done, there, comp, p): ([(clip: ID, changes: [String])], String, ID, Project) = try call.edit { p in
+            let f = try call.finder(p), clips = try f.editable(), there = "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have")"
             var done: [(clip: ID, changes: [String])] = []
             for k in clips where !k.effects.isEmpty {
                 if names.isEmpty, k.effects.count > 1 { throw CommandError("\(k.label) has \(k.effects.count) effects: \(k.effects.map { "\($0.id) \(EffectRegistry.shared[$0.type]?.name ?? $0.type)" }.joined(separator: ", ")). Say which, or \"all\".") }
@@ -542,10 +542,10 @@ enum Effects {
                 Edits.change(k.id, f.comp.id, in: &p) { x in x.effects.removeAll { e in gone.contains { $0.id == e.id } } }
                 done.append((k.id, ["\(gone.map { EffectRegistry.shared[$0.type]?.name ?? $0.type }.joined(separator: ", ")) removed"]))
             }
-            if done.isEmpty { throw CommandError("\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no \(names.isEmpty || all ? "effects" : "effect “\(names.joined(separator: ", "))”") to remove.") }
-            return ((done, f.comp.id, p), "Remove effects")
+            if done.isEmpty, !names.isEmpty, !all { throw CommandError("\(there) no effect “\(names.joined(separator: ", "))” to remove.") }
+            return ((done, there, f.comp.id, p), "Remove effects")
         }
-        return CommandResult(Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
+        return CommandResult(done.isEmpty ? "Nothing to remove: \(there) no effects." : Editing.said(done, p.comp(comp)) + ".", data: Editing.data(done.map(\.clip)))
     }
 
     static func reorder(_ call: Call) throws -> CommandResult {

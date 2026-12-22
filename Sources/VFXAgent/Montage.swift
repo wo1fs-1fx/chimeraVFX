@@ -234,9 +234,9 @@ enum Montage {
             do {
                 let b = try Analysis.beats(s, project: before.id)
                 beats = b.beats; bars = b.bars
-                song?.beats = b.beats; song?.bpm = b.found ? b.bpm : nil
+                song?.keep(b)
                 if !b.found { notes.append("“\(s.name)” has no beat that can be followed, so it cuts evenly.") }
-            } catch { if let known = s.beats, known.count > 3 { beats = known } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
+            } catch { if let known = s.beats, known.count > 3 { beats = known; bars = s.bars ?? [] } else { call.warn("The beat of “\(s.name)” could not be found (\(Show.error(error))), so it cuts evenly.") } }
             energy = try? Energy(s, project: before.id)
             if beats.count < 8 { beats = [] }
         }
@@ -406,7 +406,7 @@ enum Montage {
             var music: ID?, markers = 0
             if let s = song {
                 let m = Edits.media(s, in: &p)
-                if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats ?? m.beats; p.media[i].bpm = s.bpm }
+                if s.beats != nil, let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = s.beats; p.media[i].bars = s.bars; p.media[i].bpm = s.bpm }
                 // The song may lie there already, from trying it out.
                 p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id && $0.start >= base - 0.01 } }
                 if base == 0 { p.edit(c.id) { c in c.clips.removeAll { $0.kind == .audio && $0.media == m.id } } }
@@ -437,11 +437,12 @@ enum Montage {
         let c = r.project.mainComp, clips = r.ids.compactMap { c.clip($0) }, end = clips.last?.end ?? 0, files = Set(clips.compactMap(\.media)).count
         let music = song.map { s in " on \(beats.isEmpty ? "even cuts over" : "the beats of") “\(s.name)”\(beats.isEmpty ? "" : " (\(Int((s.bpm ?? 0).rounded())) bpm)"), from \(Show.time(from)) of the song" } ?? " with even cuts; with “music” it follows the beat"
         let again = clips.count > files * 2 ? " Each file is shown about \(Int((Double(clips.count) / Double(files)).rounded())) times; more material makes it livelier." : ""
+        let copies = Structure.backdrops(of: Set(r.ids), c).count, blurred = copies == 0 ? "" : " A blurred copy fills the bars around \(copies == clips.count ? "them" : "\(copies) of them"); to crop them instead: \(Show.call("fit_media", ["project": .string(r.project.id), "style": "crop"]))."
         notes.forEach(call.warn)
         // Which one was meant by "smooth" or "glitchy" is good to know, and how to have it less often.
         let joined = r.joins == 0 ? "" : ", with \(cut?.name ?? accent?.name ?? "a transition") at \(r.joins == clips.count - 1 ? "every cut" : Read.count(r.joins, "cut"))"
         let shown = clips.prefix(24).map { k in "\(k.label) \(Show.seconds(k.duration))\(k.kind == .video ? " from \(Show.time(k.sourceIn))" : "")" }.joined(separator: ", ")
-        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(again)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
+        return CommandResult("Made a montage of \(Show.seconds(end - r.base)): \(Read.count(clips.count, "shot")) from \(Read.count(files, "file"))\(music)\(joined).\(again)\(blurred)\nShots: \(shown)\(clips.count > 24 ? " and \(clips.count - 24) more" : "").\nLook at it with contact_sheet, add a title with add_title, then export_video.",
                              data: ["clip": .str(r.ids.first), "clips": .list(r.ids), "music": .str(r.music), "duration": .number((end - r.base).tidy), "bpm": .number(((song?.bpm ?? 0) * 10).rounded() / 10), "shots": .num(clips.count)])
     }
 

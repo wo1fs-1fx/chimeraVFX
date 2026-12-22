@@ -81,7 +81,7 @@ enum MotionIn {
             },
     ]
 
-    private static let draw = Move("drawOn", "Draw On", .enter, 1.0, "The outline draws itself; a filled shape fills up at the end.", tags: ["trim", "line", "write on", "stroke"], kinds: [.shape])
+    private static let draw = Move("drawOn", "Draw On", .enter, 1.0, "The outline draws itself; a filled shape fills up at the end.", tags: ["trim", "line", "write on", "drawing", "handwriting", "stroke"], kinds: [.shape])
         .keys { s in [.share("trimEnd", [(0, 0, .turn), (1, 1, .end)])] + s.outlined(arriving: true) }
 
     private static let letters: [Move] = [

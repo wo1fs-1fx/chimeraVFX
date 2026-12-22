@@ -7,7 +7,7 @@ import VFXRender
 @MainActor
 enum LibraryIndex {
     typealias Tab = PanelState.Library
-    struct Hit { let item: LibraryItem; let found: Int; let score: Int }
+    struct Hit { let item: LibraryItem; let fit: SearchFit }
     private static var made: [Tab: [(item: LibraryItem, text: SearchText)]] = [:]
     private static var turn = 0
 
@@ -36,14 +36,16 @@ enum LibraryIndex {
     }
 
     static func rank(_ list: [(item: LibraryItem, text: SearchText)], _ words: SearchWords) -> [Hit] {
-        SearchText.ranked(list, words).map { Hit(item: $0.item, found: $0.fit.found, score: $0.fit.score) }
+        SearchText.ranked(list, words).map { Hit(item: $0.item, fit: $0.fit) }
     }
 
     nonisolated private static func collect(_ tab: Tab) -> [(item: LibraryItem, text: SearchText)] {
         let presets = PresetRegistry.shared
+        // (The name of a tab or of a shelf finds all that is there.)
         func effects(_ kinds: Set<EffectDef.Kind>, _ item: (String) -> LibraryItem) -> [(item: LibraryItem, text: SearchText)] {
             EffectRegistry.shared.all.filter { kinds.contains($0.kind) && $0.id != ChimeraFX.effect }.map {
-                (item($0.id), SearchText($0.name, tags: $0.tags + [$0.id], about: $0.about, groups: [$0.category.name, $0.category.rawValue] + (CustomEffects.isMine($0.id) ? ["my own effects"] : []), more: $0.presets.map(\.name)))
+                let place = $0.kind == .generator ? (Adding.filling.contains($0.id) ? "backgrounds" : "overlays") : ($0.kind == .transition ? "" : "effects")
+                return (item($0.id), SearchText($0.name, tags: $0.tags + [$0.id], about: $0.about, groups: [$0.category.name, $0.category.rawValue, place] + (CustomEffects.isMine($0.id) ? ["my own effects"] : []), more: $0.presets.map(\.name)))
             }
         }
         switch tab {
@@ -51,8 +53,8 @@ enum LibraryIndex {
         case .effects: return presets.stacks.map { (.stack($0.id), SearchText($0)) } + effects([.filter, .audio]) { .effect($0, preset: nil) }
         case .transitions: return effects([.transition]) { .transition($0, preset: nil) }
         case .titles: return presets.titles.map { (.title($0.id), SearchText($0)) }
-        case .motion: return presets.motions.map { (.motion($0.id), SearchText($0)) }
-        case .looks: return LookStore.shared.all.map { (.look($0.id), SearchText($0.name, about: $0.about, groups: [$0.category])) }
+        case .motion: return presets.motions.map { (.motion($0.id), SearchText($0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name, "motion", "animations", "animate"])) }
+        case .looks: return LookStore.shared.all.map { (.look($0.id), SearchText($0.name, about: $0.about, groups: [$0.category, "looks", "filters"])) }
         }
     }
 }

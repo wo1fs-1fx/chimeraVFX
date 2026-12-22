@@ -277,6 +277,12 @@ import VFXRender
         let gone = t.call("delete_clips", ["project": "trip", "clip": "c5"])
         #expect(!gone.bad && gone.text.contains("That is done"), "\(gone.text)")
         #expect(!t.call("delete_clips", ["project": "trip", "clip": "videos"]).bad)
+        let glow: JSON = ["project": "trip", "clip": "c1", "effect": "glow"]
+        _ = t.call("add_effect", glow)
+        #expect(!t.call("remove_effect", glow).bad && t.call("remove_effect", glow).text.contains("That is done"))
+        // A movement takes its own place: it isn't there twice.
+        let fade: JSON = ["project": "trip", "clip": "c1", "effect": "fadeOut", "settings": ["duration": 1]], once = t.call("add_effect", fade), more = t.call("add_effect", fade)
+        #expect(once.text.contains("its last 1 s") && !once.text.contains("settings") && more.text.hasPrefix("The answer is the same"), "\(once.text) \(more.text)")
     }
 
     /// Several conversations can share one server: the next one hasn't seen the picture that the one before it got.

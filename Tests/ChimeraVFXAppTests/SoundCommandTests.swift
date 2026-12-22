@@ -116,6 +116,31 @@ struct SoundCommandTests {
         #expect(beats().isEmpty)
     }
 
+    /// A song that only plays inside a nested clip is found from outside and from inside; a silent nested clip has the beats of the song over it.
+    @Test func beatsAreFoundThroughNestedClips() async throws {
+        func beats(_ m: AppModel, _ comp: ID) -> [Double] { m.project?.comp(comp)?.markers.filter { $0.kind == .beat }.map(\.t) ?? [] }
+        for (songInside, from) in [(true, "main"), (true, "n"), (false, "main"), (false, "n")] {
+            let m = try film { p in
+                var n = Comp(id: "n", name: "Inside", fps: 30), k = Clip.plain("nested", 4, 12, .comp)
+                n.clips = [.plain("x", 0, 8)]
+                if songInside { n.clips.append(.plain("song", 0, 8, .audio, lane: -1) { $0.media = "m2" }) }
+                k.comp = "n"
+                p.mainComp.clips = songInside ? [.plain("a", 0, 4), k] : [.plain("a", 0, 4), k, .plain("song", 0, 16, .audio, lane: -1) { $0.media = "m2" }]
+                p.comps.append(n)
+            }
+            let main = try #require(m.project?.mainComp.id), what = "the song is \(songInside ? "inside" : "outside"), found from \(from)"
+            if from == "n" { m.enter("n") }
+            #expect(m.music == "m2", "\(what)")
+            m.findBeats()
+            #expect(await rests(m))
+            #expect(abs(beats(m, "n").count - 16) <= 1 && abs(beats(m, main).count - (songInside ? 16 : 32)) <= 1, "\(what): \(beats(m, "n").count) inside, \(beats(m, main).count) outside")
+            // Each one inside is where it is heard outside.
+            #expect(beats(m, "n").allSatisfy { t in beats(m, main).contains { abs($0 - t - 4) < 0.04 } }, "\(what)")
+            m.undo()
+            #expect(beats(m, "n").isEmpty && beats(m, main).isEmpty, "\(what)")
+        }
+    }
+
     /// They are listened to first, and go only where there is something to hear.
     @Test func soundEffectsAreHeardOnTheClip() throws {
         let m = try film(), s = LibraryState(m)
@@ -203,13 +228,15 @@ struct SoundCommandTests {
         }
         await find("bass boost", "equalizer", "bass-boost")
         await find("chipmunk", "pitch", "chipmunk")
+        // Captions are called that, too. With a sound selected it is something to hear.
+        await find("karaoke", "captionKaraoke", nil)
+        m.select("song")
         await find("karaoke", "voiceIsolation", "without-the-voice")
         // The default can be chosen all the same, until something else is looked for.
         let c = try #require(s.shelves.first?.cards.first)
-        m.select("song")
         s.use(c, preset: nil)
         #expect(s.preset(c) == nil && m.comp.clip("song")?.effects.first?.params.isEmpty == true)
-        // Words both kinds of effects have: with a sound selected it is something to hear.
+        // Words both kinds of effects have.
         await find("underwater", "muffled", "underwater")
         m.select("a")
         await find("underwater", "underwater", nil)
