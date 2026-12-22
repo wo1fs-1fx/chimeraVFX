@@ -83,6 +83,22 @@ import VFXCore
         }
     }
 
+    /// Somebody works on an effect of their own while its curve shows, and takes the setting out or makes a number of a place.
+    @Test func anEffectThatIsBeingMade() throws {
+        func make(_ params: [ParamSpec]) { EffectRegistry.shared.register([EffectDef("test.made", "Made", .blur, about: "", params: params)]) }
+        defer { EffectRegistry.shared.retire("test.made") }
+        let r = PropRef("c", "middle", .effect("e")), keys = [Keyframe(0, .point(.zero)), Keyframe(2, .point(Vec2(50, 90)))]
+        for new in [[], [ParamSpec.number("middle", "Middle", 0, 0...100)], [.color("middle", "Middle", "#FF0000")]] {
+            make([.spot("middle", "Middle")])
+            let m = try ModelBench.open { x in x.mainComp.clips = [.plain("c", 0, 4) { $0.effects = [Effect(id: "e", type: "test.made", params: ["middle": Prop(.point(.zero), keys: keys)])] }] }, state = CurveState(m)
+            m.select("c")
+            m.timeline.curves = [r]
+            #expect(state.readRows().flatMap(\.rows).map(\.marks) == [["X", "Y"]])
+            make(new)
+            for q in state.readRows().flatMap(\.rows) { #expect(q.marks.count <= q.values.count, "\(new.map(\.kind))") }
+        }
+    }
+
     /// The graph shows what is rendered: values and speeds, whatever the curve.
     @Test func graphsTellTheTruth() throws {
         for e in ["linear", "easyEase", "whip", "overshoot", "bounce", "elastic", "spring", "steps", "hold"] {

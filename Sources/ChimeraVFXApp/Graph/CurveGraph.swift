@@ -698,6 +698,7 @@ final class CurveGraph: NSView {
                 go(point(l, from, c.v0)); go(point(l, to, c.v0))
                 if to == c.t1 { go(point(l, to, c.v1)) }
             } else if c.function != nil {
+                if from == c.t0 { go(point(l, from, c.v0)) }
                 let n = max(8, Int(wide / 1.25))
                 var last: CGPoint?
                 // Where it jumps, closer and closer: steps have upright edges.
