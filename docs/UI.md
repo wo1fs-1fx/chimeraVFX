@@ -39,6 +39,9 @@ Sources/ChimeraVFXApp/
   that only your panel needs in an `AppModel+Something.swift` in your own folder.
 - A command belongs in `MainMenu`: from there it is in the command palette (⌘K) as well, and with a key in the shortcut sheet (⌘/). What it
   is called in After Effects, Final Cut Pro or Premiere goes into `CommandWords`, so that people find it by the word they know.
+- The library is searched as a whole, whichever tab is open. `SearchText.fit` says how well something fits and how sure that is (3: the words are its
+  name, 2: they are in it, 1: it is called that as well); the kind with the surest hit comes first, the open one where it is as good. Other names for
+  a thing are its `tags`. `LibraryPanelTests.everydayWords` lists what newcomers type and what has to come first then: whatever isn't found goes there.
 - A setting is named by a `PropRef(clip, id, owner)`; its `ParamSpec` (name, kind, range, slider range, unit, help, options, group,
   `when`) says how to show it. `model.value(ref)` is its value at the playhead, with keyframes and expressions worked out. Keyframes
   are `KeyRef(prop, t)`, `t` in seconds of the clip.
