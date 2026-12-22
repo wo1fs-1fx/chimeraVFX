@@ -67,6 +67,7 @@ enum Structure {
                 let list = j.array ?? j.text.flatMap { s in s.contains(",") ? s.split(separator: ",").map { JSON.string($0.trimmingCharacters(in: .whitespaces)) } : nil } ?? [j]
                 for (i, x) in list.enumerated() { try add(x, list.count > 1 && !name.isEmpty ? "\(name) \(i + 1)" : name, kind) }
             }
+            if let t = out.map(\.t).max(), t > f.comp.duration + f.comp.frame { call.warn("The timeline ends at \(Show.time(f.comp.duration)), so \(Show.time(t)) is after its end.") }
             p.edit(f.comp.id) { c in c.markers += out; c.markers.sort { $0.t < $1.t } }
             return (out, out.count == 1 ? "Add a marker" : "Add \(out.count) markers")
         }
@@ -107,7 +108,7 @@ enum Structure {
     private static let note = "caption"
 
     /// Captions from a file, its text, or a list.
-    private static func read(_ j: JSON, _ f: Finder) throws -> [CaptionText] {
+    private static func read(_ j: JSON, _ f: Finder) throws -> [Captions.Cue] {
         if let a = j.array {
             return try a.enumerated().map { i, c in
                 let t = c.first("text", "caption", "content", "line")?.text ?? c.array?.last?.text ?? ""
@@ -118,17 +119,17 @@ enum Structure {
                 let usual: Double = start + 1 + Double(t.count) / 15, long: Double? = try c["duration"].map { try f.time($0, "duration") }
                 let end: Double = try e.map { try f.time($0, "end") } ?? long.map { start + $0 } ?? min(next ?? usual, usual)
                 guard end > start else { throw CommandError("Caption \(i + 1) (“\(t.prefix(30))”) ends before it starts.") }
-                return CaptionText(start: start, end: end, text: CaptionText.plain(t.replacingOccurrences(of: "\\n", with: "\n")))
+                return Captions.Cue(start: start, end: end, text: t.replacingOccurrences(of: "\\n", with: "\n"))
             }.sorted { $0.start < $1.start }
         }
         guard let s = j.text else { throw CommandError("“captions” is a path, the text of an SRT or VTT file, or a list.") }
-        if s.contains("-->") { return CaptionText.parse(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")) }
+        if s.contains("-->") { return try Captions(s.contains("\n") ? s : s.replacingOccurrences(of: "\\n", with: "\n")).cues }
         let path = (s as NSString).expandingTildeInPath
         guard path.hasPrefix("/") else { throw CommandError("“captions” can be the full path of a .srt or .vtt file, its text, or a list of {\"start\", \"end\", \"text\"}. “\(s.prefix(60))” is none of these.") }
         return try Files.patiently("“\((path as NSString).lastPathComponent)”") {
-            guard let d = FileManager.default.contents(atPath: path) else { throw CommandError("There is no file at \(path).") }
-            guard d.count < 10_000_000, let t = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .utf16) ?? String(data: d, encoding: .windowsCP1252) else { throw CommandError("\(path) isn't a text file with subtitles.") }
-            return CaptionText.parse(t)
+            guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int else { throw CommandError("There is no file at \(path).") }
+            guard size < 10_000_000 else { throw CommandError("\(path) isn't a text file with subtitles.") }
+            return try Captions(contentsOf: URL(fileURLWithPath: path)).cues
         }
     }
 
@@ -155,10 +156,10 @@ enum Structure {
             return t
         }
         let more = call.takeRest()
-        let (ids, comp, new): ([ID], ID, Project) = try call.edit { p in
-            let f = try call.finder(p)
-            if replace { p.edit(f.comp.id) { $0.clips.removeAll { $0.notes == note } } }
-            guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p), "") }
+        let (ids, comp, new, gone): ([ID], ID, Project, Int) = try call.edit { p in
+            let f = try call.finder(p), gone = replace ? f.comp.clips.filter { $0.notes == note }.count : 0
+            if gone > 0 { p.edit(f.comp.id) { $0.clips.removeAll { $0.notes == note } } }
+            guard let c = p.comp(f.comp.id), let first = list.first, let last = list.last else { return (([], f.comp.id, p, gone), "") }
             let tall = c.height > c.width, unit = min(c.size.x, c.size.y) / 1080
             var lane = 1
             while !Timeline.isFree(lane, first.start, last.end, in: c) || c.lane(lane).locked { lane += 1 }
@@ -185,14 +186,15 @@ enum Structure {
                 ids.append(k.id)
             }
             if !more.isEmpty { try Setter(call: call, comp: c.id).apply(more, to: ids.filter { p.comp(c.id)?.clip($0)?.kind == .text }, lenient: true, in: &p) }
-            return ((ids, c.id, p), "Add \(list.count) captions")
+            return ((ids, c.id, p, gone), "Add \(list.count) captions")
         }
         let c = new.comp(comp), end = c.map(Edits.pictureEnd) ?? 0
         if let l = list.last, end > 0, l.start >= end { call.warn("The last captions start after the picture ends (\(Show.time(end))).") }
         if let c, let k = ids.first.flatMap({ c.clip($0) }) { Check.place(k, new, c).forEach(call.warn) }
         guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
         let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
-        return CommandResult("Added \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"\(lane)\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
+        if gone == 0, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
+        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"\(lane)\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
     }
 
     // MARK: Silence
@@ -303,16 +305,17 @@ enum Structure {
             let list = all.filter { hasBars($0, p, c) }
             if asked, list.isEmpty { throw CommandError("\(Finder.some(all)) already fill\(all.count == 1 ? "s" : "") the frame.") }
             if list.isEmpty { throw CommandError("Nothing on the main lane has bars: all clips fill the frame already.") }
-            var made: [ID] = []
+            var made: [ID] = [], fresh: [ID] = []
             for k in list {
                 if style == "crop" { Edits.change(k.id, c.id, in: &p) { $0.fit = .fill }; continue }
                 // Once is enough.
                 if let l = k.link, c.clips.contains(where: { $0.link == l && $0.id != k.id && $0.media == k.media && $0.fit == .fill && $0.lane < k.lane }) { call.warn("\(k.label) has a background already."); continue }
-                if let b = backdrop(k.id, blur: blur, c.id, in: &p) { made.append(b) }
+                if let b = backdrop(k.id, blur: blur, c.id, in: &p) { made.append(b); fresh.append(k.id) }
             }
-            return ((list.map(\.id), made, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
+            return ((style == "crop" ? list.map(\.id) : fresh, made, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
+        if k.isEmpty { return CommandResult("Nothing to do: all of these clips have a background already.") }
         return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
     }
 }

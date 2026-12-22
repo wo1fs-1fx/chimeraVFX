@@ -17,7 +17,7 @@ struct CardPiece: View {
             Piece(place: place, edge: false).fill(Theme.raised.faded(0.62).ui)
             Piece(place: place, edge: true).stroke((on ? Theme.accent.faded(0.6) : Theme.edge).ui, lineWidth: 1)
         }
-        .padding(.horizontal, 6).contentShape(Rectangle())
+        .padding(.horizontal, Columns.card).contentShape(Rectangle())
     }
 
     private struct Piece: Shape {
@@ -114,13 +114,13 @@ struct EffectHead: View {
     private func line(_ k: Clip, _ e: Effect, _ d: EffectDef?, _ open: Bool) -> some View {
         HStack(spacing: 0) {
             Button {
-                let all = NSEvent.modifierFlags.contains(.option), ids = all ? Set(k.effects.map(\.id)) : [id]
+                let all = Held.keys.contains(.option), ids = all ? Set(k.effects.map(\.id)) : [id]
                 withAnimation(.easeOut(duration: 0.14)) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 17, height: 24).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(.leading, 8).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel(open ? "Fold" : "Open")
+            .buttonStyle(.plain).padding(.leading, 7).help("\(open ? "Fold" : "Open"). ⌥-click for all effects").accessibilityLabel(open ? "Fold" : "Open")
             Tick(on: e.enabled, help: e.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editEffects(id, on ? "Switch On Effect" : "Switch Off Effect") { $0.enabled = on } }
             Text(d?.name ?? e.type).font(Theme.font(12, 600).ui).foregroundStyle((d == nil ? Theme.warn : (e.enabled ? Theme.text : Theme.text3)).ui).lineLimit(1).padding(.leading, 5).layoutPriority(1)
                 .help(d?.about ?? "This version doesn’t know this effect")
@@ -214,16 +214,16 @@ struct AddEffectRow: View {
         if let k = desk.clip {
             let sound = k.kind == .audio
             VStack(alignment: .leading, spacing: 7) {
-                if k.effects.isEmpty {
-                    Text(sound ? "Effects change how this clip sounds." : "Effects change how this clip looks. Drag one here from the library, or add one.")
-                        .font(Theme.font(11, 460).ui).foregroundStyle(Theme.text3.ui).fixedSize(horizontal: false, vertical: true).lineSpacing(1.5).padding(.horizontal, 6)
-                }
-                HStack(spacing: 6) {
+                if k.effects.isEmpty { Sentence("Effects change how this clip \(sound ? "sounds" : "looks"). Drag one here from the library, or add one.", columns).padding(.leading, -Columns.card) }
+                let grade = !sound && !k.effects.contains { $0.type == ChimeraFX.effect }
+                // Side by side while the words fit.
+                let layout = columns.width >= 318 || !grade ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 6))
+                layout {
                     AddEffectButton(desk: desk, words: true)
-                    if !sound, !k.effects.contains(where: { $0.type == ChimeraFX.effect }) { WideButton(title: columns.width > 310 ? "Color Grade with ChimeraFX…" : "Color Grade…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.help("Grade the clip’s colors in ChimeraFX Studio") }
+                    if grade { WideButton(title: "Color Grade with ChimeraFX…", symbol: "camera.filters", busy: desk.grading == k.id) { desk.openStudio(k, nil) }.frame(width: columns.width >= 318 ? 196 : nil).help("Grade the clip’s colors in ChimeraFX Studio") }
                 }
             }
-            .padding(.horizontal, 6).padding(.top, k.effects.isEmpty ? 0 : 1)
+            .padding(.horizontal, Columns.card).padding(.top, k.effects.isEmpty ? 0 : 1)
             .frame(width: columns.width, alignment: .leading)
             .overlay(alignment: .top) { if desk.landing == .effect(k.effects.count) { DropLine().offset(y: -4.5) } }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PanelRoot.space)) } action: { desk.heads["add"] = $0 }

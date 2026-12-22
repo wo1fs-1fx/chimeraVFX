@@ -13,7 +13,7 @@ struct MaskHead: View {
             let m = k.masks[i], on = desk.model.mask == id, uses = k.effects.filter { $0.mask == id }.count
             HStack(spacing: 0) {
                 // Rose is the color of masks in the viewer too.
-                Image(systemName: m.shape.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle((m.enabled ? (on ? Theme.rose : Theme.rose.faded(0.75)) : Theme.text3).ui).frame(width: 19, height: 24).padding(.leading, 8)
+                Image(systemName: m.shape.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle((m.enabled ? (on ? Theme.rose : Theme.rose.faded(0.75)) : Theme.text3).ui).frame(width: 19, height: 24).padding(.leading, 6)
                 Tick(on: m.enabled, help: m.enabled ? "Switch it off" : "Switch it on") { on in desk.model.editMask(id, on ? "Switch On Mask" : "Switch Off Mask") { $0.enabled = on } }
                 NameField(m.name, prompt: "Mask", size: 12, weight: 580) { n in desk.model.editMask(id, "Rename Mask") { $0.name = n } }.opacity(m.enabled ? 1 : 0.5)
                 if uses > 0 { Image(systemName: "wand.and.stars").font(.system(size: 9.5)).foregroundStyle(Theme.text3.ui).padding(.horizontal, 4).help(uses == 1 ? "An effect works only inside it" : "\(uses) effects work only inside it") }

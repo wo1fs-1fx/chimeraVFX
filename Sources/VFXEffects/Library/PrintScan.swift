@@ -22,7 +22,7 @@ extension PrintEffects {
             EffectPreset("Office Copy", ["drag": 8, "smear": 0, "fringe": 25, "lamp": 90, "dust": 70, "speed": 0.4]),
             EffectPreset("Open Lid", ["lid": "dark", "direction": "right", "fringe": 90, "drag": 70]),
         ],
-        passes: [.run("hand"), .run("effect")], animated: true, margin: { $0["drag"] * 1.2 },
+        passes: [.run("hand"), .run("effect")], animated: true, still: { $0["speed"] == 0 }, margin: { $0["drag"] * 1.2 },
         shader: PrintMetal.paper + PrintMetal.decay + """
 
         static float softMin(float a, float b) { return 0.5 * (a + b - sqrt((a - b) * (a - b) + 0.004)); }

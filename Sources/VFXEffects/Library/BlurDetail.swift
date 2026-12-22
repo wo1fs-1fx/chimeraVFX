@@ -117,6 +117,7 @@ enum BlurDetail {
             EffectPreset("Cheap Camcorder", ["amount": 260, "radius": 3.5, "halo": 100]),
         ],
         passes: [.blur { $0["radius"] }, .run("effect")],
+        showcase: ["amount": 260, "radius": 3.5],
         shader: """
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = plain(c); float y = luma(v), d = y - luma(plain(fx.prev()));
@@ -150,6 +151,7 @@ enum BlurDetail {
         ],
         passes: [.run("stats", scale: 0.5), .blur(scale: 0.25) { $0["radius"] }, .run("fit", scale: 0.25),
                  .blur(scale: 0.25) { $0["radius"] * 0.6 }, .blur(scale: 0.5, input: 0) { _ in 7 }, .run("effect")],
+        showcase: ["amount": 100, "texture": 60, "color": 40],
         shader: """
         // The large shapes of the picture with their edges intact (a guided filter): what differs from them is the local contrast.
         float4 stats(FX fx, P p) { float4 c = fx.src(); float y = luma(plain(c)); return float4(y, y * y, 1.0, 1.0) * c.a; }

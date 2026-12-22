@@ -11,6 +11,10 @@ struct StageSheet {
     /// From the frame to the sheet's own points, and back.
     func under(_ f: Vec2) -> Vec2? { rig.map { $0.picture.under(f) } ?? f }
     func seen(_ p: Vec2) -> Vec2? { rig.map { $0.picture.seen(p) } ?? p }
+    /// The clip that gets the mask, so it is clear which one it is.
+    func draw(_ ink: inout StageInk, _ s: StageScene) {
+        if let c = rig?.corners?.map(s.map.view) { ink.path(c, closed: true, StageInk.color(Theme.accent, 0.8), width: 1, rim: 0.4, dash: (5, 4)) }
+    }
     var tint: StageInk.Color { rig == nil ? StageInk.accent : StageInk.rose }
     var deep: StageInk.Color { rig == nil ? StageInk.deep : StageInk.roseDeep }
 }
@@ -24,6 +28,7 @@ final class FormTool: StageHandles {
     private var sketch: (form: StageForm, sheet: StageSheet)?
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
+        StageSheet(s).draw(&ink, s)
         guard let (f, sheet) = sketch else { return }
         let p = f.line().compactMap { sheet.seen($0).map(s.map.view) }
         ink.area(p, StageInk.color(sheet.rig == nil ? Theme.accent : Theme.rose, 0.16))
@@ -38,19 +43,22 @@ final class FormTool: StageHandles {
 
     private func sketch(_ press: StagePress, _ s: StageScene) -> StageDrag? {
         let sheet = StageSheet(s), snap = StageSnap(s, moving: []), oval = ellipse
-        let first = view.snaps(press.flags) ? press.at + snap.pull(point: press.at) : press.at
+        var first = view.snaps(press.flags) ? press.at + snap.pull(point: press.at) : press.at
+        if sheet.rig == nil { first = Vec2(first.x.rounded(), first.y.rounded()) }
         guard let a = sheet.under(first) else { return nil }
         return StageDrag(move: { [weak self] to, flags in
             guard let self else { return }
             var f = to
             if self.view.snaps(flags) { f = f + snap.pull(point: f) } else { snap.clear() }
+            // Shapes get whole pixels.
+            if sheet.rig == nil { f = Vec2(f.x.rounded(), f.y.rounded()) }
             guard let b = sheet.under(f) else { return }
             var d = b - a
             if flags.contains(.shift) { let k = max(abs(d.x), abs(d.y)); d = Vec2(d.x < 0 ? -k : k, d.y < 0 ? -k : k) }
             let middle = flags.contains(.option)
             self.sketch = (StageForm(center: middle ? a : a + d * 0.5, half: Vec2(abs(d.x), abs(d.y)) * (middle ? 1 : 0.5), angle: 0, ellipse: oval), sheet)
             self.view.guides = flags.contains(.shift) ? [] : snap.guides
-            self.view.note = self.sketch.map { "\(BoxHandles.round($0.form.half.x * 2)) × \(BoxHandles.round($0.form.half.y * 2))" }
+            self.view.note = self.sketch.map { "\(BoxHandles.round(($0.form.half.x * 2).rounded())) × \(BoxHandles.round(($0.form.half.y * 2).rounded()))" }
         }, end: { [weak self] in self?.finish() }, cancel: { [weak self] in self?.sketch = nil })
     }
 
@@ -95,8 +103,10 @@ final class PenTool: StageHandles {
     var isDrawing: Bool { !points.isEmpty }
 
     func draw(_ ink: inout StageInk, _ s: StageScene) {
+        let sheet = StageSheet(s)
+        sheet.draw(&ink, s)
         guard let first = points.first, let last = points.last else { return }
-        let sheet = StageSheet(s), o = Outline(points, closed: closing)
+        let o = Outline(points, closed: closing)
         if points.count > 1 { ink.path(o.line().map(s.map.view), closed: closing, sheet.tint) }
         // Where the next piece would run.
         if let p = view.pointer, !view.isDragging {

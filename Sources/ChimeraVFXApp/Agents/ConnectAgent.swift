@@ -18,7 +18,7 @@ struct ConnectAgent: View {
             Segments($way, Way.allCases.map { ($0, $0.name) }, fills: true)
             Text(intro).font(Theme.font(12, 460).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
             CodeBox(code)
-            if let note { Text(note).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+            Text(note).font(Theme.font(11, 450).ui).foregroundStyle(Theme.text2.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
         .onChange(of: way) { Saved.set("agentWay", way.rawValue) }
     }
@@ -27,17 +27,17 @@ struct ConnectAgent: View {
         switch way {
         case .claude: return "Paste this into Terminal once. Then ask Claude Code to edit your project."
         case .apps: return "For any app that speaks MCP: add this to its settings."
-        case .terminal: return "The same commands work in scripts, one per line."
+        case .terminal: return "Everything agents can do works in Terminal and in scripts too."
         case .local: return "A model on this Mac can send its commands as web requests."
         }
     }
 
-    private var note: String? {
+    private var note: String {
         switch way {
-        case .claude: return "“claude mcp remove chimeravfx” takes it out again."
-        case .apps: return "Claude Desktop, Cursor, LM Studio and others have a place for this, often a file called mcp.json."
-        case .terminal: return "“help” lists everything there is, “help add_text” explains one command."
-        case .local: return "Port and token are in \(Places.home.appendingPathComponent("agent.json").path.replacingOccurrences(of: NSHomeDirectory(), with: "~")). Requests from other computers are never answered."
+        case .claude: return "It is then known in the folder you are in. With “--scope user” after “add” it is known everywhere."
+        case .apps: return "Claude Desktop, Cursor, LM Studio and others have a place for this, often a file called mcp.json. For a small model, make it [\"mcp\", \"--tools\", \"basic\"]."
+        case .terminal: return "“open” is the project on screen. “chimeravfx help add_text” tells all about one command."
+        case .local: return "The token is new each time the app starts; it is kept in the file named here. /v1/ops lists all commands. Other computers get no answer."
         }
     }
 
@@ -46,22 +46,35 @@ struct ConnectAgent: View {
         switch way {
         case .claude: return "claude mcp add chimeravfx -- \(tool) mcp"
         case .apps: return Connect.mcp
-        case .terminal: return ["\(tool) help", "\(tool) projects", "\(tool) add_text \(model.project.map { Connect.quoted($0.name) } ?? "trip") \"Hello\""].joined(separator: "\n")
-        case .local: return "curl http://\(model.agents.address)/v1/command \\\n  -H \"Authorization: Bearer <token>\" \\\n  -d '{\"op\": \"list_projects\"}'"
+        case .terminal: return """
+            alias chimeravfx=\(tool)
+            chimeravfx help
+            chimeravfx read_project open
+            chimeravfx add_text open "Hello" start=2
+            """
+        case .local: return """
+            TOKEN=$(plutil -extract token raw \(Connect.quoted(AgentState.file.path)))
+            curl http://\(model.agents.address)/v1/command \\
+              -H "Authorization: Bearer $TOKEN" \\
+              -d '{"op": "list_projects"}'
+            """
         }
     }
 }
 
 enum Connect {
     /// A path as a shell wants it.
-    static func quoted(_ s: String) -> String { s.contains(where: { !$0.isLetter && !$0.isNumber && !"/._-".contains($0) }) ? "\"\(s.replacingOccurrences(of: "\"", with: "\\\""))\"" : s }
+    static func quoted(_ s: String) -> String {
+        if s.allSatisfy({ $0.isLetter || $0.isNumber || "/._-".contains($0) }) { return s }
+        return "'\(s.replacingOccurrences(of: "'", with: "'\\''"))'"
+    }
 
     static var mcp: String {
         """
         {
           "mcpServers": {
             "chimeravfx": {
-              "command": "\(Places.tool.path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))",
+              "command": \(JSON.string(Places.tool.path).string()),
               "args": ["mcp"]
             }
           }
@@ -74,11 +87,11 @@ enum Connect {
 struct CodeBox: View {
     let text: String
     @State private var copied = false
-    @State private var over = false
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.text.ui).lineSpacing(3).textSelection(.enabled)
+        // (In the system's own font for code two hyphens look like one long one.)
+        Text(text).font(.custom("Menlo", size: 11)).foregroundStyle(Theme.text.ui).lineSpacing(3.5).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 11).padding(.trailing, 40).padding(.vertical, 10)

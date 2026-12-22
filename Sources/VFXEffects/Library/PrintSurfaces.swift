@@ -24,46 +24,49 @@ extension PrintEffects {
             EffectPreset("Cardboard Box", ["kind": "board", "color": "#C9A06C", "print": 85, "worn": 60]),
             EffectPreset("Thrown Away", ["relief": 100, "worn": 90, "scale": 70]),
         ],
-        animated: true,
+        animated: true, still: { $0["rate"] == 0 },
         shader: PrintMetal.paper + PrintMetal.decay + """
 
-        static float2 crumpled(float2 q, float2 light, float scale, int folds) {
-          return crumple(q + jagged(q * 0.014, 3) * 5.0, light, 620.0 * scale, folds, 0.35
-              + 1.1 * smoothstep(0.3, 0.7, vnoise(q * 0.0036 / scale + 5.0)), 3.0);
+        // A crease is never thinner than a pixel, or it would break into dots in a small picture. It gets fainter there instead.
+        static float crease(FX fx) { return max(1.3, 0.75 / fx.px); }
+        // `own` is a number for each sheet, 0..1: it decides which way the big creases run.
+        static float2 crumpled(FX fx, float2 q, float2 light, float scale, int layers, float own) {
+          return crumple(turn(q + jagged(q * 0.014, 3) * 5.0, own * TAU), turn(light, own * TAU), 420.0 * scale, layers, crease(fx));
         }
         // Folded evenly some time ago: panels that lie at slightly different angles, and creases that broke the print, worst where two of them meet.
-        static float2 folded(FX fx, float2 q, float2 light, float scale) {
+        static float2 folded(FX fx, float2 q, float2 light, float scale, float own) {
           float2 size = fx.size / fx.px, n = max(2.0, round(size / (float2(480.0, 520.0) * scale))), at = q / size * n,
-              tilt = hash22(floor(at) + 3.0) * 2.0 - 1.0, sum = float2(0.34 * dot(tilt, light), 0.0);
+              tilt = hash22(floor(at) + own * 70.0) * 2.0 - 1.0, sum = float2(0.34 * dot(tilt, light), 0.0);
           for (int i = 0; i < 2; i++) {
             float along = i == 0 ? q.y : q.x, k = i == 0 ? at.x : at.y, line = round(k),
-                d = (k - line) * (i == 0 ? size.x / n.x : size.y / n.y) + (vnoise(float2(along * 0.03, line * 9.0 + float(i))) - 0.5) * 4.0;
+                d = (k - line) * (i == 0 ? size.x / n.x : size.y / n.y) + (vnoise(float2(along * 0.03 + own * 90.0, line * 9.0 + float(i))) - 0.5)
+                    * 4.0;
             if (line < 0.5 || line > (i == 0 ? n.x : n.y) - 0.5) continue;
             float side = (fmod(line, 2.0) < 0.5 ? 1.0 : -1.0) * (i == 0 ? light.x : light.y) * sign(d), meets = i == 0 ? at.y : at.x;
             meets = abs(meets - round(meets)) * (i == 0 ? size.y / n.y : size.x / n.x);
             sum.x += side * (0.80 * exp(-abs(d) / 9.0) + 0.34 * exp(-abs(d) / 80.0)) + 0.3 * exp(-abs(d) / 1.3);
-            float2 a = float2(along, d);
-            float wide = 0.9 + 6.0 * smoothstep(0.40, 0.90, vnoise(float2(along * 0.017, line + 40.0))) + 11.0 * exp(-meets / 16.0);
+            float2 a = float2(along + own * 5000.0, d);
+            float wide = 0.9 + 6.0 * smoothstep(0.40, 0.90, vnoise(float2(a.x * 0.017, line + 40.0))) + 11.0 * exp(-meets / 16.0);
             sum.y = max(sum.y, smoothstep(0.10, -0.12, abs(d) / wide - 1.0 + (0.5 - grit(a * float2(0.16, 0.24) + line * 7.0, 4)) * 4.0));
           }
-          float2 small = crumpled(q, light, scale, 9); return float2(sum.x + small.x * 0.35, max(sum.y, small.y * 0.5));
+          float2 small = crumpled(fx, q + own * 2000.0, light, scale, 4, own); return float2(sum.x + small.x * 0.28, max(sum.y, small.y * 0.5));
         }
 
         float4 effect(FX fx, P p) {
-          float n = p.rate < 0.01 ? 0.0 : floor(fx.time * p.rate + 0.001);
-          float2 q = fx.pos / fx.px, moved = q + hash21(float(p.seed) * 1.7 + n * 3.1 + 0.2) * 2000.0;
+          float n = float(p.seed) * 1.7 + 0.2 + (p.rate < 0.01 ? 0.0 : 3.1 * floor(fx.time * p.rate + 0.001)), own = hash11(n + 7.0);
+          float2 q = fx.pos / fx.px, moved = q + hash21(n) * 2000.0;
           float2 light = float2(cos(p.light), sin(p.light)) * -1.0; float4 s = fx.src(); float3 c = plain(s); float2 sheet = 0.0;
-          if (p.kind == 0) sheet = crumpled(moved, light, p.scale, 13); else if (p.kind == 1) sheet = folded(fx, q, light, p.scale);
+          if (p.kind == 0) sheet = crumpled(fx, moved, light, p.scale, 6, own); else if (p.kind == 1) sheet = folded(fx, q, light, p.scale, own);
           float slow = fbm(moved * 0.0031, 3) - 0.5, tooth = paperGrain(moved),
               hair = fibers(moved, 30.0, 1.0) - 0.7 * fibers(moved + 13.0, 41.0, 4.0);
           float3 stock = p.color.rgb;
           if (p.kind == 3) {
             // Ribs show through the top sheet; flecks and a few dents.
-            float rib = sin(moved.x * TAU / 21.0 + 1.6 * vnoise(moved * 0.004)); float2 dent = crumpled(moved, light, 1.3 * p.scale, 6);
-            sheet = float2(rib * 0.17 * (0.4 + 1.2 * vnoise(moved * float2(0.004, 0.012))) + dent.x * 0.5, dent.y * 0.8);
+            float rib = sin(moved.x * TAU / 21.0 + 1.6 * vnoise(moved * 0.004)); float2 dent = crumpled(fx, moved, light, 1.6 * p.scale, 2, own);
+            sheet = float2(rib * 0.17 * (0.4 + 1.2 * vnoise(moved * float2(0.004, 0.012))) + dent.x * 0.32, dent.y * 0.8);
             stock *= 1.0 + 0.35 * (grit(moved * float2(0.06, 0.5), 3) - 0.5) - 0.25 * specks(moved, 15.0, 0.35, 2.0); hair *= 2.2;
           }
-          float light_ = 1.0 - 0.08 * p.relief + p.relief * (0.62 * sheet.x - 0.20 * max(sheet.x, 0.0) + 0.10 * slow),
+          float light_ = 1.0 + p.relief * (sheet.x / (1.0 + 0.8 * abs(sheet.x)) * (sheet.x > 0.0 ? 0.90 : 0.80) + 0.12 * slow - 0.05),
               rough = 1.0 + p.grain * (p.kind == 2 ? 1.8 : 1.0) * (0.15 * tooth + 0.05 * hair);
           // Ink sinks in: whites become paper, blacks stay a little open and the tooth of the sheet shows in flat color.
           float3 ink = mix(c, 0.075 + 0.925 * saturateColor(c, 0.9), p.print);
@@ -72,9 +75,10 @@ extension PrintEffects {
           // Crumbs of ink fall off along the creases.
           float crumbs = grit(moved * 0.21, 4),
               gone = p.worn * smoothstep(0.0, 0.22, pow(sheet.y, 0.45) * (0.55 + 0.75 * p.worn) - 1.25 + 1.35 * crumbs) + 0.25 * p.worn * sheet.y;
-          printed = mix(printed, stock * 0.97, clamp(gone, 0.0, 1.0));
-          float3 lit = printed * rough * light_; lit += p.relief * 0.14 * max(sheet.x, 0.0) * (1.0 - printed);
-          return premul(clamp(lit, 0.0, 1.0), s.a);
+          printed = mix(printed, stock * 0.97, clamp(gone, 0.0, 1.0) * (p.kind == 1 ? 1.0 : 1.3 / crease(fx)));
+          printed = clamp(printed * rough, 0.0, 1.0);
+          // Light on a crease brightens colors, but nothing gets whiter than paper.
+          return premul(light_ < 1.0 ? printed * light_ : 1.0 - pow(1.0 - printed, float3(light_)), s.a);
         }
         """)
 
@@ -224,7 +228,10 @@ extension PrintEffects {
           float3 paper = mix(stock * (0.86 + 0.24 * grit(q * 0.35, 3)), c, l.r) * (1.0 + wet); paper += 0.07 * max(wet, 0.0);
           float3 bill = mix(stock * 0.94, before(q), l.b) * (1.0 + 0.5 * wet) * (0.88 + 0.2 * g),
               wall = ground(p.wall == 0 ? 5 : (p.wall == 1 ? 2 : 6), fx.pos / fx.px);
-          wall = mix(wall, float3(0.80, 0.77, 0.70), 0.35 * smoothstep(0.45, 0.60, g) * smoothstep(0.35, 0.6, s.a)); // dried paste
+          // Dried paste, still showing the strokes of the brush.
+          float2 b = turn(q + 14.0 * vnoise(q * 0.012), -0.45);
+          float stroke = 0.6 * vnoise(b * float2(0.007, 0.13)) + 0.4 * vnoise(b * float2(0.015, 0.36));
+          wall = mix(wall, float3(0.80, 0.77, 0.70), 0.34 * smoothstep(0.38, 0.72, stroke) * smoothstep(0.38, 0.62, s.a) * (0.7 + 0.6 * g));
           wall *= 1.0 - 0.42 * smoothstep(0.05, 0.9, near.a) * (1.0 - l.a);
           float3 under = mix(wall, bill, l.a) * (1.0 - 0.45 * smoothstep(0.05, 0.9, near.g)); float3 all = mix(under, paper, l.g) * dirty;
           float edge_ = fx.pass(1, fx.uv + e).g - fx.pass(1, fx.uv - e).g + 0.6 * (fx.pass(1, fx.uv + e).r - fx.pass(1, fx.uv - e).r);
@@ -280,13 +287,13 @@ extension PrintEffects {
 
         float4 effect(FX fx, P p) {
           float2 q = place(fx, p), uv = (fx.uv - 0.5) / (1.0 - 2.0 * p.inset) + 0.5; float4 s = fx.pass(0, fx.uv);
-          // The knit fades to an even tone where a stitch gets too small to draw.
+          // Where a stitch gets too small to draw, the knit fades to its average.
           float2 bent = q + float2(vnoise(q * 0.011), vnoise(q * 0.011 + 5.0)) * 7.0 + s.r * 9.0, yarn = stitches(bent, p.knit / fx.px);
-          float seen = p.fabric * smoothstep(2.0, 4.0, p.knit), high = mix(0.55, yarn.x, seen), gap = mix(1.0, yarn.y, seen);
+          float seen = p.fabric * smoothstep(2.0, 4.0, p.knit), high = mix(0.49, yarn.x, seen), gap = mix(0.72, yarn.y, seen);
           float2 e = fx.unit() * 9.0;
           float slope = fx.pass(0, fx.uv + e).r - fx.pass(0, fx.uv - e).r, soft = 1.0 + p.folds * clamp(slope * 3.6, -0.55, 0.5),
               fuzz = grit(q * 0.42, 3);
-          float3 shirt = p.shirt.rgb * (0.74 + 0.42 * high) * (0.72 + 0.28 * gap) * (0.93 + 0.14 * fuzz);
+          float3 shirt = p.shirt.rgb * (0.78 + 0.42 * high) * (0.72 + 0.28 * gap) * (0.93 + 0.14 * fuzz);
           shirt = mix(shirt, shirt * 0.86 + 0.07, p.wash * 0.8);
           float4 pic = fx.src(uv, 1); float3 c = plain(pic); float l = luma(c), jitter = 0.12 * (fuzz - 0.5) + 0.10 * (0.5 - high) * seen;
           float ink = p.skip == 0 ? smoothstep(0.05, 0.19, l + jitter) : (p.skip == 1 ? smoothstep(0.93, 0.80, l + jitter) : 1.0);
@@ -306,7 +313,7 @@ extension PrintEffects {
           float rubbed = clamp(much * 1.25 - 0.55, 0.0, 1.0);
           broken = max(broken, rubbed * smoothstep(0.66 - 0.40 * rubbed, 0.20, high * 0.7 + fuzz * 0.5 - 0.1)); ink *= 1.0 - broken;
           c = mix(c, mix(float3(l), c, 0.72) * 0.80 + 0.13, p.wash);
-          float3 print = c * (1.0 - seen * 0.20 * (1.0 - high) - 0.10 * seen * (1.0 - gap)) + 0.02;
+          float3 print = c * (1.0 - p.fabric * (0.20 * (1.0 - high) + 0.10 * (1.0 - gap))) + 0.02;
           float full = p.full ? 1.0 : 0.0, a_ = ink * pic.a; float3 all = mix(shirt, print, p.full ? a_ : 1.0) * soft;
           return premul(clamp(all, 0.0, 1.0), max(full, a_));
         }
