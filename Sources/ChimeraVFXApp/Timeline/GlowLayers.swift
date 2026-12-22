@@ -16,10 +16,10 @@ struct GlowLayers {
             l.cornerRadius = 6
             l.borderWidth = 1.5
             l.borderColor = Theme.accentBright.cgColor
-            l.backgroundColor = Theme.accent.withAlphaComponent(0.22).cgColor
+            l.backgroundColor = Theme.accent.withAlphaComponent(0.16).cgColor
             l.shadowColor = Theme.accent.cgColor
             l.shadowOpacity = 1
-            l.shadowRadius = 9
+            l.shadowRadius = 8
             l.shadowOffset = .zero
             l.opacity = 0
             l.actions = ["position": NSNull(), "bounds": NSNull(), "frame": NSNull(), "hidden": NSNull(), "shadowPath": NSNull()]
@@ -42,7 +42,11 @@ struct GlowLayers {
             l.isHidden = !r.intersects(view.bounds)
             guard !l.isHidden else { continue }
             l.frame = r
-            l.shadowPath = CGPath(roundedRect: l.bounds, cornerWidth: min(6, r.width / 2), cornerHeight: min(6, r.height / 2), transform: nil)
+            // Only the edge shines, so that what is in the clip can still be read.
+            let edge = NSBezierPath(roundedRect: l.bounds.insetBy(dx: -4, dy: -4), xRadius: 9, yRadius: 9)
+            let inside = l.bounds.insetBy(dx: min(2, r.width / 2), dy: 2)
+            edge.append(NSBezierPath(roundedRect: inside, xRadius: 4, yRadius: 4).reversed)
+            l.shadowPath = edge.cgPath
         }
     }
 }

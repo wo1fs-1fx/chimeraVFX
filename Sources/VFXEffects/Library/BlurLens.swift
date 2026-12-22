@@ -13,25 +13,33 @@ enum BlurLens {
     private static let shared = LightKit.light + """
     float wide(FX fx, P p);
     float opening(P p, float2 q);
-    // How much light there is in small bright spots; blurred, it says how much there is nearby.
-    static float spot(float3 v) { float k = smoothstep(0.4, 1.0, glare(v)); return k * k; }
-    float4 spots(FX fx, P p) {
-      float e = 0.0;
-      for (int i = 0; i < 4; i++) {
-        float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) * 2.0 - 1.0) * fx.texel()); float3 v = plain(s);
-        e += spot(v) * toLinear(glare(v)) * s.a;
-      }
-      return float4(e * 0.25);
+    // A lamp is found by its light in a square of 4 reference pixels, the same for every size this is drawn in: `cell` is that light around a point.
+    static float3 cell(FX fx, float2 uv) {
+      float3 c = 0.0; float a = 0.0; for (int i = 0; i < 4; i++) { float4 s = fx.src(uv + (float2(i & 1, i >> 1) * 2.0 - 1.0) * fx.unit()); c += toLinear(plain(s)) * s.a; a += s.a; }
+      return c / max(a, 0.01);
     }
-    // Light at half size. Bright spots get back what the camera clipped, enough to light up a whole shape: one alone a lot, many side by side less, a bright sky not at all.
-    float4 lights(FX fx, P p) {
-      float4 c = 0.0;
-      float e = max(fx.prev().r, 0.0), few = max(1.0 - sqrt(e), 0.0), gain = 110.0 * p.highlights * p.highlights * few * few / (1.0 + 90.0 * p.highlights * e);
-      for (int i = 0; i < 4; i++) {
-        float4 s = fx.src(fx.uv + (float2(i & 1, i >> 1) - 0.5) * fx.texel()); float3 v = plain(s);
-        c += float4(toLinear(v) * (1.0 + gain * spot(v)), 1.0) * s.a;
+    static float2 inCell(int i, int n, FX fx, float side) { return fx.uv + ((float2(i % n, i / n) + 0.5) / float(n) - 0.5) * side * fx.texel(); }
+    // How much light there is in bright spots (r) and how bright the place is (g); blurred, they tell what is nearby.
+    float4 spots(FX fx, P p) {
+      int n = clamp(int(1.0 / fx.px + 0.5), 1, 4); float4 sum = 0.0;
+      for (int i = 0; i < n * n; i++) {
+        float2 uv = inCell(i, n, fx, 4.0); float3 v = cell(fx, uv); float y = toGamma(glare(v)), k = smoothstep(0.4, 1.0, y);
+        sum += float4(k * k * glare(v), y, 0.0, 1.0) * fx.src(uv).a;
       }
-      return c * 0.25;
+      return sum / float(n * n);
+    }
+    // Light at half size. Lamps get back what the camera clipped, enough to light up a whole shape: one alone a lot, many side by side less.
+    // A lamp is much brighter than what is around it. A bright sky isn't, and stays as it is.
+    float4 lights(FX fx, P p) {
+      float4 c = 0.0, near = max(fx.prev(), 0.0); near /= max(near.a, 0.01);
+      float few = max(1.0 - sqrt(near.r), 0.0), gain = 110.0 * p.highlights * p.highlights * few * few / (1.0 + 90.0 * p.highlights * near.r);
+      int n = clamp(int(0.5 / fx.px + 0.5), 1, 2);
+      for (int i = 0; i < n * n; i++) {
+        float2 uv = inCell(i, n, fx, 2.0); float4 s = fx.src(uv); float y = toGamma(glare(cell(fx, uv)));
+        float lamp = smoothstep(1.6, 2.8, y / (near.g + 0.03)) * smoothstep(0.12, 0.6, y);
+        c += float4(toLinear(plain(s)) * (1.0 + gain * lamp), 1.0) * s.a;
+      }
+      return c / float(n * n);
     }
     // The opening as a net of points a few whole pixels apart, then two short smears exactly as wide as the net's gaps.
     // That adds up to a filled, even shape: no dots, no noise.
@@ -70,7 +78,7 @@ enum BlurLens {
             .choice("shape", "Shape", "disc", [("disc", "Disc"), ("hexagon", "Hexagon"), ("ring", "Ring"), ("heart", "Heart"), ("star", "Star")], "The shape of the lens opening"),
             .percent("highlights", "Highlights", 60, 0...100, "How brightly small lights shine as shapes"),
             .percent("ring", "Edge Ring", 25, 0...100, "A brighter rim around each shape"),
-            .angle("rotation", "Rotation", 0, "Turns the shapes"),
+            .angle("rotation", "Rotation", 0, "Turns the shapes").when("shape", "hexagon", "heart", "star"),
             .percent("squeeze", "Squeeze", 0, 0...100, "Makes the shapes tall and narrow, like a widescreen movie lens"),
         ],
         presets: [
@@ -135,7 +143,7 @@ enum BlurLens {
             .spot("center", "Center", 50, 50, "The middle of the sharp part"),
             .percent("size", "Size", 46, 2...200, "How high the sharp oval is"),
             .percent("stretch", "Stretch", 100, 20...500, "100 is a circle; more makes it wider, less makes it slimmer"),
-            .angle("angle", "Angle", 0, "Turns the oval"),
+            .angle("angle", "Angle", 0, "Turns the oval; a circle looks the same all the way round"),
             .percent("softness", "Softness", 60, 1...200, "How gradually it goes out of focus"),
             .percent("highlights", "Highlights", 45, 0...100, "How brightly small lights shine in the soft part"),
             .percent("darken", "Darken Outside", 20, 0...100, "Dims what is out of focus"),
@@ -152,7 +160,11 @@ enum BlurLens {
           return smoothstep(0.0, 1.0, (length(q) - 1.0) / p.softness);
         }
         float opening(P p, float2 q) { return length(q) - 1.0; }
-        float4 effect(FX fx, P p) { float4 c = focused(fx, p); return float4(c.rgb * (1.0 - p.darken * wide(fx, p)), c.a); }
+        float4 effect(FX fx, P p) {
+          // It gets dark more slowly than it gets soft, or the oval shows as a bright disc on a plain sky.
+          float2 q = turn(fx.centered(p.center), -p.angle) / (0.5 * p.size * float2(p.stretch, 1.0));
+          float4 c = focused(fx, p); return float4(c.rgb * (1.0 - p.darken * smoothstep(0.0, 1.0, (length(q) - 0.7) / (2.0 * p.softness + 0.3))), c.a);
+        }
         """)
 
     static let gradient = EffectDef(

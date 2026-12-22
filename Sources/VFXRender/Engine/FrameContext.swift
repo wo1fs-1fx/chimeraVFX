@@ -15,14 +15,21 @@ public final class FrameContext {
     public private(set) var commands: MTLCommandBuffer
     /// What went wrong, by clip or effect id, in words.
     public var problems: [ID: String] = [:]
+    /// How many pictures within pictures are being drawn: clips, and what they looked like at other times.
     var depth = 0
-    /// Alpha pictures of matte clips, drawn once per frame.
+    /// The clips that play the compositions we are in, from the outside in, and the compositions they are in.
+    var nest: [(clip: ID, comp: ID)] = []
+    /// How often something had to do that isn't quite right: a frame near the one asked for, a file that can't be read now. What was
+    /// made with it isn't kept.
+    var guesses = 0
+    /// Alpha pictures of matte clips, drawn once for each moment.
     var mattes: [String: Picture] = [:]
     var fingerprintCache: Int?
     /// Stand-ins for previews, where there is no project to take media and subjects from.
     var samples: (media: Tex?, subject: Tex?)?
     /// Kept alive until the GPU is done with this frame: decoder memory, pictures that are not from the pool.
     private var held: [Any] = []
+    private(set) var sent: [MTLCommandBuffer] = []
     private var evaluators: [ID: Evaluator] = [:]
     private var sound: [String: (bands: [Float], wave: [Float])] = [:]
     var pool: TexturePool { engine.pool }
@@ -44,11 +51,16 @@ public final class FrameContext {
             c.addCompletedHandler { _ in withExtendedLifetime(keep) {} }
             held = []
         }
+        c.addCompletedHandler { [weak engine] b in if b.error != nil { engine?.failed.withLock { $0 = true } } }
         c.commit()
+        sent.append(c)
         if wait { c.waitUntilCompleted() }
         commands = engine.queue.makeCommandBuffer()!
         return c
     }
+
+    /// Why the graphics processor gave up on something that was sent, once it is done with it.
+    var error: Error? { sent.lazy.compactMap(\.error).first }
 
     private final class Keep: @unchecked Sendable { let list: [Any]; init(_ l: [Any]) { list = l } }
     func hold(_ x: Any) { held.append(x) }
@@ -109,6 +121,7 @@ public final class FrameContext {
         if p.margin == margin { return p }
         var q = p
         q.margin = margin
+        q.slack = max(0, margin - (p.margin - p.slack))
         q.tex = pool.take(p.width + 2 * margin, p.height + 2 * margin)
         var u = (p.pad, q.pad)
         draw(engine.gpu.pipeline("fs_copy"), into: q.tex.mtl, label: "margin") { e in

@@ -225,7 +225,7 @@ enum TitleScreens {
         "typewriterTitle", "Typewriter", .title, "Types itself with a blinking cursor, waits, and deletes itself again.",
         tags: ["typing", "cursor", "terminal", "letter", "code", "story"], [("Text", "It was a quiet morning\nuntil the phone rang.")], duration: 6, least: 3.5) { b in
         guard let a = b.fit(0, Face("Courier New", 700, tracking: -1, leading: 138), 84, lines: 5) else { return }
-        guard let i = b.type("Text", a, x: -a.width / 2, y: 0, edge: .left, .white, in: "typewriter", out: .move("typewriterOut", 0.8)) else { return }
+        guard let i = b.type("Typing", a, x: -a.width / 2, y: 0, edge: .left, .white, in: "typewriter", out: .move("typewriterOut", 0.8)) else { return }
         // On while it types and deletes; in between it blinks.
         let shown = b.clips[i].prop("reveal").keys.filter { $0.v.number == 100 }.map(\.t)
         guard let from = shown.first, let to = shown.last else { return }

@@ -52,8 +52,14 @@ extension FrameContext {
         var pic = input, fade = 0
         if let m = def.margin, !covers {
             let need = min(2048, Int((m(values) * px).rounded(.up)))
-            // A little more than it asks for: there, what is left of its light fades out.
-            if need > 0 { fade = max(4, need / 7); pic = withMargin(pic, pic.margin + need + fade) }
+            if need > 0 {
+                // A little more than it asks for: there, what is left of its light fades out. Rounded up, so that a glow that grows
+                // doesn't need a new size of texture for every frame.
+                fade = max(4, need / 7)
+                let all = pic.margin - pic.slack + need + fade, step = all > 256 ? 128 : 32
+                pic = withMargin(pic, (all + step - 1) / step * step)
+                pic.slack = pic.margin - all
+            }
         }
         if def.custom {
             guard let run = RenderEngine.custom(def.id) else { throw CommandError("\(def.name) is not available in this build.") }
@@ -103,32 +109,44 @@ extension FrameContext {
         return out
     }
 
-    /// Feedback effects build on their own last frame. When that one isn't at hand (after a jump), the frames before it are drawn first.
+    /// Feedback effects build on their own last frame. When that one isn't at hand (after a jump, or when frames are left out), the
+    /// frames in between are made up for first.
     private func feedback(_ effect: Effect, _ def: EffectDef, _ program: EffectProgram, _ values: ParamValues, _ pic: Picture, _ moment: EffectMoment, covers: Bool, mix: Double, warmup: Int,
                           earlier: (Double) throws -> Picture?) throws -> Picture {
-        let rate = moment.comp.rate, now = rate.frame(at: moment.t)
+        let rate = moment.comp.rate, now = rate.frame(at: moment.t), t = moment.t
+        let key = "\(path)\(moment.comp.id)/\(moment.clip.id)/\(effect.id)"
         var h = Hasher()
-        h.combine(moment.clip.id); h.combine(fingerprint); h.combine(effect.id); h.combine(pic.width); h.combine(pic.height); h.combine(pic.margin); h.combine(depth)
-        let key = h.finalize()
-        var state = engine.memory.get(key, frame: now - 1)
-        var n = state == nil ? max(0, now - warmup) : now
-        let e = evaluator(moment.comp)
-        while n < now {
-            let dt = Double(n - now) / rate.value
-            let at = EffectMoment(clip: moment.clip, comp: moment.comp, t: moment.t + dt, progress: moment.progress, duration: moment.duration, zero: moment.zero)
-            let input = try earlier(dt).map { resized($0, like: pic) } ?? pic
-            let prior = try earlier(dt - 1 / rate.value).map { resized($0, like: pic) } ?? input
-            let v = e.values(effect, def, clip: moment.clip, at: at.t)
-            state = try run(effect, def, program, v, input, moment: at, before: prior, last: state)
-            engine.memory.put(key, frame: n, state!)
-            n += 1
-            // Keeps the command buffer from growing without end on long warm-ups.
-            if (now - n) % 8 == 0 { flush(wait: false) }
+        h.combine(fingerprint); h.combine(def.version)
+        let mark = h.finalize()
+        /// The time a frame before this one was drawn for, when frames are drawn at an even pace.
+        func time(_ n: Int) -> Double { t + Double(n - now) / rate.value }
+        // While playing, a state of another size or from between two frames will do.
+        func fits(_ s: FeedbackMemory.State) -> Bool {
+            s.mark == mark && (draft || (!s.rough && abs(s.t - time(s.frame)) < .sameTime && s.picture.width == pic.width && s.picture.height == pic.height))
         }
-        let prior = try earlier(-1 / rate.value).map { resized($0, like: pic) } ?? pic
-        // The state is kept without the mix, so trails don't fade with it.
-        let full = try run(effect, def, program, values, pic, moment: moment, before: prior, last: state)
-        engine.memory.put(key, frame: now, full)
+        let full: Picture
+        if let s = engine.memory.find(key, near: t, { $0.frame == now && abs($0.t - t) < .sameTime && fits($0) }) { full = resized(s.picture, like: pic) } else {
+            let old = engine.memory.find(key, near: time(now - 1)) { (max(0, now - warmup)..<max(1, now)).contains($0.frame) && $0.frame < now && fits($0) }
+            var state = old.map { resized($0.picture, like: pic) }
+            /// What it was made from one frame before.
+            var prior = old.flatMap { abs($0.t - time($0.frame)) < .sameTime ? resized($0.input, like: pic) : nil }
+            func before(_ dt: Double) throws -> Picture? { try prior ?? earlier(dt - 1 / rate.value).map { resized($0, like: pic) } }
+            let e = evaluator(moment.comp)
+            var n = old.map { $0.frame + 1 } ?? max(0, now - warmup)
+            while n < now {
+                let dt = Double(n - now) / rate.value
+                let at = EffectMoment(clip: moment.clip, comp: moment.comp, t: t + dt, progress: ((t + dt) / max(moment.duration, 1e-6)).clamped(0, 1), duration: moment.duration, zero: moment.zero)
+                let input = try earlier(dt).map { resized($0, like: pic) } ?? pic
+                state = try run(effect, def, program, e.values(effect, def, clip: moment.clip, at: at.t), input, moment: at, before: before(dt) ?? input, last: state)
+                prior = input
+                n += 1
+                // Keeps the command buffer from growing without end on long warm-ups.
+                if (now - n) % 8 == 0 { flush(wait: false) }
+            }
+            // The state is kept without the mix, so trails don't fade with it.
+            full = try run(effect, def, program, values, pic, moment: moment, before: before(0) ?? pic, last: state)
+            engine.memory.put(key, FeedbackMemory.State(frame: now, t: t, picture: full, input: pic, from: old?.t, mark: mark, rough: draft || guesses > 0))
+        }
         guard mix < 1 || effect.mask != nil else { return full }
         return try blend(full, over: pic, mix: mix, mask: coverage(of: effect, moment, pic))
     }
@@ -154,7 +172,7 @@ extension FrameContext {
         let curves = try curveTexture(values, def)
         let lut = def.params.first { $0.kind == .lut }.flatMap { engine.luts.texture(values.text($0.id), problems: &problems, id: effect.id) }
         u.extra = SIMD4(Float(curves?.mtl.height ?? 1), Float(lut?.width ?? 2), Float(echoes.count), Float(loud))
-        u.beat = SIMD4(Float(beat), Float(pic.tex.width), Float(pic.tex.height), Float(beats))
+        u.beat = SIMD4(Float(beat), Float(pic.slack), 0, Float(beats))
         var raw = EffectProgram.pack(values, def.allParams, px: px)
         let assets = try def.assets.map { try asset($0, values, pic, moment, source, px: px) }
         let aux = zip(assets, def.assets).map { t, a -> MTLTexture in
@@ -236,6 +254,7 @@ extension FrameContext {
             e.setFragmentBytes(&u, length: 16, index: 0)
             e.setFragmentTexture(top.tex.mtl, index: 0)
             e.setFragmentTexture(mask?.mtl ?? engine.clear, index: 1)
+            e.setFragmentTexture(engine.clear, index: 2)
         }
         return r
     }
@@ -244,10 +263,7 @@ extension FrameContext {
     private func coverage(of effect: Effect, _ moment: EffectMoment, _ pic: Picture) -> Tex? {
         guard let id = effect.mask, let m = moment.clip.masks.first(where: { $0.id == id }), m.enabled else { return nil }
         let v = evaluator(moment.comp).values(m, clip: moment.clip, at: moment.t)
-        guard let c = maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale) else { return nil }
-        if pic.margin == 0 { return c }
-        let full = Picture(tex: c, width: pic.width, height: pic.height, margin: 0, scale: pic.scale)
-        return withMargin(full, pic.margin).tex
+        return maskCoverage([(m, v)], width: pic.width, height: pic.height, scale: pic.scale, margin: pic.margin)
     }
 
     private func curveTexture(_ v: ParamValues, _ def: EffectDef) throws -> Tex? {
@@ -265,6 +281,8 @@ extension FrameContext {
         guard let t = engine.gpu.device.makeTexture(descriptor: d) else { return nil }
         t.replace(region: MTLRegionMake2D(0, 0, 256, rows.count), mipmapLevel: 0, withBytes: data, bytesPerRow: 1024)
         let tex = Tex(t)
+        // Curves that are animated or dragged are new ones all the time.
+        if engine.curveCache.count > 64 { engine.curveCache = [:] }
         engine.curveCache[key] = tex
         return tex
     }
@@ -280,7 +298,9 @@ extension FrameContext {
         case .glyphs(let f): let g = f(v); return engine.glyphs(g.letters, font: g.font).map { Tex($0) }
         case .media(let id):
             if let s = samples?.media { return s }
-            guard let item = project.item(v.text(id)), let f = engine.media?.frame(item, project: project.id, at: moment.t, viewer: "\(moment.clip.id).\(id)", longSide: max(pic.width, pic.height)) else { return nil }
+            guard let item = project.item(v.text(id)) else { return nil }
+            guard let f = engine.media?.frame(item, project: project.id, at: moment.t, viewer: "\(moment.clip.id).\(id)", longSide: max(pic.width, pic.height)) else { guesses += 1; return nil }
+            if f.isStandIn { guesses += 1 }
             return try sourcePicture(f, width: pic.width, height: pic.height, scale: pic.scale, crop: nil, mask: nil).tex
         case .subject:
             if let s = samples?.subject { return s }

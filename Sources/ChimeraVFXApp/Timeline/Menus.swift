@@ -180,8 +180,9 @@ extension LanesView {
     func rename(_ id: ID) {
         guard let b = scene.blocks[id] else { return }
         model.timeline.reveal(b.clip.start + min(b.clip.duration / 2, 0.5))
-        let r = rect(b), h: CGFloat = 20, x = max(r.minX, 2), w = max(130, min(r.maxX, bounds.maxX - 4) - x)
-        InlineField.show(in: self, CGRect(x: x, y: r.minY - 2, width: min(w, 260), height: h), b.clip.name, font: Theme.font(11, 560)) { [weak self] s in
+        // The words stay where they are, the field comes around them.
+        let r = rect(b), x = max(2, ClipPainter.nameLeft(r, view: bounds) - 4), w = max(130, min(r.maxX, bounds.maxX - 4) - x - 2)
+        InlineField.show(in: self, CGRect(x: x, y: r.minY - 2, width: min(w, 260), height: 20), b.clip.name, font: ClipPainter.nameFont) { [weak self] s in
             if let s, s != b.clip.name { self?.model.rename(id, s) }
         }
     }

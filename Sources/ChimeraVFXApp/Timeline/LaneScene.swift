@@ -152,6 +152,8 @@ final class LaneScene {
     /// Clips that aren't drawn where they are, apart from held ones.
     var gliding: [Block] { glides.keys.compactMap { held[$0] == nil ? blocks[$0] : nil } }
     func isAway(_ b: Block) -> Bool { held[b.clip.id] != nil || glides[b.clip.id] != nil }
+    /// A transition stays away while one of its clips is carried around.
+    func inHand(_ w: TransitionWindow) -> Bool { !held.isEmpty && [w.from, w.to].contains { $0.map { held[$0] != nil } ?? false } }
     var isMoving: Bool { !glides.isEmpty || layout != goal }
 
     /// Goes on with what is moving. False when everything has arrived.
@@ -181,9 +183,14 @@ final class LaneScene {
 
     // MARK: Taking in changes
 
-    /// With `soft`, clips that changed places glide there. Clips in the hand don't.
-    func update(_ m: AppModel, room: CGFloat, soft: Bool) {
-        let p = m.project, c = m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
+    /// With `soft`, clips that changed places glide there. Clips in the hand don't. `next` is shown instead of what is there now: how it
+    /// would be after a drop, with `media` that the project doesn't have yet.
+    func update(_ m: AppModel, showing next: Comp? = nil, _ media: [MediaItem] = [], room: CGFloat, soft: Bool) {
+        var p = m.project
+        p?.media += media
+        let c = next ?? m.comp, same = project?.id == p?.id && comp.id == c.id, soft = soft && same
+        // What was just put in, and is selected now, comes into view.
+        let new = soft ? c.clips.filter { blocks[$0.id] == nil && m.selection.contains($0.id) }.min { abs($0.lane) < abs($1.lane) } : nil
         var fresh: [ID: Block] = [:], rows: [Int: [Block]] = [:], moved: [ID: Glide] = [:]
         fresh.reserveCapacity(c.clips.count)
         let now = CACurrentMediaTime()
@@ -219,14 +226,15 @@ final class LaneScene {
             if let b = fresh[w.from ?? ""] { b.tail = max(0, b.clip.end - w.start) }
         }
         beats = c.markers.filter { $0.kind == .beat }.map(\.t).sorted()
-        arrange(m, room: room, soft: soft, fresh: !same)
+        arrange(m, room: room, soft: soft, fresh: !same, seeing: new?.lane)
+        if let k = new, m.timeline.x(k.end) < 0 || m.timeline.x(k.start) > m.timeline.width { m.timeline.reveal(k.start, margin: 60) }
     }
 
     private var room: CGFloat = 0
 
     /// Works out the lanes and the keyframe rows under them. What someone looks at stays where it is: a lane whose rows open or close,
     /// else the main lane, or whatever is in the middle.
-    func arrange(_ m: AppModel, room: CGFloat, soft: Bool, fresh: Bool = false) {
+    func arrange(_ m: AppModel, room: CGFloat, soft: Bool, fresh: Bool = false, seeing lane: Int? = nil) {
         guard !frozen else { return }
         let t = m.timeline
         var rows: [Int: [LaneLayout.Row]] = [:], hints: Set<Int> = []
@@ -265,9 +273,11 @@ final class LaneScene {
         if turned == nil { y = (y + eye.height / 2) * (room == was ? 1 : room / was) - (plain.band(eye.lane)?.height ?? 0) / 2 }
         let new = made((eye.lane, y))
         self.room = room
-        guard new != goal || room != was, let band = new.band(eye.lane) else { return }
+        guard new != goal || room != was || lane != nil, let band = new.band(eye.lane) else { return }
         // All of it in view, or at least its top.
-        let after = min(max(band.y - y, band.bottom + 6 - room), band.y - 6).clamped(0, max(0, new.height - room))
+        var after = min(max(band.y - y, band.bottom + 6 - room), band.y - 6)
+        if let b = lane.flatMap({ new.band($0) }) { after = min(max(after, b.bottom + 6 - room), b.y - 6) }
+        after = after.clamped(0, max(0, new.height - room))
         origin = layout
         goal = new
         began = CACurrentMediaTime()

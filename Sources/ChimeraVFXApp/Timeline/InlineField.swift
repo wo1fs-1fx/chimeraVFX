@@ -1,9 +1,11 @@
 import AppKit
 
-/// A field that appears where words or numbers are, to type others. Return and a click elsewhere keep what was typed, Escape doesn't.
+/// A field that appears where words or numbers are, to type others. Return and a click elsewhere keep what was typed, Escape doesn't:
+/// then `done` gets nil, and also when nothing was changed. (A number shows fewer digits than it has. Reading it back would round it.)
 @MainActor
 final class InlineField: NSTextField, NSTextFieldDelegate {
     private var done: ((String?) -> Void)?
+    private var first = ""
 
     @discardableResult
     static func show(in view: NSView, _ frame: NSRect, _ text: String, font: NSFont, align: NSTextAlignment = .left, done: @escaping (String?) -> Void) -> InlineField {
@@ -11,6 +13,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
         let f = InlineField(frame: frame)
         f.done = done
         f.stringValue = text
+        f.first = text
         f.font = font
         f.alignment = align
         f.textColor = Theme.text
@@ -28,7 +31,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
         f.layer?.cornerRadius = 5
         view.addSubview(f)
         view.window?.makeFirstResponder(f)
-        if let e = f.currentEditor() as? NSTextView { e.insertionPointColor = Theme.accent; e.selectAll(nil) }
+        if let e = f.currentEditor() as? NSTextView { e.inOurColors(); e.selectAll(nil) }
         return f
     }
 
@@ -38,7 +41,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
         let w = window
         removeFromSuperview()
         if w?.firstResponder is NSText || w?.firstResponder === w { w?.makeFirstResponder(nil) }
-        d(text)
+        d(text == first ? nil : text)
     }
 
     func controlTextDidEndEditing(_ n: Notification) { finish(stringValue) }
@@ -53,7 +56,7 @@ final class InlineField: NSTextField, NSTextFieldDelegate {
     private final class Cell: NSTextFieldCell {
         private func inner(_ r: NSRect) -> NSRect {
             let h = min(r.height, cellSize(forBounds: r).height)
-            return NSRect(x: r.minX + 3, y: r.minY + ((r.height - h) / 2).rounded(), width: r.width - 6, height: h)
+            return NSRect(x: r.minX + 2, y: r.minY + ((r.height - h) / 2).rounded(), width: r.width - 4, height: h)
         }
         override func drawingRect(forBounds r: NSRect) -> NSRect { super.drawingRect(forBounds: inner(r)) }
         override func edit(withFrame r: NSRect, in v: NSView, editor: NSText, delegate: Any?, event: NSEvent?) { super.edit(withFrame: inner(r), in: v, editor: editor, delegate: delegate, event: event) }

@@ -42,7 +42,18 @@ final class ExportQueue {
     private(set) var jobs: [Job] = []
     var running: Job? { jobs.first { if case .running = $0.state { return true }; return false } }
     var waiting: [Job] { jobs.filter { if case .waiting = $0.state { return true }; return false } }
+    var hasFailed: Bool { finished.contains { if case .failed = $0.state { return true }; return false } }
     var finished: [Job] { jobs.filter { switch $0.state { case .done, .failed: return true; default: return false } } }
+
+    /// A name nothing has yet, not even an export that is still to come.
+    func freeName(_ url: URL) -> URL {
+        func key(_ u: URL) -> String { u.resolvingSymlinksInPath().path.lowercased() }
+        let coming = Set((waiting + [running].compactMap { $0 }).map { key($0.url) })
+        let folder = url.deletingLastPathComponent(), ending = url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)", base = String(url.lastPathComponent.dropLast(ending.count))
+        var u = url, n = 2
+        while FileManager.default.fileExists(atPath: u.path) || coming.contains(key(u)) { u = folder.appendingPathComponent("\(base) \(n)\(ending)"); n += 1 }
+        return u
+    }
 
     func add(_ project: Project, comp: ID, _ settings: ExportSettings, to url: URL) {
         jobs.append(Job(project, comp, settings, url))
@@ -74,8 +85,11 @@ final class ExportQueue {
                     let now = CACurrentMediaTime()
                     if now - told > 0.1 || x >= 1 {
                         told = now
-                        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.moved(j, x) } }
-                        window?.show(start + x * length) { image in DispatchQueue.main.async { MainActor.assumeIsolated { j.picture = image } } }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
+                            self?.moved(j, x)
+                            // Only while somebody looks: it takes time from the export.
+                            if self?.model?.panels.over == .exports { window?.show(start + x * length) { image in DispatchQueue.main.async { MainActor.assumeIsolated { j.picture = image } } } }
+                        } }
                     }
                     return !stop.isSet
                 }
@@ -115,7 +129,9 @@ final class ExportQueue {
                 model?.say("The export was stopped.")
             } else {
                 j.state = .failed(e.localizedDescription)
-                model?.say("The export didn’t work. \(e.localizedDescription)", bad: true)
+                // The bubble says why.
+                let m = model, open = m?.panels.over == .exports
+                m?.say("“\(j.name)” could not be exported.", bad: true, open ? [] : [.init(title: "Why?") { m?.panels.over = .exports }])
             }
         }
         // Only the last few are worth remembering.
@@ -127,7 +143,7 @@ final class ExportQueue {
 /// Draws the frame an export is at, small, now and then.
 private final class LiveFrame: @unchecked Sendable {
     private let project: Project, comp: ID, scale: Double
-    private let queue = DispatchQueue(label: "vfx.export.picture", qos: .utility)
+    private let queue = DispatchQueue(label: "vfx.export.picture", qos: .userInitiated)
     private let lock = NSLock()
     private var busy = false, last = 0.0
     private lazy var engine = RenderEngine(media: MediaPool(), sound: Mixer(), subjects: SubjectFinder())

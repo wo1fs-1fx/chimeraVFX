@@ -286,9 +286,9 @@ final class HeadsView: NSView {
         let r = q.row.flatMap { ref($0.lane, $0.index) }
         down = (q, p, r.map { model.value($0) } ?? .number(0), r, false)
         switch q {
-        case .eye(let l): change(l, "Hide Lane") { $0.hidden.toggle() }
-        case .speaker(let l): change(l, "Mute Lane") { $0.muted.toggle() }
-        case .lock(let l): change(l, "Lock Lane") { $0.locked.toggle() }
+        case .eye(let l): change(l, scene.comp.lane(l).hidden ? "Show Lane" : "Hide Lane") { $0.hidden.toggle() }
+        case .speaker(let l): change(l, scene.comp.lane(l).muted ? "Unmute Lane" : "Mute Lane") { $0.muted.toggle() }
+        case .lock(let l): change(l, scene.comp.lane(l).locked ? "Unlock Lane" : "Lock Lane") { $0.locked.toggle() }
         case .previous: if let r { model.jumpKey(r, -1) }
         case .next: if let r { model.jumpKey(r, 1) }
         case .diamond: if let r { model.toggleKey(r) }
@@ -302,6 +302,7 @@ final class HeadsView: NSView {
         guard var d = down, case .value(_, _, let n) = d.part, let r = d.ref, let s = scene.blocks[r.clip]?.clip.spec(r) else { return }
         let p = convert(e.locationInWindow, from: nil)
         guard d.moved || abs(p.x - d.at.x) >= 2, s.kind == .number || s.kind == .angle || s.kind == .point else { return }
+        if !d.moved { model.giveUp = { [weak self] in self?.down = nil; self?.model.cancelGesture() } }
         d.moved = true
         down = d
         let q = s.slider ?? s.range ?? 0...100, length = q.upperBound - q.lowerBound
@@ -313,7 +314,7 @@ final class HeadsView: NSView {
     override func mouseUp(with e: NSEvent) {
         guard let d = down else { return }
         down = nil
-        if d.moved { model.endGesture(); mouseMoved(with: e); return }
+        if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
         case .name: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command)) }
         case .value(let l, let i, let n): if let r = d.ref { type(r, l, i, n) }
@@ -348,7 +349,7 @@ final class HeadsView: NSView {
         let row = rowRect(b, i), number = s.kind == .number || s.kind == .angle || s.kind == .point
         let now = v.components.map { $0[min(n, $0.count - 1)] } ?? 0
         let q = valueRects(texts(v, s), row), end = q.indices.contains(n) ? q[n].maxX : HeadsView.valueEnd, w: CGFloat = number ? 52 : 92
-        InlineField.show(in: self, CGRect(x: max(4, end - w + 5), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
+        InlineField.show(in: self, CGRect(x: max(4, end - w + 3), y: row.minY - 1, width: w, height: 20), number ? Calc.text(now, digits: 3) : v.text, font: HeadsView.valueFont, align: number ? .right : .left) { [weak self] text in
             guard let self, let text else { return }
             if !number { if let new = s.coerce(.text(text)) { self.model.set(r, new) }; return }
             guard let x = Calc.value(text, now: now), x != now else { return }

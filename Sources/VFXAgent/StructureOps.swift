@@ -12,10 +12,12 @@ extension Op {
         Op("remove_markers", .structure, .changes, "Takes markers off the timeline", [
             .need("markers", .text, "Names or ids, \"beats\", \"markers\" or \"all\"", aliases: ["marker", "name", "id", "ids", "which", "kind"]), .comp,
         ], aliases: ["delete_markers", "remove_marker", "delete_marker", "clear_markers"], order: ["markers"], example: ["markers": "beats"], run: Structure.unmark),
-        Op("add_captions", .structure, .changes, "Puts subtitles on the video, from an SRT or VTT file, its text, or a list. Text properties like size, color or position can be given", [
-            .need("captions", .value, "Path of a .srt or .vtt file, its content, or a list of {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}", aliases: ["file", "srt", "vtt", "text", "subtitles", "path", "items", "lines", "list"]),
+        Op("add_captions", .structure, .changes, "Puts subtitles on the video, from an SRT or VTT file, its text, a list, or from what is said in it. Text properties like size, color or position can be given", [
+            Arg("captions", .value, "Path of a .srt or .vtt file, its content, or a list of {\"start\": 0, \"end\": 1.8, \"text\": \"…\"}. Without it what is said is written down, on this Mac", aliases: ["file", "srt", "vtt", "text", "subtitles", "path", "items", "lines", "list"]),
             Arg("style", .text, "A caption design (list_titles with captions); a plain box without it", aliases: ["title", "preset", "design", "template"]),
             Arg("words", .integer, "At most so many words at a time: 3 or 4 for shorts", aliases: ["max_words", "words_per_caption"]),
+            Arg("clip", .clips, "Whose words are written down; the clips with sound on the main lane without it", aliases: ["clips", "ids", "target", "voice"]),
+            Arg("language", .text, "That is spoken, like \"en-US\" or \"de\"; that of the Mac without it", aliases: ["lang", "locale"]),
             Arg("offset", .time, "Seconds all of them come later", aliases: ["shift", "delay", "start"]), Arg("replace", .flag, "Removes the captions that were added before", aliases: ["overwrite"]), .comp,
         ], aliases: ["add_subtitles", "captions", "subtitles", "import_srt", "import_captions"], order: ["captions"], example: ["captions": [["start": 0, "end": 1.8, "text": "This is Rome"], ["start": 1.8, "end": 4, "text": "in the summer of 1962"]]], run: Structure.captions),
         Op("remove_silence", .structure, .changes, "Cuts the pauses out of speech (jump cuts), on all lanes. Music under it stays whole", [
@@ -105,7 +107,7 @@ enum Structure {
     // MARK: Captions
 
     /// The mark on clips that came from add_captions, so they can be found again.
-    private static let note = "caption"
+    static let note = "caption"
 
     /// Captions from a file, its text, or a list.
     private static func read(_ j: JSON, _ f: Finder) throws -> [Captions.Cue] {
@@ -133,10 +135,30 @@ enum Structure {
         }
     }
 
+    /// Captions written down from what is said on the timeline.
+    private static func spoken(_ call: Call, _ f: Finder, _ p: Project) throws -> [Captions.Cue] {
+        let main = Speech.voices(Timeline.lane(0, of: f.comp), p)
+        // A voice over pictures lies below them.
+        let clips = try call.has("clip") ? f.editable() : (main.isEmpty ? f.comp.clips.filter { $0.kind == .audio } : main), list = Speech.voices(clips, p)
+        guard !list.isEmpty else { throw CommandError("\(call.has("clip") ? "\(Finder.some(clips)) can't be heard" : "Nothing on the timeline can be heard"), so there is nothing to write down. Or give the “captions” as a file or a list.") }
+        let items = Dictionary(list.compactMap { k in p.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a }).values.sorted { $0.id < $1.id }
+        var said: [ID: [Captions.Word]] = [:]
+        for (i, m) in items.enumerated() {
+            call.progress(Double(i) / Double(items.count), "Writing down what is said in \(m.name)")
+            said[m.id] = try Speech.words(in: m, call, p.id)
+        }
+        let words = Speech.words(on: list, said), tall = f.comp.height > f.comp.width
+        guard !words.isEmpty else { throw CommandError("No words could be understood in \(Finder.some(list)).\(call.has("language") ? "" : " “language” says which language it is, like \"de\".")") }
+        return Captions(words: words, line: tall ? 22 : 38, longest: tall ? 4 : 6).cues
+    }
+
     static func captions(_ call: Call) throws -> CommandResult {
         // A file is read before the change; nothing slow happens inside.
         let before = try call.finder(try call.project()), words = try call.integer("words", 1...50), style = try call.text("style"), replace = try call.flag("replace") ?? false
-        var list = try read(call["captions"] ?? .null, before)
+        // Nothing, or a word for it, means what is said.
+        let project = before.project, given: String? = call.has("captions") ? call["captions"]?.text.map(Easing.key) : "auto"
+        let heard = given.map { ["", "auto", "automatic", "speech", "voice", "spoken", "generate", "transcribe", "true"].contains($0) } ?? false
+        var list = try heard ? spoken(call, before, project) : read(call["captions"] ?? .null, before)
         guard !list.isEmpty else { throw CommandError("There are no captions in it. SRT looks like this:\n1\n00:00:01,000 --> 00:00:03,500\nHello there") }
         if let n = words { list = list.flatMap { $0.split(words: n) } }
         if let j = call["offset"] {
@@ -150,7 +172,7 @@ enum Structure {
         let all = PresetRegistry.shared.titles
         let plain = style.map { ["plain", "none", "box", "simple", "default"].contains(Easing.key($0)) } ?? true
         let title: TitlePreset? = try plain ? nil : style.map { s in
-            guard let t = PresetRegistry.shared.title(s) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(s) } }) else {
+            guard let t = Words.caption(s) else {
                 throw CommandError(all.isEmpty ? "There are no caption designs in this version. Leave “style” out for plain ones and set size, color or position instead." : "There is no caption design “\(s)”. There are: \(all.filter { $0.group == .caption }.map(\.name).joined(separator: ", ")).")
             }
             return t
@@ -194,7 +216,7 @@ enum Structure {
         guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
         let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
         if gone == 0, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
-        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"\(lane)\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
+        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"captions\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
     }
 
     // MARK: Silence
@@ -230,9 +252,7 @@ enum Structure {
 
     static func silence(_ call: Call) throws -> CommandResult {
         let before = try call.project(), f = try call.finder(before)
-        func speaks(_ k: Clip) -> Bool { !k.muted && k.enabled && (k.kind == .audio || k.kind == .video && before.item(k.media)?.hasAudio ?? false) && k.props["timeRemap"]?.keys.isEmpty ?? true }
-        let clips = try call.has("clip") ? f.editable() : Timeline.lane(0, of: f.comp).filter(speaks)
-        let list = clips.filter(speaks)
+        let clips = try call.has("clip") ? f.editable() : Timeline.lane(0, of: f.comp), list = Speech.voices(clips, before)
         guard !list.isEmpty else { throw CommandError(call.has("clip") ? "\(Finder.some(clips)) \(clips.count == 1 ? "has" : "have") no sound to listen to\(clips.contains(where: \.muted) ? " (muted)" : "")." : "There is no clip with sound on the main lane. Say which “clip” to listen to. \(f.roster())") }
         let threshold = try call.number("threshold").map { -abs($0) } ?? -38, minimum = try call.time("minimum", f) ?? 0.5, padding = try call.time("padding", f) ?? 0.12
         let items = Dictionary(list.compactMap { k in before.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a })

@@ -25,7 +25,7 @@ struct LookCard: View {
                 .help("Double-click to open it in ChimeraFX Studio")
             HStack(spacing: 6) {
                 MenuField(name ?? "Choose a Look", symbol: "camera.filters", left: { desk.model.player.tryOut(nil) }) { desk.looks(clip, effect, now: name) }
-                WideButton(title: columns.width > 310 ? "Edit in Studio…" : "Edit…", symbol: "slider.horizontal.3", busy: desk.grading == clip.id) { desk.openStudio(clip, effect) }.frame(width: columns.width > 310 ? 128 : 84).help("Edit this look in ChimeraFX Studio, on this clip’s picture")
+                WideButton(title: columns.width > 310 ? "Edit in Studio…" : "Edit…", symbol: "slider.horizontal.3", busy: desk.grading == clip.id, low: true) { desk.openStudio(clip, effect) }.frame(width: columns.width > 310 ? 128 : 84).help("Edit this look in ChimeraFX Studio, on this clip’s picture")
             }
         }
         .padding(.top, 2)
@@ -83,7 +83,7 @@ extension Desk {
 
     private func saveLook(_ json: String, _ name: String) {
         Flyout.shared.show("name look", beside: frame, at: frame, of: window.window, size: NamePanel.size, typing: true) {
-            NamePanel(title: "Save “\(name)” with Your Looks", used: LookStore.shared.all.filter { $0.origin == .mine }.map(\.name)) { n in
+            NamePanel(title: "Save This Look with Yours", name: name, used: LookStore.shared.all.filter { $0.origin == .mine }.map(\.name)) { n in
                 self.model.attempt { let l = try LookStore.shared.save(json, name: n); self.model.say("Saved “\(l.name)”. You find it in the library under Looks") }
             }
         }

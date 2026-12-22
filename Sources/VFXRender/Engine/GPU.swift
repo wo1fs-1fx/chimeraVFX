@@ -9,10 +9,10 @@ public final class GPU: @unchecked Sendable {
 
     public let device: MTLDevice
     let library: MTLLibrary
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var pipelines: [String: MTLRenderPipelineState] = [:]
-    private var programs: [String: Result<EffectProgram, CommandError>] = [:]
-    private var building: [String: DispatchSemaphore] = [:]
+    private var programs: [String: (version: Int, result: Result<EffectProgram, CommandError>)] = [:]
+    private var building: Set<String> = []
 
     private init() {
         guard let d = MTLCreateSystemDefaultDevice() else { fatalError("chimeraVFX needs a Mac with Metal.") }
@@ -48,25 +48,19 @@ public final class GPU: @unchecked Sendable {
         }
     }
 
-    /// An effect's shaders, compiled the first time it is used (about 30 ms).
+    /// An effect's shaders, compiled the first time it is used (about 30 ms) and when it was changed. Others who need them meanwhile wait.
     func program(_ def: EffectDef) throws -> EffectProgram {
         lock.lock()
-        if let r = programs[def.id] { lock.unlock(); return try r.get() }
-        if let wait = building[def.id] {
-            lock.unlock()
-            wait.wait()
-            wait.signal()
-            return try program(def)
-        }
-        let done = DispatchSemaphore(value: 0)
-        building[def.id] = done
+        while building.contains(def.id) { lock.wait() }
+        if let p = programs[def.id], p.version == def.version { lock.unlock(); return try p.result.get() }
+        building.insert(def.id)
         lock.unlock()
         let r = Result { try EffectProgram(def, device) }.mapError { ($0 as? CommandError) ?? CommandError("\($0)") }
         lock.lock()
-        programs[def.id] = r
-        building[def.id] = nil
+        programs[def.id] = (def.version, r)
+        building.remove(def.id)
+        lock.broadcast()
         lock.unlock()
-        done.signal()
         return try r.get()
     }
 

@@ -40,8 +40,8 @@ extension CurveGraph {
 
         if !m.keys.isEmpty {
             let moves = state.moves, eases = here?.line.track.nature != .switching
-            add(ActionItem("Easy Ease", f9, []) { m.easyEase() }, ActionItem("Easy Ease In", f9, .shift) { m.easyEase(out: false) }, ActionItem("Easy Ease Out", f9, [.command, .shift]) { m.easyEase(into: false) },
-                ActionItem("Linear") { m.setSides(.linear) }, ActionItem("Smooth") { m.setSides(.auto) }, ActionItem("Hold", "h", [.command, .option]) { m.setSides(.hold) })
+            add(ActionItem("Easy Ease", f9, []) { state.ease(into: true, out: true) }, ActionItem("Easy Ease In", f9, .shift) { state.ease(into: true, out: false) }, ActionItem("Easy Ease Out", f9, [.command, .shift]) { state.ease(into: false, out: true) },
+                ActionItem("Linear") { state.side(.linear) }, ActionItem("Smooth") { state.side(.auto) }, ActionItem("Hold", "h", [.command, .option]) { state.side(.hold) })
             var curves: [NSMenuItem] = []
             for g in EaseGroup.all {
                 if !curves.isEmpty { curves.append(.separator()) }
@@ -50,7 +50,7 @@ extension CurveGraph {
             add(sub("Curve", curves), .separator(),
                 ActionItem("Copy Ease", if: { !moves.isEmpty }) { state.copyEase() },
                 ActionItem("Paste Ease", if: { !moves.isEmpty && m.copiedEase != nil }) { if let c = m.copiedEase { m.setEase(c, moves, pasting: true) } },
-                ActionItem("Flatten Speed") { m.flattenKeys() },
+                ActionItem("Flatten Speed") { state.flatten() },
                 ActionItem("Reverse Keyframes") { m.reverseKeys() }, .separator())
         }
         if let here { add(ActionItem("Add Keyframe Here") { [weak self] in self?.add(here.line, here.t) }) }

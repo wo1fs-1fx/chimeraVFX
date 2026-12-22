@@ -67,7 +67,7 @@ final class NavigatorView: NSView {
         frameLayer.frame = r
         leftEnd.frame = CGRect(x: r.minX, y: r.minY, width: 4, height: r.height)
         rightEnd.frame = CGRect(x: r.maxX - 4, y: r.minY, width: 4, height: r.height)
-        movePlayhead(to: model.player.time)
+        movePlayhead(to: pane.shownTime)
     }
 
     func movePlayhead(to t: Double) {

@@ -35,7 +35,7 @@ struct CurveList: View {
             row.hidden = Set((0..<t.dims).filter { state.hidden.contains(CurveID(prop: r, dim: $0)) })
             row.front = r == front
             row.keyed = t.isAnimated
-            row.locked = k.locked || c.lane(k.lane).locked
+            row.locked = model.isLocked(k)
             row.position = t.spec?.isPosition ?? false
             row.split = t.prop.split
             row.expression = t.prop.expression?.isEmpty == false
@@ -103,15 +103,15 @@ struct CurveList: View {
                 }
                 .frame(height: 20)
                 if !row.keyed {
-                    HStack(spacing: 4) {
-                        Text("no keyframes yet").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1)
+                    HStack(spacing: 2) {
+                        Text("no keyframes yet").font(Theme.font(10, 450).ui).foregroundStyle(Theme.text3.ui).lineLimit(1).allowsTightening(true)
                         Spacer(minLength: 0)
                         Button { state.active = row.id; state.model.toggleKey(row.id) } label: {
-                            Text("Add").font(Theme.font(10, 600).ui).foregroundStyle(Theme.accentBright.ui).padding(.horizontal, 7).frame(height: 16).background(Capsule().fill(Theme.wash.ui)).contentShape(Capsule())
+                            Text("Add").font(Theme.font(10, 600).ui).foregroundStyle(Theme.accentBright.ui).padding(.horizontal, 6).frame(height: 16).background(Capsule().fill(Theme.wash.ui)).contentShape(Capsule())
                         }
                         .buttonStyle(.plain).disabled(row.locked).help("Adds the first keyframe at the playhead")
                     }
-                    .padding(.leading, 19).padding(.bottom, 4)
+                    .padding(.leading, 17).padding(.bottom, 4)
                 } else if !row.marks.isEmpty {
                     HStack(spacing: 3) { ForEach(row.marks.indices, id: \.self) { d in Part(name: row.marks[d], value: row.values[d], color: row.colors.count > d ? row.colors[d] : CurveColor.path, off: row.hidden.contains(d), narrow: row.marks.count > 2) { state.toggle(row.id, [d], only: (NSApp.currentEvent?.modifierFlags ?? []).contains(.option)) } } }
                         .padding(.leading, row.marks.count > 2 ? 2 : 17).padding(.bottom, 4)
@@ -122,9 +122,10 @@ struct CurveList: View {
             .contentShape(Rectangle())
             .onHover { over = $0 }
             .onTapGesture {
-                let f = (NSApp.currentEvent?.modifierFlags ?? [])
+                let f = NSApp.currentEvent?.modifierFlags ?? []
                 state.active = row.id
-                if row.locked { state.model.say("\(state.model.comp.clip(row.id.clip)?.name ?? "The clip") is locked."); return }
+                // (Says so, with a button to unlock it.)
+                if row.locked { _ = state.model.comp.clip(row.id.clip).map { state.model.unlocked([$0]) }; return }
                 if (NSApp.currentEvent?.clickCount ?? 1) == 2 { state.toggle(row.id, dims, only: true) } else { state.pickAll(row.id, adding: f.contains(.shift) || f.contains(.command)) }
             }
             .help(row.locked ? "Locked" : "Click to select its keyframes, double-click to see only this one")
@@ -198,7 +199,7 @@ struct CurveNote: View {
                     }
                 }
                 .padding(.top, 4)
-                .disabled(k.locked || model.comp.lane(k.lane).locked)
+                .disabled(model.isLocked(k))
             } else {
                 Text("Select a clip to see its curves").font(Theme.font(12.5, 600).ui).foregroundStyle(Theme.text2.ui)
                 Text("Every keyframed property gets one: how it changes, and how fast.").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui)

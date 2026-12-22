@@ -156,6 +156,6 @@ struct Poster: View {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.edge.ui, lineWidth: 1).aspectRatio(min(3, max(0.4, shape)), contentMode: .fit).padding(26)
                 }
             }
-        .clipped()
+        .clipped().animation(.easeOut(duration: 0.18), value: image == nil)
     }
 }

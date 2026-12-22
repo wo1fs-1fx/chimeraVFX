@@ -37,6 +37,7 @@ struct HSB: Equatable {
 struct ColorWell: View {
     let color: RGBA
     /// Names the panel this well opens.
+    static let swatch: CGFloat = 34
     let id: String
     var mixed = false
     var lit = false
@@ -52,6 +53,8 @@ struct ColorWell: View {
     @State private var over = false
     @State private var typing = false
     @State private var text = ""
+    /// The text when typing began. A color can have finer steps than its six digits: they stay when nothing was typed.
+    @State private var first = ""
     @State private var live = Live()
 
     /// Hands the panel the newest color and what to do with a change, however often the row is drawn again.
@@ -63,7 +66,7 @@ struct ColorWell: View {
                 Button { open(g.frame(in: .global)) } label: { Swatch(color: color, over: over).contentShape(Rectangle()) }
                     .buttonStyle(.plain).onHover { over = $0 }.help("Choose a color").accessibilityLabel("Color")
             }
-            .frame(width: 34, height: 19)
+            .frame(width: ColorWell.swatch, height: 19)
             Group {
                 if typing {
                     TypeLine(text: $text, end: finish).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
@@ -78,7 +81,7 @@ struct ColorWell: View {
             .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : Theme.well.faded(0.55)).ui))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : Theme.edgeSoft).ui, lineWidth: typing ? 1.2 : 1))
         }
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .modifier(RingPlace(place: place) { begin() })
         .onChange(of: color, initial: true) { live.color = color }
     }
@@ -86,13 +89,14 @@ struct ColorWell: View {
     private func begin() {
         guard enabled, !typing else { return }
         text = mixed ? "" : String(color.hex.dropFirst())
+        first = text
         live.change = change
         typing = true
     }
 
     private func finish(_ how: TypeLine.End) {
         typing = false
-        if how != .escape, let c = RGBA(text), c != color || mixed { live.change(c, true) }
+        if how != .escape, text != first, let c = RGBA(text), c != color || mixed { live.change(c, true) }
         if let place, how == .tab || how == .backtab { ring?.go(from: place, back: how == .backtab) }
     }
 
@@ -273,7 +277,7 @@ struct ColorPanel: View {
     private var hex: some View {
         Group {
             if typing {
-                TypeLine(text: $text, align: .left) { how in typing = false; if how != .escape, let c = RGBA(text) { take(c) } }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 5)
+                TypeLine(text: $text, align: .left) { how in typing = false; if how != .escape, text != hsb.rgba(alpha).hex, let c = RGBA(text) { take(c) } }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 5)
             } else {
                 Text(hsb.rgba().hex).font(Theme.digits(11, .medium).ui).foregroundStyle(Theme.text.ui).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7).frame(height: 21).contentShape(Rectangle())
                     .onTapGesture { text = hsb.rgba(alpha).hex; typing = true }.cursor(.iBeam)

@@ -44,6 +44,7 @@ final class DriverApplication: NSApplication {
 ///                                              main thread used in one go, which doesn't depend on how busy the Mac is; "draws": what `Meter` measured)
 ///   {"agent": "Claude Code", "op": "set", "message": "Moved the title", "ok": true, "change": "clip"}   as if an agent's command had come in; "change"
 ///                                              makes that clip a little darker, as an undo step of the agent
+///   {"studio": "document.title"}               runs a line of JavaScript in ChimeraFX Studio, if it is open, and prints what comes back
 ///   {"close": true}                            closes the window in front (the settings)
 ///   {"agents": "on"}                           looks as if agents could connect (or says why not) without opening a port; "listen" really lets them in,
 ///                                              with port and token in agent.json in the test's own home
@@ -94,22 +95,27 @@ enum Driver {
         if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: front.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
     }
 
+    /// The tracking areas the pointer is in. Entering one twice would leave SwiftUI with two views under the pointer.
+    private static var inside: Set<Int> = []
+
     /// SwiftUI hears of the pointer through tracking areas, which only the real one sets off: their owners are told directly.
     private static func hover(_ p: NSPoint) {
         let now = ProcessInfo.processInfo.systemUptime, w = front
         guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+        var reached: Set<Int> = []
         func tell(_ v: NSView) {
             for a in v.trackingAreas where a.options.contains(.mouseMoved) {
                 let here = (a.options.contains(.inVisibleRect) ? v.visibleRect.intersection(v.bounds) : a.rect).contains(v.convert(p, from: nil))
                 // (The event names its area by address.)
                 let id = Int(bitPattern: Unmanaged.passUnretained(a).toOpaque())
                 guard let o = a.owner as? NSView, let e = NSEvent.enterExitEvent(with: here ? .mouseEntered : .mouseExited, location: p, modifierFlags: [], timestamp: now, windowNumber: w.windowNumber, context: nil, eventNumber: 0, trackingNumber: id, userData: nil) else { continue }
-                if here { o.mouseEntered(with: e); o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
+                if here { reached.insert(id); if !inside.contains(id) { o.mouseEntered(with: e) }; o.mouseMoved(with: move) } else { o.mouseExited(with: e) }
             }
             for s in v.subviews where !s.isHidden { tell(s) }
         }
         w.contentView.map(tell)
         for i in w.toolbar?.items ?? [] { i.view.map(tell) }
+        inside = reached
     }
 
     private static func run(_ s: JSON, _ index: Int) async {
@@ -122,7 +128,13 @@ enum Driver {
             window.contentView?.layoutSubtreeIfNeeded()
             await pause(0.2)
         }
-        if let n = s["demo"]?.text { model.open(Demo.project(n)); await pause(0.4) }
+        if let n = s["demo"]?.text {
+            // One that an earlier run left behind is written over.
+            let p = Demo.project(n)
+            _ = try? model.store.load(p.id)
+            model.open(p)
+            await pause(0.4)
+        }
         if let id = s["open"]?.text { model.open(id); await pause(0.6) }
         if let ids = s["select"]?.strings { model.select(Set(ids), lead: ids.last) }
         if let t = s["seek"]?.double { model.player.seek(t); await pause(0.15) }
@@ -172,6 +184,10 @@ enum Driver {
             if !(s["hold"]?.bool ?? false) { mouse(.leftMouseUp, pts[pts.count - 1], f) }
             await pause(0.2)
             return
+        }
+        if let js = s["studio"]?.text {
+            if let w = StudioWindow.windows.values.first { let r = try? await w.web.evaluateJavaScript(js); print("driver: studio: \(r.map { "\($0)" } ?? "nothing")") } else { print("driver: the studio isn't open") }
+            await pause(0.3)
         }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
         if let a = s["scroll"]?.array?.compactMap(\.double), a.count == 4, let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(a[3]), wheel2: Int32(a[2]), wheel3: 0) {

@@ -1,0 +1,328 @@
+import Accelerate
+import CoreVideo
+import Foundation
+import Metal
+import VFXCore
+import Vision
+
+/// Finds the person or main subject of a picture with Vision: a mask with soft edges that stays steady from frame to frame.
+/// A new frame takes about 20 ms, one it knows nothing. Safe from every thread.
+public final class SubjectFinder: SubjectSource, @unchecked Sendable {
+    private struct Key: Hashable { let identity: Int, width: Int, height: Int }
+
+    /// The last frame of a clip: what is still in the same place keeps its mask.
+    private struct Past {
+        var look: [UInt8], picture: MTLTexture, mask: MTLTexture
+        /// Where the subject was, as a small map.
+        var place: [Bool]
+        /// So many frames without a subject.
+        var missing = 0
+    }
+
+    /// Longest side of the picture that is looked at, and of the mask.
+    private static let longest = 1920
+    private static let memory = 96_000_000
+
+    /// `lock` for what is known; `work` for finding, one frame after the other because each helps the next.
+    private let lock = NSLock(), work = NSLock()
+    private var known: [Key: MTLTexture?] = [:], order: [Key] = [], bytes = 0
+    private var past: [Past] = []
+    private var tools: Tools?
+
+    public init() {}
+
+    public func subject(of frame: SourceFrame, device: MTLDevice) -> MTLTexture? {
+        let key = Key(identity: frame.identity, width: frame.width, height: frame.height)
+        if let m = remembered(key) { return m }
+        work.lock()
+        defer { work.unlock() }
+        if let m = remembered(key) { return m }
+        // What failed is tried again next time.
+        guard let m = try? autoreleasepool(invoking: { try find(frame, device) }) else { return nil }
+        remember(m, key)
+        return m
+    }
+
+    private func remembered(_ k: Key) -> MTLTexture?? { lock.lock(); defer { lock.unlock() }; return known[k] }
+
+    private func remember(_ m: MTLTexture?, _ k: Key) {
+        lock.lock()
+        defer { lock.unlock() }
+        func size(_ t: MTLTexture?) -> Int { t.map { $0.width * $0.height } ?? 100 }
+        known[k] = .some(m)
+        order.append(k)
+        bytes += size(m)
+        while bytes > Self.memory || order.count > 2000, let old = order.first, old != k {
+            order.removeFirst()
+            if let t = known.removeValue(forKey: old) { bytes -= size(t) }
+        }
+    }
+
+    // MARK: Finding
+
+    private func find(_ frame: SourceFrame, _ device: MTLDevice) throws -> MTLTexture? {
+        let t: Tools
+        if let have = tools, have.device === device { t = have } else { t = try Tools(device); tools = t; past = [] }
+        let shrink = min(1, Double(Self.longest) / Double(max(frame.uprightWidth, frame.uprightHeight, 1)))
+        let w = max(16, Int((Double(frame.uprightWidth) * shrink).rounded())), h = max(16, Int((Double(frame.uprightHeight) * shrink).rounded()))
+        let (pixels, small) = try t.upright(frame, w, h)
+
+        // The same shot as before, if a frame looks about the same.
+        let look = Self.look(small)
+        var before: Past?
+        if let (i, d) = past.enumerated().map({ ($0.offset, Self.difference($0.element.look, look)) }).min(by: { $0.1 < $1.1 }), d < 15 { before = past.remove(at: i) }
+
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels), things = VNGenerateForegroundInstanceMaskRequest()
+        try handler.perform([things])
+        var raw: MTLTexture?, place = [Bool](repeating: false, count: Self.grid * Self.grid)
+        if let found = things.results?.first {
+            let (main, where_) = Self.main(found, before?.place)
+            if !main.isEmpty { raw = try t.texture(try found.generateScaledMaskForImage(forInstances: main, from: handler)); place = where_ }
+        }
+        if raw == nil { raw = try people(handler, t) }
+        // It can be missed for a moment: where nothing changed the mask then goes away softly, or not at all.
+        let missing = raw == nil ? (before?.missing ?? 99) + 1 : 0
+        guard missing < 6 else { return nil }
+        let mask = try t.steady(raw, small, before.map { ($0.picture, $0.mask) }, w, h)
+        past.append(Past(look: look, picture: small, mask: mask, place: raw == nil ? before?.place ?? place : place, missing: missing))
+        if past.count > 6 { past.removeFirst() }
+        return mask
+    }
+
+    /// People who don't stand out as things, in a crowd or far away.
+    private func people(_ handler: VNImageRequestHandler, _ t: Tools) throws -> MTLTexture? {
+        let r = VNGeneratePersonSegmentationRequest()
+        r.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        r.qualityLevel = .balanced
+        try handler.perform([r])
+        guard let quick = r.results?.first?.pixelBuffer, Self.share(quick) > 0.004 else { return nil }
+        r.qualityLevel = .accurate
+        try handler.perform([r])
+        return try (r.results?.first?.pixelBuffer).map(t.texture)
+    }
+
+    private static func share(_ b: CVPixelBuffer) -> Double {
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        guard let p = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b)
+        var n = 0
+        for y in stride(from: 0, to: h, by: 4) { for x in stride(from: 0, to: w, by: 4) where p[y * row + x] > 127 { n += 1 } }
+        return Double(n * 16) / Double(w * h)
+    }
+
+    private static let grid = 128
+
+    /// Which of the things found are the subject: the large ones near the middle. What was part of it before stays longer.
+    private static func main(_ o: VNInstanceMaskObservation, _ before: [Bool]?) -> (IndexSet, [Bool]) {
+        let b = o.instanceMask
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        guard let p = CVPixelBufferGetBaseAddress(b)?.assumingMemoryBound(to: UInt8.self) else { return (o.allInstances, before ?? []) }
+        let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b)
+        var labels = [Int](repeating: 0, count: grid * grid), count = [Double](repeating: 0, count: 256), sumX = count, sumY = count, same = count
+        for y in 0..<grid { for x in 0..<grid {
+            let l = Int(p[(y * h / grid) * row + x * w / grid]), i = y * grid + x
+            labels[i] = l
+            count[l] += 1; sumX[l] += Double(x); sumY[l] += Double(y)
+            if let before, before[i] { same[l] += 1 }
+        } }
+        func worth(_ l: Int) -> Double {
+            guard l > 0, l < 256, count[l] > 0 else { return 0 }
+            let half = Double(grid) / 2, dx: Double = sumX[l] / count[l] / half - 1, dy: Double = sumY[l] / count[l] / half - 1
+            return count[l] * (1 - 0.4 * min(1, (dx * dx + dy * dy).squareRoot()))
+        }
+        let best = o.allInstances.map(worth).max() ?? 0
+        guard best > 0 else { return (o.allInstances, labels.map { $0 > 0 }) }
+        let main = o.allInstances.filteredIndexSet { l in worth(l) >= best * (same[l] > count[l] / 2 ? 0.04 : 0.12) }
+        return (main, labels.map { $0 > 0 && main.contains($0) })
+    }
+
+    /// A frame at a few hundred points, to tell shots apart.
+    private static func look(_ t: MTLTexture) -> [UInt8] {
+        var all = [UInt8](repeating: 0, count: t.width * t.height * 4)
+        t.getBytes(&all, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+        var out: [UInt8] = []
+        for y in 0..<18 { for x in 0..<32 {
+            let i = ((y * 2 + 1) * t.height / 36 * t.width + (x * 2 + 1) * t.width / 64) * 4
+            out += [all[i], all[i + 1], all[i + 2]]
+        } }
+        return out
+    }
+
+    /// 0…255
+    private static func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        var d = 0
+        for i in 0..<min(a.count, b.count) { d += abs(Int(a[i]) - Int(b[i])) }
+        return Double(d) / Double(max(1, a.count))
+    }
+}
+
+/// The parts of finding a subject that run on the GPU.
+private final class Tools {
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let upright, shrink, steady: MTLComputePipelineState
+    private var buffers: (width: Int, height: Int, pool: CVPixelBufferPool)?
+
+    private struct Look { var turn = SIMD4<Float>(1, 0, 0, 1), shift = SIMD4<Float>.zero, red = SIMD4<Float>.zero, green = SIMD4<Float>.zero, blue = SIMD4<Float>.zero, form = SIMD4<Int32>.zero }
+
+    init(_ d: MTLDevice) throws {
+        let l = try d.makeLibrary(source: Tools.source, options: nil)
+        func pipeline(_ n: String) throws -> MTLComputePipelineState {
+            guard let f = l.makeFunction(name: n) else { throw CommandError("The shader “\(n)” is missing.") }
+            return try d.makeComputePipelineState(function: f)
+        }
+        guard let q = d.makeCommandQueue() else { throw CommandError("The GPU can't be used.") }
+        q.label = "subject"
+        device = d; queue = q
+        upright = try pipeline("upright"); shrink = try pipeline("shrink"); steady = try pipeline("steady")
+    }
+
+    private func make(_ f: MTLPixelFormat, _ w: Int, _ h: Int) throws -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: false)
+        d.usage = [.shaderRead, .shaderWrite]
+        d.storageMode = .shared
+        guard let t = device.makeTexture(descriptor: d) else { throw CommandError("There is no video memory left.") }
+        return t
+    }
+
+    private func run(_ work: (MTLComputeCommandEncoder) throws -> Void) throws {
+        guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw CommandError("The GPU can't be used.") }
+        do { try work(e) } catch { e.endEncoding(); throw error }
+        e.endEncoding()
+        c.commit()
+        c.waitUntilCompleted()
+        if let error = c.error { throw error }
+    }
+
+    private func go(_ e: MTLComputeCommandEncoder, _ p: MTLComputePipelineState, _ t: MTLTexture) {
+        e.setComputePipelineState(p)
+        e.dispatchThreads(MTLSize(width: t.width, height: t.height, depth: 1), threadsPerThreadgroup: MTLSize(width: p.threadExecutionWidth, height: max(1, p.maxTotalThreadsPerThreadgroup / p.threadExecutionWidth), depth: 1))
+    }
+
+    /// The picture as Vision wants it, upright, and a small copy of it.
+    func upright(_ f: SourceFrame, _ w: Int, _ h: Int) throws -> (CVPixelBuffer, MTLTexture) {
+        if buffers?.width != w || buffers?.height != h {
+            var p: CVPixelBufferPool?
+            CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey: w, kCVPixelBufferHeightKey: h, kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &p)
+            buffers = p.map { (w, h, $0) }
+        }
+        var made: CVPixelBuffer?
+        if let p = buffers?.pool { CVPixelBufferPoolCreatePixelBuffer(nil, p, &made) }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = [.shaderRead, .shaderWrite]
+        guard let b = made, let s = CVPixelBufferGetIOSurface(b)?.takeUnretainedValue(), let out = device.makeTexture(descriptor: d, iosurface: s, plane: 0) else { throw CommandError("There is no memory left for a picture.") }
+        let small = try make(.rgba8Unorm, max(1, w / 4), max(1, h / 4))
+
+        var u = Look()
+        switch ((f.turns % 4) + 4) % 4 {
+        case 1: u.turn = SIMD4(0, 1, -1, 0); u.shift = SIMD4(0, 1, 0, 0)
+        case 2: u.turn = SIMD4(-1, 0, 0, -1); u.shift = SIMD4(1, 1, 0, 0)
+        case 3: u.turn = SIMD4(0, -1, 1, 0); u.shift = SIMD4(1, 0, 0, 0)
+        default: break
+        }
+        if f.mirrored { u.shift.x += u.turn.x; u.shift.y += u.turn.z; u.turn.x = -u.turn.x; u.turn.z = -u.turn.z }
+        let first: MTLTexture, second: MTLTexture
+        switch f.planes {
+        case .rgba(let t): first = t; second = t
+        case .yuv(let y, let c):
+            first = y; second = c
+            u.form.x = 1
+            let kr: Float, kb: Float
+            switch f.matrix { case .bt601: (kr, kb) = (0.299, 0.114); case .bt709: (kr, kb) = (0.2126, 0.0722); case .bt2020: (kr, kb) = (0.2627, 0.0593) }
+            let kg = 1 - kr - kb, a: Float = f.fullRange ? 1 : 255.0 / 219, c: Float = f.fullRange ? 1 : 255.0 / 224
+            let low: Float = f.fullRange ? 0 : -16.0 / 219, middle: Float = -128.0 / 255 * c
+            let rv: Float = 2 * (1 - kr), bu: Float = 2 * (1 - kb), gu: Float = -bu * kb / kg, gv: Float = -rv * kr / kg
+            u.red = SIMD4(a, 0, rv * c, low + rv * middle)
+            u.green = SIMD4(a, gu * c, gv * c, low + (gu + gv) * middle)
+            u.blue = SIMD4(a, bu * c, 0, low + bu * middle)
+        }
+        u.form.y = Int32(f.transfer.rawValue)
+        u.form.z = Int32(max(1, min(8, (Double(f.uprightWidth) / Double(w) / 2).rounded(.up))))
+        try run { e in
+            e.setTexture(first, index: 0); e.setTexture(second, index: 1); e.setTexture(out, index: 2)
+            e.setBytes(&u, length: MemoryLayout<Look>.stride, index: 0)
+            go(e, upright, out)
+            e.setTexture(out, index: 0); e.setTexture(small, index: 2)
+            go(e, shrink, small)
+        }
+        return (b, small)
+    }
+
+    /// A mask of Vision as a texture.
+    func texture(_ b: CVPixelBuffer) throws -> MTLTexture {
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), row = CVPixelBufferGetBytesPerRow(b)
+        guard let p = CVPixelBufferGetBaseAddress(b) else { throw CommandError("The mask can't be read.") }
+        let t = try make(.r8Unorm, w, h), all = MTLRegionMake2D(0, 0, w, h)
+        if CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_OneComponent8 { t.replace(region: all, mipmapLevel: 0, withBytes: p, bytesPerRow: row); return t }
+        var bytes = [UInt8](repeating: 0, count: w * h)
+        bytes.withUnsafeMutableBytes { m in
+            var s = vImage_Buffer(data: p, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: row)
+            var d = vImage_Buffer(data: m.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w)
+            vImageConvert_PlanarFtoPlanar8(&s, &d, 1, 0, vImage_Flags(kvImageNoFlags))
+        }
+        t.replace(region: all, mipmapLevel: 0, withBytes: bytes, bytesPerRow: w)
+        return t
+    }
+
+    /// The finished mask: where the picture is as it was in the frame before, most of its mask stays.
+    func steady(_ mask: MTLTexture?, _ now: MTLTexture, _ before: (picture: MTLTexture, mask: MTLTexture)?, _ w: Int, _ h: Int) throws -> MTLTexture {
+        let out = try make(.r8Unorm, w, h)
+        var u = SIMD2<Float>(mask == nil ? 0 : 1, before == nil ? 0 : 0.6)
+        try run { e in
+            e.setTexture(mask ?? now, index: 0); e.setTexture(now, index: 1); e.setTexture(before?.picture ?? now, index: 2); e.setTexture(before?.mask ?? now, index: 3); e.setTexture(out, index: 4)
+            e.setBytes(&u, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            go(e, steady, out)
+        }
+        return out
+    }
+
+    private static let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct Look { float4 turn, shift, red, green, blue; int4 form; };
+    constexpr sampler soft(filter::linear, address::clamp_to_edge);
+
+    kernel void upright(texture2d<float> a [[texture(0)]], texture2d<float> b [[texture(1)]], texture2d<float, access::write> out [[texture(2)]],
+                        constant Look& u [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
+        float2 size = float2(out.get_width(), out.get_height());
+        int n = u.form.z;
+        float3 sum = 0;
+        for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+            float2 p = (float2(at) + (float2(i, j) + 0.5) / n) / size;
+            float2 q = float2(dot(p, u.turn.xy), dot(p, u.turn.zw)) + u.shift.xy;
+            if (u.form.x == 1) {
+                float4 c = float4(a.sample(soft, q).r, b.sample(soft, q).rg, 1);
+                sum += float3(dot(c, u.red), dot(c, u.green), dot(c, u.blue));
+            } else sum += a.sample(soft, q).rgb;
+        }
+        float3 c = saturate(sum / (n * n));
+        if (u.form.y == 2) {
+            // PQ would look almost black: 250 nits are white here.
+            float3 e = pow(c, 1 / 78.84375);
+            c = pow(saturate(pow(max(e - 0.8359375, 0) / (18.8515625 - 18.6875 * e), 1 / 0.1593017578125) * 40), 1 / 2.2);
+        }
+        out.write(float4(c, 1), at);
+    }
+
+    kernel void shrink(texture2d<float> a [[texture(0)]], texture2d<float, access::write> out [[texture(2)]], uint2 at [[thread_position_in_grid]]) {
+        float2 size = float2(out.get_width(), out.get_height()), p = (float2(at) + 0.5) / size, d = 0.25 / size;
+        out.write((a.sample(soft, p - d) + a.sample(soft, p + d) + a.sample(soft, p + float2(d.x, -d.y)) + a.sample(soft, p + float2(-d.x, d.y))) / 4, at);
+    }
+
+    kernel void steady(texture2d<float> mask [[texture(0)]], texture2d<float> now [[texture(1)]], texture2d<float> before [[texture(2)]], texture2d<float> beforeMask [[texture(3)]],
+                       texture2d<float, access::write> out [[texture(4)]], constant float2& u [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
+        float2 p = (float2(at) + 0.5) / float2(out.get_width(), out.get_height());
+        float m = u.x > 0 ? mask.sample(soft, p).r : 0;
+        if (u.y > 0) {
+            float3 d = abs(now.sample(soft, p).rgb - before.sample(soft, p).rgb);
+            float far = max3(d.r, d.g, d.b) / 0.012;
+            m = mix(m, beforeMask.sample(soft, p).r, u.y * exp(-far * far));
+        }
+        out.write(float4(m), at);
+    }
+    """
+}

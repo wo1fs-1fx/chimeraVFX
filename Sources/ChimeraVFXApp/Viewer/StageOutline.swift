@@ -161,7 +161,7 @@ extension Rig {
 extension Comp {
     /// Fits a drawn shape's size and place around its outline, so its frame lies where the drawing is. Nothing seems to move.
     mutating func refit(_ r: Rig) {
-        guard let i = index(r.id), !["path", "shapeSize", "position", "anchor"].contains(where: { clips[i].props[$0]?.isAnimated ?? false }) else { return }
+        guard let i = index(r.id), !["path", "shapeSize", "position", "depth", "anchor"].contains(where: { clips[i].props[$0]?.isAnimated ?? false }) else { return }
         let o = clips[i].prop("path").value.outline
         guard let b = o.box, b.size.x > 1e-6 || b.size.y > 1e-6 else { return }
         // A straight line has no width: it keeps a little, so there is something to take hold of.
@@ -169,6 +169,9 @@ extension Comp {
         let middle = r.point(percent: low + wide * 0.5), moved = r.anchor == .zero ? r.anchored(at: middle) : r
         clips[i].props["path"] = Prop(.outline(o.mapped({ Vec2(($0.x - low.x) / wide.x * 100, ($0.y - low.y) / wide.y * 100) }, { Vec2($0.x / wide.x * 100, $0.y / wide.y * 100) })))
         clips[i].props["shapeSize"] = Prop(.point(Vec2(r.size.x * wide.x / 100, r.size.y * wide.y / 100)))
-        if r.anchor == .zero { clips[i].props["position"] = Prop(.point(moved.position)) } else { clips[i].props["anchor"] = Prop(.point(r.anchor - middle)) }
+        if r.anchor != .zero { clips[i].props["anchor"] = Prop(.point(r.anchor - middle)); return }
+        clips[i].props["position"] = Prop(.point(moved.position))
+        // Tilted, its new middle is closer or farther away.
+        if abs(moved.depth - r.depth) > 1e-6 { clips[i].props["depth"] = Prop(.number(moved.depth)) }
     }
 }
