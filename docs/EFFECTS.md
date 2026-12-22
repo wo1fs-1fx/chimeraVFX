@@ -53,6 +53,9 @@ Short forms make the usual kinds. The shader gets them ready to use, as members 
 | `.text(…)`, `ParamSpec(id:, kind: .media / .lut / .font…)` | not in `p`; used by assets |
 | `.edges("mirror")`, `.seed()` | `p.edges` for `fx.src(uv, p.edges)`; `p.seed` |
 
+A `.spot` of an effect on a video can go along with something that moves there: "Follow Something in the Video…" in its menu, `track` with `effect` for
+agents. They take the spot called `center`, `position` or `source`, else the first one. So a censor bar or a flare needs one, and nothing else.
+
 `range` is what is allowed, `slider` the part people usually want. Add `.in("Group")` to put settings under a heading. A setting that does nothing
 until another one is changed is confusing, so it stays hidden until then: `.when("mode", "a", "b")` shows it with certain values of a choice or
 switch (`"true"`), `.when("drift", over: 0)` while a number is away from 0. Every number, point, angle and color can be

@@ -18,7 +18,7 @@ extension Op {
             Arg("place", .choice(["on", "above", "below", "left", "right"]), "Puts them there first", aliases: ["side", "where"]),
             Arg("effect", .text, "An effect or mask of the video whose center goes with it: \"censor\", \"mask\"", aliases: ["effects", "mask", "property"]),
             Arg("scale", .flag, "They also get larger and smaller with it", aliases: ["grow", "resize"]), Arg("rotation", .flag, "They also turn with it", aliases: ["rotate", "turn"]),
-            Arg("from", .time, "Only from here on; the clip's start, or that of what is attached, without it"), Arg("to", .time, "Only up to here"),
+            Arg("from", .time, "Only from here on; the clip's start, or that of what is attached, without it. An effect keeps what it did before"), Arg("to", .time, "Only up to here"),
             Arg("null", .clip, "The invisible clip of an earlier track: goes on with it from “at”, where it was lost", aliases: ["continue", "resume", "go_on"]), .comp,
         ], aliases: ["track_motion", "motion_track", "motion_tracking", "motion_tracker", "tracker", "track_object", "follow_object", "object_tracking", "track_face", "follow_face", "track_person", "stick_to", "attach_to_object"],
            order: ["clip", "box"], example: ["clip": "c1", "box": "40, 25, 52, 48", "at": 2, "attach": "c5"], reading: { given, _ in
