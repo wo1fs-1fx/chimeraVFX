@@ -66,7 +66,7 @@ struct ShellTests {
         let meant = ["precompose": "Nest Clips", "compound clip": "Nest Clips", "razor": "Blade Tool", "graph editor": "Curve Editor", "render": "Export…", "preferences": "Settings…", "ripple delete": "Delete and Close Gap",
                      "paste attributes": "Paste Effects", "in point": "Range Start", "extract audio": "Detach Audio", "fullscreen": "Picture Only", "claude": "Connect an Agent…", "adjustment layer": "Adjustment Clip",
                      "null object": "Null", "circle": "Ellipse", "love": "Heart", "crossfade": "Cross Dissolve", "hand tool": "Pan Tool", "transparency": "Opacity", "time remapping": "Time Remap", "save": "Save",
-                     "screenshot": "Save Picture…", "aspect ratio": "Project Format", "fps": "Project Format", "mp4": "Export…", "flip horizontal": "Flip Horizontally", "align": "Center in Frame", "volume": "Volume", "title": "Text"]
+                     "screenshot": "Save Picture…", "aspect ratio": "Project Format", "fps": "Project Format", "mp4": "Export…", "flip horizontal": "Flip Horizontally", "align": "Center in Frame", "volume": "Volume", "title": "Text", "jump cut": "Cut Out Pauses"]
         for (typed, name) in meant { #expect(found(typed).first == name, "\(typed)") }
         // The usual thing first, however it is typed.
         let usual = ["blur": "Gaussian Blur", "color": "Color Adjust", "colour": "Color Adjust", "colou": "Color Adjust", "film": "Film Grain", "glitch": "Digital Glitch", "dissolve": "Cross Dissolve", "rain": "Rain", "edges": "Neon Edges",
