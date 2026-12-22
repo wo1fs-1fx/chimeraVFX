@@ -85,7 +85,7 @@ private struct AddToChimera: View {
         HStack(spacing: 7) {
             if state == .missing || state == .older { TextButton(state == .older ? "Update" : "Add to Chimera", style: .accent) { change { try head.add() } } }
             if state == .ready || state == .older {
-                LinkButton("Media Folders…") { NSWorkspace.shared.open(head.mediaFolders) }.help("Where it looks for clips and songs that you name").padding(.leading, state == .ready ? -7 : 0)
+                LinkButton("Media Folders…") { Finder.open(head.mediaFolders) }.help("Where it looks for clips and songs that you name").padding(.leading, state == .ready ? -7 : 0)
                 Spacer(minLength: 0)
                 LinkButton("Remove", quiet: true) { change { try head.remove() } }.padding(.trailing, -7)
             }
