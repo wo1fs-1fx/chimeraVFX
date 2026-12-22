@@ -166,7 +166,8 @@ extension ColorEffects {
           // Early film hardly saw red: skies are bright, lips and skin dark.
           float y = contrasted(pow(toGamma(dot(toLinear(v), float3(0.14, 0.52, 0.34))), 0.85), p.contrast);
           float2 q = fx.pos / fx.px; float2 near = min(q, fx.size / fx.px - q);
-          float edge_ = exp(-min(near.x, near.y) / 170.0) + 0.35 * exp(-length(near) / 260.0), age = clamp(p.uneven * (edge_ * 1.1 + 0.5) * smoothstep(0.2, 0.8, fbm(q / 520.0 + 7.0, 4) + edge_ * 0.3), 0.0, 1.0);
+          float edge_ = exp(-min(near.x, near.y) / 170.0) + 0.35 * exp(-length(near) / 260.0);
+          float age = clamp(p.uneven * (edge_ * 1.1 + 0.5) * smoothstep(0.2, 0.8, fbm(q / 520.0 + 7.0, 4) + edge_ * 0.3), 0.0, 1.0);
           y = mix(y, 0.30 + 0.66 * y, age * 0.75);
           float3 ink = mix(p.ink.rgb * 0.22, p.ink.rgb, p.fade), paper = mix(p.paper.rgb, p.paper.rgb * float3(1.0, 0.93, 0.76), age);
           float3 k[5] = { rgb2oklab(ink), rgb2oklab(mix(ink, p.ink.rgb, 0.6)), rgb2oklab(mixColor(p.ink.rgb, paper, 0.42)), rgb2oklab(mixColor(p.ink.rgb, paper, 0.74)), rgb2oklab(paper) };
@@ -271,8 +272,10 @@ extension ColorEffects {
             .number("exposure", "Exposure", 0, -4...4, .none, "In stops, before the film", slider: -2...2),
         ],
         presets: [
-            EffectPreset("Golden Matinee", ["warm": 95, "cool": 25, "density": 65, "exposure": 0.2]), EffectPreset("Night Print", ["contrast": 60, "cool": 95, "warm": 35, "density": 75, "exposure": -0.35]),
-            EffectPreset("Soft Romance", ["contrast": 10, "fade": 55, "highlights": 95, "density": 35, "exposure": 0.25]), EffectPreset("Saturated Epic", ["density": 100, "contrast": 65, "highlights": 35, "fade": 0]),
+            EffectPreset("Golden Matinee", ["warm": 95, "cool": 25, "density": 65, "exposure": 0.2]),
+            EffectPreset("Night Print", ["contrast": 60, "cool": 95, "warm": 35, "density": 75, "exposure": -0.35]),
+            EffectPreset("Soft Romance", ["contrast": 10, "fade": 55, "highlights": 95, "density": 35, "exposure": 0.25]),
+            EffectPreset("Saturated Epic", ["density": 100, "contrast": 65, "highlights": 35, "fade": 0]),
         ],
         shader: tools + """
         float4 effect(FX fx, P p) {
@@ -306,7 +309,8 @@ extension ColorEffects {
         ],
         presets: [
             EffectPreset("Subtle", ["amount": 35, "shadows": 30, "contrast": 10]), EffectPreset("Action Poster", ["amount": 95, "shadows": 85, "contrast": 50]),
-            EffectPreset("Desert Sky", ["warm": "#FFB05A", "cool": "#2C8FBF", "amount": 70, "balance": 25]), EffectPreset("Neon Alley", ["warm": "#FF5E6C", "cool": "#1273C4", "amount": 80, "shadows": 80, "contrast": 35]),
+            EffectPreset("Desert Sky", ["warm": "#FFB05A", "cool": "#2C8FBF", "amount": 70, "balance": 25]),
+            EffectPreset("Neon Alley", ["warm": "#FF5E6C", "cool": "#1273C4", "amount": 80, "shadows": 80, "contrast": 35]),
         ],
         shader: tools + """
         float4 effect(FX fx, P p) {
@@ -333,15 +337,16 @@ extension ColorEffects {
             .color("moon", "Moonlight", "#7FA6E8", "Color of the light"),
             .percent("sky", "Dark Sky", 60, 0...100, "Darkens bright areas in the upper part of the picture"),
             .percent("color", "Color Left", 30, 0...100, "Little light, little color: how much is still seen"),
-            .percent("lamps", "Keep Lamps", 60, 0...100, "Bright, warm parts go on shining"),
+            .percent("lamps", "Keep Lamps", 90, 0...100, "Lamps, windows and signs go on shining: warm spots that are much brighter than what is around them"),
             .percent("contrast", "Contrast", 25, -50...100, "Harder moonlight"),
         ],
         presets: [
-            EffectPreset("Full Moon", ["darkness": 50, "moon": "#A9C4F5", "contrast": 40, "color": 20]), EffectPreset("Pitch Dark", ["darkness": 95, "sky": 90, "lamps": 85]),
+            EffectPreset("Full Moon", ["darkness": 50, "moon": "#A9C4F5", "contrast": 40, "color": 20]), EffectPreset("Pitch Dark", ["darkness": 95, "sky": 90, "lamps": 100]),
             EffectPreset("Green Night", ["moon": "#7FD0B8", "color": 20, "darkness": 70]), EffectPreset("Blue Hour", ["darkness": 35, "moon": "#6F8FF0", "sky": 25, "color": 55, "contrast": 0]),
         ],
-        passes: [.run("meter", scale: 0.02), .run("effect")],
+        passes: [.run("meter", scale: 0.02), .run("light", scale: 0.25), .blur(scale: 0.25) { _ in 80 }, .run("effect")],
         shader: tools + meter + """
+        float4 light(FX fx, P p) { float4 c = fx.src(); return float4(luma(toLinear(clamp(plain(c), 0.0, 1.0))) * c.a, 0.0, 0.0, c.a); }
         float4 effect(FX fx, P p) {
           float4 c = fx.src(); float3 v = clamp(plain(c), 0.0, 1.0), w = toLinear(v), moon = max(toLinear(p.moon.rgb), 0.02); moon /= luma(moon);
           // In the dark the eye sees blue-green best and hardly any color.
@@ -349,9 +354,10 @@ extension ColorEffects {
           float3 night = mix(float3(y), w, p.color) * moon;
           float high = smoothstep(0.85, 0.05, fx.uv.y), sky = smoothstep(0.18, 0.75, y) * (0.35 + 0.65 * high) * p.sky;
           // A bright day has further to go than a dark one.
-          float day = clamp(fx.prev(float2(0.5)).x / 0.5, 0.3, 1.2);
+          float day = clamp(fx.pass(0, float2(0.5)).x / 0.5, 0.3, 1.2);
           night = contrasted(toGamma(night * exp2(-3.7 * p.darkness * day - 2.4 * sky)), p.contrast);
-          float lamp = smoothstep(0.45, 0.95, max(v.r, v.g)) * smoothstep(0.10, 0.45, v.r - v.b) * p.lamps;
+          float4 around = fx.prev(); float stands = luma(w) / (around.r / max(around.a, 1e-3) + 0.015);
+          float lamp = smoothstep(2.2, 4.5, stands) * smoothstep(0.45, 0.9, max(v.r, v.g)) * smoothstep(-0.02, 0.25, v.r - v.b) * p.lamps;
           return premul(mixColor(fitted(night), v * float3(1.0, 0.93, 0.82), lamp), c.a);
         }
         """)
