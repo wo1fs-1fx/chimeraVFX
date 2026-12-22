@@ -211,8 +211,6 @@ final class MaskHandles: StageHandles {
         } }
     }
     private func write(_ t: Target, _ o: Outline, _ name: String, _ g: String) { write(t, [("path", .outline(o))], name, g) }
-    /// Thousandths of a percent are more than enough.
-    private func fine(_ v: Vec2) -> Vec2 { Vec2((v.x * 1000).rounded() / 1000, (v.y * 1000).rounded() / 1000) }
 
     // MARK: Rectangles and ellipses
 
@@ -231,7 +229,7 @@ final class MaskHandles: StageHandles {
             if flags.contains(.shift), sign.x != 0, sign.y != 0, f.half.x > 0, f.half.y > 0 { let k = max(h.x / f.half.x, h.y / f.half.y); h = f.half * k }
             // The opposite side stays, or the middle with Option.
             let c = both ? f.center : f.out(Vec2(sign.x * (h.x - f.half.x), sign.y * (h.y - f.half.y)))
-            self.write(t, [("center", .point(self.fine(t.rig.percent(c)))), ("size", .point(self.fine(Vec2(h.x * 200 / t.rig.size.x, h.y * 200 / t.rig.size.y))))], "Resize Mask", g)
+            self.write(t, [("center", .point(t.rig.percent(c).tidied)), ("size", .point(Vec2(h.x * 200 / t.rig.size.x, h.y * 200 / t.rig.size.y).tidied))], "Resize Mask", g)
             self.view.guides = snap.guides
             self.view.note = "\(BoxHandles.round((h.x * 2).rounded())) × \(BoxHandles.round((h.y * 2).rounded()))"
         })
@@ -265,7 +263,7 @@ final class MaskHandles: StageHandles {
             if self.view.snaps(flags) { d = d + snap.pull(around.moved(d), axes: axes) } else { snap.clear() }
             guard let q = plane.under(press.at + d) else { return }
             let by = q - from, percent = Vec2(by.x / t.rig.size.x * 100, by.y / t.rig.size.y * 100)
-            if let f = t.form { self.write(t, [("center", .point(self.fine(t.rig.percent(f.center + by))))], "Move Mask", g) } else { self.write(t, t.outline.mapped({ self.fine($0 + percent) }, { $0 }), "Move Mask", g) }
+            if let f = t.form { self.write(t, [("center", .point(t.rig.percent(f.center + by).tidied))], "Move Mask", g) } else { self.write(t, t.outline.mapped({ ($0 + percent).tidied }, { $0 }), "Move Mask", g) }
             self.view.guides = snap.guides
         })
     }
@@ -315,7 +313,7 @@ final class MaskHandles: StageHandles {
             guard let q = plane.under(f) else { return }
             let by = t.rig.percent(q) - o.points[i].p
             var n = o
-            for k in list { n.points[k].p = self.fine(o.points[k].p + by) }
+            for k in list { n.points[k].p = (o.points[k].p + by).tidied }
             // A point that was just added is part of the step that added it.
             if adding { self.model.edit("Add Point", gesture: g) { p in _ = p.edit(id) { c in c.put(t.ref("path"), .outline(n), at: at) } } } else { self.write(t, n, list.count == 1 ? "Move Point" : "Move Points", g) }
             self.view.guides = snap.guides
@@ -337,7 +335,7 @@ final class MaskHandles: StageHandles {
             var h = q - t.rig.point(percent: p.p)
             if flags.contains(.shift) { h = h.stepped }
             var n = t.outline
-            if out { n.points[i].out = self.fine(percent(h)) } else { n.points[i].into = self.fine(percent(h)) }
+            if out { n.points[i].out = percent(h).tidied } else { n.points[i].into = percent(h).tidied }
             if joined, !flags.contains(.option), h.length > 1e-6 {
                 let far = percent(h * (-real(other).length / h.length))
                 if out { n.points[i].into = far } else { n.points[i].out = far }
@@ -353,7 +351,7 @@ final class MaskHandles: StageHandles {
         return StageDrag(move: { [weak self] to, _ in
             guard let self, let q = plane.under(to) else { return }
             var n = t.outline
-            n.points[i].out = self.fine(t.rig.percent(q) - p)
+            n.points[i].out = (t.rig.percent(q) - p).tidied
             n.points[i].into = n.points[i].out * -1
             self.write(t, n, "Curve Outline", g)
         }, cursor: StageCursor.pen(.bend))

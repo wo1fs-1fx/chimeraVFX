@@ -142,8 +142,8 @@ enum GlassEffects {
           float4 c = mix(pane(fx, uv, free_), soft(fx, 0, uv, free_), smoothstep(0.0, 0.6, cover) * step(0.5, p.blur));
           float lit = dot(n.xy, float2(-0.6, -0.8)) * p.grain * cover;
           c.rgb *= 1.0 + clamp(lit * (p.surface == 0 ? 0.07 : 0.2), -0.3, 0.3);
-          float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0);
-          c.rgb = mix(c.rgb, p.color.rgb * c.a, clamp(milk, 0.0, 1.0));
+          float milk = p.frost * cover * (ice ? 0.55 + 1.1 * n.z : 1.0); milk = min(milk, 1.0) - 0.1 * pow(min(milk, 1.0), 5.0); // even milk glass lets shadows through
+          c.rgb = mix(c.rgb, p.color.rgb * c.a, max(milk, 0.0));
           c.rgb += (c.a - c.rgb) * clamp(pow(max(lit, 0.0), 2.0) * (p.surface == 0 ? 0.1 : (ice ? 0.14 : 0.4)), 0.0, 0.8);
           return c;
         }
@@ -328,10 +328,10 @@ enum GlassEffects {
           // The shadow falls down and gets wider with the size of the glass.
           float2 low = q - float2(0.03, 0.085) * R; float dark = p.shadow * 0.62 * exp(-max(length(low) - R - band, 0.0) / (R * 0.075));
           c = float4(c.rgb * (1.0 - p.dim * 0.92) * (1.0 - dark), mix(c.a, 1.0, dark));
-          if (d > band + 1.0) return c;
           float x = clamp(r / R, 0.0, 1.0), z = p.zoom / (1.0 + p.curve * (p.zoom * 1.3) * pow(x, 6.0) * 0.8); // the zoom fades towards the rim
           float2 uv = p.center + q / z / fx.size, spread = q / R * p.curve * pow(x, 4.0) * 0.006 * R / fx.size * 2.0;
-          int edges = fx.margin ? 0 : 2; float4 g = p.zoom > 1.15 ? enlarged(fx, uv, edges) : bent(fx, uv, edges);
+          float2 dx = dfdx(uv), dy = dfdy(uv); if (d > band + 1.0) return c;
+          int edges = fx.margin ? 0 : 2; float4 g = p.zoom > 1.15 ? enlarged(fx, uv, edges) : bent(fx, uv, dx, dy, edges);
           if (p.curve > 0.0 && x > 0.4) { g.r = fx.src(uv - spread, edges).r * 0.75 + g.r * 0.25; g.b = fx.src(uv + spread, edges).b * 0.75 + g.b * 0.25; }
           float2 n = q / max(r, 1e-3); float lit = dot(n, float2(-0.55, -0.83));
           g.rgb *= 1.0 - p.curve * 0.5 * pow(x, 9.0) - 0.22 * p.shine * smoothstep(0.75, 1.0, x);

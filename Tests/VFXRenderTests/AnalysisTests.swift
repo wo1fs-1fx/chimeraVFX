@@ -212,6 +212,9 @@ import Testing
             #expect(!b.found && b.bpm == 0 && b.bars.isEmpty, "\(name): \(b.bpm), \(b.confidence)")
         }
         #expect(complaint { _ = try Analysis.beats(MediaItem(id: "m", name: "Song", kind: .audio, path: "/nowhere/song.wav"), project: "p") }.contains("“Song” is missing"))
+        let broken = folder.appendingPathComponent("broken.mp4")
+        try Data("no video".utf8).write(to: broken)
+        #expect(complaint { _ = try Analysis.beats(MediaItem(id: "m", name: "x", kind: .video, path: broken.path), project: "p") }.contains("“broken.mp4” can't be opened"))
     }
 
     @Test func onsets() throws {
@@ -442,8 +445,9 @@ import Testing
         let r = try #require(SubjectFinder().subject(of: mirrored, device: device))
         #expect(fit(r, 440, 160, 110) > 0.93, "\(fit(r, 440, 160, 110))")
 
-        // An empty wall has no subject.
-        #expect(SubjectFinder().subject(of: try frame(try Self.picture(640, 360) { Self.ball($0, -900, 0, 10) }, identity: 4), device: device) == nil)
+        // An empty wall has no subject, and that is remembered too.
+        let empty = SubjectFinder(), wall = try frame(try Self.picture(640, 360) { Self.ball($0, -900, 0, 10) }, identity: 4)
+        #expect(!empty.knows(wall) && empty.subject(of: wall, device: device) == nil && empty.knows(wall))
     }
 
     final class Lock: @unchecked Sendable { private let l = NSLock(); private(set) var count = 0; func add() { l.lock(); count += 1; l.unlock() } }

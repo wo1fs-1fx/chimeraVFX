@@ -25,7 +25,7 @@ enum LightShadows {
             EffectPreset("Pergola", ["pattern": "slats", "angle": 32, "softness": 10, "sunlight": 55]),
         ],
         passes: [.run("gobo", scale: 0.5), .blur(scale: 0.5, input: 0) { $0["softness"] }, .blur(scale: 0.25, input: 0) { 6 + $0["softness"] * 3.2 }, .run("effect")],
-        animated: true,
+        animated: true, still: { !["leaves", "palm"].contains($0.text("pattern")) || $0["wind"] == 0 },
         shader: LightKit.light + """
         // 1 where `x` is less than `half_` from the middle of its stripe. `e` is how wide the edge is.
         static float bar(float x, float width, float e) { return smoothstep(e, -e, abs(x) - width); }
@@ -122,7 +122,7 @@ enum LightShadows {
             EffectPreset("On the Wall", ["water": 0, "wobble": 0, "color": "#FFE9C4", "amount": 110, "size": 260]),
             EffectPreset("Fine Glitter", ["size": 90, "sharpness": 90, "amount": 140, "wobble": 2, "speed": 1.5]),
         ],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 },
         shader: LightKit.light + """
         // Twelve waves: direction times wave number, and height. Longer waves are higher and travel faster, as on real water.
         constexpr constant array<float3, 12> waves = {
@@ -149,7 +149,7 @@ enum LightShadows {
         float4 effect(FX fx, P p) {
           float2 q = fx.centered(); float flat_ = 1.0 / (1.0 + 1.35 * p.tilt * (q.y - 0.5)), far = 1.0 / flat_; q = float2(q.x, q.y * mix(1.0, 1.6, p.tilt)) * flat_;
           float2 push; float3 light = net(q * fx.size.y / p.size * 2.6, fx.time * p.speed, mix(0.10, 0.36, p.sharpness), push);
-          float4 c = fx.src(fx.uv + push * p.wobble * far / fx.size, 2); float3 v = toLinear(plain(c)), tint = toLinear(p.color.rgb);
+          float4 c = fx.src(fx.uv + push * p.wobble * far / fx.size, fx.margin ? 0 : 2); float3 v = toLinear(plain(c)), tint = toLinear(p.color.rgb);
           v *= pow(float3(0.18, 0.72, 0.86), 1.3 * p.water);
           light = (light - 1.0) * smoothstep(0.35, 0.7, far);
           // It falls on the picture: bright things show it most, dark ones a little.

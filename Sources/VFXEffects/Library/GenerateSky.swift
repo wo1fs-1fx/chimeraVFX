@@ -97,7 +97,7 @@ extension GenerateEffects {
     static let aurora = EffectDef(
         "aurora", "Aurora", .generate, kind: .generator,
         about: "Northern lights, glowing curtains that sway over a starry night above dark hills or a still lake, for calm and magical backgrounds.",
-        tags: ["northern lights", "night", "sky", "stars", "polar", "lake", "background", "magic"],
+        tags: ["northern lights", "night", "polar", "lake", "background", "magic", "lights in the sky", "night sky"],
         params: [
             .percent("amount", "Brightness", 100, 0...300, "How strong the lights are"),
             .number("speed", "Speed", 1, 0...10, .times, "How fast the curtains move", slider: 0...4),
@@ -202,7 +202,7 @@ extension GenerateEffects {
     static let starfield = EffectDef(
         "starfield", "Starfield", .generate, kind: .generator,
         about: "Stars to fly through, up to a warp jump with long streaks, or a still night sky with the milky way that twinkles and slowly turns.",
-        tags: ["space", "galaxy", "milky way", "warp", "hyperspace", "night", "sky", "universe", "background"],
+        tags: ["space", "galaxy", "milky way", "warp", "hyperspace", "night", "sky", "universe", "background", "stars", "stardust", "cosmos"],
         params: [
             .choice("view", "View", "fly", [("fly", "Fly Through"), ("sky", "Night Sky")]),
             .percent("amount", "Amount", 75, 0...100, "How many stars"),
@@ -320,7 +320,7 @@ extension GenerateEffects {
             .percent("sun", "Sun Size", 100, 0...250, "0 takes it away"),
             .percent("glow", "Glow", 70, 0...200, "How much the neon shines"),
             .color("line", "Grid", "#FF3DF2"),
-            .color("sunTop", "Sun Top", "#FFE45C"),
+            .color("sunTop", "Sun Top", "#FFE45C").when("sun", over: 0),
             .color("sunLow", "Sun Bottom", "#FF2E88"),
             .color("haze", "Horizon", "#B0329A"),
             .color("sky", "Sky", "#0D0524"),

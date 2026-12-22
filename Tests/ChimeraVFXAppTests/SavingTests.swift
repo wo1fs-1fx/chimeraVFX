@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import VFXAgent
 import VFXCore
@@ -140,5 +141,56 @@ struct SavingTests {
         #expect(m.project?.name == "Newer")
         m.close()
         #expect(try ModelBench.file(m.store.list().first { $0.name == "Newer" }!.id).name == "Newer")
+    }
+
+    /// A value that is typed but not yet taken with Return is part of the work.
+    @Test func whatIsBeingTypedIsSaved() async throws {
+        let m = try ModelBench.open(), id = m.project!.id, ring = FieldRing()
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 160, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: NumberField(1, place: "a") { v, _ in m.edit("Type") { $0.notes = "\(v)" } }.environment(\.fieldRing, ring))
+        window.contentView?.layoutSubtreeIfNeeded()
+        ring.wanted = "a"
+        #expect(await ModelBench.until(8) { window.firstResponder is NSTextView })
+        (window.firstResponder as? NSTextView)?.insertText("25", replacementRange: NSRange(location: 0, length: 1))
+        m.close()
+        #expect(m.project == nil)
+        #expect(try m.store.load(id).notes == "25.0")
+    }
+
+    /// The same ids are other things in another project.
+    @Test func nothingGoesOnInTheNextProject() throws {
+        func change(_ p: inout Project) { p.mainComp.clips = [.plain("a", 0, 4) { $0.effects = [Effect(id: "e1", type: ModelBench.effect)] }] }
+        let m = try ModelBench.open("One", change), other = try ModelBench.saved("Two", m.store, change)
+        var picked: [Bool] = []
+        m.select("a")
+        m.effect = "e1"
+        m.timeline.opened = ["a"]; m.timeline.renaming = "a"
+        m.timeline.curves = [PropRef("a", "opacity")]
+        m.viewer.bypass = "a"; m.viewer.typing = "a"
+        m.viewer.pick { picked.append($0 != nil) }
+        m.edit("Move", gesture: "g") { $0.name = "x" }
+        m.open(other.id)
+        #expect(m.project?.id == other.id && m.project?.name == "Two")
+        #expect(m.selection.isEmpty && m.lead == nil && m.effect == nil && m.gesture == nil && m.done.isEmpty)
+        #expect(m.timeline.opened.isEmpty && m.timeline.renaming == nil && m.timeline.curves.isEmpty)
+        #expect(m.viewer.bypass == nil && m.viewer.typing == nil && !m.viewer.picking && picked == [false])
+    }
+
+    /// Renamed on the start screen and opened at once: the open project doesn't bring the old name back.
+    @Test func renamedWhileItOpens() async throws {
+        let m = try ModelBench.open(), p = try ModelBench.saved("Old", m.store)
+        m.start.reload()
+        #expect(await ModelBench.until { m.start.all?.contains { $0.id == p.id } ?? false })
+        m.start.rename(p.id, "New")
+        m.open(p.id)
+        #expect(await ModelBench.until { (try? ProjectStore(folder: m.store.folder).load(p.id).name) == "New" })
+        m.edit("Notes") { $0.notes = "mine" }
+        m.saveNow()
+        #expect(m.project?.name == "New")
+        #expect(try ProjectStore(folder: m.store.folder).load(p.id).name == "New")
+        // What was done here is there, or an undo away.
+        if m.project?.notes != "mine" { m.undo() }
+        #expect(m.project?.notes == "mine")
     }
 }

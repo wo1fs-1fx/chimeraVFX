@@ -47,6 +47,9 @@ final class StageScene {
         return Stage.hits(p, e, time: time, slack: 2 / max(map.zoom, 1e-6)).filter { seen.contains($0) }
     }
 
+    /// Whether a point of the view lies on one of the selected clips. (Locked ones and helpers count, other than in `hits`.)
+    func onSelected(_ p: ViewPoint) -> Bool { rigs.contains { $0.corners.map { BoxHandles.inside(p, $0.map(map.view)) } ?? false } }
+
     /// Clips that show now and could be lined up with, without these.
     func neighbors(_ but: Set<ID>) -> [(name: String, box: StageBox)] {
         shown.filter { !but.contains($0.id) }.compactMap { k in Rig(k, e, time: time)?.visible(e, time).map { (k.name, $0) } }

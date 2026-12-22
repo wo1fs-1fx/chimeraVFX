@@ -54,15 +54,14 @@ extension AppModel {
         return KeyRef(r, p.keys[i].t)
     }
 
-    /// The diamond: adds a keyframe at the playhead, or removes the one that is there.
+    /// The diamond: adds a keyframe at the playhead, which changes nothing by itself, or removes the one that is there.
     func toggleKey(_ r: PropRef) {
         let near = tolerance, there = key(r) != nil
         for r in targets(r) {
-            let v = value(r)
             guard let k = comp.clip(r.clip) else { continue }
             let t = localTime(k), path = k.followsPath(r)
             change(r, there ? "Remove Keyframe" : "Add Keyframe", gesture: "key") { p in
-                if there { if let i = p.keyIndex(at: t, tolerance: near) { p.removeKey(i) } } else { p.setKey(t, v, path: path, tolerance: near) }
+                if there { if let i = p.keyIndex(at: t, tolerance: near) { p.removeKey(i) } } else { p.insertKey(t, path: path, tolerance: near) }
             }
         }
         endGesture()
@@ -73,7 +72,12 @@ extension AppModel {
     func toggleAnimation(_ r: PropRef) {
         guard let k = comp.clip(r.clip) else { return }
         if k.stored(r)?.keys.isEmpty ?? true { toggleKey(r); return }
-        for r in targets(r) { let v = value(r); change(r, "Remove Keyframes", gesture: "clear") { $0.keys = []; $0.value = v } }
+        for r in targets(r) {
+            guard let k = comp.clip(r.clip), let s = k.spec(r) else { continue }
+            // An expression stays, and goes on from there: the value is the one it starts from, not the one it makes of it.
+            let t = localTime(k), path = k.followsPath(r)
+            change(r, "Remove Keyframes", gesture: "clear") { $0.value = s.limited($0.keyed(at: t, path: path)); $0.keys = [] }
+        }
         endGesture()
     }
 
@@ -153,29 +157,22 @@ extension AppModel {
 
     /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
     func moveKeys(by dt: Double, from start: Set<KeyRef>, gesture: String) {
-        let c0 = comp
+        let c0 = comp, rate = c0.rate
         var moved: Set<KeyRef> = []
         let groups = Dictionary(grouping: start, by: \.prop)
         // The first one goes to a frame and the others keep their distance, also where it is less than a frame.
-        let first = start.compactMap { r in c0.clip(r.prop.clip).map { $0.start + r.t } }.min() ?? 0, by = c0.snapToFrame(first + dt) - first
-        func landed(_ t: Double, _ k: Clip) -> Double { let x = k.start + t + by, s = c0.snapToFrame(x); return (abs(s - x) < 0.0005 ? s : x) - k.start }
+        let first = groups.compactMap { r, list in c0.clip(r.clip).flatMap { k in list.map { k.start + $0.t }.min() } }.min() ?? 0
+        func snapped(_ t: Double) -> Double { rate.time(ofFrame: rate.nearestFrame(t)) }
+        let by = snapped(first + dt) - first
+        func landed(_ t: Double, _ start: Double) -> Double { let x = start + t + by, s = snapped(x); return (abs(s - x) < 0.0005 ? s : x) - start }
         drag("Move Keyframes", gesture) { p in
             p.edit(c0.id) { c in
                 for (r, list) in groups {
                     guard let i = c.index(r.clip) else { continue }
-                    var q = c.clips[i].prop(r)
-                    let path = q.followsPath(c.clips[i].spec(r)), picked = Set(list.compactMap { q.keyIndex(at: $0.t) })
-                    // Keys that move together keep their shape; ones in the way of a moved key are replaced by it.
-                    let times = Dictionary(uniqueKeysWithValues: picked.map { ($0, landed(q.keys[$0].t, c.clips[i])) }), landing = times.values.sorted()
-                    var n = 0
-                    let gone = q.keys.indices.filter { k in
-                        guard !picked.contains(k) else { return false }
-                        while n < landing.count, landing[n] <= q.keys[k].t - c.frame * 0.51 { n += 1 }
-                        return n < landing.count && landing[n] < q.keys[k].t + c.frame * 0.51
-                    }
-                    q = q.retimed(times, removing: Set(gone), path: path)
+                    let q = c.clips[i].prop(r), from = c.clips[i].start
+                    let times = Dictionary(list.compactMap { k in q.keyIndex(at: k.t).map { ($0, landed(q.keys[$0].t, from)) } }, uniquingKeysWith: { a, _ in a })
+                    c.clips[i].store(r, q.retimed(times, near: 0.51 / rate.value))
                     for t in times.values { moved.insert(KeyRef(r, t)) }
-                    c.clips[i].store(r, q)
                 }
             }
         }
@@ -184,10 +181,15 @@ extension AppModel {
 }
 
 extension Prop {
-    /// The same animation with some keyframes at other times. Eases keep their shape over the new distances.
-    func retimed(_ times: [Int: Double], removing gone: Set<Int>, path: Bool) -> Prop {
-        var p = self
-        let old = keys
+    /// The same animation with some keyframes at other times, and without some. Those that move together keep their shape: eases follow the new
+    /// distances. Others that are in the way of a moved one are replaced by it.
+    func retimed(_ times: [Int: Double], near: Double, without: Set<Int> = []) -> Prop {
+        var p = self, gone = without, n = 0
+        let old = keys, landing = times.values.sorted()
+        for i in old.indices where times[i] == nil {
+            while n < landing.count, landing[n] <= old[i].t - near { n += 1 }
+            if n < landing.count, landing[n] < old[i].t + near { gone.insert(i) }
+        }
         let list = old.indices.filter { !gone.contains($0) }.map { i -> (Int, Keyframe) in var k = old[i]; if let t = times[i] { k.t = t }; return (i, k) }.sorted { $0.1.t < $1.1.t }
         p.keys = list.map(\.1)
         // Speeds follow the new length of each move that is still between the same two keyframes.
@@ -294,6 +296,17 @@ extension AppModel {
         editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
     }
 
+    /// Plays the selected clips backwards, or forwards again. When some do and some don't, all do then.
+    func reverse() {
+        let list = unlocked(clips).filter { $0.kind.hasSourceTime }, ids = Set(list.map(\.id))
+        // (A time curve has no direction of its own: it is turned round each time.)
+        let on = !list.filter { !$0.hasTimeCurve }.allSatisfy(\.reversed)
+        guard !list.isEmpty else { return }
+        editComp("Reverse") { c in
+            for i in c.clips.indices where ids.contains(c.clips[i].id) && (c.clips[i].hasTimeCurve || c.clips[i].reversed != on) { c.clips[i].reverse() }
+        }
+    }
+
     func setSpeed(_ s: Double, gesture: String? = nil) {
         let ids = clips.filter { $0.kind.hasSourceTime }.map(\.id), id = compID
         edit("Change Speed", gesture: gesture) { p in for i in ids { Timeline.setSpeed(i, s, comp: id, in: &p) } }
@@ -302,9 +315,10 @@ extension AppModel {
     /// Makes the speed keyframable: the clip keeps playing as it did until its time curve is changed.
     func remapTime(_ id: ID) {
         guard let k = comp.clip(id), k.kind.hasSourceTime else { return }
-        if !(k.props["timeRemap"]?.keys.isEmpty ?? true) { editClip(id, "Remove Time Remap") { $0.props["timeRemap"] = nil }; return }
-        let a = k.sourceTime(at: 0), b = k.sourceTime(at: k.duration)
-        editClip(id, "Time Remap") { $0.props["timeRemap"] = Prop(.number(a), keys: [Keyframe(0, .number(a)), Keyframe(k.duration, .number(b))]) }
+        if k.hasTimeCurve { editClip(id, "Remove Time Remap") { $0.props["timeRemap"] = nil }; return }
+        let a = Value.number(k.sourceTime(at: 0)), b = Value.number(k.sourceTime(at: k.duration))
+        // (An expression stays on top.)
+        change(PropRef(id, "timeRemap"), "Time Remap") { $0.value = a; $0.keys = [Keyframe(0, a), Keyframe(k.duration, b)] }
         timeline.opened.insert(id)
         timeline.curves = [PropRef(id, "timeRemap")]
     }
@@ -312,18 +326,15 @@ extension AppModel {
     /// Holds the frame at the playhead for a while.
     func freeze(_ seconds: Double = 2) {
         guard let k = aimed.first(where: { $0.kind.hasSourceTime && $0.kind != .audio }), k.contains(player.time) else { say("Put the playhead over the video to freeze."); return }
-        let t = comp.snapToFrame(player.time), at = k.sourceTime(at: t - k.start), id = compID
+        let t = comp.snapToFrame(player.time), still = evaluator.still(k, at: t - k.start), id = compID
         guard t > k.start + 1e-6 else { say("Put the playhead further into the video: the still frame goes in between."); return }
         edit("Freeze Frame") { p in
             let right = Timeline.blade(k.id, at: t, comp: id, in: &p)
-            var f = k
-            f.id = p.newID("c")
+            var f = p.renewed([still], beside: comp.clips)[0]
+            f.link = k.link
             f.name = k.name + " (still)"
             f.start = t
             f.duration = seconds
-            f.effects = k.effects.map { var e = $0; e.id = p.newID("e"); e.params = e.params.mapValues { q in q.frozen(at: t - k.start) }; return e }
-            f.props = k.props.mapValues { $0.frozen(at: t - k.start) }
-            f.props["timeRemap"] = Prop(.number(at), keys: [Keyframe(0, .number(at))])
             f.muted = true
             f.transitionIn = nil; f.transitionOut = nil
             _ = p.edit(id) { c in
@@ -537,9 +548,4 @@ extension AppModel {
             if let a = c.rangeIn, let b = c.rangeOut, b - a < c.frame { if case .some = start { c.rangeOut = nil } else { c.rangeIn = nil } }
         }
     }
-}
-
-extension Prop {
-    /// The value at a moment, without the animation.
-    func frozen(at t: Double) -> Prop { keys.isEmpty ? self : Prop(keyed(at: t, path: false), expression: expression) }
 }

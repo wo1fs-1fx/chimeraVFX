@@ -2,6 +2,7 @@ import CoreVideo
 import Foundation
 import Metal
 import QuartzCore
+import VFXCore
 
 /// A decoded picture, and the textures that look at its memory (nothing is copied).
 final class DecodedFrame: @unchecked Sendable {
@@ -47,6 +48,20 @@ final class DecodedFrame: @unchecked Sendable {
     /// Lets go of textures whose pictures are gone.
     static func flush() { textureLock.lock(); defer { textureLock.unlock() }; if let c = textures { CVMetalTextureCacheFlush(c, 0) } }
 
+    /// Where a picture's color samples sit. Video that doesn't say has them at the left, as the standards want it.
+    static func colorOffset(_ b: CVPixelBuffer) -> Vec2 {
+        guard CVPixelBufferGetPlaneCount(b) == 2 else { return .zero }
+        var at = Vec2(-0.5, 0)
+        if let place = CVBufferCopyAttachment(b, kCVImageBufferChromaLocationTopFieldKey, nil) as? String {
+            if [kCVImageBufferChromaLocation_Center, kCVImageBufferChromaLocation_Top, kCVImageBufferChromaLocation_Bottom].contains(place as CFString) { at.x = 0 }
+            if [kCVImageBufferChromaLocation_TopLeft, kCVImageBufferChromaLocation_Top, kCVImageBufferChromaLocation_DV420].contains(place as CFString) { at.y = -0.5 }
+            if [kCVImageBufferChromaLocation_BottomLeft, kCVImageBufferChromaLocation_Bottom].contains(place as CFString) { at.y = 0.5 }
+        }
+        if CVPixelBufferGetWidthOfPlane(b, 1) == CVPixelBufferGetWidthOfPlane(b, 0) { at.x = 0 }
+        if CVPixelBufferGetHeightOfPlane(b, 1) == CVPixelBufferGetHeightOfPlane(b, 0) { at.y = 0 }
+        return at
+    }
+
     /// The picture for the renderer. nil when there is no memory for the textures.
     func source(_ colors: ColorInfo, identity: Int) -> SourceFrame? {
         guard let layout = DecodedFrame.layout(CVPixelBufferGetPixelFormatType(pixels)) else { return nil }
@@ -71,6 +86,7 @@ final class DecodedFrame: @unchecked Sendable {
         f.transfer = colors.transfer
         f.fullRange = layout.fullRange
         f.tenBit = layout.tenBit
+        f.colorOffset = DecodedFrame.colorOffset(pixels)
         f.owner = self
         f.pixels = pixels
         return f
