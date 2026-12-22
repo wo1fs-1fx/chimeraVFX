@@ -22,7 +22,7 @@ struct ClipPainter {
         static let selected = Look(rawValue: 1), lead = Look(rawValue: 2), off = Look(rawValue: 4), silent = Look(rawValue: 8), hovered = Look(rawValue: 16), held = Look(rawValue: 32), open = Look(rawValue: 64)
     }
 
-    /// Narrower than this a clip shows neither pictures nor its volume line, and that can't be grabbed.
+    /// Narrower than this a clip doesn't show its volume line, and that can't be grabbed.
     static let slit: CGFloat = 20
     static let nameFont = Theme.font(10.5, 560)
     private static let badgeFont = Theme.font(9, 640)
@@ -92,7 +92,8 @@ struct ClipPainter {
         if r.maxX - x - 6 >= name.width { Ink.draw(name, at: CGPoint(x: x, y: Ink.snap((size == .small ? r.midY : r.minY + size.bar / 2) + 3.6)), in: c) }
     }
 
-    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip.
+    /// Too narrow for a shape: the same two tones without one. Hundreds side by side look like one long, calm clip, and the cuts in it come out
+    /// little by little when there is more room between them.
     private func sliver(_ b: Block, _ r: CGRect, _ look: Look) {
         let r = CGRect(x: r.minX, y: r.minY, width: max(1 / Ink.scale, r.width), height: r.height)
         guard !look.contains(.selected) else {
@@ -106,6 +107,10 @@ struct ClipPainter {
         c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bar))
         c.setFillColor(tones.body)
         c.fill(CGRect(x: r.minX, y: r.minY + bar, width: r.width, height: r.height - bar))
+        if r.width > 1 {
+            c.setFillColor(Theme.canvas.withAlphaComponent((r.width - 1) * 0.3).cgColor)
+            c.fill(CGRect(x: r.minX, y: r.minY, width: 1 / Ink.scale, height: r.height))
+        }
         if look.contains(.off) { c.setAlpha(1) }
     }
 
@@ -132,27 +137,32 @@ struct ClipPainter {
     private static func nameStart(_ r: CGRect, _ view: CGRect) -> CGFloat { max(r.minX, min(view.minX, r.maxX - 60)) + 6 }
 
     /// Where a clip's name is, for a field that takes its place.
-    static func nameLeft(_ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (r.width > 60 ? 15 : 0) }
+    static func nameLeft(_ b: Block, _ r: CGRect, view: CGRect) -> CGFloat { nameStart(r, view) + (b.symbol != nil && r.width > 60 ? 15 : 0) }
 
     struct Sign { let badge: Block.Badge; let x: CGFloat; let width: CGFloat }
-    /// The small signs at the right end of a clip's name, as many as leave the name enough room. `r` is its `bar`; `lane` is what the clip lies on.
-    static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> [Sign] {
+    /// The small signs at the right end of a clip's name, as many as leave the name enough room, and whether its kind's symbol has a place
+    /// before the name: that gives way to them. `r` is the clip's `bar`; `lane` is what it lies on.
+    static func badges(_ b: Block, _ r: CGRect, on lane: Lane, view: CGRect) -> (signs: [Sign], symbol: Bool) {
         let badges = (lane.locked && !b.clip.locked ? [.symbol("lock.fill", "Its lane is locked")] : []) + (b.serves.map { [.text("matte", "Not shown itself: “\($0)” shows only where this is")] } ?? []) + b.badges
-        guard !badges.isEmpty else { return [] }
-        let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view) + 15
+        let end = min(r.maxX, max(view.maxX, r.minX + 60)) - 6, start = nameStart(r, view), symbol = b.symbol != nil && end - start > 40
+        guard !badges.isEmpty else { return ([], symbol) }
         let name = Ink.line(b.name, nameFont, b.tint.ink).width
-        var x = end, out: [Sign] = []
-        for g in badges {
-            let w: CGFloat
-            switch g {
-            case .symbol: w = 11
-            case .text(let s, _): w = Ink.line(s, badgeFont, b.tint.ink).width
+        func fit(after start: CGFloat) -> [Sign] {
+            var x = end, out: [Sign] = []
+            for g in badges {
+                let w: CGFloat
+                switch g {
+                case .symbol: w = 11
+                case .text(let s, _): w = Ink.line(s, badgeFont, b.tint.ink).width
+                }
+                guard x - w >= start + 6 else { break }
+                out.append(Sign(badge: g, x: x - w, width: w))
+                x -= w + 5
             }
-            guard x - w >= start + min(name, 44) + 6 else { break }
-            out.append(Sign(badge: g, x: x - w, width: w))
-            x -= w + 5
+            return out
         }
-        return out
+        let both = fit(after: start + (b.symbol == nil ? 0 : 15) + min(name, 44)), more = both.count < badges.count ? fit(after: start + min(name, 28)) : []
+        return more.count > both.count ? (more, false) : (both, symbol)
     }
 
     /// The kind's symbol, the name, and the signs: over everything else, so that clips that are off can be read too.
@@ -161,11 +171,12 @@ struct ClipPainter {
         let off = look.contains(.off), light: CGFloat = off ? 0.6 : 1
         guard r.width >= 16 else { return }
         var x = ClipPainter.nameStart(r, view), right = min(r.maxX, max(view.maxX, r.minX + 60)) - 6
-        if right - x > 40 {
-            Ink.draw(Ink.symbol(b.symbol, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), alpha: light, in: c)
+        let extra = ClipPainter.badges(b, r, on: scene.comp.lane(b.clip.lane), view: view)
+        if extra.symbol, let s = b.symbol {
+            Ink.draw(Ink.symbol(s, 8.5, ink.withAlphaComponent(0.75)), around: CGPoint(x: x + 5.5, y: mid), alpha: light, in: c)
             x += 15
         }
-        for g in ClipPainter.badges(b, r, on: scene.comp.lane(b.clip.lane), view: view) {
+        for g in extra.signs {
             switch g.badge {
             case .symbol(let s, _): Ink.draw(Ink.symbol(s, 8, ink), around: CGPoint(x: g.x + g.width / 2, y: mid), alpha: 0.8 * light, in: c)
             case .text(let s, _):
@@ -295,14 +306,16 @@ struct ClipPainter {
     /// Pictures side by side. `picture` gets a moment of the clip, and how many seconds lie between two of them.
     private func film(_ b: Block, _ r: CGRect, grid: CGFloat, wide: Double, _ picture: (Double, Double) -> CGImage?) {
         let w = max(12, Ink.snap(r.height * CGFloat(wide.clamped(0.5, 2.4)))), from = max(r.minX, dirty.minX), to = min(r.maxX, dirty.maxX)
-        guard to > from, r.width >= ClipPainter.slit else { return }
+        guard to > from else { return }
+        // Where there is no room for a whole one: the middle of the picture in the middle of the clip.
+        let grid = r.width < w ? r.midX - w / 2 : grid, step = Double(min(w, r.width)) / per
         // Seconds of the clip at the grid's start: not 0 while its start is being trimmed.
         let zero = Double(grid - r.minX) / per
         var n = ((from - grid) / w).rounded(.down)
         while grid + n * w < to {
             let x = grid + n * w
             let t = (zero + (Double(n) + 0.5) * Double(w) / per).clamped(0, b.clip.duration)
-            if let i = picture(t, Double(w) / per) {
+            if let i = picture(t, step) {
                 c.draw(i, in: CGRect(x: Ink.snap(x), y: r.minY, width: w, height: r.height))
                 c.setFillColor(ClipPainter.shade.cgColor)
                 c.fill(CGRect(x: Ink.snap(x), y: r.minY, width: 1 / Ink.scale, height: r.height))

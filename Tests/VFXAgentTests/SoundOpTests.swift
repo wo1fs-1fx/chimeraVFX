@@ -121,6 +121,20 @@ import VFXRender
         }
     }
 
+    /// The words of the song under a voice aren't what somebody wants to read. Where nobody speaks they are.
+    @Test func captionsAreWhatIsSaid() throws {
+        let b = try Bench.colors(), id = try add(b, Self.tone("lead", -20), at: 1, lane: -1, spoken: true), song = try add(b, Self.tone("chorus", -20), at: 0, lane: -2, spoken: false)
+        b.engine.pretend([.init(start: 0.5, end: 0.9, text: "Hello"), .init(start: 1, end: 1.4, text: "there")])
+        func starts() throws -> [Double] { try b.comp.clips.filter { $0.notes == "caption" }.map(\.start) }
+        b.ok(["op": "add_captions"])
+        #expect(try starts() == [1.5])
+        b.ok(["op": "add_captions", "replace": true, "clip": .string(song)])
+        #expect(try starts() == [0.5])
+        b.ok(["op": "remove_clip", "clip": .string(id)])
+        b.ok(["op": "add_captions", "replace": true])
+        #expect(try starts() == [0.5])
+    }
+
     /// Beats show wherever the song plays, also inside groups, and new ones take the place of old ones.
     @Test func beatsAreMarkedOnceAndEverywhere() throws {
         let b = try Bench.colors(), id = try add(b, Material.song, at: 0, lane: -1, duration: 10, spoken: false)

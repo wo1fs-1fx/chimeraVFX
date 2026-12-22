@@ -125,7 +125,7 @@ enum MotionLoops {
         loop("beatPulse", "Beat Pulse", 0.2, "Jumps with the music: with the beat markers, or the loudness of the sound where there are none. The duration is how long each jump takes to settle.",
              ["music", "audio", "scale", "bass", "reactive"]) { s in
             [("scale", "var far = \((0.12 * s.amount).tidy), settle = \(s.every);\nvar hit = sinceBeat() < 1e6 ? beat(settle) : clamp(audio(time) * 1.6, 0, 1);\nvalue = mul(value, 1 + far * hit);")]
-        },
+        }.set { $0.needs = [.beats, .sound] },
         loop("blink", "Blink", 1, "On and off, like a cursor or a warning light.", ["flash", "opacity", "cursor", "warning"], kinds: Move.pictures) { s in
             [("opacity", "var every = \(s.every);\nvalue = time / every % 1 < 0.5 ? value : 0;")]
         },

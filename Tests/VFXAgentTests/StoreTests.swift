@@ -233,6 +233,19 @@ import VFXCore
         #expect(try s.load("a").name == "0")
     }
 
+    /// An agent that tries out a lot and takes it back again can still undo what it did before.
+    @Test func manyTriesLeaveTheWayBackOpen() throws {
+        let s = store(), h = FileHost(store: s)
+        try h.create(project("a", "0"), who: "t")
+        for i in 1...12 { try h.edit("a", who: "t") { p in p.name = String(i); return ((), "Name \(i)") } }
+        for i in 1...(History.steps + 9) {
+            try h.edit("a", who: "t") { p in p.name = "try \(i)"; return ((), "Try \(i)") }
+            #expect(try h.undo("a", redo: false, who: "t") == "Try \(i)")
+        }
+        for i in (1...12).reversed() { #expect(try h.undo("a", redo: false, who: "t") == "Name \(i)") }
+        #expect(try s.load("a").name == "0" && s.versions("a").count <= History.steps * 2)
+    }
+
     /// What a person did can't be taken back by a command. It is a version to go back to.
     @Test func undoStopsAtTheWorkOfPeople() throws {
         let s = store(), h = FileHost(store: s)

@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -296,7 +297,7 @@ final class PictureCache: @unchecked Sendable {
     func clear() { list = [:]; bytes = 0 }
 }
 
-/// .cube files as 3D textures.
+/// .cube files as 3D textures. (The text of one does it, too.)
 final class LUTStore: @unchecked Sendable {
     private var list: [String: (mark: FileMark?, texture: MTLTexture?, problem: String?)] = [:]
     private var order: [String] = []
@@ -316,7 +317,7 @@ final class LUTStore: @unchecked Sendable {
         if list[p] != nil { Outside.changed() }
         var t: MTLTexture?, problem: String?
         do {
-            let c = try CubeFile(contentsOf: URL(fileURLWithPath: p))
+            let c = try p.hasPrefix("LUT_3D_SIZE") ? CubeFile(p) : CubeFile(contentsOf: URL(fileURLWithPath: p))
             t = LUTStore.texture(size: c.size, c.colors)
         } catch { problem = "\(error)"; problems[id] = problem }
         list[p] = (now, t, problem)
@@ -417,23 +418,27 @@ public struct CubeFile: Sendable {
 /// An even-looking random tile: white noise, pushed apart again and again until neighbors differ.
 enum BlueNoise {
     static let tile: [Float] = {
-        let n = 128, count = n * n
+        let n = 128, count = n * n, r = 4
         var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
         func next() -> Float { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return Float(seed >> 40) / Float(1 << 24) }
         var x = (0..<count).map { _ in next() }
-        let r = 4
-        let w: [Float] = (-r...r).map { exp(-Float($0 * $0) / (2 * 1.9 * 1.9)) }
-        let sum = w.reduce(0, +)
+        let bell: [Float] = (-r...r).map { exp(-Float($0 * $0) / (2 * 1.9 * 1.9)) }
+        let weights = vDSP.divide(bell, vDSP.sum(bell))
         for _ in 0..<14 {
-            var a = [Float](repeating: 0, count: count), b = a
-            x.withUnsafeBufferPointer { s in a.withUnsafeMutableBufferPointer { d in
-                for j in 0..<n { for i in 0..<n { var v: Float = 0; for k in -r...r { v += s[j * n + ((i + k + n) & (n - 1))] * w[k + r] }; d[j * n + i] = v / sum } }
-            } }
-            a.withUnsafeBufferPointer { s in b.withUnsafeMutableBufferPointer { d in
-                for j in 0..<n { for i in 0..<n { var v: Float = 0; for k in -r...r { v += s[((j + k + n) & (n - 1)) * n + i] * w[k + r] }; d[j * n + i] = v / sum } }
-            } }
-            let high = (0..<count).map { x[$0] - b[$0] }
-            for (rank, i) in (0..<count).sorted(by: { high[$0] < high[$1] }).enumerated() { x[i] = (Float(rank) + 0.5) / Float(count) }
+            // Blurred along its rows, turned over, and the same again. Its edges meet.
+            var soft = x
+            for _ in 0..<2 {
+                var rows = soft
+                for j in 0..<n {
+                    let row = soft[(j * n)..<((j + 1) * n)], wide = Array(row.suffix(r) + row + row.prefix(r))
+                    rows.withUnsafeMutableBufferPointer { vDSP_conv(wide, 1, weights, 1, $0.baseAddress! + j * n, 1, vDSP_Length(n), vDSP_Length(weights.count)) }
+                }
+                vDSP_mtrans(rows, 1, &soft, 1, vDSP_Length(n), vDSP_Length(n))
+            }
+            // What stands out most from its surroundings becomes the brightest.
+            var order = (0..<count).map { vDSP_Length($0) }
+            vDSP_vsorti(vDSP.subtract(x, soft), &order, nil, vDSP_Length(count), 1)
+            for (rank, i) in order.enumerated() { x[Int(i)] = (Float(rank) + 0.5) / Float(count) }
         }
         return x
     }()

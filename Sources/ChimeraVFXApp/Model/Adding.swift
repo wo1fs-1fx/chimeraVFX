@@ -138,6 +138,7 @@ extension AppModel {
         }
         for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
+        if let lacks = project?.missing(m.needs, in: comp), !lacks.isEmpty { say(EffectNeed.tell(lacks)) }
     }
 
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
@@ -429,6 +430,8 @@ extension AppModel {
         if let c = clippings, let first = c.clips.map(\.start).min() {
             let at = comp.snapToFrame(now)
             insertCopies(c.clips.map { var k = $0; k.start += at - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips", splits: true)
+            // Between the shots of the main lane the next one follows, as with files from the library.
+            if let end = clips.filter({ $0.lane == 0 }).map(\.end).max() { player.seek(end) }
             return
         }
         if let files = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { place(files: files, at: .playhead); return }

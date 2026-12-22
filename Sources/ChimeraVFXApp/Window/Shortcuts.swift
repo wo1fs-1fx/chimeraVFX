@@ -13,7 +13,7 @@ protocol KeyTaker: AnyObject {
 @MainActor
 enum Shortcuts {
     /// Over a file in the library the keys do something else than what the menus say.
-    static let overFiles = "A file in the library, pointed at"
+    static let overFiles = "A file in the library, pointed at or chosen"
     /// For the shortcut sheet.
     static let list: [(group: String, items: [(String, String)])] = [
         ("Playing", [("Space", "Play or pause"), ("J  K  L", "Backwards, stop, forwards"), ("←  →", "One frame"), ("⇧←  ⇧→", "Ten frames"), ("↑  ↓", "Previous and next cut"), ("⇧↑  ⇧↓", "Previous and next marker or beat")]),
@@ -34,6 +34,8 @@ enum Shortcuts {
         switch Int(e.keyCode) {
         case 123: if option { return false }; m.player.step(shift ? -10 : -1); return true
         case 124: if option { return false }; m.player.step(shift ? 10 : 1); return true
+        case 125: if option { return false }; if shift { m.player.jumpMarker(1) } else { m.player.jump(1) }; return true
+        case 126: if option { return false }; if shift { m.player.jumpMarker(-1) } else { m.player.jump(-1) }; return true
         case 49: if e.isARepeat { return true }; if option || shift { return false }; m.player.toggle(); return true
         case 53: return escape(m)
         case 51, 117: if option { return false }; m.deleteSelection(ripple: shift); return true

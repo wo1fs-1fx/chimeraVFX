@@ -21,7 +21,7 @@ extension Op {
 /// How loud clips are, and making them alike.
 enum Loud {
     /// Few recordings are called “voice”, so the files are listened to: who speaks in them is known from then on, also to the effects.
-    private static func listen(_ clips: [Clip], in c: Comp, _ p: inout Project, _ call: Call) -> [ID: Bool] {
+    @discardableResult static func listen(_ clips: [Clip], in c: Comp, _ p: inout Project, _ call: Call) -> [ID: Bool] {
         let files = p.heardFiles(clips, in: c).compactMap { p.item($0) }.filter { $0.spoken == nil }, lock = NSLock(), id = p.id
         var found: [ID: Bool] = [:]
         DispatchQueue.concurrentPerform(iterations: files.count) { i in
@@ -182,7 +182,15 @@ enum Loud {
         } else if level < -24 {
             out.append(Check.Item(level: .hint, text: "The sound is soft: \(Int(level.rounded())) LUFS, where videos on the web play at \(Loudness.usual.short). match_loudness finds the right “volume”.", clips: all.map(\.id), fix: matching(target)))
         }
-        let voices = all.filter { Voices.isVoice($0, c, p) }.prefix(3)
+        // People who speak one after the other should be as loud as each other.
+        let talk = all.filter { Voices.isVoice($0, c, p) }.sorted { $0.start < $1.start }, row = talk.prefix(24).map { k in (clip: k, level: talk.count > 1 ? tools.mixer.measure(p, comp: c.id, clip: k.id).raw : nil) }
+        for (a, b) in zip(row, row.dropFirst()) where b.clip.start > a.clip.end - 1 && b.clip.start < a.clip.end + 3 {
+            guard let x = a.level, let y = b.level, abs(x - y) > 7 else { continue }
+            out.append(Check.Item(text: "\(b.clip.label) is \(Int(abs(x - y).rounded())) dB \(y < x ? "softer" : "louder") than \(a.clip.label) just before it. match_loudness makes them alike.", clips: [a.clip.id, b.clip.id], time: b.clip.start,
+                                  fix: ["op": "match_loudness", "project": .string(p.id), "clip": .list(talk.map(\.id))]))
+            break
+        }
+        let voices = talk.prefix(3)
         for m in all where m.kind == .audio && !voices.contains(where: { $0.id == m.id }) && !m.effects.contains(where: { $0.enabled && $0.type == "ducking" }) {
             for v in voices where min(m.end, v.end) - max(m.start, v.start) > 1 {
                 let r = max(m.start, v.start)...min(m.end, v.end, max(m.start, v.start) + 30)

@@ -132,17 +132,17 @@ struct LibraryPanelTests {
         let s = try await library(), glow = LibraryItem.effect("glow", preset: nil), vhs = LibraryItem.effect("vhs", preset: nil)
         s.favor(glow)
         s.note(vhs)
-        s.own = false; s.trying = false; s.allChips = true; s.asList = true; s.backwards = true
+        s.own = false; s.trying = false; s.allChips = false; s.asList = true; s.backwards = true
         s.sort = .length; s.kind = .image
         s.model.panels.library = .effects
         let next = LibraryState(AppModel())
         #expect(await ModelBench.until { next.shelves.prefix(2).map(\.id) == ["favorites", "recent"] })
         #expect(next.shelves.first?.cards.map(\.item) == [glow] && next.shelves.dropFirst().first?.cards.map(\.item) == [vhs])
-        #expect(!next.own && !next.trying && next.allChips && next.asList && next.backwards && next.sort == .length && next.kind == .image)
+        #expect(!next.own && !next.trying && !next.allChips && next.asList && next.backwards && next.sort == .length && next.kind == .image)
         // As it was, for the other tests.
         s.favor(glow)
         Saved.set("recents", nil)
-        s.own = true; s.trying = true; s.allChips = false; s.asList = false; s.backwards = false
+        s.own = true; s.trying = true; s.allChips = true; s.asList = false; s.backwards = false
         s.sort = .added; s.kind = nil
     }
 
@@ -185,6 +185,26 @@ struct LibraryPanelTests {
         #expect(main().prefix(2) == ["m1", "m2"] && abs(m.comp.duration - long * 2) < 1e-6)
         m.undo(); m.undo()
         #expect(m.comp.clips.isEmpty)
+    }
+
+    /// The chosen file goes to the timeline by its keys also when the focus is somewhere else. Without one they stay with the drawing tools.
+    @Test func keysOfTheChosenFile() async throws {
+        let (s, _) = try await files(), m = s.model, w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        defer { w.contentView = nil; w.close() }
+        w.isReleasedWhenClosed = false
+        w.contentView = LibraryBox(s)
+        w.contentView?.layoutSubtreeIfNeeded()
+        #expect(await ModelBench.until { m.looked != nil })
+        func press(_ k: String) throws -> Bool {
+            let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: k, charactersIgnoringModifiers: k, isARepeat: false, keyCode: 0))
+            return m.looked?(e) ?? false
+        }
+        #expect(try !press("q") && m.comp.clips.isEmpty)
+        s.pick([try #require(s.shelves.first?.cards.first?.id)])
+        let n = m.done.count
+        for k in ["e", "q", "w", "d"] { #expect(try press(k), "\(k)") }
+        #expect(m.done.count == n + 4 && m.comp.clips.contains { $0.lane > 0 })
+        #expect(try !press("r") && m.done.count == n + 4)
     }
 
     /// One missing file is shown where it is now, and the other one in the same folder is found with it.
@@ -369,14 +389,36 @@ struct LibraryPanelTests {
         #expect(!grid.performKeyEquivalent(with: e))
     }
 
-    /// Type, Return, ⌘Z: when something was used the keys leave the search field, which would undo letters.
-    @Test func keysAfterASearch() async throws {
-        let s = try await library(), w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
-        defer { w.contentView = nil; w.close() }
+    /// The whole panel, in a window out of sight.
+    private func panel(_ s: LibraryState) -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 330, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.contentView = LibraryBox(s)
         w.contentView?.layoutSubtreeIfNeeded()
-        func find<T: NSView>(_ v: NSView?, _ kind: T.Type) -> T? { guard let v else { return nil }; return (v as? T) ?? v.subviews.lazy.compactMap { find($0, kind) }.first }
+        return w
+    }
+    private func find<T: NSView>(_ v: NSView?, _ kind: T.Type) -> T? { guard let v else { return nil }; return (v as? T) ?? v.subviews.lazy.compactMap { find($0, kind) }.first }
+
+    /// All the categories take up a lot of a low panel: one row has to do while people scroll, and no card moves before their eyes.
+    @Test func categoriesMakeRoom() async throws {
+        let s = try await library(), w = panel(s)
+        defer { w.contentView = nil; w.close() }
+        #expect(await ModelBench.until { find(w.contentView, CardGrid.self)?.sheet.slots.isEmpty == false && s.chipRoom > 21 })
+        let grid = try #require(find(w.contentView, CardGrid.self)), low = grid.frame.height
+        func scroll(_ y: CGFloat) { grid.sheet.scroll(NSPoint(x: 0, y: y)); grid.sheet.scrolledByHand() }
+        func place() -> CGFloat { grid.sheet.convert(grid.sheet.slots[8].frame, to: nil).minY }
+        scroll(400)
+        let before = place()
+        #expect(await ModelBench.until { s.foldedChips && abs(grid.frame.height - low - s.chipRoom) < 1 })
+        #expect(abs(place() - before) < 1)
+        scroll(0)
+        #expect(await ModelBench.until { !s.foldedChips && grid.frame.height == low })
+    }
+
+    /// Type, Return, ⌘Z: when something was used the keys leave the search field, which would undo letters.
+    @Test func keysAfterASearch() async throws {
+        let s = try await library(), w = panel(s)
+        defer { w.contentView = nil; w.close() }
         #expect(await ModelBench.until { find(w.contentView, NSTextField.self) != nil && find(w.contentView, CardSheet.self) != nil })
         let field = try #require(find(w.contentView, NSTextField.self)), cards = try #require(find(w.contentView, CardSheet.self))
         s.model.edit("Add Shape") { $0.mainComp.clips = [Clip(id: "a", kind: .shape, duration: 3)] }

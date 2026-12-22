@@ -52,7 +52,7 @@ extension AppModel {
     private func beats() -> [Double] {
         let list = comp.markers.filter { $0.kind == .beat }.map(\.t).sorted()
         if list.isEmpty {
-            if music != nil { say("There are no beats yet.", [.init(title: "Find Beats") { [weak self] in self?.findBeats() }]) } else { say("There are no beats yet. Add some music, or press ⌥M on each beat.") }
+            if music != nil { say("There are no beats yet.", [.init(title: "Find Beats") { [weak self] in self?.findBeats(selected: false) }]) } else { say("There are no beats yet. Add some music, or press ⌥M on each beat.") }
         }
         return list
     }

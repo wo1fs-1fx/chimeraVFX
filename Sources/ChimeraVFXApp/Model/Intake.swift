@@ -47,12 +47,30 @@ struct Intake: Sendable {
         }
     }
 
+    /// What to say when another program didn't hand over all it had promised.
+    static func missing(_ lost: Int, of all: Int, _ why: String) -> String { "\(all == 1 ? "The file" : lost == all ? "The files" : "\(max(1, lost)) of the \(all) files") didn’t arrive. \(why)" }
+
     /// Files with subtitles.
     static func isCaptions(_ u: URL) -> Bool { ["srt", "vtt"].contains(u.pathExtension.lowercased()) }
     static let captions = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
 }
 
 extension AppModel {
+    /// Files on their way from another program: they count as being imported, though it can take a while until they are there (Photos
+    /// fetches what is in iCloud first).
+    func wait(for p: Promised, then: @escaping ([URL]) -> Void) {
+        guard let home = project else { return }
+        let n = p.kinds.count
+        importing += n
+        p.receive { [weak self] files, why in
+            guard let self else { return }
+            defer { self.importing -= n }
+            guard self.project?.id == home.id else { return self.say("“\(home.name)” was closed before its files were ready.", bad: true) }
+            if !files.isEmpty { then(files) }
+            if let why { self.say(Intake.missing(n - files.count, of: n, why), bad: true) }
+        }
+    }
+
     /// Says what didn't work. Of many files, which ones and why comes with a click.
     func tell(_ i: Intake) {
         guard let first = i.problems.first else { return }

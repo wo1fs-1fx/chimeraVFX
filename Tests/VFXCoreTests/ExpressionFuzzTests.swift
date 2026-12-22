@@ -96,7 +96,8 @@ import Testing
             let changed = ListMath.rewrite(code) ?? code, other = "JSON.stringify([eval(" + String(data: try! JSONEncoder().encode([changed]), encoding: .utf8)!.dropFirst().dropLast() + ")])"
             let a = ask(plain, ClipProps.text[0], "")
             if a.1?.contains("SyntaxError") ?? false { continue } // then it runs as it was written, to say so
-            let b = ask(other, ClipProps.text[0], "")
+            // (Written so, because expressions of people can't use our own names.)
+            let b = ask(other.replacingOccurrences(of: "__", with: "\\u005f_"), ClipProps.text[0], "")
             #expect(a.0 == b.0, "\(code)\nbecame\n\(changed)\n\(a) \(b)")
             if a.0 != b.0 { return }
             if a.1 == nil { worked += 1 }

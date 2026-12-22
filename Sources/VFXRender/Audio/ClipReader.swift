@@ -62,7 +62,8 @@ final class ClipReader {
     /// Reads along the curve in small steps. Where it stands still, or jumps, there is nothing to hear.
     private func follow(_ time: (Double) -> Double, _ from: Int, _ count: Int, _ l: Samples, _ r: Samples, _ wait: Bool) -> Bool {
         let step = 128, first = from.floored(by: step), final = (from + count - 1).floored(by: step)
-        func place(_ i: Int) -> Double { time(Double(i * step) / Mixer.rate - start) * Mixer.rate * pitch }
+        // (A curve from a file can lead anywhere.)
+        func place(_ i: Int) -> Double { time(Double(i * step) / Mixer.rate - start).clamped(-1e6, 1e6) * Mixer.rate * pitch }
         let points = ((first - 1)...(final + 2)).map(place)
         var whole = true
         let at = UnsafeMutablePointer<Double>.allocate(capacity: step), a = Stereo(step)

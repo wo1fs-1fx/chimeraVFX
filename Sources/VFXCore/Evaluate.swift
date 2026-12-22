@@ -48,8 +48,9 @@ public final class Evaluator: @unchecked Sendable {
         if let i = asked.firstIndex(where: { $0.ask == ask }) { blame(i, "it goes round in a circle: what it follows follows it"); return v }
         if asked.count >= Evaluator.deepest { blame(0, "it goes on from clip to clip more than \(Evaluator.deepest) times"); return v }
         asked.append((ask, nil))
-        let work = { [self] in Expressions.shared.run(code, value: v, prop: prop, spec: spec, clip: clip, at: t, in: self, key: key) }
-        let r = isNarrow ? Evaluator.withRoom(work) : work()
+        // Rows of clips that follow each other go deep.
+        func work() -> Result<Value, Expressions.Failure> { Expressions.shared.run(code, value: v, prop: prop, spec: spec, clip: clip, at: t, in: self, key: key) }
+        let r = asked.count > 8 ? Stack.roomy(work) : work()
         let wrong = asked.removeLast().wrong
         switch r {
         case .success(let x): if let wrong { note(key, wrong) } else { return x }
@@ -61,25 +62,6 @@ public final class Evaluator: @unchecked Sendable {
     private static let deepest = 500
     private func note(_ key: String, _ message: String) { if errors[key] == nil { errors[key] = message } }
     private func blame(_ from: Int, _ message: String) { for i in from..<asked.count where asked[i].wrong == nil { asked[i].wrong = message } }
-
-    /// Rows of clips that follow each other go deep, and the threads that render have little room for it.
-    private var isNarrow: Bool {
-        guard asked.count > 8 else { return false }
-        var here = 0
-        let me = pthread_self(), top = UInt(bitPattern: pthread_get_stackaddr_np(me)), now = withUnsafePointer(to: &here) { UInt(bitPattern: $0) }
-        return pthread_get_stacksize_np(me) - Int(top - now) < 300 << 10
-    }
-    /// Does it with a stack of its own, while this thread waits.
-    private static func withRoom<R>(_ work: @escaping () -> R) -> R {
-        nonisolated(unsafe) var result: R?
-        nonisolated(unsafe) let work = work
-        let done = DispatchSemaphore(value: 0), t = Thread { result = work(); done.signal() }
-        t.stackSize = 16 << 20
-        t.qualityOfService = Thread.current.qualityOfService
-        t.start()
-        done.wait()
-        return result!
-    }
 
     /// A property of another clip, for an expression.
     fileprivate func look(_ c: Clip, _ id: String, at t: Double) -> Value {
@@ -209,6 +191,18 @@ public final class Expressions: @unchecked Sendable {
     private let lock = NSLock()
     private var endless: Set<String> = []
     private static let tooLong = "it takes too long, as if it never came to an end"
+    /// What isn't even tried: whole books, names of our own (what one expression does to them would stay for all others), and brackets in
+    /// thousands of brackets, which take minutes to read.
+    private static func refusal(_ code: String) -> String? {
+        if code.utf8.count > 50_000 { return "it is longer than 50,000 characters" }
+        if code.contains("__") { return "names with __ in them are kept for the app" }
+        var depth = 0
+        for c in code.utf8 {
+            if c == UInt8(ascii: "(") || c == UInt8(ascii: "[") || c == UInt8(ascii: "{") { depth += 1 } else if c == UInt8(ascii: ")") || c == UInt8(ascii: "]") || c == UInt8(ascii: "}") { depth -= 1 }
+            if depth > 200 { return "it has hundreds of brackets inside each other" }
+        }
+        return nil
+    }
 
     /// JavaScriptCore can stop a script after some time, but its headers don't mention it.
     private typealias Asks = @convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool
@@ -357,6 +351,7 @@ public final class Expressions: @unchecked Sendable {
     private func attempt(_ code: String, value: Value, prop: Prop, spec: ParamSpec, clip: Clip, at t: Double, in e: Evaluator, key: String) -> Result<Value, Failure> {
         if lock.withLock({ !endless.isEmpty && endless.contains(code) }) { return .failure(Failure(message: Expressions.tooLong)) }
         let b = box()
+        if b.codes[code] == nil, let m = Expressions.refusal(code) { return .failure(Failure(message: m)) }
         let c = b.codes[code] ?? {
             if b.codes.count > 400 { b.codes.removeAll() }
             // Numbers alone don't need functions for lists.
@@ -378,6 +373,8 @@ public final class Expressions: @unchecked Sendable {
         if let m = b.error {
             b.error = nil
             guard m.contains("execution terminated") else { return .failure(Failure(message: Expressions.plain(m))) }
+            // What it had filled the memory with goes now.
+            JSGarbageCollect(b.ctx.jsGlobalContextRef)
             b.arm()
             if b.stopped == nil { b.stopped = code; lock.withLock { _ = endless.insert(code) } }
             return .failure(Failure(message: Expressions.tooLong))
@@ -442,6 +439,34 @@ public final class Expressions: @unchecked Sendable {
     /// it. Names out here begin with __, so that none is changed by accident.
     static let prelude = """
     (function (__at, __speed, __keyframe, __find, __other, __about, __loud, __beat, __beats, __wrong) {
+      // The clock that ends an expression only looks in between its steps. What one step can fill the whole memory with, or stay in for
+      // hours, isn't there, or has a limit.
+      ['WebAssembly', 'SharedArrayBuffer', 'Atomics', 'ArrayBuffer', 'DataView', 'BigInt', 'Uint8Array', 'Uint8ClampedArray', 'Uint16Array', 'Uint32Array', 'Int8Array', 'Int16Array', 'Int32Array',
+       'BigInt64Array', 'BigUint64Array', 'Float16Array', 'Float32Array', 'Float64Array'].forEach(function (n) { delete globalThis[n]; });
+      function __cap(type, names, size) {
+        names.forEach(function (n) {
+          var own = type[n];
+          if (own) Object.defineProperty(type, n, { value: function () { if (size(this, arguments) > 1e6) throw Error('a text or list in it gets too long'); return own.apply(this, arguments); } });
+        });
+      }
+      __cap(String.prototype, ['repeat'], function (s, a) { return s.length * a[0]; });
+      __cap(String.prototype, ['padStart', 'padEnd'], function (s, a) { return a[0]; });
+      __cap(Array.prototype, ['fill', 'join', 'toString', 'toLocaleString', 'sort', 'toSorted', 'reverse', 'toReversed', 'with', 'toSpliced', 'includes', 'indexOf', 'lastIndexOf', 'concat', 'flat', 'copyWithin'], function (a) { return a.length; });
+      __cap(Array, ['from'], function (_, a) { return a[0] && a[0].length; });
+      // A pattern looks at every way its repeats can share the text. For (a+)+ these are more than there are atoms, for a*b*c* a few billions.
+      // (In a function of its own, where no expression gets at it.)
+      (function () {
+        var exec = RegExp.prototype.exec, source = Object.getOwnPropertyDescriptor(RegExp.prototype, 'source').get, many = /[*+]|\\{\\d+,/g;
+        var twice = /\\((?:[^()\\\\]|\\\\.)*[*+}|](?:[^()\\\\]|\\\\.)*\\)[*+{]|\\)[*+?]*(?:[^()\\\\]|\\\\.)*\\)[*+{]/;
+        Object.defineProperty(RegExp.prototype, 'exec', { value: function (s) {
+          var p = source.call(this), n = 1;
+          s = String(s);
+          many.lastIndex = 0;
+          if (p.length < 1000) while (exec.call(many, p)) n++;
+          if (p.length >= 1000 || Math.pow(s.length, n) > 3e9 || exec.call(twice, p)) throw Error('the pattern /' + p.slice(0, 60) + '/ could take for ever');
+          return exec.call(this, s);
+        } });
+      })();
       for (var __i of Object.getOwnPropertyNames(globalThis)) { try { Object.defineProperty(globalThis, __i, { writable: false, configurable: false }); } catch (e) {} }
       Object.defineProperty(Array.prototype, Symbol.toPrimitive, { value: function (hint) {
         if (hint === 'string') return this.join(',');

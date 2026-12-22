@@ -3,12 +3,12 @@ import VFXCore
 import VFXRender
 
 extension Arg {
-    static let at = Arg("at", .time, "Start on the timeline: seconds, \"0:03.5\", \"beat 8\", \"end of c2\"", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
+    static let at = Arg("at", .time, "When it starts: seconds, \"beat 8\", \"end of c2\"", aliases: ["start", "start_time", "time", "begin", "timeline_start"])
     static let end = Arg("end", .time, "End on the timeline, instead of a duration", aliases: ["end_time", "until", "to"])
     static let duration = Arg("duration", .time, "Length in seconds", aliases: ["length", "dur", "seconds"])
     static let after = Arg("after", .clip, "Right after this clip", aliases: ["behind"])
     static let before = Arg("before", .clip, "Right before this clip")
-    static let lane = Arg("lane", .integer, "0 is the main lane; 1, 2… lie above it, in front; -1, -2… below", aliases: ["track", "layer"])
+    static let lane = Arg("lane", .integer, "0 is the main lane; 1, 2… lie over it, -1, -2… below", aliases: ["track", "layer"])
     static let how = Arg("how", .choice(["append", "insert", "overwrite", "connect"]), "append: at the end; insert: push later clips on; overwrite: replace what is there; connect: on a free lane, nothing else moves", aliases: ["placement", "mode", "insert_mode", "place"])
     static let comp = Arg("comp", .text, "Composition, when it isn't the main one", aliases: ["composition"])
     static let motion = Arg("motion", .text, "Ready-made movement (list_motions), or several with commas", aliases: ["animation", "enter", "motions", "anim"])
@@ -45,7 +45,7 @@ extension Op {
         }, run: Adding.text),
         Op("add_title", .clips, .changes, "Puts a designed, animated title on the video: lower thirds, openers, captions, credits (list_titles)", [
             Arg("title", .text, "Which design (list_titles); Clean Title without it"),
-            Arg("texts", .list, "What it says: a list of lines in the order of its fields, or {\"Name\": \"…\", \"Role\": \"…\"}", aliases: ["text", "fields", "lines", "content"]),
+            Arg("texts", .list, "What it says: a list of lines, the main one first", aliases: ["text", "fields", "lines", "content"]),
             .at, .duration, .end, Arg("position", .value, "Where, like \"top\" or \"0, -600\" (from the middle); where the design has it without it", aliases: ["pos", "xy"]),
             Arg("scale", .number, "How large, in percent of the design", aliases: ["zoom"]), Arg("color", .value, "Main color, instead of the design's own"), .lane, .comp,
         ], aliases: ["add_lower_third", "apply_title", "title"], order: ["title", "texts", "at"], example: ["title": "lower third", "texts": ["Ada Lovelace", "Mathematician"], "at": 2], reading: { given, rest in
@@ -75,7 +75,7 @@ extension Op {
             .need("generator", .text, "Which one", aliases: ["type", "effect", "name", "kind"]),
             Arg("settings", .object, "Its settings, like {\"speed\": 2}", aliases: ["params", "values", "options"]), Arg("preset", .text, "One of its presets"),
             .at, .duration, .end, .after, .before, .lane, .how, .comp,
-        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.timed, run: Adding.generator),
+        ], aliases: ["generator", "add_generated"], order: ["generator"], example: ["generator": "gradient", "duration": 5], reading: Adding.drawn, run: Adding.generator),
     ]
 }
 
@@ -93,12 +93,17 @@ struct Spot {
         guard let c = p.comp(f.comp.id) else { return clip }
         var k = clip
         var how = try call.choice("how", ["append", "insert", "overwrite", "connect"], also: ["end": "append", "push": "insert", "replace": "overwrite", "overlay": "connect", "free": "connect", "above": "connect", "ripple": "insert"])
-        let lane = try call["lane"].map { j -> Int in
+        var lane = try call["lane"].map { j -> Int in
             guard let l = Setter.lane(j, c) else { throw CommandError("“lane” is a number: 0 is the main lane, 1, 2… lie above it, -1, -2… below.") }
             return l
         }
         let t = try f.moment("at")
         let next = try call["after"].map { try f.clip($0) } ?? call["before"].map { try f.clip($0) }
+        // On the main lane there would be no picture for as long as it plays.
+        if usual == .sound, how == nil, lane == 0 || (lane == nil && next.map { $0.lane >= 0 } == true) {
+            if lane == 0 { call.warn("Sound goes below the pictures, so it is on lane -1. On the main lane the picture would be black while it plays.") }
+            (lane, how) = (-1, "connect")
+        }
         if let lane, c.lane(lane).locked { throw CommandError("\(Show.lane(lane).prefix(1).uppercased() + Show.lane(lane).dropFirst()) is locked. Use another one, or unlock it with set_lane.") }
         if let a = next {
             k.lane = lane ?? a.lane
@@ -137,12 +142,27 @@ struct Spot {
 
 /// Commands that make clips.
 enum Adding {
-    /// "position": 5 or "end" can only be a time: places have two numbers.
+    /// "position": 5 or "end" can only be a time: places have two numbers. "from": 1, "to": 3 is a start and an end. And "clip": "c2" is what it
+    /// lies over: from the start of that clip, for as long as it lasts.
     @Sendable static func timed(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
         guard given["at"] == nil, given["after"] == nil, given["before"] == nil else { return }
-        func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) }
-        if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
+        func time(_ v: JSON) -> Bool { Read.number(v) != nil || ["start", "end", "beginning"].contains(Easing.key(v.text ?? "")) || v.text?.range(of: #"^\d+(:\d+)+(\.\d+)?$"#, options: .regularExpression) != nil }
+        if let v = given["from"], time(v), let z = given["to"], time(z) { (given["at"], given["end"], given["from"], given["to"]) = (v, z, nil, nil) }
+        else if let k = rest.keys.first(where: { Easing.key($0) == "from" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
+        else if let v = given["position"], time(v) { (given["at"], given["position"]) = (v, nil) }
         else if let k = rest.keys.first(where: { Easing.key($0) == "position" }), let v = rest[k], time(v) { (given["at"], rest[k]) = (v, nil) }
+        else if let k = rest.keys.first(where: { ["clip", "over", "on", "clipid", "above", "ontopof", "during", "target", "targetclip", "overclip", "onclip"].contains(Easing.key($0)) }), let v = rest[k]?.text, !v.contains(","), Easing.key(v) != "all" {
+            (given["at"], rest[k]) = (.string("start of \(v)"), nil)
+            // (A file has a length of its own.)
+            if given["duration"] == nil, given["end"] == nil, given["media"] == nil { given["end"] = .string("end of \(v)") }
+        }
+    }
+
+    /// A gradient "from" one color "to" another: both words are times for all else.
+    @Sendable static func drawn(_ given: inout [String: JSON], _ rest: inout [String: JSON]) {
+        for (n, to) in [("at", "start_color"), ("end", "end_color")] { if let v = given[n], Settings.isColor(v) { (rest[to], given[n]) = (v, nil) } }
+        if let v = rest.keys.first(where: { Easing.key($0) == "from" }), let c = rest[v], Settings.isColor(c) { (rest["start_color"], rest[v]) = (c, nil) }
+        timed(&given, &rest)
     }
 
     /// Lines as drawing programs write them: x1, y1, x2, y2, or a start and an end that are places.
@@ -207,7 +227,7 @@ enum Adding {
         } else if let title { text = "Added the title “\(title)”: \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." } else { text = clips.count == 1 ? "Added \(first.label) at \(Show.span(first)) on \(Show.lane(first.lane))." : "Added \(Read.count(clips.count, "clip")): \(list) on \(Show.lane(first.lane))." }
         let pictures = Edits.pictureEnd(c)
         text += " The timeline is \(Show.time(c.duration)) long."
-        Effects.expect(clips.flatMap(\.effects).map(\.id), p, comp, call)
+        Effects.look(for: clips.flatMap(\.effects).map(\.id), p, comp, call)
         if pictures > 0, first.lane != 0, end > pictures + c.frame, end > c.duration - c.frame { call.warn("\(clips.count == 1 ? "It goes" : "They go") on \(Show.seconds(end - pictures)) after the last picture on the main lane; the background is \(c.background == .black ? "black" : "empty") there. \(first.kind == .audio ? "To end with the picture: \(Show.call("trim", ["clip": .string(first.id), "end": .number(pictures.tidy)]))." : "")".trimmingCharacters(in: .whitespaces)) }
         var d: [String: JSON] = ["clip": .string(first.id), "clips": .list(clips.map(\.id)), "start": .number(start.tidy), "end": .number(end.tidy), "lane": .num(first.lane)]
         d.merge(extra) { _, b in b }
@@ -418,21 +438,22 @@ enum Adding {
             if ["solid", "color", "solidcolor", "plaincolor", "plain", "colorsolid", "solidbackground"].contains(Easing.key(name)), let d = call.handed(to: "add_solid", without: "generator", [:], "A plain color is add_solid.") { throw d }
             // An effect needs a picture: without a clip it lies over all of them.
             if !call.has("clip"), Words.place(name, except: "add_generator", onto: true)?.command == "add_effect" || Words.find(name, kinds: [.generator]) == nil, let e = Words.known(name, [.filter]),
-               let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(e.id)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
-            if let d = call.detour("generator", name) { throw d }
+               let d = call.handed(to: "add_adjustment", without: "generator", ["effect": .string(name)], "“\(e.name)” is an effect. It needs a picture, so it lies over the video as an adjustment clip.") { throw d }
         }
-        let def = try Effects.def(name, [.generator], "generator")
+        let def = try call.detoured("generator") { try Effects.def(name, [.generator], "generator") }
         var settings = call["settings"]?.object ?? [:], own: [(name: String, value: JSON)] = []
+        // Its own settings go first, then what any clip has ("scale"), then what a setting is called elsewhere.
+        let plain = Clip(id: "", kind: .solid, name: "", duration: 1)
         for r in call.takeRest() {
-            // "opacity" and "blend" are the clip's, unless the generator has one of its own.
-            let k = Easing.key(r.name), clips = ["opacity", "blend"].contains(k) && !def.params.contains { Easing.key($0.id) == k }
-            if !clips, Finder.setting(r.name, def, note: { _ in }) != nil { settings[r.name] = r.value } else { own.append(r) }
+            // (The clip under it is clear: a color can only be one of the picture.)
+            let clips = Setter.flags.contains(Easing.key(r.name)) || !Settings.isColor(r.value) && Finder.slot(r.name, plain, note: { _ in }) != nil
+            if Finder.pick(r.name, def.allParams) != nil || !clips && !Settings.read([r.name: r.value], def, note: { _ in }).isEmpty { settings[r.name] = r.value } else { own.append(r) }
         }
         let preset = try call.text("preset")
         let clear = settings.values.contains { ["clear", "none", "transparent"].contains(Easing.key($0.text ?? "")) } || own.contains { ["opacity", "blend", "scale", "size"].contains(Easing.key($0.name)) }
         // One that would hide the video follows it, unless it is told where to go.
         let follows = filling.contains(def.id) && !clear && !call.has("at") && !call.has("lane") && !call.has("how")
-        let (id, comp, new): (ID, ID, Project) = try call.edit { p in
+        let (id, said, comp, new): (ID, String, ID, Project) = try call.edit { p in
             let f = try call.finder(p), c = f.comp, end = Edits.pictureEnd(c), empty = c.clips.isEmpty || end == 0, at = try f.moment("at")
             // Over the video it lasts as long as the video, in the row with the others only a while.
             let row = empty || follows || call.has("after") || call.has("before") || call["lane"].flatMap { Setter.lane($0, c) } == 0 || (at ?? 0) >= end - c.frame
@@ -440,14 +461,16 @@ enum Adding {
             k.props["color"] = Prop(.color(.clear))
             k = try Spot.place(k, row ? .main : .above, call, f, in: &p)
             if !empty, k.lane == 0, !filling.contains(def.id), !call.has("after"), !call.has("before") { call.warn("On the main lane it plays after the clips there, not together with them. To lay it over the whole video: \(Show.call("move", ["clip": .string(k.id), "lane": 1, "to": 0])).") }
-            _ = try Effects.add(def.id, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
+            let made = try Effects.add(name, settings, preset: preset, kinds: [.generator], to: k.id, c.id, call, in: &p)
             try finish([k.id], own, call, c.id, in: &p)
             if k.lane > 0, !clear, filling.contains(def.id), Timeline.lane(0, of: c).contains(where: { !Timeline.isGap($0) && $0.start < k.end - 1e-6 && $0.end > k.start + 1e-6 }) {
                 call.warn("\(def.name) fills the frame, so it hides the main lane from \(Show.time(k.start)) to \(Show.time(min(k.end, end))). To see both: \(Show.call("set", ["clip": .string(k.id), "set": ["blend": "screen", "opacity": 60]])). To show it between the clips instead: undo, then add_generator with “after” and a clip of the main lane.")
             }
-            return ((k.id, c.id, p), "Add \(def.name)")
+            return ((k.id, made.text, c.id, p), "Add \(def.name)")
         }
-        return report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.first?.id)])
+        var r = report([id], call, comp, new, extra: ["effect": .str(new.comp(comp)?.clip(id)?.effects.first?.id)])
+        if let with = said.range(of: " with ") { r.message += " It has \(said[with.upperBound...])." }
+        return r
     }
 
     // MARK: Titles
@@ -492,14 +515,21 @@ enum Adding {
     /// The texts of a title, by the order or the names of its fields.
     private static func lines(_ j: JSON?, _ t: TitlePreset, _ call: Call) throws -> [String] {
         var out = t.fields.map { _ in "" }
-        if let o = j?.object {
-            for (k, v) in o {
-                guard let i = t.fields.firstIndex(where: { Easing.key($0.name) == Easing.key(k) }) ?? Int(k).map({ $0 - 1 }), out.indices.contains(i) else { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", "))."); continue }
-                out[i] = v.text ?? ""
+        func field(_ k: String) -> Int? { (t.fields.firstIndex { Easing.key($0.name) == Easing.key(k) } ?? Int(k).map { $0 - 1 }).flatMap { out.indices.contains($0) ? $0 : nil } }
+        /// {"Name": "Ada"}, but also {"Text": "Ada", "Field": "Name"}: what is the name of a field says where, the rest what.
+        func put(_ o: [String: JSON], _ i: Int?) {
+            func add(_ s: String, _ i: Int) { out[i] += (out[i].isEmpty ? "" : " ") + s }
+            let named = o.filter { field($0.key) != nil && $0.value.text != nil }
+            if !named.isEmpty { for (k, v) in named { if let i = field(k) { add(v.text ?? "", i) } } } else {
+                let said = o.sorted { $0.key < $1.key }.compactMap { k, v in v.text.map { (key: k, text: $0) } }, place = said.first { Int($0.text) == nil && field($0.text) != nil }
+                guard let s = said.first(where: { $0.key != place?.key }), let i = place.flatMap({ field($0.text) }) ?? i ?? out.firstIndex(of: ""), out.indices.contains(i) else { return }
+                add(s.text, i)
             }
-        } else if let a = j?.array {
-            if a.count > out.count { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
-            for (i, v) in a.prefix(out.count).enumerated() { out[i] = v.text ?? v.first("text", "value")?.text ?? "" }
+            for k in o.keys.sorted() where !named.isEmpty && named[k] == nil { call.warn("“\(t.name)” has no field “\(k)”. Its fields: \(t.fields.map(\.name).joined(separator: ", ")).") }
+        }
+        if let o = j?.object { put(o, nil) } else if let a = j?.array {
+            if a.count > out.count, !a.contains(where: { $0.object != nil }) { call.warn("“\(t.name)” has \(Read.count(out.count, "field")) (\(t.fields.map(\.name).joined(separator: ", "))); the other texts were left out.") }
+            for (i, v) in a.enumerated() { if let o = v.object { put(o, i) } else if i < out.count { out[i] = v.text ?? "" } }
         } else if let s = j?.text?.replacingOccurrences(of: "\\n", with: "\n") {
             // Lines, "Ada Lovelace | Mathematician", or "Ada Lovelace, Mathematician" where a name and a role are asked for.
             let role = t.fields.count == 2 && t.fields[0].name == "Name", mark: Character = s.contains("\n") || out.count < 2 ? "\n" : s.contains("|") ? "|" : role && s.contains(",") ? "," : "\n"
