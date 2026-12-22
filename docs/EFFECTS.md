@@ -64,7 +64,8 @@ A choice read as `p["mode"]` is always 0.
 ## The shader
 
 Write `float4 effect(FX fx, P p)`. Return the color of the pixel at `fx.uv`: **multiplied by its alpha**, gamma-encoded as on screen
-(HD video), usually 0…1; brighter is allowed and is clipped at the end. NaNs become clear pixels.
+(HD video), usually 0…1; brighter is allowed and is clipped at the end. What isn't a number becomes a clear pixel: around a center, `atan2(q.y, q.x)` and
+`normalize(q)` make a hole where `q` is exactly 0, so add a hair to it.
 
 | `fx.` | |
 |---|---|
@@ -140,6 +141,13 @@ pixel to pixel is very slow: pack them into one step first.
 
 Previews have stand-ins for these: a person as the subject, a second picture as media, a beat every half second as sound and as beat markers.
 
+## What it waits for
+
+An effect that follows beats stands still when none are marked, and people take it for broken. So it says what it counts on, and the app and the answers
+to agents tell what is missing. `.sound` and `.subject` among the assets are known; a shader that reads `fx.beat`, `fx.beats` or `fx.loud` adds
+`follows: { $0["pulse"] > 0 ? [.beats] : [] }`. `[.beats, .sound]` means that either will do; for a setting with the id `beat` that is `EffectNeed.whenBeat()`.
+Leave out what only adds a little by default. A test (`NeedsTests`) compares this with what the picture really follows.
+
 ## Room around the picture
 
 Shadows, outlines and glows need space on clips that don't fill the frame (titles, cutouts): `margin: { $0["radius"] * 2 }`, in reference pixels.
@@ -173,6 +181,13 @@ other clips; light has an alpha of its brightest channel. A background fills the
 
 The engine decides where the picture goes, the shader doesn't have to care: on a clip of its own it is the clip. On footage, photos, titles and shapes it lies over the clip,
 inside its outline (rain over a video, a gradient in letters). On an adjustment clip it lies over everything below. `fx.src()` is what is there already.
+
+## Sound effects
+
+`kind: .audio` in `SoundEffects.swift`: settings and presets as above, but no shader. The id picks a class that works on the samples, a `SoundUnit` in
+`Sources/VFXRender/Audio/SoundUnits*.swift`; the top of `SoundUnits.swift` lists them and says what a unit has to keep to. The short version: it gets 256 samples at a
+time and changes them in place, glides from the settings at the first sample to those after the last, says how long it needs to settle (`memory`) and rings on (`tail`),
+and takes anything random from the position, so that a clip sounds the same wherever playing starts. A new one needs its definition, its class and a line in `SoundUnits.make`.
 
 ## Trying things out
 
