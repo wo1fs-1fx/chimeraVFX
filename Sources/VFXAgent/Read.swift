@@ -157,7 +157,7 @@ enum Read {
             // Shells and some models send the two characters \ and n for a new line.
             return .text(t.replacingOccurrences(of: "\\n", with: "\n"))
         case .font:
-            guard let t = j.text else { throw fail("is the name of a font") }
+            guard let t = j.text, t.utf8.count < 400 else { throw fail("is the name of a font") }
             return .text(font(t, note: note))
         case .lut:
             guard let t = j.text else { throw fail("is the path of a .cube file") }

@@ -190,6 +190,8 @@ public final class AgentServer: @unchecked Sendable {
         private var ended = false
         /// Nothing more is taken from it.
         private var refused = false
+        /// Nothing is read from it until the request before is answered, so whoever only sends has to wait instead of filling the memory.
+        private var waits = false
         private var idle: DispatchWorkItem?
         let since = DispatchTime.now()
         /// It has shown the token.
@@ -231,13 +233,13 @@ public final class AgentServer: @unchecked Sendable {
         }
 
         private func receive() {
-            c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] d, _, end, e in
+            c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 18) { [weak self] d, _, end, e in
                 guard let self, !over else { return }
                 if let d, !refused { reader.add(d) }
                 if e != nil { return finish() }
                 ended = end
                 if !busy { step() }
-                if end { if !busy || refused { finish() } } else { receive() }
+                if end { if !busy || refused { finish() } } else if busy, !refused { waits = true } else { receive() }
             }
         }
 
@@ -263,12 +265,14 @@ public final class AgentServer: @unchecked Sendable {
 
         private func reply(_ a: Answer, _ r: HTTP.Request) {
             guard !over else { return }
-            let keep = r.keepAlive && !ended
+            let keep = r.keepAlive && !(ended && reader.isEmpty)
             func next() {
                 guard keep else { return finish() }
                 busy = false
                 rest()
                 step()
+                guard !busy || refused else { return }
+                if ended { finish() } else if waits { waits = false; receive() }
             }
             switch a {
             case .json(let status, let j):

@@ -242,7 +242,8 @@ struct Board {
             rows = ruler.lines(room / s * 100)
             let tall = s * (cap + Double(rows.count - 1) * face.leading / 100)
             if tall <= high, rows.count <= most || s <= size * u * least { break }
-            s *= 0.95
+            // (Half the size takes a quarter of the room: for a whole page of text that is much quicker.)
+            s *= tall > high * 4 ? 0.5 : 0.95
         }
         s = max(1, s)
         var wrap = room

@@ -587,6 +587,7 @@ public enum Adding {
         let own = Set(t.fields.map { Easing.key($0.name) }), given = call.takeRest { Titles.isCommon($0) && !own.contains(Easing.key($0)) } + ["position", "scale"].compactMap { n in call[n].map { (n, $0) } }
         var more: [(name: String, value: JSON)] = []
         let texts = try lines(call["texts"], t, call, &more), place = given + more.filter { m in Titles.isCommon(m.name) && !given.contains { $0.name == m.name } }
+        guard texts.allSatisfy({ $0.utf8.count <= 5000 }) else { throw CommandError("That is too much text for a title: at most 5000 letters. add_text takes more.") }
         let color = try (call["color"] ?? more.first { Easing.key($0.name) == "color" }?.value).map { j -> RGBA in
             guard let c = Read.color(j) else { throw CommandError("“color” is a color like gold or #FFCC00, not \(Read.quoted(j)).") }
             return c

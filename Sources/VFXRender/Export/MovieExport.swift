@@ -33,9 +33,9 @@ class FrameMaker {
 
 /// Movies and sound files.
 enum MovieExport {
-    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, title: String, _ tick: (Double) throws -> Void) throws {
+    static func run(_ frames: FrameMaker, to url: URL, _ type: AVFileType, sound: SoundMixing, _ tick: (Double) throws -> Void) throws {
         let plan = frames.plan, project = frames.project
-        let writer = try MovieWriter(url, type, plan, title: title) { start, count in
+        let writer = try MovieWriter(url, type, plan) { start, count in
             sound.mix(project, comp: plan.comp.id, from: plan.start + Double(start) / Mixer.rate, count: count)
         }
         do {
@@ -175,7 +175,7 @@ final class MovieWriter: @unchecked Sendable {
     /// There is more to come of the picture, of the sound.
     private var shows = false, sounds = false
 
-    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, title: String, mix: @escaping (Int, Int) -> [Float]) throws {
+    init(_ url: URL, _ type: AVFileType, _ plan: ExportPlan, mix: @escaping (Int, Int) -> [Float]) throws {
         self.plan = plan
         self.mix = mix
         most = min(16, max(6, 400_000_000 / max(1, plan.width * plan.height * MovieExport.layout(plan).bits / 8)))
@@ -183,12 +183,6 @@ final class MovieWriter: @unchecked Sendable {
         // Fine enough for whole frames and whole samples alike.
         let scale = MovieWriter.common(plan.rate.num, Int(Mixer.rate))
         if type != .wav { writer.movieTimeScale = CMTimeScale(scale <= 1_000_000 ? scale : 90_000) }
-        if !title.isEmpty, type != .wav {
-            let m = AVMutableMetadataItem()
-            m.identifier = .commonIdentifierTitle
-            m.value = title as NSString
-            writer.metadata = [m]
-        }
         var tags: [CFString: Any] = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
         if plan.frames > 0 {
             let settings = MovieExport.videoSettings(plan), format = MovieExport.layout(plan).pixelFormat
@@ -237,20 +231,26 @@ final class MovieWriter: @unchecked Sendable {
     func shot(_ n: Int, _ tick: () throws -> Void) throws -> Shot {
         var b: CVPixelBuffer?, waits = 0
         while true {
-            guard let pool = adaptor?.pixelBufferPool else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard let pool = adaptor?.pixelBufferPool else { throw trouble }
             let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
             if r == kCVReturnSuccess, let b {
                 CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
                 gate.change { away += 1 }
                 return Shot(n: n, buffer: b)
             }
-            guard r == kCVReturnWouldExceedAllocationThreshold else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard r == kCVReturnWouldExceedAllocationThreshold else { throw trouble }
             usleep(1000)
             waits += 1
             if waits % 100 == 0 { try check(tick) }
             // An encoder that wants to see more frames before it lets go of the first gets them.
             if waits % 2000 == 0 { most += 2 }
         }
+    }
+
+    /// Why there is no picture to draw into. What went wrong first counts: the writer is closed after it.
+    private var trouble: Error {
+        do { try gate.check() } catch { return error }
+        return writer.error ?? CommandError("The export ran out of video memory.")
     }
 
     /// Hands over a finished frame, or what went wrong with it.
