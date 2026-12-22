@@ -59,6 +59,13 @@ extension Project {
         depth < 12 && c.clips.contains { isHeard($0, in: c, depth: depth) }
     }
 
+    /// The files that can be heard in clips, also in nested ones.
+    public func heardFiles(_ clips: [Clip], in c: Comp, depth: Int = 0) -> Set<ID> {
+        clips.filter { isHeard($0, in: c) }.reduce(into: []) { all, k in
+            if let m = k.media { all.insert(m) } else if depth < 12, let inside = comp(k.comp) { all.formUnion(heardFiles(inside.clips, in: inside, depth: depth + 1)) }
+        }
+    }
+
     /// True when a clip has a sound and nobody turned it off.
     public func isHeard(_ k: Clip, in c: Comp, depth: Int = 0) -> Bool {
         guard k.enabled, !k.muted, k.kind.hasAudio, !c.lane(k.lane).muted else { return false }

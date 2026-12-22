@@ -36,6 +36,7 @@ enum CommandWords {
         Duplicate: copy clone
         Delete: remove erase lift
         Delete and Close Gap: ripple remove extract
+        Delete and Leave Gap: lift replace with gap remove
         Select All: everything
         Deselect All: none unselect
         Find in Library: search browser
@@ -43,7 +44,7 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
-        Speed: speed slow fast up down slower faster retime motion timelapse
+        Speed: slow fast up down slower faster retime motion timelapse
         Fit to Frame: scale comp canvas
         Fill Frame: scale cover comp canvas
         Center in Frame: align middle position
@@ -67,7 +68,13 @@ enum CommandWords {
         Locked: protect unlock
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
-        Detach Audio: separate extract unlink sound
+        Sound: audio
+        Duck Under Voice: ducking lower music quieter background sidechain voiceover
+        Match Loudness: normalize volume level equal gain balance louder
+        End with the Picture: music fade out trim song
+        Cut Out Pauses: silence remove jump cut gaps tighten dead air
+        Captions from Speech…: subtitles transcribe transcription text srt auto
+        Detach Audio: separate extract unlink sound expand
         Link Clips: group sync
         Unlink Clips: ungroup separate
         Nest Clips: precompose pre-compose precomp compound group composition combine merge
@@ -86,12 +93,13 @@ enum CommandWords {
         Next Keyframe: jump
         Previous Keyframe: jump
         Text: title layer caption
-        Shape: shape vector layer
+        Shape: vector layer
         Ellipse: circle oval
         Rectangle: square box
         Solid: layer
         Adjustment Clip: layer
         Null: object layer
+        Gap: empty black space pause slug
         Add Marker: flag note bookmark
         Add Beat: rhythm music
         Remove All Markers: delete clear
@@ -104,15 +112,20 @@ enum CommandWords {
         Range Start: in point mark set work area
         Range End: out point mark set work area
         Clear Range: in out points work area
+        Delete Range: extract ripple cut out remove in out
+        Next Marker: jump beat
+        Previous Marker: jump beat
         Next Edit: jump cut
         Previous Edit: jump cut
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
         Loop: repeat cycle
+        Sound While Scrubbing: audio hear
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
-        Zoom to Fit: whole timeline
+        Zoom to Fit: whole timeline back
+        Zoom to Selection: closer clip back
         Snapping: magnet
         Skimming: hover scrub
         Magnetic Main Lane: storyline ripple position
@@ -133,6 +146,7 @@ enum CommandWords {
         Connect an Agent…: ai claude mcp assistant codex llm
         Select Tool: selection pointer arrow
         Blade Tool: razor cut split knife
+        Slip Tool: slide move between trim
         Pan Tool: hand scroll
         Zoom Tool: magnify
         Rectangle Tool: draw mask square box shape

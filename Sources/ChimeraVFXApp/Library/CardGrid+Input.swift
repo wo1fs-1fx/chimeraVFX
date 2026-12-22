@@ -262,7 +262,8 @@ extension CardSheet {
 extension CardSheet: NSDraggingSource {
     func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation { c == .withinApplication ? [.copy, .move, .generic] : [] }
     func draggingSession(_ s: NSDraggingSession, endedAt p: NSPoint, operation: NSDragOperation) { dragging = false; pressed = nil }
-    func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { false }
+    /// Command and Option have meanings of their own over the timeline and the picture. Left to the system, a drop with Command held is refused.
+    func ignoreModifierKeys(for s: NSDraggingSession) -> Bool { true }
 }
 
 /// The name of a card while it is being typed.

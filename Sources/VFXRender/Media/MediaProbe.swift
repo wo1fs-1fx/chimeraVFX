@@ -109,6 +109,12 @@ public enum MediaProbe {
         return ImageFile.isCut(url) ? "\(quoted(url)) is cut off: a part of the picture is missing. Download or copy it again." : nil
     }
 
+    /// A file for a player of the system. nil for pictures that move, like GIFs: it doesn't know them.
+    public static func film(_ item: MediaItem, project: ID) -> AVPlayerItem? {
+        guard let url = Places.file(item, project: project), ImageFile(url) == nil else { return nil }
+        return AVPlayerItem(asset: .opened(url))
+    }
+
     private static func tidy(_ v: Double) -> Double { (v * 1e6).rounded() / 1e6 }
     /// 29.97 rather than 29.97002997: projects know which one is meant.
     private static func rate(_ t: FrameTable) -> Double { (t.rate * 1000).rounded() / 1000 }

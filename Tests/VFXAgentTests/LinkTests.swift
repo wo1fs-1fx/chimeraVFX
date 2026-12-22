@@ -148,6 +148,18 @@ import VFXCore
         #expect(b.ok(["op": "delete_clips", "clip": "a"]).warnings.contains { $0.contains("m “Clip m” only gave its shape") })
     }
 
+    /// Sound is taken off once: a second time it would be twice as loud.
+    @Test func soundComesOffOnce() throws {
+        let b = try film(), before = try b.comp
+        let r = b.run(["op": "detach_audio", "clip": "b"])
+        #expect(!r.ok && r.message.contains("already") && r.message.contains("s"), "\(r.message)")
+        #expect(try b.comp == before)
+        // Of several the others still lose theirs.
+        let q = b.run(["op": "detach_audio", "clip": "a, b"])
+        #expect(q.ok && q.warnings.contains { $0.contains("already") }, "\(q.message) \(q.warnings)")
+        #expect(try b.comp.clips.filter { $0.kind == .audio }.count == 2)
+    }
+
     /// A group that plays twice can be taken apart twice. Everything has an id of its own then, and each picture its own sound.
     @Test func groupsThatPlayTwice() throws {
         let b = try film { p in

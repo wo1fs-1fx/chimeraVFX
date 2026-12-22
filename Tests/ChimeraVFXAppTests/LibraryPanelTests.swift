@@ -209,7 +209,7 @@ struct LibraryPanelTests {
             return ((), "Media")
         }
         m.edit("Rename File") { $0.media[0].name = "Best Shot" }
-        #expect(await ModelBench.until { s.missing.isEmpty && m.files.changes == 0 })
+        #expect(await ModelBench.until { s.missing.isEmpty && m.files.marks.count == 2 })
         try ModelBench.png(80, 50).write(to: urls[0])
         try FileManager.default.moveItem(at: urls[1], to: there)
         m.files.look(again: true)
@@ -323,6 +323,27 @@ struct LibraryPanelTests {
         s.delete(l)
         try #require(s.model.panels.question).action()
         #expect(await ModelBench.until { !s.shelves.contains { $0.symbol == "person.crop.circle" } })
+    }
+
+    /// A look saved in the app is in a Studio that is open, too, so what the Studio saves next doesn't leave it out.
+    @Test func oneListOfLooks() async throws {
+        _ = ModelBench.home
+        let c = try #require(CGContext(data: nil, width: 64, height: 36, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        StudioWindow.open(picture: try #require(c.makeImage()), look: nil, name: "Clip") { _ in }
+        defer { StudioWindow.close("Clip") }
+        let page = try #require(StudioWindow.windows["Clip"]).web
+        func shows(_ name: String?) async -> Bool {
+            for _ in 0..<400 {
+                let list = await withCheckedContinuation { c in page.evaluateJavaScript("ChimeraFXUI.presets.list().map(l => l.name)") { v, _ in c.resume(returning: v as? [String]) } }
+                if let list, name.map(list.contains) ?? true { return true }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            return false
+        }
+        #expect(await shows(nil))
+        let look = try LookStore.shared.save(try #require(LookStore.shared.all.first).json, name: "From the App")
+        #expect(await shows("From the App"))
+        try LookStore.shared.delete(look.id)
     }
 
     /// The grid in a window that isn't on the screen.

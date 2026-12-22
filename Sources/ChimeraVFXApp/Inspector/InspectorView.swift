@@ -121,13 +121,10 @@ struct LineList: View, Equatable {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    // (Each line is one view for certain: otherwise SwiftUI looks into all of them to count what they hold.)
-                    ForEach(rows) { r in Pile(width: columns.width) { LineView(desk: desk, columns: columns, line: r.line) } }
-                }
-                .padding(.bottom, 28)
-                .background(QuietScroller { [weak desk] in desk?.scroller = $0 })
-                .disabled(locked)
+                LineRows(desk: desk, columns: columns, clip: desk.placed.clip, rows: rows)
+                    .padding(.bottom, 28)
+                    .background(QuietScroller { [weak desk] in desk?.scroller = $0 })
+                    .disabled(locked)
             }
             .id(desk.sheet(for: kind))
             // What was added or chosen elsewhere comes into view; what was clicked here is in view already.
@@ -151,6 +148,46 @@ struct LineList: View, Equatable {
     /// (A row's number has to be a plain one: SwiftUI doesn't find an optional one, and says nothing.)
     private func go(_ l: PanelLine, _ scroll: ScrollViewProxy, _ anchor: UnitPoint? = nil, _ how: Animation? = nil) {
         if let r = desk.row(of: l) { withAnimation(how) { scroll.scrollTo(r, anchor: anchor) } }
+    }
+}
+
+/// The rows, one below the other. Making a whole panel of them at once would hold up everything else, and what was clicked would light up late:
+/// where another clip needs rows that aren't there yet, they come in over the next few frames, from the top.
+private struct LineRows: View {
+    let desk: Desk
+    let columns: Columns
+    let clip: ID?
+    let rows: [PlacedLine]
+    /// The clip whose rows are all there, and the rows that are there while they come in.
+    @State private var whole: ID?
+    @State private var there: Set<Int> = []
+    private static let step = 6
+
+    /// How many rows show now. All of them when one further down has to come into view, or the list was scrolled there.
+    private var count: Int {
+        guard whole != clip, desk.model.effect == nil, desk.model.mask == nil, (desk.scroller?.contentView.bounds.minY ?? 0) < 0.5 else { return rows.count }
+        var new = 0
+        return rows.firstIndex { r in
+            if !there.contains(r.id) { new += 1 }
+            return new > LineRows.step
+        } ?? rows.count
+    }
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            // (Each line is one view for certain: otherwise SwiftUI looks into all of them to count what they hold.)
+            ForEach(rows.prefix(count)) { r in Pile(width: columns.width) { LineView(desk: desk, columns: columns, line: r.line) } }
+        }
+        .task(id: clip) {
+            // (More than fit on a tall display need not come one after the other: only what can be seen is made.)
+            while count < min(rows.count, 60) {
+                there.formUnion(rows.prefix(count).map(\.id))
+                try? await Task.sleep(for: .milliseconds(4))
+                if Task.isCancelled { return }
+            }
+            whole = clip
+            there = Set(rows.map(\.id))
+        }
     }
 }
 

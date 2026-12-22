@@ -38,9 +38,7 @@ extension AppModel {
                 n.lane = k.kind == .audio ? below : 0
                 n.start = next[n.lane] ?? now
                 // Right at the playhead, also in the middle of a clip: that one is cut in two, with what is linked to it and not locked.
-                if how == .insert, let c = p.comp(compID), let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start && $0.end > n.start }) {
-                    Timeline.blade(Timeline.linked([under.id], in: c).filter { i in c.clip(i).map { !isLocked($0) } ?? false }, at: n.start, comp: compID, in: &p)
-                }
+                if how == .insert { Timeline.part(n.lane, at: n.start, comp: compID, in: &p) }
                 // One that goes on after what is written over it is cut there first: then its other half has all it needs.
                 if how == .overwrite, let c = p.comp(compID), case let t = n.start + max(c.frame, c.snapToFrame(n.duration)),
                    let under = c.clips.first(where: { $0.lane == n.lane && $0.start < n.start - e && $0.end > t + e }) { Timeline.blade(under.id, at: t, comp: compID, in: &p) }
@@ -79,7 +77,7 @@ extension AppModel {
         importFiles(rest) { [weak self] ids in self?.library?.show(files: ids) }
     }
 
-    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder], several: true)) }
+    func chooseFiles() { bring(Finder.choose("Choose videos, pictures, sound, or whole folders", "Import", AppModel.importable + [.folder] + Intake.captions, several: true)) }
 
     /// The person shows where a missing file is now. Others that are missing are looked for where they must be when it moved with them.
     func locate(_ id: ID) {
@@ -157,39 +155,61 @@ extension AppModel {
     /// The beats or the sound an effect waits for that the timeline doesn't have yet.
     func lacks(_ e: Effect) -> Set<EffectNeed> { project?.missing(e, in: comp) ?? [] }
 
-    /// The file on the timeline to find beats in: music rather than the sound of a video.
-    var music: ID? { music(comp.clips) }
-    private func music(_ list: [Clip]) -> ID? {
-        let heard = list.filter { k in k.enabled && !k.muted && project?.item(k.media).map { $0.kind == .audio || $0.hasAudio } ?? false }
-        return (heard.first { $0.kind == .audio } ?? heard.first)?.media
+    /// The files beats may be in, the likeliest first: music before voices and the sound of videos, long ones before short ones.
+    private func songs(_ clips: [Clip]) -> [ID] {
+        guard let p = project else { return [] }
+        func place(_ id: ID) -> Double { p.item(id).map { ($0.kind == .audio && !($0.spoken ?? false) ? 1e6 : 0) + $0.duration } ?? 0 }
+        return p.heardFiles(clips, in: comp).sorted { (place($0), $1) > (place($1), $0) }
     }
-    /// What the menu bar looks for beats in: the sound of what is selected, if that has any.
-    var beatFile: ID? { music(clips) ?? music }
-    /// From the menu bar the file may not be in sight, so it is also said.
-    func search(_ id: ID?, beats: Bool) {
-        guard let id, let m = project?.item(id) else { return }
-        say("\(beats ? "Listening to" : "Looking through") “\(m.name)”…")
-        if beats { findBeats(id) } else { findScenes(id) }
-    }
+    var music: ID? { songs(comp.clips).first }
 
-    /// The beat of a file, kept with it and marked on the timeline wherever it plays.
-    func findBeats(_ id: ID) {
-        find(id, "Finding beats", { try Analysis.beats($0, project: $1) }) { m, b in
-            m.beats = b.beats
-            m.bpm = b.bpm
-            return (b.beats, .beat, b.beats.isEmpty ? "No clear beat in there" : "\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM")
+    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first.
+    func findBeats(selected: Bool = true) {
+        let mine = selected ? songs(clips) : [], list = (mine + songs(comp.clips).filter { !mine.contains($0) }).prefix(6).compactMap { project?.item($0) }
+        guard let first = list.first, searching[first.id] == nil else { return }
+        // (The file may not be in sight.)
+        say("Listening to \(list.count == 1 ? "“\(first.name)”" : "the music")…", busy: true)
+        findBeats(in: list)
+    }
+    func findBeats(_ id: ID, near bpm: Double? = nil) { if let m = project?.item(id) { findBeats(in: [m], near: bpm) } }
+
+    /// The beats are kept with the file and marked wherever it plays. `bpm`: about how fast they should be counted.
+    private func findBeats(in list: [MediaItem], near bpm: Double? = nil) {
+        guard let first = list.first else { return }
+        find(first.id, "Finding beats", { m, project in
+            for m in list.dropLast() { if let b = try? Analysis.beats(m, project: project, near: bpm), b.found { return (m, b) } }
+            return (list.last ?? m, try Analysis.beats(list.last ?? m, project: project, near: bpm))
+        }) { [weak self] p, r in
+            let (m, b) = r
+            if let i = p.media.firstIndex(where: { $0.id == m.id }) { p.media[i].beats = b.beats; p.media[i].bpm = b.found ? b.bpm : nil }
+            guard b.found else { return (list.count == 1 ? "“\(m.name)” has no clear beat." : "Nothing on the timeline has a clear beat.", []) }
+            let n = Timeline.markBeats(b.beats, of: m.id, in: &p)
+            // Songs can be counted twice as fast, or half as fast: which one is meant, only the person knows.
+            let other = [("Half as Many", b.bpm / 2), ("Twice as Many", b.bpm * 2)].filter { (45...240).contains($0.1) }
+            return ("\(b.beats.count) beats at \(Int(b.bpm.rounded())) BPM\(list.count == 1 ? "" : " in “\(m.name)”")\(n > 0 ? ", marked on the timeline" : "")", other.map { name, bpm in .init(title: name) { [weak self] in self?.findBeats(m.id, near: bpm) } })
         }
     }
 
     /// Where a video cuts to another shot.
     func findScenes(_ id: ID) {
-        find(id, "Finding cuts", { try Analysis.scenes($0, project: $1) }) { m, cuts in
-            m.scenes = cuts
-            return (cuts, .marker, cuts.isEmpty ? "It is one single shot" : "\(cuts.count) cut\(cuts.count == 1 ? "" : "s") found")
+        let comp = compID
+        if let m = project?.item(id), searching[id] == nil { say("Looking through “\(m.name)”…", busy: true) }
+        find(id, "Finding cuts", { try Analysis.scenes($0, project: $1) }) { p, cuts in
+            if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].scenes = cuts }
+            guard let c = p.comp(comp) else { return ("", []) }
+            var marks: [Marker] = []
+            for k in c.clips where k.media == id && k.speed > 0 && !k.reversed && k.props["timeRemap"]?.keys.isEmpty ?? true {
+                for t in cuts where t >= k.sourceIn - 1e-6 && t < k.sourceIn + k.sourceDuration - 1e-6 {
+                    let at = c.snapToFrame(k.start + (t - k.sourceIn) / k.speed)
+                    if !(c.markers + marks).contains(where: { abs($0.t - at) < c.frame * 0.51 && $0.kind == .marker }) { marks.append(Marker(id: p.newID("m"), t: at, name: "Cut", kind: .marker)) }
+                }
+            }
+            _ = p.edit(comp) { $0.markers = ($0.markers + marks).sorted { $0.t < $1.t } }
+            return (cuts.isEmpty ? "It is one single shot" : "\(cuts.count) cut\(cuts.count == 1 ? "" : "s") found\(marks.isEmpty ? "" : ", marked on the timeline")", [])
         }
     }
 
-    private func find<R: Sendable>(_ id: ID, _ word: String, _ work: @escaping @Sendable (MediaItem, ID) throws -> R, _ keep: @escaping (inout MediaItem, R) -> ([Double], Marker.Kind, String)) {
+    private func find<R: Sendable>(_ id: ID, _ word: String, _ work: @escaping @Sendable (MediaItem, ID) throws -> R, _ keep: @escaping (inout Project, R) -> (String, [Toast.Button])) {
         guard let p = project, let m = p.item(id), searching[id] == nil else { return }
         searching[id] = word
         DispatchQueue.global(qos: .userInitiated).async {
@@ -197,29 +217,12 @@ extension AppModel {
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.searching[id] = nil
+                if self.toast?.busy ?? false { self.endToast() }
                 guard self.project?.id == p.id else { return }
                 do {
                     let found = try r.get()
-                    var words = ""
-                    let comp = self.compID
-                    self.edit(word.replacingOccurrences(of: "Finding", with: "Find").capitalized) { p in
-                        guard let i = p.media.firstIndex(where: { $0.id == id }) else { return }
-                        let (times, kind, say) = keep(&p.media[i], found)
-                        words = say
-                        let name = kind == .marker ? "Cut" : ""
-                        var marks: [Marker] = []
-                        guard let c = p.comp(comp) else { return }
-                        for k in c.clips where k.media == id && k.speed > 0 && !k.reversed && k.props["timeRemap"]?.keys.isEmpty ?? true {
-                            for t in times where t >= k.sourceIn - 1e-6 && t < k.sourceIn + k.sourceDuration - 1e-6 {
-                                let at = c.snapToFrame(k.start + (t - k.sourceIn) / k.speed)
-                                if !(c.markers + marks).contains(where: { abs($0.t - at) < c.frame * 0.51 && $0.kind == kind }) { marks.append(Marker(id: "", t: at, name: name, kind: kind)) }
-                            }
-                        }
-                        for n in marks.indices { marks[n].id = p.newID("m") }
-                        _ = p.edit(comp) { $0.markers = ($0.markers + marks).sorted { $0.t < $1.t } }
-                        if !marks.isEmpty { words += ", marked on the timeline" }
-                    }
-                    self.say(words)
+                    guard let (words, buttons) = self.edit(word.replacingOccurrences(of: "Finding", with: "Find").capitalized, { keep(&$0, found) }) else { return }
+                    self.say(words, buttons)
                 } catch { self.say("\(m.name): \(error.localizedDescription)", bad: true) }
             } }
         }
@@ -242,12 +245,8 @@ extension LibraryState {
         switch c.item {
         case .media(let id): model.edit("Rename File") { p in if let i = p.media.firstIndex(where: { $0.id == id }) { p.media[i].name = text } }
         case .look(let id):
-            guard let l = LookStore.shared.find(id), l.name != text else { return }
-            model.attempt {
-                let new = try LookStore.shared.save(l.json, name: text)
-                do { if new.id != l.id { try LookStore.shared.delete(l.id) } } catch { try? LookStore.shared.delete(new.id); throw error }
-                replace(c.item, by: .look(new.id))
-            }
+            guard c.name != text else { return }
+            model.attempt { replace(c.item, by: .look(try LookStore.shared.rename(id, to: text).id)) }
         default: break
         }
     }
@@ -284,24 +283,16 @@ extension LibraryState {
         }
     }
 
-    /// What a window of the Studio has kept so far: pressing Apply there again replaces it.
-    @MainActor private final class Kept {
-        /// The name the look has in the Studio, and the one it is kept under.
-        var made: String?, name: String?
-    }
-
-    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip and keeps it with the person's own.
+    /// ChimeraFX Studio on the frame at the playhead. Its Apply puts the look on the clip, its Save keeps it in My Looks.
     func openStudio(_ look: Look?) {
         let m = model
         guard let project = m.project?.id, let k = m.aimed.first(where: { $0.kind.isVisual }) else { m.say("Select a clip to grade first."); return }
-        let comp = m.compID, kept = Kept()
-        // One's own look is changed, a built-in one is the start of a new one.
-        if let look, LookStore.shared.canDelete(look.id) { kept.made = look.name; kept.name = look.name }
+        let comp = m.compID
         Task {
             do {
                 guard let picture = try await footage(k.id, comp, project) else { m.say("This clip has no picture to grade."); return }
-                StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id, frame: { [weak self] in try? await self?.footage(k.id, comp, project) }) { [weak self] json in
-                    try self?.take(json, k, comp, project, kept)
+                StudioWindow.open(picture: picture, look: look?.json, name: k.title, key: k.id, frame: { [weak self] in try? await self?.footage(k.id, comp, project) }) {
+                    try m.take(look: $0, for: k, in: comp, of: project)
                 }
             } catch { m.say("\(error)", bad: true) }
         }
@@ -314,23 +305,6 @@ extension LibraryState {
         guard let shot = OwnShot(k, in: p, comp: c, at: model.player.time) else { return nil }
         let engine = RenderEngine(media: model.media), size = Double(max(1, max(shot.width, c.width)))
         return try await Task.detached(priority: .userInitiated) { try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, 1920 / size)).image }.value
-    }
-
-    private func take(_ json: String, _ k: Clip, _ comp: ID, _ project: ID, _ kept: Kept) throws {
-        let made = try ChimeraFX.check(json), named = !["", "Untitled Look"].contains(made.name)
-        if kept.name == nil || kept.made != made.name { kept.name = free(named ? made.name : "\(k.title) Look") }
-        kept.made = made.name
-        let look = try LookStore.shared.save(made.json, name: kept.name ?? made.name)
-        if model.panels.library == .looks { show(look: look) }
-        // The person may have gone on working somewhere else in the meantime. (In another project the same id is another clip.)
-        guard model.project?.id == project, model.project?.comp(comp)?.clip(k.id) != nil else { return }
-        model.apply(look: look, to: [k.id], in: comp)
-    }
-
-    /// A name no look has yet: "Warm", "Warm 2", "Warm 3".
-    private func free(_ name: String) -> String {
-        let used = Set(LookStore.shared.all.map(\.name))
-        return used.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !used.contains($0) } ?? name : name
     }
 
     func delete(_ look: Look) {

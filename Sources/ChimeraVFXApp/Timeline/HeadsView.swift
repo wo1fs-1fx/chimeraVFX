@@ -411,7 +411,7 @@ final class HeadsView: NSView {
         if d.moved { model.giveUp = nil; model.endGesture(); mouseMoved(with: e); return }
         switch d.part {
         case .name where e.clickCount == 2: if let r = d.ref { showCurve(r, adding: e.modifierFlags.contains(.shift)) }
-        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: !e.modifierFlags.isDisjoint(with: [.shift, .command])) }
+        case .name, .value, .lane: if e.clickCount == 1 || d.part.row != nil { act(d.part, d.ref, adding: e.modifierFlags.adds) }
         default: break
         }
         mouseMoved(with: e)
