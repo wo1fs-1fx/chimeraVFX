@@ -102,7 +102,7 @@ import VFXCore
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"] && r.warnings.isEmpty, "\(r.all)")
         b.no(["op": "add_transition", "clip": "all", "every": 9], "only 4 cuts")
         // After all of them had it, the others lose it.
-        b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"])
+        #expect(b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"]).message.hasSuffix("the same with \"every\": 2."))
         #expect(b.ok(["op": "add_transition", "every": 2, "transition": "crossfade"]).warnings.contains { $0.contains("taken off there: c2 and c4") })
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"])
     }
@@ -337,5 +337,11 @@ import VFXCore
         b.ok(["op": "add_clip", "media": [.string(Material.beach.path), .string(Material.sunset.path)]])
         b.ok(["op": "import_media", "files": .string(Material.tower.path)])
         #expect(b.ok(["op": "check"]).message.contains("“tower” is in the project, but not in the video. → add_clip {"))
+        // Words over black, and none of the pictures: that is told with the export, too.
+        b.ok(["op": "delete_clips", "clip": "all"])
+        b.ok(["op": "add_text", "text": "Trip", "duration": 1])
+        #expect(b.ok(["op": "check"]).message.contains("1 problem") && b.ok(["op": "check"]).message.contains("shows none of the files that were brought in: m"))
+        let out = b.ok(["op": "export_video", "file": .string(b.folder.path + "/words.mp4"), "size": "160x90"])
+        #expect(out.warnings.filter { $0.contains("shows none of the files") && $0.contains("→ add_clip {") }.count == 1, "\(out.all)")
     }
 }

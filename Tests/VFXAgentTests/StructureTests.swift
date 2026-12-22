@@ -307,6 +307,10 @@ import VFXRender
         // Once more in its place, not after it.
         b.ok(["op": "cut_to_beat", "duration": 6, "every": 4, "motion": "none", "transition": "crossfade", "replace": true])
         #expect(try b.comp.duration < 8)
+        // A flash where the music gets loud, but not for somebody who wants plain cuts.
+        #expect(row.contains { $0.transitionIn?.type == "flashCut" })
+        b.ok(["op": "cut_to_beat", "duration": 12, "transition": "none", "replace": true])
+        #expect(try Timeline.lane(0, of: b.comp).allSatisfy { $0.transitionIn == nil })
     }
 
     // MARK: Other shapes

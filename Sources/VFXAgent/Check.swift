@@ -43,6 +43,11 @@ enum Check {
     /// A few files that nobody sees were forgotten; of many somebody chose.
     static func unused(_ p: Project) -> Item? {
         let used = Set(p.comps.flatMap(\.clips).compactMap(\.media)), idle = p.media.filter { !used.contains($0.id) }
+        // A video that shows nothing of all that was brought in for it: its clips were forgotten.
+        let seen = p.media.filter { $0.kind != .audio }
+        if !seen.isEmpty, !p.mainComp.clips.isEmpty, !seen.contains(where: { used.contains($0.id) }) {
+            return Item(text: "The video shows none of the files that were brought in: \(Read.list(seen.prefix(12).map(\.label))).", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(seen.prefix(12).map(\.id).joined(separator: ", "))])
+        }
         guard (1...3).contains(idle.count), used.count >= idle.count else { return nil }
         return Item(level: .hint, text: "\(Read.list(idle.map(\.label))) \(idle.count == 1 ? "is" : "are") in the project, but not in the video.", fix: ["op": "add_clip", "project": .string(p.id), "media": .string(idle.map(\.id).joined(separator: ", "))])
     }
