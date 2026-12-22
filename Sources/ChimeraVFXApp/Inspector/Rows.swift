@@ -242,7 +242,7 @@ struct SettingControl: View {
                     desk.model.reset([r.ref], "Reset \(spec.name)")
                 }
             }
-            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(.easeOut(duration: 0.14)) { desk.curves[r.ref] = !r.large } }
+            ToneButton(points: r.value.curve, ink: spec.toneInk(r.changed), open: r.large) { withAnimation(Desk.glide) { desk.curves[r.ref] = !r.large } }
                 .environment(\.isEnabled, true)
         }
     }

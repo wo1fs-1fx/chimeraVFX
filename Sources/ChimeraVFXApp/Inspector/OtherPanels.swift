@@ -47,8 +47,9 @@ struct TransitionPanel: View {
 
     var body: some View {
         let m = desk.model
-        if let k = m.comp.clip(ref.clip), let t = ref.atStart ? k.transitionIn : k.transitionOut {
-            let d = EffectRegistry.shared[t.type], before = ref.atStart ? Timeline.neighbor(k, after: false, in: m.comp) : nil
+        let c = desk.comp
+        if let k = c.clip(ref.clip), let t = ref.atStart ? k.transitionIn : k.transitionOut {
+            let d = EffectRegistry.shared[t.type], before = ref.atStart ? Timeline.neighbor(k, after: false, in: c) : nil
             VStack(spacing: 0) {
                 Top(symbol: "rectangle.righthalf.inset.filled.arrow.right", tint: Theme.accent, below: before.map { "\($0.title) → \(k.title)" } ?? (ref.atStart ? "Start of \(k.title)" : "End of \(k.title)")) { Words(text: d?.name ?? t.type) }
                 LockNote(desk: desk, clip: k).padding(.horizontal, 9).padding(.top, 2)
@@ -156,7 +157,7 @@ struct MarkerPanel: View {
     let id: ID
 
     var body: some View {
-        let m = desk.model, c = m.comp
+        let m = desk.model, c = desk.comp
         if let k = c.markers.first(where: { $0.id == id }) {
             let list = c.markers, at = list.firstIndex { $0.id == id } ?? 0, usual = RulerView.color(Marker(id: "", t: 0, kind: k.kind)), now = RulerView.color(k)
             VStack(alignment: .leading, spacing: 0) {
@@ -231,10 +232,10 @@ struct CompPanel: View {
     static let rates = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120.0]
 
     var body: some View {
-        let m = desk.model, c = m.comp, main = m.trail.isEmpty
+        let m = desk.model, c = desk.comp, main = m.trail.isEmpty
         VStack(spacing: 0) {
             Top(symbol: "rectangle.on.rectangle.angled", tint: Theme.accent, below: "\(c.width) × \(c.height), \(c.rate.name) fps") {
-                NameField(main ? (m.project?.name ?? "") : c.name, prompt: "Untitled") { n in
+                NameField(main ? (desk.project?.name ?? "") : c.name, prompt: "Untitled") { n in
                     if main { m.edit("Rename Project") { $0.name = n.isEmpty ? $0.name : n } } else { m.editComp("Rename Composition") { $0.name = n } }
                 }
             }
@@ -322,7 +323,7 @@ struct CompPanel: View {
     }
 
     @ViewBuilder private func holds() -> some View {
-        if let p = desk.model.project {
+        if let p = desk.project {
             let clips = p.comps.flatMap(\.clips), n = { (k: MediaKind) in p.media.filter { $0.kind == k }.count }
             let facts: [(String, Int, String)] = [("film", n(.video), "video"), ("photo", n(.image), "picture"), ("waveform", n(.audio), "sound"), ("rectangle.stack", clips.count, "clip"), ("wand.and.stars", clips.reduce(0) { $0 + $1.effects.count }, "effect"),
                                                   ("square.stack.3d.up", p.comps.count - 1, "nested composition")]
