@@ -10,10 +10,6 @@ final class Block {
     /// The composition it plays, for the little picture of what is inside.
     let inner: Comp?
     let tint: Theme.Tint
-    /// When any of its properties has a keyframe, in seconds of the clip.
-    let keys: [Double]
-    /// The same without those that show on a sound's volume line.
-    let plainKeys: [Double]
     let badges: [Badge]
     let hasSound: Bool
 
@@ -32,15 +28,25 @@ final class Block {
         inner = k.kind == .comp ? p.comp(k.comp) : nil
         tint = Theme.tint(k)
         hasSound = k.kind == .audio || (k.kind == .video && item?.hasAudio ?? false) || k.kind == .comp
-        var t: [Double] = []
-        for (id, q) in k.props where k.kind != .audio || id != "volume" { for x in q.keys { t.append(x.t) } }
-        for e in k.effects { for q in e.params.values { for x in q.keys { t.append(x.t) } } }
-        for m in k.masks { for q in m.props.values { for x in q.keys { t.append(x.t) } } }
-        plainKeys = Block.once(t)
-        let loud = k.kind == .audio ? k.props["volume"]?.keys ?? [] : []
-        keys = loud.isEmpty ? plainKeys : Block.once(t + loud.map(\.t))
         badges = Block.badges(k)
     }
+
+    private var animations: [Prop] { Array(clip.props.values) + clip.effects.flatMap { Array($0.params.values) } + clip.masks.flatMap { Array($0.props.values) } }
+    /// Whether it has keyframes at all: that is quicker to say than when.
+    private(set) lazy var hasKeys = animations.contains { !$0.keys.isEmpty }
+    /// When any of its properties has a keyframe, in seconds of the clip.
+    private(set) lazy var keys: [Double] = {
+        let loud = clip.kind == .audio ? clip.props["volume"]?.keys ?? [] : []
+        return loud.isEmpty ? plainKeys : Block.once(plainKeys + loud.map(\.t))
+    }()
+    /// The same without those that show on a sound's volume line.
+    private(set) lazy var plainKeys: [Double] = {
+        var t: [Double] = []
+        for (id, q) in clip.props where clip.kind != .audio || id != "volume" { t += q.keys.map(\.t) }
+        for e in clip.effects { for q in e.params.values { t += q.keys.map(\.t) } }
+        for m in clip.masks { for q in m.props.values { t += q.keys.map(\.t) } }
+        return Block.once(t)
+    }()
 
     /// In order, each time once.
     private static func once(_ t: [Double]) -> [Double] {

@@ -67,7 +67,7 @@ struct ClipPainter {
             c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: size.bar))
         }
         title(b, r)
-        if r.width >= 8, !look.contains(.open), !(size == .small ? b.keys : b.plainKeys).isEmpty { diamonds(b, r) }
+        if r.width >= 8, !look.contains(.open), b.hasKeys { diamonds(b, r) }
         if look.contains(.off) {
             c.setFillColor(Theme.canvas.withAlphaComponent(0.62).cgColor)
             c.fill(r)
@@ -268,7 +268,7 @@ struct ClipPainter {
         let l = Ink.line(String(s.prefix(200)), f, b.tint.ink.withAlphaComponent(0.92))
         let x = max(r.minX, min(view.minX, r.maxX - 40)) + 7
         // Centered between the name and the keyframes at the bottom.
-        let y = r.midY + f.capHeight / 2 - (b.keys.isEmpty ? 0.5 : 2)
+        let y = r.midY + f.capHeight / 2 - (b.hasKeys ? 2 : 0.5)
         Ink.draw(l, at: CGPoint(x: x, y: Ink.snap(y)), width: r.maxX - x - 3, ground: b.tint.body, in: c)
     }
 
@@ -284,7 +284,7 @@ struct ClipPainter {
         let color = (id == "line" || id == "arrow" || fill.a < 0.05 ? line : fill).ns.withAlphaComponent(1)
         let s = Ink.symbol(ClipPainter.figures[id] ?? "square.fill", (r.height * 0.5).clamped(9, 24), color)
         let x = max(r.minX, min(view.minX, r.maxX - 24)) + 7 + (s?.size.width ?? 12) / 2
-        Ink.draw(s, around: CGPoint(x: x, y: r.midY - (b.keys.isEmpty ? 0 : 1)), in: c)
+        Ink.draw(s, around: CGPoint(x: x, y: r.midY - (b.hasKeys ? 1 : 0)), in: c)
     }
 
     /// A nested composition: the clips inside, as lines.
