@@ -440,11 +440,12 @@ extension AppModel {
         guard b - a > c.frame / 2 else { return }
         let keep = Set(c.clips.filter { $0.kind == .audio && $0.link == nil && $0.start < a && $0.end > b }.map(\.id)), hit = c.clips.filter { $0.start < b && $0.end > a && !keep.contains($0.id) }
         if let k = hit.first(where: isLocked) { _ = unlocked([k]); return }
-        edit("Delete Range") { p in
-            Timeline.cutOut(a, b, keep: keep, comp: id, in: &p)
-            p.edit(id) { $0.rangeIn = nil; $0.rangeOut = nil }
+        leading(to: { a }) {
+            edit("Delete Range") { p in
+                Timeline.deleteRange(a, b, keep: keep, comp: id, in: &p)
+                p.edit(id) { $0.rangeIn = nil; $0.rangeOut = nil }
+            }
         }
-        player.seek(a)
     }
 
     /// Time in which nothing is shown, between the main clips. One that runs there is cut in two.
@@ -469,9 +470,10 @@ extension AppModel {
             if !comp.clips.contains(where: { t > $0.start + tolerance && t < $0.end - tolerance }) { say("Put the playhead inside the clip to trim.") }
             return
         }
-        edit(atStart ? "Trim Start" : "Trim End") { p in Timeline.trim(Set(list.map(\.id)), atStart: atStart, to: t, comp: id, in: &p) }
         // The playhead stays on the picture that it was on. (Under the pointer it isn't what was meant.)
-        if atStart, timeline.skim == nil, let n = comp.clip(first.id) { player.seek(n.start) }
+        leading(to: { atStart && timeline.skim == nil ? comp.clip(first.id)?.start : nil }) {
+            edit(atStart ? "Trim Start" : "Trim End") { p in Timeline.trim(Set(list.map(\.id)), atStart: atStart, to: t, comp: id, in: &p) }
+        }
     }
 
     /// Moves the selected clips so that they start at the playhead, or end there. Several on one lane stay one behind the other.

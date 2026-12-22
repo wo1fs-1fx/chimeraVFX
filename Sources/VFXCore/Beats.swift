@@ -28,12 +28,25 @@ extension Timeline {
     }
 
     /// When moments of a file are heard in a composition: in each clip that plays it, directly or somewhere inside.
-    private static func heard(_ all: [Double], of media: ID, in c: Comp, _ p: Project, _ depth: Int = 0) -> [(clip: Clip, beats: Times)] {
-        c.clips.compactMap { k in
-            if k.media == media { return (k, times(all.enumerated().map { ($0.offset, $0.element) }, in: k, c.frame)) }
-            guard depth < 12, let n = p.comp(k.comp), case let there = heard(all, of: media, in: n, p, depth + 1), !there.isEmpty else { return nil }
-            return (k, times(there.flatMap(\.beats), in: k, c.frame))
+    private static func heard(_ all: [Double], of media: ID, in c: Comp, _ p: Project) -> [(clip: Clip, beats: Times)] {
+        let own = all.enumerated().map { (n: $0.offset, t: $0.element) }
+        /// Nested compositions are looked through once: one can be in another a hundred times. nil: the file doesn't play in there.
+        var known: [ID: Times?] = [:]
+        func inside(_ id: ID?) -> Times? {
+            guard let n = p.comp(id) else { return nil }
+            if let found = known[n.id] { return found }
+            known[n.id] = .some(nil) // (One that is in itself adds nothing.)
+            let there = each(n), found = there.isEmpty ? nil : there.flatMap(\.beats)
+            known[n.id] = .some(found)
+            return found
         }
+        func each(_ c: Comp) -> [(clip: Clip, beats: Times)] {
+            c.clips.compactMap { k in
+                if k.media == media { return (k, times(own, in: k, c.frame)) }
+                return inside(k.comp).map { (k, times($0, in: k, c.frame)) }
+            }
+        }
+        return each(c)
     }
 
     /// Which moment of a file is heard at a time, and in which clip.

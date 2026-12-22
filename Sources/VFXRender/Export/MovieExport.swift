@@ -388,17 +388,26 @@ final class MovieWriter: @unchecked Sendable {
         writer.endSession(atSourceTime: plan.frames > 0 ? CMTime(value: Int64(plan.frames * plan.rate.den), timescale: CMTimeScale(plan.rate.num)) : CMTime(value: Int64(plan.samples), timescale: CMTimeScale(Mixer.rate)))
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
-        // (Should this call get lost, too: it is over when it says so.)
+        // (Should this call get lost, too: it is over when it says so. A writer that never says anything has two minutes, and more for a large file.)
         var over = 0
-        while over < 30, done.wait(timeout: .now() + 0.1) == .timedOut { try tick(); if writer.status != .writing { over += 1 } }
+        let size = (try? FileManager.default.attributesOfItem(atPath: writer.outputURL.path)[.size] as? Double) ?? 0, late = Date().addingTimeInterval(120 + size / 50e6)
+        while over < 30, done.wait(timeout: .now() + 0.1) == .timedOut {
+            try tick()
+            if writer.status != .writing { over += 1 } else if Date() > late { throw EncoderTrouble(CommandError("The file couldn't be finished: the encoder doesn't answer any more.")) }
+        }
         guard writer.status == .completed else { throw EncoderTrouble(writer.error ?? CommandError("The file couldn't be finished.")) }
     }
 
     /// Stops and lets go of everything. Safe after an error.
     func cancel() {
         gate.fail(Exporter.stopped)
-        // Not while something is being added: the writer doesn't take that well.
-        videoQueue.sync { audioQueue.sync { if writer.status == .writing { writer.cancelWriting() } } }
+        let done = DispatchSemaphore(value: 0)
+        // Not while something is being added: the writer doesn't take that well. And one that hangs is left alone after a while.
+        Thread.detachNewThread { [self] in
+            videoQueue.sync { audioQueue.sync { if writer.status == .writing { writer.cancelWriting() } } }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 10)
     }
 
     // MARK: Sound

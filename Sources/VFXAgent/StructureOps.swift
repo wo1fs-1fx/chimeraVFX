@@ -359,40 +359,11 @@ enum Structure {
         return n.x < c.size.x * 0.97 || n.y < c.size.y * 0.97
     }
 
+    /// The same, unless a soft copy of it fills them.
+    static func showsBars(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { !k.blursBars && hasBars(k, p, c) }
+
     /// Fills the frame by being cropped, and would have bars without that.
     private static func isCropped(_ k: Clip, _ p: Project, _ c: Comp) -> Bool { var x = k; x.fit = .fit; return k.fit == .fill && hasBars(x, p, c) }
-
-    /// Puts a blurred, darker copy of a clip behind it, filling the frame.
-    @discardableResult
-    static func backdrop(_ id: ID, blur: Double? = nil, _ comp: ID, in p: inout Project) -> ID? {
-        guard let c = p.comp(comp), let k = c.clip(id) else { return nil }
-        let unit = min(c.size.x, c.size.y) / 1080
-        var b = Clip(id: p.newID("c"), kind: k.kind, name: k.name + " (background)", start: k.start, duration: k.duration)
-        b.media = k.media; b.comp = k.comp; b.sourceIn = k.sourceIn; b.speed = k.speed; b.reversed = k.reversed
-        b.fit = .fill
-        b.muted = true
-        b.link = k.link ?? p.newID("l")
-        b.transitionIn = k.transitionIn
-        b.transitionOut = k.transitionOut
-        b.props["timeRemap"] = k.props["timeRemap"]
-        // Larger, so the soft edge of the blur stays outside; dimmer, so the eye goes to the front.
-        b.props["scale"] = Prop(.point(Vec2(118, 118)))
-        b.props["opacity"] = Prop(.number(62))
-        if let d = EffectRegistry.shared["gaussianBlur"] { b.effects = [Effect(id: p.newID("e"), type: d.id, params: ["radius": Prop(.number(((blur ?? 60) * unit).rounded()))])] }
-        let link = b.link
-        p.edit(comp) { c in
-            b.lane = Timeline.freeLane(from: k.lane - 1 < 0 ? k.lane - 1 : -1, b.start, b.end, in: c, down: true)
-            c.clips.append(b)
-            if let i = c.index(id) { c.clips[i].link = link }
-        }
-        return b.id
-    }
-
-    /// The blurred copies behind these clips. Without them they have nothing left to do.
-    static func backdrops(of ids: Set<ID>, _ c: Comp) -> [Clip] {
-        let fronts = c.clips.filter { ids.contains($0.id) && $0.link != nil && $0.kind.isVisual }
-        return fronts.isEmpty ? [] : c.clips.filter { b in !b.locked && b.muted && b.fit == .fill && fronts.contains { $0.link == b.link && $0.kind == b.kind && $0.media == b.media && $0.comp == b.comp && $0.lane > b.lane } }
-    }
 
     /// Where the eye goes first in some clips, by their media. One that can't be looked at isn't in it.
     static func focus(_ clips: [Clip], _ p: Project, _ tools: Tools) -> [ID: [Double]] {
@@ -427,7 +398,7 @@ enum Structure {
         // What is cropped is looked at first: changes may run on the main thread, which has no time for that.
         let before = try call.project(), focus = style == "crop" ? try self.focus(wanted(call.finder(before)).list, before, call.engine.tools) : [:]
         var idle = ""
-        let (done, made, comp, new): ([ID], [ID], ID, Project) = try call.edit { p in
+        let (done, comp, new): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), asked = call.has("clip"), w = try wanted(f), all = w.all, c = f.comp
             var list = w.list
             // Who wants a blurred copy behind clips that were cropped before wants to see all of them again.
@@ -436,23 +407,24 @@ enum Structure {
                 for i in list.indices { list[i].fit = .fit; Edits.change(list[i].id, c.id, in: &p) { $0.fit = .fit } }
             }
             idle = list.isEmpty ? "\(asked ? "\(Finder.some(all)) \(all.count == 1 ? "fills" : "fill")" : "all clips on the main lane fill") the frame" : "all of these clips have a background"
-            var made: [ID] = [], fresh: [ID] = []
-            // Nobody sees what was put behind them any more.
-            if style == "crop" { Timeline.remove(Set(backdrops(of: Set(list.map(\.id)), c).map(\.id)), comp: c.id, in: &p) }
+            var done: [ID] = []
             for k in list {
                 if style == "crop" {
                     let q = p
-                    Edits.change(k.id, c.id, in: &p) { $0.fit = .fill; if let at = focus[k.id], $0.props["position"] == nil { aim(&$0, at: at, q, c) } }
+                    done.append(k.id)
+                    Edits.change(k.id, c.id, in: &p) { $0.fit = .fill; $0.blurBars(false); if let at = focus[k.id], $0.props["position"] == nil { aim(&$0, at: at, q, c) } }
                     continue
                 }
                 // Once is enough.
-                if let l = k.link, c.clips.contains(where: { $0.link == l && $0.id != k.id && $0.media == k.media && $0.fit == .fill && $0.lane < k.lane }) { call.warn("\(k.label) has a background already."); continue }
-                if let b = backdrop(k.id, blur: blur, c.id, in: &p) { made.append(b); fresh.append(k.id) }
+                if k.blursBars, blur == nil { call.warn("\(k.label) has a background already."); continue }
+                let new = p.newID("e")
+                done.append(k.id)
+                Edits.change(k.id, c.id, in: &p) { $0.blurBars(true, new, blur: blur) }
             }
-            return ((style == "crop" ? list.map(\.id) : fresh, made, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
+            return ((done, c.id, p), style == "crop" ? "Fill the frame" : "Blurred background")
         }
         let c = new.comp(comp), k = done.compactMap { c?.clip($0) }
         if k.isEmpty { return CommandResult("Nothing to do: \(idle) already.\(style == "blur" ? " To blur the picture itself use add_effect: “backgroundBlur” is for what is behind a person, “gaussianBlur” for all of it." : "")") }
-        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now (\(made.joined(separator: ", "))).", data: ["clip": .str(done.first), "clips": .list(done), "backgrounds": .list(made)])
+        return CommandResult(style == "crop" ? "\(Finder.some(k)) fill\(k.count == 1 ? "s" : "") the frame now; what sticks out is cut off, far from what the eye goes to. Shift the picture with “position” if something important is missing." : "\(Finder.some(k)) \(k.count == 1 ? "has" : "have") a blurred copy behind \(k.count == 1 ? "it" : "them") now: the effect “fillBars”, with the settings blur, light, color and zoom.", data: ["clip": .str(done.first), "clips": .list(done)])
     }
 }

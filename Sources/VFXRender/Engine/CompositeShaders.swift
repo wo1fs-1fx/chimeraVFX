@@ -30,6 +30,13 @@ enum CompositeShaders {
       return f > 0.5 ? smoothstep(0.0, 1.0, clamp(-d / f, 0.0, 1.0)) : edge(d);
     }
 
+    // Light (1 is paper white) up to 40 % stays; what is brighter is pressed together more and more, up to 1000 nits, so that clouds, snow and lamps
+    // keep their shapes. (Phones record the sky at 400 nits and more.)
+    static float3 rolledOff(float3 x) {
+      float k = 0.4, top = (1000.0 / 203.0 - k) / (1.0 - k); float3 t = max(x - k, 0.0) / (1.0 - k);
+      return min(select(x, k + (1.0 - k) * t * (1.0 + t / (top * top)) / (1.0 + t), x > k), 1.0);
+    }
+
     static float3 toneMapped(float3 rgb, constant SourceU& u) {
       if (u.color.x > 2.5) { // the same light, in the numbers video has for it
         float3 e = clamp(rgb, 0.0, 1.0), l = select(e / 12.92, pow((e + 0.055) / 1.055, 2.4), e > 0.04045);
@@ -45,12 +52,12 @@ enum CompositeShaders {
           float3 e = pow(clamp(rgb, 0.0, 1.0), 1.0 / 78.84375);
           nits = pow(max(e - 0.8359375, 0.0) / (18.8515625 - 18.6875 * e), 1.0 / 0.1593017578125) * 10000.0;
         }
-        // 203 nits is paper white. Everything up to 75 % of it stays; brighter light rolls off instead of clipping.
+        // 203 nits is paper white.
         float3 x = nits / 203.0;
         if (u.color.y > 1.5) x = float3(dot(x, float3(1.6605, -0.5876, -0.0728)), dot(x, float3(-0.1246, 1.1329, -0.0083)), dot(x, float3(-0.0182, -0.1006, 1.1187)));
-        float m = max(max3(x.r, x.g, x.b), 1e-6), k = 0.75, top = 1000.0 / 203.0;
-        float n = m <= k ? m : k + (1.0 - k) * (1.0 - exp(-(m - k) / (1.0 - k) * 0.62)) / (1.0 - exp(-(top - k) / (1.0 - k) * 0.62));
-        x = max(x * (min(n, 1.0) / m), 0.0);
+        // The brightest of the three decides, so that colors stay what they are; a quarter each for itself lets very bright ones get paler, as film does.
+        float m = max(max3(x.r, x.g, x.b), 1e-6);
+        x = mix(max(x * (rolledOff(float3(m)).x / m), 0.0), rolledOff(max(x, 0.0)), 0.25);
         return pow(x, 1.0 / 2.2);
       }
       if (u.color.y > 0.5) {

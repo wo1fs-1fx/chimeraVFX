@@ -283,4 +283,24 @@ import Testing
         let p = project()
         #expect(Timeline.beats(with: ["s"], comp: "main", in: p) == Set(p.comps[0].markers.map(\.id)) && Timeline.beats(with: ["v"], comp: "main", in: p).isEmpty)
     }
+
+    /// Eight copies of a composition, with eight of another one in each, twelve deep: looking for the sound in there looks through each of them once.
+    @Test func manyNestedOnesAreLookedThroughOnce() {
+        var p = project()
+        let last = 12
+        for n in 0...last {
+            var c = Comp(id: "n\(n)", name: "N\(n)", width: 640, height: 360, fps: 30)
+            for i in 0..<8 {
+                var k = Clip(id: "n\(n)-\(i)", kind: n == last ? .video : .comp, name: "", lane: 0, start: Double(i), duration: 1)
+                if n == last { k.media = "m1" } else { k.comp = "n\(n + 1)" }
+                c.clips.append(k)
+            }
+            p.comps.append(c)
+        }
+        let top = p.comp("n0")!, bottom = p.comp("n\(last)")!
+        #expect(!p.isHeard(top) && !p.hears(bottom) && p.heardFiles(top.clips, in: top).isEmpty && p.music(for: bottom).isEmpty)
+        #expect(Timeline.markBeats([0.5], of: "m2", in: &p) == 1)
+        p.media[0].hasAudio = true
+        #expect(p.isHeard(top) && p.hears(bottom) && p.heardFiles(top.clips, in: top) == ["m1"] && p.music(for: top).map(\.id) == ["m1"])
+    }
 }

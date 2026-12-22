@@ -58,6 +58,12 @@ final class LookPlan: @unchecked Sendable {
         }
     }
 
+    /// That is nothing about the look: another time it can be made.
+    private struct NoRoom: Error, CustomStringConvertible, LocalizedError {
+        var description: String { "There is not enough graphics memory for this look." }
+        var errorDescription: String? { description }
+    }
+
     private static func textures(_ colors: UnsafeRawBufferPointer, _ count: Int, _ n: Int) throws -> [MTLTexture] {
         let d = MTLTextureDescriptor()
         d.textureType = .type3D
@@ -66,7 +72,7 @@ final class LookPlan: @unchecked Sendable {
         d.usage = .shaderRead
         d.storageMode = .shared
         return try (0..<count).map { i in
-            guard let t = GPU.shared.device.makeTexture(descriptor: d) else { throw CommandError("There is not enough graphics memory for this look.") }
+            guard let t = GPU.shared.device.makeTexture(descriptor: d) else { throw NoRoom() }
             t.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: colors.baseAddress! + i * n * n * n * 8, bytesPerRow: n * 8, bytesPerImage: n * n * 8)
             return t
         }
@@ -115,7 +121,8 @@ final class LookPlan: @unchecked Sendable {
 
     /// Points along each side of a color table, for finished pictures and for quick ones. White lies at 0.8 of a side, where the tables
     /// have a bend: with these numbers a point is exactly there. (With ChimeraFX's own 65 and 33, white comes out up to 2 and 5 % too bright.)
-    static let full = 66, small = 36
+    /// And they are just below 64 and 32: the GPU gives a table with 66 points a side more than three times the memory of one with 61.
+    static let full = 61, small = 31
 
     private final class Slot: @unchecked Sendable {
         let look: String
@@ -150,6 +157,7 @@ final class LookPlan: @unchecked Sendable {
         s.making.lock(); defer { s.making.unlock() }
         if size == full { seek(s) }
         let made = s.plan ?? Result { try LookPlan(s.look, size: size) }
+        do { _ = try made.get() } catch is NoRoom { throw NoRoom() } catch {}
         s.plan = made
         let p = try made.get()
         if keep, size == full, !s.kept { s.kept = true; p.write(s.look) }

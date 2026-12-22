@@ -457,7 +457,7 @@ enum Editing {
         // What is gone already is no mistake.
         if let w = call["clip"]?.text, case let f = try call.finder(call.project()), let none = f.none(w) { return CommandResult("Nothing to delete. \(none) \(f.roster())") }
         let (named, before, p): ([Clip], Comp, Project) = try call.edit { p in
-            let f = try call.finder(p), named = try f.editable(), c = f.comp, first = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), ids = first.union(Structure.backdrops(of: first, c).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
+            let f = try call.finder(p), named = try f.editable(), c = f.comp, ids = Set(try f.unlocked(Titles.gone(named, c)).map(\.id)), clips = c.clips.filter { ids.contains($0.id) }.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) }, ripple = try call.flag("ripple")
             let users = c.clips.filter { k in !ids.contains(k.id) && (c.clip(k.parent).map { ids.contains($0.id) && !Carrier.isOne($0) } ?? false || k.matte.map { ids.contains($0.clip) } ?? false) }
             if !users.isEmpty { call.warn("\(Finder.some(users)) followed or showed through what was deleted, and stand\(users.count == 1 ? "s" : "") alone now.") }
             let left = c.clips.filter { k in !ids.contains(k.id) && k.link != nil && Titles.parts(k.id, c).isEmpty && clips.contains { $0.link == k.link } }
@@ -495,21 +495,7 @@ enum Editing {
             guard b > a else { throw CommandError("“to” has to be after “from”.\(a > b ? " \(Show.call("delete_range", ["from": .number(b.tidy), "to": .number(a.tidy)]))" : "")") }
             let end = min(b, f.comp.duration), locked = f.comp.clips.filter { ($0.locked || f.comp.lane($0.lane).locked) && $0.start < end && $0.end > a && !keep.contains($0.id) }
             if !locked.isEmpty { throw CommandError("\(Finder.some(locked)) \(locked.count == 1 ? "is" : "are") locked and in that stretch. Unlock \(locked.count == 1 ? "it" : "them"), or name \(locked.count == 1 ? "it" : "them") in “keep”.") }
-            let joined = f.comp.clips.filter { $0.start > a - 0.01 && $0.start < end + 0.01 }.compactMap { k -> (left: ID, right: ID, how: Transition)? in
-                guard let l = Timeline.neighbor(k, after: false, in: f.comp), let t = k.transitionIn ?? l.transitionOut else { return nil }
-                return (l.id, k.id, t)
-            }
-            Timeline.cutOut(a, end, keep: keep, comp: f.comp.id, in: &p)
-            // Two clips that still meet keep the transition between them.
-            for x in joined {
-                guard let c = p.comp(f.comp.id) else { break }
-                if let l = c.clip(x.left), let r = c.clip(x.right), abs(l.end - r.start) < 0.01 {
-                    guard l.transitionOut == nil, r.transitionIn == nil else { continue }
-                    var t = x.how
-                    t.duration = min(t.duration, l.duration, r.duration)
-                    Edits.change(r.id, c.id, in: &p) { $0.transitionIn = t }
-                } else { gone.append("the transition between \(x.left) and \(x.right)") }
-            }
+            gone = Timeline.deleteRange(a, end, keep: keep, comp: f.comp.id, in: &p).map { "the transition between \($0.left) and \($0.right)" }
             return ((a, end, f.comp, p), "Cut out \(Show.span(a, end))")
         }
         if !gone.isEmpty { call.warn("\(Read.list(gone).prefix(1).uppercased() + Read.list(gone).dropFirst()) went with it.") }

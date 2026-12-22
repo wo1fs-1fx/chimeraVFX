@@ -339,6 +339,8 @@ struct ShellTests {
         m.select(nil)
         m.show(place)
         #expect(!m.panels.showExport && m.selection.contains(place.id) && m.comp.clip(place.id)!.contains(m.player.time))
+        // And its words can be written at once, in the inspector or on the picture.
+        #expect(m.panels.writes || m.viewer.typing == place.id)
         // Of the designs whose words are cut into pieces nothing is said, nor of words that do as they are.
         var silent: [String] = []
         for t in PresetRegistry.shared.titles {

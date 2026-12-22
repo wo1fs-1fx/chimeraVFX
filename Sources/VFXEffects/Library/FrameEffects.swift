@@ -144,7 +144,7 @@ enum FrameEffects {
         tags: ["stroke", "contour", "sticker", "border", "edge", "text", "title", "comic", "cutout"],
         params: [
             .px("width", "Width", 16, 0...600, "How thick the line is", slider: 0...80),
-            .color("color", "Color", "#FFFFFF", "The color of the line next to the picture"),
+            .color("color", "Color", "#0B0B0F", "The color of the line next to the picture"),
             .choice("place", "Place", "outside", [("outside", "Outside"), ("center", "Centered"), ("inside", "Inside")], "On which side of the edge the line runs"),
             .px("second", "Second Outline", 0, 0...600, "The width of another line next to the first", slider: 0...80),
             .color("secondColor", "Second Color", "#241A3D", "The color of the other line").when("second", over: 0),
@@ -153,14 +153,14 @@ enum FrameEffects {
             .toggle("only", "Outline Only", false, "Hides the picture itself"),
         ],
         presets: [
-            EffectPreset("Sticker", ["width": 26, "second": 3, "secondColor": "#00000055"]), EffectPreset("Comic", ["width": 9, "color": "#0B0B0F", "second": 12, "secondColor": "#FFE14A"]),
-            EffectPreset("Hollow", ["width": 7, "place": "center", "only": true]),
+            EffectPreset("Sticker", ["width": 26, "color": "#FFFFFF", "second": 3, "secondColor": "#00000055"]), EffectPreset("Comic", ["width": 9, "second": 12, "secondColor": "#FFE14A"]),
+            EffectPreset("Hollow", ["width": 7, "color": "#FFFFFF", "place": "center", "only": true]),
             EffectPreset("Echo Line", ["width": 5, "gap": 16, "color": "#FF4FA3"]),
             EffectPreset("Soft Glow", ["width": 34, "soft": 60, "color": "#7DE7FF"]),
         ],
         passes: [.run("edges"), .run("flood", times: { doublings($0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 4) + 1 }), .run("effect")],
         margin: { $0["width"] + $0["second"] + $0["gap"] + $0["soft"] + 3 },
-        stage: .dark,
+        stage: .title,
         shader: frames + distances + """
         float4 edges(FX fx, P p) { return edgeStep(fx); }
         float4 flood(FX fx, P p) { return askAround(fx, p.width + p.second + p.gap + p.soft + 4.0); }
