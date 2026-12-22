@@ -8,7 +8,7 @@ extension AppModel {
     /// The selected clips that may be changed, or the one that shows.
     private var editable: [Clip] {
         let list = clips.isEmpty ? [clip].compactMap { $0 } : clips
-        return list.filter { !$0.locked && !comp.lane($0.lane).locked }
+        return list.filter { !isLocked($0) }
     }
 
     /// Changes every selected clip that isn't locked.

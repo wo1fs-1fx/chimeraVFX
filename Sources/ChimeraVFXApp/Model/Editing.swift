@@ -12,7 +12,7 @@ extension AppModel {
     private func targets(_ r: PropRef) -> [PropRef] {
         guard selection.count > 1, selection.contains(r.clip), let from = comp.clip(r.clip) else { return [r] }
         var out = [r]
-        for k in clips where k.id != r.clip && !k.locked && !comp.lane(k.lane).locked {
+        for k in clips where k.id != r.clip && !isLocked(k) {
             switch r.owner {
             case .clip: if k.spec(r.id) != nil { out.append(PropRef(k.id, r.id)) }
             case .effect(let e): if let type = from.effect(e)?.type, let twin = k.effects.first(where: { $0.type == type }) { out.append(PropRef(k.id, r.id, .effect(twin.id))) }
