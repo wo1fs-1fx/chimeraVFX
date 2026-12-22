@@ -6,6 +6,7 @@ import VFXRender
 struct ExportView: View {
     let model: AppModel
     @State private var form: ExportForm
+    @State private var window = WindowBox()
 
     init(model: AppModel) {
         self.model = model
@@ -15,7 +16,7 @@ struct ExportView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ExportStage(form: form, start: model.player.time).padding(20).frame(width: 486)
+                ExportStage(form: form, start: model.player.time).padding(20).frame(width: 560)
                 Line(vertical: true)
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 1) { ForEach(ExportKind.allCases) { k in KindRow(kind: k, on: form.kind == k) { form.kind = k } } }
@@ -27,7 +28,8 @@ struct ExportView: View {
             Line()
             ExportFooter(model: model, form: form).padding(.horizontal, 20).frame(height: 62)
         }
-        .frame(width: 880, height: 588).background(Theme.panel.ui)
+        .frame(width: 954, height: 552).background(Theme.panel.ui).background(WindowReader(box: window)).environment(\.hostWindow, window)
+        .onExitCommand { model.panels.showExport = false }
     }
 }
 
@@ -61,19 +63,14 @@ private struct KindRow: View {
 /// Size, frame rate, quality and so on: only what matters for the chosen kind.
 private struct ExportOptions: View {
     @Bindable var form: ExportForm
-    @State private var custom = false
 
     var body: some View {
         let c = form.choices, picture = form.settings.format.hasPicture
         VStack(alignment: .leading, spacing: 9) {
             if picture {
                 row("Size") {
-                    PickMenu(form.sizeName(c.size), width: 230) {
-                        Button(form.sizeName(.project)) { form.choices.size = .project; custom = false }
-                        Divider()
-                        ForEach(form.kind.sizes, id: \.self) { n in Button(form.sizeName(.side(n))) { form.choices.size = .side(n); custom = false } }
-                        Divider()
-                        Button("Custom…") { let s = form.size(c.size) ?? (form.comp.width, form.comp.height); form.choices.size = .custom(s.0, s.1); custom = true }
+                    menu(form.sizeName(c.size)) {
+                        [size(.project), .line] + form.kind.sizes.map { size(.side($0)) } + [.line, .act("Custom…", on: isCustom) { let s = form.size(c.size) ?? (form.comp.width, form.comp.height); form.choices.size = .custom(s.0, s.1) }]
                     }
                 }
                 if case .custom(let w, let h) = c.size {
@@ -84,23 +81,28 @@ private struct ExportOptions: View {
                     }
                 }
                 row("Frame rate") {
-                    PickMenu(c.fps.map { "\(FrameRate($0).name) fps" } ?? "\(form.plan?.rate.name ?? form.comp.rate.name) fps, \(form.kind == .gif ? "as suits a GIF" : "like the project")", width: 230) {
-                        Button(form.kind == .gif ? "As suits a GIF" : "Like the project (\(form.comp.rate.name) fps)") { form.choices.fps = nil }
-                        Divider()
-                        ForEach(form.kind == .gif ? [10, 12, 15, 20, 25] : [23.976, 24, 25, 29.97, 30, 50, 60], id: \.self) { f in Button("\(FrameRate(f).name) fps") { form.choices.fps = f } }
+                    menu(c.fps.map { "\(FrameRate($0).name) fps" } ?? "\(form.plan?.rate.name ?? form.comp.rate.name) fps, \(form.kind == .gif ? "as suits a GIF" : "like the project")") {
+                        let own = Menus.Item.act(form.kind == .gif ? "As suits a GIF" : "Like the project (\(form.comp.rate.name) fps)", on: c.fps == nil) { form.choices.fps = nil }
+                        return [own, .line] + (form.kind == .gif ? [10, 12, 15, 20, 25] : [23.976, 24, 25, 29.97, 30, 50, 60]).map { f in .act("\(FrameRate(f).name) fps", on: c.fps == f) { form.choices.fps = f } }
                     }
                 }
             }
             if !form.kind.qualities.isEmpty { row("Quality") { Segments($form.choices.quality, form.kind.qualities, height: 22) } }
             if form.kind == .sound { row("Kind") { Segments($form.choices.wav, [(false, "M4A"), (true, "WAV")], height: 22); Text(c.wav ? "Uncompressed" : "Small, plays everywhere").font(Theme.font(11, 450).ui).foregroundStyle(Theme.text3.ui) } }
             HStack(spacing: 22) {
-                if form.settings.format.hasSound, picture { toggle("Sound", c.audio) { form.choices.audio = $0 } }
+                if form.settings.format.hasSound, picture {
+                    if form.audible { toggle("Sound", c.audio) { form.choices.audio = $0 } } else { Text("No sound on the timeline").font(Theme.font(12, 460).ui).foregroundStyle(Theme.text3.ui).frame(height: 18) }
+                }
                 if form.settings.format.canBeTransparent { toggle("See-through background", c.transparent) { form.choices.transparent = $0 } }
             }
             .padding(.leading, 84)
         }
         .padding(.leading, 9)
     }
+
+    private var isCustom: Bool { if case .custom = form.choices.size { return true }; return false }
+    private func size(_ s: ExportChoices.Size) -> Menus.Item { .act(form.sizeName(s), on: form.choices.size == s) { form.choices.size = s } }
+    private func menu(_ title: String, _ items: @escaping () -> [Menus.Item]) -> some View { MenuField(width: 230, items: items) { Text(title).font(Theme.font(11, 520).ui).foregroundStyle(Theme.text.ui).lineLimit(1) } }
 
     private func row<V: View>(_ title: String, @ViewBuilder _ content: () -> V) -> some View {
         HStack(spacing: 6) { Text(title).font(Theme.font(12, 480).ui).foregroundStyle(Theme.text2.ui).frame(width: 78, alignment: .leading); content(); Spacer(minLength: 0) }.frame(height: 24)
@@ -123,15 +125,7 @@ private struct ExportStage: View {
     var body: some View {
         let c = form.comp
         VStack(alignment: .leading, spacing: 14) {
-            ZStack {
-                Theme.void.ui
-                if form.settings.format.hasPicture {
-                    if form.settings.transparent { Checkers().aspectRatio(ratio, contentMode: .fit) }
-                    if let i = preview.image { Image(decorative: i, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fit) }
-                } else { Image(systemName: "waveform").font(.system(size: 54, weight: .ultraLight)).foregroundStyle(Theme.accent.faded(0.6).ui) }
-            }
-            .frame(height: 330).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
+            stage.frame(maxWidth: .infinity)
             strip
             HStack(spacing: 8) {
                 Segments(Binding(get: { form.range != nil }, set: { on in form.range = on ? marked : nil }), [(false, "Everything"), (true, "A Part")])
@@ -147,7 +141,24 @@ private struct ExportStage: View {
         .onChange(of: c.duration) { show() }
     }
 
-    private var ratio: Double { Double(max(1, form.comp.width)) / Double(max(1, form.comp.height)) }
+    /// The frame as it will be: with another shape than the project's it gets bars.
+    @ViewBuilder private var stage: some View {
+        if form.settings.format.hasPicture {
+            let w = Double(form.plan?.width ?? form.comp.width), h = Double(form.plan?.height ?? form.comp.height), k = min(520 / max(1, w), 300 / max(1, h))
+            ZStack {
+                Color.black
+                if form.settings.transparent { Checkers().aspectRatio(Double(max(1, form.comp.width)) / Double(max(1, form.comp.height)), contentMode: .fit) }
+                if let i = preview.image { Image(decorative: i, scale: 2).resizable().interpolation(.high).aspectRatio(contentMode: .fit) }
+            }
+            .frame(width: max(30, w * k), height: max(20, h * k)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
+        } else {
+            Image(systemName: "waveform").font(.system(size: 54, weight: .ultraLight)).foregroundStyle(Theme.accent.faded(0.6).ui)
+                .frame(maxWidth: .infinity).frame(height: 292).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.void.ui))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.edgeSoft.ui, lineWidth: 1))
+        }
+    }
+
     private func show() { preview.show(form.project, form.comp, at: time, transparent: form.settings.transparent) }
 
     /// The marked range; without one, the ten seconds around the playhead.
@@ -158,19 +169,19 @@ private struct ExportStage: View {
 
     private var span: String {
         let c = form.comp, a = form.range?.lowerBound ?? 0, b = form.range?.upperBound ?? c.duration
-        return "\(TimeText.clock(a)) – \(TimeText.clock(b))   \(lengthText(b - a)) long"
+        return "\(TimeText.clock(a)) – \(TimeText.clock(b))   \(b - a < 60 ? String(format: "%.1f s", b - a) : lengthText(b - a)) long"
     }
 
     @ViewBuilder private var notes: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let t = form.trouble { note(t, Theme.bad, "xmark.octagon.fill") }
-            ForEach(form.hints.prefix(3), id: \.self) { h in note(h, Theme.text2, "exclamationmark.triangle.fill") }
+            if let t = form.trouble { note(t, "xmark.octagon.fill", Theme.bad) }
+            ForEach(form.hints.prefix(3), id: \.self) { h in note(h.text, h.warns ? "exclamationmark.triangle.fill" : "info.circle", h.warns ? Theme.warn : Theme.text3) }
         }
     }
-    private func note(_ t: String, _ ink: NSColor, _ symbol: String) -> some View {
+    private func note(_ t: String, _ symbol: String, _ ink: NSColor) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle((ink == Theme.bad ? Theme.bad : Theme.warn).ui)
-            Text(t).font(Theme.font(11.5, 460).ui).foregroundStyle(ink.ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(ink.ui)
+            Text(t).font(Theme.font(11.5, 460).ui).foregroundStyle((ink == Theme.bad ? Theme.bad : Theme.text2).ui).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -185,27 +196,32 @@ private struct ExportStage: View {
                 Theme.void.faded(0.62).ui.frame(width: max(0, a)).clipShape(RoundedRectangle(cornerRadius: 5))
                 Theme.void.faded(0.62).ui.frame(width: max(0, w - b)).clipShape(RoundedRectangle(cornerRadius: 5)).offset(x: b)
                 RoundedRectangle(cornerRadius: 5).strokeBorder((form.range == nil ? Theme.edgeHover : Theme.accent).ui, lineWidth: form.range == nil ? 1 : 1.5).frame(width: max(4, b - a)).offset(x: a)
-                if form.range != nil { ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill(Theme.accent.ui).frame(width: 3, height: 14).offset(x: h, y: 13) } }
+                ForEach([a + 4, b - 7], id: \.self) { h in Capsule().fill((form.range == nil ? Theme.text3 : Theme.accent).ui).frame(width: 3, height: 14).offset(x: h, y: 13) }
                 Rectangle().fill(Theme.text.ui).frame(width: 1.5, height: 48).offset(x: min(w - 1.5, max(0, px - 0.75)), y: -4)
             }
             .contentShape(Rectangle())
-            .onContinuousHover { p in if case .active(let q) = p, grabbed == nil { time = moment(q.x, w, d) } }
+            .onContinuousHover { p in
+                guard grabbed == nil else { return }
+                if case .active(let q) = p { look(moment(q.x, w, d)); (min(abs(q.x - a), abs(q.x - b)) < 9 ? NSCursor.resizeLeftRight : .arrow).set() } else { NSCursor.arrow.set() }
+            }
             .gesture(DragGesture(minimumDistance: 0).onChanged { e in
-                let t = moment(e.location.x, w, d)
-                time = t
-                if grabbed == nil, let r = form.range, abs(e.translation.width) > 1 {
+                let t = moment(e.location.x, w, d), r = form.range ?? 0...d, f = form.comp.frame
+                look(t)
+                if grabbed == nil, abs(e.translation.width) > 1 {
                     let da = abs(x(r.lowerBound) - e.startLocation.x), db = abs(x(r.upperBound) - e.startLocation.x)
-                    if min(da, db) < 12 { grabbed = da <= db }
+                    if min(da, db) < 9 { grabbed = da <= db }
                 }
-                if let start = grabbed, let r = form.range {
-                    let f = form.comp.frame
-                    form.range = start ? min(t, r.upperBound - f)...r.upperBound : r.lowerBound...max(t, r.lowerBound + f)
-                }
+                guard let start = grabbed else { return }
+                let new = start ? min(t, r.upperBound - f)...r.upperBound : r.lowerBound...max(t, r.lowerBound + f)
+                // Pulled out all the way, it is everything again.
+                form.range = new.lowerBound <= 0 && new.upperBound > d - f / 2 ? nil : new
             }.onEnded { _ in grabbed = nil })
         }
         .frame(height: 40)
     }
 
+    /// The end of the last frame is a good place for a range to end, but there is nothing to see any more.
+    private func look(_ t: Double) { time = min(t, max(0, form.comp.duration - form.comp.frame)) }
     private func moment(_ x: CGFloat, _ w: CGFloat, _ d: Double) -> Double { form.comp.snapToFrame(min(max(0, Double(x / max(1, w)) * d), d)) }
 }
 
@@ -235,7 +251,7 @@ private struct ExportFooter: View {
         HStack(spacing: 10) {
             HStack(spacing: 0) {
                 TextField("", text: $form.name, prompt: Text("Name").foregroundStyle(Theme.text3.ui)).textFieldStyle(.plain).font(Theme.font(12.5, 540).ui).foregroundStyle(Theme.text.ui).tint(Theme.accent.ui).focused($typing)
-                    .onSubmit { form.start(model) }
+                    .onSubmit { form.start(model) }.onExitCommand { model.panels.showExport = false }
                 if !form.ending.isEmpty { Text(form.ending).font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text3.ui) }
             }
             .padding(.horizontal, 9).frame(width: 232, height: 28).well(typing)
