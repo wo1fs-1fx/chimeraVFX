@@ -67,9 +67,9 @@ public final class FrameContext {
             held = []
         }
         c.addCompletedHandler { [weak engine, foreign] b in
-            guard b.error != nil else { return }
+            guard let e = b.error else { return }
             engine?.failed.withLock { $0 = true }
-            GPU.shared.stop(foreign)
+            if !e.isElsewhere { GPU.shared.stop(foreign) }
         }
         c.commit()
         sent.append(c)

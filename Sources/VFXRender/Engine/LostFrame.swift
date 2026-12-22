@@ -7,8 +7,7 @@ import VFXCore
 struct LostFrame: Error {
     /// What an error of the graphics processor means.
     static func reason(_ e: Error, _ what: String = "this frame") -> Error {
-        // (The code is the same as for faults of our own.)
-        e.localizedDescription.contains("InnocentVictim") ? LostFrame() : CommandError("\(gaveUp) \(what): \(e.localizedDescription)")
+        e.isElsewhere ? LostFrame() : CommandError("\(gaveUp) \(what): \(e.localizedDescription)")
     }
 
     /// The graphics processor stopped, whoever did it.
@@ -23,4 +22,9 @@ struct LostFrame: Error {
         }
         throw CommandError("\(others) Close the ones that use it a lot, then try again.")
     }
+}
+
+extension Error {
+    /// Another program did it. (The code is the same as for faults of our own.)
+    var isElsewhere: Bool { localizedDescription.contains("InnocentVictim") }
 }
