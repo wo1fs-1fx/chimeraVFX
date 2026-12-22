@@ -248,7 +248,8 @@ import VFXCore
         // Another change ends the line that was undone.
         try h.edit("a", who: "t") { p in p.name = "X"; return ((), "Name X") }
         #expect(try h.undo("a", redo: true, who: "t") == nil)
-        #expect(try h.undo("a", redo: false, who: "t") == "Name X")
+        // Who takes back the work of somebody else hears whose it was.
+        #expect(try h.undo("a", redo: false, who: "bob") == "Name X (by t)")
         #expect(try s.load("a").name == "2")
         #expect(try h.undo("a", redo: false, who: "t") == "Name 2")
         #expect(try h.undo("a", redo: false, who: "t") == "Name 1")
@@ -261,7 +262,7 @@ import VFXCore
         let h = FileHost(store: store())
         try h.create(project("a", "0"), who: "Ada")
         for (i, who) in ["Ada", "Bob"].enumerated() { try h.edit("a", who: who) { p in p.name = String(i + 1); return ((), "Name \(i + 1)") } }
-        #expect(try h.undo("a", redo: false, who: "Ada") == "Name 2 by Bob")
+        #expect(try h.undo("a", redo: false, who: "Ada") == "Name 2 (by Bob)")
         #expect(try h.undo("a", redo: true, who: "Bob") == "Name 2")
         #expect(try h.undo("a", redo: false, who: "Bob") == "Name 2")
         #expect(try h.undo("a", redo: false, who: "Ada") == "Name 1")

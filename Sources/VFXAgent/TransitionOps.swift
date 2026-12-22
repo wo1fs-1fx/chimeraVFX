@@ -250,12 +250,12 @@ enum Transitions {
             var n = 0
             for k in clips {
                 if side != "end" {
-                    if k.transitionIn != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
+                    if p.comp(f.comp.id)?.clip(k.id)?.transitionIn != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
                     // The cut's transition may be kept by the clip before it.
-                    if let o = Timeline.neighbor(k, after: false, in: f.comp), o.transitionOut != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
+                    if let o = Timeline.neighbor(k, after: false, in: f.comp), p.comp(f.comp.id)?.clip(o.id)?.transitionOut != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
                 }
                 if side != "start" {
-                    if k.transitionOut != nil, p.comp(f.comp.id)?.clip(k.id)?.transitionOut != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
+                    if p.comp(f.comp.id)?.clip(k.id)?.transitionOut != nil { n += 1; Edits.change(k.id, f.comp.id, in: &p) { $0.transitionOut = nil } }
                     if let o = Timeline.neighbor(k, after: true, in: f.comp), p.comp(f.comp.id)?.clip(o.id)?.transitionIn != nil { n += 1; Edits.change(o.id, f.comp.id, in: &p) { $0.transitionIn = nil } }
                 }
             }
