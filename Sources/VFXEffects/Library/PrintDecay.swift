@@ -84,5 +84,40 @@ extension PrintMetal {
       float ragged = (vnoise(d * 2.2 / max(r, 1.0) + h.xy * 50.0) - 0.5) * 0.9 + (vnoise(d * 6.0 / max(r, 1.5) + h.yx * 70.0) - 0.5) * 0.4;
       return smoothstep(0.6, -0.6, length(d) - r * (1.0 + ragged)) * (0.45 + 0.55 * m.y);
     }
+    // A crumpled sheet: folded again and again along parallel lines, each time in another direction and finer, then opened. Folding mirrors what
+    // lies beyond a line, so creases bounce off each other as they do in real paper. x: how much light a place catches, about -1..1; y: creases, 0..1.
+    static float2 crumple(float2 p, float2 light, float cell, int folds, float calm, float seed) {
+      float2 sum = 0.0, place = p / cell; float weight = 0.62;
+      for (int i = 0; i < folds; i++) {
+        float3 h = hash31(float(i) * 5.7 + seed); p = turn(p, h.x * TAU); light = turn(light, h.x * TAU);
+        float x = p.x / cell + h.y * 9.0 + 40.0, w = x * 0.7 + h.z * 50.0, k = fract(w); x += 0.66 * mix(hash11(floor(w)), hash11(floor(w) + 1.0), k * k * (3.0 - 2.0 * k));
+        float line = floor(x), u = x - line, away = min(u, 1.0 - u) * cell, id = float(i) * 7.0 + seed;
+        float tilt = hash12(float2(line, id)) * 2.0 - 1.0, next = hash12(float2(line + (u < 0.5 ? -1.0 : 1.0), id)) * 2.0 - 1.0, strong = weight * (i < 3 ? 1.0 : calm * smoothstep(0.30, 0.62, vnoise(place * (2.0 + float(i) * 0.7) + h.xy * 60.0)) * 1.5);
+        sum.x += strong * light.x * (tilt * 0.62 + (tilt - next) * 0.55 * exp(-away / (cell * 0.10)));
+        sum.y = max(sum.y, min(1.0, strong * 1.5) * (1.0 - 0.75 * float(i) / float(folds)) * smoothstep(0.35, 1.3, abs(tilt - next)) * exp(-away / 1.25));
+        bool back = fmod(line, 2.0) > 0.5; p.x = (back ? 1.0 - u : u) * cell; if (back) light.x = -light.x;
+        cell *= 0.79; weight *= 0.89;
+      }
+      return sum;
+    }
+    // What is under it all: 0 plaster, 1 paper, 2 concrete, 3 rust, 4 bare metal, 5 brick, 6 boards.
+    static float3 ground(int kind, float2 q) {
+      float3 h = float3(fbm(q * 0.05, 4), fbm(q * 0.011 + 3.0, 4), vnoise(q * 0.8)); float pit = max(specks(q, 34.0, 0.55, 21.0), specks(q + 11.0, 13.0, 0.35 * h.y, 22.0));
+      if (kind == 1) return float3(0.89, 0.86, 0.79) * (0.96 + 0.10 * h.x + 0.05 * (h.z - 0.5)) * (1.0 - 0.10 * fibers(q, 34.0, 2.0));
+      if (kind == 2) return float3(0.57, 0.56, 0.54) * (0.72 + 0.35 * h.x + 0.28 * h.y + 0.10 * (h.z - 0.5)) * (1.0 - 0.45 * pit);
+      if (kind == 3) { float3 c = mix(float3(0.23, 0.11, 0.07), float3(0.66, 0.31, 0.12), smoothstep(0.30, 0.68, h.x * 0.6 + h.y * 0.4)); return mix(c, float3(0.86, 0.52, 0.24), smoothstep(0.60, 0.78, h.x) * 0.6) * (0.82 + 0.36 * h.z) * (1.0 - 0.5 * pit); }
+      if (kind == 4) return float3(0.62, 0.64, 0.67) * (0.80 + 0.30 * vnoise(q * float2(0.9, 0.02)) + 0.18 * h.y) * (1.0 - 0.3 * pit);
+      if (kind == 5) {
+        float2 b = (q + jagged(q * 0.03, 3) * 3.0) / float2(168.0, 62.0); b.x += 0.5 * fmod(abs(floor(b.y)), 2.0); float3 r = hash32(floor(b) + 4.0); float2 d = (0.5 - abs(fract(b) - 0.5)) * float2(168.0, 62.0);
+        float gap = min(d.x, d.y) - 2.5 - 3.0 * h.x, in = smoothstep(-0.8, 0.8, gap); float3 c = mix(float3(0.42, 0.21, 0.16), float3(0.58, 0.35, 0.26), r.x) * (0.62 + 0.34 * r.y + 0.42 * h.x) * (0.80 + 0.40 * h.y) * (1.0 - 0.35 * pit);
+        float3 mortar = float3(0.62, 0.58, 0.52) * (0.62 + 0.5 * h.x); return mix(mortar * (0.72 + 0.28 * smoothstep(0.0, -4.0, gap)), c * (1.0 + 0.16 * exp(-max(gap, 0.0) / 3.0)), in);
+      }
+      if (kind == 6) {
+        float x = q.x / 230.0, board = floor(x), d = (0.5 - abs(fract(x) - 0.5)) * 230.0; float r = hash11(board + 2.0); float2 g = q * float2(0.045, 0.0035) + float2(board * 7.0, r * 90.0); g.x += 1.2 * fbm(q * float2(0.008, 0.0022) + board * 3.0, 3);
+        float grain = 0.5 + 0.5 * sin(g.x * 9.0 + 5.0 * fbm(g, 3)); float3 c = mix(float3(0.42, 0.31, 0.21), float3(0.70, 0.56, 0.40), 0.35 + 0.35 * grain * h.x + 0.4 * (r - 0.3)) * (0.86 + 0.28 * vnoise(q * float2(0.7, 0.03)));
+        return c * smoothstep(0.5, 3.5, d) * (1.0 + 0.10 * exp(-d / 6.0));
+      }
+      return float3(0.83, 0.80, 0.74) * (0.84 + 0.22 * h.x + 0.10 * h.y + 0.07 * (h.z - 0.5)) * (1.0 - 0.25 * pit);
+    }
     """
 }

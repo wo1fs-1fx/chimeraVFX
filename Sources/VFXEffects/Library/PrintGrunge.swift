@@ -77,15 +77,6 @@ extension PrintEffects {
           return float4(paint, scratch * (1.0 - crack) - crack, coat, rub);
         }
 
-        static float3 ground(P p, float2 q, float4 s) {
-          float3 h = float3(fbm(q * 0.05, 4), fbm(q * 0.011 + 3.0, 4), vnoise(q * 0.8)); float pit = max(specks(q, 34.0, 0.55, 21.0), specks(q + 11.0, 13.0, 0.35 * h.y, 22.0));
-          if (p.under == 1) return float3(0.89, 0.86, 0.79) * (0.96 + 0.10 * h.x + 0.05 * (h.z - 0.5)) * (1.0 - 0.10 * fibers(q, 34.0, 2.0));
-          if (p.under == 2) return float3(0.57, 0.56, 0.54) * (0.72 + 0.35 * h.x + 0.28 * h.y + 0.10 * (h.z - 0.5)) * (1.0 - 0.45 * pit);
-          if (p.under == 3) { float3 c = mix(float3(0.23, 0.11, 0.07), float3(0.66, 0.31, 0.12), smoothstep(0.30, 0.68, h.x * 0.6 + h.y * 0.4)); return mix(c, float3(0.86, 0.52, 0.24), smoothstep(0.60, 0.78, h.x) * 0.6) * (0.82 + 0.36 * h.z) * (1.0 - 0.5 * pit); }
-          if (p.under == 4) return float3(0.62, 0.64, 0.67) * (0.80 + 0.30 * vnoise(q * float2(0.9, 0.02)) + 0.18 * h.y) * (1.0 - 0.3 * pit);
-          return float3(0.83, 0.80, 0.74) * (0.84 + 0.22 * h.x + 0.10 * h.y + 0.07 * (h.z - 0.5)) * (1.0 - 0.25 * pit);
-        }
-
         float4 effect(FX fx, P p) {
           float4 pic = fx.src(), s = fx.pass(0, fx.uv), r = fx.pass(1, fx.uv), near = fx.pass(2, fx.uv); float2 q = place(fx, p); float3 c = plain(pic);
           // Old color first: blacks lift, colors tire, everything leans to one tone.
@@ -99,7 +90,7 @@ extension PrintEffects {
           float3 grimy = mix(float3(1.0), float3(0.34, 0.28, 0.22), dirt * 0.9) * (1.0 - 0.8 * speck); c *= grimy;
           // Light comes from the top left: the broken rim of the paint catches it, and throws a thin shadow on the ground.
           float2 e = fx.unit() * 1.2; float lit = fx.pass(1, fx.uv + e).r - fx.pass(1, fx.uv - e).r;
-          float3 base = ground(p, q, s) * mix(float3(1.0), p.tint.rgb * 1.15, p.cast * 0.6), coat = mix(base, float3(0.90, 0.88, 0.83), 0.6) * (0.90 + 0.14 * g);
+          float3 base = ground(p.under, q) * mix(float3(1.0), p.tint.rgb * 1.15, p.cast * 0.6), coat = mix(base, float3(0.90, 0.88, 0.83), 0.6) * (0.90 + 0.14 * g);
           base *= (1.0 - 0.45 * smoothstep(0.25, 0.95, near.r)) * mix(float3(1.0), grimy, 0.6); coat *= mix(float3(1.0), grimy, 0.5);
           if (p.under == 3) c *= mix(float3(1.0), float3(0.80, 0.48, 0.26), clamp((1.0 - near.r) * 1.3, 0.0, 0.8) * r.r);
           c = mix(c, coat, r.a * 0.8); float3 worn = p.under == 5 ? mix(coat, c, r.r) : mix(mix(base, coat, r.b), c, r.r); worn *= 1.0 + 0.55 * max(lit, 0.0) - 0.60 * max(-lit, 0.0);
