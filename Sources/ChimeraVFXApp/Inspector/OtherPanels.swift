@@ -159,7 +159,7 @@ struct MarkerPanel: View {
         if let k = c.markers.first(where: { $0.id == id }) {
             let list = c.markers, at = list.firstIndex { $0.id == id } ?? 0, usual = RulerView.color(Marker(id: "", t: 0, kind: k.kind)), now = RulerView.color(k)
             VStack(alignment: .leading, spacing: 0) {
-                Top(symbol: k.kind.symbol, tint: now, below: "\(k.kind.name) \(at + 1) of \(list.count)") {
+                Top(symbol: k.kind.symbol, tint: now, below: "Marker \(at + 1) of \(list.count)") {
                     NameField(k.name, prompt: "Name this marker") { n in m.editMarker(id, "Rename Marker") { $0.name = n } }
                 }
                 VStack(alignment: .leading, spacing: 0) {
