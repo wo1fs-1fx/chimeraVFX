@@ -1,3 +1,6 @@
+import CoreGraphics
+import Foundation
+import ImageIO
 import Testing
 @testable import VFXAgent
 import VFXCore
@@ -11,5 +14,73 @@ struct MontageTests {
         #expect(p.media.count == 3 && Set(p.media.map(\.id)).count == 3)
         #expect(Set(shots.compactMap { p.item($0.media)?.path }) == [Material.beach.path, Material.sunset.path])
         #expect(p.mainComp.clips.contains { $0.kind == .audio && p.item($0.media)?.path == Material.song.path })
+    }
+
+    @Test func slowMotion() throws {
+        let b = try Bench.trip()
+        b.ok(["op": "cut_to_beat", "media": [.string(Material.beach.path)], "duration": 4, "speed": 0.5])
+        let c = try b.comp, shots = c.clips.filter { $0.kind == .video && $0.lane == 0 }
+        #expect(!shots.isEmpty && shots.allSatisfy { $0.speed == 0.5 && $0.sourceIn + $0.sourceDuration <= 6.05 } && abs(c.duration - 4) < 1)
+        // What is too short for that gets slower still, rather than ending before the cut.
+        b.no(["op": "cut_to_beat", "speed": 0], "speed")
+    }
+
+    // MARK: Pictures of other shapes
+
+    /// Gray, with something red at the right that the eye goes to.
+    private static let sign: URL = {
+        let u = Material.folder.appendingPathComponent("sign.png"), w = 1280, h = 720
+        if let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            g.setFillColor(CGColor(gray: 0.55, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            g.setFillColor(CGColor(red: 0.95, green: 0.1, blue: 0.1, alpha: 1)); g.fillEllipse(in: CGRect(x: 980, y: 260, width: 200, height: 200))
+            if let i = g.makeImage(), let d = CGImageDestinationCreateWithURL(u as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, i, nil); CGImageDestinationFinalize(d) }
+        }
+        return u
+    }()
+
+    /// Cropped to an upright frame, the sign stays in it, also when the picture is mirrored, turned or moves; and no edge of the picture comes in.
+    @Test func cropsKeepWhatTheEyeGoesTo() throws {
+        for more in [[:], ["flip": true], ["rotation": 180], ["motion": "Slow Push In"]] as [[String: JSON]] {
+            let b = try Bench.trip(width: 360, height: 640)
+            b.ok(["op": "add_clip", "file": .string(Self.sign.path), "duration": 2])
+            if let m = more["motion"] { b.ok(["op": "apply_motion", "clip": "sign", "motion": m]) } else if !more.isEmpty { b.ok(["op": "set", "clip": "sign", "set": .object(more)]) }
+            b.ok(["op": "fit_media", "clip": "sign", "style": "crop"])
+            let p = try b.project
+            for t in [0.1, 1.9] {
+                let g = Self.pixels(try b.engine.tools.frame(p, p.main, at: t, side: 640).image), red = g.filter { $0.r > 150 && $0.g < 90 }
+                #expect(red.count * 100 > g.count, "\(more) at \(t): \(red.count) of \(g.count)")
+                #expect(!g.contains { $0.r < 40 && $0.g < 40 }, "\(more) at \(t): there is black")
+            }
+        }
+    }
+
+    private static func pixels(_ i: CGImage) -> [(r: Int, g: Int)] {
+        let w = 90, h = 160
+        var d = [UInt8](repeating: 0, count: w * h * 4)
+        guard let g = CGContext(data: &d, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+        g.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return stride(from: 0, to: d.count, by: 4).map { (Int(d[$0]), Int(d[$0 + 1])) }
+    }
+
+    /// Whole pictures with something soft behind them, or cropped even where little of them is left.
+    @Test func montagesFillTheFrameAsAsked() throws {
+        for (fit, cropped) in [("crop", true), ("blur", false)] {
+            let b = try Bench.trip(width: 360, height: 640)
+            b.ok(["op": "cut_to_beat", "media": [.string(Self.sign.path), .string(Material.sunset.path)], "duration": 4, "fit": .string(fit)])
+            let c = try b.comp, p = try b.project, shots = c.clips.filter { $0.lane == 0 && $0.kind == .image }
+            #expect(!shots.isEmpty && shots.allSatisfy { ($0.fit == .fill) == cropped }, "\(fit)")
+            #expect(shots.allSatisfy { k in !Structure.hasBars(k, p, c) || c.clips.contains { $0.link != nil && $0.link == k.link && $0.fit == .fill } }, "\(fit)")
+        }
+    }
+
+    /// The frame of a project can have the shape of a picture, large enough for titles.
+    @Test func theFrameOfAPicture() throws {
+        let b = Bench()
+        for (u, w, h) in [(Material.tower, 960, 1920), (Self.sign, 1920, 1080), (Material.street, 1080, 1920)] {
+            let r = b.ok(["op": "create_project", "name": .string("Like \(u.lastPathComponent)"), "format": .string(u.path)])
+            #expect(r.data["width"] == .num(w) && r.data["height"] == .num(h), "\(r.message)")
+        }
+        b.no(["op": "create_project", "name": "x", "format": "/nowhere/a.jpg"], "There is no file")
+        b.no(["op": "create_project", "name": "x", "format": .string(Material.song.path)], "has no picture")
     }
 }

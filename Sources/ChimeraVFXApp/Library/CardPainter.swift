@@ -332,8 +332,8 @@ final class CardPainter: @unchecked Sendable {
         return CGRect(x: x.clamped(0, 1 - size), y: y.clamped(0, 1 - size), width: size, height: size)
     }
 
-    private func project(_ m: MotionPreset, on b: Backdrop) throws -> Project {
-        let key = "motion:\(m.id):\(b.key)"
+    private func project(_ m: MotionPreset, on b: Backdrop, amount: Double = 1) throws -> Project {
+        let key = "motion:\(m.id):\(b.key):\(amount)"
         if let s = staged, s.key == key { return s.project }
         var p = Project(id: "motion", name: "Motion"), c = p.mainComp, k: Clip
         c.background = CardPainter.ground
@@ -361,7 +361,7 @@ final class CardPainter: @unchecked Sendable {
         c.clips = [k]
         p.mainComp = c
         let e = Evaluator(project: p, comp: c), size = Stage.size(k, e, at: 0) ?? c.size
-        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.duration, at: m.group == .emphasis ? 0.3 : 0))
+        m.apply(&c.clips[0], .init(comp: c, size: size, duration: m.duration, amount: amount, at: m.group == .emphasis ? 0.3 : 0))
         p.mainComp = c
         staged = (key, p, CardPainter.whole)
         return p
@@ -371,15 +371,22 @@ final class CardPainter: @unchecked Sendable {
 
     /// A movement in one picture: where the card was before, fainter the longer ago, with its outlines over it. Camera moves show how the view travels.
     private func trace(_ m: MotionPreset, on b: Backdrop) throws -> CGImage {
-        let p = try project(m, on: b)
-        guard let k = p.mainComp.clip("sample") else { throw CommandError("Nothing to move.") }
-        if m.group == .camera { return try travel(p, k) }
+        var p = try project(m, on: b)
+        guard var k = p.mainComp.clip("sample") else { throw CommandError("Nothing to move.") }
         let d = m.duration, last = k.duration - 0.02
-        let begin = m.group == .leave ? last - d : (m.group == .emphasis ? 0.3 : 0), length = m.group == .loop ? k.duration : d
+        let begin = m.group == .leave ? last - d : (m.group == .emphasis ? 0.3 : 0), length = m.group == .loop || m.group == .camera ? k.duration : d
+        // What only moves a little would look like nothing in a picture that stands still: here it moves more.
+        let little = travelled(p, k, from: begin, to: begin + length), enough = 0.05
+        if little > 0.002, little < enough {
+            p = try project(m, on: b, amount: min(5, enough / little))
+            k = p.mainComp.clip("sample") ?? k
+        }
+        if m.group == .camera { return try travel(p, k) }
         // Letters that arrive one after the other, and lines that draw themselves, show it halfway.
         if !m.kinds.contains(.image) { return try draw(p, at: middle(p, from: begin, to: begin + length)) }
-        // Where the card hardly moves (fades, blurs), time runs across it: the start at its left edge, the end at its right.
-        if travelled(p, k, from: begin, to: begin + length) < 0.09 { return try sweep(p, k, from: begin, to: begin + length, rest: m.group == .leave ? 0 : last) }
+        // Where the card hardly moves (fades, blurs), time runs across it: the start at its left edge, the end at its right. (Of a turn in space strips tell nothing.)
+        let turns = ["rotationX", "rotationY"].contains { k.props[$0]?.isAnimated ?? false }
+        if !turns, travelled(p, k, from: begin, to: begin + length) < 0.09 { return try sweep(p, k, from: begin, to: begin + length, rest: m.group == .leave ? 0 : last) }
         let steps: [(t: Double, alpha: Double)]
         switch m.group {
         case .leave: steps = [(last, 0.1), (last - d * 0.2, 0.16), (last - d * 0.4, 0.26), (last - d * 0.6, 0.42), (0, 1)]

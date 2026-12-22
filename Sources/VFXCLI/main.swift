@@ -10,13 +10,13 @@ let tool = CommandLineTool(Array(CommandLine.arguments.dropFirst()), environment
 let interrupts = [SIGINT, SIGTERM, SIGHUP].map { s in
     signal(s, SIG_IGN)
     let i = DispatchSource.makeSignalSource(signal: s, queue: .global())
-    i.setEventHandler { if tool.stop() { exit(128 + s) } }
+    i.setEventHandler { if tool.stop(s) { exit(128 + s) } }
     i.resume()
     return i
 }
 
 // The main thread stays free for the parts of the system that need it.
-let worker = Thread { exit(tool.run()) }
+let worker = Thread { let code = tool.run(); exit(tool.stopped.map { 128 + $0 } ?? code) }
 worker.stackSize = 8 << 20
 worker.start()
 dispatchMain()

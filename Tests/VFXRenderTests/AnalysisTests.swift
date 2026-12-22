@@ -184,6 +184,19 @@ import Testing
         #expect(worst(b.bars, found.bars) < p.near && abs(found.bars.count - b.bars.count) <= 1, "\(found.bars) \(b.bars)")
     }
 
+    /// Slow and fast songs are counted right or twice as fast or slow, and then `near` says how it is meant.
+    @Test func countedTheOtherWay() throws {
+        for bpm in [62.0, 120, 176] {
+            let song = band(bpm), m = try file(song.sound), found = try Analysis.beats(m, project: "p")
+            #expect([0.5, 1, 2].contains { abs(found.bpm / bpm - $0) < 0.01 }, "\(bpm): \(found.bpm)")
+            for k in [0.5, 1, 2] where (50...220).contains(bpm * k) {
+                let b = try Analysis.beats(m, project: "p", near: bpm * k)
+                #expect(abs(b.bpm / bpm - k) < 0.01 && abs(Double(b.beats.count) - Double(song.beats.count) * k) <= 2, "\(bpm) × \(k): \(b.bpm), \(b.beats.count) of \(song.beats.count)")
+                if k <= 1 { #expect(b.beats.allSatisfy { t in song.beats.contains { abs($0 - t) < 0.02 } }) }
+            }
+        }
+    }
+
     @Test func clickTrack() throws {
         var tape = Tape(12)
         let click = Self.piece(0.03) { t in sin(2 * .pi * 1000 * t) * exp(-t / 0.006) }, real = (0..<23).map { 0.25 + Double($0) * 0.5 }

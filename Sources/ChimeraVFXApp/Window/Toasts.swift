@@ -63,6 +63,9 @@ extension String {
     /// With the apostrophes of print. The engine's messages have plain ones, which agents and scripts prefer.
     var typeset: String { contains("'") ? replacingOccurrences(of: "(?<=\\p{L})'(?=\\p{L})", with: "’", options: .regularExpression) : self }
 
+    /// Without empty lines at the end. Return is how many finish what they type, and an empty last line pushes the others about.
+    var withoutEmptyEnd: String { var s = self[...]; while s.last?.isNewline ?? false { s.removeLast() }; return String(s) }
+
     /// The first sentence, for lists with one line for each. The rest shows while the pointer rests on it.
     var gist: String {
         let l = split(whereSeparator: \.isNewline).first.map(String.init) ?? self
