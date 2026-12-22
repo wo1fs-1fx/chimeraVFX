@@ -214,10 +214,13 @@ final class LanesView: NSView {
         switch t {
         case .clip(let id): guard let b = scene.blocks[id] else { return }; r = rect(b)
         case .edge(let e):
-            guard let b = scene.blocks[e.clip] else { return }
-            let q = rect(b), x = e.atStart ? q.minX : q.maxX, cut = Timeline.neighbor(b.clip, after: !e.atStart, in: scene.comp) != nil
-            let w = min(q.width / 2, max(9, CGFloat(0.25 * state.perSecond)))
-            r = CGRect(x: cut ? x - w : (e.atStart ? x : x - w), y: q.minY, width: cut ? 2 * w : w, height: q.height)
+            // Where the transition will lie. Far out it would hardly be seen, so it is at least 12 points wide.
+            guard let i = scene.comp.index(e.clip) else { return }
+            var next = scene.comp
+            let new = model.transition("", at: e, of: next.clips[i])
+            if e.atStart { next.clips[i].transitionIn = new } else { next.clips[i].transitionOut = new }
+            guard let w = Timeline.transitions(next).first(where: { $0.owner == e.clip && $0.atStart == e.atStart }), let q = rect(w) else { return }
+            r = q.width < 12 ? CGRect(x: q.midX - 6, y: q.minY, width: 12, height: q.height) : q
         }
         let s = CGPath(roundedRect: r.insetBy(dx: 1, dy: 1), cornerWidth: min(5, r.width / 2), cornerHeight: min(5, r.width / 2), transform: nil)
         c.setFillColor(Theme.accentBright.withAlphaComponent(0.28).cgColor)
