@@ -342,7 +342,7 @@ extension AppModel {
     /// Cuts the clips at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
         let t = now, id = compID, over = comp.clips.contains { t > $0.start + tolerance && t < $0.end - tolerance }
-        guard over else { say("The playhead isn't inside a clip that can be cut."); return }
+        guard over else { say("The playhead isn’t inside a clip that can be cut."); return }
         let list = all ? unlocked(comp.clips.filter { t > $0.start && t < $0.end }) : running(), ids = Set(list.map(\.id))
         guard !list.isEmpty else { return }
         var new: [ID] = []
