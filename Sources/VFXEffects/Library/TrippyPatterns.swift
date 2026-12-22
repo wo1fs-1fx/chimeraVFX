@@ -66,10 +66,11 @@ extension TrippyEffects {
         }
         float4 effect(FX fx, P p) {
           float4 c = fx.src(), fine = fx.pass(0, fx.uv); float2 q = turn(fx.pos - fx.size * 0.5, -p.angle) / max(p.size, 3.0); float r = length(q), t = fx.time * p.speed;
-          // The blurred picture is a landscape; bands are drawn on its hills. Roots make the hills in dark pictures as high as in bright ones.
-          float high = p.bend * (3.2 * sqrt(luma(fx.pass(1, fx.uv).rgb)) + 1.2 * sqrt(luma(fine.rgb))), a = atan2(q.y, q.x) / TAU, b = atan2(-q.y, -q.x) / TAU + 0.5;
+          // The blurred picture is a landscape; bands are drawn on its hills. Roots make the hills in dark pictures as high as in bright
+          // ones, and what stands out from its surroundings counts most.
+          float wide = sqrt(luma(fx.pass(1, fx.uv).rgb)), near = sqrt(luma(fine.rgb)), high = p.bend * (3.2 * wide + 1.2 * near + 1.6 * (near - wide)), a = atan2(q.y, q.x) / TAU, b = atan2(-q.y, -q.x) / TAU + 0.5;
           float x = p.pattern == 0 || p.pattern == 3 ? q.y - high : r - high, x2 = x; if (p.pattern == 2) { x += a * 3.0; x2 += b * 3.0; }
-          float share = mix(0.5, clamp(pow(luma(plain(fine)), 0.75) * 1.05, 0.08, 0.92), p.shade), w = min(fwidth(x), fwidth(x2));
+          float share = mix(0.5, clamp(pow(luma(plain(fine)), 0.75) * 1.05 + 1.2 * (near - wide), 0.08, 0.92), p.shade), w = min(fwidth(x), fwidth(x2));
           float lit = band(x - t, share, w);
           if (p.pattern == 3) { float y = q.x + high, k = mix(0.5, share, 0.6), o = band(y, k, fwidth(y)), v = band(x - t, k, w); lit = v * o + (1.0 - v) * (1.0 - o); }
           float3 light = mix(p.light.rgb, saturateColor(plain(fine), 1.5) * 1.1 + 0.12, p.color);

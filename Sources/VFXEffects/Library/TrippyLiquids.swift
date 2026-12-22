@@ -232,34 +232,42 @@ extension TrippyEffects {
         about: "Bright parts of the picture smear away along soft invisible currents, like wet paint or a fading dream.",
         tags: ["flow", "smudge", "trail", "wind", "haze", "feedback", "ethereal", "ink", "smoke"],
         params: [
-            .number("length", "Length", 1.6, 0.05...4, .seconds, "How long a smear lives", slider: 0.1...4),
+            .number("length", "Length", 2.4, 0.05...4, .seconds, "How long a smear lives", slider: 0.1...4),
             .choice("what", "Smears", "bright", [("bright", "Bright Parts"), ("dark", "Dark Parts")]),
-            .percent("threshold", "Threshold", 45, 0...100, "Only parts brighter (or darker) than this smear; 0 smears everything"),
-            .px("flow", "Flow", 260, 0...3000, "How far the currents carry it in a second", slider: 0...800),
+            .percent("threshold", "Threshold", 42, 0...100, "Only parts brighter (or darker) than this smear; 0 smears everything"),
+            .px("flow", "Flow", 390, 0...3000, "How far the currents carry it in a second", slider: 0...800),
             .px("size", "Swirl Size", 380, 30...4000, "", slider: 80...1200),
             .angle("drift", "Wind", -90, "The direction everything also drifts in"),
             .percent("wind", "Wind Strength", 25, 0...100),
             .angle("hue", "Color Drift", 40, "How far colors shift in a second on the way"),
-            .percent("haze", "Haze", 30, 0...100, "A soft glow over everything"),
+            .percent("haze", "Haze", 40, 0...100, "A soft glow over everything, and smears dissolve like smoke instead of running like paint"),
         ],
         presets: [
-            EffectPreset("Rising Souls", ["length": 2.5, "flow": 300, "size": 260, "wind": 75, "threshold": 50]), EffectPreset("Painted Air", ["length": 1, "flow": 420, "size": 200, "wind": 0, "threshold": 10, "hue": 0, "haze": 0]),
-            EffectPreset("Ink in Water", ["what": "dark", "length": 2.5, "flow": 200, "size": 300, "drift": 90, "threshold": 60, "hue": 0, "haze": 0]), EffectPreset("Fever", ["length": 3, "flow": 360, "size": 500, "hue": 150, "haze": 60]),
+            EffectPreset("Rising Souls", ["length": 3, "flow": 420, "size": 240, "wind": 75, "threshold": 50, "haze": 60]), EffectPreset("Painted Air", ["length": 1, "flow": 420, "size": 200, "wind": 0, "threshold": 10, "hue": 0, "haze": 0]),
+            EffectPreset("Ink in Water", ["what": "dark", "length": 2.5, "flow": 200, "size": 300, "drift": 90, "threshold": 60, "hue": 0, "haze": 12]), EffectPreset("Fever", ["length": 3.5, "flow": 560, "size": 500, "hue": 150, "haze": 60]),
         ],
         passes: [.blur(scale: 0.25) { _ in 40 }, .run("effect")], memory: .feedback(warmup: { Int($0["length"] * 40) }), animated: true, margin: { min(700, $0["length"] * $0["flow"] * 0.8) },
         shader: kit + loop + """
         static float current(FX fx, P p, float2 at) { return fbm(float3(at / p.size, fx.time * 0.12), 2); }
         static float4 hazy(FX fx, P p, float4 c, float2 uv) { float4 g = fx.prev(uv); return mix(c, float4(blendScreen(c.rgb, g.rgb * 0.55), max(c.a, g.a * 0.55)), p.haze); }
+        static float join(P p, float4 c) { return p.threshold <= 0.0 ? 1.0 : smoothstep(p.threshold - 0.10, p.threshold + 0.12, max3(c.r, c.g, c.b)); }
+        // A smear hardly brighter than what is below lies over it like a thin veil, a much brighter one covers it. And back.
+        static float4 cover(float4 more, float thin) { more = max(more, 0.0); return more * more / (more + thin); }
+        static float4 uncover(float4 seen, float thin) { seen = max(seen, 0.0); return 0.5 * (seen + sqrt(seen * seen + 4.0 * seen * thin)); }
         float4 effect(FX fx, P p) {
           bool dark = p.what == 1; float4 now = flip(hazy(fx, p, fx.src(), fx.uv), dark);
           // Along the contour lines of a noise nothing piles up and nothing tears.
           float e = p.size * 0.06; float2 v = float2(current(fx, p, fx.pos + float2(0, e)) - current(fx, p, fx.pos - float2(0, e)), current(fx, p, fx.pos - float2(e, 0)) - current(fx, p, fx.pos + float2(e, 0))) * 7.0;
           v = v * (1.0 - p.wind * 0.6) + p.wind * float2(cos(p.drift), sin(p.drift));
-          float2 from = fx.uv - v * p.flow / fx.fps / fx.size; float4 old = fx.last(from); old = flip(premul(hueShift(plain(old), p.hue / fx.fps), old.a), dark);
-          // What stood out from the picture is smear already. The picture itself only joins it where it is bright enough.
-          float4 was = flip(hazy(fx, p, fx.before(from), from), dark); float3 more = old.rgb - was.rgb;
-          float smear = smoothstep(0.01, 0.06, max3(more.r, more.g, more.b)), join = p.threshold <= 0.0 ? 1.0 : smoothstep(p.threshold - 0.08, p.threshold + 0.08, max3(was.r, was.g, was.b));
-          return flip(now + max(old * max(smear, join) - now, 0.0) * pow(0.2, 1.0 / max(p.length * fx.fps, 1.0)), dark);
+          // Taken a little softer every time, so that no smear keeps a hard front. What stands out from the picture is smear already; the
+          // picture itself only joins it where it is bright enough.
+          float2 from = fx.uv - v * p.flow / fx.fps / fx.size, soft = 5.0 * p.haze * sqrt(60.0 / fx.fps) * fx.unit(); float4 s = float4(0.0); float thin = 0.15 * p.haze + 1e-3;
+          for (int i = 0; i < 4; i++) {
+            float2 at = from + (float2(float(i % 2), float(i / 2)) * 2.0 - 1.0) * soft; float4 was = flip(hazy(fx, p, fx.before(at), at), dark), more = uncover(flip(fx.last(at), dark) - was, thin);
+            s += 0.25 * max((was + more) * smoothstep(0.01, 0.05, max3(more.r, more.g, more.b)), was * join(p, was));
+          }
+          s = premul(hueShift(plain(s), p.hue / fx.fps), s.a) * pow(0.2, 1.0 / max(p.length * fx.fps, 1.0));
+          return flip(now + cover(s - now, thin), dark);
         }
         """)
 }
