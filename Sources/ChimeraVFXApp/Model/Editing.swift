@@ -429,7 +429,7 @@ extension AppModel {
     func moveLanes(_ by: Int) {
         let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
-        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, comp: id, in: &p) }
+        edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, trading: true, comp: id, in: &p) }
     }
 
     /// Changes flags of the selected clips together: when some have it and some don't, all get it.

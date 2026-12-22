@@ -70,7 +70,7 @@ final class MoveHold: Hold {
         copies = [:]
         let list = Set(moving.map(\.id)), comp = base.id
         let went: Void? = model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MoveHold.gesture) { [moving] q in
-            guard copying else { Timeline.move(list, by: dt, lanes: dl, comp: comp, in: &q); return }
+            guard copying else { Timeline.move(list, by: dt, lanes: dl, trading: true, comp: comp, in: &q); return }
             // The copies are linked to each other like the originals; the transitions stay at the cuts of those.
             let new = q.renewed(moving, beside: q.comp(comp)?.clips ?? [])
             for (k, n) in zip(moving, new) { copies[k.id] = n.id }

@@ -66,6 +66,7 @@ enum CommandWords {
         Muted: silent off quiet silence
         Solo: only
         Locked: protect unlock
+        Follow a New Null: parent parenting group controller rig camera pick whip
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio

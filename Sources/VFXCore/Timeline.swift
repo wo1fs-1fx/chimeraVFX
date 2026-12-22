@@ -902,15 +902,16 @@ public enum Timeline {
         return moving.contains { $0.kind != .audio } ? k.lane : min(-1, k.lane + dl)
     }
 
-    /// Moves clips by a time and a number of lanes, keeping their arrangement. Where they would cover other clips they go to free lanes.
+    /// Moves clips by a time and a number of lanes, keeping their arrangement. Where they would cover other clips they go to free lanes, or
+    /// with `trading` they change places with those: layers get in front of each other and behind.
     /// On the magnetic main lane a clip goes in at the cut nearest to its start and the others close up. What lies over it, and what is
     /// linked to it, stays with it.
-    public static func move(_ ids: Set<ID>, by d: Double, lanes dl: Int, comp: ID, in p: inout Project) {
+    public static func move(_ ids: Set<ID>, by d: Double, lanes dl: Int, trading: Bool = false, comp: ID, in p: inout Project) {
         p.edit(comp) { c in
             let moving = c.clips.filter { ids.contains($0.id) }.sorted { $0.start < $1.start }
             guard let first = moving.first?.start else { return }
             let shift = c.snapToFrame(max(-first, d))
-            carry(moving, by: shift, lanes: dl, in: &c) { main, rest in
+            carry(moving, by: shift, lanes: dl, trading: trading && dl != 0, in: &c) { main, rest in
                 // Each at the cut nearest to where it is held, one after the other. With the rest closed up its old place is a cut too: a
                 // clip that hasn't moved stays.
                 var row: [Clip] = [], i = 0, t = 0.0
@@ -939,7 +940,7 @@ public enum Timeline {
 
     /// The common part of both: `order` puts those that go into the main lane between the rest of it. Without `shift` the others move as far
     /// as the first of those.
-    private static func carry(_ moving: [Clip], by shift: Double?, lanes dl: Int, in c: inout Comp, order: (_ main: [Clip], _ rest: [Clip]) -> [Clip]) {
+    private static func carry(_ moving: [Clip], by shift: Double?, lanes dl: Int, trading: Bool = false, in c: inout Comp, order: (_ main: [Clip], _ rest: [Clip]) -> [Clip]) {
         let old = c, ids = Set(moving.map(\.id)), row = Row(c.clips, magnetic: c.magnetic)
         let main = c.magnetic ? moving.filter { landing($0, dl, with: moving) == 0 } : [], inMain = Set(main.map(\.id)), new = main.filter { $0.lane != 0 && row.groups[$0] != nil }
         let leaving = main.isEmpty ? [] : moving.filter { $0.lane == 0 && !inMain.contains($0.id) }
@@ -973,11 +974,59 @@ public enum Timeline {
         }
         // What is taken along keeps its lanes, and `untangle` makes room. What was asked for goes where there is room.
         c.clips += along.map(there)
-        lay(moving.filter { !inMain.contains($0.id) }.map { k in var n = there(k); n.lane = landing(k, dl, with: moving); return n }, in: &c)
+        let landed = moving.filter { !inMain.contains($0.id) }.map { k in var n = there(k); n.lane = landing(k, dl, with: moving); return n }
+        if trading { giveWay(to: landed, up: dl > 0, in: &c) }
+        lay(landed, in: &c)
         // Keeps the order clips had in the file.
         let place = Dictionary(old.clips.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         c.clips.sort { (place[$0.id] ?? 0) < (place[$1.id] ?? 0) }
         if c.magnetic { untangle(&c) }
+    }
+
+    /// Makes room on the lanes that clips go to. When they go down, what is in the way there rises until it is in front of them, and what is
+    /// in the way of that rises too: everything else keeps its order. When they go up, it falls behind them, if nothing is there; otherwise
+    /// they have to go further up themselves. What is locked, or lies on a closed lane, stays.
+    private static func giveWay(to new: [Clip], up: Bool, in c: inout Comp) {
+        let e = c.frame * 0.51, low = c.magnetic ? 1 : 0, all = c, coming = new.filter { $0.kind != .audio && $0.lane >= low }
+        /// Clips of a lane that transitions tie to each other go together.
+        struct Run { var clips: [Clip], lane: Int; let stays: Bool }
+        func meet(_ a: [Clip], _ b: [Clip]) -> Bool { a.contains { x in b.contains { x.start < $0.end - e && x.end > $0.start + e } } }
+        guard coming.contains(where: { k in all.clips.contains { $0.lane == k.lane && meet([$0], [k]) } }) else { return }
+        let tied = Set(transitions(c).filter { $0.from != nil }.compactMap(\.to))
+        var runs: [Run] = []
+        for k in c.clips.filter({ $0.lane >= low }).sorted(by: { ($0.lane, $0.start) < ($1.lane, $1.start) }) {
+            if tied.contains(k.id), let last = runs.last, last.lane == k.lane { runs[runs.count - 1] = Run(clips: last.clips + [k], lane: k.lane, stays: last.stays || k.locked) } else {
+                runs.append(Run(clips: [k], lane: k.lane, stays: k.locked || !isOpen(k.lane, in: c)))
+            }
+        }
+        func inWay(_ k: Clip) -> [Int] { runs.indices.filter { runs[$0].lane == k.lane && meet(runs[$0].clips, [k]) } }
+        if up {
+            for k in coming.sorted(by: { $0.lane > $1.lane }) {
+                let way = inWay(k), falls: [Int] = way.compactMap { i in
+                    guard !runs[i].stays else { return nil }
+                    for l in stride(from: k.lane - 1, through: low, by: -1) {
+                        guard isOpen(l, in: all), !runs.contains(where: { $0.lane == l && meet($0.clips, runs[i].clips) }) else { return nil }
+                        if !coming.contains(where: { $0.lane == l && meet([$0], runs[i].clips) }) { return l }
+                    }
+                    return nil
+                }
+                if falls.count == way.count { for (i, l) in zip(way, falls) { runs[i].lane = l } }
+            }
+        } else {
+            let fixed = coming.filter { k in !inWay(k).contains { runs[$0].stays } }.map { Run(clips: [$0], lane: $0.lane, stays: true) } + runs.filter(\.stays)
+            var risen: [Run] = []
+            for i in runs.indices where !runs[i].stays {
+                let was = runs[i].lane
+                while true {
+                    let l = runs[i].lane
+                    if let under = risen.filter({ $0.lane >= l && meet($0.clips, runs[i].clips) }).map(\.lane).max() { runs[i].lane = under + 1 } else if
+                        (l != was && !isOpen(l, in: all)) || fixed.contains(where: { $0.lane == l && meet($0.clips, runs[i].clips) }) { runs[i].lane = l + 1 } else { break }
+                }
+                if runs[i].lane != was { risen.append(runs[i]) }
+            }
+        }
+        let lanes = Dictionary(runs.flatMap { r in r.clips.map { ($0.id, r.lane) } }, uniquingKeysWith: { a, _ in a })
+        for i in c.clips.indices { if let l = lanes[c.clips[i].id] { c.clips[i].lane = l } }
     }
 
     /// Removes clips. With `ripple` what follows on their lanes closes up; the magnetic main lane always does.
