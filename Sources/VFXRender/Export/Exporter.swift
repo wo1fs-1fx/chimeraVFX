@@ -310,6 +310,7 @@ public struct ExportPlan: Sendable {
         switch format {
         // Between flat graphics (a fifth of it) and photos in motion (half as much again).
         case .gif: return Int(pixels * quality.pick(0.3, 0.38, 0.48, 0.48))
+        // At most: flat graphics make a quarter of it.
         case .png: return Int(pixels * (quality == .best ? 2.8 : 1.2))
         case .m4a: return Int(seconds * Double(MovieExport.soundRate(quality)) / 8)
         case .wav: return Int(seconds * Mixer.rate) * 6
