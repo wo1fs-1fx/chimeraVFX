@@ -13,7 +13,7 @@ struct Backdrop: @unchecked Sendable {
 }
 
 /// How a card explains itself while the pointer is over it.
-enum Manner {
+enum CardManner {
     /// It moves by itself.
     case plays
     /// Without it to the left of the pointer, with it to the right.
@@ -23,7 +23,7 @@ enum Manner {
     /// Just the result, for as long as the pointer is there.
     case stands
 
-    static func of(_ item: LibraryItem) -> Manner {
+    static func of(_ item: LibraryItem) -> CardManner {
         switch item {
         case .transition, .title, .motion, .generator: return .plays
         case .stack(let id): return PresetRegistry.shared.stacks.first { $0.id == id }?.effects.contains { EffectRegistry.shared[$0.type]?.plays ?? false } ?? false ? .plays : .compares
@@ -431,8 +431,8 @@ final class CardPainter: @unchecked Sendable {
 
     // MARK: The clip's own picture
 
-    /// The clip a `Shot` was made of, as large as thumbnails need it.
-    func picture(_ shot: Shot) throws -> CGImage {
+    /// The clip a `OwnShot` was made of, as large as thumbnails need it.
+    func picture(_ shot: OwnShot) throws -> CGImage {
         try engine.image(shot.project, comp: shot.comp, at: shot.time, scale: min(1, Double(CardPainter.width * 2) / Double(max(1, shot.width))), transparent: shot.clear).image
     }
 

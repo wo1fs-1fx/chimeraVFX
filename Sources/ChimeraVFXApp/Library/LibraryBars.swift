@@ -185,7 +185,7 @@ struct LibraryChips: View {
         if state.searching { hits } else if state.allChips, state.tab != .media { all } else { row }
     }
 
-    private var titled: [Shelf] { state.shelves.filter { !$0.title.isEmpty } }
+    private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
 
     @ViewBuilder private var shelves: some View {
         ForEach(titled) { s in Chip(s.title, on: state.current == s.id, symbol: s.symbol) { state.go(to: s.id) }.id(s.id) }
@@ -215,7 +215,7 @@ struct LibraryChips: View {
 
     private var all: some View {
         HStack(alignment: .top, spacing: 0) {
-            Flow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
+            ChipFlow(gap: 5) { shelves }.padding(.leading, 10).frame(maxWidth: .infinity, alignment: .leading)
             more
         }
         .padding(.bottom, 8)
@@ -250,7 +250,7 @@ struct LibraryChips: View {
 }
 
 /// Puts views next to each other, and goes on in the next row where the width ends.
-struct Flow: Layout {
+struct ChipFlow: Layout {
     var gap: CGFloat = 5
 
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

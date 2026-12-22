@@ -19,7 +19,7 @@ struct Card: Identifiable, Hashable {
 }
 
 /// Cards that belong together, with a title over them.
-struct Shelf: Identifiable, Hashable {
+struct CardShelf: Identifiable, Hashable {
     enum Shape { case cards, tiles, rows }
     let id: String
     let title: String
@@ -120,9 +120,9 @@ enum Catalog {
     }
 
     /// The shelves of a tab. The media tab puts the project's files in front of them.
-    static func shelves(_ tab: Tab) -> [Shelf] {
-        func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: Shelf.Shape = .cards) -> Shelf? {
-            items.isEmpty ? nil : Shelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
+    static func shelves(_ tab: Tab) -> [CardShelf] {
+        func shelf(_ id: String, _ title: String, _ symbol: String, _ items: [LibraryItem], _ shape: CardShelf.Shape = .cards) -> CardShelf? {
+            items.isEmpty ? nil : CardShelf(id: id, title: title, symbol: symbol, shape: shape, cards: items.compactMap { card($0, on: id) })
         }
         let all = EffectRegistry.shared.all
         switch tab {
@@ -135,7 +135,7 @@ enum Catalog {
                 + EffectCategory.allCases.compactMap { c in shelf(c.rawValue, c.name, c.symbol, list.filter { $0.category == c }.map { .effect($0.id, preset: nil) }) }
         case .transitions:
             let list = all.filter { $0.kind == .transition }
-            var filed: Set<String> = [], out: [Shelf?] = []
+            var filed: Set<String> = [], out: [CardShelf?] = []
             for g in transitions {
                 let ids = g.ids.filter { id in list.contains { $0.id == id } }
                 filed.formUnion(ids)
@@ -149,9 +149,9 @@ enum Catalog {
             return MotionPreset.Group.allCases.compactMap { g in shelf(g.rawValue, g.name, symbol(g), PresetRegistry.shared.motions.filter { $0.group == g }.map { .motion($0.id) }) }
         case .looks:
             let looks = LookStore.shared.all
-            var names: [String] = [], out: [Shelf] = []
+            var names: [String] = [], out: [CardShelf] = []
             for l in looks where l.origin == .builtIn && !names.contains(l.category) { names.append(l.category) }
-            func add(_ id: String, _ title: String, _ symbol: String, _ list: [Look]) { if !list.isEmpty { out.append(Shelf(id: id, title: title, symbol: symbol, cards: list.map { card($0, on: id) })) } }
+            func add(_ id: String, _ title: String, _ symbol: String, _ list: [Look]) { if !list.isEmpty { out.append(CardShelf(id: id, title: title, symbol: symbol, cards: list.map { card($0, on: id) })) } }
             add("mine", "My Looks", "person.crop.circle", looks.filter { $0.origin == .mine })
             for n in names { add("look." + n, n, "camera.filters", looks.filter { $0.origin == .builtIn && $0.category == n }) }
             return out

@@ -36,7 +36,7 @@ struct LibraryView: View {
         .background(Theme.panel.ui)
         .overlay { if dropping { DropGlow() } }
         .onDrop(of: [.fileURL], isTargeted: $dropping) { list in
-            FileDrop.urls(list) { model.bring($0, state) }
+            LibraryDrop.urls(list) { model.bring($0, state) }
             return true
         }
     }
@@ -133,7 +133,7 @@ private struct NothingHere: View {
 }
 
 /// Files out of a drop, in the order they came.
-enum FileDrop {
+enum LibraryDrop {
     static func urls(_ list: [NSItemProvider], _ done: @escaping @MainActor ([URL]) -> Void) {
         let all = DispatchGroup(), lock = NSLock()
         nonisolated(unsafe) var found: [Int: URL] = [:]

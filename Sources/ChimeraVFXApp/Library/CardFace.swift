@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// A layer that changes at once, without fading by itself.
-class Quiet: CALayer {
+class QuietLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { nil }
 }
 private final class QuietText: CATextLayer {
@@ -42,15 +42,15 @@ final class CardFace {
     static let caption: CGFloat = 20
     static let round: CGFloat = 6
 
-    let root = Quiet()
-    private let ground = Quiet(), still = Quiet(), moving = Quiet(), before = Quiet(), cut = Quiet(), line = Quiet(), edge = Quiet(), glyph = Quiet(), star = Quiet(), done = Quiet(), pill = Quiet()
-    private let name = QuietText(), badge = QuietText(), value = QuietText(), valuePill = Quiet()
+    let root = QuietLayer()
+    private let ground = QuietLayer(), still = QuietLayer(), moving = QuietLayer(), before = QuietLayer(), cut = QuietLayer(), line = QuietLayer(), edge = QuietLayer(), glyph = QuietLayer(), star = QuietLayer(), done = QuietLayer(), pill = QuietLayer()
+    private let name = QuietText(), badge = QuietText(), value = QuietText(), valuePill = QuietLayer()
     private let used = QuietShape()
     /// Where a preview player puts its own layer.
-    let stage = Quiet()
+    let stage = QuietLayer()
 
     private(set) var card: Card?
-    private(set) var shape = Shelf.Shape.cards
+    private(set) var shape = CardShelf.Shape.cards
     private var scale: CGFloat = 2
     /// Where the picture is, in the face.
     private(set) var frame = CGRect.zero
@@ -85,7 +85,7 @@ final class CardFace {
 
     // MARK: Content
 
-    func show(_ c: Card, _ s: Shelf.Shape, in r: CGRect, scale k: CGFloat) {
+    func show(_ c: Card, _ s: CardShelf.Shape, in r: CGRect, scale k: CGFloat) {
         let same = card == c && shape == s && scale == k && root.frame.size == r.size
         root.frame = r
         guard !same else { return }
