@@ -205,7 +205,11 @@ enum Driver {
             return
         }
         if let js = s["studio"]?.text {
-            if let w = StudioWindow.windows.values.first { let r = try? await w.web.evaluateJavaScript(js); print("driver: studio: \(r.map { "\($0)" } ?? "nothing")") } else { print("driver: the studio isn't open") }
+            // (WebKit's own way of waiting for the answer crashes when there is none.)
+            if let w = StudioWindow.windows.values.first {
+                let r = await withCheckedContinuation { c in w.web.evaluateJavaScript(js) { v, _ in c.resume(returning: v.map { "\($0)" } ?? "nothing") } }
+                print("driver: studio: \(r)")
+            } else { print("driver: the studio isn't open") }
             await pause(0.3)
         }
         if s["move"] != nil { let p = point(s["move"]); mouse(.mouseMoved, p, flags(s)); hover(p); await pause(0.2) }
