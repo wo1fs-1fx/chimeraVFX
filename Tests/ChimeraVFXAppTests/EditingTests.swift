@@ -214,7 +214,8 @@ import VFXCore
         let m = try model(.solid, ["position": Prop(.point(.zero), keys: [Keyframe(0, .point(.zero)), Keyframe(1, .point(Vec2(9, 9)))])]), desk = Desk(m)
         for (id, code, word) in [("rotation", "tim * 2", "Did you mean “time”?"), ("rotation", "sin(time)", "Math.sin"), ("rotation", "value +", "finished"), ("rotation", "value ) 2", "can’t be read"), ("rotation", "value()", "can’t be used with brackets"),
                                  ("rotation", "var x = 2;", "no value"), ("rotation", "0 / 0", "isn’t a number"), ("rotation", "[]", "empty list"), ("rotation", "while (true) {}", "too long"), ("rotation", "thisComp.layer(\"Nobody\").rotation", "no clip called “Nobody”"),
-                                 ("rotation", "thisComp.layer(9).rotation", "no clip 9"), ("rotation", "[1, 2]", "needs"), ("position", "5", "needs"), ("position", "value[2].x", "“value[2].x”"), ("position", "key(1).value.x.y", "doesn’t exist"), ("rotation", "thisLayer.cornerPin", "no “cornerPin”"), ("rotation", "new Array(-1)", "Array")] {
+                                 ("rotation", "thisComp.layer(9).rotation", "no clip 9"), ("rotation", "[1, 2]", "needs"), ("position", "5", "needs"), ("position", "value[2].x", "“value[2].x”"), ("position", "key(1).value.x.y", "doesn’t exist"), ("rotation", "thisLayer.cornerPin", "no “cornerPin”"), ("rotation", "new Array(-1)", "Array"),
+                                 ("rotation", "function f(x) { return f(x + 1) } f(0)", "calls itself")] {
             let r = PropRef("c", id)
             guard case .failure(let e) = desk.outcome(of: code, r, m.clip!.spec(r)!) else { Issue.record("\(code): no complaint"); continue }
             #expect(e.text.contains(word) && (e.text.hasPrefix("“") || e.text.prefix(1) == e.text.prefix(1).uppercased()), "\(code): \(e.text)")

@@ -346,6 +346,7 @@ public final class Expressions: @unchecked Sendable {
 
     /// An error without what only we know.
     private static func plain(_ m: String) -> String {
+        if m.contains("call stack") { return "a function in it calls itself without an end" }
         var s = m.hasPrefix("Error: ") ? String(m.dropFirst(7)) : m
         for f in ["__plus(", "__minus(", "__times(", "__over(", "__rest("] { s = s.replacingOccurrences(of: f, with: "(") }
         return s

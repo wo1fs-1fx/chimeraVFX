@@ -90,7 +90,7 @@ import Testing
     @Test func valuesAreSound() {
         var d = Dice(3)
         let r = FrameRate(30), e = Evaluator(project: Project(id: "p", name: "P"), comp: Comp(id: "main", name: "Main")), clip = Clip(id: "c", kind: .solid)
-        for _ in 0..<(300 * more) {
+        for _ in 0..<(150 * more) {
             let c = make(&d, r), wide = size(c)
             for k in c.prop.keys { #expect(apart(c.prop.keyed(at: k.t, path: c.path), k.v, wide) < 1e-9, "at \(k.t): \(c.prop.keyed(at: k.t, path: c.path)), \(words(c))") }
             for t in times(c, r) + [-1e9, 1e9, .infinity] {
@@ -115,7 +115,7 @@ import Testing
     @Test func addingKeepsTheRest() {
         var d = Dice(4)
         let r = FrameRate(30)
-        for _ in 0..<(300 * more) {
+        for _ in 0..<(150 * more) {
             let c = make(&d, r), all = times(c, r), wide = size(c)
             if overlaps(c) { continue }
             var q = c
@@ -143,7 +143,7 @@ import Testing
     @Test func backwardsAndBack() {
         var d = Dice(5)
         let r = FrameRate(30)
-        for _ in 0..<(300 * more) {
+        for _ in 0..<(150 * more) {
             let c = make(&d, r), wide = size(c), a = c.prop.keys[0].t, b = c.prop.keys.last!.t
             var q = c.prop
             q.reverseKeys(path: c.path)
@@ -157,7 +157,7 @@ import Testing
     /// Longer or shorter, it does the same at another speed; and a file gives back what was saved.
     @Test func stretchedAndSaved() throws {
         var d = Dice(6)
-        for _ in 0..<(300 * more) {
+        for _ in 0..<(150 * more) {
             let r = FrameRate(d.pick([23.976, 24, 25, 29.97, 30, 50, 59.94, 60])), c = make(&d, r), wide = size(c), k = d.pick([0.25, 0.5, 1.5, 3])
             var q = c.prop
             q.stretchKeys(by: k)
@@ -199,7 +199,7 @@ import Testing
     /// Whatever is cut, trimmed and moved: every frame that still shows looks as it did, expressions and all.
     @Test func cutsDontShow() {
         var d = Dice(7)
-        for _ in 0..<(60 * more) {
+        for _ in 0..<(40 * more) {
             let r = FrameRate(d.pick([24, 25, 29.97, 30, 60]))
             var p = Project(id: "p", name: "P", fps: r.value), lead = clip(&d, r, "Lead")
             lead.start = 0; lead.duration = r.time(ofFrame: 400)

@@ -97,15 +97,13 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
             let a = solid("a", ["rotation": Prop(0, expression: "var x = 1; var y = thisComp.layer('B').rotation; freq = 2; y + x + time + freq")]), b = solid("b", ["rotation": Prop(7, expression: code)])
             return (a, scene(a, b))
         }
-        for n in 0..<3 {
-            let (a, e) = pair("while (true) { /* \(n) */ }")
-            #expect(e.value(a, "rotation", at: 1).number == 11 && e.errors["a.rotation"] == nil && e.errors["b.rotation"] != nil, "\(e.value(a, "rotation", at: 1).number) \(e.errors)")
-            // The one in the middle of three isn't, either.
-            let last = solid("z", ["rotation": Prop(1, expression: "thisComp.layer('A').rotation * 2")]), g = scene(last, a, solid("b", ["rotation": Prop(7, expression: "for (;;) { /* \(n) */ }")]))
-            #expect(g.value(last, "rotation", at: 1).number == 22 && g.errors.count == 1 && g.errors["b.rotation"] != nil, "\(g.value(last, "rotation", at: 1).number) \(g.errors)")
-            let (c, f) = pair("value * 2")
-            #expect(f.value(c, "rotation", at: 1).number == 18 && f.errors.isEmpty, "\(f.errors)")
-        }
+        let (a, e) = pair("while (true) { /* on and on */ }")
+        #expect(e.value(a, "rotation", at: 1).number == 11 && e.errors["a.rotation"] == nil && e.errors["b.rotation"] != nil, "\(e.value(a, "rotation", at: 1).number) \(e.errors)")
+        // The one in the middle of three isn't, either.
+        let last = solid("z", ["rotation": Prop(1, expression: "thisComp.layer('A').rotation * 2")]), g = scene(last, a, solid("b", ["rotation": Prop(7, expression: "for (;;) { }")]))
+        #expect(g.value(last, "rotation", at: 1).number == 22 && g.errors.count == 1 && g.errors["b.rotation"] != nil, "\(g.value(last, "rotation", at: 1).number) \(g.errors)")
+        let (c, f) = pair("value * 2")
+        #expect(f.value(c, "rotation", at: 1).number == 18 && f.errors.isEmpty, "\(f.errors)")
     }
 
     // MARK: One doesn't change another

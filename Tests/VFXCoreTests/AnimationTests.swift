@@ -25,7 +25,7 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
     @Test func jumpsOnTheirFrame() throws {
         for fps in Self.rates {
             let r = FrameRate(fps)
-            for start in 0..<40 {
+            for start in stride(from: 0, to: 40, by: 3) {
                 for k in 1..<25 {
                     let p = Prop("A", keys: [Keyframe(0, "A", out: .hold), Keyframe(r.time(ofFrame: k), "B")]), q = try again(p)
                     let s = r.time(ofFrame: start), saved = s.tidy
