@@ -29,7 +29,9 @@ final class CommandList {
 
     @ObservationIgnored weak var model: AppModel?
     var query = "" { didSet { if query != oldValue { search() } } }
-    private(set) var hits: [Hit] = []
+    private(set) var hits: [Hit] = [] { didSet { round += 1 } }
+    /// Goes up with every search, so that the list knows when it has to be drawn anew.
+    private(set) var round = 0
     var picked = 0
 
     @ObservationIgnored private var entries: [Entry] = []
@@ -41,11 +43,22 @@ final class CommandList {
     /// Reads what there is to find. Called when the palette opens.
     func open() {
         let own = commands() + clips() + projects()
-        let lib = things()
+        let lib = model?.project == nil ? (entries: [], texts: []) : things()
         entries = own + lib.entries
         texts = own.map { Matcher.Text($0.title, $0.detail) } + lib.texts
         query = ""
         search()
+    }
+
+    /// Reads the library and loads the symbols a little at a time while nothing else goes on, so that the first opening is as quick as the next ones.
+    func prepare() async {
+        await Task.detached(priority: .userInitiated) { _ = LookStore.shared.all }.value
+        let made = read()
+        library = (made.count, made.entries, await Task.detached(priority: .userInitiated) { made.words.map(Matcher.Text.init) }.value)
+        for s in Set(made.entries.map(\.symbol) + CommandList.symbols.values + ClipKind.allCases.map(Theme.symbol) + ["film.stack"]) {
+            try? await Task.sleep(for: .milliseconds(30))
+            for c in [Theme.text2, Theme.accent] { _ = Ink.symbol(s, 12, c, .medium) }
+        }
     }
 
     // MARK: What there is
@@ -94,13 +107,27 @@ final class CommandList {
     }
     private static let symbols = ["chimeraVFX": "gearshape", "File": "doc", "Edit": "pencil", "Clip": "film", "Animate": "diamond", "Insert": "plus", "Mark": "bookmark", "View": "eye", "Window": "macwindow", "Help": "questionmark.circle"]
 
+    /// Everything in the library, read anew when there is more or less of it than before.
     private func things() -> (entries: [Entry], texts: [Matcher.Text]) {
-        guard let m = model, m.project != nil else { return ([], []) }
-        let r = PresetRegistry.shared, looks = LookStore.shared.all, effects = EffectRegistry.shared.all, count = effects.count + r.motions.count + r.titles.count + r.stacks.count + looks.count
-        if library.count == count { return (library.entries, library.texts) }
-        var out: [(Entry, [String])] = []
-        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = []) { out.append((Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol) { [weak m] in m?.use(item) }, tags)) }
-        for d in effects {
+        if library.count != CommandList.count {
+            let made = read()
+            library = (made.count, made.entries, made.words.map(Matcher.Text.init))
+        }
+        return (library.entries, library.texts)
+    }
+    private static var count: Int {
+        let r = PresetRegistry.shared
+        return EffectRegistry.shared.all.count + r.motions.count + r.titles.count + r.stacks.count + LookStore.shared.all.count
+    }
+
+    private func read() -> (count: Int, entries: [Entry], words: [(String, String)]) {
+        var out: [Entry] = [], words: [(String, String)] = []
+        func add(_ item: LibraryItem, _ id: String, _ title: String, _ detail: String, _ kind: String, _ symbol: String, _ tags: [String] = []) {
+            out.append(Entry(id: "\(kind):\(id)", title: title, detail: detail, kind: kind, symbol: symbol) { [weak model] in model?.use(item) })
+            words.append((title, ([kind, detail] + tags).joined(separator: " ")))
+        }
+        let r = PresetRegistry.shared
+        for d in EffectRegistry.shared.all {
             switch d.kind {
             case .filter, .audio: add(.effect(d.id, preset: nil), d.id, d.name, d.category.name, "Effect", d.category.symbol, d.tags)
             case .transition: add(.transition(d.id, preset: nil), d.id, d.name, "", "Transition", d.category.symbol, d.tags)
@@ -111,9 +138,8 @@ final class CommandList {
         // ("Blur In" needn't say that it is one of the ways in.)
         for x in r.motions { add(.motion(x.id), x.id, x.name, x.name.hasSuffix(" " + x.group.name) ? "" : x.group.name, "Motion", PanelState.Library.motion.symbol, x.tags) }
         for x in r.stacks { add(.stack(x.id), x.id, x.name, "Several effects", "Stack", "square.stack.3d.down.right", x.tags) }
-        for x in looks { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
-        library = (count, out.map(\.0), out.map { Matcher.Text($0.0.title, ([$0.0.kind, $0.0.detail] + $0.1).joined(separator: " ")) })
-        return (library.entries, library.texts)
+        for x in LookStore.shared.all { add(.look(x.id), x.id, x.name, x.category, "Look", "camera.filters") }
+        return (out.count, out, words)
     }
 
     private func clips() -> [Entry] {
@@ -341,91 +367,199 @@ struct CommandPalette: View {
             if palette.hits.isEmpty {
                 Text("Nothing is called “\(palette.query)”.").font(Theme.font(12.5, 460).ui).foregroundStyle(Theme.text2.ui).lineLimit(1).truncationMode(.middle).padding(.horizontal, 20)
                     .frame(maxWidth: .infinity).frame(height: 84)
-            } else { list }
+            } else { PaletteList(palette: palette) }
         }
         .frame(width: 620)
         .panelShape(14)
         .onAppear { DispatchQueue.main.async { typing = true } }
         .transition(.scale(scale: 0.985, anchor: .top).combined(with: .opacity))
     }
-
-    private var list: some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                // (Rows are known by their place, so another letter only changes what is written in them.)
-                LazyVStack(spacing: 0) {
-                    ForEach(palette.hits.indices, id: \.self) { i in
-                        if i < palette.hits.count { PaletteRow(hit: palette.hits[i], picked: i == palette.picked) { palette.run(i) } over: { palette.picked = i } }
-                    }
-                }
-                .padding(.horizontal, 6)
-            }
-            .contentMargins(.vertical, 6, for: .scrollContent).scrollIndicators(.never)
-            .mask(VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .black.opacity(palette.hits.count > 9 ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 26) })
-            .frame(height: min(CGFloat(palette.hits.count), 9.5) * 36 + 12)
-            .onChange(of: palette.picked) { scroll.scrollTo(palette.picked) }
-            .onChange(of: palette.now?.id) { if let e = palette.now { Aloud.say([e.title, e.kind, e.needs].compactMap { $0 }.joined(separator: ", ")) } }
-            .onChange(of: palette.query) { scroll.scrollTo(0, anchor: .top) }
-        }
-    }
 }
 
-private struct PaletteRow: View {
-    let hit: CommandList.Hit
-    let picked: Bool
-    let run: () -> Void
-    let over: () -> Void
-
+/// What was found, drawn in one go: as views, ten rows with words in several weights took longer than a frame for every letter typed.
+private struct PaletteList: View {
+    let palette: CommandList
     var body: some View {
-        let e = hit.entry
-        HStack(spacing: 10) {
-            Image(systemName: e.symbol).font(.system(size: 12, weight: .medium)).foregroundStyle((e.needs != nil ? Theme.text3 : (picked ? Theme.accent : Theme.text2)).ui).frame(width: 20)
-            title.frame(maxWidth: 400, alignment: .leading).fixedSize(horizontal: e.title.count < 44, vertical: false)
-            if !e.detail.isEmpty { Text(e.detail).font(Theme.font(11.5, 450).ui).foregroundStyle(Theme.text3.ui) }
-            Spacer(minLength: 8)
-            if e.on { Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(Theme.accent.ui) }
-            if let n = e.needs { Text(n).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui).fixedSize() } else if !e.keys.isEmpty { Keycaps(e.keys) } else if !e.kind.isEmpty { Text(e.kind).font(Theme.font(11, 500).ui).foregroundStyle((picked ? Theme.text2 : Theme.text3).ui).fixedSize() }
-        }
-        .lineLimit(1).truncationMode(.middle).padding(.horizontal, 10).frame(height: 36)
-        .background(RoundedRectangle(cornerRadius: 8).fill((picked ? (e.needs == nil ? Theme.wash : Theme.hover.faded(0.5)) : .clear).ui))
-        .contentShape(Rectangle())
-        // Only a pointer that moves picks: one that rests while the list changes under it doesn't.
-        .onContinuousHover { p in if case .active = p, NSApp.currentEvent?.type == .mouseMoved, !picked { over() } }
-        .onTapGesture(perform: run)
-        .accessibilityElement(children: .combine).accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
+        Rows(palette: palette, round: palette.round, picked: palette.picked)
+            // Half a row at the end says that there is more.
+            .frame(height: min(CGFloat(palette.hits.count), 9.5) * Board.row + 2 * Board.edge)
+            .onChange(of: palette.now?.id) { if let e = palette.now { Aloud.say(Board.spoken(e)) } }
     }
 
-    private var title: Text {
-        let marks = Set(hit.marks), letters = Array(hit.entry.title)
-        guard hit.entry.needs == nil else { return Text(hit.entry.title).font(Theme.font(13, 520).ui).foregroundStyle(Theme.text3.ui) }
-        guard !marks.isEmpty else { return Text(hit.entry.title).font(Theme.font(13, 520).ui).foregroundStyle(Theme.text.ui) }
-        // Runs of matched and other letters.
-        var t = Text(""), i = 0
-        while i < letters.count {
-            var j = i
-            while j < letters.count, marks.contains(j) == marks.contains(i) { j += 1 }
-            t = t + Text(String(letters[i..<j])).font(Theme.font(13, marks.contains(i) ? 700 : 520).ui).foregroundStyle((marks.contains(i) ? Theme.accentBright : Theme.text).ui)
-            i = j
+    private struct Rows: NSViewRepresentable {
+        let palette: CommandList
+        let round: Int, picked: Int
+        func makeNSView(context: Context) -> Board { Board(palette) }
+        func updateNSView(_ v: Board, context: Context) { v.show() }
+    }
+
+    final class Board: NSView {
+        static let row: CGFloat = 36, edge: CGFloat = 6
+        private static let fade: CGFloat = 26
+        private let palette: CommandList
+        private var round = -1, picked = -1
+        /// How far it is scrolled down.
+        private var offset: CGFloat = 0
+        private var pressed: Int?
+        private var titles: [Int: CTLine] = [:]
+        /// The rows for VoiceOver, made when it asks. (It doesn't hold on to what it is given.)
+        private var parts: [Part] = []
+
+        init(_ p: CommandList) { palette = p; super.init(frame: .zero); clipsToBounds = true }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("made in code") }
+
+        override var isFlipped: Bool { true }
+
+        func show() {
+            if palette.round != round { round = palette.round; offset = 0; titles = [:]; pressed = nil }
+            // What is picked shows with a bit of its neighbor, clear of where the list fades out.
+            if palette.picked != picked {
+                picked = palette.picked
+                let y = Board.edge + CGFloat(picked) * Board.row
+                if y - Board.fade < offset { offset = y - Board.fade } else if bounds.height > 0, y + Board.row + Board.fade > offset + bounds.height { offset = y + Board.row + Board.fade - bounds.height }
+            }
+            changed()
         }
-        return t
+        private func changed() { offset = Ink.snap(max(0, min(most, offset))); parts = []; needsDisplay = true }
+        private var most: CGFloat { max(0, CGFloat(palette.hits.count) * Board.row + 2 * Board.edge - bounds.height) }
+        private func place(_ i: Int) -> CGRect { CGRect(x: Board.edge, y: Board.edge + CGFloat(i) * Board.row - offset, width: bounds.width - 2 * Board.edge, height: Board.row) }
+
+        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); changed() }
+
+        // MARK: Drawing
+
+        override func draw(_ dirty: NSRect) {
+            guard let c = NSGraphicsContext.current?.cgContext else { return }
+            for i in palette.hits.indices where place(i).intersects(bounds) { draw(palette.hits[i], i, place(i), c) }
+            if offset < most - 1 { NSGradient(starting: Theme.panel.faded(0), ending: Theme.panel)?.draw(in: CGRect(x: 0, y: bounds.height - Board.fade, width: bounds.width, height: Board.fade), angle: 90) }
+        }
+
+        private func draw(_ h: CommandList.Hit, _ i: Int, _ r: CGRect, _ c: CGContext) {
+            let e = h.entry, on = i == palette.picked, able = e.needs == nil, quiet = on ? Theme.text2 : Theme.text3
+            let base = Ink.snap(r.midY + (Board.plain.ascender + Board.plain.descender) / 2)
+            if on {
+                (able ? Theme.wash : Theme.hover.faded(0.5)).setFill()
+                NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8).fill()
+            }
+            Ink.draw(Ink.symbol(e.symbol, 12, able ? (on ? Theme.accent : Theme.text2) : Theme.text3, .medium), around: CGPoint(x: r.minX + 20, y: r.midY), in: c)
+            // From the right: what is missing, or else the keys, or what kind of thing it is.
+            var end = r.maxX - 10
+            if able, !e.keys.isEmpty { end -= Keycaps.draw(e.keys, endingAt: CGPoint(x: end, y: r.midY), in: c) } else if let words = e.needs ?? (e.kind.isEmpty ? nil : e.kind) {
+                let l = Ink.line(words, Board.small, quiet)
+                end -= l.width
+                Ink.draw(l, at: CGPoint(x: end, y: base), in: c)
+            }
+            if e.on { end -= 16; Ink.draw(Ink.symbol("checkmark", 9.5, Theme.accent, .bold), around: CGPoint(x: end + 3, y: r.midY), in: c) }
+            // From the left: the name and where it lies.
+            let start = r.minX + 40, room = end - 18 - start
+            let title = titles[i] ?? short(Board.title(h), min(400, room), Board.plain, able ? Theme.text : Theme.text3)
+            titles[i] = title
+            write(title, CGPoint(x: start, y: base), c)
+            let used = width(title) + 10
+            guard !e.detail.isEmpty, room - used > 30 else { return }
+            let detail = Ink.line(e.detail, Board.side, Theme.text3)
+            write(detail.width <= room - used ? detail.text : short(detail.text, room - used, Board.side, Theme.text3), CGPoint(x: start + used, y: base), c)
+        }
+
+        private static let plain = Theme.font(13, 520), marked = Theme.font(13, 700), side = Theme.font(11.5, 450), small = Theme.font(11, 500)
+
+        private func width(_ l: CTLine) -> CGFloat { CGFloat(CTLineGetTypographicBounds(l, nil, nil, nil)).rounded(.up) }
+        private func write(_ l: CTLine, _ p: CGPoint, _ c: CGContext) {
+            c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            c.textPosition = p
+            CTLineDraw(l, c)
+        }
+        /// Too long a line gives way in the middle.
+        private func short(_ l: CTLine, _ room: CGFloat, _ f: NSFont, _ color: NSColor) -> CTLine {
+            width(l) <= room ? l : CTLineCreateTruncatedLine(l, Double(room), .middle, Ink.line("…", f, color).text) ?? l
+        }
+
+        /// The name, with the letters that were found lit up.
+        private static func title(_ h: CommandList.Hit) -> CTLine {
+            let letters = Array(h.entry.title), marks = Set(h.entry.needs == nil ? h.marks : [])
+            let out = NSMutableAttributedString()
+            var i = 0
+            while i < letters.count {
+                let lit = marks.contains(i)
+                var j = i
+                while j < letters.count, marks.contains(j) == lit { j += 1 }
+                out.append(NSAttributedString(string: String(letters[i..<j]), attributes: [.font: lit ? marked : plain, .foregroundColor: lit ? Theme.accentBright : (h.entry.needs == nil ? Theme.text : Theme.text3)]))
+                i = j
+            }
+            return CTLineCreateWithAttributedString(out)
+        }
+
+        // MARK: The pointer
+
+        private func row(_ e: NSEvent) -> Int? {
+            let p = convert(e.locationInWindow, from: nil), i = Int(((p.y + offset - Board.edge) / Board.row).rounded(.down))
+            return bounds.contains(p) && palette.hits.indices.contains(i) ? i : nil
+        }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+        }
+        // Only a pointer that moves picks: one that rests while the list changes under it doesn't. Nor does the list move away from it.
+        override func mouseMoved(with e: NSEvent) { if let i = row(e), i != picked { picked = i; palette.picked = i } }
+        override func mouseDown(with e: NSEvent) { pressed = row(e) }
+        override func mouseUp(with e: NSEvent) { if let i = row(e), i == pressed { palette.run(i) }; pressed = nil }
+        override func scrollWheel(with e: NSEvent) { offset -= e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 12); changed() }
+
+        // MARK: VoiceOver
+
+        private final class Part: NSAccessibilityElement {
+            var press: () -> Void = {}
+            override func accessibilityPerformPress() -> Bool { press(); return true }
+        }
+        static func spoken(_ e: CommandList.Entry) -> String { [e.title, e.detail, e.kind, e.needs ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
+
+        override func accessibilityChildren() -> [Any]? {
+            if parts.isEmpty {
+                parts = palette.hits.indices.map { i in
+                    let p = Part(), r = place(i)
+                    p.setAccessibilityRole(.button)
+                    p.setAccessibilityLabel(Board.spoken(palette.hits[i].entry))
+                    p.setAccessibilitySelected(i == palette.picked)
+                    p.setAccessibilityParent(self)
+                    // (Counted from the bottom, whatever the view does.)
+                    p.setAccessibilityFrameInParentSpace(CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))
+                    p.press = { [weak palette] in palette?.run(i) }
+                    return p
+                }
+            }
+            return parts
+        }
     }
 }
 
 /// A shortcut, drawn as the keys to press.
-struct Keycaps: View {
-    let keys: [String]
-    init(_ keys: [String]) { self.keys = keys }
+@MainActor enum Keycaps {
+    static let font = Theme.font(10.5, 560)
 
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(keys.indices, id: \.self) { i in
-                Text(keys[i]).font(Theme.font(10.5, 560).ui).foregroundStyle(Theme.text2.ui).fixedSize()
-                    .padding(.horizontal, keys[i].count > 1 ? 6 : 0).frame(minWidth: 19).frame(height: 19)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.raised.ui).shadow(color: .black.opacity(0.35), radius: 0, y: 1))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.edge.ui, lineWidth: 1))
-            }
+    /// How wide the cap of a key is that takes `words` to write.
+    static func width(_ words: CGFloat) -> CGFloat { max(19, (words + 11).rounded(.up)) }
+
+    /// The key itself, without what stands on it.
+    static func cap(_ r: CGRect) {
+        Theme.void.faded(0.55).setFill()
+        NSBezierPath(roundedRect: r.offsetBy(dx: 0, dy: 1), xRadius: 5, yRadius: 5).fill()
+        Theme.raised.setFill()
+        NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+        Theme.edge.setStroke()
+        NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5).stroke()
+    }
+
+    /// Draws keys side by side up to a point, and says how much room they took.
+    static func draw(_ keys: [String], endingAt p: CGPoint, in c: CGContext) -> CGFloat {
+        var x = p.x
+        for k in keys.reversed() {
+            let l = Ink.line(k, font, Theme.text2), r = CGRect(x: x - width(l.width), y: (p.y - 9.5).rounded(), width: width(l.width), height: 19)
+            cap(r)
+            Ink.draw(l, at: CGPoint(x: Ink.snap(r.midX - l.width / 2), y: Ink.snap(r.midY + (font.ascender + font.descender) / 2)), in: c)
+            x = r.minX - 3
         }
-        .accessibilityElement().accessibilityLabel(keys.joined(separator: " "))
+        return p.x - x - 3
     }
 
     /// The keys of a menu item, in the order the Mac writes them.
