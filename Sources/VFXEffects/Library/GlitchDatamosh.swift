@@ -51,6 +51,7 @@ extension GlitchEffects {
           return float4(best * e * full, max(low, 0.0) / 25.0, 1.0);
         }
         static float cycleOf(FX fx, P p, thread float& since) { float n = clamp(round(p.refresh * fx.fps), 2.0, 120.0); since = fmod(fx.frame, n) / n; return floor(fx.frame / n); }
+        static float2 steps(float2 v, float frame, float2 from) { float n = fmod(frame, 240.0); return floor(v * n + from) - floor(v * (n - 1.0) + from); }
         // What each block does in this frame: how far it moves, and whether a new (1) or a wrong (2) block arrives instead.
         float4 plan(FX fx, P p) {
           float2 room = float2(fx.prevT.get_width(), fx.prevT.get_height()), full = fx.size / fx.padS, id = floor(fx.map(fx.uv) * room);
@@ -64,8 +65,8 @@ extension GlitchEffects {
           float patch_ = smoothstep(0.42, 0.68, vnoise(float3(at / 210.0, cycle * 3.7 + 0.4)));
           float2 own = noise2(float3(at / 330.0, fx.time * 0.45 + cycle * 9.0)) * 2.4; own.y -= 0.35;
           // Whole pixels only, so nothing blurs away; the fraction decides how often things move one further.
-          float2 v = floor(m + more * min(1.0, 0.3 * b / max(l, 1e-3)) + hash21(fx.frame));
-          v += floor(own * patch_ * p.push * fx.px / fx.fps * (0.35 + 1.4 * grow) * (1.0 + p.bloom) + hash23(float3(id, fx.frame + 0.5)));
+          float2 v = steps(m + more * min(1.0, 0.3 * b / max(l, 1e-3)), fx.frame, 0.5);
+          v += steps(own * patch_ * p.push * fx.px / fx.fps * (0.35 + 1.4 * grow) * (1.0 + p.bloom), fx.frame, hash22(id));
           // Where the motion explains nothing, a real stream sends whole new blocks.
           return float4(v, r > 1.0 - p.stray * (0.02 + 1.2 * bad) ? 1.0 : (fract(r * 91.7) < p.stray * 0.006 ? 2.0 : 0.0), 1.0);
         }
