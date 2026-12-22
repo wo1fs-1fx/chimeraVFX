@@ -583,7 +583,7 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : "Select a clip first.")
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : onlySounds ? "“\(def.name)” changes pictures. Select a clip that has one." : "Select a clip first.")
         guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }
