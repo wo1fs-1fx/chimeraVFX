@@ -107,7 +107,7 @@ import VFXRender
         #expect(three.project == one.project && three.message.contains("c1"), "\(three.message)")
         // Somebody else's of the same name stays theirs.
         #expect(make("other").project != one.project)
-        #expect(try b.store.list().count == 2)
+        #expect(b.store.list().count == 2)
         // Asked again it says the same: "was there already" makes a small model want a fresh one, for ever. Then it says what comes next.
         let t = Talk(Bench()), new: JSON = ["name": "Dreams"], answers = (0..<3).map { _ in t.call("create_project", new) }
         #expect(!answers.contains(where: \.bad) && answers[0].text == answers[1].text && answers[2].text.contains("add_generator with {\"project\": \"dreams\""), "\(answers.map(\.text))")
