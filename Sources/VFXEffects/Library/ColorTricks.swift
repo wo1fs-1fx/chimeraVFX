@@ -30,12 +30,25 @@ extension ColorEffects {
             EffectPreset("Crimson Hills", ["leaves": "#E0243F", "rest": 75, "sky": 65, "glow": 20]),
             EffectPreset("Golden Woods", ["leaves": "#FFC94F", "rest": 80, "sky": 75, "glow": 40]), EffectPreset("Violet Meadow", ["leaves": "#B06BFF", "rest": 55, "glow": 80]),
         ],
-        passes: [.run("see"), .blur(scale: 0.25, linear: true) { _ in 46 }, .run("effect")],
+        passes: [.run("hues", scale: 0.5) { _ in 2 }, .run("see"), .run("leaves", scale: 0.25), .blur(scale: 0.25, linear: true) { _ in 46 }, .run("effect")],
         shader: tools + """
-        // Leaves reflect infrared strongly; they are found by being greener than they are blue or red.
+        // Video stores color in coarse blocks. Averaged over what looks alike around it, a leaf is one color and keeps its outline.
+        float4 hues(FX fx, P p) {
+          bool first = fx.iter == 0; float3 v = first ? plain(fx.src()) : fx.prev().rgb; float4 sum = float4(v, 1.0) * 0.5;
+          for (int i = 0; i < 16; i++) {
+            float a = float(i) * 2.39996, k = sqrt((float(i) + 0.5) / 16.0) * (first ? 8.0 : 24.0); float2 uv = fx.uv + float2(cos(a), sin(a)) * k * fx.unit();
+            float4 s = first ? fx.src(uv) : fx.prev(uv); float3 o = first ? plain(s) : s.rgb, d = o - v; sum += float4(o, 1.0) * s.a * exp(-dot(d, d) * 60.0);
+          }
+          return float4(sum.rgb / sum.a, 1.0);
+        }
+        // Leaves reflect infrared strongly; they are found by being greener than blue, and not much redder than green, as dry grass is
+        // but orange flowers aren't. In the dark that is hard to tell.
+        static float leafAt(FX fx, P p) {
+          float3 v = clamp(fx.pass(0, fx.uv).rgb, 0.0, 1.0); float sum = v.r + v.g + v.b + 0.12;
+          return smoothstep(0.0, 0.24, min((2.0 * v.g - v.r - v.b) / sum + 0.04, (v.g - v.b) / sum * 1.6)) * smoothstep(-0.14, -0.06, (v.g - v.r) / sum) * p.strength;
+        }
         float4 see(FX fx, P p) {
-          float4 c = fx.src(); float3 v = clamp(plain(c), 0.0, 1.0); float sum = v.r + v.g + v.b + 0.06;
-          float leaf = smoothstep(0.02, 0.24, min((2.0 * v.g - v.r - v.b) / sum + 0.05, (v.g - v.b) / sum * 1.6)) * p.strength;
+          float4 c = fx.src(); float3 v = clamp(plain(c), 0.0, 1.0); float sum = v.r + v.g + v.b + 0.06, leaf = leafAt(fx, p);
           float blue = smoothstep(0.0, 0.35, (v.b - v.r) / sum) * smoothstep(-0.1, 0.05, (v.b - v.g * 0.9) / sum);
           float y = toGamma(luma(toLinear(v)) * exp2(-2.4 * p.sky * blue));
           float3 lab = rgb2oklab(v * (y + 1e-3) / (luma(v) + 1e-3)); lab.yz *= p.rest;
@@ -45,8 +58,9 @@ extension ColorEffects {
           float3 k = float3(mix(tint.x * ir * 1.15, 1.0, 0.75 * smoothstep(0.72, 1.05, ir)), tint.yz * mix(min(ir * 1.5, 1.0), 0.25, smoothstep(0.65, 1.05, ir)));
           return float4(mix(rest, lab2rgb(k), leaf) * c.a, c.a);
         }
+        float4 leaves(FX fx, P p) { return fx.pass(1, fx.uv) * leafAt(fx, p); }
         float4 effect(FX fx, P p) {
-          float4 c = fx.pass(0, fx.uv), g = fx.prev();
+          float4 c = fx.pass(1, fx.uv), g = fx.prev();
           return float4(c.rgb + g.rgb * smoothstep(0.25, 0.9, max3(g.r, g.g, g.b)) * p.glow * (c.a - c.rgb * 0.85), c.a);
         }
         """)
