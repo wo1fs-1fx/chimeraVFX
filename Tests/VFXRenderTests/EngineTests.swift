@@ -594,6 +594,19 @@ final class TestReel: MediaSource, @unchecked Sendable {
         #expect(reel.asked.count < 10, "\(reel.asked.count)")
     }
 
+    @Test func largePicturesDontGoOnFromTinyOnes() throws {
+        // The library draws an effect tiny first, to see whether it changes anything, and then its thumbnail.
+        let def = try #require(EffectRegistry.shared["trails"]), used = EffectPreview(), new = EffectPreview()
+        used.draft = true; new.draft = true
+        func picture(_ p: EffectPreview, _ w: Int, _ h: Int, _ t: Double) throws -> [UInt8] {
+            let target = RenderEngine.target(GPU.shared.device, w, h)
+            try p.draw(def, into: target, at: t)
+            return Shot(target).data
+        }
+        _ = try picture(used, 64, 36, 1)
+        for t in [1, 1 + 1.0 / 30] { #expect(try zip(picture(used, 352, 198, t), picture(new, 352, 198, t)).allSatisfy { abs(Int($0) - Int($1)) <= 3 }, "\(t)") }
+    }
+
     @Test func memoryStaysSmall() throws {
         // An animated radius changes the room around the picture in every frame.
         var k = solid("a", "#FFFFFF", ["scale": 60])
