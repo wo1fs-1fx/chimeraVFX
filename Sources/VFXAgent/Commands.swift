@@ -191,6 +191,23 @@ public final class CommandEngine: @unchecked Sendable {
 
     // MARK: Several commands as one
 
+    /// Runs commands for one that stands for several, as one undo step: all of them or none.
+    func together(_ ops: [JSON], _ call: Call, label: String) throws {
+        if let draft = call.draft {
+            for j in ops {
+                let (op, args, _) = try CommandEngine.understand(j)
+                let r = perform(op, args.merging(["project": .string(try call.projectID())]) { a, _ in a }, who: call.who, draft: draft, progress: call.progress)
+                r.warnings.forEach(call.warn)
+                if !r.ok { throw CommandError(r.message) }
+            }
+        } else {
+            let r = try batch(Call(Op.batch, ["project": .string(try call.projectID()), "ops": .array(ops), "label": .string(label)], engine: self, who: call.who, progress: call.progress))
+            // (The steps are nobody's concern.)
+            r.warnings.map { $0.replacingOccurrences(of: "^step \\d+: ", with: "", options: .regularExpression) }.forEach(call.warn)
+            if !r.ok { throw CommandError(r.message.replacingOccurrences(of: "^Step \\d+ \\(\\w+\\) failed: ", with: "", options: .regularExpression)) }
+        }
+    }
+
     /// Runs commands on copies of the projects and keeps the result as one step, or nothing at all when one fails.
     func batch(_ call: Call) throws -> CommandResult {
         guard let list = call["ops"]?.array, !list.isEmpty else { throw CommandError("“ops” is a list of commands: [{\"op\": \"add_clip\", …}, {\"op\": \"add_text\", …}].") }
