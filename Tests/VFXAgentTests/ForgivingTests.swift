@@ -122,6 +122,10 @@ import VFXCore
         // After all of them had it, the others lose it.
         #expect(b.ok(["op": "add_transition", "clip": "all", "transition": "crossfade"]).message.hasSuffix("the same with \"every\": 2."))
         #expect(b.ok(["op": "add_transition", "every": 2, "transition": "crossfade"]).warnings.contains { $0.contains("taken off there: c2 and c4") })
+        // Every second one without can't be said this way. All of them would be gone.
+        let before = try b.comp
+        b.no(["op": "add_transition", "clip": "all", "every": 2, "transition": "none"], "nothing was taken off", "remove_transition")
+        #expect(try b.comp == before)
         #expect(try b.comp.clips.filter { $0.transitionIn != nil }.map(\.id).sorted() == ["c3", "c5"])
     }
 
