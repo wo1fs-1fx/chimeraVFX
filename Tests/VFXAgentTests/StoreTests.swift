@@ -256,6 +256,17 @@ import VFXCore
         #expect(try s.load("a").name == "0")
     }
 
+    /// Two agents on one project: whoever takes back what the other one did last is told whose it was.
+    @Test func undoNamesAnotherAgent() throws {
+        let h = FileHost(store: store())
+        try h.create(project("a", "0"), who: "Ada")
+        for (i, who) in ["Ada", "Bob"].enumerated() { try h.edit("a", who: who) { p in p.name = String(i + 1); return ((), "Name \(i + 1)") } }
+        #expect(try h.undo("a", redo: false, who: "Ada") == "Name 2 by Bob")
+        #expect(try h.undo("a", redo: true, who: "Bob") == "Name 2")
+        #expect(try h.undo("a", redo: false, who: "Bob") == "Name 2")
+        #expect(try h.undo("a", redo: false, who: "Ada") == "Name 1")
+    }
+
     /// An agent that tries out a lot and takes it back again can still undo what it did before.
     @Test func manyTriesLeaveTheWayBackOpen() throws {
         let s = store(), h = FileHost(store: s)

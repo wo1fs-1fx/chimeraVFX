@@ -61,7 +61,8 @@ public final class FileHost: CommandHost, @unchecked Sendable {
                 return nil
             }
             try store.write(try h.data(to), id: id)
-            return (redo ? to : now).head.what
+            let step = (redo ? to : now).head
+            return called(step.what, by: step.who, for: who)
         }
     }
 
