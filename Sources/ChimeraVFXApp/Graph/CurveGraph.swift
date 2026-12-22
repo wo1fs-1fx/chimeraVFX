@@ -135,7 +135,7 @@ final class CurveGraph: NSView {
             for (r, m) in Dictionary(grouping: marked, by: \.prop) {
                 guard let t = state.track(r) else { continue }
                 var p = t.prop
-                for x in m where x.index + 1 < p.keys.count { p.setCurve(x.index, e, path: t.path) }
+                for x in m where x.index + 1 < p.keys.count { p.setCurve(x.index, e, path: t.path, dims: x.dims) }
                 trial[r] = CurveTrack(p, t.spec, after: t)
             }
         }
@@ -402,7 +402,9 @@ final class CurveGraph: NSView {
         for l in lines { draw(l, g) }
         drawNumbers(front)
         if gesture?.hidesBox != true { drawBox(g) }
-        for l in lines { drawKeys(l, g) }
+        for l in lines { drawKeys(l, g, chosen: false) }
+        // Selected ones lie on top: x and y are often in the same place.
+        if !chosen.isEmpty { for l in lines { drawKeys(l, g, chosen: true) } }
         drawKnobs(g)
         drawPointer(g)
         g.restoreGState()
@@ -640,15 +642,13 @@ final class CurveGraph: NSView {
         for r in Set(marked.map(\.prop)) { if let l = lines.first(where: { $0.ref == r }) { for s in spans(l) { s.fill(using: .sourceOver) } } }
     }
 
-    private func drawKeys(_ l: Line, _ g: CGContext) {
+    private func drawKeys(_ l: Line, _ g: CGContext, chosen on: Bool) {
         let t = l.track, k = t.prop.keys, r = t.around(space.time(-8) - l.start, space.time(bounds.width + 8) - l.start)
         guard !r.isEmpty, let a = k[r].first, let b = k[r].last else { return }
         // Squares that would touch each other are left out, except selected ones.
         let tight = (b.t - a.t) * space.perSecond / Double(max(1, r.count)) < 5, size = l.front ? 7.0 : 5.0
         let ink = l.color.faded(l.locked ? 0.4 : (l.front ? 1 : 0.6))
-        for i in r {
-            let on = isChosen(l, i)
-            if tight && !on { continue }
+        for i in r where isChosen(l, i) == on && (on || !tight) {
             let list = spots(l, i)
             if list.count == 2 {
                 g.setStrokeColor(ink.faded(0.7).cgColor); g.setLineWidth(1)
