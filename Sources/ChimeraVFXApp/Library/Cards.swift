@@ -126,7 +126,7 @@ enum Catalog {
     }
 
     private static func card(_ l: Look, on shelf: String) -> Card {
-        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: "", symbol: "camera.filters", stamp: l.json.hashValue)
+        Card(id: "\(shelf)/look:\(l.id)", item: .look(l.id), name: l.name, about: l.about, symbol: "camera.filters", stamp: l.json.hashValue)
     }
 
     /// The shelves of a tab. The media tab puts the project's files in front of them.
