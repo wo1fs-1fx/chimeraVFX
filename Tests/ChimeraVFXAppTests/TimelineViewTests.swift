@@ -189,6 +189,28 @@ import VFXRender
         #expect(m.viewer.typing == nil && m.clip?.start == 20)
     }
 
+    /// What an agent changed glows, not what only made room for it or went along.
+    @Test func onlyWhatWasChangedGlows() throws {
+        func glows(magnetic: Bool = true, _ change: (inout Project) -> Void) throws -> Set<ID> {
+            let m = try ModelBench.open { p in
+                p.mainComp.magnetic = magnetic
+                p.mainComp.clips = [.plain("a", 0, 3), .plain("b", 3, 5), .plain("c", 5, 9), .plain("d", 9, 10), .plain("t", 5.5, 7.5, .text, lane: 1), .plain("s", 0, 10, .solid, lane: 2)]
+            }
+            m.meanwhile(who: "Claude") { p in change(&p); return ((), "Something") }
+            return Set(m.glowing.keys)
+        }
+        // Shorter, gone, somewhere else in the row, a new one before all others: the title over the third clip goes along each time.
+        #expect(try glows { Timeline.trim("a", atStart: false, to: 2, ripple: true, comp: $0.main, in: &$0) } == ["a"])
+        #expect(try glows { Timeline.remove(["a"], comp: $0.main, in: &$0) } == [])
+        #expect(try glows { Timeline.move(["d"], nextTo: "a", after: false, comp: $0.main, in: &$0) } == ["d"])
+        #expect(try glows { p in p.edit(p.main) { c in _ = Timeline.place(.plain("n", 0, 2), .insert, in: &c) } } == ["n"])
+        // Moved on purpose, alone or with the row.
+        #expect(try glows { Timeline.move(["t"], by: 1, lanes: 0, comp: $0.main, in: &$0) } == ["t"])
+        #expect(try glows { Timeline.trim("a", atStart: false, to: 2, ripple: true, comp: $0.main, in: &$0); Timeline.move(["s"], by: 3, lanes: 0, comp: $0.main, in: &$0) } == ["a", "s"])
+        // Nothing is pushed where nothing sticks together.
+        #expect(try glows(magnetic: false) { Timeline.move(["c", "d"], by: 5, lanes: 0, comp: $0.main, in: &$0) } == ["c", "d"])
+    }
+
     /// A clip lights up for exactly those things that change it when they are dropped there.
     @Test func whatGoesOnWhichClip() throws {
         let p = PresetRegistry.shared
