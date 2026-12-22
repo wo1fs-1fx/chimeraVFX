@@ -91,7 +91,7 @@ public final class RenderEngine: @unchecked Sendable {
     @discardableResult
     public func render(_ project: Project, comp: ID? = nil, at t: Double, scale: Double = 1, draft: Bool = false, hurry: Bool = false, into target: MTLTexture? = nil, transparent: Bool = false, wait: Bool = true) throws -> Output {
         guard let c = project.comp(comp ?? project.main) else { throw CommandError("There is no composition “\(comp ?? "")”.") }
-        return try frame(project, scale, draft, hurry) { ctx in
+        return try LostFrame.again { try frame(project, scale, draft, hurry) { ctx in
             // It plays or is played with: other clips come up soon.
             if draft, planned != project.comps { planned = project.comps; gpu.prepare(project) }
             let pic = try ctx.compose(c, at: t, scale: scale)
@@ -101,19 +101,19 @@ public final class RenderEngine: @unchecked Sendable {
             for (k, m) in ctx.expressionErrors { problems[k] = "expression: \(m)" }
             let b = ctx.flush(wait: wait)
             if pool.ranOut() { throw CommandError("There is not enough memory for this frame.") }
-            if wait, let e = ctx.error { throw CommandError("The graphics processor gave up on this frame: \(e.localizedDescription)") }
+            if wait, let e = ctx.error { throw LostFrame.reason(e) }
             return Output(texture: out, problems: problems, notes: ctx.notes, unfinished: ctx.unfinished, commands: b, sent: ctx.sent)
-        }
+        } }
     }
 
     /// Runs drawing code of your own with this engine: thumbnails of effects, analysis.
-    public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {
-        try frame(project, scale, draft) { ctx in
+    public func draw<R>(_ project: Project, scale: Double = 1, draft: Bool = false, _ work: (FrameContext) throws -> R) throws -> R {
+        try LostFrame.again { try frame(project, scale, draft) { ctx in
             let r = try work(ctx)
             ctx.flush(wait: true)
-            if ctx.error != nil { forget() }
+            if let e = ctx.error { throw LostFrame.reason(e) }
             return r
-        }
+        } }
     }
 
     private func frame<R>(_ project: Project, _ scale: Double, _ draft: Bool, _ hurry: Bool = false, _ work: (FrameContext) throws -> R) rethrows -> R {

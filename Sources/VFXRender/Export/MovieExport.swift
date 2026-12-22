@@ -25,7 +25,7 @@ final class FrameMaker {
             // The same queue runs everything in order, so the canvas can be used again right away.
             guard let c = engine.queue.makeCommandBuffer() else { throw CommandError("The graphics processor is not available.") }
             try use(o.texture, c)
-            c.addCompletedHandler { done(o.error ?? $0.error) }
+            c.addCompletedHandler { done((o.error ?? $0.error).map { LostFrame.reason($0, "frame \(n + 1)") }) }
             c.commit()
         }
     }
@@ -224,13 +224,13 @@ final class MovieWriter: @unchecked Sendable {
     func shot(_ n: Int, _ tick: () throws -> Void) throws -> Shot {
         var b: CVPixelBuffer?, waits = 0
         while true {
-            guard let pool = adaptor?.pixelBufferPool else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard let pool = adaptor?.pixelBufferPool else { throw trouble }
             let r = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, [kCVPixelBufferPoolAllocationThresholdKey: most] as CFDictionary, &b)
             if r == kCVReturnSuccess, let b {
                 CVBufferSetAttachments(b, tags as CFDictionary, .shouldPropagate)
                 return Shot(n: n, buffer: b)
             }
-            guard r == kCVReturnWouldExceedAllocationThreshold else { throw writer.error ?? CommandError("The export ran out of video memory.") }
+            guard r == kCVReturnWouldExceedAllocationThreshold else { throw trouble }
             usleep(1000)
             waits += 1
             if waits % 100 == 0 { try check(tick) }
@@ -239,9 +239,15 @@ final class MovieWriter: @unchecked Sendable {
         }
     }
 
+    /// Why there is no picture to draw into. What went wrong first counts: the writer is closed after it.
+    private var trouble: Error {
+        do { try gate.check() } catch { return error }
+        return writer.error ?? CommandError("The export ran out of video memory.")
+    }
+
     /// Hands over a finished frame, or what went wrong with it.
     func put(_ s: Shot, _ error: Error?) {
-        if let error { gate.fail(CommandError("The graphics processor gave up on frame \(s.n + 1): \(error.localizedDescription)")) }
+        if let error { gate.fail(error) }
         gate.change { ready[s.n] = s }
     }
 

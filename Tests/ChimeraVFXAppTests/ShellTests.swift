@@ -102,6 +102,11 @@ struct ShellTests {
         }
         for typed in ["glow", "vhs", "title", "overlay", "photo", "arrow"] { #expect(CommandList.called(typed, in: menus).isEmpty, "\(typed)") }
 
+        // What isn't here gets an honest answer, and nothing else does.
+        for q in ["voice over", "Voice-Over", "narration", "record my voice"] { #expect(CommandWords.missing(q)?.contains("recorded") == true, "\(q)") }
+        for q in ["stabilize", "Stabilise", "video stabilization"] { #expect(CommandWords.missing(q)?.contains("steady") == true, "\(q)") }
+        for q in ["", "voice", "vinyl record", "shake", "handheld"] { #expect(CommandWords.missing(q) == nil, "\(q)") }
+
         // In the list of other words stand only names that exist.
         func names(_ menu: NSMenu) -> [String] { menu.items.flatMap { i in [(i as? ActionItem)?.plain ?? i.title] + (i.submenu.map { [$0.title] + names($0) } ?? []) } }
         let there = Set(names(bar))
