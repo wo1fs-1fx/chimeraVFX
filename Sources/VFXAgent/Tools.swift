@@ -195,3 +195,10 @@ final class Tools: @unchecked Sendable {
         return boxes.compactMap(\.value)
     }
 }
+
+#if DEBUG
+extension CommandEngine {
+    /// Captions without speech recognition: these words are what every file says.
+    public func pretend(_ words: [Captions.Word]) { tools.listen = { _, _, _ in Captions(words: words) } }
+}
+#endif

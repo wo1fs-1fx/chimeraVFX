@@ -450,6 +450,8 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
     public var beats: [Double]?
     public var bpm: Double?
     public var scenes: [Double]?
+    /// Whether somebody talks in it.
+    public var spoken: Bool?
     /// What the picture shows (for agents that can't look at it).
     public var labels: [String]?
     public var notes: String?
@@ -459,7 +461,7 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         self.hasAudio = hasAudio; hdr = false
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, labels, notes }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, kind, path, bookmark, duration, width, height, fps, hasAudio, hdr, codec, bytes, beats, bpm, scenes, spoken, labels, notes }
     public init(from decoder: Decoder) throws {
         let f = try Fields<CodingKeys>(decoder)
         func opt<T: Decodable>(_ type: T.Type, _ k: CodingKeys) -> T? { f.opt(type, k) }
@@ -473,6 +475,7 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         beats = opt([Double].self, .beats)
         bpm = opt(Double.self, .bpm)
         scenes = opt([Double].self, .scenes)
+        spoken = opt(Bool.self, .spoken)
         labels = opt([String].self, .labels)
         notes = opt(String.self, .notes)
     }

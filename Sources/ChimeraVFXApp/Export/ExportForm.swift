@@ -82,8 +82,8 @@ struct ExportChoices: Codable, Hashable {
 /// The export sheet's state: what is chosen, what it comes to, and where it goes.
 @MainActor @Observable
 final class ExportForm {
-    let project: Project
-    let comp: Comp
+    private(set) var project: Project
+    private(set) var comp: Comp
     private let queue: ExportQueue
     var kind: ExportKind { didSet { Saved.set("exportKind", kind.rawValue); name = suggestion(name, from: oldValue); work() } }
     private(set) var all: [ExportKind: ExportChoices]
@@ -137,6 +137,14 @@ final class ExportForm {
         missing = ExportForm.missing(p, c)
         audible = (try? ExportPlan(p, comp: c.id, ExportSettings()))?.audio ?? false
         name = suggestion("", from: k)
+        work()
+    }
+
+    /// The timeline was put right from here.
+    func changed(_ p: Project, _ c: Comp) {
+        project = p
+        comp = c
+        if let r = range, r.upperBound > c.duration { range = r.lowerBound < c.duration - c.frame ? r.lowerBound...c.duration : nil }
         work()
     }
 

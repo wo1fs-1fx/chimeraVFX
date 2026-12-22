@@ -83,7 +83,7 @@ final class CommandList {
                        "Edit": none ? "Select a clip first" : "Not possible with this clip", "Undo": "Nothing to undo", "Redo": "Nothing to redo", "Paste Effects": "Copy a clip first", "Paste Effects and Motion": "Copy a clip first",
                        "Open Nested Clip": "Select a nested clip first", "Leave Nested Clip": "This isn’t a nested clip", "Recent Exports": "Nothing was exported yet",
                        "Transform": none ? "Select a clip first" : "Put the playhead on the clip first", "Link Clips": "Select several clips first", "Unlink Clips": none ? "Select a clip first" : "This clip isn’t linked",
-                       "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first",
+                       "Sound": "No sound on the timeline yet", "End with the Picture": "No sound goes on after the last picture", "Detach Audio": "Select a video first", "Find Beats": "No sound on the timeline yet", "Find Scene Cuts": "Select a video first",
                        "Save Picture…": "Nothing on the timeline yet", "Copy Picture": "Nothing on the timeline yet", "Export…": "Nothing on the timeline yet"]
         let values: Set<String> = ["Blend Mode", "Label Color", "Playback Quality", "Curve"]
         let skip: Set<String> = ["Effects", "Title", "Generator", "Transition", "Services", "Bring In", "Send Out"]

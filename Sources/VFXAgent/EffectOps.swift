@@ -96,6 +96,14 @@ enum Effects {
         throw CommandError("There is no \(what) “\(name)”.\(Words.meant(name, all.map(\.name) + all.map(\.id)))\(list)")
     }
 
+    /// The effect a word stands for on a clip. On one that can only be heard it is a sound effect, and also where no picture effect is called so.
+    private static func def(_ name: String, _ kinds: Set<EffectDef.Kind>?, _ what: String, on k: Clip, note: ((String) -> Void)? = nil) throws -> EffectDef {
+        if k.kind.hasAudio, !k.kind.isVisual || Words.find(name, kinds: kinds) == nil, let d = Words.sound(name)?.def { return d }
+        return try def(name, kinds, what, note: note)
+    }
+    /// The preset that was meant when an effect was asked for by the name of one: “Chipmunk” is Pitch.
+    private static func own(_ name: String, _ d: EffectDef) -> EffectPreset? { d.kind == .audio ? Words.sound(name).flatMap { $0.def.id == d.id ? $0.preset : nil } : nil }
+
     static func preset(_ name: String, _ d: EffectDef) throws -> EffectPreset {
         let k = Easing.key(name)
         if let p = d.presets.first(where: { Easing.key($0.id) == k || Easing.key($0.name) == k }) ?? d.presets.first(where: { k.count > 2 && Easing.key($0.name).contains(k) }) { return p }
@@ -135,16 +143,17 @@ enum Effects {
     /// Adds an effect to a clip. Says which settings it has.
     @discardableResult
     static func add(_ name: String, _ settings: [String: JSON], preset wanted: String?, mask: ID? = nil, kinds: Set<EffectDef.Kind> = [.filter, .audio], to id: ID, _ comp: ID, _ call: Call, in p: inout Project) throws -> (id: ID, text: String) {
-        let d = try def(name, kinds, "effect", note: call.warn)
         guard let c = p.comp(comp), let k = c.clip(id) else { return ("", "") }
+        let d = try def(name, kinds, "effect", on: k, note: call.warn)
         if d.kind == .audio { guard k.kind.hasAudio else { throw CommandError("“\(d.name)” is a sound effect, and \(k.label) is \(k.kind.article) clip without sound.") } }
         else { guard k.kind.isVisual else { throw CommandError("“\(d.name)” changes pictures, and \(k.label) is \(k.kind == .audio ? "sound" : "an empty clip").\(k.kind == .audio ? " Sound effects: list_effects with kind “sounds”." : "")") } }
         if d.id == ChimeraFX.effect, settings["look"] == nil, wanted == nil { throw CommandError("A ChimeraFX look needs to know which one: use apply_look with a name or simple values.") }
         if k.effects.contains(where: { $0.type == d.id }) { call.warn("\(id) already had \(d.name); this is a second one. To change the first use set_effect.") }
-        var e = Effect(id: p.newID("e"), type: d.id, params: try wanted.map { try preset($0, d).values.mapValues { Prop($0) } } ?? [:], mask: mask)
+        let ready = try wanted.map { try preset($0, d) } ?? own(name, d)
+        var e = Effect(id: p.newID("e"), type: d.id, params: ready?.values.mapValues { Prop($0) } ?? [:], mask: mask)
         let f = Finder(project: p, comp: c, open: call.open, call: call), said = try fill(&e, d, settings, f.scene(k), call)
         Edits.change(id, comp, in: &p) { $0.effects.append(e) }
-        return (e.id, "\(d.name) (\(e.id))\(said.isEmpty ? "" : " with \(said.joined(separator: ", "))")")
+        return (e.id, "\(d.name)\(ready.map { " “\($0.name)”" } ?? "") (\(e.id))\(said.isEmpty ? "" : " with \(said.joined(separator: ", "))")")
     }
 
     /// Sets settings of an effect that isn't on a clip yet. Unknown ones are told, with what there is.
@@ -177,13 +186,13 @@ enum Effects {
         if call.has("settings"), call["settings"]?.object == nil { throw CommandError("“settings” is an object like {\"amount\": 40}.") }
         for r in call.takeRest() { settings[r.name] = r.value }
         let mask = try call.text("mask")
-        let (done, ids, comp, p): ([(clip: ID, changes: [String])], [ID], ID, Project) = try call.edit { p in
+        let (done, ids, d, comp, p): ([(clip: ID, changes: [String])], [ID], [EffectDef], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.editable()
-            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], odd: [Clip] = []
+            var done: [(clip: ID, changes: [String])] = [], ids: [ID] = [], odd: [Clip] = [], used: [EffectDef] = []
             for k in clips {
                 var said: [String] = []
                 for w in list {
-                    let d = try def(w.name, [.filter, .audio], "effect")
+                    let d = try def(w.name, [.filter, .audio], "effect", on: k)
                     // With "all" the ones it can't work on are left out.
                     if clips.count > 1, d.kind == .audio ? !k.kind.hasAudio : !k.kind.isVisual { odd.append(k); continue }
                     let m = try mask.map { m -> ID in
@@ -193,14 +202,15 @@ enum Effects {
                     let r = try add(w.name, w.settings.merging(settings) { a, _ in a }, preset: w.preset ?? preset, mask: m, to: k.id, f.comp.id, call, in: &p)
                     said.append(r.text)
                     ids.append(r.id)
+                    if !used.contains(where: { $0.id == d.id }) { used.append(d) }
                 }
                 if !said.isEmpty { done.append((k.id, said)) }
             }
             if done.isEmpty { throw CommandError("None of these clips can have that effect: \(Finder.some(clips)).") }
             if !odd.isEmpty { call.warn("\(Finder.some(odd)) can't have it and stayed as \(odd.count == 1 ? "it was" : "they were").") }
-            return ((done, ids, f.comp.id, p), "Add \(names.map { Words.find($0, kinds: [.filter, .audio])?.name ?? $0 }.joined(separator: ", "))")
+            return ((done, ids, used, f.comp.id, p), "Add \(used.map(\.name).joined(separator: ", "))")
         }
-        let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }, d = names.compactMap { Words.find($0, kinds: [.filter, .audio]) }
+        let c = p.comp(comp), k = done.compactMap { c?.clip($0.clip) }
         let set = Set((Array(settings.keys) + list.flatMap { Array($0.settings.keys) }).map(Easing.key))
         let what = done.count == 1 ? done[0].changes.joined(separator: ", ") : "\(d.map(\.name).joined(separator: ", "))\(set.isEmpty || d.count > 1 ? "" : " (\(done[0].changes[0].components(separatedBy: " with ").last ?? ""))")"
         let more = d.count == 1 ? d[0].allParams.map(\.id).filter { !set.contains(Easing.key($0)) } : []

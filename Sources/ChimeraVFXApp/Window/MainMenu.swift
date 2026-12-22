@@ -186,6 +186,17 @@ enum MainMenu {
             line,
             ActionItem("Reset Transform", if: there) { m.resetTransform() },
         ]
+        let sounds = { m.sounds }
+        let hearing: [NSMenuItem] = [
+            ActionItem("Duck Under Voice", if: sounds, on: { m.ducks }) { m.duckUnderVoice() },
+            ActionItem("Match Loudness", if: sounds) { m.matchLoudness() },
+            ActionItem("End with the Picture", if: { m.outlasts }) { m.endWithPicture() },
+            line,
+            ActionItem("Cut Out Pauses", if: sounds) { m.cutPauses() },
+            ActionItem("Captions from Speech…", if: sounds) { m.askForCaptions() },
+            line,
+            ActionItem("Detach Audio", "s", [.control, .shift], if: { m.clips.contains { $0.kind == .video } }) { m.detachAudio() },
+        ]
         let blends = BlendMode.allCases.map { b in ActionItem(b.name, if: some, on: { m.clip?.blend == b }) { setBlend(m, b) } }
         var colors: [NSMenuItem] = [ActionItem("By Kind", if: some, on: { m.clip?.color == nil }) { m.setColor(nil) }, line]
         for n in Palette.names { colors.append(ActionItem(n.prefix(1).uppercased() + n.dropFirst(), if: some, on: { m.clip?.color == n }) { m.setColor(n) }) }
@@ -196,6 +207,7 @@ enum MainMenu {
             ActionItem("Trim End to Playhead", "]", .option, if: clips) { m.trimToPlayhead(atStart: false) },
             line,
             sub("Speed", speeds),
+            sub("Sound", hearing),
             sub("Transform", arranging),
             sub("Blend Mode", blends),
             sub("Label Color", colors),
@@ -208,7 +220,6 @@ enum MainMenu {
             line,
             ActionItem("Move to Lane Above", key(NSUpArrowFunctionKey), .option, if: some) { m.moveLanes(1) },
             ActionItem("Move to Lane Below", key(NSDownArrowFunctionKey), .option, if: some) { m.moveLanes(-1) },
-            ActionItem("Detach Audio", "s", [.control, .shift], if: some) { m.detachAudio() },
             ActionItem("Link Clips", if: { m.selection.count > 1 }) { m.setLinked(true) },
             ActionItem("Unlink Clips", if: { m.clips.contains { $0.link != nil } }) { m.setLinked(false) },
             ActionItem("Nest Clips", "g", .option, if: some) { m.nest() },
@@ -258,8 +269,8 @@ enum MainMenu {
         menu("Mark", [
             ActionItem("Add Marker", "m", [], if: open) { m.addMarker() },
             ActionItem("Add Beat", "m", .option, if: open) { m.addMarker(.beat) },
-            ActionItem("Find Beats", if: { m.beatFile != nil }) { m.search(m.beatFile, beats: true) },
-            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { m.search(m.clip?.media, beats: false) },
+            ActionItem("Find Beats", if: { m.music != nil }) { m.findBeats() },
+            ActionItem("Find Scene Cuts", if: { m.clip?.kind == .video }) { if let id = m.clip?.media { m.findScenes(id) } },
             line,
             ActionItem("Range Start", "i", [], if: open) { m.setRange(start: .some(m.player.time)) },
             ActionItem("Range End", "o", [], if: open) { m.setRange(end: .some(m.player.time)) },
@@ -275,6 +286,7 @@ enum MainMenu {
             line,
             ActionItem("Play", " ", [], if: clips, label: { m.player.playing ? "Pause" : "Play" }) { m.player.toggle() },
             ActionItem("Loop", "l", on: { m.player.loop }) { m.player.loop.toggle() },
+            ActionItem("Sound While Scrubbing", on: { m.player.hearsScrubbing }) { m.player.hearsScrubbing.toggle() },
             sub("Playback Quality", Player.Quality.allCases.map { q in ActionItem(q.name, on: { m.player.quality == q }) { m.player.quality = q } }),
             line,
             ActionItem("Zoom In", "=") { m.zoom(by: 1.5) },
