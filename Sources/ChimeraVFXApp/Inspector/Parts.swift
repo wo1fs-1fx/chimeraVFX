@@ -153,7 +153,7 @@ struct Dial: View {
         return atan2(y, x) * 180 / Double.pi
     }
     private func round(_ v: Double) -> Double {
-        let f = NSEvent.modifierFlags
+        let f = Held.keys
         if f.contains(.shift) { return (v / 15).rounded() * 15 }
         return f.contains(.option) ? (v * 10).rounded() / 10 : v.rounded()
     }
@@ -264,7 +264,7 @@ struct ToneField: View {
             var v = value(d.location, s)
             let lo = i > 0 ? start[i - 1].x + 0.01 : 0, hi = i < start.count - 1 ? start[i + 1].x - 0.01 : 1
             v.x = min(max(v.x, lo), max(lo, hi))
-            if NSEvent.modifierFlags.contains(.shift) { v = straight(v, from: start[i]) }
+            if Held.keys.contains(.shift) { v = straight(v, from: start[i]) }
             list[i] = Vec2((v.x * 1000).rounded() / 1000, (v.y * 1000).rounded() / 1000)
         }
         if list != points { change(list, false) }

@@ -135,17 +135,22 @@ final class Desk {
 
     // MARK: Changing
 
-    /// The drag that is going on.
-    @ObservationIgnored private var running: String?
+    /// The drag that is going on, and the press of the mouse it began with.
+    @ObservationIgnored private var running: (name: String, press: Int)?
+    private var press: Int {
+        if let e = NSApp.currentEvent, [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(e.type) { return e.eventNumber }
+        return NSEvent.pressedMouseButtons & 1 == 1 ? running?.press ?? -1 : -1
+    }
 
     /// Runs one small change of a drag. All of them are one undo step; after Escape the rest of the drag does nothing.
     func move(_ name: String, _ done: Bool, _ change: (String) -> Void) {
-        if running == name, model.gesture != name {
+        let p = press
+        if let r = running, r.name == name, r.press == p, model.gesture != name {
             if done { running = nil }
             return
         }
         change(name)
-        running = done || model.gesture != name ? nil : name
+        running = done || model.gesture != name ? nil : (name, p)
         if done { model.endGesture() }
     }
 

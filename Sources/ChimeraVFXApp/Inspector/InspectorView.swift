@@ -208,7 +208,7 @@ struct TitleRow: View {
             .frame(width: columns.width, height: 28)
             .contentShape(Rectangle())
             .onTapGesture {
-                let all = NSEvent.modifierFlags.contains(.option)
+                let all = Held.keys.contains(.option)
                 withAnimation(.easeOut(duration: 0.14)) { for p in all ? Part.of(k.kind) : [part] { desk.fold(p.rawValue, !open) } }
             }
             .onHover { over = $0 }
@@ -234,7 +234,7 @@ struct TitleRow: View {
     private func tool(_ symbol: String, _ t: ViewerState.Tool, _ shape: Mask.Shape, _ help: String) -> some View {
         IconButton(symbol, help, on: desk.arms(t), size: 22, glyph: 11) {
             guard let k = desk.clip else { return }
-            if NSEvent.modifierFlags.contains(.option) { desk.model.addMask(shape, on: k.id) } else { desk.arm(t, k) }
+            if Held.keys.contains(.option) { desk.model.addMask(shape, on: k.id) } else { desk.arm(t, k) }
         }
     }
 

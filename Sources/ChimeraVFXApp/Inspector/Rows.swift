@@ -46,7 +46,7 @@ struct KeyMark: View {
     var body: some View {
         if r.mark != .fixed {
             ZStack {
-                Button { if NSEvent.modifierFlags.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
+                Button { if Held.keys.contains(.option) { desk.toggleExpression(r.ref) } else { desk.model.toggleKey(r.ref) } } label: {
                     Diamond(mark: r.mark).stroke(ink.ui, lineWidth: 1).background(Diamond(mark: r.mark).fill(ink.ui))
                         .frame(width: 8, height: 8).frame(width: 13, height: 20).contentShape(Rectangle())
                 }

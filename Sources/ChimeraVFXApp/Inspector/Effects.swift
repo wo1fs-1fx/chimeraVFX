@@ -114,7 +114,7 @@ struct EffectHead: View {
     private func line(_ k: Clip, _ e: Effect, _ d: EffectDef?, _ open: Bool) -> some View {
         HStack(spacing: 0) {
             Button {
-                let all = NSEvent.modifierFlags.contains(.option), ids = all ? Set(k.effects.map(\.id)) : [id]
+                let all = Held.keys.contains(.option), ids = all ? Set(k.effects.map(\.id)) : [id]
                 withAnimation(.easeOut(duration: 0.14)) { if open { desk.folded.formUnion(ids) } else { desk.folded.subtract(ids) } }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).rotationEffect(.degrees(open ? 90 : 0))
