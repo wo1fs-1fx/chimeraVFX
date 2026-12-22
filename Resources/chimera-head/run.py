@@ -137,24 +137,25 @@ def table(text):
 
 
 # German and Spanish words that get mixed in: those that matter here, and the small ones, which only count when others show which
-# language it is. (“Die” and “con” are English, too.)
-FOREIGN = [table("""mach, mache, machen, erstelle, erstell: make; bitte: please; hochkant, hochformat: vertical; querformat: landscape; quadratisch: square; sekunde, sekunden, sek: seconds; minute, minuten: minutes; zeitlupe: slow motion;
+# language it is: “the final clip”, “Sin City”, “a rot effect” and “Cape Verde” are English.
+FOREIGN = [table("""mache, machen, erstelle, erstell: make; bitte: please; hochkant, hochformat: vertical; querformat: landscape; quadratisch: square; sekunde, sekunden, sek: seconds; minuten: minutes; zeitlupe: slow motion;
     zeitraffer: timelapse; rückwärts: backwards; schneller: faster; langsamer: slower; länger: longer; kürzer: shorter; größer: bigger; kleiner: smaller; heller: brighter; dunkler: darker; lauter: louder; leiser: quieter;
-    musik: music; lied: song; ton: sound; ohne: without; schnee, schneefall: snow; regen: rain; nebel: fog; feuer: fire; konfetti: confetti; herzen: hearts; schrift, buchstaben: letters; schreib, schreibe: write; titel: title;
+    musik: music; ohne: without; schnee, schneefall: snow; regen: rain; nebel: fog; feuer: fire; konfetti: confetti; herzen: hearts; schrift, buchstaben: letters; schreib, schreibe: write; titel: title;
     untertitel: subtitles; anfang: start; ende: end; oben: at the top; unten: at the bottom; mitte: middle; bild: picture; bilder, fotos: photos; foto: photo; meinen, meine, meinem, meiner, mein: my; diashow: slideshow;
-    hintergrund: background; rot, rote, roten: red; blau, blaue, blauen: blue; grün, grüne, grünen: green; gelb, gelbe, gelben: yellow; weiß, weiße, weißen: white; schwarz, schwarze, schwarzen: black; goldene, goldenen: gold;
+    hintergrund: background; roten: red; blau, blaue, blauen: blue; grün, grüne, grünen: green; gelb, gelbe, gelben: yellow; weiß, weiße, weißen: white; schwarz, schwarze, schwarzen: black; goldene, goldenen: gold;
     nochmal: again; stattdessen: instead"""),
-    table("""haz, hazme, crea, créame: make; favor: please; horizontal: landscape; cuadrado: square; segundo, segundos: seconds; minuto, minutos: minutes; rápido: faster; lento: slower; larga, largo: longer; corta, corto: shorter;
-    grande: bigger; pequeño: smaller; música: music; canción: song; sonido: sound; sin: without; nieve: snow; lluvia: rain; niebla: fog; fuego: fire; corazones: hearts; letras: letters; escribe, pon: write; título: title;
-    subtítulos: subtitles; principio: start; final: end; arriba: at the top; abajo: at the bottom; foto: photo; fotos: photos; imagen: picture; mis, mi: my; fondo: background; rojo, rojas: red; azul, azules: blue;
-    verde, verdes: green; amarillo, amarillas: yellow; blanco, blancas: white; negro, negras: black; dorado, doradas: gold; vídeo: video; vídeos: videos""")]
-SMALL = [table("mir: me; uns: us; ein, eine, einen, einem: a; von, vom: of; aus: from; mit: with; und: and; im: in; am: at the; auf: on; der, die, das, dem, den: the; zu, zum: to; es: it; lang: long; nur: only; aber: but; jetzt: now; wort: word"),
-         table("un, una: a; unos: some; de, del: of; con: with; y: and; en: in; el, la, los, las: the; para: for; al: at the; lo: it; pero: but; ahora: now; que: that; dice, diga: says; palabra: word; texto: text; solo: only")]
+    table("""haz, hazme, crea, créame: make; cuadrado: square; segundo, segundos: seconds; minuto, minutos: minutes; rápido: faster; lento: slower; larga, largo: longer; corta, corto: shorter;
+    pequeño: smaller; música: music; canción: song; sonido: sound; texto: text; nieve: snow; lluvia: rain; niebla: fog; fuego: fire; corazones: hearts; letras: letters; escribe, pon: write; título: title;
+    subtítulos: subtitles; principio: start; arriba: at the top; abajo: at the bottom; foto: photo; fotos: photos; imagen: picture; mis: my; fondo: background; vídeo: video; vídeos: videos""")]
+SMALL = [table("mir: me; uns: us; ein, eine, einen, einem: a; von, vom: of; aus: from; mit: with; und: and; im: in; am: at the; auf: on; der, die, das, dem, den: the; zu, zum: to; es: it; lang: long; nur: only; aber: but; jetzt: now; wort: word; mach: make; lied: song; ton: sound; rot, rote: red"),
+         table("""un, una: a; unos: some; de, del: of; con: with; y: and; en: in; el, la, los, las: the; para: for; al: at the; lo: it; pero: but; ahora: now; que: that; dice, diga: says; palabra: word; solo: only; mi: my; sin: without; favor: please; grande: bigger; final: end;
+               rojo, rojas: red; azul, azules: blue; verde, verdes: green; amarillo, amarillas: yellow; blanco, blancas: white; negro, negras: black; dorado, doradas: gold""")]
 
 
 def in_english(text):
     """The same with the German or Spanish words in it that matter here translated. What is in quotes or in capitals stays."""
     text = re.sub(r"(?i)\bschwarz\s*-?\s*wei(?:ß|ss)\b|\bblanco\s+y\s+negro\b", "black and white", re.sub(r"(?i)\bc[áa]mara\s+lenta\b", "slow motion", re.sub(r"(?i)\bal\s+rev[ée]s\b", "backwards", text)))
+    text = re.sub(r"(?i)\bsin\s+(?:el\s+|la\s+)?(?=(?:texto|t[íi]tulo|m[úu]sica|sonido|nieve|lluvia|niebla)\b)", "without the ", re.sub(r"(?i)\bal\s+final\b", "at the end", text))
     words = [w.lower() for w in re.findall(r"[^\W\d_]+", text)]
     own = [len({w for w in words if w in t and t[w] != w}) for t in FOREIGN]
     k = 0 if own[0] >= own[1] else 1
@@ -1201,7 +1202,9 @@ def read_wish(req, library, picture=None, last=None):
     read_shape(req, wish)
     alone = not picture and not follow and not req.has(MONTAGE) and not req.has(r"\bmy\s+(?:\w+\s+){0,4}" + NOUN)
     read_title(req, wish, alone, follow, lambda name: any(i.key == "".join(words_of(name)) for i in library.find(name, ("audio",))))
-    read_title_style(req, wish, "title" in wish or follow and bool(req.has(r"\b(?:titles?|text|words?|captions?|headline|letters)\b")))
+    # (“Put it at the bottom” is about the title, if there is one.)
+    placed = follow and last.get("title") and req.has(r"\bat\s+the\s+(?:very\s+)?(?:top|bottom)\b")
+    read_title_style(req, wish, "title" in wish or bool(placed) or follow and bool(req.has(r"\b(?:titles?|text|words?|captions?|headline|letters)\b")))
     read_times(req, wish)
     read_speed(req, wish)
     read_sound(req, wish)
@@ -1225,7 +1228,7 @@ def read_wish(req, library, picture=None, last=None):
         wish["change"] = wish.get("change", []) + ["shorter"]
     if req.take(r"\binstead\b"):
         wish["instead"] = True
-    m = req.take(r"^\W*(?:now\s+|and\s+|but\s+)*in\s+(%s)\W*$" % "|".join(COLORS)) if follow and last.get("title") else None
+    m = req.take(r"(?i)^\W*(?:(?:now|and|but)\b\W*)*in\s+(%s)\W*$" % "|".join(COLORS)) if follow and last.get("title") else None
     if m:
         wish["title_color"] = m.group(1).lower()
     # Words for a look that is no name in the library: “like a page from an old diary”
