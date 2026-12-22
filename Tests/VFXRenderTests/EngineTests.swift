@@ -244,15 +244,9 @@ final class TestReel: MediaSource, @unchecked Sendable {
             let colors = try #require(ColorInfo([kCVImageBufferYCbCrMatrixKey as String: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String]))
             return try #require(DecodedFrame(b).source(colors, identity: 1))
         }
-        final class Reel: MediaSource, @unchecked Sendable { let it: SourceFrame; init(it: SourceFrame) { self.it = it }; func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? { it } }
         /// How red the pixels around the edge are, from 0 (as on the left) to 1 (as on the right).
         func edge(_ f: SourceFrame) throws -> [Double] {
-            let e = RenderEngine()
-            e.media = Reel(it: f)
-            var p = project([Clip(id: "v", kind: .video, name: "v", duration: 2)], width: 40, height: 20)
-            p.media = [MediaItem(id: "m", name: "m", kind: .video, path: "m.mov", duration: 2, width: 40, height: 20)]
-            p.edit("main") { $0.clips[0].media = "m" }
-            let s = Shot(try e.render(p, at: 0).texture), l = Double(s.at(5, 10)[0]), r = Double(s.at(35, 10)[0])
+            let s = try shown(f), l = Double(s.at(5, 10)[0]), r = Double(s.at(35, 10)[0])
             #expect(r - l > 50)
             return (18...21).map { (Double(s.at($0, 10)[0]) - l) / (r - l) }
         }
@@ -263,6 +257,39 @@ final class TestReel: MediaSource, @unchecked Sendable {
             let found = try edge(try frame(place, format))
             #expect(zip(found, wanted).allSatisfy { abs($0 - $1) < 0.05 }, "\(place as String? ?? "nothing said") \(format): \(found), not \(wanted)")
         }
+    }
+
+    /// A small frame of video as the engine shows it.
+    private func shown(_ f: SourceFrame) throws -> Shot {
+        final class Reel: MediaSource, @unchecked Sendable { let it: SourceFrame; init(it: SourceFrame) { self.it = it }; func frame(_ item: MediaItem, project: ID, at time: Double, viewer: ID, longSide: Int) -> SourceFrame? { it } }
+        let e = RenderEngine()
+        e.media = Reel(it: f)
+        var p = project([Clip(id: "v", kind: .video, name: "v", duration: 2)], width: 40, height: 20)
+        p.media = [MediaItem(id: "m", name: "m", kind: .video, path: "m.mov", duration: 2, width: 40, height: 20)]
+        p.edit("main") { $0.clips[0].media = "m" }
+        return Shot(try e.render(p, at: 0).texture)
+    }
+
+    @Test func interlacedVideoHasNoTeeth() throws {
+        /// Dark on the left and bright on the right. The edge has moved on by 8 pixels in every other line; and there is a thin line at rest.
+        func frame(_ isInterlaced: Bool) throws -> Shot {
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 40, 20, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferMetalCompatibilityKey: true, kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary, &made)
+            let b = try #require(made)
+            CVPixelBufferLockBaseAddress(b, [])
+            for plane in 0..<2 {
+                let row = CVPixelBufferGetBytesPerRowOfPlane(b, plane), base = try #require(CVPixelBufferGetBaseAddressOfPlane(b, plane)).assumingMemoryBound(to: UInt8.self)
+                for y in 0..<CVPixelBufferGetHeightOfPlane(b, plane) { for x in 0..<40 { base[y * row + x] = plane == 1 ? 128 : y == 7 && x < 10 ? 200 : x < (y % 2 == 0 ? 16 : 24) ? 40 : 200 } }
+            }
+            CVPixelBufferUnlockBaseAddress(b, [])
+            if isInterlaced { CVBufferSetAttachment(b, kCVImageBufferFieldCountKey, 2 as CFNumber, .shouldPropagate) }
+            let colors = try #require(ColorInfo([kCVImageBufferYCbCrMatrixKey as String: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String]))
+            return try shown(try #require(DecodedFrame(b).source(colors, identity: 1)))
+        }
+        let plain = try frame(false), smooth = try frame(true)
+        #expect(plain.at(20, 12)[0] > 200 && plain.at(20, 13)[0] < 50)
+        for y in 2..<18 { #expect(smooth.at(20, y)[0] > 200 && smooth.at(12, y)[0] < 50, "line \(y)") }
+        #expect(smooth.at(5, 7) == plain.at(5, 7) && smooth.at(5, 7)[0] > 200 && smooth.at(5, 6)[0] < 50)
     }
 
     // MARK: Transitions and other times

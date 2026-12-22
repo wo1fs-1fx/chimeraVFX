@@ -12,7 +12,7 @@ enum CompositeShaders {
       float4 crop;      // left, top, right, bottom as 0..1 of the picture
       float4 cropMore;  // corner radius, feather (pixels), has a mask, sides that are soft (1 left, 2 top, 4 right, 8 bottom)
       float4 size;      // picture width, height, stored width, height
-      float4 chroma;    // where color samples are looked up: offset x, y from where brightness is
+      float4 chroma;    // where color samples are looked up: offset x, y from where brightness is; interlaced
       float4 pad;       // as in EngineU
     };
 
@@ -73,6 +73,17 @@ enum CompositeShaders {
       return s / n;
     }
 
+    // Interlaced video: every other line was taken a moment later, so what moves has teeth. Where such a line differs from both of its neighbors
+    // but not from the next one of its own moment, it is made anew from the neighbors; everything that rests keeps all of its lines.
+    static float4 row(texture2d<float> t, float x, float n) { return t.sample(smpClamp, float2(x, (n + 0.5) / float(t.get_height()))); }
+    static float4 interlaced(texture2d<float> t, float2 uv) {
+      float y = uv.y * float(t.get_height()) - 0.5, first = floor(y), odd = fract(first * 0.5) > 0.25 ? first : first + 1.0;
+      float4 a = row(t, uv.x, odd - 1.0), b = row(t, uv.x, odd), c = row(t, uv.x, odd + 1.0);
+      float4 off = min(abs(b - a), abs(b - c)) * step(0.0, (b - a) * (b - c)) - min(abs(b - row(t, uv.x, odd - 2.0)), abs(b - row(t, uv.x, odd + 2.0)));
+      b = mix(b, 0.5 * (a + c), smoothstep(0.012, 0.04, off));
+      return odd == first ? mix(b, c, y - first) : mix(a, b, y - first);
+    }
+
     static float2 stored(float2 uv, constant SourceU& u) { return float2(dot(u.uvA.xy, uv), dot(u.uvA.zw, uv)) + u.uvB.xy; }
 
     static float4 finishSource(float4 c, float2 uv, float2 tuv, constant SourceU& u, texture2d<float> mask) {
@@ -84,13 +95,14 @@ enum CompositeShaders {
     fragment Rounded fs_sourceYUV(VOut in [[stage_in]], constant SourceU& u [[buffer(0)]], texture2d<float> yT [[texture(0)]], texture2d<float> cT [[texture(1)]], texture2d<float> mask [[texture(2)]]) {
       float2 uv = (in.uv - u.pad.xy) / u.pad.zw;
       int n = max(1, int(u.uvB.z)); float3 sum = 0.0;
-      if (u.uvB.w > 0.5) {
+      bool teeth = u.chroma.z > 0.5;
+      if (u.uvB.w > 0.5 && !teeth) {
         float2 s = stored(uv, u);
         sum = float3(bicubic(yT, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
       } else {
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
           float2 s = stored(uv + ((float2(x, y) + 0.5) / float(n) - 0.5) / u.size.xy, u);
-          sum += float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
+          sum += teeth ? float3(interlaced(yT, s).r, interlaced(cT, s + u.chroma.xy).rg) : float3(yT.sample(smpClamp, s).r, cT.sample(smpClamp, s + u.chroma.xy).rg);
         }
         sum /= float(n * n);
       }
