@@ -220,8 +220,8 @@ enum Library {
     }
 
     static func looks(_ call: Call) throws -> CommandResult {
-        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: { SearchText($0.name, id: $0.id, groups: [$0.category]) },
-                 line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \(ChimeraFX.describe($0))" })
+        try pick(call, LookStore.shared.all, "look", group: { ($0.origin == .mine ? ["mine", "saved"] : []) + [$0.category] }, name: \.name, words: { SearchText($0.name, id: $0.id, about: $0.about, groups: [$0.category]) },
+                 line: { "\($0.name) (\($0.category)\($0.origin == .mine ? ", saved by the user" : "")): \($0.about.isEmpty ? "" : $0.about + " ")\(ChimeraFX.describe($0))" })
     }
 
     static func easings() -> CommandResult {
