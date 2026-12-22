@@ -55,6 +55,9 @@ import Testing
         #expect(said.count == 1 && said[0].contains("whole frames"))
         let (d, more) = try read(Comp.self, #"{"id":"main","fps":25,"clips":[{"id":"c1","kind":"solid","start":-1,"duration":3},{"id":"c2","kind":"solid","lane":1,"start":2,"duration":0}]}"#)
         #expect(d.clips.map(\.start) == [0, 2] && d.clips.map(\.duration) == [2, 0.04] && more.count == 1)
+        // One that lies before the start altogether is there as a whole.
+        let (f, last) = try read(Comp.self, #"{"id":"main","fps":25,"clips":[{"id":"c1","kind":"video","start":-7,"duration":3,"in":2},{"id":"c2","kind":"solid","lane":1,"start":-1e30,"duration":2}]}"#)
+        #expect(f.clips.map(\.start) == [0, 0] && f.clips.map(\.duration) == [3, 2] && f.clips[0].sourceIn == 2 && last.count == 1)
     }
 
     /// Gaps on the main lane stay, unless the file says that it closes them.
@@ -114,6 +117,30 @@ import Testing
         #expect(k.effects[0].params["amount"]?.value == 40 && k.effects[0].params["tint"]?.value == .color(RGBA("red")!) && k.effects[0].params["soft"]?.value == false)
     }
 
+    /// A frame of no size or of a million pixels can't be drawn, and nothing plays at 0 pictures a second.
+    @Test func framesThatCantBe() throws {
+        for (size, now) in [(#""width":0,"height":-5"#, [16, 16]), (#""width":1000000,"height":1080"#, [8192, 1080]), (#""width":640.5,"height":"tall""#, [1920, 1080])] {
+            let (c, said) = try read(Comp.self, #"{"id":"main",\#(size)}"#)
+            #expect([c.width, c.height] == now && !said.isEmpty, "\(size): \(c.width)×\(c.height), \(said)")
+        }
+        for (fps, now) in [("0", 30), ("-25", 30), ("1000", 240), ("0.2", 1), ("23.976", 23.976), ("29.97", 29.97), ("240", 240)] as [(String, Double)] {
+            let (c, said) = try read(Comp.self, #"{"id":"main","fps":\#(fps)}"#)
+            #expect(c.fps == now && said.isEmpty == (Double(fps) == now), "\(fps): \(c.fps), \(said)")
+        }
+    }
+
+    /// Points of a tone curve in any order, and outside of it.
+    @Test func curvesInAnyOrder() throws {
+        EffectRegistry.shared.register([EffectDef("test.curve", "Curve", .color, about: "", params: [.curve("tones", "Tones")])])
+        let (e, _) = try read(Effect.self, #"{"id":"e1","type":"test.curve","params":{"tones":[[1,1.5],[0.5,0.8],[0,0]]}}"#)
+        #expect(e.params["tones"]?.value == .curve([Vec2(0, 0), Vec2(0.5, 0.8), Vec2(1, 1)]), "\(String(describing: e.params["tones"]))")
+    }
+
+    /// An old file is written again the way this version writes, so it has to say that.
+    @Test func versions() throws {
+        for v in [#""version":0,"#, #""version":-3,"#, ""] { #expect(try read(Project.self, "{\(v)\"id\":\"p\"}").0.version == Project.formatVersion) }
+    }
+
     @Test func titlesThatLookLikeColors() throws {
         for s in ["#facade", "#FACADE", "#Facade", "#FACADEFF", "#12345678", "#123456", "123456", "true", "1e5", "", " "] {
             var k = Clip(id: "c1", kind: .text)
@@ -146,10 +173,21 @@ import Testing
         #expect(p.comps[1].clips[1].parent == p.comps[1].clips[0].id && p.comps[1].clips[1].matte == nil)
         for k in p.comps[0].clips.prefix(2) { #expect(k.effects[0].mask == k.masks[0].id) }
         for part in ["“m1” is there twice", "second clip with it", "second composition with it", "matte of “x”"] { #expect(said.contains { $0.contains(part) }, "\(part): \(said)") }
+        // The main composition is still that when it gets another id.
+        #expect(try read(Project.self, #"{"id":"p","main":"","comps":[{"id":"a"},{"id":"","name":"Film"}]}"#).0.main == "comp1")
         // The same file gives the same ids every time, and the next new ones don't clash.
         let raw = try JSONEncoder().encode(p)
         var q = try JSONDecoder().decode(Project.self, from: raw)
         #expect(q.comps.flatMap(\.clips).map(\.id) == clips.map(\.id) && !ids.contains(q.newID("c")))
+    }
+
+    /// It is said when what a clip plays isn't there, and nothing new gets that name: it would play in the clip.
+    @Test func missingFilesAndCompositions() throws {
+        var (p, said) = try read(Project.self, #"{"id":"p","comps":[{"id":"main","clips":[{"id":"c1","kind":"video","media":"m2","start":0,"duration":4},{"id":"c3","kind":"video","media":"m2","start":4,"duration":4},{"id":"c4","kind":"comp","comp":"comp5","start":8,"duration":4}]}]}"#)
+        #expect(said == ["the file “m2” isn't there, so c1, c3 can't show it", "the composition “comp5” isn't there, so c4 can't show it"])
+        #expect(p.comps[0].clips.map { $0.media ?? $0.comp } == ["m2", "m2", "comp5"])
+        let new = (0..<6).flatMap { _ in [p.newID("m"), p.newID("comp")] }
+        #expect(!new.contains("m2") && !new.contains("comp5"), "\(new)")
     }
 
     @Test func compositionsCantPlayThemselves() throws {
