@@ -2,12 +2,15 @@ import VFXCore
 
 extension GlitchEffects {
     /// A block coder like those of JPEG and early web video, as five steps: the picture is made small, turned into 8×8 blocks of
-    /// frequencies, rounded coarsely, and turned back. Color is kept at half size. The effect in front of it says what goes in and how coarse it is:
+    /// frequencies, rounded coarsely, and turned back. Color is kept at half size. The effect after it says what goes in and how coarse it is:
     ///   float4 incoming(FX, P, float2 uv)          the picture
     ///   float pixelOf(FX, P)                       the size of one of its small pixels, in pixels of this render
     ///   float4 coarse(FX, P, int2 block, int2 freq) rounding: brightness, color, noise in the rounding, how much is added to the block
     static let coderSteps: [Pass] = [.run("squeeze"), .run("across"), .run("down"), .run("up"), .run("back")]
     static let coder = """
+    static float pixelOf(FX fx, P p);
+    static float4 incoming(FX fx, P p, float2 uv);
+    static float4 coarse(FX fx, P p, int2 block, int2 freq);
     static float3 toYCC(float3 c) { float y = dot(c, float3(0.299, 0.587, 0.114)); return float3(y, (c.b - y) * 0.564, (c.r - y) * 0.713); }
     static float3 fromYCC(float3 c) { return float3(c.x + 1.403 * c.z, c.x - 0.344 * c.y - 0.714 * c.z, c.x + 1.773 * c.y); }
     // The small picture lies in the corner of each step's picture, one texel for each of its pixels.
@@ -75,7 +78,7 @@ extension GlitchEffects {
             EffectPreset("Broken Download", ["amount": 60, "block": 32, "errors": 70, "flicker": 80]),
         ],
         passes: coderSteps + [.run("show")], animated: true,
-        shader: """
+        shader: coder + """
         static float pixelOf(FX fx, P p) { return max(p.block / 8.0, 1.0); }
         static float4 incoming(FX fx, P p, float2 uv) { return fx.src(uv); }
         static float runOf(int2 block, float k) { return floor((float(block.x) + 40.0 * hash12(float2(block.y, k))) / (3.0 + 14.0 * hash12(float2(block.y, k + 5.0)))); }
@@ -90,7 +93,6 @@ extension GlitchEffects {
           }
           return r;
         }
-        """ + coder + """
         float4 show(FX fx, P p) {
           float2 uv = fx.uv, full = fx.size / fx.padS; float k = floor(fx.time * 5.0); int2 block = int2(floor(fx.map(uv) * full / pixelOf(fx, p) / 16.0));
           float3 h = hash33(float3(runOf(block, k), block.y, k)); bool broken = h.x < p.errors * 0.3;
