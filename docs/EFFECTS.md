@@ -151,10 +151,13 @@ when the closure gives 0, which can make an effect jump when a slider leaves 0: 
 
 ## Its picture in the library
 
-- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.cutout` (only the person, in front of something light), `.dark` (the person in the
-  dark, for effects made of light), `.title` (a word), `.greenScreen`. For effects with a memory the person walks from side to side.
+- `stage:` what it is shown on: `.picture` (a harbor city with someone looking at it), `.moments` (the same, several moments side by side, for what flashes),
+  `.cutout` (only the person, in front of something light), `.dark` (the person in the dark, for effects made of light), `.title` (a word). For tools that take something
+  away: `.greenScreen`, `.edge` (a cutout up close), `.close` (a close-up, a little soft), `.face`, `.noisy` (one full of specks), `.flickering` (light that jumps); these
+  always show before and after. For effects with a memory the person walks from side to side.
 - `poster:` the second that shows best (1 unless told otherwise). For transitions, how far through: 0.3.
-- `showcase: ["amount": 80]` settings for this picture only, when the default ones change little. Corrections (color, keying, sharpness) then show before and after.
+- `showcase: ["amount": 80]` settings for this picture only, when the default ones change little. Corrections (color, keying, sharpness) then show before
+  and after.
 
 ## Transitions
 
@@ -181,7 +184,7 @@ fxlab view vhs --out a.png --set tracking=60 --time 2     one effect, large
 fxlab view vhs --out b.png --crop 30,30,20,20             a detail, enlarged
 fxlab strip vhs --out c.png --from 0 --to 1 --steps 6     over time (transitions: over their progress)
 fxlab view vhs --out d.png --small --height 1920          on a clip smaller than the frame; in another format
-fxlab view glitter --out e.png --on picture               on something else than its stage: picture, cutout, dark, title, greenScreen
+fxlab view glitter --out e.png --on picture               on something else than its stage: picture, cutout, dark, title, greenScreen, close…
 fxlab sheet retro --poster --out f.png                    as the library shows them
 fxlab time retro                                          milliseconds at 1080p and 4K (--preset and --set work here too)
 ```

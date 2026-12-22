@@ -142,6 +142,7 @@ enum BlurEffects {
         ],
         passes: [.run("lit", scale: 0.5), .blur(scale: 0.5) { $0["radius"] * 0.5 }, .blur(scale: 0.25, input: 0) { $0["radius"] * 2 }, .run("effect")],
         margin: { $0["radius"] * 2.5 },
+        showcase: ["amount": 90, "radius": 60, "glow": 75, "veil": 30],
         shader: LightKit.light + """
         float4 lit(FX fx, P p) { return asLight(fx.src(), 3.0 * p.glow); }
         float4 effect(FX fx, P p) {
