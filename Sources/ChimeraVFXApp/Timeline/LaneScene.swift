@@ -152,6 +152,8 @@ final class LaneScene {
     /// Clips that aren't drawn where they are, apart from held ones.
     var gliding: [Block] { glides.keys.compactMap { held[$0] == nil ? blocks[$0] : nil } }
     func isAway(_ b: Block) -> Bool { held[b.clip.id] != nil || glides[b.clip.id] != nil }
+    /// A transition stays away while one of its clips is carried around.
+    func inHand(_ w: TransitionWindow) -> Bool { !held.isEmpty && [w.from, w.to].contains { $0.map { held[$0] != nil } ?? false } }
     var isMoving: Bool { !glides.isEmpty || layout != goal }
 
     /// Goes on with what is moving. False when everything has arrived.

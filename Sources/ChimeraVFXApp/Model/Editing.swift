@@ -210,13 +210,31 @@ extension AppModel {
     var aimed: [Clip] {
         let s = clips
         if !s.isEmpty { return s }
-        let here = comp.clips.filter { $0.contains(player.time) && !$0.locked && !comp.lane($0.lane).locked }
+        let here = comp.clips.filter { $0.contains(player.time) && !isLocked($0) }
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
+    }
+
+    /// Locked by itself or by its lane: it can be selected and looked at, not moved, cut or deleted.
+    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
+
+    /// Those clips that aren't locked. When all of them are, says so, with the way out.
+    func unlocked(_ list: [Clip]) -> [Clip] {
+        let free = list.filter { !isLocked($0) }
+        if free.isEmpty, let k = list.first {
+            say(k.locked ? "“\(k.name)” is locked." : "This lane is locked.", [.init(title: "Unlock") { [weak self] in
+                self?.editComp(k.locked ? "Unlock" : "Unlock Lane") { c in
+                    if !k.locked { c.lanes[k.lane]?.locked = false }
+                    for i in c.clips.indices where list.contains(where: { $0.id == c.clips[i].id }) { c.clips[i].locked = false }
+                }
+            }])
+        }
+        return free
     }
 
     /// Cuts the selected clips (or the main one) at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
-        let t = player.time, list = all ? comp.clips.filter { !$0.locked && !comp.lane($0.lane).locked } : aimed, id = compID
+        let t = player.time, list = unlocked(all ? comp.clips : aimed), id = compID
+        guard !list.isEmpty || clips.isEmpty else { return }
         var new: [ID] = []
         edit(list.count == 1 ? "Split Clip" : "Split Clips") { p in new = list.compactMap { Timeline.blade($0.id, at: t, comp: id, in: &p) } }
         if new.isEmpty { say("The playhead isn't over a clip that can be cut there.") } else if !selection.isEmpty { select(Set(new)) }
@@ -234,7 +252,7 @@ extension AppModel {
         if let m = marker { editComp("Delete Marker") { $0.markers.removeAll { $0.id == m } }; marker = nil; return }
         if let e = effect, let k = lead { removeEffect(e, on: k); return }
         if let m = mask, let k = lead { removeMask(m, on: k); return }
-        let ids = selection.filter { id in comp.clip(id).map { !$0.locked } ?? false }, id = compID
+        let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
         edit(ids.count == 1 ? "Delete Clip" : "Delete Clips") { p in Timeline.remove(ids, ripple: ripple, comp: id, in: &p) }
     }
@@ -243,21 +261,23 @@ extension AppModel {
     func trimToPlayhead(atStart: Bool) {
         let t = player.time, list = aimed.filter { $0.contains(t) || (!atStart && abs($0.end - t) < 1e-6) }, id = compID
         guard !list.isEmpty else { say("Put the playhead over the clip to trim."); return }
-        edit(atStart ? "Trim Start" : "Trim End") { p in for k in list { Timeline.trim(k.id, atStart: atStart, to: t, comp: id, in: &p) } }
-        if atStart, let k = list.first, let n = comp.clip(k.id) { player.seek(n.start) }
+        let free = unlocked(list)
+        guard !free.isEmpty else { return }
+        edit(atStart ? "Trim Start" : "Trim End") { p in for k in free { Timeline.trim(k.id, atStart: atStart, to: t, comp: id, in: &p) } }
+        if atStart, let k = free.first, let n = comp.clip(k.id) { player.seek(n.start) }
     }
 
     /// Moves the selected keyframes or clips by frames.
     func nudge(_ frames: Int) {
         let d = Double(frames) * comp.frame, id = compID
         if !keys.isEmpty { moveKeys(by: d, from: keys, gesture: "nudge keys"); endGesture(); return }
-        let ids = selection.filter { i in comp.clip(i).map { !($0.lane == 0 && comp.magnetic) && !$0.locked } ?? false }
-        guard !ids.isEmpty else { if !selection.isEmpty { say("Clips on the magnetic lane sit end to end. Drag them, or turn the magnet off.") }; return }
+        let free = unlocked(clips), ids = Set(free.filter { !($0.lane == 0 && comp.magnetic) }.map(\.id))
+        guard !ids.isEmpty else { if !free.isEmpty { say("Clips on the magnetic lane sit end to end. Drag them, or turn the magnet off.") }; return }
         edit("Nudge") { p in Timeline.move(ids, by: d, lanes: 0, comp: id, in: &p) }
     }
 
     func moveLanes(_ by: Int) {
-        let ids = selection, id = compID
+        let ids = Set(unlocked(clips).map(\.id)), id = compID
         guard !ids.isEmpty else { return }
         edit(by > 0 ? "Move Up" : "Move Down") { p in Timeline.move(ids, by: 0, lanes: by, comp: id, in: &p) }
     }
@@ -365,12 +385,17 @@ extension AppModel {
         editComp("Add \(def.name)") { c in
             for r in places {
                 guard let i = c.index(r.clip) else { continue }
-                let old = r.atStart ? c.clips[i].transitionIn : c.clips[i].transitionOut
-                let t = Transition(type: def.id, duration: min(old?.duration ?? duration, c.clips[i].duration), align: old?.align ?? .center, ease: old?.ease ?? "easyEase", params: params)
+                let t = transition(def.id, at: r, of: c.clips[i], duration: duration, params: params)
                 if r.atStart { c.clips[i].transitionIn = t } else { c.clips[i].transitionOut = t }
             }
         }
         if places.count == 1 { select(transition: places[0]) }
+    }
+
+    /// A new transition for an end of a clip. It takes over the length and place of the one that is there.
+    func transition(_ type: String, at r: TransitionRef, of k: Clip, duration: Double = 0.5, params: [String: Prop] = [:]) -> Transition {
+        let old = r.atStart ? k.transitionIn : k.transitionOut
+        return Transition(type: type, duration: min(old?.duration ?? duration, k.duration), align: old?.align ?? .center, ease: old?.ease ?? "easyEase", params: params)
     }
 
     /// Where a transition goes when no place was given: the selected one, the ends of the selected clips, or the cut nearest to the playhead.
