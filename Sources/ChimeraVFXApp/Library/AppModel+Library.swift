@@ -83,30 +83,33 @@ extension AppModel {
         return p.runModal() == .OK ? p.urls : []
     }
 
-    /// The person shows where a missing file is now. Others that are missing are looked for next to it.
-    func locate(_ id: ID, _ s: LibraryState) {
+    /// The person shows where a missing file is now. Others that are missing are looked for where they must be when it moved with them.
+    func locate(_ id: ID) {
         guard let m = project?.item(id), let u = choose("Where is “\((m.path as NSString).lastPathComponent)” now?", "Use This File").first else { return }
-        relink(id, to: u, s)
+        relink(id, to: u)
     }
 
-    func relink(_ id: ID, to u: URL, _ s: LibraryState) {
-        guard let p = project else { return }
-        let folder = u.deletingLastPathComponent(), fm = FileManager.default
+    func relink(_ id: ID, to u: URL) {
+        guard let p = project, let m = p.item(id) else { return }
+        // The end of both paths that is the same moved as a whole: “/Volumes/Card/Rome/Day 1/a.mov” → “~/Movies/Rome/Day 1/a.mov”.
+        let from = URL(fileURLWithPath: m.path).pathComponents, to = u.pathComponents
+        let same = zip(from.reversed(), to.reversed()).prefix { $0 == $1 }.count, old = Array(from.dropLast(same)), new = to.dropLast(same)
         var moves: [ID: URL] = [id: u]
-        for other in p.media where other.id != id && s.missing.contains(other.id) {
-            let near = folder.appendingPathComponent((other.path as NSString).lastPathComponent)
-            if fm.fileExists(atPath: near.path) { moves[other.id] = near }
+        for other in p.media where other.id != id && files.missing.contains(other.id) {
+            let path = URL(fileURLWithPath: other.path).pathComponents
+            let tries = [path.starts(with: old) ? Array(new + path.dropFirst(old.count)) : [], to.dropLast() + path.suffix(1)]
+            moves[other.id] = tries.lazy.map { URL(fileURLWithPath: NSString.path(withComponents: $0)) }.first { FileManager.default.fileExists(atPath: $0.path) && MediaProbe.extensions.contains($0.pathExtension.lowercased()) }
         }
-        swap(moves, "Locate Files", s) { n in n == 1 ? "Found it" : "Found it, and \(n - 1) more in the same folder" }
+        swap(moves, "Locate Files") { n in n == 1 ? "Found it" : "Found it, and \(n - 1) more" }
     }
 
     /// Another file in place of this one: clips that use it show the new one.
-    func replace(_ id: ID, _ s: LibraryState) {
+    func replace(_ id: ID) {
         guard let u = choose("Clips that use the old file will show the new one.", "Replace", AppModel.importable).first else { return }
-        swap([id: u], "Replace File", s) { _ in "Replaced" }
+        swap([id: u], "Replace File") { _ in "Replaced" }
     }
 
-    private func swap(_ moves: [ID: URL], _ name: String, _ s: LibraryState, _ words: @escaping (Int) -> String) {
+    private func swap(_ moves: [ID: URL], _ name: String, _ words: @escaping (Int) -> String) {
         guard let project = project?.id else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [ID: MediaItem] = [:], problem: String?
@@ -119,15 +122,14 @@ extension AppModel {
                 guard !items.isEmpty else { return }
                 self.meanwhile { p in
                     for i in p.media.indices {
-                        guard var n = items[p.media[i].id] else { continue }
-                        n.id = p.media[i].id
-                        // A name someone gave it stays.
-                        if name == "Locate Files" { n.name = p.media[i].name; n.notes = p.media[i].notes }
-                        p.media[i] = n
+                        guard let n = items[p.media[i].id] else { continue }
+                        p.media[i] = p.media[i].playing(n)
+                        // (A name someone gave it stays when it is the same file.)
+                        if name == "Replace File" { p.media[i].name = n.name; p.media[i].notes = nil }
                     }
                     return ((), name)
                 }
-                s.lookAgain()
+                self.files.look(again: true)
                 self.say(words(items.count))
             } }
         }

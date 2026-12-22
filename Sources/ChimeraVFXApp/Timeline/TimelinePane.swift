@@ -62,6 +62,7 @@ final class TimelinePane: NSView {
             Watcher({ _ = m.player.calm }, then: { [weak self] in self?.heads.refresh() }),
             Watcher({ _ = t.guide }, then: { [weak self] in self?.guide = t.guide }),
             Watcher({ _ = m.glowing }, then: { [weak self] in if let self { self.lanes.glow.follow(m.glowing, self.lanes) } }),
+            Watcher({ _ = m.files.changes }, then: { [weak self] in self?.lanes.strips.askAgain() }),
             Watcher({ _ = t.tool }, then: { [weak self] in self?.lanes.toolChanged() }),
             Watcher({ _ = m.panels.showCurves }, then: { [weak self] in
                 let on = m.panels.showCurves

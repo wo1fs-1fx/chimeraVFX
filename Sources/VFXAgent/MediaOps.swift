@@ -100,9 +100,11 @@ enum Media {
         found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }
-        let old = Set(try call.project().media.map(\.path))
+        let old = Dictionary(try call.project().media.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
         var items = try probe(found.files, call)
-        if try call.flag("describe") ?? true { items = describe(items.filter { !old.contains($0.path) }, call, project: id) + items.filter { old.contains($0.path) } }
+        func isKnown(_ m: MediaItem) -> Bool { old[m.path] == .some(m.bytes) }
+        let changed = items.filter { old[$0.path] != nil && !isKnown($0) }.count
+        if try call.flag("describe") ?? true { items = describe(items.filter { !isKnown($0) }, call, project: id) + items.filter(isKnown) }
         let order = Dictionary(found.files.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         items.sort { (order[$0.path] ?? 0) < (order[$1.path] ?? 0) }
         let (all, new): ([MediaItem], Int) = try call.edit { p in
@@ -110,8 +112,8 @@ enum Media {
             let all = items.map { Edits.media($0, in: &p) }
             return ((all, p.media.count - n), "Import \(items.count == 1 ? "“\(items[0].name)”" : "\(items.count) files")")
         }
-        let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old.contains(m.path) ? " (was there already)" : "") }
-        return CommandResult("\(new == 0 ? "Nothing new: all of it was in the project already" : "Imported \(Read.count(new, "file"))"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : ""),
+        let lines = all.prefix(60).map { m in "  " + Summary.line(m, uses: 1, gone: false) + (old[m.path] == nil ? "" : isKnown(m) ? " (was there already)" : " (was there already; the file was changed since, so it was read again)") }
+        return CommandResult("\(new > 0 ? "Imported \(Read.count(new, "file"))" : changed > 0 ? "Read \(Read.count(changed, "changed file")) again" : "Nothing new: all of it was in the project already"):\n" + lines.joined(separator: "\n") + (all.count > 60 ? "\n  … and \(all.count - 60) more" : ""),
                              data: ["media": .list(all.map(\.id)), "items": .array(all.prefix(60).map { ["id": .string($0.id), "name": .string($0.name), "kind": .string($0.kind.rawValue), "duration": .number($0.duration.tidy)] })])
     }
 
@@ -315,10 +317,8 @@ enum Media {
             guard items.count == 1, let i = p.media.firstIndex(where: { $0.id == items[0].id }) else { throw CommandError("Relink one media item at a time.") }
             let old = p.media[i]
             guard old.kind == new.kind else { throw CommandError("\(old.label) is \(old.kind == .image ? "an image" : "\(old.kind.rawValue)"), and \(new.name) is \(new.kind.rawValue). It can only be swapped for the same kind of file.") }
-            var m = new
-            m.id = old.id
-            m.notes = old.notes
-            if m.duration == old.duration { m.beats = old.beats; m.bpm = old.bpm; m.scenes = old.scenes; m.labels = old.labels }
+            var m = old.playing(new)
+            m.name = new.name
             p.media[i] = m
             let short = p.comps.flatMap(\.clips).filter { $0.media == m.id && m.duration > 0 && $0.sourceIn + $0.sourceDuration > m.duration + 0.05 }
             if !short.isEmpty { call.warn("The new file is shorter than \(Finder.some(short)) need\(short.count == 1 ? "s" : ""); the last frame will stand still there.") }
