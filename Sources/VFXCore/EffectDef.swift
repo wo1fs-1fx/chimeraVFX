@@ -180,6 +180,10 @@ public struct EffectDef: Sendable, Identifiable {
     public let poster: Double
     /// Settings its picture in the library is made with, when the default ones change nothing (color correction) or little.
     public let showcase: [String: Value]
+    /// Another number for every definition that is made. Shaders and pictures kept from an effect are only good for the same version of
+    /// it: somebody who changes an effect of their own keeps its id.
+    public let version = EffectDef.count.next()
+    private static let count = Counter()
 
     public enum Stage: Sendable {
         /// The whole sample picture.
@@ -213,20 +217,32 @@ public struct EffectDef: Sendable, Identifiable {
     }
 }
 
+/// Counts, on any thread.
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+}
+
 /// Every effect the app knows. Filled once at startup by VFXEffects.
 public final class EffectRegistry: @unchecked Sendable {
     public static let shared = EffectRegistry()
     private let lock = NSLock()
     private var list: [EffectDef] = []
     private var index: [String: EffectDef] = [:]
+    private var count = 0
 
     public func register(_ defs: [EffectDef]) {
         lock.lock(); defer { lock.unlock() }
         for d in defs {
+            if index[d.id]?.version != d.version { count += 1 }
             if index[d.id] == nil { list.append(d) } else { list.removeAll { $0.id == d.id }; list.append(d) }
             index[d.id] = d
         }
     }
+
+    /// Goes up whenever an effect is new or another one than before.
+    public var changes: Int { lock.lock(); defer { lock.unlock() }; return count }
 
     public var all: [EffectDef] { lock.lock(); defer { lock.unlock() }; return list }
     public subscript(_ id: String) -> EffectDef? { lock.lock(); defer { lock.unlock() }; return index[id] }

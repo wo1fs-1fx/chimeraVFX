@@ -170,7 +170,9 @@ final class Still: FrameOwner, @unchecked Sendable {
                 isMaking = true
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.make(size); tell() }
             }
-            return source(small)
+            var s = source(small)
+            s?.isStandIn = true
+            return s
         }
         return make(size).flatMap { source($0) }
     }
