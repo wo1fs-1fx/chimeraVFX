@@ -35,7 +35,20 @@ final class PanelBox: NSView {
     private final class Host: NSHostingView<PanelRoot> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 
     override func layout() { super.layout(); inside.frame = bounds }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); desk.window.window = window }
+
+    private var clicks: Any?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        desk.window.window = window
+        if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
+        guard window != nil else { return }
+        // A click in the panel ends typing in a field elsewhere, such as a clip's name on the timeline.
+        clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            if let self, let w = self.window, e.window === w, self.bounds.contains(self.convert(e.locationInWindow, from: nil)),
+               let t = w.firstResponder as? NSTextView, t.isFieldEditor, !t.isDescendant(of: self) { w.makeFirstResponder(nil) }
+            return e
+        }
+    }
 
     // MARK: Dropping
 

@@ -175,8 +175,8 @@ enum Media {
         var said: [String] = [], data: [String: JSON] = ["media": .string(m.id)], new = m
         if want("beats", m.kind == .audio) {
             let b = try Analysis.beats(m, project: p.id)
-            new.beats = b.beats; new.bpm = b.bpm
-            said.append(b.beats.isEmpty ? "No clear beat was found" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
+            new.beats = b.beats; new.bpm = b.found ? b.bpm : nil
+            said.append(!b.found ? "No beat was found, as in speech or free playing" : "\(Int(b.bpm.rounded())) bpm: \(b.beats.count) beats, the first at \(Show.time(b.beats[0]))\(b.bars.first.map { ", bars start at \(Show.time($0))" } ?? "")")
             data["bpm"] = .number((b.bpm * 10).rounded() / 10)
             data["beats"] = .num(b.beats.count)
             data["first_beats"] = .array(b.beats.prefix(16).map { .number(($0 * 1000).rounded() / 1000) })
@@ -197,19 +197,20 @@ enum Media {
             said.append(s.isEmpty ? "No pauses" : "\(Read.count(s.count, "pause")), \(Show.seconds(s.reduce(0) { $0 + $1.upperBound - $1.lowerBound })) in all: \(s.prefix(20).map { Show.span($0.lowerBound, $0.upperBound) }.joined(separator: ", "))\(s.count > 20 ? "…" : ""). remove_silence cuts them out")
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
-        let marks: Int = try call.edit { p in
+        let (marks, name): (Int, String) = try call.edit { p in
             // Media that isn't in the project yet comes in, so what was found is kept.
             let known = Edits.media(m, in: &p)
             if let i = p.media.firstIndex(where: { $0.id == known.id }) {
-                p.media[i].beats = new.beats ?? p.media[i].beats; p.media[i].bpm = new.bpm ?? p.media[i].bpm; p.media[i].scenes = new.scenes ?? p.media[i].scenes
+                if let b = new.beats { p.media[i].beats = b; p.media[i].bpm = new.bpm }
+                p.media[i].scenes = new.scenes ?? p.media[i].scenes
             }
             data["media"] = .string(known.id)
             var n = 0
             if wantMarkers, let b = new.beats { n = markBeats(b, of: known.id, in: &p) }
-            return (n, wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
+            return ((n, known.label), wantMarkers ? "Mark the beats of “\(m.name)”" : "Analyze “\(m.name)”")
         }
-        if wantMarkers { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
-        return CommandResult("\(m.label): \(said.joined(separator: ". ")).", data: .object(data))
+        if wantMarkers, new.beats?.isEmpty == false { said.append(marks > 0 ? "\(marks) beat markers are on the timeline: use times like \"beat 8\"" : "No markers were set: “\(m.name)” isn't on the timeline yet") }
+        return CommandResult("\(name): \(said.joined(separator: ". ")).", data: .object(data))
     }
 
     /// Beat markers wherever a file plays. Those that were there from before are replaced.
@@ -308,6 +309,6 @@ struct Energy {
     func level(at t: Double) -> Double { curve.isEmpty ? 0.6 : curve[Int(t * 4).clamped(0, curve.count - 1)] }
 
     /// "calm 0:00.00–0:14.00, loud 0:14.00–0:45.50"
-    var text: String { sections.isEmpty ? "silent" : sections.prefix(16).map { "\($0.level > 0.9 ? "loud" : ($0.level > 0.5 ? "medium" : "calm")) \(Show.span($0.start, $0.end))" }.joined(separator: ", ") }
+    var text: String { sections.count < 2 ? (curve.contains { $0 > 0 } ? "about the same from start to end" : "silent") : sections.prefix(16).map { "\($0.level > 0.9 ? "loud" : ($0.level > 0.5 ? "medium" : "calm")) \(Show.span($0.start, $0.end))" }.joined(separator: ", ") }
     var json: JSON { .array(sections.prefix(40).map { ["start": .number($0.start), "end": .number($0.end), "level": .string($0.level > 0.9 ? "loud" : ($0.level > 0.5 ? "medium" : "calm"))] }) }
 }

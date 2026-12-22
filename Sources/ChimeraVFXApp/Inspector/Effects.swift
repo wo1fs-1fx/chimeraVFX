@@ -54,7 +54,6 @@ struct Tick: View {
     var help = ""
     let change: (Bool) -> Void
     @State private var over = false
-    @Environment(\.isEnabled) private var enabled
     var body: some View {
         Button { change(!on) } label: {
             RoundedRectangle(cornerRadius: 4).fill((on ? Theme.accentDeep : Theme.well).ui)
@@ -62,7 +61,7 @@ struct Tick: View {
                 .overlay { if on { Image(systemName: "checkmark").font(.system(size: 7.5, weight: .heavy)).foregroundStyle(Theme.accentBright.ui) } }
                 .frame(width: 13, height: 13).frame(width: 19, height: 22).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { over = $0 }.opacity(enabled ? 1 : 0.4).help(help)
+        .buttonStyle(.plain).onHover { over = $0 }.help(help)
         .accessibilityAddTraits(.isToggle).accessibilityLabel(help).accessibilityValue(on ? "On" : "Off")
     }
 }

@@ -195,6 +195,7 @@ struct StageBox: Equatable {
     var size: Vec2 { high - low }
 
     init(_ low: Vec2, _ high: Vec2) { self.low = low; self.high = high }
+    init(_ r: CGRect) { low = Vec2(Double(r.minX), Double(r.minY)); high = Vec2(Double(r.maxX), Double(r.maxY)) }
     init?(_ points: [Vec2]) {
         guard let f = points.first else { return nil }
         var a = f, b = f

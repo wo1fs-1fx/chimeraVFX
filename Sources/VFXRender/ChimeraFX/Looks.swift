@@ -249,7 +249,7 @@ public final class LookStore: @unchecked Sendable {
             var list: [JSON] = []
             if f.url.pathExtension.lowercased() == "cube" { list = [try JSON.parse(ChimeraFX.importCube(f.url))] } else {
                 guard let text = try? String(contentsOf: f.url, encoding: .utf8) else { throw CommandError("it can't be read as text") }
-                let j = try JSON.parse(text)
+                guard let j = try? JSON.parse(text) else { throw CommandError("it isn't valid JSON") }
                 if let l = j["looks"]?.array ?? j.array { list = l; c.single = false } else { list = [j] }
             }
             for item in list {

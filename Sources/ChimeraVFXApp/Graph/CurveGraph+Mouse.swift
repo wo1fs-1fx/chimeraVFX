@@ -42,7 +42,8 @@ extension CurveGraph {
     func hit(_ p: NSPoint) -> Hit {
         if p.y < CurveGraph.ruler { return .ruler }
         var best = 8.0, found = Hit.nothing
-        func offer(_ at: CGPoint, _ h: Hit, _ liked: Double) { let d = hypot(at.x - p.x, at.y - p.y) - liked; if d < best { best = d; found = h } }
+        // Of two in the same place it is the later one, which lies on top.
+        func offer(_ at: CGPoint, _ h: Hit, _ liked: Double) { let d = hypot(at.x - p.x, at.y - p.y) - liked; if d <= best { best = d; found = h } }
         for l in lines where !l.locked {
             let a = l.track.first(from: space.time(p.x - 9) - l.start), b = l.track.first(from: space.time(p.x + 9) - l.start)
             // In a crowd too dense to aim at, the line is hit instead.
@@ -71,7 +72,7 @@ extension CurveGraph {
                     let v = CGPoint(x: q.x - o.x, y: q.y - o.y), len = v.x * v.x + v.y * v.y
                     let u = len > 0 ? min(1, max(0, ((p.x - o.x) * v.x + (p.y - o.y) * v.y) / len)) : 0
                     let d = hypot(o.x + v.x * u - p.x, o.y + v.y * u - p.y) - (l.front ? 1.5 : 0)
-                    if d < best { best = d; found = (l.id, (space.time(p.x) - l.start).clamped(a, b - 1e-6)) }
+                    if d <= best { best = d; found = (l.id, (space.time(p.x) - l.start).clamped(a, b - 1e-6)) }
                 }
                 last = q
             }
@@ -102,7 +103,7 @@ extension CurveGraph {
         case .inside: start(move(p, nil, clicked: { [weak self] in self?.letGo(adding) }), f)
         case .curve(let id, let i, let t): pressCurve(id, i, t, p, twice: e.clickCount == 2, f)
         case .nothing:
-            if let c = curve(near: p, locked: true), let k = model.comp.clip(c.id.prop.clip) { model.say("\(k.name) is locked.") }
+            if let c = curve(near: p, locked: true), let k = model.comp.clip(c.id.prop.clip) { _ = model.unlocked([k]) }
             start(sweep(p, adding: adding), f)
         }
         needsDisplay = true
@@ -229,7 +230,7 @@ extension CurveGraph {
     /// Option-click: a corner becomes smooth, and a smooth keyframe a corner.
     private func turnCorner(_ l: Line, _ i: Int) {
         let k = l.track.prop.keys[i], sharp = (i == 0 || k.into == .linear) && (i == l.track.prop.keys.count - 1 || k.out == .linear || k.out == .hold)
-        model.setSides(sharp ? .auto : .linear)
+        state.side(sharp ? .auto : .linear)
     }
 
     /// A new keyframe where the curve is, which doesn't change it.
@@ -707,8 +708,9 @@ extension CurveGraph {
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: e) }
         let f = e.modifierFlags.intersection([.command, .shift, .option, .control])
         if f == .command, e.charactersIgnoringModifiers == "a" { chooseAll(); return true }
-        // F9 without selected keyframes is for the move under the playhead, like the panel with the eases. (With some, the menu does it.)
-        if e.keyCode == 101, model.keys.isEmpty, !state.moves.isEmpty, [[], .shift, [.command, .shift]].contains(f) { state.ease(into: f != [.command, .shift], out: f != .shift); return true }
+        // F9 without selected keyframes is for the move under the playhead, like the panel with the eases, and it leaves x alone where only y is
+        // selected. (The rest the menu does.)
+        if e.keyCode == 101, model.keys.isEmpty ? !state.moves.isEmpty : state.inPart, [[], .shift, [.command, .shift]].contains(f) { state.ease(into: f != [.command, .shift], out: f != .shift); return true }
         return super.performKeyEquivalent(with: e)
     }
 

@@ -129,7 +129,11 @@ public final class ProjectStore: @unchecked Sendable {
                 lock.lock()
                 let known = seen[project.id]
                 lock.unlock()
-                guard known == Stamp(file(project.id)) else { throw ProjectChanged(id: project.id) }
+                if let now = Stamp(file(project.id)), now != known {
+                    // What nobody can read, and nobody is writing any more, doesn't stop this version. `write` keeps it in the trash folder.
+                    guard now.date < Date() - 3, let d = try? Data(contentsOf: file(project.id)), (try? ProjectFile.decode(d, name: "")) == nil else { throw ProjectChanged(id: project.id) }
+                    lock.lock(); left[project.id] = (["it couldn't be read"], false); lock.unlock()
+                }
             }
             var p = project
             p.modified = Date()
@@ -215,13 +219,30 @@ public final class ProjectStore: @unchecked Sendable {
         p.name = name
         p.created = Date()
         p.modified = p.created
+        ownFiles(&p)
         while true {
             p.id = freeID(name)
             do { try create(p) } catch is ProjectExists { continue }
             break
         }
-        if FileManager.default.fileExists(atPath: assets(id).path) { try FileManager.default.copyItem(at: assets(id), to: assets(p.id)) }
+        try copyFiles(from: id, to: p.id)
         return p
+    }
+
+    /// Before a project is copied: files in its own folder that were written down with their full paths would still be looked for there.
+    func ownFiles(_ p: inout Project) {
+        let own = assets(p.id).path + "/"
+        for i in p.media.indices where p.media[i].path.hasPrefix(own) { p.media[i].path = "asset:" + p.media[i].path.dropFirst(own.count) }
+    }
+
+    /// After that. When it can't be done (a full disk), the copy goes again: one without its pictures is worse than none.
+    func copyFiles(from: ID, to id: ID) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: assets(from).path) else { return }
+        do { try fm.copyItem(at: assets(from), to: assets(id)) } catch {
+            for u in [file(id), assets(id)] { try? fm.removeItem(at: u) }
+            throw error
+        }
     }
 }
 

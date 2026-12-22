@@ -229,7 +229,9 @@ extension Analysis {
     }
 
     private static func blurred(_ x: [Float], _ w: Int, _ h: Int, _ sigma: Double) -> [Float] {
-        let r = Int((sigma * 3).rounded(.up)), raw = (-r...r).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }, sum = raw.reduce(0, +), kernel = raw.map { Float($0 / sum) }
+        let r = Int((sigma * 3).rounded(.up)), wide: Double = 2 * sigma * sigma
+        let raw = (-r...r).map { i -> Double in let d = Double(i); return exp(-d * d / wide) }
+        let sum = raw.reduce(0, +), kernel = raw.map { v -> Float in Float(v / sum) }
         var from = x, to = x
         from.withUnsafeMutableBytes { f in to.withUnsafeMutableBytes { t in
             var s = vImage_Buffer(data: f.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4), d = vImage_Buffer(data: t.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)

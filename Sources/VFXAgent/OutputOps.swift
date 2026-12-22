@@ -51,7 +51,8 @@ enum Output {
         let pictures = on.filter { $0.kind != .audio }.map { k -> String in
             let e = Evaluator(project: p, comp: c), o = e.value(k, "opacity", at: t - k.start).number
             let see = k.spec("opacity") != nil && o < 99 ? ", \(Int(o.rounded()))% visible" : "", fx = k.effects.filter(\.enabled).map { EffectRegistry.shared[$0.type]?.name ?? $0.type }
-            let with = fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))"
+            let inside = k.matte.flatMap { m in c.clip(m.clip).map { "\(m.inverted ? " outside" : " only inside") \($0.label)" } } ?? ""
+            let with = "\(inside.isEmpty ? "" : ", shown\(inside)")\(fx.isEmpty ? "" : ", with \(fx.joined(separator: " + "))")"
             if k.kind == .adjustment { return "\(k.label) changes everything below\(with)" }
             guard let b = Sizing.box(k, p, c, at: t) else { return "\(k.label) (\(k.kind.rawValue), not visible)" }
             let w = b.max.x - b.min.x, h = b.max.y - b.min.y, covers = b.min.x <= -c.size.x / 2 + 2 && b.max.x >= c.size.x / 2 - 2 && b.min.y <= -c.size.y / 2 + 2 && b.max.y >= c.size.y / 2 - 2

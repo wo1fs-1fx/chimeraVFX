@@ -10,18 +10,21 @@ struct Row<Mark: View, Content: View>: View {
     var help = ""
     /// Something about it was changed: the label is a little brighter.
     var changed = false
+    /// How wide the control is when it doesn't fill its column: the label may run on up to it.
+    var small: CGFloat?
     var reset: (() -> Void)?
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let room = columns.wide - (small ?? columns.wide)
         HStack(spacing: 0) {
             ZStack { mark() }.frame(width: Columns.start, height: Columns.row)
             Text(label).font(Theme.font(11, 480).ui).foregroundStyle((changed ? Theme.text : Theme.text2).ui).lineLimit(1).truncationMode(.tail)
-                .frame(width: columns.label, height: Columns.row, alignment: .leading).contentShape(Rectangle())
+                .frame(width: columns.label + room, height: Columns.row, alignment: .leading).contentShape(Rectangle())
                 .help(help.isEmpty ? label : "\(label): \(help)")
                 .onTapGesture(count: 2) { reset?() }
-            content().frame(width: columns.wide, alignment: .trailing).padding(.leading, Columns.gap)
+            content().frame(width: columns.wide - room, alignment: .trailing).padding(.leading, Columns.gap)
         }
         .frame(width: columns.width, alignment: .leading)
         .frame(minHeight: Columns.row)
@@ -29,8 +32,8 @@ struct Row<Mark: View, Content: View>: View {
 }
 
 extension Row where Mark == EmptyView {
-    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.init(columns: columns, label: label, help: help, changed: changed, reset: reset, mark: { EmptyView() }, content: content)
+    init(_ label: String, _ columns: Columns, help: String = "", changed: Bool = false, small: CGFloat? = nil, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(columns: columns, label: label, help: help, changed: changed, small: small, reset: reset, mark: { EmptyView() }, content: content)
     }
 }
 
@@ -112,7 +115,7 @@ struct SettingBody: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
+            Row(columns: columns, label: spec.name, help: spec.help, changed: r.changed, small: spec.small, reset: { desk.model.reset([r.ref], "Reset \(spec.name)") }) { KeyMark(desk: desk, r: r, over: over) } content: {
                 SettingControl(desk: desk, columns: columns, spec: spec, r: r)
             }
             if spec.kind == .curve {
@@ -219,6 +222,17 @@ struct ChoiceField: View {
 }
 
 extension ParamSpec {
+    /// How wide its control is, when that is less than the column for it.
+    var small: CGFloat? {
+        switch kind {
+        case .toggle: return Switch.width
+        case .angle: return 21 + Columns.gap + Columns.value
+        case .number: return isSeed ? 21 + Columns.gap + Columns.value : nil
+        case .color: return ColorWell.swatch + Columns.gap + Columns.value
+        case .curve: return 20
+        default: return nil
+        }
+    }
     var isSeed: Bool { integer && (id == "seed" || id.hasSuffix("Seed")) }
     /// Digits after the point: enough to see a small step of the slider.
     var digits: Int {

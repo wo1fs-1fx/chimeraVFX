@@ -53,7 +53,7 @@ final class Loupe: StageHandles {
     }
 
     func grip(at p: ViewPoint, _ flags: NSEvent.ModifierFlags, _ s: StageScene) -> StageGrip? {
-        StageGrip(id: "loupe", cursor: look(p, s) == nil ? .arrow : StageCursor.none, click: { [weak self] q in
+        StageGrip(id: "loupe", cursor: look(p, s) == nil ? .arrow : StageCursor.none, follows: true, click: { [weak self] q in
             guard let self else { return }
             // A click beside the picture gives up.
             self.model.viewer.endPick(self.look(q.point, s)?.color)

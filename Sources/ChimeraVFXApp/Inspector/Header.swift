@@ -19,28 +19,28 @@ struct Header: View {
                     Text("\(all.count) Clips").font(Theme.font(13, 600).ui).foregroundStyle(Theme.text.ui).padding(.leading, 5).frame(maxWidth: .infinity, alignment: .leading).help(all.map(\.name).prefix(12).joined(separator: "\n"))
                 }
                 HStack(spacing: 0) {
-                    flag(\.enabled, all, "eye", "eye.slash", "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
-                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
-                    flag(\.solo, all, "headphones", "headphones", "Solo: only this one plays (⌥S)", "Only solo clips play. Click to end it (⌥S)", rest: false)
-                    flag(\.locked, all, "lock.open", "lock.fill", "Lock it, so nothing changes it by accident (⌥⌘L)", "Locked. Click to unlock it (⌥⌘L)", rest: false)
+                    flag(\.enabled, all, "eye", "eye.slash", ("Switch Off", "Switch On"), "Switch it off: not shown and not heard (⇧⌘E)", "Switched off. Click to switch it on (⇧⌘E)", rest: true)
+                    if all.contains(where: { $0.kind.hasAudio }) { flag(\.muted, all, "speaker.wave.2", "speaker.slash", ("Mute", "Unmute"), "Mute (⇧⌘M)", "Muted. Click to hear it (⇧⌘M)", rest: false) }
+                    flag(\.solo, all, "headphones", "headphones", ("Solo", "End Solo"), "Solo: only this one plays (⌥S)", "Only solo clips play. Click to end it (⌥S)", rest: false)
+                    flag(\.locked, all, "lock.open", "lock.fill", ("Lock", "Unlock"), "Lock it, so nothing changes it by accident (⌥⌘L)", "Locked. Click to unlock it (⌥⌘L)", rest: false)
                 }
             }
             .frame(height: 28)
             HStack(spacing: 6) { times(all); Spacer(minLength: 0); Outside(desk: desk, clip: clip) }.frame(height: 24).padding(.leading, 1)
-            notes(all)
+            LockNote(desk: desk, clip: clip)
+            if let p = m.problems[clip.id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
         }
         .padding(.leading, 9).padding(.trailing, 7).padding(.vertical, 8)
         .frame(width: columns.width)
     }
 
-    /// `rest` is how a flag usually is: only the other way it is lit.
-    private func flag(_ path: WritableKeyPath<Clip, Bool>, _ all: [Clip], _ usual: String, _ other: String, _ help: String, _ helpOther: String, rest: Bool) -> some View {
-        let off = all.contains { $0[keyPath: path] != rest }
-        return IconButton(off ? other : usual, off ? helpOther : help, on: off, size: 22, glyph: 11, tint: Theme.text3) {
-            desk.model.toggle(path, words[path] ?? "Change Clip")
+    /// `rest` is how a flag usually is. It is lit when one of the clips has it the other way; a click then puts all of them back.
+    private func flag(_ path: WritableKeyPath<Clip, Bool>, _ all: [Clip], _ usual: String, _ other: String, _ names: (String, String), _ help: String, _ helpOther: String, rest: Bool) -> some View {
+        let lit = all.contains { $0[keyPath: path] != rest }
+        return IconButton(lit ? other : usual, lit ? helpOther : help, on: lit, size: 22, glyph: 11, tint: Theme.text3) {
+            desk.model.set(path, lit ? rest : !rest, lit ? names.1 : names.0)
         }
     }
-    private var words: [WritableKeyPath<Clip, Bool>: String] { [\.enabled: clip.enabled ? "Switch Off" : "Switch On", \.muted: clip.muted ? "Unmute" : "Mute", \.solo: clip.solo ? "End Solo" : "Solo", \.locked: clip.locked ? "Unlock" : "Lock"] }
 
     @ViewBuilder private func times(_ all: [Clip]) -> some View {
         let c = desk.model.comp, words = Times.words(c.rate), first = all.map(\.start).min() ?? clip.start
@@ -53,14 +53,21 @@ struct Header: View {
             .disabled(desk.isLocked(clip)).help("How long it plays: minutes, seconds, frames")
     }
 
-    @ViewBuilder private func notes(_ all: [Clip]) -> some View {
+}
+
+/// Says why nothing can be changed, with the button that ends it.
+struct LockNote: View {
+    let desk: Desk
+    let clip: Clip
+    var body: some View {
         let m = desk.model
         if clip.locked {
-            Note(symbol: "lock.fill", text: "Locked, so nothing here changes.", action: "Unlock") { m.toggle(\.locked, "Unlock") }
+            Note(symbol: "lock.fill", text: "Locked, so nothing here changes.", action: "Unlock") {
+                if m.selection.contains(clip.id) { m.set(\.locked, false, "Unlock") } else { m.editClip(clip.id, "Unlock") { $0.locked = false } }
+            }
         } else if m.comp.lane(clip.lane).locked {
             Note(symbol: "lock.fill", text: "Its lane is locked.", action: "Unlock Lane") { m.editComp("Unlock Lane") { c in var l = c.lane(clip.lane); l.locked = false; c.lanes[clip.lane] = l } }
         }
-        if let p = m.problems[clip.id] { Note(symbol: "exclamationmark.triangle.fill", text: p, tint: Theme.warn) }
     }
 }
 
@@ -155,6 +162,7 @@ struct NameField: View {
     init(_ name: String, prompt: String = "", size: CGFloat = 13, weight: Double = 600, ready: Bool = true, change: @escaping (String) -> Void) { self.name = name; self.prompt = prompt; self.size = size; self.weight = weight; self.ready = ready; self.change = change }
 
     var body: some View {
+        let can = enabled && ready
         ZStack(alignment: .leading) {
             if typing {
                 TypeLine(text: $text, font: Theme.font(size, weight), align: .left) { how in
@@ -169,12 +177,12 @@ struct NameField: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).frame(height: size + 10)
-        .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && enabled ? Theme.hover.faded(0.5) : .clear)).ui))
+        .background(RoundedRectangle(cornerRadius: 5).fill((typing ? Theme.well : (over && can ? Theme.hover.faded(0.5) : .clear)).ui))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder((typing ? Theme.accent : .clear).ui, lineWidth: 1))
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .onTapGesture { if !typing, enabled { text = name; began = change; typing = true } }
+        .onTapGesture { if !typing { text = name; began = change; typing = true } }
         .help(name.isEmpty ? "Click to name it" : name)
-        .allowsHitTesting(ready)
+        .allowsHitTesting(can)
     }
 }

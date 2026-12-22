@@ -185,7 +185,7 @@ struct Dial: View {
             if let t = turn, abs(t.sum - value) > 1e-9 { change(round(t.sum), true) }
             turn = nil
         })
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .help("Turn it. Shift turns in steps of 15°")
     }
 }
