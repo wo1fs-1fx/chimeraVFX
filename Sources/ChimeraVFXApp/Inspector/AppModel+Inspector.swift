@@ -48,6 +48,14 @@ extension AppModel {
         retime("Change Speed", gesture) { k, c, p in if k.kind.hasSourceTime { Timeline.setSpeed(k.id, k.duration * k.speed / max(c.frame, length), comp: id, in: &p) } }
     }
 
+    /// Plays the selected clips as they were recorded.
+    func resetTime() {
+        editClips("Reset Time", gesture: "reset time") { k in k.props["timeRemap"] = nil; k.reversed = false; k.keepPitch = true }
+        let id = compID, ids = editable.filter { $0.speed != 1 }.map(\.id)
+        edit("Reset Time", gesture: "reset time") { p in for i in ids { Timeline.setSpeed(i, 1, comp: id, in: &p) } }
+        endGesture()
+    }
+
     // MARK: Effects
 
     /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
@@ -79,6 +87,20 @@ extension AppModel {
             let e = Effect(id: p.newID("e"), type: def.id, params: values.mapValues { Prop($0) })
             made = e.id
             _ = p.edit(compID) { c in if let i = c.index(clip) { c.clips[i].effects.insert(e, at: min(max(0, index), c.clips[i].effects.count)) } }
+        }
+        effect = made
+        return made
+    }
+
+    /// Adds an effect that works only inside a mask, if one is given. Both are one undo step.
+    @discardableResult
+    func addEffect(_ type: String, inside m: ID?, to ids: [ID]?) -> ID? {
+        guard let m, let id = ids?.first, let def = EffectRegistry.shared[type] else { return addEffect(type, to: ids).first }
+        var made: ID?
+        edit("Add \(def.name)") { p in
+            let e = Effect(id: p.newID("e"), type: def.id, mask: m)
+            made = e.id
+            _ = p.edit(compID) { c in if let i = c.index(id) { c.clips[i].effects.append(e) } }
         }
         effect = made
         return made
@@ -117,6 +139,19 @@ extension AppModel {
             }
         }
         mask = made
+    }
+
+    /// Puts a look on clips of a composition, whichever one is open by now.
+    func apply(look: Look, to ids: [ID], in comp: ID) {
+        if comp == compID { apply(look: look, to: ids); return }
+        edit("Look: \(look.name)") { p in
+            let new = p.newID("e")
+            _ = p.edit(comp) { c in
+                for i in c.clips.indices where ids.contains(c.clips[i].id) {
+                    if let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) { c.clips[i].effects[j].params["look"] = Prop(.text(look.json)) } else { c.clips[i].effects.append(Effect(id: new, type: ChimeraFX.effect, params: ["look": Prop(.text(look.json))])) }
+                }
+            }
+        }
     }
 
     // MARK: Masks

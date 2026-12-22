@@ -30,14 +30,22 @@ final class Desk {
     @ObservationIgnored let model: AppModel
     @ObservationIgnored let ring = FieldRing()
     @ObservationIgnored let colors = ColorSource()
-    /// Where the panel is in the window, from its top left.
-    @ObservationIgnored var frame = CGRect.zero
+    @ObservationIgnored let window = WindowBox()
+    @ObservationIgnored weak var box: NSView?
 
     init(_ m: AppModel) {
         model = m
         colors.model = m
         colors.side = { [weak self] in self?.frame ?? .zero }
+        ring.order = { [weak self] in self.flatMap { d in d.clip.map { d.places(d.lines($0), $0) } } ?? [] }
         for s in Saved.list("inspectorFolds") { folds[String(s.dropFirst())] = s.hasPrefix("+") }
+    }
+
+    /// Where the panel is in the window, from its top left.
+    var frame: CGRect {
+        guard let b = box, let v = b.window?.contentView else { return .zero }
+        let r = b.convert(b.bounds, to: v)
+        return v.isFlipped ? r : CGRect(x: r.minX, y: v.bounds.height - r.maxY, width: r.width, height: r.height)
     }
 
     // MARK: The clip that shows
@@ -72,6 +80,42 @@ final class Desk {
     var pictures = 0
     /// Widths and heights that are changed separately, or together when that isn't usual for them.
     var unusual: Set<PropRef> = []
+    /// Effects that tell what they do.
+    var explained: Set<ID> = []
+    /// The clip whose picture is being made for ChimeraFX Studio.
+    var grading: ID?
+    /// Draws clips by themselves, away from the main thread.
+    @ObservationIgnored var painter: RenderEngine?
+    @ObservationIgnored let drawing = DispatchQueue(label: "vfx.inspector", qos: .userInitiated)
+    /// What looks are called, once it was read.
+    @ObservationIgnored var names: [String: String] = [:]
+
+    // MARK: Moving effects
+
+    /// Where something that is being dragged over the panel would go.
+    enum Landing: Equatable {
+        /// On the clip as a whole.
+        case clip
+        /// Before the effect with this number.
+        case effect(Int)
+    }
+    var landing: Landing?
+    /// The effect that is being moved, and how far down its head is held.
+    var lifted: ID?
+    /// Where the heads of the effects and the ends of their cards are, in the panel.
+    @ObservationIgnored var heads: [ID: CGRect] = [:]
+    /// True while the panel itself chooses an effect or a mask: it is in sight already.
+    @ObservationIgnored private(set) var quiet = false
+
+    /// Makes an effect the one that is worked on: the viewer shows its points.
+    func pick(effect e: ID?) { quietly { if model.effect != e { model.effect = e } } }
+    func pick(mask m: ID?) { quietly { if model.mask != m { model.mask = m } } }
+    func quietly(_ f: () -> Void) {
+        quiet = true
+        f()
+        // The panel hears of the change in the next turn.
+        DispatchQueue.main.async { DispatchQueue.main.async { self.quiet = false } }
+    }
 
     // MARK: Changing
 
@@ -162,6 +206,20 @@ struct Reading: Equatable {
 }
 
 extension Desk {
+    func isLocked(_ k: Clip) -> Bool { k.locked || model.comp.lane(k.lane).locked }
+    func spec(_ id: String, _ owner: PropRef.Owner) -> ParamSpec? { clip.flatMap { $0.spec(PropRef($0.id, id, owner)) } }
+
+    /// Shows a value in the viewer without setting it; nil takes it away.
+    func tryOut(_ r: PropRef, _ v: Value?) {
+        guard let v else { model.player.tryOut(nil); return }
+        model.player.tryOut { c in if let i = c.index(r.clip) { c.clips[i].store(r, Prop(v)) } }
+    }
+    /// The same for what isn't a setting: a blend mode, for example.
+    func tryOut(_ f: ((inout Clip) -> Void)?) {
+        guard let f, let id = clip?.id else { model.player.tryOut(nil); return }
+        model.player.tryOut { c in if let i = c.index(id) { f(&c.clips[i]) } }
+    }
+
     /// Reads a setting at the playhead.
     func read(_ owner: PropRef.Owner, _ s: ParamSpec) -> Reading? {
         let (clip, others) = look()
