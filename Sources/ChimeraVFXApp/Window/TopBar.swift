@@ -8,7 +8,7 @@ struct TopLeft: View {
     var body: some View {
         HStack(spacing: 4) {
             // (The toolbar complains about items without a size.)
-            Color.clear.frame(width: 1, height: 24)
+            Color.clear.frame(width: 1, height: 24).accessibilityHidden(true)
             if model.project != nil {
                 IconButton("square.grid.2x2", "All projects (⌘O)") { model.close() }
                 IconButton("sidebar.left", "Library (⌥⌘1)", on: model.panels.showLibrary) { model.panels.showLibrary.toggle() }
@@ -100,7 +100,7 @@ struct TopTitle: View {
                 if let why = model.saveProblem {
                     LinkButton("Not saved", symbol: "exclamationmark.triangle.fill", size: 11, warns: true) { model.whenSaved {} }.padding(.trailing, 2).help("\(why.typeset) Click to try again.")
                 } else {
-                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "")
+                    Circle().fill((model.unsaved ? Theme.warn : .clear).ui).frame(width: 5, height: 5).padding(.trailing, 6).help(model.unsaved ? "Not saved yet. That happens by itself in a moment." : "").accessibilityElement().accessibilityLabel("Not saved yet").accessibilityHidden(!model.unsaved)
                 }
                 ProjectName(model: model, name: p.name)
                 ForEach(Array(model.trail.enumerated()), id: \.offset) { i, id in
@@ -110,7 +110,7 @@ struct TopTitle: View {
                 FormatNote(comp: model.comp) { model.clearSelection(); model.panels.showInspector = true }.padding(.leading, 9)
             }
             .lineLimit(1).padding(.horizontal, 8).rests(model.panels.dimmed)
-        } else { Color.clear.frame(width: 1, height: 24) }
+        } else { Color.clear.frame(width: 1, height: 24).accessibilityHidden(true) }
     }
 }
 
@@ -139,7 +139,7 @@ private struct ProjectName: View {
                 }
                 .buttonStyle(.plain).help(inside ? "Back to the main composition" : "Click to rename")
                 Button { Anchor.open(menu, under: "project") } label: { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle((over ? Theme.text2 : Theme.text3).ui).frame(width: 20, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).accessibilityLabel("Project")
+                    .buttonStyle(.plain).accessibilityLabel("Project Menu")
             }
             .background(RoundedRectangle(cornerRadius: 6).fill((over ? Theme.hover.faded(0.6) : .clear).ui)).background(Anchor("project"))
             .onHover { over = $0 }
@@ -190,7 +190,7 @@ struct TopRight: View {
     var body: some View {
         let panels = model.panels, dim = panels.dimmed
         HStack(spacing: 8) {
-            Color.clear.frame(width: 1, height: 24)
+            Color.clear.frame(width: 1, height: 24).accessibilityHidden(true)
             if model.project != nil {
                 // (The tour points at it.)
                 AgentPill(model: model).rests(dim && !(panels.over == .tour && model.tour.stop.area == "agents"))
