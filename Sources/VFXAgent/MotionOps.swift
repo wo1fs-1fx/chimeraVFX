@@ -268,7 +268,10 @@ enum Motion {
         else { text += "\(s.show(q.keyed(at: first, path: path))) → \(s.show(q.keyed(at: last, path: path))), \(Show.time(first))–\(Show.time(last)) of the clip" }
         let ways = row.dropLast().map { said($0.ease) }, same = Set(ways).count < 2
         text += (row.count == 1 ? "" : ", \(same ? ways.first ?? said(usual) : ways.joined(separator: ", then "))") + (loop == "no" ? "" : loop == "cycle" ? ", repeating" : ", back and forth")
-        if q.keys.count == 1 { call.warn("One keyframe alone moves nothing: \(s.name) of \(k.id) is \(s.show(q.keyed(at: first, path: path))) all the time. A second one, at another time, makes it move.") }
+        if q.keys.count == 1 {
+            let note = "One keyframe alone moves nothing: \(s.name) of \(k.id) is \(s.show(q.keyed(at: first, path: path))) all the time. A second one, at another time, makes it move."
+            if let d = call.draft { d.lone.append((f.comp.id, k.id, { s.prop($0).keys.count }, note)) } else { call.warn(note) }
+        }
         if before > 0, q.keys.count > list.count { text += " (now \(q.keys.count) keyframes: \(q.keys.map { "\(Show.time($0.t)) \(s.show($0.v))" }.joined(separator: ", ")))" }
         return (text, .array(q.keys.map { ["time": .number($0.t.tidy), "value": s.reading($0.v).json] }))
     }

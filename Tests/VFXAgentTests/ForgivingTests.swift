@@ -375,6 +375,10 @@ import VFXCore
         #expect(try b.comp.clips.count == 2)
         let one = b.ok(["op": "animate", "clip": "beach", "property": "opacity", "keyframes": [["time": 1, "value": 0]]])
         #expect(one.message.contains("opacity 0% at 0:01.00") && !one.message.contains("→") && one.warnings.contains { $0.contains("moves nothing") }, "\(one.message)")
+        // Set one after the other in a batch, nothing is missing at its end.
+        func batch(_ times: Double...) -> [String] { b.run(["op": "batch", "ops": .array(times.map { ["op": "add_keyframe", "clip": "street", "property": "scale", "time": .number($0), "value": .number(100 + $0 * 20)] })]).warnings }
+        #expect(batch(0).contains { $0.contains("moves nothing") })
+        #expect(batch(0, 1).isEmpty)
         // The same effect on several clips is named once, with its preset.
         #expect(b.ok(["op": "add_effect", "clip": "all", "effect": "vhs", "settings": ["amount": 40]]).message.hasPrefix("Added VHS Tape with wear 40% to c"))
         let m = try #require(try b.project.media.first { $0.name == "beach" }), long = b.ok(["op": "add_clip", "media": "beach", "duration": .number(m.duration * 1.5)])

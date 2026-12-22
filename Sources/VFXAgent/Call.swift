@@ -350,8 +350,8 @@ final class Draft {
 
     /// A step that fails halfway leaves nothing of itself behind.
     func trying(_ step: () -> CommandResult) -> CommandResult {
-        let old = (entries, made, after, bars), r = step()
-        if !r.ok { (entries, made, after, bars) = old; isPart = true }
+        let old = (entries, made, after, bars, lone), r = step()
+        if !r.ok { (entries, made, after, bars, lone) = old; isPart = true }
         return r
     }
 
@@ -369,6 +369,15 @@ final class Draft {
             old.clips.removeAll { new.contains($0.id) }
             return Adding.barsNote(k, m, old, p)
         }
+    }
+
+    /// Movements that had one keyframe when they were made: many set them one after the other.
+    var lone: [(comp: ID, clip: ID, keys: (Clip) -> Int, note: String)] = []
+
+    /// Notes about them, if no later step added another.
+    func loneLeft(_ id: ID?) -> [String] {
+        guard let p = id.flatMap({ entries[$0]?.now }) else { return [] }
+        return lone.compactMap { x in p.comp(x.comp)?.clip(x.clip).map(x.keys) == 1 ? x.note : nil }
     }
 
     /// What was put in and waits for beats or sound that no step brought.

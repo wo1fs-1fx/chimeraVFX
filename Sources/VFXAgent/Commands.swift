@@ -284,7 +284,7 @@ public final class CommandEngine: @unchecked Sendable {
             data.append(r.ok ? r.data : ["error": .string(r.message)])
             call.progress(Double(n) / Double(list.count), "\(n) of \(list.count): \(name)")
         }
-        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting
+        warnings += Read.joined(draft.barsLeft(project)) + draft.waiting + draft.loneLeft(project)
         let done = list.count - failed
         // (The person watching reads the first line of it.)
         let head = (try call.text("label").map { "“\($0)”: " } ?? "") + (failed == 0 ? "\(Read.count(list.count, "step")) done, saved as one change:" : "\(done) of \(list.count) steps done; \(failed) failed and changed nothing:")
