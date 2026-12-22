@@ -67,7 +67,7 @@ enum Shortcuts {
 
     /// Escape gives up what is going on, one thing at a time.
     private static func escape(_ m: AppModel) -> Bool {
-        if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if !m.keys.isEmpty { m.keys = [] } else { m.clearSelection() }
+        if let stop = m.giveUp { m.giveUp = nil; stop() } else if m.viewer.picking { m.viewer.endPick(nil) } else if m.gesture != nil { m.cancelGesture() } else if m.viewer.fullScreen { m.viewer.fullScreen = false } else if m.timeline.tool != .select || m.viewer.tool != .select { m.timeline.tool = .select; m.viewer.tool = .select } else if !m.keys.isEmpty { m.keys = [] } else { m.clearSelection() }
         return true
     }
 }

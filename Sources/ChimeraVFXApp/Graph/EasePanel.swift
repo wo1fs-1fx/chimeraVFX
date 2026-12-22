@@ -23,7 +23,7 @@ struct EasePanel: View {
                             VStack(alignment: .leading, spacing: 8) { SideButtons(state: state, off: moves.isEmpty && model.keys.isEmpty); Facts(state: state, shape: first, mixed: !others.isEmpty, moves: moves) }
                         }
                     }
-                    Shelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
+                    EaseShelf(state: state, on: others.isEmpty ? first : nil, off: moves.isEmpty || shapes.isEmpty, saved: state.saved).equatable()
                 }
                 .padding(10)
             }
@@ -137,14 +137,14 @@ private struct SideButtons: View {
 }
 
 /// The ready-made eases and the person's own.
-private struct Shelf: View, Equatable {
+private struct EaseShelf: View, Equatable {
     let state: CurveState
     /// The ease the selected moves have now.
     let on: EaseShape?
     let off: Bool
     let saved: [SavedEase]
     @State private var renaming: Int?
-    static func == (a: Shelf, b: Shelf) -> Bool { a.on == b.on && a.off == b.off && a.saved == b.saved }
+    static func == (a: EaseShelf, b: EaseShelf) -> Bool { a.on == b.on && a.off == b.off && a.saved == b.saved }
 
     private let grid = Array(repeating: GridItem(.flexible(), spacing: 5), count: 3)
 
