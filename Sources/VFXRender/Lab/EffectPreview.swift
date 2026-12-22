@@ -38,6 +38,9 @@ public final class EffectPreview: @unchecked Sendable {
             comp.fixedDuration = 10
             comp.markers = stride(from: 0.0, to: 20, by: 0.5).map { Marker(id: "b\($0)", t: $0, kind: .beat) }
             let clip = Clip(id: "preview", kind: .video, duration: 10)
+            // Trails, echoes and held frames need something that moves: a still picture sways for them.
+            var sways = false
+            if let def, self.picture != nil { if case .none = def.memory {} else { sways = true } }
             var result: Picture
             if let def {
                 ctx.samples = (nil, nil)
@@ -55,10 +58,10 @@ public final class EffectPreview: @unchecked Sendable {
                 } else {
                     let cut = def.stage == .cutout
                     let m = EffectMoment(clip: clip, comp: comp, t: t, progress: (t / 10).clamped(0, 1), duration: 10, zero: 0)
-                    let input = def.kind == .generator ? self.flat(ctx, w, h, RGBA(hex: 0x17191C)) : try self.base(ctx, w, h, t, cut: cut)
+                    let input = def.kind == .generator ? self.flat(ctx, w, h, RGBA(hex: 0x17191C)) : try self.base(ctx, w, h, t, cut: cut, sways: sways)
                     if self.measures { ctx.flush(wait: true) }
                     result = try ctx.apply(fx, def, v, to: input, moment: m, covers: !cut, source: nil) { dt in
-                        def.kind == .generator || self.measures ? input : try self.base(ctx, w, h, t + dt, cut: cut)
+                        def.kind == .generator || self.measures ? input : try self.base(ctx, w, h, t + dt, cut: cut, sways: sways)
                     }
                 }
                 if self.measures { let b = ctx.flush(wait: true); self.cost = (b.gpuEndTime - b.gpuStartTime) * 1000 }
@@ -78,7 +81,7 @@ public final class EffectPreview: @unchecked Sendable {
         return p
     }
 
-    private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, cut: Bool = false) throws -> Picture {
+    private func base(_ ctx: FrameContext, _ w: Int, _ h: Int, _ t: Double, cut: Bool = false, sways: Bool = false) throws -> Picture {
         if let i = picture {
             if pictureTexture == nil, let c = Drawing.canvas(i.width, i.height) {
                 c.saveGState()
@@ -91,10 +94,10 @@ public final class EffectPreview: @unchecked Sendable {
                 var f = SourceFrame(planes: .rgba(p), width: p.width, height: p.height, identity: 1)
                 f.hasAlpha = true
                 // Fills the preview, cutting what doesn't fit.
-                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height))
+                let k = max(Double(w) / Double(p.width), Double(h) / Double(p.height)) * (sways ? 1.25 : 1), sway = sways ? sin((t - 1) * 2.2) * 0.8 : 0
                 let full = try ctx.sourcePicture(f, width: Int((Double(p.width) * k).rounded(.up)), height: Int((Double(p.height) * k).rounded(.up)), scale: 1, crop: nil, mask: nil)
                 var out = Picture(tex: ctx.pool.take(w, h), width: w, height: h, scale: Double(min(w, h)) / 1080)
-                let ox = Float(full.width - w) / 2 / Float(full.width), oy = Float(full.height - h) / 2 / Float(full.height)
+                let ox = Float(full.width - w) / 2 / Float(full.width) * Float(1 + sway), oy = Float(full.height - h) / 2 / Float(full.height)
                 var u = (SIMD4<Float>(ox, oy, Float(w) / Float(full.width), Float(h) / Float(full.height)), SIMD4<Float>(0, 0, 1, 1))
                 ctx.draw(engine.gpu.pipeline("fs_copy"), into: out.tex.mtl) { e in
                     e.setFragmentBytes(&u, length: 32, index: 0)
