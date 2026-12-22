@@ -39,6 +39,12 @@ final class SourcePool: @unchecked Sendable {
         return ClipReader(c, source, pitch: pitch) { speed in shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) } }
     }
 
+    /// A whole composition at another speed with its pitch kept, for playing it.
+    func whole(_ plan: SoundPlan, speed: Double, waits: Bool) -> SampleSource {
+        let key = "\(plan.key)|\(waits)", source = shared(key) { CompSound(plan, self) }
+        return speed == 1 ? source : shared("\(key)|\(speed)") { Stretcher(source, SteadyWarp(speed: speed)) }
+    }
+
     // MARK: Plans
 
     /// Plans of the projects seen last.

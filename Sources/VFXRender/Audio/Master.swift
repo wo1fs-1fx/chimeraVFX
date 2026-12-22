@@ -47,42 +47,63 @@ final class Limiter {
     }
 }
 
-/// The finished sound of a composition from some moment on.
+/// The finished sound from some moment on: a source, block by block, kept from clipping.
 final class MasterSession {
-    let plan: SoundPlan
-    private let mix: MixSession
+    /// Adds a block that starts at a sample. Blocks are asked for in order. False when something isn't decoded yet and was left silent.
+    typealias Source = (_ first: Int, _ l: Samples, _ r: Samples) -> Bool
+
+    /// What it plays, when that is a composition at its own speed.
+    let plan: SoundPlan?
+    /// The sample that comes out next.
+    private(set) var position: Int
+    private let source: Source
     private let limiter = Limiter()
     private var now = Stereo(MixSession.size), next = Stereo(MixSession.size)
     private var nowIsWhole = true, nextIsWhole = true
-    /// The sample that comes out next, and what of the block in hand is still to come.
-    private(set) var position: Int
-    private var used = MixSession.size
+    /// Where the block after `next` starts, and how much of `now` has been given out.
+    private var ahead: Int, used = 0
     /// The loudest sample on each side before the limiter, since it was last asked for.
     private var peaks: (Float, Float) = (0, 0)
 
-    init(_ plan: SoundPlan, at sample: Int, _ pool: SourcePool, waits: Bool) {
-        self.plan = plan
+    init(at sample: Int, plan: SoundPlan? = nil, _ source: @escaping Source) {
+        let size = MixSession.size
         position = sample
-        let size = MixSession.size, warm = (Int(Limiter.memory * Mixer.rate) / size + 1) * size
-        mix = MixSession(plan, at: sample - warm, pool, waits: waits)
-        nextIsWhole = mix.next(next.l, next.r)
-        while mix.position - size <= sample { step() }
-        used = sample - (mix.position - 2 * size)
+        self.plan = plan
+        self.source = source
+        // A little earlier, so that the limiter is where it would be.
+        ahead = (sample.floored(by: size) - Int(Limiter.memory * Mixer.rate) / size - 1) * size
+        load()
+        while ahead - size <= sample { step() }
+        used = sample - (ahead - 2 * size)
         peaks = (now.l.peak(size), now.r.peak(size))
+    }
+
+    convenience init(_ plan: SoundPlan, at sample: Int, _ pool: SourcePool, waits: Bool) {
+        var mix: MixSession?
+        self.init(at: sample, plan: plan) { first, l, r in
+            let m = mix ?? MixSession(plan, at: first, pool, waits: waits)
+            mix = m
+            return m.next(l, r)
+        }
+    }
+
+    private func load() {
+        next.clear()
+        nextIsWhole = source(ahead, next.l, next.r)
+        ahead += MixSession.size
     }
 
     private func step() {
         swap(&now, &next)
         nowIsWhole = nextIsWhole
-        next.clear()
-        nextIsWhole = mix.next(next.l, next.r)
+        load()
         peaks = (max(peaks.0, now.l.peak(MixSession.size)), max(peaks.1, now.r.peak(MixSession.size)))
         limiter.run(now, next, MixSession.size)
         used = 0
     }
 
     /// False when something isn't decoded yet and was left silent.
-    func read(_ count: Int, _ l: Samples, _ r: Samples) -> Bool {
+    @discardableResult func read(_ count: Int, _ l: Samples, _ r: Samples) -> Bool {
         var done = 0, whole = true
         while done < count {
             if used == MixSession.size { step() }
