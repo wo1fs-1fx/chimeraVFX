@@ -120,9 +120,11 @@ extension FrameContext {
         let mark = h.finalize()
         /// The time a frame before this one was drawn for, when frames are drawn at an even pace.
         func time(_ n: Int) -> Double { t + Double(n - now) / rate.value }
-        // While playing, a state of another size or from between two frames will do.
+        // While playing, a state of nearly the same size (playback changes its resolution) or from between two frames will do.
         func fits(_ s: FeedbackMemory.State) -> Bool {
-            s.mark == mark && (draft || (!s.rough && abs(s.t - time(s.frame)) < .sameTime && s.picture.width == pic.width && s.picture.height == pic.height))
+            guard s.mark == mark else { return false }
+            if draft { return (0.6...1.7).contains(Double(s.picture.width) / Double(max(1, pic.width))) }
+            return !s.rough && abs(s.t - time(s.frame)) < .sameTime && s.picture.width == pic.width && s.picture.height == pic.height
         }
         let full: Picture
         if let s = engine.memory.find(key, near: t, { $0.frame == now && abs($0.t - t) < .sameTime && fits($0) }) { full = resized(s.picture, like: pic) } else {

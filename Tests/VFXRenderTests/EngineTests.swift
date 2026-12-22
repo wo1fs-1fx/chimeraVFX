@@ -419,15 +419,32 @@ final class TestReel: MediaSource, @unchecked Sendable {
     /// are, and every effect would make the picture a little darker.
     @Test func manyEffectsDontDarken() throws {
         func define(_ id: String, _ shader: String) { EffectRegistry.shared.register([EffectDef(id, id.uppercased(), .stylize, about: "", params: [.number("by", "By", 1, 0...10)], passes: [.run("effect")], shader: shader)]) }
-        define("t4", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
-        define("t5", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
+        define("round1", "float4 effect(FX fx, P p) { return float4(float3(0.2 + 0.6 * fx.uv.x), 1.0); }")
+        define("round2", "float4 effect(FX fx, P p) { return float4(fx.src().rgb * p.by, 1.0); }")
         // A tenth of the brightness for every 255th it is too bright or too dark.
-        define("t6", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
+        define("round3", "float4 effect(FX fx, P p) { return float4(0.5 + 25.5 * (fx.src().rgb - (0.2 + 0.6 * fx.uv.x)), 1.0); }")
         var k = solid("a", "#FFFFFF")
-        k.effects = [Effect(id: "start", type: "t4")] + (0..<20).map { Effect(id: "e\($0)", type: "t5", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "t6")]
+        k.effects = [Effect(id: "start", type: "round1")] + (0..<20).map { Effect(id: "e\($0)", type: "round2", params: ["by": Prop(.number($0 % 2 == 0 ? 1.0173 : 1 / 1.0173))]) } + [Effect(id: "end", type: "round3")]
         let s = try shot(project([k]))
         let all = (0..<200).flatMap { x in (0..<100).map { y in Double(s.at(x, y)[0]) } }, off = (all.reduce(0, +) / Double(all.count) / 255 - 0.5) * 10
         #expect(abs(off) < 0.1, "\(off) of 255 levels")
+    }
+
+    @Test func shadersAreReadyBeforeTheyShow() throws {
+        // Text that no Mac has compiled before.
+        let d = EffectDef("t4", "T4", .stylize, about: "", params: [], passes: [.run("effect")], shader: "float4 effect(FX fx, P p) { return fx.src(); } // \(UUID())")
+        EffectRegistry.shared.register([d])
+        let now = try #require(EffectRegistry.shared["t4"])
+        var late = solid("b", "#FFFFFF", start: 2, duration: 2)
+        late.effects = [Effect(id: "e", type: "t4")]
+        let p = project([solid("a", "#FF0000", duration: 2), late])
+        _ = try engine.render(p, at: 0)
+        #expect(!GPU.shared.isReady(now))
+        // It is played.
+        _ = try engine.render(p, at: 0, draft: true)
+        let end = Date() + 30
+        while !GPU.shared.isReady(now), Date() < end { usleep(5000) }
+        #expect(GPU.shared.isReady(now))
     }
 
     @Test func effectsKnowHowLongTheirClipIs() throws {
@@ -590,6 +607,19 @@ final class TestReel: MediaSource, @unchecked Sendable {
         reel.forget()
         _ = try engine.render(p, at: 62.0 / 30)
         #expect(reel.asked.count < 10, "\(reel.asked.count)")
+    }
+
+    @Test func largePicturesDontGoOnFromTinyOnes() throws {
+        // The library draws an effect tiny first, to see whether it changes anything, and then its thumbnail.
+        let def = try #require(EffectRegistry.shared["trails"]), used = EffectPreview(), new = EffectPreview()
+        used.draft = true; new.draft = true
+        func picture(_ p: EffectPreview, _ w: Int, _ h: Int, _ t: Double) throws -> [UInt8] {
+            let target = RenderEngine.target(GPU.shared.device, w, h)
+            try p.draw(def, into: target, at: t)
+            return Shot(target).data
+        }
+        _ = try picture(used, 64, 36, 1)
+        for t in [1, 1 + 1.0 / 30] { #expect(try zip(picture(used, 352, 198, t), picture(new, 352, 198, t)).allSatisfy { abs(Int($0) - Int($1)) <= 3 }, "\(t)") }
     }
 
     @Test func memoryStaysSmall() throws {
