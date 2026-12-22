@@ -266,7 +266,8 @@ struct ModelFuzzTests {
     private static func unlocked(_ a: Project, _ b: Project) -> [String] {
         let now = Dictionary(b.comps.flatMap(\.clips).map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x }), file = JSONEncoder()
         file.outputFormatting = .sortedKeys
-        return a.comps.flatMap { c in c.clips.filter { $0.locked || c.lane($0.lane).locked } }.compactMap { k in
+        // (Of a nested clip that was taken apart only what was seen of it is left.)
+        return a.comps.filter { b.comp($0.id) != nil }.flatMap { c in c.clips.filter { $0.locked || c.lane($0.lane).locked } }.compactMap { k in
             guard var n = now[k.id] else { return "\(k.id) was locked and is gone" }
             // (A sound stays in step with the picture it is linked to, and a matte with what it shapes. When that moves up so far that the other
             // one would begin before the timeline does, it loses that part, also when it is locked: see Timeline.moved. But nothing else.)
