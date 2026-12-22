@@ -44,7 +44,7 @@ enum Library {
         var hits = EffectRegistry.shared.search(query, kinds: of, category: category)
         // What the word usually means comes first.
         if category == nil, let d = Words.effect(query, of) { hits = [d] + hits.filter { $0.id != d.id } }
-        if hits.isEmpty, let d = Words.find(query, kinds: of) ?? Slug.nearest(query, in: all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
+        if hits.isEmpty, let d = Words.find(query, kinds: of) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
         if hits.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
         // Sound and transitions are asked for by name in the wrong list now and then.
         let long = hits.count <= 8

@@ -37,7 +37,7 @@ extension Op {
             Arg("keep", .clips, "Clips that stay as they are, like the music", aliases: ["except"]), .comp,
         ], aliases: ["cut_out", "remove_range", "extract", "ripple_delete"], order: ["from", "to"], example: ["from": 12, "to": 15.5], run: Editing.deleteRange),
         Op("duplicate", .clips, .changes, "Copies clips with everything on them", [
-            .clips, Arg("to", .time, "Start of the copy; right after the original without it", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
+            .clips, Arg("to", .time, "Start of the copy. Without it right after the original, or over it when “lane” is another one", aliases: ["at", "start", "time"]), Arg("count", .integer, "How many copies", aliases: ["times", "copies", "n"]), .lane, .comp,
         ], aliases: ["duplicate_clip", "duplicate_clips", "copy_clip", "copy_clips", "clone"], order: ["clip", "to"], example: ["clip": "c4", "to": 12], run: Editing.duplicate),
         Op("slip", .clips, .changes, "Shows an earlier or later part of the file without moving the clip", [
             .clip, Arg("by", .text, "Seconds later in the file; negative is earlier", aliases: ["offset", "delta", "seconds"]), Arg("in", .time, "Or: the first second of the file it should show", aliases: ["source_in", "to"]), .comp,
@@ -358,8 +358,10 @@ enum Editing {
         let (new, comp, p): ([ID], ID, Project) = try call.edit { p in
             let f = try call.finder(p), clips = try f.clips().sorted { $0.start < $1.start }, c = f.comp, set = Set(clips.map(\.id))
             guard let first = clips.first, let end = clips.map(\.end).max() else { throw CommandError("Say which clip.") }
-            let span = end - first.start, to = try f.moment("to"), lane = call["lane"].flatMap { Setter.lane($0, c) }
-            var new: [ID] = []
+            let span = end - first.start, lane = call["lane"].flatMap { Setter.lane($0, c) }
+            // A copy for another lane is meant to lie over the original, or under it.
+            let to = try f.moment("to") ?? (n == 1 && lane != nil && lane != first.lane ? first.start : nil)
+            var new: [ID] = [], quiet: [ID] = []
             for i in 0..<n {
                 var ids: [ID: ID] = [:]
                 for k in clips { ids[k.id] = p.newID("c") }
@@ -372,10 +374,13 @@ enum Editing {
                     if let q = x.parent, set.contains(q) { x.parent = ids[q] }
                     if let m = x.matte, set.contains(m.clip) { x.matte?.clip = ids[m.clip] ?? m.clip }
                     if let l = x.link { x.link = ids[l] ?? nil }
+                    // At the same moment its sound would play twice.
+                    if [.video, .comp].contains(x.kind), !x.muted, !k.muted, abs(x.start - k.start) < c.frame / 2 { x.muted = true; quiet.append(x.id) }
                     let placed = p.edit(c.id) { Timeline.place(x, x.lane == 0 ? .insert : .free, in: &$0) } ?? x
                     new.append(placed.id)
                 }
             }
+            if !quiet.isEmpty { call.warn("\(quiet.joined(separator: ", ")) \(quiet.count == 1 ? "is" : "are") muted, because the sound would play twice.") }
             return ((new, c.id, p), clips.count * n == 1 ? "Duplicate “\(first.name)”" : "Duplicate clips")
         }
         let c = p.comp(comp), list = new.compactMap { c?.clip($0) }
@@ -645,7 +650,8 @@ enum Editing {
             return ((k.id, c.id, k.duration, words, p), "Speed ramp on “\(k.name)”")
         }
         let k = p.comp(comp)?.clip(id)
-        if k?.kind != .audio, k?.muted == false, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
+        let heard = k.map { x in !x.muted && (x.prop("volume").isAnimated || x.prop("volume").value.number > 0) } ?? false
+        if k?.kind != .audio, heard, p.item(k?.media)?.hasAudio ?? false { call.warn("Its sound changes speed too. Mute it with set (\"muted\": true) if music plays.") }
         return CommandResult("\(k?.label ?? id) now runs at \(speeds). It is \(Show.seconds(k?.duration ?? 0)) long (was \(Show.seconds(was))).", data: data([id], ["duration": .number((k?.duration ?? 0).tidy)]))
     }
 

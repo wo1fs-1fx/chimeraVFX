@@ -105,7 +105,7 @@ enum Structure {
     // MARK: Captions
 
     /// The mark on clips that came from add_captions, so they can be found again.
-    private static let note = "caption"
+    static let note = "caption"
 
     /// Captions from a file, its text, or a list.
     private static func read(_ j: JSON, _ f: Finder) throws -> [Captions.Cue] {
@@ -150,7 +150,7 @@ enum Structure {
         let all = PresetRegistry.shared.titles
         let plain = style.map { ["plain", "none", "box", "simple", "default"].contains(Easing.key($0)) } ?? true
         let title: TitlePreset? = try plain ? nil : style.map { s in
-            guard let t = PresetRegistry.shared.title(s) ?? all.first(where: { $0.tags.contains { Easing.key($0) == Easing.key(s) } }) else {
+            guard let t = Words.caption(s) else {
                 throw CommandError(all.isEmpty ? "There are no caption designs in this version. Leave “style” out for plain ones and set size, color or position instead." : "There is no caption design “\(s)”. There are: \(all.filter { $0.group == .caption }.map(\.name).joined(separator: ", ")).")
             }
             return t
@@ -194,7 +194,7 @@ enum Structure {
         guard let a = list.first, let z = list.last else { return CommandResult("There was nothing to add.") }
         let lane = c?.clip(ids.first ?? "").map { Show.lane($0.lane) } ?? ""
         if gone == 0, let c, ids.count < c.clips.filter({ $0.notes == note }).count { call.warn("There were captions before, and they are still there. \"replace\": true takes them out.") }
-        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"\(lane)\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
+        return CommandResult("\(gone > 0 ? "Took \(Read.count(gone, "earlier caption")) out and added" : "Added") \(Read.count(list.count, "caption")) from \(Show.time(a.start)) to \(Show.time(z.end)) on \(lane). Restyle all of them at once with set (\"clip\": \"captions\").", data: ["clip": .str(ids.first), "clips": .list(ids), "captions": .num(list.count)])
     }
 
     // MARK: Silence
