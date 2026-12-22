@@ -151,7 +151,8 @@ final class LaneScene {
     var held: [ID: Place] = [:]
     private struct Glide { let time: Double; let y: CGFloat; let height: CGFloat; let began: Double }
     private var glides: [ID: Glide] = [:]
-    static let pace = 0.18
+    /// Seconds on the way to another place: next to none for people who have asked the system for less movement.
+    static var pace: Double { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.001 : 0.18 }
 
     private static func eased(_ since: Double) -> CGFloat {
         let u = ((CACurrentMediaTime() - since) / pace).clamped(0, 1), v = 1 - u
