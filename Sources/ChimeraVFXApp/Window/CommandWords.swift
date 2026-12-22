@@ -59,6 +59,7 @@ enum CommandWords {
         Split All Lanes: blade razor cut slice divide
         Trim Start to Playhead: top head cut left before
         Trim End to Playhead: tail end cut right after
+        Trim Edge to Playhead: extend edit trim roll cut longer shorter lengthen
         Move Start to Playhead: layer begin here shift slide
         Move End to Playhead: layer finish here shift slide
         Speed: slow motion fast up down slower faster retime timelapse
@@ -130,7 +131,7 @@ enum CommandWords {
         Add Beat: rhythm music
         Remove All Markers: delete clear
         Remove All Beats: delete clear
-        Range Around Selected Clips: mark in out clip selection work area
+        Range Around Clips: mark in out clip selection selected work area
         Select Everything After Playhead: forward right following rest track
         Close Gaps: remove empty space gap
         Find Beats: detect detection music rhythm tempo bpm sync metronome
@@ -147,6 +148,7 @@ enum CommandWords {
         Go to Start: home beginning
         Go to End: last
         Play: pause preview
+        Play Around Playhead: preview review check cut edit transition seconds before after
         Loop: repeat cycle
         Playback Quality: preview resolution proxy performance
         Zoom In: closer

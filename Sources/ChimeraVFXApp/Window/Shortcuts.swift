@@ -57,6 +57,7 @@ enum Shortcuts {
         case "j": m.player.shuttle(-1)
         case "k": if m.player.playing { m.player.pause() } else if m.player.stopped.timeIntervalSinceNow < -1 { m.jumpKey(nil, shift ? -1 : 1) }
         case "l": m.player.shuttle(1)
+        case "?": m.playAround()
         case ",", "<": m.nudge(shift ? -10 : -1)
         case ".", ">": m.nudge(shift ? 10 : 1)
         case "p": show("position", m, adding: shift)
