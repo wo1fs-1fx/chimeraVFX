@@ -819,12 +819,22 @@ public enum Timeline {
                 if !isFree(n.lane, n.start, n.end, in: c, except: [n.id]) { n.lane = freeLane(from: n.lane, n.start, n.end, in: c, down: n.lane < 0, except: [n.id]) }
                 c.clips[i] = n
             }
-            // A start can only be on a frame, and at some speeds that is a bit off. The source makes up for it, or it would add up.
+            // A start can only be on a frame, and at some speeds that is a bit off. The source makes up for it, or it would add up. The end
+            // goes to the frame nearest to where it is now, too: where the two ended together they still do.
             for k in list {
                 guard let x = partner(k, in: list), (x.start, x.id) < (k.start, k.id), inStep(x, k), k.props["timeRemap"] == nil, x.props["timeRemap"] == nil,
                       let i = c.index(k.id), let now = c.clip(x.id), case let n = c.clips[i], n.speed == now.speed else { continue }
-                let was = k.sourceTime(at: 0) - x.sourceTime(at: k.start - x.start), by = now.sourceTime(at: n.start - now.start) + was - n.sourceTime(at: 0)
-                if abs(by) > 1e-9, abs(by) < c.frame * n.speed, n.sourceIn + by >= 0, n.sourceIn + n.sourceDuration + by <= max(lengths[k.id] ?? .infinity, n.sourceIn + n.sourceDuration) { c.clips[i].sourceIn += by }
+                let was = k.sourceTime(at: 0) - x.sourceTime(at: k.start - x.start), most = max(lengths[k.id] ?? .infinity, n.sourceIn + n.sourceDuration)
+                func fitted(_ n: Clip) -> Clip? {
+                    let by = now.sourceTime(at: n.start - now.start) + was - n.sourceTime(at: 0)
+                    var m = n
+                    if abs(by) > 1e-9 { m.sourceIn += by }
+                    return abs(by) < 2 * c.frame * n.speed && m.sourceIn >= 0 && m.sourceIn + m.sourceDuration <= most + 1e-9 ? m : nil
+                }
+                var m = n
+                m.duration = c.snapToFrame(now.start + (k.end - x.start) * x.speed / now.speed - n.start)
+                let better = !keepLength && abs(m.duration - n.duration) < 1.5 * c.frame && m.duration > c.frame / 2 && isFree(m.lane, m.start, m.end, in: c, except: [m.id])
+                c.clips[i] = (better ? fitted(m) : nil) ?? fitted(n) ?? n
             }
         }
     }

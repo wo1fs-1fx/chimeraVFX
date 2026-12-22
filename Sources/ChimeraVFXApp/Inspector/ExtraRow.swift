@@ -55,7 +55,7 @@ struct ExtraRow: View {
                 NumberField(k.duration, range: desk.model.comp.frame...86400, step: desk.model.comp.frame, width: Columns.value, mixed: differ(k, others, \.duration), words: Times.words(desk.model.comp.rate)) { v, done in desk.move("stretch", done) { desk.model.stretch(to: v, gesture: $0) } }
             }
         case .reverse:
-            Row("Reverse", columns, help: "Plays it backwards", changed: k.reversed, reset: { edit("Forwards") { $0.reversed = false } }) { Switch(k.reversed) { on in edit("Reverse") { $0.reversed = on } } }
+            Row("Reverse", columns, help: "Plays it backwards", changed: k.playsBackwards, reset: { desk.model.reverse(false) }) { Switch(k.playsBackwards) { desk.model.reverse($0) } }
         case .pitch:
             Row("Keep Pitch", columns, help: "Voices stay at their pitch when the speed changes", changed: !k.keepPitch, reset: { edit("Keep Pitch") { $0.keepPitch = true } }) { Switch(k.keepPitch) { on in edit("Keep Pitch") { $0.keepPitch = on } } }
         case .remap:

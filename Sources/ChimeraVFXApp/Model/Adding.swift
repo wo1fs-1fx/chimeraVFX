@@ -144,7 +144,7 @@ extension AppModel {
     func inOnePiece(_ made: [Clip], from lane: Int) -> [Clip] {
         let c = comp, high = made.map(\.lane).max() ?? 1, start = made.map(\.start).min() ?? 0, end = made.map(\.end).max() ?? 0
         var l = lane
-        while (l..<(l + high)).contains(where: { !Timeline.isFree($0, start, end, in: c) }) { l += 1 }
+        while (l..<(l + high)).contains(where: { !Timeline.isFree($0, start, end, in: c) || c.lane($0).locked || c.lane($0).hidden }) { l += 1 }
         return made.map { k in var n = k; n.lane += l - 1; return n }
     }
 
@@ -244,29 +244,10 @@ extension AppModel {
             loops = clips.count < all.count
             if clips.isEmpty { p = before; return }
             if linked { let l = p.newID("l"); for i in clips.indices { clips[i].link = l } }
-            made = p.edit(compID) { AppModel.place(clips, in: &$0) } ?? []
+            made = p.edit(compID) { Timeline.place(clips, in: &$0).map(\.id) } ?? []
         }
         if loops { say("A composition can't play inside itself.") }
         if !made.isEmpty { select(Set(made)) }
-    }
-
-    /// Puts clips that belong together on the timeline. On the magnetic main lane they go in one after another at the cut the first one
-    /// finds, not each at one of its own, and what lay over them goes where they go.
-    private static func place(_ list: [Clip], in c: inout Comp) -> [ID] {
-        let main = c.magnetic ? list.filter { $0.lane == 0 }.sorted { $0.start < $1.start } : []
-        var moves: [(from: Double, by: Double)] = [], end: Double?
-        for var k in main {
-            let from = k.start
-            if let end { k.start = end }
-            let put = Timeline.place(k, .free, in: &c)
-            moves.append((from, put.start - from))
-            end = put.end
-        }
-        for var k in list where !(c.magnetic && k.lane == 0) {
-            k.start += (moves.last { $0.from <= k.start + 1e-6 } ?? moves.first)?.by ?? 0
-            Timeline.place(k, .free, in: &c)
-        }
-        return list.map(\.id)
     }
 
     /// A file of another project for this one. What lies in the other project's own folder is copied: it goes when that project goes.
@@ -490,7 +471,7 @@ extension AppModel {
         editComp("Change Format") { c in
             let k = Double(min(width, height)) / Double(max(1, min(c.width, c.height)))
             c.width = min(max(16, width), 8192); c.height = min(max(16, height), 8192)
-            if let fps { c.fps = fps }
+            if let fps { c.setRate(fps) }
             guard scaleContents, abs(k - 1) > 1e-6 else { return }
             for i in c.clips.indices { c.clips[i].rescale(k) }
         }
@@ -498,10 +479,10 @@ extension AppModel {
     }
 }
 
-private extension Project {
+extension Project {
     /// Clips that are copied together, with new ids for them and for everything on them. What they hang on is the copy of it, or the
     /// same when it is one of the clips they will lie `beside`; else nothing.
-    mutating func renewed(_ list: [Clip], files: [ID: ID], comps: [ID: ID], beside: [Clip] = []) -> [Clip] {
+    mutating func renewed(_ list: [Clip], files: [ID: ID] = [:], comps: [ID: ID] = [:], beside: [Clip] = []) -> [Clip] {
         var ids: [ID: ID] = [:], links: [ID: ID] = [:]
         for k in beside { ids[k.id] = k.id }
         for k in list { ids[k.id] = newID("c") }

@@ -51,7 +51,7 @@ enum Invariants {
                 guard with.count == 1, a.id < with[0].id, a.kind.hasSourceTime, with[0].kind.hasSourceTime, case let b = with[0],
                       g.filter({ $0.id != b.id && $0.start < b.end - 1e-6 && $0.end > b.start + 1e-6 }).count == 1 else { return nil }
                 guard a.props["timeRemap"] == nil, b.props["timeRemap"] == nil else { return nil }
-                return a.media == b.media && a.speed == b.speed && a.reversed == b.reversed && step(a, b) < 1e-4 ? (a.id, b.id) : nil
+                return a.media == b.media && a.speed == b.speed && a.reversed == b.reversed && step(a, b) < 1e-3 ? (a.id, b.id) : nil
             }
         }
     }
@@ -250,7 +250,7 @@ struct Dice {
         func fast(_ k: Clip) -> Double { k.props["timeRemap"] == nil ? k.speed : k.speed * 4 }
         // What is linked stays in step.
         for (i, j) in Invariants.pairs(a) where !(e.parts && e.ids.contains(i) != e.ids.contains(j)) {
-            guard let x = b.clip(i), let y = b.clip(j), x.speed == y.speed else { continue }
+            guard let v = a.clip(i), let w = a.clip(j), let x = b.clip(i), let y = b.clip(j), x.speed == y.speed else { continue }
             // (Where a still went in, they may play together in the parts after it.)
             func parts(_ k: Clip) -> [Clip] { [k] + b.clips.filter { e.what.hasPrefix("freeze") && a.clip($0.id) == nil && $0.kind == k.kind && $0.media == k.media && $0.props["timeRemap"] == nil } }
             let off = parts(x).flatMap { x in parts(y).map { Invariants.step(x, $0) } }.min() ?? 0
@@ -260,7 +260,8 @@ struct Dice {
             if min(x.start, y.start) == 0, min(x.duration, y.duration) <= off / x.speed + 1e-6 { continue }
             // (Played faster for as long as before, a source ends sooner: there may be nothing left to play together with.)
             if e.changes, min(x.end, y.end) <= max(x.start, y.start) { continue }
-            if off > 1e-4 { out.append("\(i) and \(j) are \(off) s apart") }
+            // (A source may end a hair before a whole frame.)
+            if off > Invariants.step(v, w) + .sameTime * x.speed + 1e-6 { out.append("\(i) and \(j) are \(off) s apart") }
         }
         // What lay in front of something else still does, and what could be seen or heard still can. (Lanes that are locked or hidden keep
         // their clips.)

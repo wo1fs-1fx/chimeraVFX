@@ -156,6 +156,16 @@ import Testing
             Timeline.move(both, by: 9, lanes: 0, comp: "main", in: &p)
             #expect(off(p) < 1e-6)
         }
+        // Where the two end together they still do, whatever the speed: the sound starts in the middle of the picture here.
+        for (magnetic, fps) in [(true, 30), (false, 29.97), (true, 23.976)] {
+            var p = detached(magnetic: magnetic)
+            p.comps[0].setRate(fps)
+            Timeline.trim("a2", atStart: true, to: 4.5, comp: "main", in: &p)
+            for s in [2, 0.75, 1.37, 3, 1] {
+                Timeline.setSpeed(["c2", "a2"], s, comp: "main", in: &p)
+                #expect(abs(p.comps[0].clip("c2")!.end - p.comps[0].clip("a2")!.end) < 1e-6 && off(p) < 1e-6 && Invariants.faults(p) == [], "\(s)× at \(fps)")
+            }
+        }
         // Closing a gap on one lane takes the other half of the pair along.
         var p = detached(magnetic: false)
         Timeline.remove(["c1"], ripple: true, comp: "main", in: &p)
