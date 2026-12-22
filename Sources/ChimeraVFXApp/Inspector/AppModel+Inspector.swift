@@ -44,22 +44,31 @@ extension AppModel {
     }
 
     func setSpeed(_ s: Double, during gesture: String) {
-        let id = compID
-        retime("Change Speed", gesture) { k, _, p in if k.kind.hasSourceTime { Timeline.setSpeed(k.id, s, comp: id, in: &p) } }
+        let id = compID, ids = Set(editable.filter { $0.kind.hasSourceTime }.map(\.id))
+        drag("Change Speed", gesture) { p in Timeline.setSpeed(ids, s, comp: id, in: &p) }
     }
 
-    /// Plays the same part of the source in another length.
+    /// Plays the same part of the source in another length. A picture and its sound get the same speed, by the one that shows.
     func stretch(to length: Double, gesture: String) {
-        let id = compID
-        retime("Change Speed", gesture) { k, c, p in if k.kind.hasSourceTime { Timeline.setSpeed(k.id, k.duration * k.speed / max(c.frame, length), comp: id, in: &p) } }
+        let id = compID, list = editable.filter { $0.kind.hasSourceTime }.map(\.id), first = clip?.id
+        drag("Change Speed", gesture) { p in
+            var left = Set(list)
+            for i in list.sorted(by: { a, _ in a == first }) where left.contains(i) {
+                guard let c = p.comp(id), let k = c.clip(i) else { continue }
+                let family = Timeline.linked([i], in: c).intersection(left)
+                Timeline.setSpeed(family, k.duration * k.speed / max(c.frame, length), comp: id, in: &p)
+                left.subtract(family)
+            }
+        }
     }
 
     /// Plays the selected clips as they were recorded.
     func resetTime() {
-        editClips("Reset Time", gesture: "reset time") { k in k.props["timeRemap"] = nil; k.reversed = false; k.keepPitch = true }
-        let id = compID, ids = editable.filter { $0.speed != 1 }.map(\.id)
-        edit("Reset Time", gesture: "reset time") { p in for i in ids { Timeline.setSpeed(i, 1, comp: id, in: &p) } }
-        endGesture()
+        let id = compID, ids = Set(editable.map(\.id))
+        edit("Reset Time") { p in
+            p.edit(id) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i].props["timeRemap"] = nil; c.clips[i].reversed = false; c.clips[i].keepPitch = true } }
+            Timeline.setSpeed(ids.filter { p.comp(id)?.clip($0)?.kind.hasSourceTime ?? false }, 1, comp: id, in: &p)
+        }
     }
 
     // MARK: Effects

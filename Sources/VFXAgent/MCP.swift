@@ -45,7 +45,7 @@ public final class MCPServer: @unchecked Sendable {
     private let choice: Choice
     /// A name that was set for this agent; without one it is the client's.
     private let name: String?
-    private let work = DispatchQueue(label: "chimeravfx.mcp", qos: .userInitiated)
+    let work = DispatchQueue(label: "chimeravfx.mcp", qos: .userInitiated)
     private let lock = NSLock()
     private var client = ""
     private var stopped: Set<String> = []

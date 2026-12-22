@@ -226,8 +226,9 @@ enum Media {
             data["scenes"] = .array(s.prefix(200).map { .number(($0 * 1000).rounded() / 1000) })
         }
         if want("silence", false) {
-            let s = try Analysis.silences(m, project: p.id)
-            said.append(s.isEmpty ? "No pauses" : "\(Read.count(s.count, "pause")), \(Show.seconds(s.reduce(0) { $0 + $1.upperBound - $1.lowerBound })) in all: \(s.prefix(20).map { Show.span($0.lowerBound, $0.upperBound) }.joined(separator: ", "))\(s.count > 20 ? "…" : ""). remove_silence cuts them out")
+            let found = try Speech.pauses(in: m, p.id, minimum: 0.5), s = found.silent
+            said.append(s.isEmpty ? "No pauses\(found.talk == false ? ": nobody talks in it" : "")" : "\(Read.count(s.count, "pause")), \(Show.seconds(s.reduce(0) { $0 + $1.upperBound - $1.lowerBound })) in all: \(s.prefix(20).map { Show.span($0.lowerBound, $0.upperBound) }.joined(separator: ", "))\(s.count > 20 ? "…" : ""). remove_silence cuts them out")
+            if let n = found.note { said.append("It \(n)") }
             data["silence"] = .array(s.prefix(200).map { [.number($0.lowerBound.tidy), .number($0.upperBound.tidy)] })
         }
         if want("content", m.kind == .video && m.duration <= 300) {

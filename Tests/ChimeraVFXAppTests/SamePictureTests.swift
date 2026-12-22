@@ -52,6 +52,39 @@ struct SamePictureTests {
         p.mainComp = c
     }
 
+    /// What moves by itself, holds pictures or leaves trails goes on through a cut, in copies too. (All effects with RV_FUZZ.)
+    @Test func effectsGoOnThroughACut() throws {
+        _ = ModelBench.home
+        let some = ["strobe", "hueCycle", "plasma", "filmGrain", "wave", "trails", "echo", "videoFeedback", "camcorder", "stopMotion", "dust", "tvStatic"]
+        // (These show how far the clip is, or that it ends.)
+        let byLength = ["homeMovie", "desktopWindow", "cyberHud"]
+        for def in EffectRegistry.shared.all where def.kind == .filter || def.kind == .generator {
+            guard !def.custom, some.contains(def.id) || (ModelFuzzTests.more > 1 && !byLength.contains(def.id)) else { continue }
+            var p = Project(id: "p", name: "P", width: 640, height: 360, fps: 30), inner = Comp(id: "inner", name: "Inner", width: 640, height: 360, fps: 30)
+            inner.clips = [.plain("i1", 0, 6) { $0.props["color"] = Prop(.color(RGBA(0.2, 0.3, 0.7))) },
+                           .plain("i2", 0, 6, .shape, lane: 1) { $0.props["position"] = Prop(.point(Vec2(-300, 0)), keys: [Keyframe(0, .point(Vec2(-300, 0))), Keyframe(6, .point(Vec2(300, 80)))]) }]
+            p.comps.append(inner)
+            p.mainComp.clips = [.plain("a", 0, 6, .comp) { $0.comp = "inner"; $0.effects = [Effect(id: "e", type: def.id)] }]
+            p.counter = 100
+            var q = p
+            Timeline.blade("a", at: 2.5, comp: p.main, in: &q)
+            Timeline.blade(q.mainComp.clips[1].id, at: 3.5, comp: p.main, in: &q)
+            // The effect's own chance isn't that of the copies, but both halves of a copy share it.
+            for t in [2.6, 4] {
+                let x = try difference(p, q, t)
+                #expect(x.worst <= 6, "\(def.id) at \(t): up to \(x.worst), \(x.mean) on average")
+            }
+            // A still begins with what was there. (It has no past to look back to.)
+            guard case .none = def.memory else { continue }
+            q = p
+            var still = Evaluator(project: p, comp: p.mainComp).still(p.mainComp.clips[0], at: 2.5)
+            still.start = 2.5; still.duration = 1
+            q.mainComp.clips = [still]
+            let x = try difference(p, q, 2.5)
+            #expect(x.worst <= 6, "a still with \(def.id): up to \(x.worst), \(x.mean) on average")
+        }
+    }
+
     @Test(arguments: 0..<8) func arrangedAnew(_ seed: Int) throws {
         var d = Chance(seed)
         let m = try ModelBench.open("Same") { fill(&$0, &d) }, was = m.project!, long = m.comp.duration

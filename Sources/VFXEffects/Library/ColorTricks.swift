@@ -8,7 +8,8 @@ extension ColorEffects {
     float4 meter(FX fx, P p) {
       float2 s = 0.0; float n = 0.0;
       for (int y = 0; y < 14; y++) for (int x = 0; x < 24; x++) { float4 c = fx.src((float2(x, y) + 0.5) / float2(24.0, 14.0)); float l = luma(plain(c)); s += float2(l, l * l) * c.a; n += c.a; }
-      s /= max(n, 1e-3); return float4(s.x, sqrt(max(s.y - s.x * s.x, 0.0)), 0.0, 1.0);
+      s /= max(n, 1e-3); float apart = sqrt(max(s.y - s.x * s.x, 0.0)), one = 1.0 - smoothstep(0.01, 0.05, apart);
+      return float4(mix(s.x, 0.5, one), mix(apart, 0.25, one), 0.0, 1.0); // a title of one color has no tones to compare: it counts as what it is
     }
     // Where a tone (or a color's brightness) lies among those the picture has: 0 black, 0.5 its middle, 1 white; `tone` is the way back.
     // With m from the meter, a level or a number of steps fits a dark clip as well as a bright one.

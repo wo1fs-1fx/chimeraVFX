@@ -4,7 +4,7 @@ extension Y2KEffects {
     static let mediaPlayer = EffectDef(
         "mediaPlayer", "Media Player Visuals", .y2k,
         about: "Glowing waves that dance to the sound and flow away in slowly changing colors, like the visuals of a music player in the early 2000s. Over the picture or instead of it.",
-        tags: ["music", "visualizer", "audio", "sound reactive", "waveform", "spectrum", "trance", "psychedelic", "feedback", "party", "y2k", "2000s"],
+        tags: ["music", "visualizer", "audio", "sound reactive", "waveform", "spectrum", "trance", "psychedelic", "feedback", "party", "y2k", "2000s", "visuals", "music player", "player", "plasma", "trippy", "equalizer"],
         params: [
             .percent("amount", "Brightness", 85, 0...200, "How strongly the light glows"),
             .choice("style", "Style", "tunnel", [("tunnel", "Tunnel"), ("ribbons", "Silk Ribbons"), ("flower", "Flower"), ("flames", "Sound Flames"), ("galaxy", "Galaxy")], "How the light moves"),

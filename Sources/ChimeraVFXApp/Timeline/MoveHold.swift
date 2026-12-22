@@ -71,12 +71,17 @@ final class MoveHold: Hold {
         let list = Set(moving.map(\.id)), comp = base.id
         let went: Void? = model.drag(copying ? (list.count == 1 ? "Copy Clip" : "Copy Clips") : (list.count == 1 ? "Move Clip" : "Move Clips"), MoveHold.gesture) { [moving] q in
             guard copying else { Timeline.move(list, by: dt, lanes: dl, comp: comp, in: &q); return }
-            for k in moving { copies[k.id] = q.copy(k, in: comp) }
-            // Movements by chance: another one for each copy, but the same through cuts between them.
-            let made = Set(copies.values)
-            var seeds = copies
-            q.edit(comp) { c in for i in c.clips.indices where made.contains(c.clips[i].id) { c.clips[i].reseed(&seeds) } }
-            Timeline.move(made, by: dt, lanes: dl, comp: comp, in: &q)
+            // The copies are linked to each other like the originals; the transitions stay at the cuts of those.
+            let new = q.renewed(moving, beside: q.comp(comp)?.clips ?? [])
+            for (k, n) in zip(moving, new) { copies[k.id] = n.id }
+            q.edit(comp) { c in
+                Timeline.place(zip(moving, new).map { k, n in
+                    var n = n
+                    n.start += dt; n.lane = Timeline.landing(k, dl, with: moving)
+                    n.transitionIn = nil; n.transitionOut = nil
+                    return n
+                }, in: &c)
+            }
         }
         guard went != nil else { return }
         let now = copying ? Set(moving.compactMap { copies[$0.id] }) : list
@@ -108,23 +113,4 @@ final class LockedHold: Hold {
     private let clip: Clip
     init(_ pane: TimelinePane, _ from: Pointer, _ k: Clip) { clip = k; super.init(pane, from) }
     override func begin() { super.begin(); _ = model.unlocked([clip]) }
-}
-
-extension Project {
-    /// A copy of a clip in the same place, with ids of its own for it and everything on it. Returns the new clip's id.
-    mutating func copy(_ k: Clip, in comp: ID) -> ID {
-        var n = k
-        n.id = newID("c")
-        n.link = nil
-        n.transitionIn = nil
-        n.transitionOut = nil
-        for i in n.effects.indices { n.effects[i].id = newID("e") }
-        for i in n.masks.indices {
-            let old = n.masks[i].id, fresh = newID("k")
-            n.masks[i].id = fresh
-            for j in n.effects.indices where n.effects[j].mask == old { n.effects[j].mask = fresh }
-        }
-        edit(comp) { $0.clips.append(n) }
-        return n.id
-    }
 }

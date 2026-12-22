@@ -254,6 +254,17 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
                 #expect(shown() == (0..<count).map { first + count - 1 - $0 }, "\(fps) fps, time remap: \(shown())")
             }
         }
+        // A curve that jumps shows each picture up to the jump and goes on with the first one after it: a loop, forwards and backwards.
+        for (keys, want) in [([1, 1.1], [30, 31, 32]), ([1.1, 1], [32, 31, 30])] {
+            var p = video([Keyframe(0, .number(keys[0])), Keyframe(0.1, .number(keys[1]))], expression: "loopOut('cycle')")
+            p.comps[0].fps = 30
+            let e = Evaluator(project: p, comp: p.comps[0]), r = FrameRate(30)
+            #expect((0..<12).map { r.frame(at: e.pictureTime(p.comps[0].clips[0], at: r.time(ofFrame: $0))) } == (0..<4).flatMap { _ in want })
+        }
+        for (first, second) in [(2.0, 5.0), (5, 2)] {
+            let p = video([Keyframe(0, .number(first), out: .hold), Keyframe(1, .number(second), out: .hold)]), e = Evaluator(project: p, comp: p.mainComp), r = p.mainComp.rate, n = r.nearestFrame(1)
+            #expect([n - 2, n - 1, n, n + 1].map { e.pictureTime(p.mainComp.clips[0], at: r.time(ofFrame: $0)) } == [first, first, second, second])
+        }
         // What stands still is no way back.
         let p = video([Keyframe(0, 3), Keyframe(8, 3)]), e = Evaluator(project: p, comp: p.mainComp)
         #expect(e.pictureTime(p.mainComp.clips[0], at: 2) == 3)

@@ -39,6 +39,9 @@ final class TimelinePane: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         for v in [lanes, heads, ruler, corner, overlay, scroller, divider, navigator, strip] as [NSView] { addSubview(v) }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Timeline")
         divider.drag = { [weak self] y in self?.setCurves(top: y) }
         divider.reset = { [weak self] in Saved.set("curveHeight", nil); self?.needsLayout = true }
         watch()
@@ -112,6 +115,16 @@ final class TimelinePane: NSView {
         lanes.needsDisplay = true
         ruler.needsDisplay = true
         heads.refresh()
+        if NSWorkspace.shared.isVoiceOverEnabled { NSAccessibility.post(element: lanes, notification: .selectedChildrenChanged) }
+    }
+
+    /// From top to bottom, as one sees it. (The views lie in another order, for what covers what.)
+    override func accessibilityChildren() -> [Any]? {
+        var all: [NSView] = [strip, corner, ruler, heads, lanes, scroller]
+        if !divider.isHidden { all += [divider, curves] }
+        all.append(navigator)
+        if let card { all.append(card) }
+        return NSAccessibility.unignoredChildren(from: all)
     }
 
     /// While something is dragged in from elsewhere, the lanes show what letting go would do; nil shows them as they are.
@@ -495,7 +508,16 @@ final class CurveDivider: NSView {
     var drag: (CGFloat) -> Void = { _ in }
     var reset: () -> Void = {}
     override var isFlipped: Bool { true }
-    override init(frame: NSRect) { super.init(frame: frame); isHidden = true; wantsLayer = true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+        wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.splitter)
+        setAccessibilityLabel("Height of the Curve Editor")
+    }
+    override func accessibilityPerformIncrement() -> Bool { drag(frame.midY - 20); return true }
+    override func accessibilityPerformDecrement() -> Bool { drag(frame.midY + 20); return true }
     required init?(coder: NSCoder) { fatalError("made in code") }
     override func draw(_ dirty: NSRect) { Theme.void.setFill(); NSRect(x: 0, y: 3, width: bounds.width, height: 1).fill() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
@@ -520,6 +542,9 @@ final class LaneScroller: NSView {
         bar.opacity = 0
         bar.actions = ["bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
         layer?.addSublayer(bar)
+        setAccessibilityRole(.scrollBar)
+        setAccessibilityOrientation(.vertical)
+        setAccessibilityLabel("Lanes in View")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -567,4 +592,9 @@ final class LaneScroller: NSView {
     }
     override func mouseUp(with e: NSEvent) { grab = nil; follow(); show() }
     override func scrollWheel(with e: NSEvent) { pane.scrollWheel(with: e) }
+
+    override func isAccessibilityElement() -> Bool { scrolls }
+    override func accessibilityValue() -> Any? { pane.sight.top / Double(max(1, content - bounds.height)) }
+    override func accessibilityPerformIncrement() -> Bool { pane.scrollBy(0, -Double(bounds.height) * 0.8); return true }
+    override func accessibilityPerformDecrement() -> Bool { pane.scrollBy(0, Double(bounds.height) * 0.8); return true }
 }

@@ -18,7 +18,7 @@ enum TransitionsLight {
         tags: ["white", "camera", "photo", "strobe", "exposure", "paparazzi", "beat"],
         params: [
             .percent("strength", "Strength", 100, 0...200, "How bright it gets"),
-            .color("color", "Color", "#FFFFFF"),
+            .color("color", "Color", "#FFFFFF", "The color of the light"),
             .percent("when", "Peak", 32, 5...95, "When the flash is brightest, which is also when the picture changes"),
             .number("fade", "Fade", 2.2, 0.5...8, .none, "High values fade quickly at first and linger at the end", slider: 1...5),
             .percent("bloom", "Bloom", 80, 0...300, "Light that spills out of bright parts"),
@@ -75,8 +75,8 @@ enum TransitionsLight {
         tags: ["leak", "soft", "warm", "wedding", "dream", "glow", "analog", "sun"],
         params: [
             .percent("light", "Light", 100, 0...250, "How bright the leak gets"),
-            .color("first", "First Color", "#FF7A2E"),
-            .color("second", "Second Color", "#FF3D7F"),
+            .color("first", "First Color", "#FF7A2E", "Every patch of light is a mixture of the two"),
+            .color("second", "Second Color", "#FF3D7F", "Every patch of light is a mixture of the two"),
             .angle("angle", "Direction", 20, "Which way the light drifts"),
             .percent("size", "Softness", 100, 30...300, "Large values make wide, foggy light"),
             .percent("lead", "Light Leads", 60, 0...100, "How much the picture changes where the light passes, instead of everywhere at once"),
@@ -105,7 +105,7 @@ enum TransitionsLight {
         tags: ["lens flare", "anamorphic", "sweep", "light", "trailer", "shine", "sci-fi"],
         params: [
             .percent("light", "Brightness", 100, 0...300, "How strong the flare is"),
-            .color("color", "Color", "#7FB4FF"),
+            .color("color", "Color", "#7FB4FF", "The streak and the glow; the middle is nearly white"),
             TransitionKit.direction(0),
             .percent("height", "Path", 0, -100...100, "Moves the light's path off the middle"),
             .percent("streak", "Streak", 100, 0...300, "Length and strength of the horizontal line"),

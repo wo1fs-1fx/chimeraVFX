@@ -22,7 +22,7 @@ extension Y2KEffects {
     static let bubblegum = EffectDef(
         "bubblegum", "Bubblegum", .y2k,
         about: "Dips the picture in pink and lilac: soft glowing light, milky shadows, floating stars out of focus and tiny sparkles. Dreamy and sweet, like a pop single of 2003.",
-        tags: ["pink", "dreamy", "soft glow", "pastel", "kawaii", "cute", "bokeh", "sparkle", "grade", "y2k", "2000s"],
+        tags: ["pink", "dreamy", "soft glow", "pastel", "kawaii", "cute", "bokeh", "sparkle", "grade", "y2k", "2000s", "mcbling", "girly", "dreamcore", "soft", "filter", "princess"],
         params: [
             .percent("amount", "Color", 80, 0...100, "How far everything turns sweet"),
             .choice("flavor", "Flavor", "pink", [("pink", "Pink"), ("lilac", "Lilac"), ("peach", "Peach"), ("ice", "Baby Blue")], "The main color"),
@@ -78,7 +78,7 @@ extension Y2KEffects {
     static let heartBokeh = EffectDef(
         "heartBokeh", "Heart Bokeh", .y2k,
         about: "Lights turn into glowing hearts, stars or butterflies, as if shot through a paper cutout in front of the lens, with more of them floating softly by.",
-        tags: ["hearts", "love", "valentine", "bokeh", "blur", "lights", "stars", "romantic", "dreamy", "y2k", "2000s"],
+        tags: ["hearts", "love", "valentine", "bokeh", "blur", "lights", "stars", "romantic", "dreamy", "y2k", "2000s", "love hearts", "butterflies", "wedding", "blurry lights"],
         params: [
             .percent("amount", "Brightness", 80, 0...200, "How strongly the shapes glow"),
             .choice("shape", "Shape", "heart", [("circle", "Circles"), ("heart", "Hearts"), ("star", "Stars"), ("butterfly", "Butterflies"), ("flower", "Flowers")], "What lights turn into"),
@@ -101,14 +101,14 @@ extension Y2KEffects {
         shader: charms + spots + """
         static float cellOf(FX fx, P p) { return max(p.size * 0.60, 6.0); }
         static float lightOf(float3 c) { return luma(c) * 0.5 + max3(c.r, c.g, c.b) * 0.5; }
-        // Only small lights count. Along the border of a bright area, or inside of it, there is a direction with light on both sides.
+        // Only small lights count. Along the border of a bright area, inside of it or on a stripe there is a direction with light on both sides.
         static float worth(FX fx, P p, float2 uv) {
-          float l = lightOf(fx.pass(0, uv).rgb), around = 0.0;
-          for (int i = 0; i < 4; i++) {
-            float2 e = turn(float2(p.size * 0.5, 0.0), float(i) * PI / 4.0 + 0.2) / fx.size;
+          float l = lightOf(fx.pass(0, uv).rgb), around = 0.0; if (l < p.above * 0.8) return 0.0;
+          for (int i = 0; i < 16; i++) {
+            float2 e = turn(float2(p.size * (i < 8 ? 0.5 : 0.34), 0.0), (float(i) + (i < 8 ? 0.0 : 0.5)) * PI / 8.0) / fx.size;
             around = max(around, min(lightOf(fx.pass(0, uv + e).rgb), lightOf(fx.pass(0, uv - e).rgb)));
           }
-          return smoothstep(p.above * 0.8, min(p.above * 0.8 + 0.35, 1.0), l) * smoothstep(0.03, 0.26, l - around);
+          return smoothstep(p.above * 0.8, min(p.above * 0.8 + 0.35, 1.0), l) * smoothstep(0.12, 0.38, l - around);
         }
         float4 bokeh(FX fx, P p) {
           float4 s = fx.src(); if (s.a < 0.002 && !fx.margin) return 0.0;

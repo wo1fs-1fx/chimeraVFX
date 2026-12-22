@@ -160,6 +160,8 @@ final class LibraryState {
     private(set) var missing: Set<ID> = []
     /// Files being analyzed, and for what.
     var busy: [ID: String] = [:]
+    /// Folders that are being gone through.
+    var gathering = 0
 
     private var files: [Card] {
         var list = (model.project?.media ?? []).filter { kind == nil || $0.kind == kind }

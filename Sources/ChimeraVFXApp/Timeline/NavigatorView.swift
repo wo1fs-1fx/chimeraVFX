@@ -33,6 +33,10 @@ final class NavigatorView: NSView {
         colors()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self))
         toolTip = "Drag to scroll, drag an end to zoom, double-click to see everything"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.scrollBar)
+        setAccessibilityOrientation(.horizontal)
+        setAccessibilityLabel("Part of the Time in View")
         watcher = Watcher({ _ = model.selection }, then: { [weak self] in self?.read() })
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -166,4 +170,18 @@ final class NavigatorView: NSView {
     override func mouseUp(with e: NSEvent) { grab = nil; moved(); colors(); mouseMoved(with: e) }
     override func scrollWheel(with e: NSEvent) { pane.scrollWheel(with: e) }
     override func magnify(with e: NSEvent) { pane.magnify(with: e) }
+
+    // MARK: Told to VoiceOver
+
+    override func accessibilityValue() -> Any? { let t = pane.sight; return (t.left / max(1e-3, span - t.width / t.perSecond)).clamped(0, 1) }
+    override func accessibilityValueDescription() -> String? { let t = pane.sight, c = pane.scene.comp; return "\(c.clock(max(0, t.left))) to \(c.clock(t.time(t.width)))" }
+    override func accessibilityPerformIncrement() -> Bool { turn(1) }
+    override func accessibilityPerformDecrement() -> Bool { turn(-1) }
+    /// Most of a page further or back.
+    private func turn(_ d: Double) -> Bool {
+        let t = model.timeline
+        t.left = pane.clampLeft(t.left + d * 0.8 * t.width / t.perSecond)
+        pane.moved()
+        return true
+    }
 }
