@@ -138,9 +138,13 @@ import VFXRender
     @Test(.enabled(if: HeadTests.python != nil, "needs python3")) func oneWishAfterTheOther() throws {
         let both = try ask("put fish-market 02.mov and Old_Lighthouse.mov together with rain and the word HARBOUR"), film = try probe(both.files.first)
         #expect(both.ok && both.said.contains("9-second video of 2 clips") && both.said.contains("“HARBOUR”") && abs(film.duration - 9) < 0.1, "\(both.said)")
+        // “It” is what is written there: a video has no top.
+        #expect(try ask("put it at the top").ok)
         let turned = try ask("the second clip first, but with snow and without the text, 2 seconds")
         #expect(turned.ok && turned.said.contains("Snow") && !turned.said.contains("HARBOUR") && turned.said.contains("in this order: “Old_Lighthouse” and “fish-market 02”"), "\(turned.said)")
         #expect(try ask("the fifth clip first").said == "The last video has only 2 clips.")
+        // “Sin” is Spanish for “without”, but not here.
+        #expect(try ask("a montage of my sin city clips").said.contains("“sin city”"))
         // This isn't about the clips any more.
         let new = try ask("a 1 second christmas video that says Merry Christmas")
         #expect(new.ok && new.said.contains("title: “Merry Christmas”") && !new.said.contains("clips"), "\(new.said)")
