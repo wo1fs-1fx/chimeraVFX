@@ -35,6 +35,18 @@ import VFXRender
         b.no(["op": "analyze_media", "media": "song.mp3", "find": "taste"], "beats, energy, scenes, content, silence, sounds, words or all")
     }
 
+    /// Where there is only one thing it can be, it needs no name.
+    @Test func theOnlySongNeedsNoName() throws {
+        let b = try Bench.full()
+        #expect(b.ok(["op": "find_beats"]).message.contains("120 bpm"))
+        #expect(b.ok(["op": "analyze_media", "find": "tempo"]).data["media"]?.text == "m2")
+        b.no(["op": "analyze_media", "find": "scenes"], "Say which media.", "m1 “beach.mov”", "m3 “street.mov”")
+        #expect(b.ok(["op": "look_at_media"]).data["media"]?.array?.count == 4)
+        let empty = try Bench.trip()
+        empty.no(["op": "analyze_media"], "Say which media.", "no media yet")
+        empty.no(["op": "look_at_media"], "no media yet")
+    }
+
     // MARK: Sound
 
     @Test func musicAndSpeechAreToldApart() throws {

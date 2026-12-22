@@ -51,6 +51,33 @@ import VFXRender
         }
     }
 
+    /// What lies in a folder for temporary things is copied into the project. When nothing comes of it the copy goes again, and with it the
+    /// folder of a project that never came to be: the next one of that name would be called something else.
+    @Test func whatFailsLeavesNoFilesBehind() throws {
+        let b = Bench(), fm = FileManager.default, there = fm.temporaryDirectory.appendingPathComponent("leaving-\(UUID().uuidString)"), own = Places.assets("leaving")
+        defer { for u in [there, own] { try? fm.removeItem(at: u) } }
+        try fm.createDirectory(at: there, withIntermediateDirectories: true)
+        for (i, n) in ["one", "two", "three"].enumerated() { try Material.picture(there.appendingPathComponent(n + ".png"), 320, 180, hue: 0.2 + 0.3 * Double(i)) }
+        func add(_ n: String, at: String? = nil) -> JSON { .object(["op": "add_clip", "media": .string(there.appendingPathComponent(n + ".png").path), "at": at.map { .string($0) } ?? .null]) }
+        func files() -> Set<String> { Set((try? fm.contentsOfDirectory(atPath: own.path)) ?? []) }
+        let make: JSON = ["op": "create_project", "name": "Leaving"], wrong: JSON = ["op": "set", "clip": "c99", "set": ["opacity": 3]]
+        #expect(!b.engine.run(.array([make, add("one"), wrong]), who: "tester").ok)
+        #expect(!fm.fileExists(atPath: own.path))
+        let made = b.engine.run(.array([make, add("one")]), who: "tester")
+        #expect(made.ok && made.project == "leaving" && files() == ["one.png"], "\(made.message)")
+        // What the project uses stays, also when a batch that has it once more fails.
+        b.id = "leaving"
+        b.no(["op": "batch", "ops": .array([add("one"), add("two"), wrong])], "Step 3")
+        #expect(files() == ["one.png"])
+        // A command on its own.
+        b.no(add("two", at: "end of c99"), "c99")
+        #expect(files() == ["one.png"])
+        // Steps that worked are kept with their files, and those that failed aren't.
+        b.ok(["op": "batch", "atomic": false, "ops": .array([add("two", at: "end of c99"), add("three")])])
+        #expect(files() == ["one.png", "three.png"])
+        #expect(try b.project.media.allSatisfy { Places.file($0, project: "leaving") != nil })
+    }
+
     @Test func allOrNothing() throws {
         let b = try Bench.colors(), before = try b.project
         let r = b.no(["op": "batch", "ops": [["op": "add_solid"], ["op": "set", "clip": "$1.clip", "set": ["nonsense": 3]], ["op": "add_solid"]]], "Step 2 (set) failed", "Nothing was changed")

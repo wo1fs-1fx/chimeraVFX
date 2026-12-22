@@ -319,8 +319,8 @@ Names are read leniently: add_clip, addClip and "add clip" are the same, like ma
 |---|---|---|
 | `import_media` | `files`, `describe?`, `convert?` | Brings videos, pictures, sound files or whole folders into a project, and says what is in them. add_clip then puts them on the timeline |
 | `list_media` | `query?` | The media of a project with sizes, lengths and what they show |
-| `look_at_media` | `media`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
-| `analyze_media` | `media`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
+| `look_at_media` | `media?`, `time?`, `count?` | A picture of a media file: frames from all of a video side by side, or one moment; of several files ("all") a row each. Look before you cut |
+| `analyze_media` | `media?`, `find?`, `language?`, `markers?`, `bpm?` | Finds the beats and loud parts of music; the shots of a video, what they show and its best moments; pauses, speech and what is said |
 | `remove_media` | `media`, `clips?` | Takes media out of the project. The files themselves stay on the disk |
 | `relink_media` | `media`, `file` | Connects media to its file again after the file was moved, or swaps it for another file |
 

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import VFXAgent
 import VFXCore
@@ -21,6 +22,18 @@ import VFXCore
         #expect(try Data(contentsOf: u) == Data("mine".utf8))
         // A name for something else was meant for that: “trip.mp4” is the video.
         #expect(draw("trip.mp4").warnings.contains { $0.contains("Nothing was written to “trip.mp4”") } && draw("b.heic").message.contains("b.heic.png") && names() == ["a 2.png", "a.png", "b.heic.png"])
+    }
+
+    /// Several moments come side by side in one picture, which is as wide as was asked and is saved like that of a single one.
+    @Test func severalMomentsAreOnePicture() throws {
+        let b = try Bench.colors(), folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("moments-\(UUID().uuidString)", isDirectory: true), u = folder.appendingPathComponent("three.png")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let r = b.ok(["op": "render_frame", "at": "1, 3, 5", "width": 700, "file": .string(u.path)])
+        #expect(r.warnings.isEmpty && r.message.contains(u.path) && r.data["file"]?.text == u.path && r.data["times"]?.array?.count == 3, "\(r.message) \(r.warnings)")
+        let i = try #require(CGImageSourceCreateWithURL(u as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        #expect(i.width == 700)
+        // (A sheet of the whole video isn't saved, and says so.)
+        #expect(b.ok(["op": "contact_sheet", "file": .string(u.path)]).warnings.contains { $0.contains("“file”") })
     }
 
     @Test func blackBehindWhatIsNoPicture() throws {
