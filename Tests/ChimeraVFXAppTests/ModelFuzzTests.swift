@@ -14,6 +14,8 @@ struct ModelFuzzTests {
 
     @Test(arguments: seeds) func anythingInAnyOrder(_ seed: Int) throws {
         var d = Chance(seed)
+        // (Not what the one before copied, so that each can be repeated alone.)
+        AppModel.clipboard.clearContents()
         let m = try ModelBench.open("Fuzz", fps: d.one(of: [30.0, 25, 23.976, 29.97, 60, 12])!) { Self.fill(&$0, &d) }
         let first = m.project!
         var log: [String] = []
@@ -39,7 +41,7 @@ struct ModelFuzzTests {
         // The file has all of it, and whoever reads it has nothing to put right.
         #expect(m.saveNow())
         let store = ProjectStore(), file = try store.load(first.id)
-        #expect(store.remarks(first.id) == [] && Self.flaws(file) == [])
+        #expect(store.remarks(first.id) + Self.flaws(file) == [])
         #expect(file.comps.map { $0.clips.map(\.id) } == end.comps.map { $0.clips.map(\.id) })
     }
 
@@ -156,8 +158,8 @@ struct ModelFuzzTests {
         case "reverse keys": m.reverseKeys()
         case "move keys": if !m.keys.isEmpty { let by = d.roll(-1, 1); m.moveKeys(by: by, from: m.keys, gesture: "move keys"); m.endGesture(); return ("move keys by \(by)", nil) }
         case "detach": m.detachAudio()
-        case "parent": if let k, let any, any.id != k.id, !loop(k.id, any.id, c) { m.editClip(k.id, "Parent") { $0.parent = any.id }; return ("parent \(k.id) \(any.id)", nil) }
-        case "matte": if let k, let any, any.id != k.id { m.editClip(k.id, "Matte") { $0.matte = Matte(clip: any.id) }; return ("matte \(k.id) \(any.id)", nil) }
+        case "parent": if let k, let any, !loop(k.id, any.id, c, \.parent) { m.editClip(k.id, "Parent") { $0.parent = any.id }; return ("parent \(k.id) \(any.id)", nil) }
+        case "matte": if let k, let any, !loop(k.id, any.id, c, \.matte?.clip) { m.editClip(k.id, "Matte") { $0.matte = Matte(clip: any.id) }; return ("matte \(k.id) \(any.id)", nil) }
         case "range": m.setRange(start: .some(yes ? m.player.time : nil))
         case "undo": let n = m.done.isEmpty ? 0 : -1; m.undo(); return ("undo", n)
         case "redo": let n = m.undone.isEmpty ? 0 : 1; m.redo(); return ("redo", n)
@@ -167,9 +169,10 @@ struct ModelFuzzTests {
         return (what, nil)
     }
 
-    private static func loop(_ a: ID, _ b: ID, _ c: Comp) -> Bool {
+    /// (The inspector doesn't offer what would make a circle.)
+    private static func loop(_ a: ID, _ b: ID, _ c: Comp, _ next: (Clip) -> ID?) -> Bool {
         var x: ID? = b, n = 0
-        while let i = x, n < 100 { if i == a { return true }; x = c.clip(i)?.parent; n += 1 }
+        while let i = x, n < 100 { if i == a { return true }; x = c.clip(i).flatMap(next); n += 1 }
         return false
     }
 
@@ -220,7 +223,8 @@ struct ModelFuzzTests {
                 if let x = k.comp, p.comp(x) == nil || p.comp(x, contains: c.id) { out.append("\(k.id) can't play \(x)") }
                 if let x = k.media, p.item(x) == nil { out.append("\(k.id) plays \(x), which is gone") }
                 for e in k.effects { if let x = e.mask, k.mask(x) == nil { out.append("\(e.id) keeps to \(x), which is gone") } }
-                if k.parent.map({ loop(k.id, $0, c) }) ?? false { out.append("\(k.id) follows itself") }
+                if k.parent.map({ loop(k.id, $0, c, \.parent) }) ?? false { out.append("\(k.id) follows itself") }
+                if k.matte.map({ loop(k.id, $0.clip, c, \.matte?.clip) }) ?? false { out.append("\(k.id) shows through itself") }
                 if k.duration < c.frame * 0.99 || k.start < -1e-9 { out.append("\(k.id) goes from \(k.start) to \(k.end)") }
                 if abs(c.snapToFrame(k.start) - k.start) > 1e-6 { out.append("\(k.id) starts between two frames, at \(k.start)") }
                 if abs(c.snapToFrame(k.duration) - k.duration) > 1e-6 { out.append("\(k.id) is \(k.duration) long") }

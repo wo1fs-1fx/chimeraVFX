@@ -60,6 +60,8 @@ extension AppModel {
             var k = element(kind)
             if case .picture(let p) = place { k.props["position"] = Prop(.point(p)) }
             insert([k], at: place, name: "Add \(k.name)")
+            // Whoever adds a text wants to write it. (One that is put on a lane may lie far from the playhead.)
+            if case .playhead = place, clip?.kind == .text { viewer.typing = clip?.id }
         }
     }
 

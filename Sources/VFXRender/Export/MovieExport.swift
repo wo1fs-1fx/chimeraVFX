@@ -247,7 +247,7 @@ final class MovieWriter: @unchecked Sendable {
                 while i.isReadyForMoreMediaData {
                     let count = min(MovieWriter.block, total - at)
                     guard count > 0, !gate.hasFailed else { return close(i) }
-                    guard let format, let s = MovieWriter.sound(tidy(mix(at, count), count), at: at, format), i.append(s) else {
+                    guard let format, let s = MovieWriter.sound(tidy(mix(at, count), at, count), at: at, format), i.append(s) else {
                         gate.fail(writer.error ?? CommandError("The sound couldn't be encoded."))
                         continue
                     }
@@ -306,10 +306,15 @@ final class MovieWriter: @unchecked Sendable {
         return f
     }()
 
-    /// As many samples as were asked for, none of them out of range.
-    private func tidy(_ x: [Float], _ count: Int) -> [Float] {
+    /// As many samples as were asked for, none of them out of range. A part of a video can begin and end in the middle of a sound: it gets
+    /// the few milliseconds there that keep a cut from clicking.
+    private func tidy(_ x: [Float], _ at: Int, _ count: Int) -> [Float] {
         var y = x.prefix(count * 2).map { $0.isFinite ? min(max($0, -1), 1) : 0 }
         if y.count < count * 2 { y += [Float](repeating: 0, count: count * 2 - y.count) }
+        let edge = SoundPlan.edge, left = plan.samples - at
+        func fade(_ part: Range<Int>, _ gain: (Int) -> Int) { for i in part { let g = Float(gain(i)) / Float(edge); y[i * 2] *= g; y[i * 2 + 1] *= g } }
+        if plan.start > 0, at < edge { fade(0..<min(count, edge - at)) { at + $0 } }
+        if left - count < edge { fade(max(0, left - edge)..<count) { left - 1 - $0 } }
         return y
     }
 

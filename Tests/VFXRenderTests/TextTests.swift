@@ -253,8 +253,13 @@ private func near(_ a: Double, _ b: Double, _ by: Double) -> Bool { abs(a - b) <
         var worst = 0, empty = 0
         plain.each { if $2 == 255 { worst = max(worst, 255 - lined.at($0, $1)[1]); empty = max(empty, hollow.alpha($0, $1)) } }
         #expect(worst == 0 && empty == 0, "letters keep their thickness: \(worst), hollow ones are empty: \(empty)")
-        // Hollow without a thickness still shows.
-        #expect(try shot("HO", ["size": 100, "strokeOnly": .bool(true), "strokeColor": .text("#FF0000")]).area > 100)
+        // Hollow without a thickness still shows, and hollow letters have the letters' color, also one that fades into another.
+        let red = try shot("HO", ["size": 100, "strokeOnly": .bool(true), "color": .text("#FF0000")]), two = try shot("HO", ["size": 100, "strokeOnly": .bool(true), "strokeWidth": 4, "color": .text("#FF0000"), "fill2": .text("#0000FF")])
+        #expect(red.area > 100)
+        var other = 0, top = SIMD2<Int>.zero, bottom = SIMD2<Int>.zero
+        red.each { let c = red.at($0, $1); if $2 > 200, c[0] < 200 || c[1] > 10 || c[2] > 10 { other += 1 } }
+        two.each { let c = two.at($0, $1), t = SIMD2(c[0], c[2]); if $2 > 200 { if $1 < Int(two.ink.minY) + 6 { top &+= t } else if $1 > Int(two.ink.maxY) - 6 { bottom &+= t } } }
+        #expect(other == 0 && top.x > top.y * 4 && bottom.y > bottom.x * 4, "\(other) \(top) \(bottom)")
     }
 
     @Test func boxes() throws {

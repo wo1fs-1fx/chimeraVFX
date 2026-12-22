@@ -119,7 +119,8 @@ extension Desk {
         func isOne(_ of: String...) -> Bool { of.contains(k.prop("shape").value.text) }
         switch id {
         case "fillAngle": return none("fill2")
-        case "strokeColor", "strokeOnly": return zero("strokeWidth")
+        case "strokeColor": return zero("strokeWidth") || k.kind == .text && k.prop("strokeOnly").value.bool
+        case "strokeOnly": return zero("strokeWidth")
         case "stroke": return zero("strokeWidth") && !isOne("line", "arrow", "arc")
         case "boxPadding", "boxRound", "boxPerLine": return none("boxColor")
         case "points": return !isOne("polygon", "star", "burst")
