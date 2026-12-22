@@ -49,7 +49,7 @@ enum Check {
         if let o = k.props["opacity"], o.keys.isEmpty, o.expression == nil, o.value.number <= 0 { return false }
         switch k.kind {
         case .video, .image, .comp: return true
-        case .solid: return !Edits.isGap(k)
+        case .solid: return !Timeline.isGap(k)
         default: return false
         }
     }
@@ -145,7 +145,7 @@ enum Check {
     private static func apart(_ a: Clip, _ b: Clip, _ p: Project, _ c: Comp) -> Bool {
         let t = (max(a.start, b.start) + min(a.end, b.end)) / 2, low = min(a.lane, b.lane), high = max(a.lane, b.lane)
         return c.clips.contains { m in
-            guard m.lane > low, m.lane < high, m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.effects.isEmpty, m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Edits.isGap(m),
+            guard m.lane > low, m.lane < high, m.contains(t), m.enabled, !c.lane(m.lane).hidden, [.video, .image, .solid].contains(m.kind), m.effects.isEmpty, m.masks.isEmpty, m.matte == nil, m.blend == .normal, !Timeline.isGap(m),
                   Evaluator(project: p, comp: c).value(m, "opacity", at: t - m.start).number > 95, let r = Sizing.box(m, p, c, at: t) else { return false }
             return r.min.x < 2 - c.size.x / 2 && r.min.y < 2 - c.size.y / 2 && r.max.x > c.size.x / 2 - 2 && r.max.y > c.size.y / 2 - 2
         }
