@@ -87,7 +87,7 @@ final class AgentState {
 
     private func learn(_ p: ID) {
         guard let host = engine?.host else { return }
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             guard let n = (try? host.projects())?.first(where: { $0.id == p })?.name else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.names[p] = n } }
         }
