@@ -44,6 +44,8 @@ public final class RenderEngine: @unchecked Sendable {
         self.media = media
         self.sound = sound
         self.subjects = subjects
+        // (It takes 40 ms the first time: the first frame that needs it doesn't have to wait then.)
+        DispatchQueue.global(qos: .utility).async { _ = BlueNoise.tile }
         let d = GPU.shared.device
         queue = d.makeCommandQueue()!
         pool = TexturePool(d)

@@ -98,6 +98,17 @@ struct SoundCommandTests {
         #expect(beats().isEmpty)
     }
 
+    @Test func cutsGoToTheBeats() async throws {
+        let m = try film { $0.mainComp.clips[0].duration = 4.8; $0.mainComp.clips[1].start = 4.8 }
+        // The beats are found on the way.
+        m.fitCuts()
+        #expect(await ModelBench.until { m.done.last?.name == "Fit Cuts to Beats" })
+        #expect(abs((m.comp.clip("b")?.start ?? 0) - 5) < 0.04 && m.done.map(\.name) == ["Find Beats", "Fit Cuts to Beats"] && m.toast?.buttons.map(\.title) == ["Undo"], "\(m.toast?.text ?? "")")
+        m.fitCuts()
+        #expect(m.toast?.text == "The cuts are on the beats already." && m.done.count == 2)
+        #expect(m.comp.clip("song")?.start == 0 && m.comp.clip("talk")?.start == 0)
+    }
+
     /// Nothing is recognized here, and macOS isn't asked: the words are made up, and so is what macOS says.
     @Test func captionsFromSpeech() async throws {
         let m = try film(), f = m.captions

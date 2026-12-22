@@ -42,7 +42,7 @@ private struct LibraryTab: View {
         }
         .buttonStyle(.plain)
         .onHover { over = $0 }
-        .help(tab.name)
+        .help("\(tab.name) (⌘\(tab.key))")
         .accessibilityLabel(tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -174,10 +174,12 @@ struct LibraryChips: View {
     let state: LibraryState
     /// How high they may get when all of them are shown. In a narrow library they'd leave no room for the cards.
     let most: CGFloat
+    /// There is hardly room for the cards below: one row, and the rest in a menu.
+    let low: Bool
     @State private var tall: CGFloat = 0
 
     var body: some View {
-        if state.searching { hits } else if state.allChips, !state.foldedChips, folds { all } else { row }
+        if state.searching { hits } else if state.allChips, !state.foldedChips, !low, folds { all } else { row }
     }
 
     private var titled: [CardShelf] { state.shelves.filter { !$0.title.isEmpty } }
@@ -249,8 +251,11 @@ struct LibraryChips: View {
     }
 
     private var more: some View {
-        let open = state.allChips && !state.foldedChips
-        return IconButton(open ? "chevron.up" : "chevron.down", open ? "One row" : "Show all categories", size: 21, glyph: 9) { if state.foldedChips { state.foldedChips = false } else { state.allChips.toggle() } }.padding(.trailing, 7)
+        let open = state.allChips && !state.foldedChips && !low
+        return IconButton(open ? "chevron.up" : "chevron.down", open ? "One row" : "Show all categories", size: 21, glyph: 9) {
+            if low { Anchor.open(titled.map { s in .act(s.title, on: state.current == s.id, image: Menus.symbol(s.symbol)) { state.go(to: s.id) } }, under: "library.chips") } else if state.foldedChips { state.foldedChips = false } else { state.allChips.toggle() }
+        }
+        .background(Anchor("library.chips")).padding(.trailing, 7)
     }
 
     /// Only files of one kind.

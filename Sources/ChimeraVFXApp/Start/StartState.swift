@@ -57,13 +57,17 @@ final class StartState {
         return order == .edited ? found : found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    @ObservationIgnored private var readings = 0
     /// Reads the list again, away from the main thread.
     func reload() {
         guard let store = model?.store else { return }
+        readings += 1
+        let mine = readings
         DispatchQueue.global(qos: .userInitiated).async {
             let found = store.scan(), list = found.infos.sorted { $0.modified > $1.modified }, bad = found.problems.sorted { $0.modified > $1.modified }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+                // (One that began earlier can end later, and knows less.)
+                guard let self, mine == self.readings else { return }
                 if self.all != list { self.all = list }
                 if self.broken != bad { self.broken = bad }
                 if let p = self.picked, !list.contains(where: { $0.id == p }) { self.picked = nil }

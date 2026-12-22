@@ -40,6 +40,7 @@ final class DriverApplication: NSApplication {
 ///   {"select": ["clip"]}   {"seek": 1.5}   {"panel": "effects"}   {"menu": "Edit/Undo"}
 ///   "in": "popup" (with click, drag, move, scroll)   the points are in the popover that is open. Keys and typing go to it by themselves.
 ///   "choose": "Reset" (with click)              what to choose in the menu that the click opens: "Item" or "Submenu/Item"
+///   {"rest": 10}                               waits without the driver's own stopwatches and prints the processor time that the app took meanwhile
 ///   {"wait": 0.5}   {"snap": "/path/file.png"}   {"state": "/path/file.json"}   (the state includes how playback went, "stallMs": the
 ///                                              longest the interface was stuck since the last "state", and "workMs": the most processor time the
 ///                                              main thread used in one go (up to twice as much on a very busy Mac); "workOver8Ms": all times it was over
@@ -264,6 +265,13 @@ enum Driver {
             await pause(0.15)
         }
         if let w = s["wait"]?.double { await pause(w) }
+        if let r = s["rest"]?.double {
+            pulse.stop()
+            let before = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+            await pause(r)
+            print(String(format: "driver: %.1f ms of processor time in %.0f s of rest", Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - before) / 1e6, r))
+            pulse.start()
+        }
         if let p = s["snap"]?.text { snap(p) }
         // Writing it takes a while with a large project: that isn't the interface's fault.
         if let p = s["spoken"]?.text { spoken(p, press: s["press"]?.text, s["action"]?.text ?? "Press"); await pause(0.3) }
@@ -389,6 +397,7 @@ enum Driver {
             t.resume()
             timer = t
         }
+        func stop() { timer?.cancel(); timer = nil; lock.lock(); sent = nil; lock.unlock() }
         /// (What waits right now counts from here on.)
         func take() -> Double { lock.lock(); defer { worst = 0; if sent != nil { sent = CACurrentMediaTime() }; lock.unlock() }; return worst }
     }
@@ -630,6 +639,7 @@ enum Driver {
         play["worstMs"] = ms(s.worst)
         play["resolution"] = .number((model.player.screen.ease * 100).rounded() / 100)
         play["lowestResolution"] = .number(s.lowest)
+        play["everyNth"] = .number(Double(s.pace))
         // From pressing Play until there is another picture.
         play["firstMs"] = ms(s.first)
         o["playback"] = .object(play)
