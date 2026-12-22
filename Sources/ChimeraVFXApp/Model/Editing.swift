@@ -25,16 +25,18 @@ extension AppModel {
     /// Half a frame: keyframes this close to the playhead are at the playhead.
     var tolerance: Double { comp.frame * 0.51 }
 
-    /// Sets a property the way After Effects does: with keyframes on it, at the playhead; otherwise for the whole clip.
-    func set(_ r: PropRef, _ v: Value, gesture: String? = nil) {
-        let list = targets(r), near = tolerance
+    /// Sets a property the way After Effects does: with keyframes on it, at the playhead; otherwise for the whole clip. The other selected
+    /// clips get the same value; of a point only the number that is meant (`part`), so that each keeps its other one. What changes by
+    /// something (`Held.change`) changes for each of them from where it is.
+    func set(_ r: PropRef, _ v: Value, part: Int? = nil, gesture: String? = nil) {
+        let list = targets(r), near = tolerance, by = Held.change
         editComp("Change \(comp.clip(r.clip)?.spec(r)?.name ?? "Setting")", gesture: gesture) { c in
-            for r in list {
-                guard let i = c.index(r.clip), let s = c.clips[i].spec(r) else { continue }
-                let new = s.coerce(v) ?? v
-                var p = c.clips[i].prop(r)
-                if p.keys.isEmpty { p.value = new } else { p.setKey(localTime(c.clips[i]), new, path: p.followsPath(s), tolerance: near) }
-                c.clips[i].store(r, p)
+            for o in list {
+                guard let i = c.index(o.clip), let s = c.clips[i].spec(o) else { continue }
+                var p = c.clips[i].prop(o)
+                let t = localTime(c.clips[i]), path = p.followsPath(s), wish = o == r ? v : v.passed(on: p.keyed(at: t, path: path), part, by), new = s.coerce(wish) ?? wish
+                if p.keys.isEmpty { p.value = new } else { p.setKey(t, new, path: path, tolerance: near) }
+                c.clips[i].store(o, p)
             }
         }
     }
@@ -91,11 +93,38 @@ extension AppModel {
         editComp(name) { c in for r in all { if let i = c.index(r.clip) { c.clips[i].store(r, nil) } } }
     }
 
-    /// Goes to the next or previous keyframe of a property, or of the whole clip.
+    /// ⌥K: a keyframe at the playhead for the settings whose rows show under the selected clips, or for all that have some. A clip that doesn't
+    /// move yet gets them for its place, size, turn and opacity.
+    func addKeys() {
+        let list = changeable(clips, hint: "Select a clip first.").filter { $0.contains(player.time) }, near = tolerance
+        guard !list.isEmpty else { if !clips.isEmpty, clips.contains(where: { !isLocked($0) }) { say("Move the playhead onto the clip first.") }; return }
+        let shown = timeline.shown
+        editComp("Add Keyframes") { c in
+            for k in list {
+                guard let i = c.index(k.id) else { continue }
+                var all = timeline.opened.contains(k.id) ? (shown ?? []).map { PropRef(k.id, $0) }.filter { k.spec($0) != nil } : []
+                if all.isEmpty { all = k.animated.filter { !k.prop($0).keys.isEmpty } }
+                if all.isEmpty { all = (k.kind.isVisual ? ["position", "scale", "rotation", "opacity"] : ["volume"]).map { PropRef(k.id, $0) }.filter { k.spec($0) != nil } }
+                for r in all {
+                    var p = c.clips[i].prop(r)
+                    p.insertKey(localTime(k), path: k.followsPath(r), tolerance: near)
+                    c.clips[i].store(r, p)
+                }
+            }
+        }
+        timeline.opened.formUnion(list.map(\.id))
+    }
+
+    /// Goes to the next or previous keyframe: of one property, or of all that show of the selected clips. (With nothing selected, of the clips
+    /// whose rows are open.)
     func jumpKey(_ r: PropRef?, _ direction: Int) {
-        guard let k = comp.clip(r?.clip ?? lead) else { return }
-        let t = localTime(k), times = r.map { k.prop($0).keys.map(\.t) } ?? k.keyTimes, near = tolerance
-        if let x = direction > 0 ? times.first(where: { $0 > t + near }) : times.last(where: { $0 < t - near }) { player.seek(k.start + x) }
+        let near = tolerance, now = player.time, ids = r.map { [$0.clip] } ?? (selection.isEmpty ? timeline.opened : selection)
+        let times = comp.clips.filter { ids.contains($0.id) }.flatMap { k -> [Double] in
+            var all = r.map { [$0] } ?? k.animated
+            if r == nil, let s = timeline.shown, timeline.opened.contains(k.id) { let some = all.filter { $0.owner == .clip && s.contains($0.id) }; if !some.isEmpty { all = some } }
+            return all.flatMap { k.prop($0).keys.map(\.t).filter { $0 > -near && $0 < k.duration + near } }.map { k.start + $0 }
+        }
+        if let t = direction > 0 ? times.filter({ $0 > now + near }).min() : times.filter({ $0 < now - near }).max() { player.seek(t) }
     }
 
     // MARK: Selected keyframes
@@ -154,10 +183,15 @@ extension AppModel {
         keys = []
     }
 
+    /// Turns the selected keyframes of each property around, from the first to the last of them; with a single one, all of the property.
     func reverseKeys() {
-        let props = Set(keys.map(\.prop))
-        editKeys("Reverse Keyframes") { p, _, path in p.reverseKeys(path: path) }
-        keys = Set(props.flatMap { r in comp.clip(r.clip)?.prop(r).keys.map { KeyRef(r, $0.t) } ?? [] })
+        let groups = keyGroups
+        func part(_ list: [Int]) -> ClosedRange<Int>? { list.count > 1 ? list[0]...list[list.count - 1] : nil }
+        editKeys("Reverse Keyframes") { p, list, path in p.reverseKeys(path: path, part(list)) }
+        keys = Set(groups.flatMap { g -> [KeyRef] in
+            let all = comp.clip(g.prop.clip)?.prop(g.prop).keys ?? [], turned = part(g.indexes)
+            return all.indices.filter { turned?.contains($0) ?? true }.map { KeyRef(g.prop, all[$0].t) }
+        })
     }
 
     /// Moves the selected keyframes in time by a number of seconds (from where they were when the drag began).
@@ -182,6 +216,17 @@ extension AppModel {
             }
         }
         keys = moved
+    }
+}
+
+private extension Value {
+    /// What another clip gets of this value: only one number of a point, or what changes a number instead of the number.
+    func passed(on own: Value, _ part: Int?, _ by: ((Double) -> Double)?) -> Value {
+        switch (self, own) {
+        case (.number, .number(let o)): return by.map { .number($0(o)) } ?? self
+        case (.point(let v), .point(let o)): return .point(Vec2(part == 1 ? o.x : by?(o.x) ?? v.x, part == 0 ? o.y : by?(o.y) ?? v.y))
+        default: return self
+        }
     }
 }
 

@@ -387,7 +387,22 @@ extension AppModel {
         /// Where they were copied.
         var project: ID?
     }
-    struct KeyClippings: Codable { struct Row: Codable { var id: String; var effect: String?; var keys: [Keyframe]; var split: Bool? }; var rows: [Row] }
+    /// Keyframes that were copied, property by property.
+    struct KeyClippings: Codable {
+        struct Row: Codable {
+            var id: String
+            /// The type of the effect they are of, or which mask of its clip.
+            var effect: String?, mask: Int?
+            /// Which of the copied clips, from first to last.
+            var clip: Int?
+            /// When the first of all of them was, in its own clip.
+            var at: Double?
+            var keys: [Keyframe]
+            /// Each number has eases of its own: they don't run along a path.
+            var split: Bool?
+        }
+        var rows: [Row]
+    }
     static let clipType = NSPasteboard.PasteboardType("engineering.chimera.vfx.clips")
     static let keyType = NSPasteboard.PasteboardType("engineering.chimera.vfx.keys")
     /// The clipboard. Test runs have one of their own, so they leave the person's alone.
@@ -396,13 +411,15 @@ extension AppModel {
     func copy() {
         let b = AppModel.clipboard
         if !keys.isEmpty {
-            let first = keys.map(\.t).min() ?? 0
+            let c = comp, from = Set(keys.map(\.prop.clip)), owners = AppModel.inOrder(c.clips.filter { from.contains($0.id) })
+            let first = keys.compactMap { k in c.clip(k.prop.clip).map { $0.start + k.t } }.min() ?? 0
             let rows = keyGroups.compactMap { g -> KeyClippings.Row? in
-                guard let k = comp.clip(g.prop.clip) else { return nil }
-                let p = k.prop(g.prop)
-                var type: String?
-                if case .effect(let e) = g.prop.owner { type = k.effect(e)?.type }
-                return .init(id: g.prop.id, effect: type, keys: g.indexes.map { var x = p.keys[$0]; x.t -= first; return x }, split: p.split)
+                guard let n = owners.firstIndex(where: { $0.id == g.prop.clip }) else { return nil }
+                let k = owners[n], p = k.prop(g.prop)
+                var row = KeyClippings.Row(id: g.prop.id, clip: n, at: first - k.start, keys: g.indexes.map { var x = p.keys[$0]; x.t += k.start - first; return x }, split: !k.followsPath(g.prop))
+                if case .effect(let e) = g.prop.owner { row.effect = k.effect(e)?.type }
+                if case .mask(let m) = g.prop.owner { row.mask = k.masks.firstIndex { $0.id == m } }
+                return row
             }
             b.clearContents()
             if let d = try? JSONEncoder().encode(KeyClippings(rows: rows)) { b.setData(d, forType: AppModel.keyType) }
@@ -457,43 +474,63 @@ extension AppModel {
         }
     }
 
-    /// Keyframes land on the same properties of the selected clips, starting at the playhead.
+    /// The order in which clips give and take when there are several of each.
+    private static func inOrder(_ list: [Clip]) -> [Clip] { list.sorted { ($0.start, $0.lane) < ($1.start, $1.lane) } }
+
+    /// Keyframes land on the same properties of the selected clips, starting at the playhead; where only one property has selected keyframes,
+    /// one property's keyframes go to that one. Keyframes of several clips are handed out one by one.
     private func paste(_ k: KeyClippings) {
-        let list = changeable(aimed, hint: "Select the clip to paste keyframes on.")
+        let chosen = Set(keys.map(\.prop))
+        if chosen.count == 1, let r = chosen.first, canPasteKeys(on: r, k) { paste(k.rows, on: r); return }
+        let owners = Set(chosen.map(\.clip)), list = AppModel.inOrder(changeable(owners.isEmpty ? aimed : comp.clips.filter { owners.contains($0.id) }, hint: "Select the clip to paste keyframes on."))
         guard !list.isEmpty else { return }
+        let last = k.rows.compactMap(\.clip).max() ?? 0, here = list.allSatisfy { $0.contains(player.time) }
         var made: Set<KeyRef> = []
         editComp("Paste Keyframes") { c in
-            for clip in list {
+            for (n, clip) in list.enumerated() {
                 guard let i = c.index(clip.id) else { continue }
-                let t = localTime(clip)
-                for r in k.rows {
-                    let owner: PropRef.Owner
-                    if let type = r.effect { guard let e = c.clips[i].effects.first(where: { $0.type == type }) else { continue }; owner = .effect(e.id) } else { owner = .clip }
-                    let ref = PropRef(clip.id, r.id, owner)
-                    guard c.clips[i].spec(ref) != nil else { continue }
-                    var p = c.clips[i].prop(ref), new = Prop(p.value, keys: r.keys.map { var x = $0; x.t += t; return x }, split: r.split ?? false)
-                    // Eases of x and y mean something else than one along the path.
-                    if p.keys.isEmpty { p.split = new.split } else { new.setSplit(p.split) }
-                    p.keys.removeAll { old in new.keys.contains { abs(old.t - $0.t) < c.frame * 0.51 } }
-                    p.keys = (p.keys + new.keys).sorted { $0.t < $1.t }
-                    made.formUnion(new.keys.map { KeyRef(ref, $0.t) })
-                    c.clips[i].store(ref, p)
+                for r in k.rows where r.clip ?? 0 == min(n, last) {
+                    var owner = PropRef.Owner.clip
+                    if let type = r.effect { guard let e = clip.effects.first(where: { $0.type == type }) else { continue }; owner = .effect(e.id) }
+                    if let m = r.mask { guard clip.masks.indices.contains(m) else { continue }; owner = .mask(clip.masks[m].id) }
+                    // (Where the playhead isn't on all of them, each gets them at the time they had in their own clip.)
+                    made.formUnion(c.clips[i].take(r, as: PropRef(clip.id, r.id, owner), from: here ? localTime(clip) : r.at ?? 0, frame: c.frame))
                 }
             }
         }
         if made.isEmpty { say("These keyframes don't fit this clip.") } else { keys = made }
     }
 
-    /// Gives the selected clips the effects (and, if wanted, the placement) of the copied one.
+    /// Whether what was copied are keyframes of one property that this one can have too: numbers for numbers, places for places.
+    func canPasteKeys(on r: PropRef) -> Bool { copiedKeys.map { canPasteKeys(on: r, $0) } ?? false }
+    private func canPasteKeys(on r: PropRef, _ k: KeyClippings) -> Bool {
+        guard Set(k.rows.map(\.id)).count == 1, let c = comp.clip(r.clip), !isLocked(c), let s = c.spec(r), s.animatable else { return false }
+        return k.rows.allSatisfy { $0.keys.allSatisfy { $0.v.isSameKind(as: s.def) } }
+    }
+    func pasteKeys(on r: PropRef) { if let k = copiedKeys { paste(k.rows, on: r) } }
+    private var copiedKeys: KeyClippings? { AppModel.clipboard.data(forType: AppModel.keyType).flatMap { try? JSONDecoder().decode(KeyClippings.self, from: $0) } }
+
+    private func paste(_ rows: [KeyClippings.Row], on r: PropRef) {
+        guard let row = rows.first, let k = comp.clip(r.clip) else { return }
+        var made: [KeyRef] = []
+        editComp("Paste Keyframes") { c in if let i = c.index(k.id) { made = c.clips[i].take(row, as: r, from: localTime(k), frame: c.frame) } }
+        keys = Set(made)
+    }
+
+    /// Gives the selected clips the effects (and, if wanted, the placement and the masks) of the copied one.
     func pasteAttributes(effects: Bool = true, motion: Bool = false) {
         guard let from = clippings?.clips.first else { return }
         let ids = Set(unlocked(clips).map(\.id))
         edit(motion ? "Paste Attributes" : "Paste Effects") { p in
             for id in ids {
-                let fresh = from.effects.map { $0.copy(p.newID("e")) }
+                // An effect that works inside a mask brings that one along.
+                var names: [ID: ID] = [:]
+                let masks = from.masks.filter { m in motion || from.effects.contains { $0.mask == m.id } }.map { m in var n = m; n.id = p.newID("k"); names[m.id] = n.id; return n }
+                let fresh = from.effects.map { e in var n = e.copy(p.newID("e")); n.mask = e.mask.flatMap { names[$0] }; return n }
                 _ = p.edit(compID) { c in
                     guard let i = c.index(id) else { return }
                     if effects { c.clips[i].effects += fresh.filter { e in EffectRegistry.shared[e.type].map { $0.kind == .audio ? c.clips[i].kind.hasAudio : c.clips[i].kind.isVisual } ?? false } }
+                    if c.clips[i].kind.isVisual { c.clips[i].masks += masks }
                     if motion { for s in ClipProps.transform where c.clips[i].spec(s.id) != nil { c.clips[i].props[s.id] = from.props[s.id] }; c.clips[i].blend = from.blend }
                 }
             }
@@ -573,7 +610,28 @@ extension Clip {
     }
 }
 
+private extension Value {
+    func isSameKind(as o: Value) -> Bool {
+        switch (self, o) {
+        case (.number, .number), (.point, .point), (.color, .color), (.bool, .bool), (.text, .text): return true
+        default: return false
+        }
+    }
+}
+
 private extension Clip {
+    /// Puts copied keyframes on a property, from a time on, in place of those that are there. Which ones they are now; none when it can't have them.
+    mutating func take(_ row: AppModel.KeyClippings.Row, as r: PropRef, from t: Double, frame: Double) -> [KeyRef] {
+        guard let s = spec(r) else { return [] }
+        var p = prop(r), new = Prop(p.value, keys: row.keys.map { var x = $0; x.t += t; x.v = s.coerce(x.v) ?? x.v; return x }, split: row.split ?? false)
+        // Eases of x and y mean something else than one along the path.
+        if s.isPosition, p.keys.isEmpty { p.split = new.split } else if s.kind == .point { new.setSplit(!s.isPosition || p.split) }
+        p.keys.removeAll { old in new.keys.contains { abs(old.t - $0.t) < frame * 0.51 } }
+        p.keys = (p.keys + new.keys).sorted { $0.t < $1.t }
+        store(r, p)
+        return new.keys.map { KeyRef(r, $0.t) }
+    }
+
     /// The clip at another place, its animation with it. What follows a parent goes along with that anyway.
     func shifted(_ d: Vec2) -> Clip {
         guard parent == nil, spec("position") != nil else { return self }
