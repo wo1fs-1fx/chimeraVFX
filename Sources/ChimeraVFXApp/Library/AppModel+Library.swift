@@ -163,7 +163,8 @@ extension AppModel {
     }
     var music: ID? { songs(comp.clips).first }
 
-    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first.
+    /// Finds the beat of the music on the timeline: of several sounds it is the first one that has a clear beat. The selected clips' own come first,
+    /// and last those in which somebody only talks.
     func findBeats(selected: Bool = true) {
         let mine = selected ? songs(clips) : [], list = (mine + songs(comp.clips).filter { !mine.contains($0) }).prefix(6).compactMap { project?.item($0) }
         guard let first = list.first, searching[first.id] == nil else { return }
@@ -178,6 +179,8 @@ extension AppModel {
         guard let first = list.first else { return }
         let comp = compID
         find(first.id, "Finding beats", { m, project in
+            let talks = list.map { list.count > 1 && Analysis.isSpoken($0, project: project) }
+            let list = [false, true].flatMap { t in zip(list, talks).filter { $0.1 == t }.map(\.0) }
             for m in list.dropLast() { if let b = try? Analysis.beats(m, project: project, near: bpm), b.found { return (m, b) } }
             return (list.last ?? m, try Analysis.beats(list.last ?? m, project: project, near: bpm))
         }) { [weak self] p, r in

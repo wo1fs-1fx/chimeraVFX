@@ -19,27 +19,43 @@ struct StartView: View {
             }
         }
         .background(Theme.window.ui)
-        .onDrop(of: [.fileURL], delegate: Files(state: model.start))
         .ignoresSafeArea()
     }
+}
 
-    private struct Files: DropDelegate {
-        let state: StartState
-        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
-        func dropEntered(info: DropInfo) { state.hovering = true }
-        func dropExited(info: DropInfo) { state.hovering = false }
-        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
-        func performDrop(info: DropInfo) -> Bool {
-            state.hovering = false
-            let files = info.itemProviders(for: [.fileURL])
-            Task { @MainActor in
-                var urls: [URL] = []
-                for f in files { if let u = await url(f) { urls.append(u) } }
-                state.start(from: urls)
-            }
-            return !files.isEmpty
+/// Holds the start screen and takes files that are dropped on it. (SwiftUI's own way knows nothing of files that other programs promise.)
+final class StartBox: NSView {
+    private let state: StartState
+    private let inside: NSView
+
+    init(_ model: AppModel) {
+        state = model.start
+        let host = NSHostingView(rootView: StartView(model: model).tint(Theme.accent.ui))
+        host.sizingOptions = []
+        inside = host
+        super.init(frame: .zero)
+        addSubview(inside)
+        registerForDraggedTypes(Dragged.files)
+    }
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override func layout() { super.layout(); inside.frame = bounds }
+
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
+        switch Dragged.load(s) { case .files?, .promised?: state.hovering = true; default: state.hovering = false }
+        return draggingUpdated(s)
+    }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { state.hovering ? .copy : [] }
+    override func draggingExited(_ s: NSDraggingInfo?) { state.hovering = false }
+    override func draggingEnded(_ s: NSDraggingInfo) { state.hovering = false }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        state.hovering = false
+        switch Dragged.load(s) {
+        case .files(let l)?: state.start(from: l)
+        case .promised(let p)?: state.start(with: p)
+        default: return false
         }
-        private func url(_ p: NSItemProvider) async -> URL? { await withCheckedContinuation { c in _ = p.loadObject(ofClass: URL.self) { u, _ in c.resume(returning: u) } } }
+        return true
     }
 }
 

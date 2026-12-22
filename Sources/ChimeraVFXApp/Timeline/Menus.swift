@@ -201,7 +201,7 @@ extension LanesView {
         guard let b = scene.blocks[id] else { return }
         model.timeline.reveal(b.clip.start + min(b.clip.duration / 2, 0.5))
         // The words stay where they are, the field comes around them.
-        let r = rect(b), x = max(2, ClipPainter.nameLeft(r, view: bounds) - 4), w = max(130, min(r.maxX, bounds.maxX - 4) - x - 2)
+        let r = rect(b), x = max(2, ClipPainter.nameLeft(b, r, view: bounds) - 4), w = max(130, min(r.maxX, bounds.maxX - 4) - x - 2)
         InlineField.show(in: self, CGRect(x: x, y: r.minY - 2, width: min(w, 260), height: 20), b.clip.name, font: ClipPainter.nameFont) { [weak self] s in
             if let s, s != b.clip.name { self?.model.rename(id, s) }
         }

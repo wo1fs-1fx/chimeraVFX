@@ -99,7 +99,7 @@ struct DetailStrip: View {
 
     /// Clicking a preset shows it and puts it on the clip; pointing at it tries it.
     private var presets: some View {
-        let picked = state.presets[card.item.key]
+        let picked = state.preset(card)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
                 Chip("Default", on: picked == nil) { state.use(card, preset: nil) }.onHover { glance(nil, $0) }

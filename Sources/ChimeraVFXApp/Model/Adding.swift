@@ -142,6 +142,7 @@ extension AppModel {
         for k in list { timeline.opened.insert(k.id) }
         if selection.isEmpty, let k = list.first { select(k.id) }
         visit(list)
+        if let lacks = project?.missing(m.needs, in: comp), !lacks.isEmpty { say(EffectNeed.tell(lacks)) }
     }
 
     func addTitle(_ t: TitlePreset, texts: [String]? = nil, at place: Place = .playhead) {
@@ -213,6 +214,9 @@ extension AppModel {
         // The first picture of a project starts the main lane; later ones lie over it at the playhead.
         let empty = !c.clips.contains { $0.lane == 0 }
         if case .lane(let l, let at, let h) = place { lane = l; t = at; how = h }
+        // Several stay side by side, on the first lane with room for all of them: one for what is seen, one for what is heard.
+        let start = t, end = t + list.reduce(0) { $0 + c.snapToFrame($1.duration) }
+        var side: [Bool: Int] = [:]
         return list.map { k in
             var n = k
             if [.shape, .solid, .null, .adjustment].contains(n.kind) { n.name = c.freeName(n.name) }
@@ -221,6 +225,11 @@ extension AppModel {
             // Sound lies below the main lane, wherever it is dropped.
             let sound = n.lane >= 0 && n.kind == .audio
             if sound { n.lane = -1 }
+            if how == .free || sound, n.lane != 0 || !c.magnetic {
+                let below = n.lane < 0
+                n.lane = side[below] ?? Timeline.freeLane(from: n.lane, start, end, in: c, down: below)
+                side[below] = n.lane
+            }
             let put = Timeline.place(n, sound ? .free : how, in: &c)
             t = put.end
             return put
@@ -311,7 +320,7 @@ extension AppModel {
     /// What `also` does with them belongs to the same undo step, which can have a name of its own.
     func importFiles(_ all: [URL], step: String? = nil, then done: (([ID]) -> Void)? = nil, also: ((inout Project, [ID]) -> Void)? = nil) {
         // Subtitles know their own times.
-        if let c = all.first(where: Intake.isCaptions) { writeCaptions(from: c) }
+        if let c = Intake.captions(in: all) { writeCaptions(from: c) }
         let urls = all.filter { !Intake.isCaptions($0) }
         guard let home = project, !urls.isEmpty else { return }
         importing += urls.count
@@ -436,6 +445,8 @@ extension AppModel {
         if let c = clippings, let first = c.clips.map(\.start).min() {
             let at = comp.snapToFrame(now)
             insertCopies(c.clips.map { var k = $0; k.start += at - first; return k }, comps: c.comps, media: c.media, from: c.project, name: c.clips.count == 1 ? "Paste Clip" : "Paste Clips", splits: true)
+            // Between the shots of the main lane the next one follows, as with files from the library.
+            if let end = clips.filter({ $0.lane == 0 }).map(\.end).max() { player.seek(end) }
             return
         }
         if let files = b.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { place(files: files, at: .playhead); return }
@@ -638,7 +649,7 @@ private extension Clip {
     }
 }
 
-private extension Comp {
+extension Comp {
     /// A name that no clip has yet: "Rectangle", then "Rectangle 2". Lists and expressions know clips by their names.
     func freeName(_ n: String) -> String {
         let taken = Set(clips.map(\.name))

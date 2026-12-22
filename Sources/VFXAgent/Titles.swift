@@ -247,8 +247,8 @@ enum Titles {
             Edits.change(k.id, comp, in: &p) { x in
                 if let d = plan?[k.id] { x = d }
                 x.start = max(0, c.snapToFrame(n.start)); x.duration = max(c.frame, c.snapToFrame(n.end - n.start)); x.lane += up
+                if plan?[k.id] == nil { x.keepEnds(from: k.duration, head: 0, frame: c.frame) }
             }
-            if plan?[k.id] == nil { Edits.carry(k.id, from: k.duration, head: 0, comp, in: &p) }
         }
         p.edit(comp) { Timeline.pack(&$0) }
         if up > 0 { call.warn("There was no room on its lanes, so the title went up by \(Read.count(up, "lane")).") }
@@ -291,7 +291,7 @@ enum Titles {
                 return k.effects.firstIndex { $0.id == part[1] }.map { $0 >= b.effects.count || b.effects[$0].params[id]?.keys.isEmpty ?? true } ?? true
             }
             if head != 0 { x.eachProp { key, q in if byHand(key) { q.shiftKeys(by: -head) } } }
-            Edits.carry(&x, from: k.duration, head: head, frame: c.frame, byHand)
+            x.keepEnds(from: k.duration, head: head, frame: c.frame, byHand)
             for id in Set(b.props.keys).union(n.props.keys).union(b.parent == nil ? ["position", "scale"] : []) where id != "text" {
                 guard let s = k.spec(id) else { continue }
                 if b.prop(id).keys.isEmpty, !k.prop(id).keys.isEmpty { continue }

@@ -43,6 +43,9 @@ Sources/ChimeraVFXApp/
 - Keyframes that are added, moved, copied or separated keep the movement around them: `VFXCore/KeyframeShapes.swift` does that (`insertKey`, `moving`,
   `setHandle`, `setCurve` for single dimensions, `setSplit` for a position's x and y). `timeline.curves` holds the properties the curve editor
   shows; empty, it shows what moves in the clip that is worked on. `HeardPart` tells VoiceOver about things that are only drawn.
+- Where an edge of a clip is dragged (`Timeline.trim`, `roll`, `slide`), what the clip does as it arrives keeps to its start and what it does as it
+  leaves to its end (`Clip.keepEnds`); cutting (`trimmed`, `blade`) leaves keyframes at their moment. All of a ready-made title gets longer or
+  shorter with any of its clips (`TitleUse.follow(edges:)`, called by `edit` and `drag`), unless Option is held.
 - Times are seconds (Double). Snap to frames with `comp.snapToFrame`. The playhead is `player.time`; while playing it changes with every
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a

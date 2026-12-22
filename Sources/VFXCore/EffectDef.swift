@@ -3,7 +3,7 @@ import Foundation
 /// Where an effect is filed in the library.
 public enum EffectCategory: String, Sendable, Codable, CaseIterable {
     // In this order everywhere: what people come for, then the tools every editor has, then what arranges and repairs.
-    case retro, print, paint, glitch, y2k, trippy, light, color, blur, distort, stylize, time, frame, key, generate
+    case retro, glitch, y2k, print, paint, trippy, light, color, blur, distort, stylize, time, frame, key, generate
     case audio
     case transition
 

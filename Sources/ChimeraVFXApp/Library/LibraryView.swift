@@ -22,7 +22,7 @@ final class LibraryBox: NSView {
         super.init(frame: .zero)
         inside.sizingOptions = []
         addSubview(inside)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes(Dragged.files)
     }
     required init?(coder: NSCoder) { fatalError("made in code") }
 
@@ -31,20 +31,25 @@ final class LibraryBox: NSView {
     override func layout() { super.layout(); inside.frame = bounds }
 
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation {
-        let list = files(s)
-        state.dropping = list.isEmpty ? nil : (list.allSatisfy(LibraryState.isLook) ? "Add to Your Looks" : "Add to Your Project")
+        switch Dragged.load(s) {
+        case .files(let l)?: state.dropping = l.allSatisfy(LibraryState.isLook) ? "Add to Your Looks" : "Add to Your Project"
+        case .promised?: state.dropping = "Add to Your Project"
+        default: state.dropping = nil
+        }
         return draggingUpdated(s)
     }
     override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation { state.dropping == nil ? [] : .copy }
     override func draggingExited(_ s: NSDraggingInfo?) { state.dropping = nil }
     override func draggingEnded(_ s: NSDraggingInfo) { state.dropping = nil }
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
-        let list = files(s)
         state.dropping = nil
-        if !list.isEmpty { state.model.bring(list) }
-        return !list.isEmpty
+        switch Dragged.load(s) {
+        case .files(let l)?: state.model.bring(l)
+        case .promised(let p)?: state.model.wait(for: p) { [state] in state.model.bring($0) }
+        default: return false
+        }
+        return true
     }
-    private func files(_ s: NSDraggingInfo) -> [URL] { s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
 }
 
 struct LibraryRoot: View {

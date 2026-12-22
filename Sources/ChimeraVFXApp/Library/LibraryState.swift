@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Observation
+import VFXAgent
 import VFXCore
 import VFXRender
 
@@ -49,6 +50,10 @@ final class LibraryState {
     /// What the pointer rests on is tried on the selected clip in the viewer.
     var trying = Saved.bool("tryOut", true) { didSet { Saved.set("tryOut", trying) } }
     var allChips = Saved.bool("allChips", true) { didSet { Saved.set("allChips", allChips) } }
+    /// All of them take up a lot of a low library: while people scroll through the cards they make do with one row, and are back at the top.
+    var foldedChips = false
+    /// How much higher the grid gets by that.
+    @ObservationIgnored var chipRoom: CGFloat = 0
     var asList = Saved.bool("mediaList", false) { didSet { Saved.set("mediaList", asList) } }
     var sort = Sort(rawValue: Saved.text("mediaSort", "added")) ?? .added { didSet { Saved.set("mediaSort", sort.rawValue) } }
     var backwards = Saved.bool("mediaBackwards", false) { didSet { Saved.set("mediaBackwards", backwards) } }
@@ -60,11 +65,12 @@ final class LibraryState {
         page = Page(tab: model.panels.library)
         model.library = self
         watchers = [
+            Watcher { [weak self] in if let self, model.onlySounds != ears { ears = model.onlySounds } },
             // (What is read for the menus isn't watched: that is nearly everything there is.)
-            Watcher { [weak self] in self?.build() } then: { [weak self] in self?.lookInMenus() },
+            Watcher({ [weak self] in self?.build() }, then: { [weak self] in self?.mean(); self?.lookInMenus() }),
         ]
         let c = NotificationCenter.default
-        ears = [
+        news = [
             // An agent wrote an effect, or a look was saved in the inspector.
             c.publisher(for: EffectRegistry.changed).merge(with: c.publisher(for: LookStore.changed)).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.storesChanged() },
             // Looks may have been made in the ChimeraFX app meanwhile.
@@ -72,12 +78,14 @@ final class LibraryState {
         ]
         LibraryIndex.prepare()
     }
-    @ObservationIgnored private var ears: [AnyCancellable] = []
+    @ObservationIgnored private var news: [AnyCancellable] = []
 
     // MARK: Shelves
 
     /// Goes up when effects or looks are new, changed or gone: their stores can't be observed.
     private var stores = 0
+    /// Only sounds are selected: of what a search finds, sound effects come first then.
+    private var ears = false
     func storesChanged() { LibraryIndex.forget(); stores += 1 }
 
     private func build() {
@@ -164,6 +172,7 @@ final class LibraryState {
             return (.media(m.id), SearchText(m.name, tags: m.labels ?? [], about: m.notes ?? "", groups: [kind]))
         }
         all[.media] = LibraryIndex.rank(files, words) + (all[.media] ?? [])
+        if ears, let l = all[.effects] { all[.effects] = l.filter { $0.item.def?.kind == .audio } + l.filter { $0.item.def?.kind != .audio } }
         let most = all.values.joined().map(\.found).max() ?? 0
         return all.mapValues { $0.filter { $0.found == most || $0.score >= 8 }.map(\.item) }
     }
@@ -235,8 +244,19 @@ final class LibraryState {
 
     /// The preset a card shows, by item: clicking one in the strip below changes the picture too.
     private(set) var presets: [String: String] = [:]
+    /// The same for what a search finds by the name of a preset: "bass boost" brings an equalizer that boosts the bass.
+    private(set) var meant: [String: String] = [:]
+    private func mean() {
+        var m: [String: String] = [:]
+        if searching { for c in shelves.flatMap(\.cards) { if let p = c.item.def?.preset(meant: query) { m[c.item.key] = p.id } } }
+        guard m != meant else { return }
+        for (k, p) in m where meant[k] != p { presets[k] = nil }
+        meant = m
+    }
+    /// (An empty one was clicked, too: the default.)
+    func preset(_ c: Card) -> String? { let p = presets[c.item.key] ?? meant[c.item.key]; return p == "" ? nil : p }
     /// What a card stands for with the preset that was picked for it.
-    func item(_ c: Card) -> LibraryItem { c.item.with(preset: presets[c.item.key]) }
+    func item(_ c: Card) -> LibraryItem { c.item.with(preset: preset(c)) }
     /// A preset under the pointer in the strip below: the card and the clip show it.
     struct Glance: Equatable { let card: String; let preset: String? }
     var glance: Glance?
@@ -246,8 +266,9 @@ final class LibraryState {
     struct Pace: Equatable { var duration: Double; var amount = 1.0 }
     func pace(_ m: MotionPreset) -> Pace { paces[m.id] ?? Pace(duration: m.duration) }
 
-    /// The beats or the sound an effect waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
+    /// The beats or the sound an effect or a movement waits for that the timeline doesn't have yet. (Most count on neither, and don't look at the project.)
     func lacks(_ item: LibraryItem) -> Set<EffectNeed> {
+        if case .motion(let id) = item { return PresetRegistry.shared.motion(id).flatMap { m in m.needs.isEmpty ? nil : model.project?.missing(m.needs, in: model.comp) } ?? [] }
         guard let d = item.def else { return [] }
         let values = d.presets.first { $0.id == item.preset }?.values ?? [:]
         return d.needs(d.values(values)).isSubset(of: [.subject]) ? [] : model.lacks(Effect(id: "", type: d.id, params: values.mapValues { Prop($0) }))
@@ -283,7 +304,7 @@ final class LibraryState {
 
     /// Shows a preset on the card and puts it on the clip: on the effect that was just added from here, or on a new one.
     func use(_ c: Card, preset p: EffectPreset?) {
-        presets[c.item.key] = p?.id
+        presets[c.item.key] = p?.id ?? ""
         if let list = fresh(c.item.key) {
             model.edit(p.map { "\($0.name) Preset" } ?? "Reset Effect") { project in
                 _ = project.edit(model.compID) { comp in

@@ -132,11 +132,11 @@ extension AppModel {
 
     /// Adds an effect that works only inside a mask, if one is given. Both are one undo step.
     @discardableResult
-    func addEffect(_ type: String, inside m: ID?, to ids: [ID]?) -> ID? {
-        guard let m, let id = ids?.first, let def = EffectRegistry.shared[type] else { return addEffect(type, to: ids).first }
+    func addEffect(_ type: String, preset: EffectPreset?, inside m: ID?, to ids: [ID]?) -> ID? {
+        guard let m, let id = ids?.first, let def = EffectRegistry.shared[type] else { return addEffect(type, preset: preset?.id, to: ids).first }
         var made: ID?
         edit("Add \(def.name)") { p in
-            let e = Effect(id: p.newID("e"), type: def.id, mask: m)
+            let e = Effect(id: p.newID("e"), type: def.id, params: preset?.values.mapValues { Prop($0) } ?? [:], mask: m)
             made = e.id
             _ = p.edit(compID) { c in if let i = c.index(id) { c.clips[i].effects.append(e) } }
         }

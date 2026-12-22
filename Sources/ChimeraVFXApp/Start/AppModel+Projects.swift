@@ -48,6 +48,24 @@ extension AppModel {
         } else if let why = saveProblem { say("“\(p.name)” is not saved. \(why)", bad: true) }
     }
 
+    /// Opens what was open when the app was quit. A project that ends the app as soon as it is opened would do so at every start: after two of
+    /// them in a row it waits on the start screen.
+    func reopen() {
+        let last = Saved.text("lastProject", ""), falls = Saved.number("falls", 0)
+        guard !last.isEmpty, store.exists(last) else { return }
+        do {
+            let p = try store.load(last)
+            if falls >= 2 {
+                Saved.set("falls", nil)
+                return say("chimeraVFX stopped twice when it opened “\(p.name)”, so it is closed now.", bad: true, [.init(title: "Open It Anyway") { [weak self] in self?.open(last) }])
+            }
+            Saved.set("falls", falls + 1)
+            Saved.keep()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Saved.set("falls", nil) }
+            open(p)
+        } catch { if let p = store.problems().first(where: { $0.id == last }) { start.explain(p) } }
+    }
+
     /// The versions people go back to: of what an agent does in a minute they need only the last one, and none of when it was empty.
     nonisolated static func versions(_ id: ID, _ store: ProjectStore) -> [Version] {
         var last: (who: String, slot: Int)?

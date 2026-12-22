@@ -294,6 +294,32 @@ struct SavingTests {
         #expect(await ModelBench.until { m.start.broken.isEmpty })
     }
 
+    /// A project that ends the app as soon as it is opened doesn't do so for ever.
+    @Test func reopeningGivesUp() async throws {
+        let m = try edited(1), id = m.project!.id
+        m.saveNow()
+        // As if the app had started, opened it and died, twice.
+        for _ in 0..<2 {
+            let next = AppModel()
+            next.reopen()
+            #expect(next.project?.id == id)
+            Saved.set("lastProject", id)
+        }
+        let third = AppModel()
+        third.reopen()
+        #expect(third.project == nil && third.toast?.buttons.first?.title == "Open It Anyway")
+        try #require(third.toast?.buttons.first).run()
+        #expect(third.project?.id == id)
+        // After a proper end it opens as always.
+        third.finish()
+        Saved.set("lastProject", id)
+        let fourth = AppModel()
+        fourth.reopen()
+        #expect(fourth.project?.id == id)
+        fourth.finish()
+        Saved.set("lastProject", nil)
+    }
+
     /// The same ids are other things in another project.
     @Test func nothingGoesOnInTheNextProject() throws {
         func change(_ p: inout Project) { p.mainComp.clips = [.plain("a", 0, 4) { $0.effects = [Effect(id: "e1", type: ModelBench.effect)] }] }

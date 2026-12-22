@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 import VFXAgent
 import VFXCore
 import VFXRender
@@ -45,7 +46,27 @@ struct AddingTests {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 3)] }
         m.select("a")
         m.apply(motion: PresetRegistry.shared.motion("spin")!)
-        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true)
+        #expect(m.comp.clip("a")?.props["rotation"]?.expression?.contains("every = 8.0") == true && m.toast == nil)
+        // One that follows the music says so where there is none.
+        m.apply(motion: PresetRegistry.shared.motion("beatPulse")!)
+        #expect(m.toast?.text.contains("beats") == true)
+    }
+
+    /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
+    @Test func titlesAreDraggedAsAWhole() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }
+        m.addTitle(PresetRegistry.shared.title("lowerBar")!)
+        let was = m.comp.clips.filter { $0.id != "a" }, first = was.min { $0.end < $1.end }!
+        #expect(was.count > 2 && Set(was.map(\.end)).count > 1)
+        for by in [-3.0, 1, 4] { m.drag("Trim End", "trim") { p in Timeline.trim(first.id, atStart: false, to: first.end + by, comp: "main", in: &p) } }
+        m.endGesture()
+        for k in was {
+            let now = m.comp.clip(k.id)!
+            #expect(abs(now.end - k.end - 4) < 1e-6 && now.start == k.start, "\(k.name)")
+            for (id, p) in k.props where p.keys.count > 1 && p.keys.last!.t > k.duration - 0.3 { #expect(abs(now.prop(id).keys.last!.t - p.keys.last!.t - 4) < 1e-3, "\(k.name).\(id)") }
+        }
+        m.undo()
+        #expect(m.comp.clips.filter { $0.id != "a" } == was)
     }
 
     /// A new transition is as long as its kind usually is, and leaves each clip half of its time. Put in the place of another one it takes
@@ -222,6 +243,16 @@ struct AddingTests {
         #expect(new.map(\.kind) == [.solid, .text] && new.allSatisfy { $0.start == 0 && $0.lane > 1 } && new[0].lane < new[1].lane)
     }
 
+    /// Several files stay side by side on one lane, also when something is in the way of the second one only.
+    @Test func severalFilesStayTogether() throws {
+        let m = try ModelBench.open { p in
+            p.media = (1...3).map { MediaItem(id: "m\($0)", name: "\($0)", kind: .image, path: "/\($0).png", width: 40, height: 30) } + [MediaItem(id: "s", name: "Song", kind: .audio, path: "/s.wav", duration: 9)]
+            p.mainComp.clips = [.plain("a", 0, 40), .plain("t", 5, 7, .text, lane: 1)]
+        }
+        m.insert(m.project!.media.map { m.clip(for: $0) }, at: .playhead, name: "Add")
+        #expect(m.clips.sorted { $0.start < $1.start }.map { "\($0.media!) \($0.lane) \(Int($0.start))" } == ["m1 2 0", "m2 2 4", "m3 2 8", "s -1 12"])
+    }
+
     @Test func filesGoIntoTheProjectTheyWereDroppedOn() async throws {
         let m = try ModelBench.open("A"), a = m.project!.id
         m.place(files: [try ModelBench.picture()], at: .playhead)
@@ -279,6 +310,35 @@ struct AddingTests {
         #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
         let k = try #require(m.comp.clips.first { $0.kind == .text })
         #expect(k.start == 0.5 && k.end == 2 && k.prop("text").value.text == "Hello there" && m.project?.media.count == 1)
+        // All that lies on a drone's card: its notes about the flight and small copies don't come along, and nobody hears about them.
+        let shot = try ModelBench.picture("DJI_1"), folder = shot.deletingLastPathComponent(), log = folder.appendingPathComponent("DJI_1.SRT")
+        try "1\n00:00:00,000 --> 00:00:00,033\nFrameCnt: 1 [iso: 100]\n".write(to: log, atomically: true, encoding: .utf8)
+        try Data([1]).write(to: folder.appendingPathComponent("DJI_1.LRF"))
+        m.place(files: [shot, log, folder.appendingPathComponent("DJI_1.LRF")], at: .playhead)
+        #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 3 })
+        #expect(!(m.toast?.bad ?? false) && m.project?.media.map(\.name).last == "DJI_1")
+        #expect(Intake.captions(in: [log]) == log)
+    }
+
+    /// Photos and Mail make their files when they are let go. Two of the same name both arrive, and what doesn't is told.
+    @Test func filesFromPhotosArrive() async throws {
+        final class Photo: NSFilePromiseReceiver {
+            var file = URL(fileURLWithPath: "/")
+            convenience init(_ u: URL) { self.init(); file = u }
+            override var fileTypes: [String] { [(UTType(filenameExtension: file.pathExtension) ?? .data).identifier] }
+            override func receivePromisedFiles(atDestination to: URL, options: [AnyHashable: Any] = [:], operationQueue q: OperationQueue, reader: @escaping (URL, Error?) -> Void) {
+                let from = file, u = to.appendingPathComponent(from.lastPathComponent)
+                q.addOperation { do { try FileManager.default.copyItem(at: from, to: u); reader(u, nil) } catch { reader(u, error) } }
+            }
+        }
+        #expect(Promised([Photo(URL(fileURLWithPath: "/a.vcf"))]) == nil)
+        let m = try ModelBench.open(), two = try (0..<2).map { _ in Photo(try ModelBench.picture("IMG_1")) }
+        let all = try #require(Promised(two + [Photo(URL(fileURLWithPath: "/nowhere/IMG_2.mov"))]))
+        #expect(all.name == "3 Files" && all.kinds.last?.conforms(to: .movie) ?? false)
+        m.wait(for: all) { m.place(files: $0, at: .playhead) }
+        #expect(m.importing == 3)
+        #expect(await ModelBench.until { m.importing == 0 && m.comp.clips.count == 2 })
+        #expect(m.project?.media.allSatisfy { $0.path.hasPrefix("asset:IMG_1") } ?? false && m.toast?.text.hasPrefix("1 of the 3 files didn’t arrive.") ?? false)
     }
 
     /// A screenshot dragged in from its thumbnail lies in a folder that is emptied in a moment.

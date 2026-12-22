@@ -196,8 +196,8 @@ extension CardSheet {
         }
         if !c.item.presets.isEmpty {
             let i = NSMenuItem(title: "Preset", action: nil, keyEquivalent: ""), sub = NSMenu(title: "Preset")
-            sub.addItem(ActionItem("Default", on: { state.presets[c.item.key] == nil }) { state.use(c, preset: nil) })
-            for p in c.item.presets { sub.addItem(ActionItem(p.name, on: { state.presets[c.item.key] == p.id }) { state.use(c, preset: p) }) }
+            sub.addItem(ActionItem("Default", on: { state.preset(c) == nil }) { state.use(c, preset: nil) })
+            for p in c.item.presets { sub.addItem(ActionItem(p.name, on: { state.preset(c) == p.id }) { state.use(c, preset: p) }) }
             i.submenu = sub
             out.append(i)
         }

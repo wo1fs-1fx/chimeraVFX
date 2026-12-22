@@ -136,16 +136,18 @@ enum Structure {
         }
     }
 
-    /// Captions written down from what is said on the timeline.
+    /// Captions written down from what is said on the timeline: by the clips that are named, or by whoever speaks.
     private static func spoken(_ call: Call, _ f: Finder, _ p: Project) throws -> [Captions.Cue] {
-        let main = Speech.voices(Timeline.lane(0, of: f.comp), p)
-        // A voice over pictures lies below them.
-        let clips = try call.has("clip") ? f.editable() : (main.isEmpty ? f.comp.clips.filter { $0.kind == .audio } : main), list = Speech.voices(clips, p)
-        guard !list.isEmpty else { throw CommandError("\(call.has("clip") ? "\(Finder.some(clips)) can't be heard" : "Nothing on the timeline can be heard"), so there is nothing to write down. Or give the “captions” as a file or a list.") }
+        let named = call.has("clip"), clips = try named ? f.editable() : f.comp.clips, all = Speech.voices(clips, p)
+        // Nobody wants to read the words of the song under a voice, or what is heard behind it. When nobody speaks, a song is what is meant.
+        var known = p
+        if !named { Loud.listen(all, in: f.comp, &known, call) }
+        let talk = all.filter { known.item($0.media)?.spoken ?? false }, list = named || talk.isEmpty ? all : talk, before = named ? 0 : 0.4
+        guard !list.isEmpty else { throw CommandError("\(named ? "\(Finder.some(clips)) can't be heard" : "Nothing on the timeline can be heard"), so there is nothing to write down. Or give the “captions” as a file or a list.") }
         let items = Dictionary(list.compactMap { k in p.item(k.media).map { ($0.id, $0) } }, uniquingKeysWith: { a, _ in a }).values.sorted { $0.id < $1.id }
         var said: [ID: [Captions.Word]] = [:]
         for (i, m) in items.enumerated() {
-            call.progress(Double(i) / Double(items.count), "Writing down what is said in \(m.name)")
+            call.progress(before + (1 - before) * Double(i) / Double(items.count), "Writing down what is said in \(m.name)")
             said[m.id] = try Speech.words(in: m, call, p.id)
         }
         let words = Speech.words(on: list, said), tall = f.comp.height > f.comp.width

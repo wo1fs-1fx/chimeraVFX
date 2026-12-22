@@ -63,16 +63,17 @@ enum CommandWords {
         Motion Blur: shutter
         Stagger: sequence layers offset cascade delay one after another
         Enabled: hide disable show visible visibility eye
-        Muted: silence sound
+        Muted: silent off quiet silence
         Solo: only
         Locked: protect unlock
+        Follow a New Null: parent parenting group controller rig camera pick whip
         Move to Lane Above: bring forward front up arrange order
         Move to Lane Below: send backward back behind down arrange order
         Sound: audio
         Duck Under Voice: ducking lower music quieter background sidechain voiceover
         Match Loudness: normalize volume level equal gain balance louder
         End with the Picture: music fade out trim song
-        Cut Out Pauses: silence remove jump cut gaps tighten dead air
+        Cut Out Pauses: jump cut silence remove gaps tighten dead air
         Captions from Speech…: subtitles transcribe transcription text srt auto
         Detach Audio: separate extract unlink sound expand
         Link Clips: group sync
@@ -122,7 +123,6 @@ enum CommandWords {
         Go to End: last
         Play: pause preview
         Loop: repeat cycle
-        Sound While Scrubbing: audio hear skimming
         Playback Quality: preview resolution proxy performance
         Zoom In: closer
         Zoom to Fit: whole timeline back
