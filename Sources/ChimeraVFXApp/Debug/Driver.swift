@@ -364,6 +364,7 @@ enum Driver {
         o["found"] = .array(model.panels.over == .palette ? model.palette.hits.prefix(12).enumerated().map { i, h in .string("\(i == model.palette.picked ? "> " : "")\(h.entry.title) | \(h.entry.detail) | \(h.entry.kind)") } : [])
         o["problems"] = .object(model.problems.mapValues { .string($0) })
         o["stallMs"] = .number((pulse.take() * 10000).rounded() / 10)
+        o["draws"] = .object(Meter.take().mapValues { d in .object(["count": .number(Double(d.count)), "averageMs": .number((d.average * 100).rounded() / 100), "worstMs": .number((d.worst * 100).rounded() / 100)]) })
         let s = model.player.screen.stats
         func ms(_ x: Double) -> JSON { .number((x * 10000).rounded() / 10) }
         var play: [String: JSON] = ["shown": .number(Double(s.shown)), "skipped": .number(Double(s.skipped)), "drawn": .number(Double(s.drawn))]
