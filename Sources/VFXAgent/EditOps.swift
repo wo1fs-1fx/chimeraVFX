@@ -282,7 +282,10 @@ enum Editing {
             // A title counts once.
             var titles: Set<ID> = []
             let clips = named.filter { k in let t = Titles.parts(k.id, f.comp); return t.isEmpty || !titles.contains(k.id) && titles.formUnion(t.map(\.id)) == () }
-            if clips.count > 1, call.has("start") || call.has("in") || call.has("out") { throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.") }
+            if clips.count > 1, call.has("start") || call.has("in") || call.has("out") {
+                let stretch = (call["start"] ?? call["in"]).flatMap { a in (call["end"] ?? call["out"]).map { (a, $0) } }
+                throw CommandError("Several clips can only get a “duration” or a relative “end” together. Trim them one by one, or in a batch.\(stretch.map { " To take a part out of the video: \(Show.call("delete_range", ["from": $0.0, "to": $0.1]))." } ?? "")")
+            }
             var done: [(clip: ID, changes: [String])] = []
             let own = Set(clips.map(\.id))
             for one in clips {

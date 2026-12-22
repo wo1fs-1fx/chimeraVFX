@@ -129,7 +129,6 @@ import VFXRender
         b.no(["op": "remove_effect", "clip": "c1"], "no effects")
         b.no(["op": "set_effect", "clip": "c1", "effect": "glow", "amount": 3], "has no effect")
         b.no(["op": "add_effect", "clip": "c1", "effect": "sparkledust"], "There is no effect “sparkledust”")
-        b.no(["op": "add_effect", "clip": "c1", "effect": "whip pan"], "use add_transition")
         b.no(["op": "add_effect", "clip": "c1"], "effect")
     }
 
@@ -202,7 +201,6 @@ import VFXRender
         b.ok(["op": "apply_look", "clip": "c4", "strength": 40])
         #expect(try b.clip("c4").effects.last?.params["strength"]?.value == .number(40))
         b.no(["op": "apply_look", "clip": "c1", "look": "Neverland"], "There are: ")
-        b.no(["op": "apply_look", "clip": "c1", "look": "vhs"], "use add_effect")
         b.no(["op": "apply_look", "clip": "c1"], "list_looks")
         b.no(["op": "apply_look", "clip": "c6", "look": "Silver"], "sound")
         // Named alone, a title is graded too.
@@ -356,11 +354,10 @@ import VFXRender
     @Test func readyMadeMovement() throws {
         let b = try Bench.colors()
         let r = b.ok(["op": "apply_motion", "clip": "c6", "motion": "fade in, fade out", "duration": 0.4])
-        #expect(r.message.contains("Fade In (0.4 s)") && r.message.contains("Fade Out (0.4 s)"))
+        #expect(r.message.contains("arrives with Fade In (its first 0.4 s)") && r.message.contains("leaves with Fade Out (its last 0.4 s)"))
         #expect(try b.clip("c6").props["opacity"]?.keys.map(\.t) == [0, 0.4, 1.6, 2])
         b.ok(["op": "apply_motion", "clip": "main lane", "motion": "Ken Burns"])
         #expect(try b.clip("c3").props["scale"]?.keys.isEmpty == false)
-        b.no(["op": "apply_motion", "clip": "c1", "motion": "vhs"], "use add_effect")
         b.no(["op": "apply_motion", "clip": "c1", "motion": "slow psh in"], "Did you mean “Slow Push In”")
         b.no(["op": "apply_motion", "clip": "c1", "motion": "typewriter"], "text")
     }
@@ -383,7 +380,6 @@ import VFXRender
         #expect(try b.clip("c5").transitionOut?.type == "crossfade")
         let long = b.ok(["op": "add_transition", "clip": "c4", "duration": 9])
         #expect(try (b.clip("c4").transitionIn?.duration ?? 9) <= 2 && long.warnings.contains { $0.contains("can't be longer") })
-        b.no(["op": "add_transition", "clip": "c2", "transition": "Golden Reel"], "use apply_look")
         b.ok(["op": "remove_transition", "clip": "all"])
         #expect(try b.comp.clips.allSatisfy { $0.transitionIn == nil && $0.transitionOut == nil })
         // Clips that begin with their file: both pictures move when it lies after the cut. Those that have footage on both sides get it over the cut.

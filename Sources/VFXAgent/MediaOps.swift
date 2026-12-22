@@ -96,7 +96,23 @@ enum Media {
         guard !paths.isEmpty else { throw CommandError("“files” is a list of full paths, like [\"/Users/me/Movies/beach.mov\"].") }
         // A path can have a comma in it.
         let whole = call["files"]?.text.map { FileManager.default.fileExists(atPath: ($0 as NSString).expandingTildeInPath) ? [$0] : paths } ?? paths
-        let found = try Tools.files(whole)
+        // Models name what is there already by its file, wherever they think that is.
+        let stock = try call.project().media
+        func here(_ w: String) -> MediaItem? {
+            guard !FileManager.default.fileExists(atPath: (w as NSString).expandingTildeInPath), !w.contains("*"), case let k = Easing.key((w as NSString).lastPathComponent), !k.isEmpty else { return nil }
+            return stock.first { Easing.key(($0.path as NSString).lastPathComponent) == k || Easing.key($0.name) == k || $0.id == w }
+                ?? stock.first { Easing.key((($0.path as NSString).lastPathComponent as NSString).deletingPathExtension) == Easing.key(((w as NSString).lastPathComponent as NSString).deletingPathExtension) }
+        }
+        let there = whole.compactMap(here), others = whole.filter { here($0) == nil }
+        if others.isEmpty {
+            let next = there.contains { $0.kind == .audio } && there.contains { $0.kind != .audio } ? "cut_to_beat makes a montage of them" : "Use \(there.count == 1 ? "it" : "them"): \(Show.call("add_clip", ["project": .string(id), "media": .string(there.map(\.id).joined(separator: ", "))]))"
+            return CommandResult("Nothing to import: \(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already. \(next).", data: ["media": .list(there.map(\.id))])
+        }
+        if !there.isEmpty { call.warn("\(there.map(\.label).joined(separator: ", ")) \(there.count == 1 ? "is" : "are") in the project already.") }
+        let found: (files: [String], skipped: Int, missing: [String])
+        do { found = try Tools.files(others) } catch let e as CommandError where !stock.isEmpty {
+            throw CommandError("\(e)\nIn the project already: \(stock.prefix(20).map(\.label).joined(separator: ", "))\(stock.count > 20 ? "…" : ""). They need no import.")
+        }
         found.missing.prefix(8).forEach(call.warn)
         if found.skipped > 0 { call.warn("\(Read.count(found.skipped, "other file")) in the folder can't be used in a video and stayed out.") }
         if found.files.count > 500 { throw CommandError("That is \(found.files.count) files. Import at most 500 at a time.") }

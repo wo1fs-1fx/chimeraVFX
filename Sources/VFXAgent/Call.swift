@@ -15,7 +15,7 @@ final class Call {
     private var given: [String: JSON] = [:]
     private var used: Set<String> = []
     /// What no argument is called: properties of the clip for some commands, mistakes for others.
-    private var rest: [String: JSON] = [:]
+    private(set) var rest: [String: JSON] = [:]
     private(set) var warnings: [String] = []
     /// The project as it was named, and the one that turned out to be.
     private var ref: String?
@@ -187,13 +187,18 @@ final class Call {
 
     /// This call for the command that puts something of this name in place, when it is in the library as another kind of thing.
     func detour(_ arg: String, _ name: String) -> Detour? {
-        guard let x = Words.place(name, except: op.name), let other = Op.find(x.command) else { return nil }
+        Words.place(name, except: op.name, onto: given["clip"] != nil).flatMap { handed(to: $0.command, without: arg, [$0.arg: .string($0.name)], "“\($0.name)” is \($0.what), so \($0.command) was used.") }
+    }
+
+    /// This call for another command, with something else in place of one argument.
+    func handed(to name: String, without arg: String, _ more: [String: JSON], _ note: String) -> Detour? {
+        guard let other = Op.find(name) else { return nil }
         var args = given.merging(rest) { a, _ in a }
         args[arg] = nil
-        args[x.arg] = .string(x.name)
+        args.merge(more) { _, b in b }
         args["project"] = ref.map { .string($0) }
         guard other.args.allSatisfy({ a in !a.required || args.keys.contains { a.answers(to: Easing.key($0)) } }) else { return nil }
-        return Detour(op: other, args: args, note: "“\(x.name)” is \(x.what), so \(x.command) was used.")
+        return Detour(op: other, args: args, note: note)
     }
 
     // MARK: The project
