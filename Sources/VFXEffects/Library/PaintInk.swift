@@ -4,7 +4,7 @@ extension PaintEffects {
     static let inkDrawing = EffectDef(
         "inkDrawing", "Ink Drawing", .paint,
         about: "Confident brush and pen lines of varying width with solid blacks, like a page drawn in ink.",
-        tags: ["pen", "brush", "lines", "black and white", "manga", "graphic", "drawing"],
+        tags: ["pen", "brush", "lines", "black and white", "manga", "graphic", "drawing", "rotoscope", "line art"],
         params: [
             .px("weight", "Line Weight", 3.8, 0.8...20, "How thick the lines are", slider: 1...12),
             .percent("detail", "Detail", 50, 0...100, "How faint an edge still gets a line"),

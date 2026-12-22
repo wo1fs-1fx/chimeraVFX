@@ -4,7 +4,7 @@ extension PaintEffects {
     static let pencilSketch = EffectDef(
         "pencilSketch", "Pencil Sketch", .paint,
         about: "A graphite drawing on paper: searching outlines, hatched shadows, the grain of the sheet. The lines can tremble as if drawn anew for every frame.",
-        tags: ["graphite", "drawing", "hand drawn", "sketch", "lines", "hatching"],
+        tags: ["graphite", "drawing", "hand drawn", "sketch", "lines", "hatching", "rotoscope", "scribble", "portrait"],
         params: [
             .percent("lines", "Outlines", 65, 0...100, "How dark and complete the contours are"),
             .percent("shading", "Shading", 60, 0...100, "How much graphite goes into the shadows"),

@@ -232,7 +232,7 @@ enum GlassEffects {
     static let glassTiles = EffectDef(
         "glassTiles", "Glass Blocks", .distort,
         about: "A wall of thick glass blocks: each one shows its own bent piece of the picture, with light in its edges.",
-        tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube"],
+        tags: ["bricks", "tiles", "squares", "wall", "refraction", "mosaic", "80s", "bathroom", "cube", "insect", "eye", "fly", "lenses"],
         params: [
             .percent("amount", "Refraction", 65, -100...150, "How much each block bends the picture; negative turns it over"),
             .px("size", "Block Size", 180, 6...4000, "From one joint to the next", slider: 30...540),
@@ -250,6 +250,7 @@ enum GlassEffects {
             EffectPreset("Clear Cubes", ["size": 270, "gap": 0, "round": 4, "ripple": 0, "blur": 0, "tint": 0, "amount": 110]),
             EffectPreset("Candy", ["amount": -46, "size": 120, "ripple": 0, "round": 60, "gap": 9]),
             EffectPreset("Upside Down", ["amount": -100, "size": 240, "ripple": 10, "round": 35]),
+            EffectPreset("Insect Eye", ["amount": 150, "size": 124, "gap": 5, "round": 100, "ripple": 0, "blur": 0, "tint": 0, "color": "#07070A"]),
         ],
         passes: [.blur(scale: 0.5, input: -1) { $0["blur"] }, .blur(scale: 0.125, input: -1) { _ in 90 }, .run("effect")],
         margin: { abs($0["amount"]) / 100 * $0["size"] + $0["blur"] },
@@ -283,14 +284,14 @@ enum GlassEffects {
           if (free_) c *= smoothstep(0.02, 0.22, fx.pass(1, fx.uv).a); // blocks far from a title would only catch stray bits of it
           float block = smoothstep(px, -px, d);
           float3 joint = p.color.rgb * (0.75 + 0.35 * saturate(d / max(gap, 0.01)));
-          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * c.a, c, block) : c;
+          return p.gap > 0.0 ? mix(float4(joint * p.color.a, p.color.a) * (free_ ? fx.src().a : c.a), c, block) : c; // around a title there is no wall, only in its letters
         }
         """)
 
     static let magnifier = EffectDef(
         "magnifier", "Magnifier", .distort,
         about: "A round magnifying glass over one spot, with a rim and a shadow. Keyframe the spot to look around; use it to show details.",
-        tags: ["loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle"],
+        tags: ["loupe", "zoom", "lens", "detail", "callout", "highlight", "search", "tutorial", "circle", "magnifying", "glass", "enlarge"],
         params: [
             .number("zoom", "Zoom", 2, 0.1...40, .times, "How much larger things look", slider: 1...8),
             .spot("center", "Center", 50, 50, "Where the glass is held"),
