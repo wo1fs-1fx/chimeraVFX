@@ -201,7 +201,7 @@ enum MainMenu {
         // One pixel of the screen, in points.
         let pixel = { 1 / Double(NSApp.mainWindow?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2) }
         // What the picture's own menu does, too.
-        let there = { m.canArrange }
+        let there = { !m.arrangeable.isEmpty }
         var arranging: [NSMenuItem] = [
             ActionItem("Fit to Frame", "f", [.command, .option], if: there) { m.arrange("Fit to Frame") { $0.filling($1, whole: true) } },
             ActionItem("Fill Frame", if: there) { m.arrange("Fill Frame") { $0.filling($1, whole: false) } },
@@ -212,6 +212,7 @@ enum MainMenu {
             ActionItem("Center Horizontally", if: there) { m.arrange("Center Horizontally") { r, _ in r.centered(y: false) } },
             ActionItem("Center Vertically", if: there) { m.arrange("Center Vertically") { r, _ in r.centered(x: false) } },
             ActionItem("Center Anchor", key(NSHomeFunctionKey), [.command, .option], if: there) { m.centerAnchor() },
+            sub("Line Up", Lineup.allCases.flatMap { w in (w.begins ? [line] : []) + [ActionItem(w.name, if: { m.arrangeable.count >= w.least }) { m.lineUp(w) }] }),
             line,
             ActionItem("Flip Horizontally", if: there) { m.flip(Vec2(-1, 1)) },
             ActionItem("Flip Vertically", if: there) { m.flip(Vec2(1, -1)) },

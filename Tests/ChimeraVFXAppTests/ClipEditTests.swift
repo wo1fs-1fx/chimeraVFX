@@ -122,28 +122,26 @@ struct ClipEditTests {
         #expect(abs(m.comp.clip("b")!.duration - 4 - f) < 1e-6 && abs(m.comp.clip("c")!.start - 8 - f) < 1e-6)
         m.select("a")
         #expect(m.edge == nil)
-    }
-
-    /// What is locked doesn't give way to a clip beside it that is moved by keys, and says so.
-    @Test func lockedNeighborsStay() throws {
-        let m = try film { p in for i in p.mainComp.clips.indices where ["c", "s"].contains(p.mainComp.clips[i].id) { p.mainComp.clips[i].locked = true } }
-        let was = m.project!
-        func refused() -> Bool { defer { m.endToast() }; return m.project!.same(as: was) && m.done.isEmpty && m.toast?.buttons.first?.title == "Unlock" }
+        // What is locked doesn't give way, and that is said.
+        m.undo()
+        m.editClip("c", "Lock") { $0.locked = true }
+        let was = m.comp
         m.select("b")
         m.nudge(3)
-        #expect(refused())
+        #expect(m.comp == was && m.toast?.text.contains("is locked") ?? false)
         m.edge = ClipEdge("b", atStart: false, rolls: true)
-        m.nudge(-1)
-        #expect(refused())
-        // The cut on its other side is free, and in the slip tool the picture goes without its sound.
-        m.edge = ClipEdge("b", atStart: true, rolls: true)
-        m.nudge(-1)
-        #expect(m.done.count == 1 && m.comp.clip("b")!.start < 4 && m.comp.clip("s") == was.mainComp.clip("s"))
-        m.undo()
-        m.edge = nil
+        m.nudge(1)
+        #expect(m.comp == was && m.done.last?.name == "Lock")
+    }
+
+    /// Slipped by keys, a picture goes without its sound when that is locked.
+    @Test func lockedSoundIsNotSlipped() throws {
+        let m = try film { p in for i in p.mainComp.clips.indices where p.mainComp.clips[i].id == "s" { p.mainComp.clips[i].locked = true } }
+        let sound = m.comp.clip("s")
+        m.select("b")
         m.timeline.tool = .slip
         m.nudge(5)
-        #expect(m.comp.clip("b")!.sourceIn != 20 && m.comp.clip("s") == was.mainComp.clip("s"))
+        #expect(m.comp.clip("b")!.sourceIn != 20 && m.comp.clip("s") == sound)
     }
 
     @Test func gapsAndRanges() throws {

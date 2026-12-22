@@ -159,12 +159,6 @@ extension AppModel {
     func select(after t: Double) { select(Set(clips(after: t).map(\.id))) }
     func clips(after t: Double) -> [Clip] { comp.clips.filter { $0.start >= t - 1e-6 && !isLocked($0) } }
 
-    /// A locked clip that touches one of these on its lane. It doesn't give way when they are slid.
-    func lockedBeside(_ ids: Set<ID>) -> Clip? {
-        let c = comp, beside = c.clips.filter { ids.contains($0.id) }.flatMap { k in [false, true].compactMap { Timeline.neighbor(k, after: $0, in: c) } }
-        return beside.first { !ids.contains($0.id) && isLocked($0) }
-    }
-
     func rangeAroundClips() { if let a = clips.map(\.start).min(), let b = clips.map(\.end).max() { setRange(start: .some(a), end: .some(b)) } }
 
     /// Every cut of the main lane goes to the nearest beat, or those of several selected clips. Beats that aren't marked yet are found first.

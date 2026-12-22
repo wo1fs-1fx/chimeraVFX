@@ -40,10 +40,8 @@ extension LanesView {
         case .slip:
             guard let id = spot(at: p.p, [.option]).clip, let k = scene.blocks[id]?.clip else { pane.start(MarqueeHold(pane, p, inRows: false), e); break }
             if !model.selection.contains(id) { pick(id, p.flags.subtracting(.option)) }
-            let ids = Set(model.clips.filter { $0.lane == k.lane && !isLocked($0) }.map(\.id))
-            // What is locked says so: the clip itself, or one beside it that would have to give way.
-            if let shut = isLocked(k) ? k : (p.option ? model.lockedBeside(ids) : nil) { pane.start(LockedHold(pane, p, shut), e) }
-            else if p.option { pane.start(SlideHold(pane, p, id, ids), e) } else { pane.start(SlipHold(pane, p, id), e) }
+            if isLocked(k) { pane.start(LockedHold(pane, p, k), e); break }
+            if p.option { pane.start(SlideHold(pane, p, id, Set(model.clips.filter { $0.lane == k.lane && !isLocked($0) }.map(\.id))), e) } else { pane.start(SlipHold(pane, p, id), e) }
         case .select:
             let s = spot(at: p.p, p.flags)
             if e.clickCount == 2, open(s) { pane.start(nil, e); return }

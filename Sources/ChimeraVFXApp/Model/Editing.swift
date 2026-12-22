@@ -303,7 +303,7 @@ extension AppModel {
     }
 
     /// Locked by itself or by its lane: it can be selected and looked at, not moved, cut or deleted.
-    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
+    func isLocked(_ k: Clip) -> Bool { Timeline.isLocked(k, in: comp) }
 
     /// Those clips that aren't locked. When all of them are, says so, with the way out.
     func unlocked(_ list: [Clip]) -> [Clip] {
@@ -436,7 +436,8 @@ extension AppModel {
             if main.isEmpty { Timeline.move(rest, by: d, lanes: 0, comp: id, in: &p) }
         }
         guard comp == before else { return }
-        if let k = lockedBeside(main) { _ = unlocked([k]) } else { say("The clip beside it has no spare frames to give way.") }
+        let beside = clips.flatMap { k in [false, true].compactMap { Timeline.neighbor(k, after: $0, in: comp) } }.filter { k in isLocked(k) && !free.contains { $0.id == k.id } }
+        if beside.isEmpty { say("The clip beside it has no spare frames to give way.") } else { _ = unlocked(beside) }
     }
 
     private func nudge(_ e: ClipEdge, by d: Double) {

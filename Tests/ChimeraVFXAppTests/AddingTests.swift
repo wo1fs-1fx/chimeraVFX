@@ -111,6 +111,28 @@ struct AddingTests {
         #expect(m.player.time > 6 && m.player.time < 9)
     }
 
+    /// Who adds a title goes on with its words: every one of them has a field for the first line, or a text for the picture.
+    @Test func titlesAreWrittenNext() throws {
+        let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }, desk = Desk(m), shown = m.panels.showInspector
+        defer { m.panels.showInspector = shown }
+        for t in PresetRegistry.shared.titles {
+            m.panels.showInspector = true
+            m.use(.title(t.id))
+            #expect(m.panels.writes, "\(t.id)")
+            desk.beginTitle()
+            let k = try #require(desk.clip), place = try #require(desk.ring.wanted)
+            #expect(!m.panels.writes && desk.places(desk.lines(k), k).contains(place), "\(t.id): \(place)")
+            m.panels.showInspector = false
+            m.use(.title(t.id))
+            #expect(!m.panels.writes && m.viewer.typing == m.clip?.id && m.clip?.kind == .text, "\(t.id)")
+            m.viewer.typing = nil
+        }
+        // One that is dropped on the timeline may lie far from what shows.
+        m.panels.showInspector = true
+        m.use(.title("cleanTitle"), at: .lane(20, 6, .free))
+        #expect(!m.panels.writes && m.viewer.typing == nil)
+    }
+
     /// The end of any clip of a title, dragged, is the end of the title. From where the drag began nothing adds up, and it is one step to undo.
     @Test func titlesAreDraggedAsAWhole() throws {
         let m = try ModelBench.open { p in p.mainComp.clips = [.plain("a", 0, 30)] }

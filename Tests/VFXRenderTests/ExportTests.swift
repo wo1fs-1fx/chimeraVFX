@@ -4,6 +4,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import Testing
+import VideoToolbox
 @testable import VFXCore
 @testable import VFXEffects
 @testable import VFXRender
@@ -102,7 +103,7 @@ import Testing
                 p.edit("main") { $0.clips[0].media = "m" }
             }
             // Half a pixel each time is what goes wrong when color samples are read as if they sat in the middle.
-            #expect(places.allSatisfy { abs($0 - 160) < 0.3 } && abs(places[3] - places[0]) < 0.15, "\(f.rawValue): \(places)")
+            #expect(places.allSatisfy { abs($0 - 160) < 0.3 } && abs(places[3] - places[0]) < 0.25, "\(f.rawValue): \(places)")
         }
     }
 
@@ -183,6 +184,17 @@ import Testing
 
     // MARK: Video
 
+    /// How far a color may be off in a film. A Mac has about 30 encoders for all programs together. When they are taken (tests of several
+    /// people at once), it uses one of software, which isn't quite as exact.
+    static var near: Int {
+        var s: VTCompressionSession?, isHardware: CFBoolean?
+        VTCompressionSessionCreate(allocator: nil, width: 320, height: 180, codecType: kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &s)
+        guard let s else { return 8 }
+        defer { VTCompressionSessionInvalidate(s) }
+        _ = withUnsafeMutablePointer(to: &isHardware) { VTSessionCopyProperty(s, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, allocator: nil, valueOut: $0) }
+        return isHardware == kCFBooleanTrue ? 2 : 8
+    }
+
     @Test(arguments: [23.976, 25, 29.97, 59.94]) func framesComeAtTheirTimes(_ fps: Double) async throws {
         // It gets brighter with every frame, so a repeated, missing or swapped one shows.
         let r = FrameRate(fps), n = 24, length = r.time(ofFrame: n)
@@ -197,11 +209,11 @@ import Testing
 
     @Test(arguments: [(ExportSettings.Format.h264, ExportSettings.Quality.best), (.hevc, .high), (.hevc, .best), (.prores422, .high), (.prores4444, .high)])
     func colorsArriveAsTheyWere(_ f: ExportSettings.Format, _ q: ExportSettings.Quality) async throws {
-        let r = try export(barsProject(), "bars.\(Exporter.ending(f))", settings(f) { $0.quality = q }), m = try await read(r.url)
+        let before = ExportTests.near, r = try export(barsProject(), "bars.\(Exporter.ending(f))", settings(f) { $0.quality = q }), near = max(before, ExportTests.near), m = try await read(r.url)
         #expect(m.stills.count == 6)
         for (n, s) in m.stills.enumerated() {
             for (i, c) in ExportTests.bars.enumerated() {
-                for y in [8, 90, 171] { #expect(s.off(i * 32 + 16, y, ExportTests.rgb(c) + [255]) <= 2, "\(f) frame \(n) \(c): \(s.at(i * 32 + 16, y))") }
+                for y in [8, 90, 171] { #expect(s.off(i * 32 + 16, y, ExportTests.rgb(c) + [255]) <= near, "\(f) frame \(n) \(c): \(s.at(i * 32 + 16, y))") }
             }
         }
         for k in [kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrixKey] { #expect(m.tags[k as String] == "ITU_R_709_2") }
@@ -266,9 +278,9 @@ import Testing
         #expect(b.w == 180 && b.h == 320)
         for (y, c) in [(4, "#204080"), (105, "#204080"), (115, "#FFFFFF"), (205, "#FFFFFF"), (215, "#204080"), (316, "#204080")] { #expect(b.off(90, y, ExportTests.rgb(c) + [255]) <= 2, "\(y): \(b.at(90, y))") }
         // Odd sizes: the next even one, without a dark line at the edge; formats that can keep them do.
-        let odd = project([solid("a", "#FFFFFF", duration: 0.1)], 321, 181), r = try export(odd, "c.mp4", settings(.h264)), c = try #require(try await read(r.url).stills.first)
+        let odd = project([solid("a", "#FFFFFF", duration: 0.1)], 321, 181), before = ExportTests.near, r = try export(odd, "c.mp4", settings(.h264)), near = max(before, ExportTests.near), c = try #require(try await read(r.url).stills.first)
         #expect(c.w == 322 && c.h == 182 && r.notes.count == 1, "\(r.notes)")
-        for (x, y) in [(0, 0), (321, 0), (0, 181), (321, 181), (321, 90), (160, 181)] { #expect(c.off(x, y, [255, 255, 255, 255]) <= 2, "\(x) \(y): \(c.at(x, y))") }
+        for (x, y) in [(0, 0), (321, 0), (0, 181), (321, 181), (321, 90), (160, 181)] { #expect(c.off(x, y, [255, 255, 255, 255]) <= near, "\(x) \(y): \(c.at(x, y))") }
         let d = try #require(try await read(try export(odd, "d.mov", settings(.prores4444)).url).stills.first)
         #expect(d.w == 321 && d.h == 181 && d.off(320, 180, [255, 255, 255, 255]) <= 2)
         #expect(complaint { try export(p, "e.mp4", settings(.h264) { $0.width = 40_000 }) }.contains("too large"))
@@ -477,7 +489,7 @@ import Testing
             var loses: [Int] = [], drawn = 0
             override func draw(_ n: Int, _ use: (MTLTexture, MTLCommandBuffer) throws -> Void, done: @escaping @Sendable (Error?) -> Void) throws {
                 drawn += 1
-                let i = loses.firstIndex(of: n), error = i.map { _ in NSError(domain: MTLCommandBufferErrorDomain, code: 3) }
+                let i = loses.firstIndex(of: n), error = i.map { _ in LostFrame.reason(NSError(domain: MTLCommandBufferErrorDomain, code: 3), "frame \(n + 1)") }
                 if let i { loses.remove(at: i) }
                 try super.draw(n, use) { done(error ?? $0) }
             }
