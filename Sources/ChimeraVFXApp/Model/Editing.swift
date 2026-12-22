@@ -214,6 +214,15 @@ extension AppModel {
         return here.first { $0.lane == 0 }.map { [$0] } ?? here.max { $0.lane < $1.lane }.map { [$0] } ?? []
     }
 
+    func isLocked(_ k: Clip) -> Bool { k.locked || comp.lane(k.lane).locked }
+
+    /// Those of some clips that may be changed. When there are none it says why: `hint` when there was nothing to begin with.
+    func changeable(_ list: [Clip], hint: String) -> [Clip] {
+        let free = list.filter { !isLocked($0) }
+        if free.isEmpty { say(list.isEmpty ? hint : list.count == 1 ? "“\(list[0].name)” is locked." : "These clips are locked.") }
+        return free
+    }
+
     /// Cuts the selected clips (or the main one) at the playhead. `all` cuts every lane.
     func split(all: Bool = false) {
         let t = player.time, list = all ? comp.clips.filter { !$0.locked && !comp.lane($0.lane).locked } : aimed, id = compID
@@ -361,6 +370,8 @@ extension AppModel {
 
     func addTransition(_ type: String, preset: String? = nil, at places: [TransitionRef], duration: Double = 0.5) {
         guard let def = EffectRegistry.shared[type] else { return }
+        let ids = Set(changeable(places.compactMap { comp.clip($0.clip) }, hint: "Select a clip first.").map(\.id)), places = places.filter { ids.contains($0.clip) }
+        guard !places.isEmpty else { return }
         let params = def.presets.first { $0.id == preset || $0.name == preset }?.values.mapValues { Prop($0) } ?? [:]
         editComp("Add \(def.name)") { c in
             for r in places {
@@ -404,8 +415,8 @@ extension AppModel {
     @discardableResult
     func addEffect(_ type: String, preset: String? = nil, params: [String: Value] = [:], to ids: [ID]? = nil) -> [ID] {
         guard let def = EffectRegistry.shared[type] else { say("There is no effect “\(type)”.", bad: true); return [] }
-        let list = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }
-        guard !list.isEmpty else { say(def.kind == .audio ? "Select a clip with sound first." : "Select a clip first."); return [] }
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { def.kind == .audio ? $0.kind.hasAudio : ($0.kind.isVisual) }, hint: def.kind == .audio ? "Select a clip with sound first." : "Select a clip first.")
+        guard !list.isEmpty else { return [] }
         var values = def.presets.first { $0.id == preset || $0.name == preset }?.values ?? [:]
         values.merge(params) { $1 }
         var made: [ID] = []

@@ -35,9 +35,7 @@ extension AppModel {
             guard let s = PresetRegistry.shared.stack(id) else { return }
             var to: [ID]?
             if case .clip(let c) = place, !selection.contains(c) { to = [c] }
-            edit("Add \(s.name)", gesture: "stack") { _ in }
-            for e in s.effects where EffectRegistry.shared[e.type] != nil { addEffectQuietly(e.type, e.params, to: to, name: "Add \(s.name)") }
-            endGesture()
+            add(stack: s, to: to)
         case .look(let id):
             guard let look = LookStore.shared.find(id) else { return }
             var to: [ID]?
@@ -88,20 +86,23 @@ extension AppModel {
         return list.map { $0.shifted(p) }
     }
 
-    private func addEffectQuietly(_ type: String, _ values: [String: Value], to ids: [ID]?, name: String) {
-        let list = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }
-        edit(name, gesture: "stack") { p in
+    /// Puts all the effects of a stack on clips, in one step.
+    private func add(stack s: EffectStack, to ids: [ID]?) {
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip first.")
+        guard !list.isEmpty else { return }
+        edit("Add \(s.name)") { p in
             for k in list {
-                let e = Effect(id: p.newID("e"), type: type, params: values.mapValues { Prop($0) })
-                _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects.append(e) } }
+                let new = s.effects.filter { EffectRegistry.shared[$0.type] != nil }.map { Effect(id: p.newID("e"), type: $0.type, params: $0.params.mapValues { Prop($0) }) }
+                _ = p.edit(compID) { c in if let i = c.index(k.id) { c.clips[i].effects += new } }
             }
         }
+        if selection.isEmpty, let k = list.first { select(k.id) }
     }
 
     /// Puts a ChimeraFX look on clips, or replaces the one they have.
     func apply(look: Look, to ids: [ID]? = nil) {
-        let list = (ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }
-        guard !list.isEmpty else { say("Select a clip to grade first."); return }
+        let list = changeable((ids?.compactMap { comp.clip($0) } ?? aimed).filter { $0.kind.isVisual }, hint: "Select a clip to grade first.")
+        guard !list.isEmpty else { return }
         let v = Prop(.text(look.json))
         edit("Look: \(look.name)") { p in
             for k in list {
@@ -116,8 +117,8 @@ extension AppModel {
     }
 
     func apply(motion m: MotionPreset, duration: Double? = nil, amount: Double = 1) {
-        let list = aimed.filter { m.kinds.contains($0.kind) }
-        guard !list.isEmpty else { say(aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn't work on this kind of clip."); return }
+        let list = changeable(aimed.filter { m.kinds.contains($0.kind) }, hint: aimed.isEmpty ? "Select a clip to animate first." : "“\(m.name)” doesn't work on this kind of clip.")
+        guard !list.isEmpty else { return }
         let e = evaluator, now = player.time
         editComp("\(m.name) Motion") { c in
             for k in list {
