@@ -287,6 +287,12 @@ final class LaneScene {
         for (id, p) in from { if let b = blocks[id] { glides[id] = glide(b.clip, from: p) } }
     }
 
+    /// What a transition is called. Between two sounds all are the same.
+    func name(_ w: TransitionWindow) -> String {
+        let sides = [w.from, w.to].compactMap { $0.flatMap { blocks[$0]?.clip.kind } }
+        return sides.contains { $0 != .audio } ? EffectRegistry.shared[w.transition.type]?.name ?? w.transition.type : "Crossfade"
+    }
+
     /// Seconds of a transition for which its clips have no source left: they slow down there.
     func missing(_ w: TransitionWindow) -> Double {
         guard let p = project, let a = blocks[w.from ?? ""]?.clip, let b = blocks[w.to ?? ""]?.clip else { return 0 }
