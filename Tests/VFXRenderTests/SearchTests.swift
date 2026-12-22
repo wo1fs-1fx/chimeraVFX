@@ -34,6 +34,8 @@ import VFXEffects
         // Filler counts only when there is nothing else.
         #expect(SearchWords("make it look like the video").list == ["make", "it", "look", "like", "the", "video"] && SearchWords("make it foggy").list == ["foggy"] && SearchWords(" ,! ").isEmpty)
         #expect(score("foggy", SearchText("Fog")) > 0 && score("noisy", SearchText("Noise")) > 0 && score("flickering", SearchText("Flicker")) > 0)
+        // There is no ending in it.
+        #expect(score("speed", SearchText("Speech Bubble")) == 0)
         #expect(SearchText("Fog").fit(SearchWords("thick fog")).found == 1)
     }
 }

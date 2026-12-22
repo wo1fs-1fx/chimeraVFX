@@ -37,8 +37,9 @@ public struct SearchWords: Sendable {
     private static func whole(_ words: [String]) -> String { let s = words.joined(); return s.count > 3 && s.hasSuffix("s") ? String(s.dropLast()) : s }
 
     /// What a word begins like without its ending: "foggy" and "fogs" as "fog", "flickering" as "flicker", "noisy" as "nois", which "noise" begins with, too.
-    static func stem(_ w: String) -> String? {
-        guard let end = ["ing", "ed", "y", "s"].first(where: { w.hasSuffix($0) && w.count > $0.count + 2 }) else { return nil }
+    /// (In "speed" and "bleed" there is no ending.)
+    public static func stem(_ w: String) -> String? {
+        guard !w.hasSuffix("eed"), let end = ["ing", "ed", "y", "s"].first(where: { w.hasSuffix($0) && w.count > $0.count + 2 }) else { return nil }
         var s = w.dropLast(end.count)
         if s.count > 3, let l = s.last, s.dropLast().last == l, !"aeiouls".contains(l) { s.removeLast() }
         return String(s)
