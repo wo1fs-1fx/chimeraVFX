@@ -192,10 +192,10 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
     ]
 
     @Test(arguments: ["whole", "see-through", "half size"]) func toolsMatchChimeraFX(_ kind: String) throws {
-        let small = Pixels.scene(240, 135, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
+        let small = Pixels.scene(192, 108, alpha: kind == "see-through", lights: 2), scale = kind == "half size" ? 0.5 : 1
         for (type, params) in Self.spatial {
-            // The original takes a second for stars and streaks on a larger picture.
-            let p = kind == "whole" && !["starFilter", "shutterStreak"].contains(type) ? Pixels.opaque : small
+            // The original does these in JavaScript, which takes a second on a larger picture.
+            let p = kind == "whole" && !["starFilter", "shutterStreak", "lensDistortion", "chromaticAberration"].contains(type) ? Pixels.opaque : small
             let look = look([(type, params)]), right = try Reference.draw(look, on: p, scale: scale)
             let d = try draw(look, on: p, scale: scale).off(right), change = right.off(p)
             // Half floats, and one percent of what the tool does. Light can add up to several times white.
@@ -760,6 +760,13 @@ private func temporary<R>(_ body: (URL) async throws -> R) async throws -> R {
                 #expect(r.status == 400 && r.json["error"]?.text?.isEmpty == false, "\(bad)")
             }
             #expect(await heard.looks.count == 1)
+            // The app can say why a look can't be applied, and the Studio shows that.
+            let gone = try StudioSession(picture: picture(40, 20), look: nil, name: "Gone", storage: root, apply: { _ in throw CommandError("“Gone” was deleted.") }, closed: {})
+            defer { gone.stop() }
+            for _ in 0..<2 {
+                let no = try ask(gone, "POST /api/apply", body: "{\"look\": \(mine)}")
+                #expect(no.status == 409 && no.json["ok"]?.bool == false && no.json["error"]?.text == "“Gone” was deleted.")
+            }
             // A page that loads again says goodbye too, but is back at once.
             #expect(try ask(s, "POST /api/bye?session=wrong", token: "").status == 204)
             #expect(try ask(s, "POST /api/bye?session=\(token(s))", token: "").status == 204)

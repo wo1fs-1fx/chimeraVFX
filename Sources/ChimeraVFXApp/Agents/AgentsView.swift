@@ -88,7 +88,7 @@ struct AgentLog: View {
             .frame(height: min(height, CGFloat(lines.count) * 39 + 12))
             HStack(spacing: 4) {
                 if let s = model.done.last, let who = s.who {
-                    LinkButton("Undo Last Agent Change", symbol: "arrow.uturn.backward", size: 11.5) { model.undo() }.help("Undo \(s.name) by \(who)")
+                    LinkButton("Undo Last Agent Change", symbol: "arrow.uturn.backward", size: 11.5) { model.undo() }.help("Undo \(s.name.gist.typeset) by \(who)")
                 }
                 Spacer()
                 LinkButton("Clear", size: 11.5, quiet: true) { model.agents.clear() }
@@ -111,7 +111,7 @@ private struct AgentRow: View {
             Image(systemName: line.ok ? (reads ? "eye" : "checkmark") : "exclamationmark.triangle.fill").font(.system(size: line.ok ? 9 : 10, weight: .semibold))
                 .foregroundStyle((line.ok ? (reads ? Theme.text3 : Theme.accent) : Theme.bad).ui).frame(width: 14, height: 15)
             VStack(alignment: .leading, spacing: 2) {
-                Text(first.typeset).font(Theme.font(12, 500).ui).foregroundStyle((line.ok ? (reads ? Theme.text2 : Theme.text) : Theme.bad).ui)
+                Text((line.message.isEmpty ? line.op : line.message.gist).typeset).font(Theme.font(12, 500).ui).foregroundStyle((line.ok ? (reads ? Theme.text2 : Theme.text) : Theme.bad).ui)
                 Text(([line.who, line.op] + [elsewhere?.name].compactMap { $0 }).joined(separator: "  ·  ")).font(Theme.font(10.5, 450).ui).foregroundStyle(Theme.text3.ui)
             }
             Spacer(minLength: 4)
@@ -128,12 +128,6 @@ private struct AgentRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The first sentence of the answer; the rest shows while the pointer rests on it.
-    private var first: String {
-        let l = line.message.split(whereSeparator: \.isNewline).first.map(String.init) ?? line.op
-        let s = l.range(of: ". ").map { String(l[..<$0.lowerBound]) } ?? l
-        return s.hasSuffix(".") || s.hasSuffix(":") ? String(s.dropLast()) : s
-    }
     /// The project it was about, when that isn't the one on screen.
     private var elsewhere: (id: ID, name: String)? {
         guard let p = line.project, p != model.project?.id, let n = model.agents.names[p] else { return nil }

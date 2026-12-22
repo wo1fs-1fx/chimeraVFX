@@ -13,8 +13,8 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     ///   - name: the clip's name.
     ///   - key: what the window belongs to, such as the id of the effect. Without it, the name.
     ///   - frame: the frame at the playhead, asked for when the user presses Reload.
-    ///   - apply: puts a look (JSON) on the clip. Called every time the user presses Apply; the window stays open.
-    static func open(picture: CGImage, look: String?, name: String, key: String? = nil, frame: (@MainActor @Sendable () async -> CGImage?)? = nil, apply: @escaping @MainActor (String) -> Void) {
+    ///   - apply: puts a look (JSON) on the clip. Called every time the user presses Apply; the window stays open. What it throws is shown there.
+    static func open(picture: CGImage, look: String?, name: String, key: String? = nil, frame: (@MainActor @Sendable () async -> CGImage?)? = nil, apply: @escaping @MainActor (String) throws -> Void) {
         let key = key ?? name
         if let w = windows[key] { w.again(picture, look, frame, apply); return }
         do { windows[key] = try StudioWindow(picture, look, name, key, frame, apply) } catch {
@@ -47,8 +47,8 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     /// The session calls back through this, so that it doesn't keep the window alive.
     @MainActor private final class Relay {
         weak var window: StudioWindow?
-        var apply: (String) -> Void
-        init(_ apply: @escaping (String) -> Void) { self.apply = apply }
+        var apply: (String) throws -> Void
+        init(_ apply: @escaping (String) throws -> Void) { self.apply = apply }
     }
 
     /// The app's menu commands are for the video. Pressed here, only those about windows and text go through to the menu, and only
@@ -63,9 +63,9 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         }
     }
 
-    private init(_ picture: CGImage, _ look: String?, _ name: String, _ key: String, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) -> Void) throws {
+    private init(_ picture: CGImage, _ look: String?, _ name: String, _ key: String, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) throws -> Void) throws {
         let relay = Relay(apply)
-        session = try StudioSession(picture: picture, look: look, name: name, apply: { relay.window?.take($0) }, closed: { relay.window?.leave() })
+        session = try StudioSession(picture: picture, look: look, name: name, apply: { try relay.window?.take($0) }, closed: { relay.window?.leave() })
         if let frame { session.onReload(frame) }
         self.relay = relay
         self.name = name
@@ -108,7 +108,7 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.makeFirstResponder(web)
     }
 
-    private func again(_ picture: CGImage, _ look: String?, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) -> Void) {
+    private func again(_ picture: CGImage, _ look: String?, _ frame: (@MainActor @Sendable () async -> CGImage?)?, _ apply: @escaping (String) throws -> Void) {
         relay.apply = apply
         session.update(picture: picture)
         if let frame { session.onReload(frame) }
@@ -123,9 +123,9 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func take(_ look: String) {
+    private func take(_ look: String) throws {
+        try relay.apply(look)
         known = look
-        relay.apply(look)
         web.evaluateJavaScript("ChimeraFXUI.app.markCloseBaseline()")
     }
 
@@ -152,9 +152,8 @@ final class StudioWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         a.addButton(withTitle: "Don’t Apply").hasDestructiveAction = true
         switch await a.beginSheetModal(for: window) {
         case .alertFirstButtonReturn:
-            guard let text = await ask("JSON.stringify(ChimeraFXUI.state.look)") as? String, let look = try? ChimeraFX.validate(text) else { return }
-            relay.apply(look)
-            leave()
+            guard let text = await ask("JSON.stringify(ChimeraFXUI.state.look)") as? String else { return }
+            do { try relay.apply(ChimeraFX.validate(text)); leave() } catch { await NSAlert(error: error).beginSheetModal(for: window) }
         case .alertThirdButtonReturn: leave()
         default: break
         }

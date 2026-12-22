@@ -16,6 +16,7 @@ struct ToastView: View {
                     .frame(maxWidth: 640)
                     .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .scale(scale: 0.97).combined(with: .opacity)))
                     .id(t.id)
+                    .onAppear { Aloud.say(t.text.typeset) }
             }
         }
         .padding(.bottom, 22)
@@ -49,9 +50,24 @@ private struct ToastCard: View {
     }
 }
 
+/// Tells people who work with VoiceOver what comes up without the keyboard going there: messages, questions, what the palette found.
+@MainActor enum Aloud {
+    static func say(_ s: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled, let w = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        NSAccessibility.post(element: w, notification: .announcementRequested, userInfo: [.announcement: s, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+}
+
 extension String {
     /// With the apostrophes of print. The engine's messages have plain ones, which agents and scripts prefer.
     var typeset: String { contains("'") ? replacingOccurrences(of: "(?<=\\p{L})'(?=\\p{L})", with: "’", options: .regularExpression) : self }
+
+    /// The first sentence, for lists with one line for each. The rest shows while the pointer rests on it.
+    var gist: String {
+        let l = split(whereSeparator: \.isNewline).first.map(String.init) ?? self
+        let s = l.range(of: ". ").map { String(l[..<$0.lowerBound]) } ?? l
+        return s.hasSuffix(".") || s.hasSuffix(":") ? String(s.dropLast()) : s
+    }
 }
 
 /// Words that do something, without a box around them.

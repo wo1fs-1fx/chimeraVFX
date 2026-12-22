@@ -49,8 +49,7 @@ enum Check {
         if let o = k.props["opacity"], o.keys.isEmpty, o.expression == nil, o.value.number <= 0 { return false }
         switch k.kind {
         case .video, .image, .comp: return true
-        // Clear solids carry generators; on their own they are gaps.
-        case .solid: return k.prop("color").value.color.a > 0.01 || !k.effects.isEmpty
+        case .solid: return !Edits.isGap(k)
         default: return false
         }
     }
@@ -69,7 +68,7 @@ enum Check {
         let end = c.fixedDuration ?? c.duration
         if end > last + c.frame * 1.01 {
             let late = c.clips.filter { $0.end > last + c.frame && $0.enabled }.sorted { $0.end > $1.end }
-            let fix: JSON? = late.count == 1 ? ["op": "trim", "project": .string(p.id), "clip": .string(late[0].id), "end": .number(last.tidy)] : nil
+            let fix: JSON? = late.count == 1 ? ["op": "trim", "project": .string(p.id), "clip": .string(late[0].id), "end": .number(last.tidy)] : .none
             out.append(Item(text: "The picture ends at \(Show.time(last)), but \(late.isEmpty ? "the video" : Finder.some(late, 4)) \(late.count > 1 ? "go" : "goes") on until \(Show.time(end)): black at the end.", clips: late.map(\.id), time: last, fix: fix))
         }
         return out
@@ -178,7 +177,7 @@ enum Check {
                 if let g = Glance(r.image), g.brightest < 0.03, c.clips.contains(where: { $0.contains(t) && [.video, .image, .comp].contains($0.kind) && $0.enabled }) {
                     out.append(Item(level: .hint, text: "The picture is black at \(Show.time(t)), although a clip is there.", time: t))
                 }
-            } catch { return out + [Item(text: "The frame at \(Show.time(t)) can't be drawn: \(error)", time: t)] }
+            } catch { return out + [Item(text: "The frame at \(Show.time(t)) can't be drawn: \(Show.error(error))", time: t)] }
         }
         for k in main.filter({ !$0.effects.isEmpty }).prefix(60) { out += tools.deserted([k], p, c, at: settled(k)).map { Item(text: $0, clips: [k.id], time: settled(k)) } }
         out += contrast(p, c, tools)

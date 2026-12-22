@@ -52,14 +52,6 @@ enum LookShaders {
     // Where the picture lies in its texture, in pixels, and what sizes are measured with.
     struct At { float2 origin; float2 size; float unit; float scale; float2 spare; };
 
-    // What a shader returns for a picture of halves. Left to itself the GPU cuts numbers off when it stores them,
-    // and every step would make the picture a little darker.
-    struct Rounded {
-      half4 color [[color(0)]];
-      Rounded(float4 c) : color(half4(c)) {}
-      Rounded(float c) : color(half4(half(c))) {}
-    };
-
     static float2 cell(float4 position, constant At &at) { return position.xy - at.origin; }        // pixels from the picture's corner
     static float2 across(float4 position, constant At &at) { return cell(position, at) / at.size; }  // 0…1 across the picture
 

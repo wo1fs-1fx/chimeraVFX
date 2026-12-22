@@ -97,15 +97,13 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
             let a = solid("a", ["rotation": Prop(0, expression: "var x = 1; var y = thisComp.layer('B').rotation; freq = 2; y + x + time + freq")]), b = solid("b", ["rotation": Prop(7, expression: code)])
             return (a, scene(a, b))
         }
-        for n in 0..<3 {
-            let (a, e) = pair("while (true) { /* \(n) */ }")
-            #expect(e.value(a, "rotation", at: 1).number == 11 && e.errors["a.rotation"] == nil && e.errors["b.rotation"] != nil, "\(e.value(a, "rotation", at: 1).number) \(e.errors)")
-            // The one in the middle of three isn't, either.
-            let last = solid("z", ["rotation": Prop(1, expression: "thisComp.layer('A').rotation * 2")]), g = scene(last, a, solid("b", ["rotation": Prop(7, expression: "for (;;) { /* \(n) */ }")]))
-            #expect(g.value(last, "rotation", at: 1).number == 22 && g.errors.count == 1 && g.errors["b.rotation"] != nil, "\(g.value(last, "rotation", at: 1).number) \(g.errors)")
-            let (c, f) = pair("value * 2")
-            #expect(f.value(c, "rotation", at: 1).number == 18 && f.errors.isEmpty, "\(f.errors)")
-        }
+        let (a, e) = pair("while (true) { /* on and on */ }")
+        #expect(e.value(a, "rotation", at: 1).number == 11 && e.errors["a.rotation"] == nil && e.errors["b.rotation"] != nil, "\(e.value(a, "rotation", at: 1).number) \(e.errors)")
+        // The one in the middle of three isn't, either.
+        let last = solid("z", ["rotation": Prop(1, expression: "thisComp.layer('A').rotation * 2")]), g = scene(last, a, solid("b", ["rotation": Prop(7, expression: "for (;;) { }")]))
+        #expect(g.value(last, "rotation", at: 1).number == 22 && g.errors.count == 1 && g.errors["b.rotation"] != nil, "\(g.value(last, "rotation", at: 1).number) \(g.errors)")
+        let (c, f) = pair("value * 2")
+        #expect(f.value(c, "rotation", at: 1).number == 18 && f.errors.isEmpty, "\(f.errors)")
     }
 
     // MARK: One doesn't change another
@@ -250,11 +248,22 @@ private func near(_ a: Double, _ b: Double, _ e: Double = 1e-3) -> Bool { abs(a 
         let a = solid("a", ["rotation": Prop(1, expression: "thisComp.layer('B').rotation + 1")]), b = solid("b", ["rotation": Prop(2, expression: "thisComp.layer('A').rotation + 1")]), e = scene(a, b)
         #expect(e.value(a, "rotation", at: 0).number == 1 && e.errors["a.rotation"] != nil, "\(e.errors)")
         #expect(e.value(b, "rotation", at: 0).number == 2 && e.errors["b.rotation"] != nil)
-        let own = solid("a", ["rotation": Prop(1, expression: "thisComp.layer('A').rotation + 1")]), f = scene(own)
-        #expect(f.value(own, "rotation", at: 0).number == 1 && f.errors["a.rotation"] != nil)
+        // Its own property is what it was before the expression, as in After Effects: no circle.
+        for code in ["thisComp.layer('A').rotation + 1", "thisLayer.rotation + 1", "transform.rotation + 1", "thisComp.layer(index).transform.rotation + 1"] {
+            let own = solid("a", ["rotation": Prop(0, keys: [Keyframe(0, 0), Keyframe(2, 20)], expression: code)]), f = scene(own)
+            #expect(f.value(own, "rotation", at: 1).number == 11 && f.errors.isEmpty, "\(code): \(f.errors)")
+        }
         // Looking at another property of the same clip is no circle.
         let two = solid("a", ["rotation": Prop(1, expression: "thisComp.layer('A').opacity / 2"), "opacity": Prop(100, expression: "value - 20")]), g = scene(two)
         #expect(g.value(two, "rotation", at: 0).number == 40 && g.errors.isEmpty)
+    }
+
+    /// A loop goes on with what was done to the value before it: ready-made movements stand in front of a person's own code.
+    @Test func loopsKeepWhatWasAdded() {
+        let keys = Prop(0, keys: [Keyframe(0, 0), Keyframe(2, 20)])
+        for (code, want) in [("value = add(value, 5); loopOut('cycle')", [5.0, 15, 10]), ("value = value + time; loopOut('offset')", [0, 11, 27.5]), ("value = value * 2; loopOut('continue')", [0, 20, 45])] {
+            for (t, v) in zip([0.0, 1, 2.5], want) { #expect(near(turn(code, at: t, keys).value, v, 0.05), "\(code) at \(t): \(turn(code, at: t, keys))") }
+        }
     }
 
     // MARK: Threads

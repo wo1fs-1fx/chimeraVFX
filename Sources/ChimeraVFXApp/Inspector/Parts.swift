@@ -24,7 +24,15 @@ struct TextBox: NSViewRepresentable {
 
     @MainActor final class Handle {
         fileprivate(set) weak var view: NSTextView?
-        func focus() { view.map { v in _ = v.window?.makeFirstResponder(v); v.selectAll(nil) } }
+        /// Asked for before the field was in the window: it takes the cursor as soon as it is.
+        private var waits = false
+        func focus() {
+            guard let v = view, let w = v.window else { waits = true; return }
+            waits = false
+            w.makeFirstResponder(v)
+            v.selectAll(nil)
+        }
+        fileprivate func arrived() { if waits { DispatchQueue.main.async { if self.waits { self.focus() } } } }
     }
 
     static let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -47,6 +55,7 @@ struct TextBox: NSViewRepresentable {
         v.delegate = context.coordinator
         v.leave = { [weak k = context.coordinator] in k?.end() }
         v.enter = { [weak k = context.coordinator] in k?.begin() }
+        v.arrive = { [weak handle] in handle?.arrived() }
         handle?.view = v
         return v
     }
@@ -68,7 +77,7 @@ struct TextBox: NSViewRepresentable {
 
     final class Writer: NSTextView {
         var prompt = ""
-        var leave: () -> Void = {}, enter: () -> Void = {}
+        var leave: () -> Void = {}, enter: () -> Void = {}, arrive: () -> Void = {}
         private var outside: Any?
 
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
@@ -83,7 +92,10 @@ struct TextBox: NSViewRepresentable {
             setSelectedRange(NSRange(location: 0, length: 0))
             return super.resignFirstResponder()
         }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { listen(false); leave() } }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { listen(false); leave() } else { arrive() }
+        }
 
         /// Ends typing when something else is clicked, before that click does what it does.
         private func listen(_ on: Bool) {
@@ -151,6 +163,7 @@ struct Dial: View {
     @State private var turn: (last: Double, sum: Double)?
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlName) private var name
     private let size: CGFloat = 19
 
     private func angle(_ p: CGPoint) -> Double {
@@ -187,6 +200,8 @@ struct Dial: View {
         })
         .opacity(enabled ? 1 : 0.55)
         .help("Turn it. Shift turns in steps of 15°")
+        .accessibilityElement().accessibilityLabel(name).accessibilityValue(Calc.text(value, digits: 1) + "°")
+        .accessibilityAdjustableAction { change(value + ($0 == .increment ? 15 : -15), true) }
     }
 }
 

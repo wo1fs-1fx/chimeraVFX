@@ -132,7 +132,7 @@ struct EffectHead: View {
                 IconButton("circle.dashed.inset.filled", k.mask(m).map { "Only inside the mask “\($0.name)”. Click to select it" } ?? "Its mask is gone", size: 20, glyph: 10.5, tint: Theme.rose) { desk.pick(mask: m); desk.fold(Part.masks.rawValue, true) }
             }
             if d != nil {
-                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to see the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
+                CompareButton(symbol: "circle.lefthalf.filled", help: "Hold to \(d?.kind == .audio ? "hear" : "see") the clip without it") { down in desk.model.viewer.bypass = down ? id : nil; desk.model.player.refresh() }
                 // Looks are chosen in the card itself.
                 if e.type != ChimeraFX.effect { MenuButton("swatchpalette", "Presets", size: 20, glyph: 10.5, tint: Theme.text3, left: { desk.model.player.tryOut(nil) }) { desk.presets(e, k) } }
             }

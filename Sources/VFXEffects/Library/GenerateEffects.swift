@@ -376,7 +376,7 @@ enum GenerateEffects {
     static let gridLines = EffectDef(
         "gridLines", "Grid", .generate, kind: .generator,
         about: "A thin technical grid, flat or in perspective, with brighter lines every few cells, for blueprints, tech intros and data scenes.",
-        tags: ["background", "lines", "blueprint", "technical", "graph", "perspective", "floor", "hud", "cyber", "mesh"],
+        tags: ["background", "lines", "blueprint", "technical", "perspective", "floor", "hud", "cyber", "mesh", "notebook", "graph paper"],
         params: [
             .choice("view", "View", "flat", [("flat", "Flat"), ("floor", "Floor"), ("room", "Floor and Ceiling")]),
             .px("spacing", "Spacing", 45, 4...1000, "Size of the small cells", slider: 12...200),

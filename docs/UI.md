@@ -30,8 +30,13 @@ Sources/ChimeraVFXApp/
   refresh of the display, so read it only where it is drawn. `player.calm` moves ten times a second: use that for values in panels.
 - `player.peek(t)` shows another frame without moving the playhead (skimming, the edge being trimmed); `player.tryOut { comp in … }` shows a
   change that isn't made (an effect while the pointer is on its thumbnail); `viewer.bypass = id` shows the picture without an effect. Pass nil to end them.
+- What other panels can ask of the picture: `viewer.typing = clip` writes in a text, `viewer.shaping = clip` opens the points of a drawn shape,
+  `viewer.tool` puts a tool in the hand, `viewer.pick { color in … }` lets the person click a color, `model.takePicture { image in … }` gives
+  the frame that shows, at its full size.
 - `Stage` (VFXRender) knows where clips lie in the picture: size, placement, crop, what is under a point.
 - Dragging from the library: `Dragged.start([item])` / `Dragged.writer`, and `Dragged.load(info)` where it lands.
+- Effects and looks can be new at any time, because agents write them and people save them: lists made from `EffectRegistry` and `LookStore`
+  listen to their `changed` notifications. `CustomEffects.isMine` tells one's own effects from the built-in ones.
 
 ## The look
 
@@ -66,6 +71,9 @@ The app can be worked from a script while its window stays out of sight. Nothing
 ```
 $SP/bin/drive <build folder> script.json        # see Debug/Driver.swift for the steps
 ```
+
+Only debug builds have the driver. To measure a Release build, make it with `swift build -c release -Xswiftc -DDEBUG` in a build folder of its
+own; one without that flag refuses `--drive`, because it would open a window in front of the person.
 
 ```json
 [{"size": [1512, 920]}, {"demo": "edit"}, {"wait": 0.5}, {"click": [300, 700]}, {"drag": [[300, 700], [420, 700]], "snap": "/…/while-dragging.png"},

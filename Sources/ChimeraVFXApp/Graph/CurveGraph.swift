@@ -167,17 +167,26 @@ final class CurveGraph: NSView {
     /// The range that shows all lines that are visible at this moment, with some air.
     private func wanted() -> (lo: Double, hi: Double)? {
         let a = space.time(0), b = space.time(bounds.width)
-        var lo = speed ? 0 : Double.infinity, hi = speed ? 0 : -Double.infinity
+        var seen: [(line: Line, low: Double, high: Double)] = []
         for l in lines {
-            let r = l.track.around(a - l.start, b - l.start), t = l.track, f = goals[l.ref] ?? l.fit
-            func see(_ x: Double) { let g = f.up(x); lo = min(lo, g); hi = max(hi, g) }
-            if r.count < 2 { see(r.isEmpty ? t.height(0, l.dim, speed: speed) : (speed ? 0 : t.value(r.lowerBound, l.dim))); continue }
-            // With thousands of keyframes in view these say enough, and the ways between some of them.
-            if r.count > 400 { for i in r { see(speed ? t.pace(i, l.dim) : t.value(i, l.dim)) } }
-            for i in stride(from: r.lowerBound, to: r.upperBound - 1, by: max(1, r.count / 300)) {
-                let p = t.piece(i), x = speed ? p.speedReach[t.path ? 0 : l.dim] : p.valueReach[l.dim]
-                see(x.lowerBound); see(x.upperBound)
+            let r = l.track.around(a - l.start, b - l.start), t = l.track
+            // (The lines of a property follow each other.)
+            if seen.last?.line.ref != l.ref { seen.append((l, .infinity, -.infinity)) }
+            let n = seen.count - 1
+            func see(_ x: Double) { seen[n].low = min(seen[n].low, x); seen[n].high = max(seen[n].high, x) }
+            if r.count < 2 { see(r.isEmpty ? t.height(0, l.dim, speed: speed) : (speed ? 0 : t.value(r.lowerBound, l.dim))) } else {
+                // With thousands of keyframes in view these say enough, and the ways between some of them.
+                if r.count > 400 { for i in r { see(speed ? t.pace(i, l.dim) : t.value(i, l.dim)) } }
+                for i in stride(from: r.lowerBound, to: r.upperBound - 1, by: max(1, r.count / 300)) {
+                    let p = t.piece(i), x = speed ? p.speedReach[t.path ? 0 : l.dim] : p.valueReach[l.dim]
+                    see(x.lowerBound); see(x.upperBound)
+                }
             }
+        }
+        var lo = speed ? 0 : Double.infinity, hi = speed ? 0 : -Double.infinity
+        for s in seen where s.low <= s.high {
+            let f = goals[s.line.ref] ?? s.line.fit, x = speed ? s.low...s.high : s.line.track.widened(s.low...s.high)
+            lo = min(lo, f.up(x.lowerBound)); hi = max(hi, f.up(x.upperBound))
         }
         // What expressions make of them belongs to it.
         if !speed {
@@ -185,8 +194,7 @@ final class CurveGraph: NSView {
         }
         guard lo <= hi else { return nil }
         if hi - lo < 1e-6 {
-            let span = lines.last?.track.spec?.range.map { min(10, ($0.upperBound - $0.lowerBound) * 0.1) } ?? 10
-            let room = state.normalized ? 0.5 : max(abs(lo) * 0.15, speed ? 1 : span)
+            let room = state.normalized ? 0.5 : (speed ? 1 : lines.last?.track.room(at: lo) ?? 1)
             lo -= room; hi += room
         }
         let air = min(20, (space.bottom - space.top) * 0.12), k = (hi - lo) / max(10, space.bottom - space.top - 2 * air)

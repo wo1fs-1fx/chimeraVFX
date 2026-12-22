@@ -85,7 +85,7 @@ public final class ProjectStore: @unchecked Sendable {
                 info.modified = stamp.date
                 lock.lock(); infos[id] = (stamp, info); lock.unlock()
                 out.append(info)
-            } catch { bad.append((id, "\(error)")) }
+            } catch { bad.append((id, Show.error(error))) }
         }
         return (out, bad)
     }

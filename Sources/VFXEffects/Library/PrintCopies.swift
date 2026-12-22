@@ -102,7 +102,7 @@ extension PrintEffects {
             .percent("contrast", "Contrast", 45, 0...100, "Harder or softer before the dots are made"),
             .percent("fade", "Faded paper", 30, 0...100, "Thermal print pales and the paper turns brown"),
             .percent("received", "Received", 100, 0...100, "How much of the page has arrived; keyframe it to print the picture line by line"),
-            .text("header", "Top line", "FROM: 555 0134     TO: 555 0199     PAGE 01/01"),
+            .text("header", "Top line", "FROM: 555 0134     TO: 555 0199     PAGE 01/01", "What the sending machine prints along the top; empty for none"),
             .seed(),
         ],
         presets: [
@@ -175,7 +175,7 @@ extension PrintEffects {
         tags: ["thermal", "ticket", "label", "till", "dither", "1-bit", "shop"],
         params: [
             .percent("heat", "Darkness", 80, 0...100, "How hot the print head is"),
-            .px("size", "Dot size", 3.5, 1...30, "", slider: 1...12),
+            .px("size", "Dot size", 3.5, 1...30, "Large dots look like a cheap label printer", slider: 1...12),
             .percent("fade", "Faded band", 45, 0...100, "A stretch where the print goes pale"),
             .percent("worn", "Worn head", 40, 0...100, "White lines where dots are dead, and uneven rows"),
             .percent("creases", "Creases", 35, 0...100, "Pressed-in folds and scuffs from a pocket"),

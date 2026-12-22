@@ -133,7 +133,7 @@ extension GenerateEffects {
     static let ninetiesShapes = EffectDef(
         "ninetiesShapes", "Nineties Shapes", .generate, kind: .generator,
         about: "Squiggles, triangles, rings and dots strewn over a bright ground, like a nineties sitcom, a school folder or the carpet of an arcade.",
-        tags: ["90s", "80s", "memphis", "pattern", "retro", "geometric", "squiggle", "arcade", "carpet", "bowling", "sitcom", "fun", "colorful", "pop", "background"],
+        tags: ["90s", "80s", "memphis", "pattern", "retro", "geometric", "squiggle", "arcade", "carpet", "bowling", "sitcom", "fun", "colorful", "pop", "background", "90s background"],
         params: [
             .px("spacing", "Spacing", 215, 40...1200, "From shape to shape", slider: 90...500),
             .percent("size", "Size", 100, 20...200, slider: 40...160),

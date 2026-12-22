@@ -12,22 +12,23 @@ final class ClipReader {
         case backwards(Int)
         /// Between the samples: start + i * step.
         case line(Double, Double)
-        /// Along time remap keyframes.
-        case curve(Prop)
+        /// Along a time remap: the second of the source for each second of the clip.
+        case curve((Double) -> Double)
     }
     private let source: SampleSource
     private let way: Way
     private let start: Double, pitch: Double
     private let varispeed = Varispeed()
 
-    /// `pitch` 2 is an octave higher. `stretch` gives the source at another speed with its pitch kept.
-    init(_ clip: Clip, _ source: SampleSource, pitch: Double = 1, stretch: (_ speed: Double) -> SampleSource) {
+    /// `pitch` 2 is an octave higher. `stretch` gives the source at another speed with its pitch kept. A time remap can have an expression,
+    /// which the evaluator works out.
+    init(_ clip: Clip, _ source: SampleSource, pitch: Double = 1, _ evaluator: Evaluator, stretch: (_ speed: Double) -> SampleSource) {
         let rate = Mixer.rate, c = clip
         start = c.start
         self.pitch = pitch
-        if let p = c.props["timeRemap"], !p.keys.isEmpty {
+        if let p = c.props["timeRemap"], p.isAnimated {
             self.source = pitch == 1 ? source : stretch(1 / pitch)
-            way = .curve(p)
+            way = .curve { evaluator.sourceTime(c, at: $0) }
             return
         }
         // Playing it faster changes the pitch. The rest of the speed comes from stretching it before that.
@@ -54,14 +55,14 @@ final class ClipReader {
             vDSP_vrvrs(r, 1, vDSP_Length(count))
             return whole
         case .line(let a, let step): return varispeed.read(source, from: a + Double(from) * step, step: step, count, l, r, wait: wait)
-        case .curve(let p): return follow(p, from, count, l, r, wait)
+        case .curve(let time): return follow(time, from, count, l, r, wait)
         }
     }
 
     /// Reads along the curve in small steps. Where it stands still, or jumps, there is nothing to hear.
-    private func follow(_ p: Prop, _ from: Int, _ count: Int, _ l: Samples, _ r: Samples, _ wait: Bool) -> Bool {
+    private func follow(_ time: (Double) -> Double, _ from: Int, _ count: Int, _ l: Samples, _ r: Samples, _ wait: Bool) -> Bool {
         let step = 128, first = from.floored(by: step), final = (from + count - 1).floored(by: step)
-        func place(_ i: Int) -> Double { p.keyed(at: Double(i * step) / Mixer.rate - start, path: false).number * Mixer.rate * pitch }
+        func place(_ i: Int) -> Double { time(Double(i * step) / Mixer.rate - start) * Mixer.rate * pitch }
         let points = ((first - 1)...(final + 2)).map(place)
         var whole = true
         let at = UnsafeMutablePointer<Double>.allocate(capacity: step), a = Stereo(step)

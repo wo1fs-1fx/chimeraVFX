@@ -110,19 +110,21 @@ final class LivePreview {
     /// Draws the next picture for the card, one at a time.
     private func draw() {
         guard let item, !drawing else { again = true; return }
-        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began
-        var over: [String: Value] = [:], words: String?
-        if case .sweeps(let p) = manner, let def = item.def {
-            let start = (try? painter.settings(item).1[p.id]) ?? p.def
-            let v = Value.number(def.swept(p, Double(x), from: start.number))
-            over[p.id] = v
-            words = "\(p.name) \(p.describe(v))"
-        }
+        let turn = turn, painter = painter, b = backdrop, t = CACurrentMediaTime() - began, x = Double(x)
+        var sweep: ParamSpec?
+        if case .sweeps(let p) = manner { sweep = p }
         drawing = true
         again = false
-        let values = over, note = words
+        let setting = sweep
+        // (The painter is only touched here, on its queue.)
         queue.async {
-            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: values) }
+            var over: [String: Value] = [:], words: String?
+            if let p = setting, let (def, values) = try? painter.settings(item) {
+                let v = Value.number(def.swept(p, x, from: (values[p.id] ?? p.def).number))
+                over[p.id] = v
+                words = "\(p.name) \(p.describe(v))"
+            }
+            let i = autoreleasepool { try? painter.frame(item, on: b, at: t, over: over) }, note = words
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in
                 guard let self else { return }
                 self.drawing = false
@@ -170,8 +172,11 @@ final class LivePreview {
                     return
                 }
                 for i in c.clips.indices where ids.contains(c.clips[i].id) {
-                    if case .look = item { c.clips[i].effects.removeAll { $0.type == ChimeraFX.effect } }
-                    c.clips[i].effects += made
+                    // A look takes the place of the one the clip has.
+                    if case .look = item, let j = c.clips[i].effects.firstIndex(where: { $0.type == ChimeraFX.effect }) {
+                        c.clips[i].effects[j].params["look"] = made[0].params["look"]
+                        c.clips[i].effects[j].enabled = true
+                    } else { c.clips[i].effects += made }
                 }
             }
         case .motion, .transition, .title: play(item)

@@ -5,7 +5,7 @@ enum LightScene {
     static let lightLeak = EffectDef(
         "lightLeak", "Light Leak", .light,
         about: "Warm light leaks in from the side and drifts over the picture, as in an old film camera with a loose back.",
-        tags: ["film", "burn", "analog", "vintage", "orange", "overlay", "summer", "memories", "retro"],
+        tags: ["film", "burn", "analog", "vintage", "orange", "overlay", "summer", "memories", "retro", "film burn", "warm", "sunny", "old film"],
         params: [
             .percent("amount", "Amount", 100, 0...300, "How bright the leaks are"),
             .choice("type", "Type", "edge", [("edge", "From the Edge"), ("bands", "Bands"), ("spots", "Soft Spots"), ("burn", "Film Burn"), ("prism", "Prism")], "The shape of the light"),
@@ -18,36 +18,37 @@ enum LightScene {
             .seed(),
         ],
         presets: [
-            EffectPreset("Summer Film", ["amount": 130, "size": 120]),
-            EffectPreset("Magenta Haze", ["color": "#E0127A", "core": "#FF8A5C", "angle": 180, "size": 140]),
+            EffectPreset("Summer Film", ["angle": 65, "amount": 85, "size": 130, "color": "#FF6A24", "core": "#FFE08A"]),
+            EffectPreset("Magenta Haze", ["color": "#E0127A", "core": "#FF8A5C", "angle": 180, "size": 125, "amount": 85]),
             EffectPreset("Passing Bands", ["type": "bands", "amount": 120, "speed": 1.6]),
             EffectPreset("Dreamy Spots", ["type": "spots", "amount": 80, "flicker": 0]),
             EffectPreset("End of the Roll", ["type": "burn", "amount": 150, "flicker": 60, "speed": 1.5]),
             EffectPreset("Glass Prism", ["type": "prism", "amount": 110, "flicker": 0]),
         ],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 && $0["flicker"] == 0 },
         shader: LightKit.light + """
         float4 effect(FX fx, P p) {
           float2 dir = float2(cos(p.angle), sin(p.angle)), q = fx.centered(), o = hash21(float(p.seed) * 7.13 + fx.seed) * 60.0;
-          float t = fx.time * p.speed * 0.22, deep = 0.5 * (abs(dir.x) * fx.aspect + abs(dir.y)), reach = p.size * min(fx.aspect, 1.0);
+          float t = fx.time * p.speed * 0.22, deep = 0.5 * (abs(dir.x) * fx.aspect + abs(dir.y)), reach = p.size * pow(min(fx.aspect, 1.78) / 1.78, 0.75); // tall frames are narrow
           // s leads from the side into the picture, y along the side. Both are bent a little, so nothing is straight.
           float2 bend = noise2(float3(q * 1.1 + o, t)) * 0.16 + noise2(float3(q * 2.7 - o, t * 1.7)) * 0.05;
           float s = dot(q, dir) + deep + bend.x, y = dot(q, float2(-dir.y, dir.x)) + bend.y, d = 0.0; float3 light = 0.0;
           if (p.type == 0) {
-            float a = reach * (0.10 + 0.55 * vnoise(float2(y * 1.3 + o.x, t))), b = reach * (0.04 + 0.34 * vnoise(float2(y * 1.6 + o.y, t * 1.3 + 9.0)));
-            d = exp(-pow(max(s, 0.0) / a, 1.4)) * (0.55 + 0.75 * vnoise(float2(t * 2.3, o.x)))
-              + exp(-max(2.0 * deep - s, 0.0) / b) * 0.7 * vnoise(float2(t * 1.9, o.y + 5.0));
+            // The light gets stronger all the way to the side and beyond, so it burns out there and is deep red where it ends.
+            float a = reach * (0.11 + 0.46 * vnoise(float2(y * 1.9 + o.x, t))), b = reach * (0.04 + 0.24 * vnoise(float2(y * 2.1 + o.y, t * 1.3 + 9.0)));
+            d = 1.9 * exp(-pow(max(s + 0.12 * reach, 0.0) / a, 1.3)) * (0.65 + 0.7 * vnoise(float2(t * 2.3, o.x)))
+              + 1.1 * exp(-max(2.0 * deep - s + 0.06 * reach, 0.0) / b) * vnoise(float2(t * 1.9, o.y + 5.0));
           } else if (p.type == 1) {
             for (int i = 0; i < 4; i++) {
               float h = hash11(o.x + float(i) * 3.7), at = fract(h + t * (0.35 + 0.5 * h)) * (2.0 * deep + 1.2) - 0.6, w = reach * (0.06 + 0.20 * hash11(o.y + float(i)));
               float x = (s + y * 0.18 * (h - 0.5) - at) / w; d += exp(-x * x) * (0.20 + 0.50 * vnoise(float2(y * 1.5 + h * 9.0, t * 3.0 + float(i))));
             }
           } else if (p.type == 2) {
-            // Spots of light far out of focus: even discs with a slightly brighter rim.
+            // Spots of light far out of focus: soft discs, brightest in the middle, with a faint rim.
             for (int i = 0; i < 9; i++) {
               float3 h = hash31(o.x + float(i) * 5.1); float2 at = (h.xy - 0.5) * float2(fx.aspect, 1.0) * 1.15 + noise2(float3(float(i) * 3.1, o.y, t * 1.2)) * 0.2;
               float r = reach * (0.08 + 0.20 * h.z), x = length(q + bend * 0.2 - at) / r;
-              d += smoothstep(1.0, 0.86, x) * (0.75 + 0.25 * smoothstep(0.6, 0.9, x)) * 0.42 * vnoise(float2(t * 3.0, float(i) * 7.7));
+              d += smoothstep(1.0, 0.72, x) * (0.30 + 0.70 * exp(-2.2 * x * x) + 0.16 * smoothstep(0.55, 0.8, x)) * 0.95 * vnoise(float2(t * 3.0, float(i) * 7.7));
             }
           } else if (p.type == 3) {
             // Tongues of light that surge from the side and draw back.
@@ -93,7 +94,7 @@ enum LightScene {
             EffectPreset("Soft Focus on You", ["softness": 100, "darkness": 70, "size": 520, "beam": 0]),
             EffectPreset("Blue Stage", ["color": "#5C8DFF", "beam": 140, "brightness": 190, "movement": "sway", "darkness": 90]),
         ],
-        animated: true,
+        animated: true, still: { ($0.text("movement") == "still" || $0["speed"] == 0) && $0["beam"] == 0 },
         shader: LightKit.light + """
         float4 effect(FX fx, P p) {
           float t = fx.time * p.speed; float2 go = 0.0;
@@ -121,7 +122,7 @@ enum LightScene {
     static let goldenHour = EffectDef(
         "goldenHour", "Golden Hour", .light,
         about: "The light of a low evening sun from one side: warm highlights, long soft gradients, glowing haze and cooler shadows.",
-        tags: ["sunset", "sunrise", "warm", "evening", "summer", "sun", "romantic", "dreamy", "relight"],
+        tags: ["sunset", "sunrise", "warm", "evening", "summer", "sun", "romantic", "dreamy", "sunny", "aesthetic", "glow", "sunlight"],
         params: [
             .percent("amount", "Amount", 100, 0...200, "How strong the sunlight is"),
             .spot("sun", "Sun", -6, 26, "Where the sun stands; it may lie outside the picture"),
@@ -161,7 +162,7 @@ enum LightScene {
     static let haze = EffectDef(
         "haze", "Haze", .light,
         about: "Fog and hazy air with drifting wisps lie over the scene, glow around its lights and take on their color.",
-        tags: ["fog", "mist", "smoke", "atmosphere", "depth", "clouds", "morning", "mystery", "horror"],
+        tags: ["fog", "mist", "smoke", "atmosphere", "depth", "clouds", "morning", "mystery", "horror", "foggy", "smoky", "misty", "fog machine", "spooky"],
         params: [
             .percent("amount", "Density", 55, 0...100, "How thick the fog is"),
             .choice("place", "Where", "ground", [("ground", "On the Ground"), ("horizon", "Around the Horizon"), ("everywhere", "Everywhere")], "Where the fog lies"),
@@ -180,7 +181,7 @@ enum LightScene {
             EffectPreset("Smoke Machine", ["place": "everywhere", "amount": 55, "wisps": 100, "size": 300, "scatter": 90, "color": "#FFFFFF", "speed": 1.6]),
         ],
         passes: [.blur(scale: 0.5, linear: true) { _ in 14 }, .blur(scale: 0.25, linear: true) { _ in 170 }, .run("wisps", scale: 0.5), .run("effect")],
-        animated: true,
+        animated: true, still: { $0["speed"] == 0 },
         shader: LightKit.light + """
         // Clouds that drift sideways and slowly change: noise pushed around by slower noise. Flatter on the ground than in the air.
         float4 wisps(FX fx, P p) {
