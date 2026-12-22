@@ -17,6 +17,12 @@ extension AppModel {
         editComp(name, gesture: gesture) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { f(&c.clips[i]) } }
     }
 
+    /// Sets a switch of every selected clip, of locked ones too: nothing in them changes by it.
+    func set(_ flag: WritableKeyPath<Clip, Bool>, _ on: Bool, _ name: String) {
+        let ids = selection
+        editComp(name) { c in for i in c.clips.indices where ids.contains(c.clips[i].id) { c.clips[i][keyPath: flag] = on } }
+    }
+
     /// Changes how clips lie in time. Works from how things were when the drag began, so nothing adds up along the way.
     private func retime(_ name: String, _ gesture: String, _ f: (Clip, Comp, inout Project) -> Void) {
         let ids = editable.map(\.id), id = compID
@@ -61,7 +67,7 @@ extension AppModel {
     /// An effect of the clip that shows, and the effects of the same type on the other selected clips.
     func twins(_ e: ID) -> [(clip: ID, effect: ID)] {
         guard let k = clip, let mine = k.effect(e) else { return [] }
-        return [(k.id, e)] + clips.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
+        return [(k.id, e)] + editable.filter { $0.id != k.id }.compactMap { o in o.effects.first { $0.type == mine.type }.map { (o.id, $0.id) } }
     }
 
     func editEffects(_ e: ID, _ name: String, _ f: (inout Effect) -> Void) {
