@@ -242,7 +242,7 @@ enum Output {
         bad.prefix(4).forEach { call.warn($0.line) }
         if bad.count > 4 { call.warn("There are \(bad.count - 4) more problems; check lists them all.") }
         if let u = Check.unused(p), u.level == .hint { call.warn(u.line) }
-        let wait = try call.number("wait") ?? call.engine.patience, x = call.engine.exports
+        let wait = try patience(call) ?? call.engine.patience, x = call.engine.exports
         if let d = call.draft {
             // Nothing leaves the house before the whole batch is safe.
             let id = Exports.newID()
@@ -311,8 +311,18 @@ enum Output {
         throw CommandError("“size” can be 4k, 1080p, 720p, 50% or a size like 1280x720, not “\(s)”.")
     }
 
+    /// How many seconds it may take. `true` means until it is done, not one second. (Many programs give up on a call after a minute.)
+    private static func patience(_ call: Call) throws -> Double? {
+        let most = max(50, call.engine.patience)
+        switch call["wait"] {
+        case .bool(let on)?: return on ? most : 0
+        case .string(let s)? where ["true", "yes", "done", "until done"].contains(s.lowercased()): return most
+        default: return try call.number("wait")
+        }
+    }
+
     static func status(_ call: Call) throws -> CommandResult {
-        let x = call.engine.exports, all = x.all, wait = min(120, try call.number("wait") ?? 0)
+        let x = call.engine.exports, all = x.all, wait = min(120, try patience(call) ?? 0)
         guard let id = try call.text("export") ?? all.last(where: { !$0.isOver })?.id ?? all.last?.id else { return CommandResult("Nothing has been exported since \(call.engine.host is FileHost ? "this program" : "the app") started.", data: ["exports": []]) }
         guard x[id] != nil else { throw CommandError("There is no export “\(id)”.\(all.isEmpty ? "" : " There are: \(all.suffix(8).map { "\($0.id) (\($0.state.rawValue))" }.joined(separator: ", ")).")") }
         guard let j = x.wait(id, wait, news: call.progress) else { throw CommandError("There is no export “\(id)”.") }
