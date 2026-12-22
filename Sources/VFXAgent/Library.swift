@@ -10,23 +10,90 @@ enum Library {
     /// One list for everything in the library.
     static func list(_ call: Call) throws -> CommandResult {
         // "stacks" as the question means the list of them.
-        let asked = try call.text("query").map(Easing.key) ?? ""
-        let kind = try call.choice("kind", kinds, also: ["effect": "effects", "filters": "effects", "filter": "effects", "generator": "generators", "generated": "generators", "transition": "transitions", "audio": "sounds", "sound": "sounds", "audioeffects": "sounds",
-                                                          "motion": "motions", "animations": "motions", "title": "titles", "texts": "titles", "look": "looks", "grades": "looks", "stack": "stacks", "easing": "easings", "ease": "easings", "all": "effects"]) ?? kinds.dropFirst().first { $0 == asked || $0 == asked + "s" } ?? "effects"
-        if kind == asked || kind == asked + "s" { call.forget("query") }
-        switch kind {
+        let query = try call.text("query") ?? "", asked = Easing.key(query)
+        let named = try call.choice("kind", kinds, also: ["effect": "effects", "filters": "effects", "filter": "effects", "generator": "generators", "generated": "generators", "transition": "transitions", "audio": "sounds", "sound": "sounds", "audioeffects": "sounds",
+                                                          "motion": "motions", "animations": "motions", "title": "titles", "texts": "titles", "look": "looks", "grades": "looks", "stack": "stacks", "easing": "easings", "ease": "easings", "all": "all"])
+        func kind(_ word: String) -> String? { word.isEmpty ? nil : kinds.first { $0 == word || $0 == word + "s" } }
+        var chosen = named == "all" ? nil : named
+        if chosen == nil, let k = kind(asked) { chosen = k; call.forget("query") }
+        // Lists that people take for categories.
+        if chosen == nil, call.op.arg("category") != nil, let k = kind(Easing.key(try call.text("category") ?? "")) { chosen = k; call.forget("category") }
+        switch chosen {
         case "motions": return try motions(call)
         case "titles": return try titles(call)
         case "looks": return try looks(call)
         case "stacks": return try stacks(call)
         case "easings": return easings()
-        default: return try effects(call, [["effects": .filter, "generators": .generator, "transitions": .transition, "sounds": .audio][kind] ?? .filter])
+        case let kind?: return try effects(call, [["effects": .filter, "generators": .generator, "transitions": .transition, "sounds": .audio][kind] ?? .filter])
+        case nil: break
         }
+        if call.has("category") || category(query) != nil { return try effects(call, nil) }
+        if !asked.isEmpty { return everything(query, call) }
+        let names = try effects(call, [.filter]), others = kinds.dropFirst().map { "\"\($0)\"" }.joined(separator: ", ")
+        return CommandResult(names.message + "\nThere is more, with \"kind\": \(others).", data: names.data)
     }
 
-    /// Without a question: names by category. With one: the best answers with what they do.
-    static func effects(_ call: Call, _ of: Set<EffectDef.Kind>) throws -> CommandResult {
-        let all = EffectRegistry.shared.all.filter { of.contains($0.kind) }, what = of.contains(.filter) ? "effect" : (of.contains(.generator) ? "generator" : (of.contains(.transition) ? "transition" : "sound effect"))
+    /// What someone looks for can be an effect, a transition, a movement or a title, and they don't know on which list it is. So all of it
+    /// is searched, and every group of answers says which command uses it.
+    private static func everything(_ query: String, _ call: Call) -> CommandResult {
+        typealias Hit = (id: String, name: String, about: String, score: Int)
+        let words = EffectRegistry.words(query)
+        var groups: [(title: String, command: String, kind: String, hits: [Hit])] = []
+        for (kind, title, command, list) in [(EffectDef.Kind.filter, "Effects", "add_effect", "effects"), (.transition, "Transitions", "add_transition", "transitions"),
+                                             (.generator, "Generators", "add_generator", "generators"), (.audio, "Sound effects", "add_effect", "sounds")] {
+            var hits: [Hit] = EffectRegistry.shared.ranked(query, kinds: [kind]).map { ($0.def.id, $0.def.name, $0.def.about, $0.score) }
+            // What the word usually means comes first.
+            if let d = Words.effect(query, [kind]) { hits = [(d.id, d.name, d.about, max(14, hits.first?.score ?? 0))] + hits.filter { $0.id != d.id } }
+            groups.append((title, command, list, hits))
+        }
+        func rank<T>(_ all: [T], _ hit: (T) -> Hit) -> [Hit] { all.map(hit).filter { $0.score > 0 }.sorted { $0.score > $1.score } }
+        let ready = PresetRegistry.shared
+        groups.append(("Movements", "apply_motion", "motions", rank(ready.motions) { ("", $0.name, $0.about, EffectRegistry.score(words, name: $0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name])) }))
+        groups.append(("Titles", "add_title", "titles", rank(ready.titles) { ("", $0.name, $0.about, EffectRegistry.score(words, name: $0.name, id: $0.id, tags: $0.tags, about: $0.about, groups: [$0.group.name])) }))
+        groups.append(("Stacks, several effects at once", "apply_stack", "stacks", rank(ready.stacks) { ("", $0.name, $0.about, EffectRegistry.score(words, name: $0.name, id: $0.id, tags: $0.tags, about: $0.about)) }))
+        groups.append(("Looks, color grades", "apply_look", "looks", rank(LookStore.shared.all) { ("", $0.name, ChimeraFX.describe($0), EffectRegistry.score(words, name: $0.name, id: $0.id, tags: [], about: "", groups: [$0.category])) }))
+
+        // The best group comes first and gets the most room; what only mentions the word somewhere is left out when others are named after it.
+        let best = groups.flatMap(\.hits).map(\.score).max() ?? 0
+        groups = groups.map { g in (g.title, g.command, g.kind, g.hits.filter { $0.score * 3 >= best }) }.filter { !$0.hits.isEmpty }
+        groups = groups.enumerated().sorted { a, b in let x = a.element.hits[0].score, y = b.element.hits[0].score; return x == y ? a.offset < b.offset : x > y }.map(\.element)
+        let byHand = hand(words)
+        if groups.isEmpty, byHand == nil {
+            let all = EffectRegistry.shared.all
+            guard let d = Words.find(query) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) else {
+                return CommandResult("No effect fits “\(query)”, and no transition, movement or title. Try another word, or leave “query” out to see all names.", data: ["results": []])
+            }
+            groups = [(d.kind == .transition ? "Transitions" : (d.kind == .generator ? "Generators" : "Effects"), d.kind == .transition ? "add_transition" : (d.kind == .generator ? "add_generator" : "add_effect"), "effects", [(d.id, d.name, d.about, 1)])]
+            call.warn("Nothing fits “\(query)” exactly; this is the closest.")
+        }
+        var out: [String] = [], ids: [String] = []
+        for (i, g) in groups.enumerated() {
+            let room = i == 0 ? 8 : 4, shown = g.hits.prefix(room), long = g.hits.count <= 3
+            out.append("\(g.title) (\(g.command)):")
+            for h in shown { out.append("  \(h.id.isEmpty ? h.name : "\(h.id): \(h.name)") — \(long ? h.about : first(h.about))"); ids.append(h.id.isEmpty ? h.name : h.id) }
+            if g.hits.count > room { out.append("  … and \(g.hits.count - room) more with \"kind\": \"\(g.kind)\"") }
+        }
+        if let byHand { out.append("By hand, for any property: \(byHand)") }
+        return CommandResult(out.joined(separator: "\n"), data: ["results": .list(ids)])
+    }
+
+    /// The command for a movement that needs nothing ready-made.
+    private static func hand(_ words: [String]) -> String? {
+        let ways: [(words: Set<String>, property: String, from: String, to: String)] = [
+            (["zoom", "scale", "grow", "shrink", "bigger", "smaller", "enlarge", "size"], "scale", "100", "120"),
+            (["move", "position", "fly", "pan"], "position", "\"-400, 0\"", "\"0, 0\""),
+            (["rotate", "rotation", "spin", "turn", "tilt"], "rotation", "0", "360"),
+            (["fade", "opacity", "appear", "disappear", "transparent", "invisible"], "opacity", "0", "100"),
+        ]
+        guard let w = ways.first(where: { w in words.contains { w.words.contains($0) || ($0.hasSuffix("s") && w.words.contains(String($0.dropLast()))) } }) else { return nil }
+        return "{\"op\": \"animate\", \"project\": \"trip\", \"clip\": \"c1\", \"property\": \"\(w.property)\", \"from\": \(w.from), \"to\": \(w.to)}"
+    }
+
+    /// Without a question: names by category. With one: the best answers with what they do. No kinds means all of them.
+    static func effects(_ call: Call, _ of: Set<EffectDef.Kind>?) throws -> CommandResult {
+        let all = EffectRegistry.shared.all.filter { of?.contains($0.kind) ?? true }
+        func word(_ k: EffectDef.Kind) -> String { k == .generator ? "generator" : (k == .transition ? "transition" : (k == .audio ? "sound effect" : "effect")) }
+        let what = of?.count == 1 ? word(of?.first ?? .filter) : "effect"
         if all.isEmpty { return CommandResult("There are no \(what)s in this version.", data: ["results": []]) }
         var query = try call.text("query") ?? ""
         var category: EffectCategory?
@@ -44,11 +111,19 @@ enum Library {
         var hits = EffectRegistry.shared.search(query, kinds: of, category: category)
         // What the word usually means comes first.
         if category == nil, let d = Words.effect(query, of) { hits = [d] + hits.filter { $0.id != d.id } }
-        if hits.isEmpty, let d = Words.find(query, kinds: of) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
-        if hits.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
-        // Sound and transitions are asked for by name in the wrong list now and then.
-        let long = hits.count <= 8
-        return CommandResult("\(Read.count(hits.count, what))\(hits.count > limit ? ", the best \(limit)" : ""):\n" + hits.prefix(limit).map { "\($0.id): \($0.name) — \(long ? $0.about : first($0.about))" }.joined(separator: "\n"), data: ["results": .list(hits.prefix(limit).map(\.id))])
+        // A category that is too narrow doesn't hide what there is.
+        var elsewhere: [EffectDef] = []
+        if let category, !query.isEmpty {
+            elsewhere = EffectRegistry.shared.search(query, kinds: of).filter { $0.category != category }
+            if let d = Words.effect(query, of), d.category != category { elsewhere = [d] + elsewhere.filter { $0.id != d.id } }
+        }
+        if hits.isEmpty, elsewhere.isEmpty, let d = Words.find(query, kinds: of) ?? Words.near(query, all.map(\.name)).flatMap({ n in all.first { $0.name == n } }) { hits = [d]; call.warn("Nothing fits “\(query)” exactly; this is the closest.") }
+        if hits.isEmpty, elsewhere.isEmpty { return CommandResult("No \(what) fits “\(query)”. Try another word, or leave “query” out to see all names.", data: ["results": []]) }
+        func line(_ d: EffectDef, _ long: Bool) -> String { "\(d.id): \(d.name) — \(long ? d.about : first(d.about))" }
+        let kinds = Set(hits.map(\.kind)), name = kinds.count == 1 ? word(kinds.first ?? .filter) : what
+        var out = [hits.isEmpty ? "Nothing in \(category?.name ?? "this category") fits “\(query)”." : "\(Read.count(hits.count, name))\(hits.count > limit ? ", the best \(limit)" : ""):"] + hits.prefix(limit).map { line($0, hits.count <= 8) }
+        if !elsewhere.isEmpty { out += ["In other categories:"] + elsewhere.prefix(5).map { line($0, false) } }
+        return CommandResult(out.joined(separator: "\n"), data: ["results": .list((hits.prefix(limit) + elsewhere.prefix(5)).map(\.id))])
     }
 
     /// The start of a description, which says what it does: enough to pick one from a long list.

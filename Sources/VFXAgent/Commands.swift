@@ -90,8 +90,8 @@ public final class CommandEngine: @unchecked Sendable {
             guard let name = o[k]?.text, k != "name" || o["arguments"] != nil || o["args"] != nil || o["input"] != nil || o["parameters"] != nil else { continue }
             guard let op = Op.find(name) else { throw CommandError(unknown(name)) }
             o[k] = nil
-            // "list_stacks" is list_effects with a kind.
-            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
+            // "list_stacks" is list_effects with a kind. (Its own name says nothing: it looks everywhere.)
+            if op.name == "list_effects", o["kind"] == nil, let kind = Library.kinds.dropFirst().first(where: { Easing.key("list_" + $0) == Easing.key(name) }) { o["kind"] = .string(kind) }
             return (op, o)
         }
         if o.count == 1, let (k, v) = o.first, let op = Op.find(k), let args = Call.unpacked(v).object { return (op, args) }

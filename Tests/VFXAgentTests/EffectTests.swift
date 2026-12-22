@@ -22,6 +22,28 @@ import VFXRender
         #expect(Words.look("cinematic")?.name == "Golden Reel" && Words.look("nothing like it") == nil)
     }
 
+    /// Whoever looks for something doesn't know on which list it is: a crossfade is a transition, a slow zoom is a movement.
+    @Test func oneQuestionLooksEverywhere() throws {
+        let b = try Bench.trip()
+        let places: [(words: String, first: String, command: String)] = [
+            ("crossfade", "crossfade", "add_transition"), ("old tape", "vhs", "add_effect"), ("slow zoom", "Slow Push In", "apply_motion"), ("lower third", "", "add_title"), ("countdown", "countdown", "add_generator"), ("reverb", "reverb", "add_effect"),
+        ]
+        for p in places {
+            let r = b.ok(["op": "list_effects", "query": .string(p.words)]), lines = r.message.components(separatedBy: "\n")
+            #expect(lines.first?.contains(p.command) == true, "\(p.words): \(lines.first ?? "")")
+            if !p.first.isEmpty { #expect(r.data["results"]?.strings?.first == p.first, "\(p.words): \(r.data["results"]?.strings?.prefix(3) ?? [])") }
+            #expect(r.message.count < 7000 && r.warnings.isEmpty, "\(p.words)")
+        }
+        // The names of the lists work as the question and as the category, too.
+        for j in [["query": "transition"], ["query": "transitions"], ["category": "transitions"], ["kind": "transitions"]] as [[String: JSON]] {
+            #expect(b.ok(.object(j.merging(["op": "list_effects"]) { a, _ in a })).message.contains("whipPan"), "\(j)")
+        }
+        // What can be done with a property is said, too; and a category that is too narrow doesn't hide what there is.
+        #expect(b.ok(["op": "list_effects", "query": "fade"]).message.contains("\"op\": \"animate\""))
+        #expect(b.ok(["op": "list_effects", "query": "grain", "category": "color"]).message.contains("filmGrain"))
+        #expect(b.ok(["op": "list_effects", "query": "vhs", "kind": "effects"]).data["results"]?.strings?.first == "vhs")
+    }
+
     @Test func listsAreShortEnoughToRead() throws {
         let b = try Bench.trip()
         for j in [["op": "list_effects"], ["op": "list_effects", "query": "glow"], ["op": "list_generators"], ["op": "list_transitions"], ["op": "list_motions"], ["op": "list_looks"], ["op": "list_easings"], ["op": "list_effects", "category": "retro"], ["op": "list_effects", "kind": "sounds", "query": "voice"]] as [JSON] {
